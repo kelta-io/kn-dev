@@ -15,6 +15,7 @@ use core_settings::api::ApiState;
 use core_settings::internal::LayersState;
 
 use crate::edge::internal::EdgeState;
+use crate::realtime::CoreRealtime;
 use kn_service::{RouteEntry, Routes};
 
 /// The state core's handlers share: one part per route module.
@@ -26,6 +27,7 @@ pub struct CoreState {
     internal: InternalState,
     edge: EdgeState,
     records: RecordsState<RecordGate>,
+    realtime: CoreRealtime,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -43,6 +45,7 @@ impl CoreState {
         internal: InternalState,
         edge: EdgeState,
         records: RecordsState<RecordGate>,
+        realtime: CoreRealtime,
     ) -> Self {
         Self {
             layers,
@@ -51,6 +54,7 @@ impl CoreState {
             internal,
             edge,
             records,
+            realtime,
         }
     }
 }
@@ -91,18 +95,25 @@ impl FromRef<CoreState> for RecordsState<RecordGate> {
     }
 }
 
+impl FromRef<CoreState> for CoreRealtime {
+    fn from_ref(state: &CoreState) -> Self {
+        state.realtime.clone()
+    }
+}
+
 fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_settings::internal::add(routes);
     let routes = core_authz::internal::add(routes);
     let routes = crate::edge::internal::add(routes);
     let routes = core_authz::api::add(routes);
     let routes = core_settings::api::add(routes);
+    let routes = CoreRealtime::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 
 /// The core service's routes: the internal settings layers (spec p1/04), tenancy reads (spec
 /// p1/06) and edge feeds (spec p1/10), `/api/me/**`, the platform tenant API and the settings API
-/// (spec p1/04, p1/06), and record CRUD behind core-authz's gate (spec p1/08), with core's `405`
+/// (spec p1/04, p1/06), and record CRUD behind core-authz's gate (spec p1/08) and the realtime socket (spec p2/02), with core's `405`
 /// envelope (spec p1/08 R3).
 pub fn routes(state: CoreState, settings: kn_settings::Settings) -> Routes {
     table(Routes::new())

@@ -1,15 +1,19 @@
 //! The record query engine (spec p1/08): the list grammar, its SQL over the definition, the
 //! pagination, `GET` by id or display field, the write paths over the spec p1/03 pipeline, the
 //! cascade of a delete and the mapping of database errors. `core-api` renders its answers.
+//! A caller's [`ReadScope`] narrows every read; [`eval`] evaluates its conditions in memory
+//! (spec p2/02).
 
 pub mod cascade;
 pub mod constraint;
 pub mod engine;
 pub mod error;
+pub mod eval;
 pub mod get;
 pub mod grammar;
 pub mod operator;
 pub mod pagination;
+pub mod scope;
 pub mod sql;
 
 #[cfg(test)]
@@ -20,3 +24,4 @@ pub use error::{EngineError, QueryError};
 pub use grammar::{Condition, ListQuery, QueryField, SortKey, Typed};
 pub use operator::Operator;
 pub use pagination::{Page, PageLimits};
+pub use scope::ReadScope;

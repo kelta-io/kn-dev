@@ -31,16 +31,20 @@ use core_events::ConfigDispatcher;
 use core_metadata::{Actor, Request};
 use core_model::Collection;
 use core_query::grammar;
-use core_query::{DeleteOptions, DiffTarget, Engine, EngineError, Fresh, Page, PageLimits, QueryError, Resolved};
+use core_query::{
+    DeleteOptions, DiffTarget, Engine, EngineError, Fresh, Page, PageLimits, QueryError, ReadScope, Resolved,
+};
 use core_settings::api::RequestHead;
 use futures::future::BoxFuture;
 use kn_db::{Db, DbError, TenantScope, TenantTx};
 use kn_jsonapi::{Document, LinkBuilder};
 use kn_service::RequestId;
+use kn_service::assertion::Credential;
 use kn_settings::{Settings, View};
 use opentelemetry::metrics::Counter;
 use serde_json::{Value, json};
 use url::form_urlencoded;
+use uuid::Uuid;
 
 use crate::body::Target;
 use crate::error::{ApiError, Context};
@@ -110,14 +114,27 @@ pub trait Gate: Send + Sync + 'static {
         tx: &'a mut TenantTx<'_>,
     ) -> BoxFuture<'a, Result<Self::Caller, ApiError>>;
 
-    /// Step 7: the access stage for `operation` on `collection`, reading in `tx`.
+    /// Step 7: the access stage for `operation` on `collection`, reading in `tx`: allow (with
+    /// the records a read may see: [`ReadScope::All`], or [`ReadScope::Rows`] when an access
+    /// hook narrowed it), or refuse. A write's scope is ignored.
     fn access<'a>(
         &'a self,
         caller: &'a Self::Caller,
         tx: &'a mut TenantTx<'_>,
         collection: &'a Collection,
         operation: Operation,
-    ) -> BoxFuture<'a, Result<(), ApiError>>;
+    ) -> BoxFuture<'a, Result<ReadScope, ApiError>>;
+
+    /// Whether the caller holds the system permission `permission` (the realtime socket's
+    /// `API_ACCESS` re-check, spec p2/02 → Scope changes).
+    fn holds(&self, caller: &Self::Caller, permission: &str) -> bool;
+
+    /// The verified identity's user; `None` for an anonymous caller.
+    fn subject(&self, identity: &Self::Identity) -> Option<Uuid>;
+
+    /// The credential behind a `ws` handshake (the assertion's `cexp` and `cjti`, spec p2/02
+    /// E10); `None` on every other request.
+    fn credential(&self, identity: &Self::Identity) -> Option<Credential>;
 
     /// The actor the caller's writes stamp; `None` for a caller who may not write at all (an
     /// anonymous caller an access hook admitted for a read), which answers `401`.
@@ -342,6 +359,134 @@ enum Done {
     Write(core_metadata::Written),
 }
 
+/// What steps 4 to 7 admitted.
+struct Admitted<C> {
+    caller: C,
+    resolved: Resolved,
+    scope: ReadScope,
+}
+
+/// Steps 4 to 7 in `tx`: the caller, then [`admit_collection`]. The list path runs it inside its
+/// request; [`read_decisions`] runs the same steps for the realtime subscribe.
+async fn admit<G: Gate>(
+    gate: &G,
+    engine: &Engine,
+    tx: &mut TenantTx<'_>,
+    identity: &G::Identity,
+    name: &str,
+    fresh: Fresh,
+    operation: Operation,
+) -> Result<Admitted<G::Caller>, Failure> {
+    // 4.
+    let caller = gate.caller(identity, tx).await?;
+    let (resolved, scope) = admit_collection(gate, engine, tx, &caller, name, fresh, operation).await?;
+    Ok(Admitted {
+        caller,
+        resolved,
+        scope,
+    })
+}
+
+/// Steps 5 to 7 in `tx` for `caller`: the collection, read-only on a write, the access stage.
+async fn admit_collection<G: Gate>(
+    gate: &G,
+    engine: &Engine,
+    tx: &mut TenantTx<'_>,
+    caller: &G::Caller,
+    name: &str,
+    fresh: Fresh,
+    operation: Operation,
+) -> Result<(Resolved, ReadScope), Failure> {
+    // 5.
+    let resolved = engine.resolve(tx, name, fresh).await?;
+    let collection = &resolved.collection;
+    // 6.
+    if operation.is_write() && collection.spec.read_only {
+        return Err(ApiError::from(core_metadata::WriteError::ReadOnly(collection.name().to_owned())).into());
+    }
+    // 7.
+    let scope = gate.access(caller, tx, collection, operation).await?;
+    Ok((resolved, scope))
+}
+
+/// A read decision: the collection a list of it reads, and the records the caller may see.
+#[derive(Clone, Debug)]
+pub struct ReadDecision {
+    /// The collection, resolved.
+    pub collection: core_model::Collection,
+    /// What the caller may read of it.
+    pub scope: ReadScope,
+}
+
+/// The read decisions of one caller (see [`read_decisions`]).
+#[derive(Debug)]
+pub struct ReadDecisions {
+    /// Whether the caller holds the permission asked about.
+    pub holds: bool,
+    /// One answer per collection asked, in order: the decision, or the list path's error
+    /// (`404 NOT_FOUND`, `403 FORBIDDEN`, …).
+    pub collections: Vec<Result<ReadDecision, ApiError>>,
+}
+
+/// **The list path's read decision** for each of `names`, the same steps a
+/// `GET /{slug}/api/{name}` runs before its query (4: the caller; 5: the collection; 7: the
+/// access stage), in one read snapshot, with the C21 retry of a changed definition in a second
+/// one. The caller is read once: a missing or inactive user is the whole answer's `401`. The
+/// realtime subscribe and its scope recompute run it for a socket's identity (spec p2/02 → The
+/// subscribe decision): one function for both paths. `holds` answers whether the caller holds
+/// `permission` (the socket's `API_ACCESS` re-check).
+pub async fn read_decisions<G: Gate>(
+    gate: &G,
+    engine: &Engine,
+    db: &Db,
+    identity: &G::Identity,
+    names: &[String],
+    permission: &str,
+) -> Result<ReadDecisions, ApiError> {
+    let scope = gate.scope(identity);
+    let mut answers: Vec<Option<Result<ReadDecision, ApiError>>> = names.iter().map(|_| None).collect();
+    let mut holds = false;
+    for fresh in [Fresh::Registry, Fresh::Database { lock: false }] {
+        let mut tx = db.begin_tenant_read(&scope).await.map_err(db_error)?;
+        let caller = gate.caller(identity, &mut tx).await?;
+        holds = gate.holds(&caller, permission);
+        for (name, answer) in names.iter().zip(answers.iter_mut()) {
+            if answer.is_some() {
+                continue;
+            }
+            let admitted = match admit_collection(gate, engine, &mut tx, &caller, name, fresh, Operation::Read).await {
+                Ok((resolved, scope)) => engine
+                    .check_definition(&mut tx, &resolved)
+                    .await
+                    .map(|()| (resolved, scope))
+                    .map_err(Failure::from),
+                Err(failure) => Err(failure),
+            };
+            *answer = match admitted {
+                Ok((resolved, scope)) => Some(Ok(ReadDecision {
+                    collection: resolved.collection,
+                    scope,
+                })),
+                Err(Failure::Api(error)) => Some(Err(error)),
+                // C21: retried once from the database, in the next snapshot.
+                Err(Failure::Stale) if fresh == Fresh::Registry => None,
+                Err(Failure::Stale) => Some(Err(ApiError::busy(&format!("the definition of {name} changed twice")))),
+            };
+        }
+        tx.commit().await.map_err(db_error)?;
+        if answers.iter().all(Option::is_some) {
+            break;
+        }
+    }
+    Ok(ReadDecisions {
+        holds,
+        collections: answers
+            .into_iter()
+            .map(|a| a.unwrap_or_else(|| Err(ApiError::busy("the definition changed twice"))))
+            .collect(),
+    })
+}
+
 /// One attempt, steps 4 to 11.
 async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, Failure> {
     let Call {
@@ -360,19 +505,24 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         state.db.begin_tenant_read(&scope).await
     }
     .map_err(db_error)?;
-    let caller = state.gate.caller(identity, &mut tx).await?;
-    // 5.
-    let resolved = state.engine.resolve(&mut tx, call.name, fresh).await?;
+    let Admitted {
+        caller,
+        resolved,
+        scope,
+    } = admit(
+        &*state.gate,
+        &state.engine,
+        &mut tx,
+        identity,
+        call.name,
+        fresh,
+        operation,
+    )
+    .await?;
     let collection = &resolved.collection;
-    // 6.
-    if operation.is_write() && collection.spec.read_only {
-        return Err(ApiError::from(core_metadata::WriteError::ReadOnly(collection.name().to_owned())).into());
-    }
-    // 7.
-    state.gate.access(&caller, &mut tx, collection, operation).await?;
     let actor = state.gate.actor(&caller);
     // 8 to 10.
-    let done = match perform(call, &mut tx, collection, actor.as_ref()).await {
+    let done = match perform(call, &mut tx, collection, actor.as_ref(), &scope).await {
         Ok(done) => done,
         Err(failure) => return Err(explain(state, &mut tx, &resolved, failure).await),
     };
@@ -451,6 +601,7 @@ async fn perform<G: Gate>(
     tx: &mut TenantTx<'_>,
     collection: &Collection,
     actor: Option<&Actor>,
+    scope: &ReadScope,
 ) -> Result<Done, Failure> {
     let Call {
         state,
@@ -474,7 +625,9 @@ async fn perform<G: Gate>(
         Op::List => {
             // 9.
             let in_max = usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX);
-            let query = grammar::parse(&params, collection, in_max).map_err(ApiError::from)?;
+            let mut query = grammar::parse(&params, collection, in_max).map_err(ApiError::from)?;
+            // The read decision's scope narrows the list (spec p2/02).
+            query.filters.extend(scope.conditions().iter().cloned());
             let limits = PageLimits {
                 default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
                 max_size: view.u64_or(PAGE_SIZE_MAX_HTTP, 200),
@@ -496,7 +649,7 @@ async fn perform<G: Gate>(
         }
         Op::Get(id) => {
             let fields = grammar::get_params(&params, collection).map_err(ApiError::from)?;
-            let record = state.engine.get(tx, collection, id).await?;
+            let record = state.engine.get(tx, collection, id, scope).await?;
             let data = jsonapi::record(collection, &record, fields.as_ref(), &ctx.links).map_err(document_error)?;
             let mut response = ctx.document(StatusCode::OK, &json!({ "data": data }));
             if let Some(tag) = etag::header_of(&record) {

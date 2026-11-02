@@ -25,10 +25,12 @@ use core_metadata::hooks::{Access, AccessHook, HookContext};
 use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, WriteError};
 use core_model::Collection;
+use core_query::ReadScope;
 use core_settings::api::{Refusal, RequestHead};
 use core_tenancy::Tenant;
 use futures::future::BoxFuture;
 use kn_db::{Db, TenantScope, TenantTx};
+use kn_service::assertion::Credential;
 use uuid::Uuid;
 
 use crate::caller::Authenticator;
@@ -69,6 +71,7 @@ pub fn admits(needed: Option<&[String]>, has: impl Fn(&str) -> bool) -> bool {
 pub struct Identity {
     tenant: Arc<Tenant>,
     user: Option<User>,
+    credential: Option<Credential>,
 }
 
 /// The assertion's user and the grant read for it in step 2.
@@ -135,7 +138,11 @@ impl Gate for RecordGate {
                 }),
                 None => None,
             };
-            Ok(Identity { tenant, user })
+            Ok(Identity {
+                tenant,
+                user,
+                credential: assertion.credential,
+            })
         })
     }
 
@@ -168,19 +175,33 @@ impl Gate for RecordGate {
         _tx: &'a mut TenantTx<'_>,
         collection: &'a Collection,
         operation: Operation,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
+    ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
         Box::pin(async move {
             // 7.1: no record collection admits an anonymous caller in Phase 1.
             let RecordCaller::User(principal) = caller else {
                 return Err(ApiError::unauthorized());
             };
             // 7.2: the permission rule.
+            // Phase 2 has no narrowing read hook yet (slices 14, 25 add them): every admitted read
+            // sees every record.
             if admits(needed(collection, operation), |name| principal.has(name)) {
-                Ok(())
+                Ok(ReadScope::All)
             } else {
                 Err(ApiError::forbidden(operation.action(), collection.name()))
             }
         })
+    }
+
+    fn holds(&self, caller: &RecordCaller, permission: &str) -> bool {
+        matches!(caller, RecordCaller::User(principal) if principal.has(permission))
+    }
+
+    fn subject(&self, identity: &Identity) -> Option<Uuid> {
+        identity.user.map(|user| user.id)
+    }
+
+    fn credential(&self, identity: &Identity) -> Option<Credential> {
+        identity.credential.clone()
     }
 
     fn actor(&self, caller: &RecordCaller) -> Option<Actor> {

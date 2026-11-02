@@ -22,6 +22,7 @@ use crate::error::EngineError;
 use crate::get::{self, Lookup};
 use crate::grammar::ListQuery;
 use crate::pagination::Page;
+use crate::scope::ReadScope;
 use crate::sql::{self, Source};
 
 /// The `STALE_WRITE` detail (R30).
@@ -361,19 +362,60 @@ impl Engine {
         })
     }
 
-    /// `GET` by id, or by display field (R5, R6).
-    pub async fn get(&self, tx: &mut TenantTx<'_>, collection: &Collection, raw: &str) -> Result<Record, EngineError> {
+    /// `GET` by id, or by display field (R5, R6), of a record `scope` admits: one outside it
+    /// is not found.
+    pub async fn get(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        raw: &str,
+        scope: &ReadScope,
+    ) -> Result<Record, EngineError> {
         let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
-        let select = match get::lookup(collection, raw) {
+        let mut select = match get::lookup(collection, raw) {
             Lookup::Id(id) => sql::by_id(&source, collection, id),
             Lookup::DisplayField(field, value) => sql::by_field(&source, collection, &field, &value),
             Lookup::Nothing => return Err(not_found(collection, raw)),
         };
+        sql::narrow(&mut select, scope);
         let found = rows(tx, &select).await.map_err(|e| read_error(collection, e))?;
         decode(collection, &found)?
             .into_iter()
             .next()
             .ok_or_else(|| not_found(collection, raw))
+    }
+
+    /// Whether the record `id` exists and `scope` admits it: the realtime re-read of an event
+    /// the in-memory check cannot decide (spec p2/02 → The per-event check), the list path's
+    /// statement with the id as one more condition.
+    pub async fn readable(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        scope: &ReadScope,
+        id: Uuid,
+    ) -> Result<bool, EngineError> {
+        let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
+        let Some(field) = crate::grammar::query_field(collection, "id") else {
+            return Ok(false);
+        };
+        let mut filters = scope.conditions().to_vec();
+        filters.push(crate::grammar::Condition::Compare {
+            field,
+            op: crate::operator::Operator::Eq,
+            value: crate::grammar::Typed::Uuid(id),
+        });
+        let query = ListQuery {
+            filters,
+            ..ListQuery::default()
+        };
+        let (text, values) = sql::build(&sql::count(&source, &query));
+        let count: i64 = QueryBuilder::<Postgres>::with_arguments(text, values)
+            .build_query_scalar()
+            .fetch_one(tx.conn())
+            .await
+            .map_err(|e| read_error(collection, DbError::from(e)))?;
+        Ok(count > 0)
     }
 
     /// `POST` (R19).

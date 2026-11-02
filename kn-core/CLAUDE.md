@@ -29,11 +29,13 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 | `crates/core-storage` | user-collection storage (spec p1/07): `naming` (field name → column), `definition` (definition rows as storage reads them, the definition version), `plan` (definition → `kn_db::DdlOp`s), `engine` (applies a plan in the write's `TenantTx`; errors → `StorageError`), `registry` (`UserCollections`, changed only by `collections`/`fields` deliveries), `reconcile` (the `reconcile-collection-tables` step's diff, apply and report) | p1/07 |
 | `crates/core-metadata` | `definitions` (binds the user-definition hooks: `collections` and `fields` rules, effects, delete guards and effects; the error codes), `collections`, `fields`, `define` (`POST /api/collection-definitions`), `collection_schema` (the `collection-definitions` attributes), `resource` (a record as a JSON:API resource, spec p1/08 R7) | p1/07 |
 | `crates/kn-core` | `collections` (`Scopes`, the registry's tenants; the `reconcile-collection-tables` migrate step) | p1/07 |
-| `crates/core-query` | the record engine (spec p1/08): `grammar` (the list grammar → `ListQuery`, R12–R18, the operator and type matrix R14a), `operator`, `pagination` (`Page`, `PageLimits`), `sql` (sea-query reads: served columns as one `jsonb_build_object`, bound values only), `get` (id or display-field lookup), `constraint` (computed constraint names → fields, `DbError` kinds), `cascade` (the `MASTER_DETAIL`/`LOOKUP` delete cascade), `engine` (`Engine`: resolve, list, get, create, update, delete, `If-Match`, the definition version check) | p1/08 |
+| `crates/core-query` | the record engine (spec p1/08): `scope` (`ReadScope`, spec p2/02), `eval` (the conditions in memory, spec p2/02), `grammar` (the list grammar → `ListQuery`, R12–R18, the operator and type matrix R14a), `operator`, `pagination` (`Page`, `PageLimits`), `sql` (sea-query reads: served columns as one `jsonb_build_object`, bound values only), `get` (id or display-field lookup), `constraint` (computed constraint names → fields, `DbError` kinds), `cascade` (the `MASTER_DETAIL`/`LOOKUP` delete cascade), `engine` (`Engine`: resolve, list, get, create, update, delete, `If-Match`, the definition version check) | p1/08 |
 | `crates/core-api` | the record routes (spec p1/08) and spec p1/03's history routes: `routes` (`add`, the reserved collection names, the `404`/`405` fallbacks, the `413` answer), `records` (the request order, the C21 retry, the request deadline; `_history`, `_diff`, `_revert`; the `Gate` trait core-authz implements), `jsonapi` (documents, links, `record-versions` and `metadata-diffs` resources), `body` (the resource object's `type`/`id` checks, references only as relationships, the revert body), `etag`, `error` (`ApiError`, `Context`, the `WORDING` table, relationship pointers) | p1/08 |
 | `crates/kn-core` | the `check-reserved-collection-names` migrate step (`collections`), the `404` fallback of the process | p1/08 |
 | `crates/core-catalogs` | spec p2/05: `json_schema` (the JSON Schema subset, moved from core-settings, which re-exports it as `schema`; an entry's `schema`), `Companion` and the entry's `companions`, `unique`, `schema`; type rules (`FieldTypeEntry::type_rules`, checked beside a field's own rules), `FieldTypeCatalog::with_tenant_entries`; `decimal` as `rust_decimal` rounded half away from zero to `numeric(p,s)` | p2/05 |
 | `crates/core-metadata` | spec p2/05: `field_types` (tenant `CUSTOM_` field types: packaged rows read-only, storage attributes immutable, `409 IN_USE` while a field has the type), `unique_constraints` (`collections.uniqueConstraints`: checks, the `uc_` indexes in the write's DDL session, the field-delete guard); a companion is a synthetic `Field` (`companion_of`) of the resolved collection, so reads, filters, sorts, sparse fieldsets and writes treat it as an attribute | p2/05 |
+| `crates/core-realtime` | the realtime socket (spec p2/02): `protocol` (messages, codes, texts, close codes), `registry` (the replica's sockets, the connection limits, the routing index by tenant and collection), `check` (the per-event check of a read scope over the event's images), `socket` (`SendQueue`: a full queue becomes one `resync`; liveness; the message rate), `settings` (the `realtime.*` keys), `Realtime` (`hub`: the handshake, each socket's task, the record and principal consumers, the scope recompute, expiry and revocation, `1012` at shutdown, metrics) | p2/02 |
+| `crates/kn-core` | `realtime` (`CoreRealtime`: core's gate and engine behind the socket, its `ConfigChanged` handlers on every config name, its tasks) | p2/02 |
 | `crates/kn-core` | `settings` (the explicit settings wiring: the pool's timeouts, the `settings load` startup task, the `settings events` background task, every `Live` knob, the body limit, stream values) | p1/04 |
 
 The database contract (roles, conventions, policy form, tables, CNPG shape) is
@@ -46,6 +48,8 @@ and [`docs/field-types.md`](docs/field-types.md) are generated (`tests/metadata_
 `KN_UPDATE_DOCS=1 cargo test -p kn-core --test metadata_docs`). The shell's routes as data
 (`ui-routes`, `ui-setup-categories`, the seeded rows, the package checks, the renderer keys):
 [`docs/ui-routes.md`](docs/ui-routes.md).
+
+The realtime socket: [`.claude/docs/realtime.md`](.claude/docs/realtime.md).
 
 Record routes: [`docs/query.md`](docs/query.md) (routes, request order, list grammar, clamps,
 `ETag`, cascade) and [`docs/errors.md`](docs/errors.md) (the envelope, the code table, how to add
@@ -326,6 +330,21 @@ Deep dive: [`docs/query.md`](docs/query.md), [`docs/errors.md`](docs/errors.md).
   `serve` mounts the record routes with `core_authz::RecordGate`; `records_it` drives them
   through a test gate. The same rule runs again as the stage 1a hook `collection-permission`
   (`HooksBuilder::access_every`), so every write path checks it, not only the record routes.
+- **The read decision and its scope** (spec p2/02). Steps 4 to 7 of a read are one function,
+  `core_api::records::read_decisions` (the list path runs the same `admit` inside its request):
+  the realtime subscribe calls it, never a copy. The access stage answers a
+  `core_query::ReadScope` (`All`, or `Rows(conditions)` when an access hook narrows); the list
+  adds its conditions to the query's filters, a `GET` and `Engine::readable` (the realtime
+  re-read) add them to the id lookup, and `core_query::eval` evaluates them in memory with the
+  SQL form's semantics (`eval::tests::sql_and_memory_agree` runs the operator matrix through
+  both; a `JSON` condition is undecidable in memory). A new read path applies the scope, and a
+  new operator joins both evaluators and the corpus.
+- **A new read path's authorization also covers the realtime check** (spec p2/02 → Every read
+  path). A hook that narrows what a caller may read (row rules, sharing, Cedar residuals, field
+  security) answers it in the access stage's `ReadScope`, which the list, the `GET`, the realtime
+  subscribe and the per-event check all read; never a check only one of them runs. A condition
+  `core_query::eval` cannot decide makes the event undecidable (re-read, or for a `DELETED` not
+  delivered), so it stays correct, only slower.
 - **A user collection may have no field of its own** (spec p1/07): its four audit fields are its
   fields, and every record route serves it. `SystemCollectionRegistry::resolve_user` never
   requires a field; "a collection needs at least one field" is a package-file rule (spec p1/03).
@@ -346,6 +365,27 @@ Deep dive: [`docs/query.md`](docs/query.md), [`docs/errors.md`](docs/errors.md).
 - **Goldens:** `records_it::golden::router_golden` replays today's router goldens and records
   each answer in `src/records_it/snapshots/` (`cargo insta review`); a snapshot change is a
   contract change.
+
+## Realtime (spec p2/02)
+
+Deep dive: [`.claude/docs/realtime.md`](.claude/docs/realtime.md).
+
+- **One route**, `GET /{slug}/ws/realtime` (`core_realtime::ROUTE_PATH`), behind the edge's `ws`
+  route `realtime.socket` (`metadata/system/routes.json`, the one `ws` route:
+  `edge::tests::realtime_socket_is_the_only_ws_route`). The handshake needs the assertion's
+  credential claims (`cexp`, `cjti`: only a `ws` route sets them), an `ACTIVE` user with
+  `API_ACCESS`, and the subprotocol `kn.realtime.v1` (`400` without it); limits apply after the
+  `101` (`1013`).
+- **Authorization is the record API's**: a subscribe runs `core_api::records::read_decisions`,
+  the per-event check evaluates the subscription's `ReadScope`. Never add a realtime-only rule.
+- **Rule 3**: a subscription's scope changes only in `Realtime::on_config` (registered last on
+  every config name by `realtime::follow`, so it runs after the registries applied the change)
+  and in the `kn.inval.principal` consumer. A new config collection needs nothing: the names are
+  the package's config-kind collections plus the dispatcher's.
+- **Order**: one ordered broadcast consumer per replica on `KELTA_RECORDS`; an event's
+  deliveries (re-reads included) finish before the next event's start.
+- `kn-core migrate` provisions `KN_REVOCATIONS`; `serve` stays not ready without it (the
+  `realtime revocation view` startup task). Tests' `testing::nats()` provisions it too.
 
 ## Tests
 

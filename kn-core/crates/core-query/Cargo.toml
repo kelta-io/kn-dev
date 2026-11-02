@@ -30,4 +30,6 @@ uuid.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
+kn-db = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 proptest.workspace = true

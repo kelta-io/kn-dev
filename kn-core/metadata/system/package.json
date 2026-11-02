@@ -15,6 +15,7 @@
     "modules",
     "platform",
     "query",
+    "realtime",
     "scripts",
     "security",
     "service",

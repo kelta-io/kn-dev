@@ -1,0 +1,1143 @@
+//! Integration tests of slice p2/02 (spec p2/02 §6) on the core process as `serve` wires it: the
+//! handshake, subscribe, delivery across replicas and tenants, the scope recompute, the closes
+//! (`4001`, `1008`, `1012`, `1013`) and `resync`. The narrowing and undecidable cases run a
+//! second realtime service behind a gate that narrows reads, since core's own gate has no
+//! narrowing read hook in Phase 2. Clients connect with `tokio-tungstenite` and sign their
+//! handshake with `TestSigner::for_socket`, as the edge's `ws` route does.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use core_api::{ApiError, Gate, Operation};
+use core_authz::{Authenticator, Grants, RecordGate};
+use core_metadata::loader::Loader;
+use core_metadata::store::{Record, Tx};
+use core_metadata::{Actor, Pipeline, Request};
+use core_model::kernel::{COLLECTIONS, USERS};
+use core_model::{Collection, SystemCollectionRegistry};
+use core_outbox::Emitter;
+use core_query::grammar::query_field;
+use core_query::{Condition, Engine, Operator, ReadScope, Typed};
+use core_realtime::{Parts, Realtime};
+use core_settings::TenantScopes as _;
+use core_settings::api::RequestHead;
+use core_storage::UserCollections;
+use core_tenancy::provision::PROVISION_TX;
+use core_tenancy::{NewTenant, Provisioner, TenantRegistry};
+use futures::future::BoxFuture;
+use futures::{SinkExt as _, StreamExt as _};
+use kn_db::testing::TestDatabase;
+use kn_db::{Db, TenantId, TenantScope, TenantTx};
+use kn_nats::testing::NatsServer;
+use kn_nats::{Nats, NatsOptions};
+use kn_outbox::Outbox;
+use kn_service::assertion::testing::TestSigner;
+use kn_service::assertion::{Credential, Verifier};
+use kn_service::{Exit, Process, Routes, Service, SignalSender, Signals, Timings};
+use reqwest::{Method, StatusCode};
+use serde_json::{Value, json};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinHandle;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::{self, Message};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use uuid::Uuid;
+
+use crate::collections::Scopes;
+use crate::tenancy::CoreSegments;
+use crate::testing::{Running, migrated, nats};
+
+const PLATFORM: Actor = Actor::Platform("test");
+const JSON_API: &str = "application/vnd.api+json";
+/// How long a test waits for a message it expects.
+const WAIT: Duration = Duration::from_secs(10);
+/// How long a test waits to be sure a message does not come.
+const QUIET: Duration = Duration::from_millis(1500);
+
+type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// One provisioned tenant.
+#[derive(Clone, Debug)]
+struct T {
+    id: TenantId,
+    slug: &'static str,
+    admin: Uuid,
+}
+
+impl T {
+    fn uuid(&self) -> Uuid {
+        self.id.as_uuid()
+    }
+
+    fn socket_path(&self) -> String {
+        format!("/{}/ws/realtime", self.slug)
+    }
+}
+
+fn record(value: Value) -> Record {
+    match value {
+        Value::Object(map) => map.into_iter().collect(),
+        other => panic!("not an object: {other}"),
+    }
+}
+
+fn id_of(record: &Record) -> Uuid {
+    Uuid::parse_str(record["id"].as_str().unwrap()).unwrap()
+}
+
+fn platform_setting(key: &str, value: &str) -> String {
+    format!(
+        "DELETE FROM setting_platform_value WHERE key = '{key}'; \
+         INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+         VALUES (gen_random_uuid(), 'platform', '{key}', '{value}', now())"
+    )
+}
+
+fn epoch_seconds() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap()
+}
+
+async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: &'static str) -> T {
+    let mut tx = db.begin_platform(PROVISION_TX).await.unwrap();
+    let new = NewTenant {
+        slug: slug.to_owned(),
+        name: format!("Tenant {slug}"),
+        edition: None,
+        admin_email: format!("admin@{slug}.example.test"),
+        admin_first_name: Some("Ada".into()),
+        admin_last_name: None,
+    };
+    let done = provisioner.provision(&mut tx, &PLATFORM, None, new).await.unwrap();
+    let id = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
+    emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+    T {
+        id,
+        slug,
+        admin: done.admin_user_id,
+    }
+}
+
+async fn connect_nats(server: &NatsServer) -> Nats {
+    let nats = Nats::connect(&server.config(), crate::BUILD.name, NatsOptions::default()).unwrap();
+    nats.wait_connected(Duration::from_secs(10)).await.unwrap();
+    nats
+}
+
+/// Two tenants (`acme`'s admin holds the platform-admin grant), `gadgets` in both, and the
+/// core process serving them.
+struct Harness {
+    tdb: TestDatabase,
+    db: Db,
+    registry: Arc<SystemCollectionRegistry>,
+    pipeline: Pipeline,
+    emitter: Emitter,
+    a: T,
+    b: T,
+    running: Running,
+    http: reqwest::Client,
+    server: Arc<NatsServer>,
+}
+
+impl Harness {
+    async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        Self::with(pool, connect, &[]).await
+    }
+
+    /// With platform settings `(key, value)` written before the process starts.
+    async fn with(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
+        let tdb = migrated(pool, connect).await;
+        for (key, value) in settings {
+            tdb.run_as_platform(&platform_setting(key, value)).await;
+        }
+        let db = tdb.db();
+        let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
+        settings.load().await.unwrap();
+        let registry = Arc::new(crate::wiring::registry().unwrap());
+        let emitter = Emitter::new(Outbox::connect(&db).await.unwrap(), || None);
+        let grants = Grants::new(db.clone(), TenantRegistry::new(db.clone()), emitter.clone());
+        let hooks = crate::wiring::hooks(&registry, &settings, &grants).unwrap();
+        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
+        let loader = Loader::new(registry.clone(), emitter.clone());
+        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
+        let a = provision(&db, &provisioner, &emitter, "acme").await;
+        let b = provision(&db, &provisioner, &emitter, "globex").await;
+        let mut tx = db.begin_platform("test-bootstrap").await.unwrap();
+        let granted = core_authz::grant::grant_platform_admin(&emitter, &mut tx, a.id, a.admin)
+            .await
+            .unwrap();
+        emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
+        let (server, nats) = nats().await;
+        let running = Running::start(db.clone(), nats).await;
+        running.wait_ready().await;
+        let h = Self {
+            tdb,
+            db,
+            registry,
+            pipeline,
+            emitter,
+            a,
+            b,
+            running,
+            http: reqwest::Client::new(),
+            server: Arc::new(server),
+        };
+        for tenant in [&h.a, &h.b] {
+            h.define_gadgets(&h.running, tenant).await;
+        }
+        h
+    }
+
+    /// `gadgets` (`name`, `size`, `note`) in `tenant`, once `running` serves it.
+    async fn define_gadgets(&self, running: &Running, tenant: &T) {
+        let body = json!({"data": {"type": "collection-definitions", "attributes": {
+        "name": "gadgets", "displayName": "Gadgets", "displayField": "name", "fields": [
+            {"name": "name", "type": "STRING", "required": true},
+            {"name": "size", "type": "INTEGER"},
+            {"name": "note", "type": "TEXT"}
+        ]}}});
+        let path = format!("/{}/api/collection-definitions", tenant.slug);
+        let (status, body) = self
+            .call(running, Method::POST, &path, tenant, tenant.admin, Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        self.served(running, tenant, "gadgets").await;
+    }
+
+    /// Waits until `running` lists `collection` of `tenant`.
+    async fn served(&self, running: &Running, tenant: &T, collection: &str) {
+        let path = format!("/{}/api/{collection}", tenant.slug);
+        let started = Instant::now();
+        loop {
+            let (status, _) = self.call(running, Method::GET, &path, tenant, tenant.admin, None).await;
+            if status == StatusCode::OK {
+                return;
+            }
+            assert!(started.elapsed() < WAIT, "{collection} not served: {status}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    async fn call(
+        &self,
+        running: &Running,
+        method: Method,
+        path: &str,
+        tenant: &T,
+        user: Uuid,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let assertion = running.assertion(tenant.uuid(), Some(user), method.as_str(), path);
+        let mut request = self
+            .http
+            .request(method, running.url(path))
+            .header(kn_service::assertion::HEADER, assertion);
+        if let Some(body) = body {
+            request = request.header("content-type", JSON_API).body(body.to_string());
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status();
+        let bytes = response.bytes().await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    /// Creates a gadget through the record API as `tenant`'s admin; its id.
+    async fn create(&self, tenant: &T, attributes: Value) -> String {
+        let path = format!("/{}/api/gadgets", tenant.slug);
+        let body = json!({"data": {"type": "gadgets", "attributes": attributes}});
+        let (status, body) = self
+            .call(&self.running, Method::POST, &path, tenant, tenant.admin, Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"]["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn update(&self, tenant: &T, id: &str, attributes: Value) {
+        let path = format!("/{}/api/gadgets/{id}", tenant.slug);
+        let body = json!({"data": {"type": "gadgets", "id": id, "attributes": attributes}});
+        let (status, body) = self
+            .call(&self.running, Method::PATCH, &path, tenant, tenant.admin, Some(body))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    async fn delete(&self, tenant: &T, id: &str) {
+        let path = format!("/{}/api/gadgets/{id}", tenant.slug);
+        let (status, body) = self
+            .call(&self.running, Method::DELETE, &path, tenant, tenant.admin, None)
+            .await;
+        assert!(status.is_success(), "{status} {body}");
+    }
+
+    async fn scope(&self, tenant: &T) -> TenantScope {
+        TenantRegistry::new(self.db.clone())
+            .scope(tenant.id)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    async fn profile(&self, tenant: &T, name: &str) -> Uuid {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT id FROM profile WHERE tenant_id = $1 AND name = $2")
+            .bind(tenant.uuid())
+            .bind(name)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    /// A pipeline write of `kind` in `tenant` by `actor`, committed: create (`id` `None`) or
+    /// update.
+    async fn write(&self, tenant: &T, actor: &Actor, kind: &str, id: Option<Uuid>, body: Value) -> Record {
+        let scope = self.scope(tenant).await;
+        let mut tx = self.db.begin_tenant(&scope).await.unwrap();
+        let request = Request {
+            actor,
+            correlation_id: None,
+        };
+        let collection = self.registry.get(kind).unwrap();
+        let written = match id {
+            None => self
+                .pipeline
+                .create(&mut Tx::Tenant(&mut tx), &request, collection, record(body))
+                .await
+                .unwrap(),
+            Some(id) => self
+                .pipeline
+                .update(&mut Tx::Tenant(&mut tx), &request, collection, id, record(body))
+                .await
+                .unwrap(),
+        };
+        self.emitter.outbox().commit(tx, written.pending).await.unwrap();
+        written.record
+    }
+
+    /// A user of `tenant` on `profile`.
+    async fn user(&self, tenant: &T, email: &str, profile: &str) -> Uuid {
+        let profile = self.profile(tenant, profile).await;
+        let body = json!({"email": email, "firstName": "Test", "lastName": "User", "profileId": profile});
+        id_of(&self.write(tenant, &PLATFORM, USERS, None, body).await)
+    }
+
+    /// Moves `user` to `profile`.
+    async fn reassign(&self, tenant: &T, user: Uuid, profile: &str) {
+        let profile = self.profile(tenant, profile).await;
+        self.write(tenant, &PLATFORM, USERS, Some(user), json!({"profileId": profile}))
+            .await;
+    }
+
+    /// A socket to `running` as `user` of `tenant`, its credential expiring in an hour.
+    async fn socket(&self, running: &Running, tenant: &T, user: Uuid) -> Ws {
+        let cexp = epoch_seconds() + 3600;
+        let jti = Uuid::now_v7().to_string();
+        open(running, tenant, user, cexp, &jti, true).await.unwrap()
+    }
+}
+
+/// A socket handshake to `running`; `subprotocol` offers `kn.realtime.v1`.
+async fn open(
+    running: &Running,
+    tenant: &T,
+    user: Uuid,
+    cexp: i64,
+    jti: &str,
+    subprotocol: bool,
+) -> Result<Ws, tungstenite::Error> {
+    let path = tenant.socket_path();
+    let assertion = running
+        .signer
+        .for_socket(crate::AUDIENCE, tenant.uuid(), user, &path, cexp, jti);
+    handshake(running.addr, &path, &assertion, subprotocol).await
+}
+
+async fn handshake(
+    addr: std::net::SocketAddr,
+    path: &str,
+    assertion: &str,
+    subprotocol: bool,
+) -> Result<Ws, tungstenite::Error> {
+    let mut request = format!("ws://{addr}{path}").into_client_request().unwrap();
+    let headers = request.headers_mut();
+    headers.insert(kn_service::assertion::HEADER, assertion.parse().unwrap());
+    if subprotocol {
+        headers.insert(
+            "sec-websocket-protocol",
+            "kn.realtime.v1, kn.bearer.not-read-by-core".parse().unwrap(),
+        );
+    }
+    let (ws, response) = tokio_tungstenite::connect_async(request).await?;
+    assert_eq!(
+        response
+            .headers()
+            .get("sec-websocket-protocol")
+            .and_then(|v| v.to_str().ok()),
+        Some("kn.realtime.v1"),
+        "core selects kn.realtime.v1 alone"
+    );
+    Ok(ws)
+}
+
+/// The next text message within `within`; `None` on timeout. Panics on a close.
+async fn next_within(ws: &mut Ws, within: Duration) -> Option<Value> {
+    let deadline = tokio::time::Instant::now() + within;
+    loop {
+        let frame = tokio::time::timeout_at(deadline, ws.next()).await.ok()?;
+        match frame {
+            Some(Ok(Message::Text(text))) => return Some(serde_json::from_str(text.as_str()).unwrap()),
+            Some(Ok(Message::Close(frame))) => panic!("closed: {frame:?}"),
+            Some(Ok(_)) => {}
+            other => panic!("socket ended: {other:?}"),
+        }
+    }
+}
+
+async fn next(ws: &mut Ws) -> Value {
+    next_within(ws, WAIT).await.expect("a message")
+}
+
+/// Waits for the close frame; its code. Text before it is skipped.
+async fn close_code(ws: &mut Ws) -> u16 {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        let frame = tokio::time::timeout_at(deadline, ws.next())
+            .await
+            .expect("a close within the wait");
+        match frame {
+            Some(Ok(Message::Close(Some(frame)))) => return u16::from(frame.code),
+            Some(Ok(Message::Close(None))) => return 1005,
+            Some(Ok(_)) => {}
+            Some(Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed)) | None => {
+                return 1006;
+            }
+            Some(Err(e)) => panic!("socket failed: {e}"),
+        }
+    }
+}
+
+async fn send(ws: &mut Ws, message: Value) {
+    ws.send(Message::Text(message.to_string().into())).await.unwrap();
+}
+
+async fn subscribe(ws: &mut Ws, collection: &str) -> Value {
+    send(ws, json!({"type": "subscribe", "collection": collection})).await;
+    next(ws).await
+}
+
+async fn subscribed(ws: &mut Ws, collection: &str) {
+    let answer = subscribe(ws, collection).await;
+    assert_eq!(answer, json!({"type": "subscribed", "collection": collection}));
+}
+
+/// The next `record.changed`, checked to carry exactly the five members and no data (C2).
+async fn change(ws: &mut Ws) -> (String, String) {
+    let message = next(ws).await;
+    let object = message.as_object().unwrap();
+    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        ["changeType", "collection", "recordId", "timestamp", "type"],
+        "{message}"
+    );
+    assert_eq!(message["type"], "record.changed");
+    let timestamp = message["timestamp"].as_str().unwrap();
+    assert!(
+        timestamp.ends_with('Z') && timestamp.len() == "2026-11-02T10:15:30.123Z".len(),
+        "{timestamp}"
+    );
+    (
+        message["changeType"].as_str().unwrap().to_owned(),
+        message["recordId"].as_str().unwrap().to_owned(),
+    )
+}
+
+async fn quiet(ws: &mut Ws) {
+    if let Some(message) = next_within(ws, QUIET).await {
+        panic!("unexpected message: {message}");
+    }
+}
+
+// --- Handshake (C1, C9, D10) ---
+
+/// C1: without `kn.realtime.v1` the handshake answers `400` with the envelope; without an upgrade
+/// `400`; an assertion without the credential claims (an `http` route's) `401`.
+#[sqlx::test(migrations = false)]
+async fn handshake_refusals(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let jti = Uuid::now_v7().to_string();
+    let refused = open(&h.running, &h.a, h.a.admin, epoch_seconds() + 60, &jti, false)
+        .await
+        .unwrap_err();
+    let tungstenite::Error::Http(response) = refused else {
+        panic!("not an HTTP refusal: {refused:?}")
+    };
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body: Value = serde_json::from_slice(response.body().as_deref().unwrap()).unwrap();
+    assert_eq!(body["errors"][0]["code"], "BAD_REQUEST");
+    assert_eq!(body["errors"][0]["detail"], "Subprotocol kn.realtime.v1 required");
+
+    let path = h.a.socket_path();
+    let assertion = h.running.signer.for_socket(
+        crate::AUDIENCE,
+        h.a.uuid(),
+        h.a.admin,
+        &path,
+        epoch_seconds() + 60,
+        &jti,
+    );
+    let plain = h
+        .http
+        .get(h.running.url(&path))
+        .header(kn_service::assertion::HEADER, assertion)
+        .header("sec-websocket-protocol", "kn.realtime.v1")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(plain.status(), StatusCode::BAD_REQUEST);
+
+    let http_assertion = h.running.assertion(h.a.uuid(), Some(h.a.admin), "GET", &path);
+    let refused = handshake(h.running.addr, &path, &http_assertion, true)
+        .await
+        .unwrap_err();
+    let tungstenite::Error::Http(response) = refused else {
+        panic!("not an HTTP refusal: {refused:?}")
+    };
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// D10: one socket over `realtime.socket.max-per-user` is upgraded, then closed with `1013`.
+#[sqlx::test(migrations = false)]
+async fn over_the_user_limit_closes_1013(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[("realtime.socket.max-per-user", "1")]).await;
+    let mut first = h.socket(&h.running, &h.a, h.a.admin).await;
+    let mut second = h.socket(&h.running, &h.a, h.a.admin).await;
+    assert_eq!(close_code(&mut second).await, 1013);
+    subscribed(&mut first, "gadgets").await;
+}
+
+// --- Subscribe and delivery (R2–R6, C5, C11, C18, R16) ---
+
+/// C11: each replica's socket receives a change written through either replica (one broadcast
+/// consumer per replica); the latency is reported, not asserted.
+#[sqlx::test(migrations = false)]
+async fn two_instances_fan_out(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let second = Running::start(h.db.clone(), connect_nats(&h.server).await).await;
+    second.wait_ready().await;
+    h.served(&second, &h.a, "gadgets").await;
+    let mut one = h.socket(&h.running, &h.a, h.a.admin).await;
+    let mut two = h.socket(&second, &h.a, h.a.admin).await;
+    subscribed(&mut one, "gadgets").await;
+    subscribed(&mut two, "gadgets").await;
+    let mut latencies = Vec::new();
+    for n in 0..5 {
+        let started = Instant::now();
+        let id = h.create(&h.a, json!({"name": format!("g{n}"), "size": n})).await;
+        for ws in [&mut one, &mut two] {
+            assert_eq!(change(ws).await, ("CREATED".to_owned(), id.clone()));
+        }
+        latencies.push(started.elapsed());
+    }
+    latencies.sort_unstable();
+    eprintln!(
+        "realtime fan-out latency, write to both sockets: max {:?}",
+        latencies.last()
+    );
+    assert_eq!(second.stop().await, Exit::Clean);
+}
+
+/// R6: a socket receives its own tenant's changes only; R5: only of collections it subscribed
+/// to; R3: after an unsubscribe, none.
+#[sqlx::test(migrations = false)]
+async fn events_never_cross_tenants(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut ws, "gadgets").await;
+    h.create(&h.b, json!({"name": "other tenant"})).await;
+    h.user(&h.a, "someone@acme.example.test", "Standard User").await;
+    let id = h.create(&h.a, json!({"name": "own tenant"})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), id));
+    send(&mut ws, json!({"type": "unsubscribe", "collection": "gadgets"})).await;
+    assert_eq!(
+        next(&mut ws).await,
+        json!({"type": "unsubscribed", "collection": "gadgets"})
+    );
+    h.create(&h.a, json!({"name": "after unsubscribe"})).await;
+    quiet(&mut ws).await;
+}
+
+/// R16: a write that rolls back sends nothing; the next committed write is the first event.
+#[sqlx::test(migrations = false)]
+async fn rolled_back_write_sends_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut ws, "gadgets").await;
+    let scope = h.scope(&h.a).await;
+    let actor = Actor::User {
+        tenant_id: h.a.id,
+        user_id: h.a.admin,
+    };
+    let collections = UserCollections::new(h.db.clone(), Arc::new(Scopes(TenantRegistry::new(h.db.clone()))));
+    collections.load().await.unwrap();
+    let engine = Engine::new(h.pipeline.clone(), collections);
+    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let gadgets = engine
+        .resolve(&mut tx, "gadgets", core_query::Fresh::Registry)
+        .await
+        .unwrap()
+        .collection;
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let written = h
+        .pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            &gadgets,
+            record(json!({"name": "rolled back"})),
+        )
+        .await
+        .unwrap();
+    drop(written);
+    tx.rollback().await.unwrap();
+    let id = h.create(&h.a, json!({"name": "committed"})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), id));
+}
+
+/// C18: one record's changes reach a socket in commit order.
+#[sqlx::test(migrations = false)]
+async fn per_record_order_is_commit_order(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut ws, "gadgets").await;
+    let id = h.create(&h.a, json!({"name": "ordered", "size": 0})).await;
+    for size in 1..=5 {
+        h.update(&h.a, &id, json!({"size": size})).await;
+    }
+    h.delete(&h.a, &id).await;
+    let mut seen = Vec::new();
+    for _ in 0..7 {
+        let (change_type, record) = change(&mut ws).await;
+        assert_eq!(record, id);
+        seen.push(change_type);
+    }
+    let mut expected = vec!["CREATED".to_owned()];
+    expected.extend(std::iter::repeat_n("UPDATED".to_owned(), 5));
+    expected.push("DELETED".to_owned());
+    assert_eq!(seen, expected);
+}
+
+/// C5: a subscribe is answered as a list read of the collection is (`200` → `subscribed`,
+/// `403` → `FORBIDDEN`, `404` → `NOT_FOUND`, with the list's detail), for users on several
+/// profiles and collections.
+#[sqlx::test(migrations = false)]
+async fn subscribe_decision_equals_list_decision(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let standard = h.user(&h.a, "standard@acme.example.test", "Standard User").await;
+    let administrator = h.user(&h.a, "sysadmin@acme.example.test", "System Administrator").await;
+    let collections = ["gadgets", "setting-values", "users", "profiles", "no-such-collection"];
+    let mut outcomes = Vec::new();
+    for user in [h.a.admin, standard, administrator] {
+        let mut ws = h.socket(&h.running, &h.a, user).await;
+        for collection in collections {
+            let path = format!("/{}/api/{collection}", h.a.slug);
+            let (status, body) = h.call(&h.running, Method::GET, &path, &h.a, user, None).await;
+            let answer = subscribe(&mut ws, collection).await;
+            match status {
+                StatusCode::OK => {
+                    assert_eq!(answer, json!({"type": "subscribed", "collection": collection}));
+                }
+                StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => {
+                    let code = if status == StatusCode::FORBIDDEN {
+                        "FORBIDDEN"
+                    } else {
+                        "NOT_FOUND"
+                    };
+                    assert_eq!(
+                        answer,
+                        json!({"type": "error", "code": code,
+                            "detail": body["errors"][0]["detail"], "collection": collection}),
+                        "{collection}"
+                    );
+                }
+                other => panic!("{collection}: list answered {other}"),
+            }
+            outcomes.push(status);
+        }
+    }
+    for status in [StatusCode::OK, StatusCode::FORBIDDEN, StatusCode::NOT_FOUND] {
+        assert!(outcomes.contains(&status), "the corpus covers {status}");
+    }
+}
+
+// --- Closes (C9, R11) ---
+
+/// R11: the socket closes with `4001` when the access token (`cexp`) expires.
+#[sqlx::test(migrations = false)]
+async fn closes_4001_at_cexp(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let jti = Uuid::now_v7().to_string();
+    let mut ws = open(&h.running, &h.a, h.a.admin, epoch_seconds() + 2, &jti, true)
+        .await
+        .unwrap();
+    subscribed(&mut ws, "gadgets").await;
+    let started = Instant::now();
+    assert_eq!(close_code(&mut ws).await, 4001);
+    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+}
+
+/// C9: a revoked token's socket closes with `4001` (the revocation view, as the edge's).
+#[sqlx::test(migrations = false)]
+async fn revoked_token_closes_4001(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let jti = Uuid::now_v7().to_string();
+    let cexp = epoch_seconds() + 3600;
+    let mut ws = open(&h.running, &h.a, h.a.admin, cexp, &jti, true).await.unwrap();
+    let mut other = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut ws, "gadgets").await;
+    subscribed(&mut other, "gadgets").await;
+    let nats = connect_nats(&h.server).await;
+    let bucket = nats.jetstream().get_key_value("KN_REVOCATIONS").await.unwrap();
+    let marker = kn_revocation::Marker {
+        revoked_at_ms: kn_revocation::now_ms(),
+        expires_at_ms: cexp * 1000 + 60_000,
+    };
+    bucket
+        .put(
+            kn_revocation::jwt_key(&jti),
+            serde_json::to_vec(&marker).unwrap().into(),
+        )
+        .await
+        .unwrap();
+    let started = Instant::now();
+    assert_eq!(close_code(&mut ws).await, 4001);
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    let id = h.create(&h.a, json!({"name": "still open"})).await;
+    assert_eq!(change(&mut other).await, ("CREATED".to_owned(), id));
+}
+
+/// C9: a user set `INACTIVE` (a principal invalidation) has its sockets closed with `4001`.
+#[sqlx::test(migrations = false)]
+async fn inactive_user_closes_4001(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let member = h.user(&h.a, "member@acme.example.test", "Standard User").await;
+    let mut ws = h.socket(&h.running, &h.a, member).await;
+    let mut admin = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut ws, "gadgets").await;
+    subscribed(&mut admin, "gadgets").await;
+    h.write(&h.a, &PLATFORM, USERS, Some(member), json!({"status": "INACTIVE"}))
+        .await;
+    assert_eq!(close_code(&mut ws).await, 4001);
+    let id = h.create(&h.a, json!({"name": "admin still sees it"})).await;
+    assert_eq!(change(&mut admin).await, ("CREATED".to_owned(), id));
+}
+
+/// C9: a user moved to a profile without `API_ACCESS` has its sockets closed with `4001`.
+#[sqlx::test(migrations = false)]
+async fn lost_api_access_closes_4001(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let member = h.user(&h.a, "member@acme.example.test", "Standard User").await;
+    let mut ws = h.socket(&h.running, &h.a, member).await;
+    subscribed(&mut ws, "gadgets").await;
+    h.reassign(&h.a, member, "Read Only").await;
+    assert_eq!(close_code(&mut ws).await, 4001);
+}
+
+/// C9: a suspended tenant's sockets close with `4001`; another tenant's stay open.
+#[sqlx::test(migrations = false)]
+async fn suspended_tenant_closes_4001(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut suspended = h.socket(&h.running, &h.b, h.b.admin).await;
+    let mut other = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut suspended, "gadgets").await;
+    subscribed(&mut other, "gadgets").await;
+    let body = json!({"data": {"type": "tenants", "id": h.b.uuid(), "attributes": {"status": "SUSPENDED"}}});
+    let path = format!("/{}/api/admin/tenants/{}", h.a.slug, h.b.uuid());
+    let (status, body) = h
+        .call(&h.running, Method::PATCH, &path, &h.a, h.a.admin, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(close_code(&mut suspended).await, 4001);
+    let id = h.create(&h.a, json!({"name": "open"})).await;
+    assert_eq!(change(&mut other).await, ("CREATED".to_owned(), id));
+}
+
+/// C9: shutdown closes every socket with `1012`.
+#[sqlx::test(migrations = false)]
+async fn shutdown_closes_1012(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut ws, "gadgets").await;
+    let Harness { running, tdb, .. } = h;
+    let stopped = tokio::spawn(running.stop());
+    assert_eq!(close_code(&mut ws).await, 1012);
+    assert_eq!(stopped.await.unwrap(), Exit::Clean);
+    drop(tdb);
+}
+
+/// C9: more than `realtime.socket.client-messages-per-minute` messages close with `1008`; a
+/// message over `realtime.socket.max-message-bytes` with `1009`; a binary frame with `1003`.
+#[sqlx::test(migrations = false)]
+async fn rate_limit_closes_1008(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(
+        pool,
+        connect,
+        &[
+            ("realtime.socket.client-messages-per-minute", "10"),
+            ("realtime.socket.max-message-bytes", "256"),
+        ],
+    )
+    .await;
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    for _ in 0..10 {
+        subscribed(&mut ws, "gadgets").await;
+    }
+    send(&mut ws, json!({"type": "subscribe", "collection": "gadgets"})).await;
+    assert_eq!(close_code(&mut ws).await, 1008);
+
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    send(&mut ws, json!({"type": "subscribe", "collection": "x".repeat(300)})).await;
+    assert_eq!(close_code(&mut ws).await, 1009);
+
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    ws.send(Message::Binary(vec![1, 2, 3].into())).await.unwrap();
+    assert_eq!(close_code(&mut ws).await, u16::from(CloseCode::Unsupported));
+}
+
+/// The protocol's error messages keep today's texts and leave the socket open.
+#[sqlx::test(migrations = false)]
+async fn invalid_messages_answer_errors(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    ws.send(Message::Text("[]".into())).await.unwrap();
+    assert_eq!(
+        next(&mut ws).await,
+        json!({"type": "error", "code": "INVALID_MESSAGE", "detail": "Message must be a JSON object"})
+    );
+    send(&mut ws, json!({"type": "ping"})).await;
+    assert_eq!(
+        next(&mut ws).await,
+        json!({"type": "error", "code": "UNKNOWN_TYPE", "detail": "Unknown message type: ping"})
+    );
+    subscribed(&mut ws, "gadgets").await;
+}
+
+// --- Resync and scope changes (C12, C15) ---
+
+/// C12: a `reloaded` of the record consumer (a NATS restart loses the ephemeral consumer)
+/// sends `resync` to every socket; deliveries continue after it.
+#[sqlx::test(migrations = false)]
+async fn reloaded_sends_resync(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut ws, "gadgets").await;
+    let server = h.server.clone();
+    tokio::task::spawn_blocking(move || server.restart()).await.unwrap();
+    let mut resynced = false;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !resynced && Instant::now() < deadline {
+        if let Some(message) = next_within(&mut ws, Duration::from_secs(1)).await {
+            resynced = message == json!({"type": "resync"});
+        }
+    }
+    assert!(resynced, "no resync after the consumer was lost");
+    h.running.wait_ready().await;
+    let started = Instant::now();
+    loop {
+        let path = format!("/{}/api/gadgets", h.a.slug);
+        let body = json!({"data": {"type": "gadgets", "attributes": {"name": "after the restart"}}});
+        let (status, _) = h
+            .call(&h.running, Method::POST, &path, &h.a, h.a.admin, Some(body))
+            .await;
+        if status == StatusCode::CREATED {
+            break;
+        }
+        assert!(started.elapsed() < WAIT, "no write after the restart: {status}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let message = next_within(&mut ws, Duration::from_secs(20)).await.unwrap();
+    assert!(
+        message["type"] == "record.changed" || message["type"] == "resync",
+        "{message}"
+    );
+}
+
+/// C15: a user who loses read on a subscribed collection (a profile change: the principal
+/// invalidation's recompute) gets `FORBIDDEN` with the list's detail, and the subscription
+/// ends; its other subscriptions stay.
+#[sqlx::test(migrations = false)]
+async fn lost_read_access_sends_forbidden_and_unsubscribes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let member = h.user(&h.a, "member@acme.example.test", "System Administrator").await;
+    let mut ws = h.socket(&h.running, &h.a, member).await;
+    subscribed(&mut ws, "setting-values").await;
+    subscribed(&mut ws, "gadgets").await;
+    h.reassign(&h.a, member, "Standard User").await;
+    let path = format!("/{}/api/setting-values", h.a.slug);
+    let (status, body) = h.call(&h.running, Method::GET, &path, &h.a, member, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        next(&mut ws).await,
+        json!({"type": "error", "code": "FORBIDDEN", "detail": body["errors"][0]["detail"],
+            "collection": "setting-values"})
+    );
+    let id = h.create(&h.a, json!({"name": "still subscribed"})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), id));
+}
+
+/// C15: a deactivated collection (a tenant `ConfigChanged`'s recompute) sends `NOT_FOUND` and
+/// ends the subscription.
+#[sqlx::test(migrations = false)]
+async fn deleted_collection_sends_not_found(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut ws, "gadgets").await;
+    let mut admin = h.tdb.admin().await;
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'gadgets'")
+        .bind(h.a.uuid())
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let actor = Actor::User {
+        tenant_id: h.a.id,
+        user_id: h.a.admin,
+    };
+    h.write(&h.a, &actor, COLLECTIONS, Some(id), json!({"active": false}))
+        .await;
+    let message = next(&mut ws).await;
+    assert_eq!(message["type"], "error", "{message}");
+    assert_eq!(message["code"], "NOT_FOUND", "{message}");
+    assert_eq!(message["collection"], "gadgets", "{message}");
+}
+
+// --- The per-event check behind a narrowing gate (C3) ---
+
+/// Core's gate, with an access hook that narrows reads of `gadgets` to `size >= min` (as
+/// slices 14 and 25 will).
+struct NarrowGate {
+    inner: RecordGate,
+    min: Arc<Mutex<Option<i64>>>,
+}
+
+impl Gate for NarrowGate {
+    type Identity = <RecordGate as Gate>::Identity;
+    type Caller = <RecordGate as Gate>::Caller;
+
+    fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Self::Identity, ApiError>> {
+        self.inner.identify(head)
+    }
+
+    fn scope(&self, identity: &Self::Identity) -> TenantScope {
+        self.inner.scope(identity)
+    }
+
+    fn caller<'a>(
+        &'a self,
+        identity: &'a Self::Identity,
+        tx: &'a mut TenantTx<'_>,
+    ) -> BoxFuture<'a, Result<Self::Caller, ApiError>> {
+        self.inner.caller(identity, tx)
+    }
+
+    fn access<'a>(
+        &'a self,
+        caller: &'a Self::Caller,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a Collection,
+        operation: Operation,
+    ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
+        Box::pin(async move {
+            let scope = self.inner.access(caller, tx, collection, operation).await?;
+            let min = *self.min.lock().unwrap();
+            Ok(match min {
+                Some(min) if collection.name() == "gadgets" && operation == Operation::Read => {
+                    ReadScope::Rows(vec![Condition::Compare {
+                        field: query_field(collection, "size").unwrap(),
+                        op: Operator::Gte,
+                        value: Typed::Integer(min),
+                    }])
+                }
+                _ => scope,
+            })
+        })
+    }
+
+    fn holds(&self, caller: &Self::Caller, permission: &str) -> bool {
+        self.inner.holds(caller, permission)
+    }
+
+    fn subject(&self, identity: &Self::Identity) -> Option<Uuid> {
+        self.inner.subject(identity)
+    }
+
+    fn credential(&self, identity: &Self::Identity) -> Option<Credential> {
+        self.inner.credential(identity)
+    }
+
+    fn actor(&self, caller: &Self::Caller) -> Option<Actor> {
+        self.inner.actor(caller)
+    }
+}
+
+/// A realtime service behind [`NarrowGate`] on its own loopback port, beside the core process
+/// (which writes and relays the events).
+struct Narrowed {
+    addr: std::net::SocketAddr,
+    signer: TestSigner,
+    stop: SignalSender,
+    task: JoinHandle<Exit>,
+}
+
+impl Narrowed {
+    async fn start(h: &Harness, min: i64) -> Self {
+        let tenants = TenantRegistry::new(h.db.clone());
+        tenants.load().await.unwrap();
+        let settings = crate::settings::over(&h.db, &tenants);
+        settings.load().await.unwrap();
+        let collections = UserCollections::new(h.db.clone(), Arc::new(Scopes(tenants.clone())));
+        collections.load().await.unwrap();
+        let signer = TestSigner::new();
+        let auth = Authenticator::new(
+            Verifier::new(signer.keys(), crate::AUDIENCE),
+            tenants.clone(),
+            h.db.clone(),
+        );
+        let gate = NarrowGate {
+            inner: RecordGate::new(auth, h.db.clone()),
+            min: Arc::new(Mutex::new(Some(min))),
+        };
+        let routable_tenants = tenants.clone();
+        let realtime = Realtime::new(Parts {
+            gate,
+            engine: Engine::new(h.pipeline.clone(), collections),
+            db: h.db.clone(),
+            settings: settings.clone(),
+            routable: Arc::new(move |tenant| routable_tenants.get(tenant).is_some_and(|t| t.is_routable())),
+        });
+        let nats = connect_nats(&h.server).await;
+        let (startup, background) = realtime.tasks(nats, crate::settings::broadcast(&settings));
+        let routes = Realtime::<NarrowGate>::add(Routes::new()).with_state(realtime);
+        let mut service = Service::new("realtime-test", routes);
+        for task in startup {
+            service = service.startup_task(task);
+        }
+        for task in background {
+            service = service.background_task(task);
+        }
+        let timings = Timings {
+            drain_delay: Duration::ZERO,
+            ..Timings::default()
+        };
+        let process = Process::new(crate::BUILD).timings(timings).service(service);
+        let readiness = process.readiness();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop, signals) = Signals::channel();
+        let task = tokio::spawn(process.run(vec![listener], signals));
+        tokio::time::timeout(WAIT, async {
+            while !readiness.is_ready() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        Self {
+            addr,
+            signer,
+            stop,
+            task,
+        }
+    }
+
+    async fn socket(&self, tenant: &T, user: Uuid) -> Ws {
+        let path = tenant.socket_path();
+        let jti = Uuid::now_v7().to_string();
+        let assertion = self.signer.for_socket(
+            crate::AUDIENCE,
+            tenant.uuid(),
+            user,
+            &path,
+            epoch_seconds() + 3600,
+            &jti,
+        );
+        let mut ws = handshake(self.addr, &path, &assertion, true).await.unwrap();
+        subscribed(&mut ws, "gadgets").await;
+        ws
+    }
+
+    async fn stop(self) {
+        self.stop.send();
+        assert_eq!(self.task.await.unwrap(), Exit::Clean);
+    }
+}
+
+/// A note long enough that the record event is stored slim (`events.max-payload-bytes`): no
+/// images, so the check cannot decide.
+fn long_note() -> String {
+    "n".repeat(3000)
+}
+
+/// C3: with a narrowing read scope, an event is delivered when the record is in the
+/// subscriber's view after (or, for an update, before) the change; else it is not.
+#[sqlx::test(migrations = false)]
+async fn narrowing_hook_filters_events(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let narrowed = Narrowed::start(&h, 5).await;
+    let mut ws = narrowed.socket(&h.a, h.a.admin).await;
+    h.create(&h.a, json!({"name": "small", "size": 1})).await;
+    let big = h.create(&h.a, json!({"name": "big", "size": 9})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), big.clone()));
+    // Leaving the view is a change the subscriber must see; outside it, none.
+    h.update(&h.a, &big, json!({"size": 2})).await;
+    assert_eq!(change(&mut ws).await, ("UPDATED".to_owned(), big.clone()));
+    h.update(&h.a, &big, json!({"size": 3})).await;
+    h.delete(&h.a, &big).await;
+    let marker = h.create(&h.a, json!({"name": "marker", "size": 7})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), marker));
+    narrowed.stop().await;
+}
+
+/// C3: an undecidable `CREATED` (a slim event) is re-read as the subscriber with its scope:
+/// delivered when readable, not when outside the view.
+#[sqlx::test(migrations = false)]
+async fn undecidable_create_rereads_as_subscriber(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[("events.max-payload-bytes", "2000")]).await;
+    let narrowed = Narrowed::start(&h, 5).await;
+    let mut ws = narrowed.socket(&h.a, h.a.admin).await;
+    h.create(&h.a, json!({"name": "slim small", "size": 1, "note": long_note()}))
+        .await;
+    let readable = h
+        .create(&h.a, json!({"name": "slim big", "size": 9, "note": long_note()}))
+        .await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), readable));
+    narrowed.stop().await;
+}
+
+/// C3, D9: an undecidable `DELETED` is not delivered: the record is gone, so no re-read can
+/// decide it.
+#[sqlx::test(migrations = false)]
+async fn undecidable_delete_is_not_delivered(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with(pool, connect, &[("events.max-payload-bytes", "2000")]).await;
+    let narrowed = Narrowed::start(&h, 5).await;
+    let mut ws = narrowed.socket(&h.a, h.a.admin).await;
+    let slim = h
+        .create(&h.a, json!({"name": "slim big", "size": 9, "note": long_note()}))
+        .await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), slim.clone()));
+    h.delete(&h.a, &slim).await;
+    let marker = h.create(&h.a, json!({"name": "marker", "size": 7})).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), marker));
+    narrowed.stop().await;
+}

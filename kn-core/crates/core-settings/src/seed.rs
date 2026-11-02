@@ -1,6 +1,6 @@
 //! The seeded definitions against the spec (spec p1/04 R10, C1): the tables below are copied
 //! from the spec's "Seeded definitions" table and Appendix A, and from the Settings tables of the
-//! later slices that seed core settings (spec p1/06). A change to a default changes the
+//! later slices that seed core settings (spec p1/06, p2/02). A change to a default changes the
 //! spec and this table in the same PR.
 
 #[cfg(test)]
@@ -126,6 +126,28 @@ mod tests {
         ("ui.map.style", r#"null"#, "P N", "client", false),
         ("ui.map.access-token", r#"null"#, "P N", "client", false),
         ("ui.map.zoom", r#"null"#, "P N", "client", false),
+        // Spec p2/02 → Settings.
+        ("realtime.socket.max-per-tenant", r#"100"#, "P T N", "admin", true),
+        ("realtime.socket.max-per-user", r#"20"#, "P T N", "admin", true),
+        ("realtime.socket.max-per-process", r#"10000"#, "P", "platform", false),
+        ("realtime.socket.max-subscriptions", r#"50"#, "P T N", "admin", true),
+        ("realtime.socket.max-message-bytes", r#"4096"#, "P", "platform", false),
+        (
+            "realtime.socket.client-messages-per-minute",
+            r#"300"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("realtime.socket.send-queue-messages", r#"256"#, "P", "platform", false),
+        ("realtime.socket.ping-interval-ms", r#"30000"#, "P", "platform", false),
+        (
+            "realtime.delivery.max-concurrent-reads",
+            r#"32"#,
+            "P",
+            "platform",
+            false,
+        ),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

@@ -1,0 +1,71 @@
+# The realtime socket (spec p2/02)
+
+kn-dev `specs/p2/02-realtime.md` is the contract; kn-protocol `asyncapi/realtime.v1.yaml` holds
+the messages. This page is how kn-core builds it.
+
+## Where things are
+
+| Piece | Code |
+|---|---|
+| Route, handshake, socket task | `core_realtime::hub` (`Realtime::add`, `handshake`, `serve`, `run`) |
+| Messages, codes, texts, close codes | `core_realtime::protocol` |
+| Sockets, limits, routing index | `core_realtime::registry` (`Registry`: `admit`, `subscribe`, `targets`, `held`) |
+| Per-event check | `core_realtime::check` (the spec's table) over `core_query::eval` |
+| Send queue, liveness, rate | `core_realtime::socket` |
+| Settings | `core_realtime::settings`; definitions in `metadata/system/platform/setting-definitions.json` |
+| Wiring in `serve` | `kn_core::realtime` (`service`, `follow`), `service_on`, `routes::CoreState` |
+| Integration tests | `kn_core::realtime::it` |
+
+## A socket's life
+
+1. **Handshake** (`handshake`): the gate identifies the caller (the assertion against the URL's
+   slug), requires `Assertion::credential` (`cexp`, `cjti`, set only on the edge's `ws` route)
+   and a subject, then `read_decisions(&[], "API_ACCESS")`: `401` when the user is not `ACTIVE`,
+   `403` without `API_ACCESS`. Then `kn.realtime.v1` must be offered (`400 BAD_REQUEST`,
+   `Subprotocol kn.realtime.v1 required`) and the request must be an upgrade (`400`). Core
+   selects `kn.realtime.v1` alone; it never reads the `kn.bearer.*` entry (the edge did).
+2. **Admission** (inside `on_upgrade`): the connection limits (`max-per-tenant`,
+   `max-per-user` from the tenant's view, `max-per-process`); over one, close `1013` right after
+   the `101`, so a browser can see why.
+3. **Messages**: `subscribe` runs `read_decisions` for that collection (the list path's decision)
+   and registers `{collection, scope}` before `subscribed` is queued; `unsubscribe` always
+   answers `unsubscribed`.
+4. **Close**: `4001` at `cexp` (a per-socket timer) or when the revocation sweep (every 250 ms,
+   `RevocationView` on `KN_REVOCATIONS`) finds `j.<cjti>`; `4001` when the recompute finds the
+   user not `ACTIVE`, without `API_ACCESS`, or the tenant no longer routable; `1008` over the
+   message rate, `1009` over the size, `1003` on a binary frame; `1012` at shutdown; a socket
+   silent for two ping intervals is dropped.
+
+## Delivery
+
+- One ordered broadcast consumer per replica on `KELTA_RECORDS` (`kelta.record.changed.>`) and
+  one on `KN_INVAL` (`kn.inval.principal.>`), subscribed by the startup task `realtime
+  consumers`, run by the background task `realtime events`.
+- An event nobody on the replica subscribes to is dropped before its payload is decoded.
+- The check runs once per (event, user). `Deliver` queues the five-member `record.changed`;
+  `NoAccess` drops it; `Undecidable` (a slim event, a field the images lack, a `JSON` condition)
+  re-reads the record by id as the subscriber with the subscription's scope (`Engine::readable`,
+  at most `realtime.delivery.max-concurrent-reads` at once) — except a `DELETED`, which is not
+  delivered.
+- Every event's deliveries finish before the next event's start: a socket sees one record's
+  changes in commit order.
+- A full send queue is cleared and replaced by one `resync`; the record consumer's `reloaded`
+  sends `resync` to every socket.
+
+## Scope changes (rule 3)
+
+`Realtime::on_config` is registered by `kn_core::realtime::follow` **after** every other handler
+on each config name (the package's config-kind collections, `tenants`, and the dispatcher's own
+names), so it runs once the replica applied the change. A tenant delivery recomputes that
+tenant's sockets, `reloaded` all of them; every delivery closes the sockets of tenants no longer
+routable. A `kn.inval.principal.<user>` recomputes that user's sockets. The recompute is one
+`read_decisions` per user: `FORBIDDEN` / `NOT_FOUND` for a collection sends that `error` and
+ends the subscription.
+
+## Adding to it
+
+- A new authorization rule on reads belongs in the gate's access stage, as a `ReadScope`
+  condition: the subscribe and the per-event check follow. A new condition operator joins
+  `core_query::eval` and its corpus test.
+- A new server message joins `protocol` and kn-protocol's AsyncAPI document first.
+- A new setting joins `settings`, the definitions file and `core_settings::seed`'s table.

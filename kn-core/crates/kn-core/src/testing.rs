@@ -38,11 +38,15 @@ pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> 
     tdb
 }
 
-/// A NATS server with the core streams provisioned (as `migrate` leaves it), and a connection.
+/// A NATS server with the core streams and buckets provisioned (as `migrate` leaves it), and a
+/// connection.
 pub(crate) async fn nats() -> (NatsServer, Nats) {
     let (server, nats) = bare_nats().await;
     if let Err(e) = kn_nats::streams::provision(&nats, &CORE_STREAMS, StreamDecl::defaults).await {
         panic!("provision the core streams: {e}");
+    }
+    if let Err(e) = kn_nats::buckets::provision(&nats, &kn_nats::buckets::CORE_BUCKETS).await {
+        panic!("provision the core buckets: {e}");
     }
     (server, nats)
 }

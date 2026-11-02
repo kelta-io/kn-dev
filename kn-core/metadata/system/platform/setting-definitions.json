@@ -865,6 +865,159 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "realtime.socket.max-per-tenant",
+      "label": "Realtime sockets per tenant",
+      "description": "Open realtime sockets one tenant may hold on one core replica; one over answers 101, then close 1013.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "realtime.socket.max-per-user",
+      "label": "Realtime sockets per user",
+      "description": "Open realtime sockets one user may hold on one core replica; one over answers 101, then close 1013.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "realtime.socket.max-per-process",
+      "label": "Realtime sockets per replica",
+      "description": "Open realtime sockets one core replica holds; one over answers 101, then close 1013.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.socket.max-subscriptions",
+      "label": "Realtime subscriptions per socket",
+      "description": "Collections one realtime socket may subscribe to; one more answers the error SUBSCRIPTION_LIMIT.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "realtime.socket.max-message-bytes",
+      "label": "Realtime message size",
+      "description": "Largest client message, in bytes; a larger one closes the socket with 1009.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 65536
+      },
+      "default": 4096,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.socket.client-messages-per-minute",
+      "label": "Realtime client message rate",
+      "description": "Client messages one socket may send per minute; one more closes the socket with 1008.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 100000
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.socket.send-queue-messages",
+      "label": "Realtime send queue",
+      "description": "Messages queued for one socket; a full queue is replaced by one resync.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 65536
+      },
+      "default": 256,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.socket.ping-interval-ms",
+      "label": "Realtime ping interval",
+      "description": "Interval of the server's pings; a socket silent for two intervals is dropped. Keep it below half of edge.upstream.ws-idle-timeout-ms.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 5000,
+        "maximum": 300000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.delivery.max-concurrent-reads",
+      "label": "Realtime re-reads in flight",
+      "description": "Re-reads of events the per-event check cannot decide, in flight on one core replica.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 32,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

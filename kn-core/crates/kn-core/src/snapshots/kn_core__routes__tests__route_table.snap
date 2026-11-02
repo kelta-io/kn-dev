@@ -40,6 +40,7 @@ POST /{slug}/api/admin/setting-values
 GET /{slug}/api/admin/setting-values/{id}
 PATCH /{slug}/api/admin/setting-values/{id}
 DELETE /{slug}/api/admin/setting-values/{id}
+GET /{slug}/ws/realtime
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}
 GET /{slug}/api/{collection}/{id}

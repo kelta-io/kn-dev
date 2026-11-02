@@ -1,0 +1,908 @@
+//! The realtime service of one core replica: the handshake, each socket's task, the delivery of
+//! record events, the scope recompute, expiry and revocation, and shutdown.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection};
+use axum::extract::{FromRef, State};
+use axum::http::{StatusCode, header};
+use axum::response::Response;
+use core_api::{ApiError, Gate, ReadDecisions, read_decisions};
+use core_events::ConfigDelivery;
+use core_query::Engine;
+use core_settings::api::RequestHead;
+use futures::{SinkExt as _, StreamExt as _};
+use kn_config::Live;
+use kn_db::{Db, TenantId};
+use kn_nats::streams::{KELTA_RECORDS, KN_INVAL};
+use kn_nats::{Broadcast, BroadcastSettings, Delivery, Nats, Received};
+use kn_revocation::{Follower, RevocationView, jwt_key, now_ms};
+use kn_service::{BackgroundTask, BoxError, RequestId, Routes, StartupTask};
+use kn_settings::Settings;
+use tokio::sync::Notify;
+use tokio::time::{Instant, MissedTickBehavior};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::check::{self, Images, Verdict};
+use crate::consumer::{self, PRINCIPAL_SUBJECTS, RECORD_SUBJECTS, RecordEvent};
+use crate::metrics::{Filtered, Metrics};
+use crate::protocol::{self, ClientMessage, ErrorMessage, SUBPROTOCOL, close};
+use crate::registry::{Held, Registry, SocketId, Subscription};
+use crate::settings as keys;
+use crate::socket::{Liveness, Outgoing, Pushed, Rate, SendQueue};
+
+/// The socket's route, after the tenant's slug (spec p2/02; core's `realtime.socket` route).
+pub const ROUTE_PATH: &str = "/{slug}/ws/realtime";
+
+/// The permission a socket's user must keep (the route's permission).
+const API_ACCESS: &str = "API_ACCESS";
+
+/// How often the sweep checks every socket's token against the revocation view (the
+/// revocation bound is 1 s, spec p1/09b).
+const SWEEP_EVERY: Duration = Duration::from_millis(250);
+
+/// The longest a shutdown waits for the sockets' close frames.
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(5);
+
+/// The library's frame limit; a frame between the setting and this is refused by the socket's
+/// own check with `1009` and a clean close.
+const LIBRARY_MAX_MESSAGE: usize = 65_536;
+
+/// What [`Realtime`] is built from.
+pub struct Parts<G> {
+    /// The record routes' gate: the same identity, caller and access stage.
+    pub gate: G,
+    /// The record engine: the collection lookup and the re-read.
+    pub engine: Engine,
+    /// The pool.
+    pub db: Db,
+    /// The settings.
+    pub settings: Settings,
+    /// Whether a tenant is routable (the tenant registry's answer).
+    pub routable: Arc<dyn Fn(TenantId) -> bool + Send + Sync>,
+}
+
+struct Inner<G: Gate> {
+    gate: G,
+    engine: Engine,
+    db: Db,
+    settings: Settings,
+    routable: Arc<dyn Fn(TenantId) -> bool + Send + Sync>,
+    registry: Registry<G::Identity>,
+    revocations: RevocationView,
+    reads: Bounded,
+    metrics: Metrics,
+    shutdown: CancellationToken,
+    slots: Mutex<Slots>,
+}
+
+#[derive(Default)]
+struct Slots {
+    records: Option<Broadcast>,
+    principals: Option<Broadcast>,
+    follower: Option<Follower>,
+}
+
+/// The realtime service. Cheap to clone; every clone is the same service.
+pub struct Realtime<G: Gate> {
+    inner: Arc<Inner<G>>,
+}
+
+impl<G: Gate> Clone for Realtime<G> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+impl<G: Gate> std::fmt::Debug for Realtime<G> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Realtime")
+            .field("sockets", &self.inner.registry.sockets())
+            .finish_non_exhaustive()
+    }
+}
+
+/// At most `limit` re-reads in flight (`realtime.delivery.max-concurrent-reads`, read at each
+/// acquire).
+#[derive(Default)]
+struct Bounded {
+    in_flight: AtomicUsize,
+    freed: Notify,
+}
+
+struct Permit<'a>(&'a Bounded);
+
+impl Drop for Permit<'_> {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Ordering::AcqRel);
+        self.0.freed.notify_one();
+    }
+}
+
+impl Bounded {
+    async fn acquire(&self, limit: usize) -> Permit<'_> {
+        loop {
+            let freed = self.freed.notified();
+            let current = self.in_flight.load(Ordering::Acquire);
+            if current < limit
+                && self
+                    .in_flight
+                    .compare_exchange(current, current + 1, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+            {
+                return Permit(self);
+            }
+            freed.await;
+        }
+    }
+}
+
+/// What a socket's handshake established.
+struct Admission<I> {
+    identity: Arc<I>,
+    tenant: TenantId,
+    user: Uuid,
+    expires_at: i64,
+    jti: String,
+}
+
+/// How a socket's task ended.
+enum Ended {
+    /// A close frame was sent or received with this code.
+    Closed(u16),
+    /// No frame for two ping intervals: the connection is dropped (`closes{code="timeout"}`).
+    Timeout,
+    /// The connection failed or ended without a close frame.
+    Gone,
+}
+
+impl Ended {
+    fn label(&self) -> String {
+        match self {
+            Ended::Closed(code) => code.to_string(),
+            Ended::Timeout => "timeout".into(),
+            Ended::Gone => "1006".into(),
+        }
+    }
+}
+
+/// The `error` message of a list read's refusal, when it is one (`404` or `403`).
+fn refusal(error: &ApiError, collection: &str) -> Option<ErrorMessage> {
+    let code = match error.status() {
+        StatusCode::NOT_FOUND => protocol::NOT_FOUND,
+        StatusCode::FORBIDDEN => protocol::FORBIDDEN,
+        _ => return None,
+    };
+    let detail = error
+        .errors()
+        .first()
+        .and_then(|e| e["detail"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    Some(ErrorMessage {
+        code,
+        detail,
+        collection: Some(collection.to_owned()),
+    })
+}
+
+/// Whether the handshake offers `kn.realtime.v1` (every `Sec-WebSocket-Protocol` header read as
+/// one comma-separated list).
+fn offers_subprotocol(head: &RequestHead) -> bool {
+    head.headers
+        .get_all(header::SEC_WEBSOCKET_PROTOCOL)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|entry| entry.trim() == SUBPROTOCOL)
+}
+
+impl<G: Gate> Realtime<G>
+where
+    G::Identity: std::fmt::Debug,
+{
+    /// The service of one replica.
+    pub fn new(parts: Parts<G>) -> Self {
+        let Parts {
+            gate,
+            engine,
+            db,
+            settings,
+            routable,
+        } = parts;
+        Self {
+            inner: Arc::new(Inner {
+                gate,
+                engine,
+                db,
+                settings,
+                routable,
+                registry: Registry::default(),
+                revocations: RevocationView::new(),
+                reads: Bounded::default(),
+                metrics: Metrics::new(),
+                shutdown: CancellationToken::new(),
+                slots: Mutex::new(Slots::default()),
+            }),
+        }
+    }
+
+    /// Adds `GET /{slug}/ws/realtime`.
+    pub fn add<S>(routes: Routes<S>) -> Routes<S>
+    where
+        S: Clone + Send + Sync + 'static,
+        Realtime<G>: FromRef<S>,
+    {
+        routes.get(ROUTE_PATH, handshake::<G>)
+    }
+
+    /// Sockets open on this replica.
+    pub fn sockets(&self) -> usize {
+        self.inner.registry.sockets()
+    }
+
+    /// The revocation view the sweep reads.
+    pub fn revocations(&self) -> &RevocationView {
+        &self.inner.revocations
+    }
+
+    // --- the handshake and the socket's task ---
+
+    async fn admit(&self, head: &RequestHead) -> Result<Admission<G::Identity>, ApiError> {
+        let inner = &self.inner;
+        let identity = inner.gate.identify(head).await?;
+        // Only the edge's `ws` route sets the credential claims.
+        let credential = inner.gate.credential(&identity).ok_or_else(ApiError::unauthorized)?;
+        let user = inner.gate.subject(&identity).ok_or_else(ApiError::unauthorized)?;
+        if credential.expires_at * 1000 <= now_ms() {
+            return Err(ApiError::unauthorized());
+        }
+        let decided = read_decisions(&inner.gate, &inner.engine, &inner.db, &identity, &[], API_ACCESS).await?;
+        if !decided.holds {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "FORBIDDEN",
+                "Insufficient permissions",
+            ));
+        }
+        Ok(Admission {
+            tenant: inner.gate.scope(&identity).id(),
+            identity: Arc::new(identity),
+            user,
+            expires_at: credential.expires_at,
+            jti: credential.jti,
+        })
+    }
+
+    async fn serve(self, socket: WebSocket, admission: Admission<G::Identity>) {
+        let inner = &self.inner;
+        let platform = inner.settings.platform();
+        let tenant_view = match inner.settings.tenant(admission.tenant).await {
+            Ok(view) => view,
+            Err(_) => platform.clone(),
+        };
+        let queue = Arc::new(SendQueue::new(keys::send_queue_messages(&platform)));
+        let admitted = inner.registry.admit(
+            admission.tenant,
+            admission.user,
+            admission.jti.clone(),
+            admission.identity.clone(),
+            queue.clone(),
+            keys::limits(&tenant_view, &platform),
+        );
+        let id = match admitted {
+            Ok(id) => id,
+            Err(refused) => {
+                tracing::debug!(tenant = %admission.tenant, user = %admission.user, ?refused, "realtime socket over a connection limit");
+                let mut socket = socket;
+                let _ = socket
+                    .send(Message::Close(Some(CloseFrame {
+                        code: close::TRY_AGAIN_LATER,
+                        reason: "connection limit".into(),
+                    })))
+                    .await;
+                inner.metrics.refused("1013");
+                return;
+            }
+        };
+        inner.metrics.opened();
+        tracing::debug!(tenant = %admission.tenant, user = %admission.user, socket = id, "realtime socket open");
+        let ended = self.run(id, socket, &admission, &queue).await;
+        let removed = inner.registry.remove(id);
+        inner.metrics.closed(&ended.label(), removed);
+        tracing::debug!(tenant = %admission.tenant, user = %admission.user, socket = id, code = %ended.label(), "realtime socket closed");
+    }
+
+    async fn run(
+        &self,
+        id: SocketId,
+        socket: WebSocket,
+        admission: &Admission<G::Identity>,
+        queue: &Arc<SendQueue>,
+    ) -> Ended {
+        let inner = &self.inner;
+        let (mut sink, mut stream) = socket.split();
+        let ping_every = keys::ping_interval(&inner.settings.platform());
+        let mut ping = tokio::time::interval_at(Instant::now() + ping_every, ping_every);
+        ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut liveness = Liveness::new(Instant::now());
+        let mut rate = Rate::new();
+        let expires_in = Duration::from_millis(u64::try_from(admission.expires_at * 1000 - now_ms()).unwrap_or(0));
+        let expiry = tokio::time::sleep(expires_in);
+        tokio::pin!(expiry);
+        let closing = |code: u16, reason: &str| {
+            Message::Close(Some(CloseFrame {
+                code,
+                reason: reason.into(),
+            }))
+        };
+        loop {
+            tokio::select! {
+                biased;
+                () = inner.shutdown.cancelled() => {
+                    let _ = sink.send(closing(close::RESTART, "service restart")).await;
+                    return Ended::Closed(close::RESTART);
+                }
+                () = &mut expiry => {
+                    let _ = sink.send(closing(close::REAUTHENTICATE, "token expired")).await;
+                    return Ended::Closed(close::REAUTHENTICATE);
+                }
+                out = queue.next() => match out {
+                    Outgoing::Text(text) => {
+                        if sink.send(Message::Text(text.into())).await.is_err() {
+                            return Ended::Gone;
+                        }
+                    }
+                    Outgoing::Close(code, reason) => {
+                        let _ = sink.send(closing(code, &reason)).await;
+                        return Ended::Closed(code);
+                    }
+                },
+                _ = ping.tick() => {
+                    if liveness.is_dead(Instant::now(), ping_every) {
+                        return Ended::Timeout;
+                    }
+                    if sink.send(Message::Ping(Default::default())).await.is_err() {
+                        return Ended::Gone;
+                    }
+                }
+                frame = stream.next() => {
+                    let Some(frame) = frame else { return Ended::Gone };
+                    let platform = inner.settings.platform();
+                    let frame = match frame {
+                        Ok(frame) => frame,
+                        Err(error) => {
+                            tracing::debug!(socket = id, %error, "realtime socket read failed");
+                            // The library refuses a frame over its own limit; say why when it can.
+                            let _ = sink.send(closing(close::TOO_BIG, "message too big")).await;
+                            return Ended::Closed(close::TOO_BIG);
+                        }
+                    };
+                    liveness.seen(Instant::now());
+                    match frame {
+                        Message::Text(text) => {
+                            if rate.over(Instant::now(), keys::client_messages_per_minute(&platform)) {
+                                let _ = sink.send(closing(close::POLICY, "message rate limit")).await;
+                                return Ended::Closed(close::POLICY);
+                            }
+                            if text.len() > keys::max_message_bytes(&platform) {
+                                let _ = sink.send(closing(close::TOO_BIG, "message too big")).await;
+                                return Ended::Closed(close::TOO_BIG);
+                            }
+                            self.on_message(id, admission, queue, text.as_str()).await;
+                        }
+                        Message::Binary(_) => {
+                            let _ = sink.send(closing(close::UNSUPPORTED, "binary frames are not supported")).await;
+                            return Ended::Closed(close::UNSUPPORTED);
+                        }
+                        Message::Close(frame) => {
+                            return Ended::Closed(frame.map_or(close::NORMAL, |f| f.code));
+                        }
+                        Message::Ping(_) | Message::Pong(_) => {}
+                    }
+                }
+            }
+        }
+    }
+
+    async fn on_message(&self, id: SocketId, admission: &Admission<G::Identity>, queue: &SendQueue, text: &str) {
+        match protocol::parse(text) {
+            Err(error) => {
+                queue.push(error.text());
+            }
+            Ok(ClientMessage::Unsubscribe(name)) => {
+                if self.inner.registry.unsubscribe(id, &name) {
+                    self.inner.metrics.subscriptions(-1);
+                }
+                queue.push(protocol::unsubscribed(&name));
+            }
+            Ok(ClientMessage::Subscribe(name)) => self.subscribe(id, admission, queue, name).await,
+        }
+    }
+
+    /// The subscribe decision: the list path's read decision for the socket's caller; the
+    /// subscription is in the routing index before `subscribed` is queued.
+    async fn subscribe(&self, id: SocketId, admission: &Admission<G::Identity>, queue: &SendQueue, name: String) {
+        let inner = &self.inner;
+        let names = [name.clone()];
+        let decided = read_decisions(
+            &inner.gate,
+            &inner.engine,
+            &inner.db,
+            &admission.identity,
+            &names,
+            API_ACCESS,
+        )
+        .await;
+        let decision = match decided {
+            Ok(ReadDecisions { holds: false, .. }) => {
+                queue.close(close::REAUTHENTICATE, "access revoked");
+                return;
+            }
+            Ok(ReadDecisions { collections, .. }) => collections.into_iter().next(),
+            Err(error) if error.status() == StatusCode::UNAUTHORIZED => {
+                queue.close(close::REAUTHENTICATE, "access revoked");
+                return;
+            }
+            Err(error) => Some(Err(error)),
+        };
+        match decision {
+            Some(Ok(decision)) => {
+                let max = match inner.settings.tenant(admission.tenant).await {
+                    Ok(view) => keys::max_subscriptions(&view),
+                    Err(_) => keys::max_subscriptions(&inner.settings.platform()),
+                };
+                let before = inner.registry.collections(id).len();
+                let subscription = Subscription {
+                    collection: Arc::new(decision.collection),
+                    scope: decision.scope,
+                };
+                match inner.registry.subscribe(id, &name, subscription, max) {
+                    Ok(()) => {
+                        let after = inner.registry.collections(id).len();
+                        inner
+                            .metrics
+                            .subscriptions(i64::try_from(after).unwrap_or(0) - i64::try_from(before).unwrap_or(0));
+                        queue.push(protocol::subscribed(&name));
+                    }
+                    Err(_) => {
+                        queue.push(protocol::subscription_limit(&name).text());
+                    }
+                }
+            }
+            Some(Err(error)) => match refusal(&error, &name) {
+                Some(message) => {
+                    queue.push(message.text());
+                }
+                None => {
+                    tracing::warn!(socket = id, collection = %name, status = %error.status(), "realtime subscribe failed");
+                    queue.close(close::INTERNAL, "internal error");
+                }
+            },
+            None => {}
+        }
+    }
+
+    // --- delivery ---
+
+    /// Hands one `KELTA_RECORDS` message to the subscriptions of its tenant and collection, in
+    /// the consumer's order: an event's deliveries (re-reads included) finish before the next
+    /// event's start, so a socket sees a record's changes in commit order.
+    async fn deliver(&self, received: &Received) {
+        let inner = &self.inner;
+        let Some((tenant, collection)) = consumer::record_subject(&received.subject) else {
+            return;
+        };
+        // Nobody subscribes: dropped before the payload is decoded.
+        if !inner.registry.has_subscribers(tenant, collection) {
+            return;
+        }
+        let Some(event) = consumer::decode(&received.payload) else {
+            return;
+        };
+        if event.collection != collection {
+            tracing::warn!(subject = %received.subject, "realtime: a record event whose collection is not its subject's is skipped");
+            return;
+        }
+        let targets = inner.registry.targets(tenant, collection);
+        let text = protocol::record_changed(
+            collection,
+            event.change.as_str(),
+            &event.record_id,
+            &protocol::timestamp(event.timestamp),
+        );
+        let images = Images {
+            data: event.data.as_ref(),
+            previous: event.previous.as_ref(),
+        };
+        // One decision per (event, user): the sockets of one user share it.
+        let mut by_user: BTreeMap<Uuid, Vec<_>> = BTreeMap::new();
+        for target in targets {
+            by_user.entry(target.user).or_default().push(target);
+        }
+        let mut deliver = Vec::new();
+        let mut reread = Vec::new();
+        for (_, targets) in by_user {
+            let first = &targets[0];
+            match check::check(&first.subscription.scope, event.change, images) {
+                Verdict::Deliver => deliver.extend(targets),
+                Verdict::NoAccess => {
+                    for _ in &targets {
+                        inner.metrics.filtered(Filtered::NoAccess);
+                    }
+                }
+                Verdict::Undecidable if event.change == check::Change::Deleted => {
+                    for _ in &targets {
+                        inner.metrics.filtered(Filtered::Undecidable);
+                    }
+                }
+                Verdict::Undecidable => reread.push(targets),
+            }
+        }
+        if !reread.is_empty() {
+            let event = &event;
+            let reads = reread.into_iter().map(|targets| async move {
+                let readable = self.reread(&targets[0].identity, &targets[0].subscription, event).await;
+                (targets, readable)
+            });
+            for (targets, readable) in futures::future::join_all(reads).await {
+                match readable {
+                    Some(true) => deliver.extend(targets),
+                    Some(false) => {
+                        for _ in &targets {
+                            inner.metrics.filtered(Filtered::Undecidable);
+                        }
+                    }
+                    None => {
+                        for _ in &targets {
+                            inner.metrics.filtered(Filtered::Error);
+                        }
+                    }
+                }
+            }
+        }
+        let latency = (jiff::Timestamp::now() - event.timestamp)
+            .total(jiff::Unit::Second)
+            .unwrap_or_default();
+        for target in deliver {
+            match target.queue.push(text.clone()) {
+                Pushed::Queued => inner.metrics.delivered(latency),
+                Pushed::Overflowed(dropped) => inner.metrics.dropped(dropped),
+                Pushed::Closing => {}
+            }
+        }
+    }
+
+    /// The re-read of an event the images cannot decide: the record by id as the subscriber,
+    /// in one read `TenantTx`, with the subscription's scope. `None` when it failed.
+    async fn reread(&self, identity: &G::Identity, subscription: &Subscription, event: &RecordEvent) -> Option<bool> {
+        let inner = &self.inner;
+        let id = Uuid::try_parse(&event.record_id).ok()?;
+        let _permit = inner
+            .reads
+            .acquire(keys::max_concurrent_reads(&inner.settings.platform()))
+            .await;
+        let scope = inner.gate.scope(identity);
+        let read = async {
+            let mut tx = inner.db.begin_tenant_read(&scope).await.ok()?;
+            let readable = inner
+                .engine
+                .readable(&mut tx, &subscription.collection, &subscription.scope, id)
+                .await
+                .ok()?;
+            tx.commit().await.ok()?;
+            Some(readable)
+        };
+        let readable = read.await;
+        if readable.is_none() {
+            tracing::warn!(collection = %event.collection, "realtime re-read failed; the event is not delivered");
+        }
+        readable
+    }
+
+    /// The record consumer's `reloaded`: events may have been missed, so every socket resyncs.
+    fn resync_all(&self) {
+        let held = self.inner.registry.held(|_| true);
+        for socket in &held {
+            if let Pushed::Overflowed(dropped) = socket.queue.push(protocol::resync()) {
+                self.inner.metrics.dropped(dropped);
+            }
+        }
+        self.inner.metrics.reloaded(held.len());
+    }
+
+    // --- scope changes (rule 3: only from the config and principal handlers) ---
+
+    /// The `ConfigChanged` handler, registered after every registry's own on each config name, so
+    /// it runs once the replica applied the change: a tenant event recomputes that tenant's
+    /// scopes, `reloaded` every scope; any delivery closes the sockets of tenants no longer
+    /// routable (`4001`).
+    pub async fn on_config(&self, delivery: ConfigDelivery) -> Result<(), BoxError> {
+        self.close_unroutable();
+        if delivery.is_reloaded() {
+            self.recompute(|_| true).await;
+        } else if let Some(tenant) = delivery.tenant() {
+            self.recompute(|socket| socket.tenant == tenant).await;
+        } else {
+            keys::warn_on_ping_interval(&self.inner.settings.platform());
+        }
+        Ok(())
+    }
+
+    fn close_unroutable(&self) {
+        let routable = &self.inner.routable;
+        for socket in self.inner.registry.held(|socket| !routable(socket.tenant)) {
+            socket.queue.close(close::REAUTHENTICATE, "tenant unavailable");
+        }
+    }
+
+    /// `kn.inval.principal.<userId>`: recompute that user's sockets.
+    async fn on_principal(&self, user: Uuid) {
+        self.recompute(|socket| socket.user == user).await;
+    }
+
+    /// Recomputes the scope of every subscription of the sockets `filter` selects: per user, one
+    /// read snapshot through [`read_decisions`]. A user no longer `ACTIVE` or without
+    /// `API_ACCESS` closes with `4001`; a collection the user lost read on (`FORBIDDEN`) or that
+    /// is gone (`NOT_FOUND`) sends that `error` and ends the subscription (C15).
+    async fn recompute(&self, filter: impl Fn(&crate::registry::Socket<G::Identity>) -> bool) {
+        let inner = &self.inner;
+        let held = inner.registry.held(filter);
+        let mut users: HashMap<(TenantId, Uuid), Vec<Held<G::Identity>>> = HashMap::new();
+        for socket in held {
+            users.entry((socket.tenant, socket.user)).or_default().push(socket);
+        }
+        let limit = keys::max_concurrent_reads(&inner.settings.platform());
+        futures::stream::iter(users.into_values())
+            .for_each_concurrent(limit, |sockets| self.recompute_user(sockets))
+            .await;
+    }
+
+    async fn recompute_user(&self, sockets: Vec<Held<G::Identity>>) {
+        let inner = &self.inner;
+        let Some(first) = sockets.first() else { return };
+        let names: Vec<String> = sockets
+            .iter()
+            .flat_map(|s| s.collections.iter().cloned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let decided = read_decisions(
+            &inner.gate,
+            &inner.engine,
+            &inner.db,
+            &first.identity,
+            &names,
+            API_ACCESS,
+        )
+        .await;
+        let decisions = match decided {
+            Ok(ReadDecisions {
+                holds: true,
+                collections,
+            }) => collections,
+            Ok(_) => return close_all(&sockets, "access revoked"),
+            Err(error) if error.status() == StatusCode::UNAUTHORIZED => return close_all(&sockets, "access revoked"),
+            Err(error) => {
+                tracing::warn!(status = %error.status(), "realtime scope recompute failed; the scopes stay");
+                return;
+            }
+        };
+        let by_name: HashMap<&str, &Result<core_api::ReadDecision, ApiError>> =
+            names.iter().map(String::as_str).zip(decisions.iter()).collect();
+        for socket in &sockets {
+            for name in &socket.collections {
+                match by_name.get(name.as_str()) {
+                    Some(Ok(decision)) => inner.registry.rescope(
+                        socket.socket,
+                        name,
+                        Subscription {
+                            collection: Arc::new(decision.collection.clone()),
+                            scope: decision.scope.clone(),
+                        },
+                    ),
+                    Some(Err(error)) => {
+                        if let Some(message) = refusal(error, name) {
+                            if inner.registry.unsubscribe(socket.socket, name) {
+                                inner.metrics.subscriptions(-1);
+                            }
+                            socket.queue.push(message.text());
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
+    /// Closes every socket whose token the revocation view holds.
+    fn sweep(&self) {
+        let now = now_ms();
+        let view = &self.inner.revocations;
+        for socket in self.inner.registry.held(|s| view.is_revoked(&jwt_key(&s.jti), now)) {
+            socket.queue.close(close::REAUTHENTICATE, "token revoked");
+        }
+    }
+
+    // --- tasks ---
+
+    /// The startup tasks (readiness waits for them) and the background tasks of the realtime
+    /// service: the record consumer and the principal invalidations (one broadcast consumer each
+    /// on this replica), and the revocation view.
+    pub fn tasks(&self, nats: Nats, broadcast: Live<BroadcastSettings>) -> (Vec<StartupTask>, Vec<BackgroundTask>) {
+        let consumers = {
+            let (rt, nats, broadcast) = (self.clone(), nats.clone(), broadcast.clone());
+            StartupTask::new("realtime consumers", move || {
+                let (rt, nats, broadcast) = (rt.clone(), nats.clone(), broadcast.clone());
+                async move {
+                    let missing = rt.slots().records.is_none();
+                    if missing {
+                        let never = CancellationToken::new();
+                        let records = Broadcast::subscribe(
+                            &nats,
+                            KELTA_RECORDS,
+                            vec![RECORD_SUBJECTS.to_owned()],
+                            "core-realtime-records",
+                            broadcast.clone(),
+                            &never,
+                        )
+                        .await?;
+                        let principals = Broadcast::subscribe(
+                            &nats,
+                            KN_INVAL,
+                            vec![PRINCIPAL_SUBJECTS.to_owned()],
+                            "core-realtime-principals",
+                            broadcast.clone(),
+                            &never,
+                        )
+                        .await?;
+                        let mut slots = rt.slots();
+                        slots.records = Some(records);
+                        slots.principals = Some(principals);
+                    }
+                    keys::warn_on_ping_interval(&rt.inner.settings.platform());
+                    Ok::<(), BoxError>(())
+                }
+            })
+        };
+        let view = {
+            let (rt, nats) = (self.clone(), nats.clone());
+            StartupTask::new("realtime revocation view", move || {
+                let (rt, nats) = (rt.clone(), nats.clone());
+                async move {
+                    let follower = rt.inner.revocations.replay(&nats).await?;
+                    rt.slots().follower = Some(follower);
+                    Ok::<(), BoxError>(())
+                }
+            })
+        };
+        let events = {
+            let rt = self.clone();
+            BackgroundTask::critical("realtime events", move |cancel| {
+                let rt = rt.clone();
+                async move { rt.run_events(cancel).await }
+            })
+        };
+        let follower = {
+            let rt = self.clone();
+            BackgroundTask::critical("realtime revocation", move |cancel| {
+                let (rt, nats) = (rt.clone(), nats.clone());
+                async move {
+                    let follower = rt.slots().follower.take();
+                    match follower {
+                        Some(follower) => {
+                            follower.run(nats, cancel).await;
+                            Ok(())
+                        }
+                        None => Err(BoxError::from("the realtime revocation view was not replayed")),
+                    }
+                }
+            })
+        };
+        (vec![consumers, view], vec![events, follower])
+    }
+
+    fn slots(&self) -> std::sync::MutexGuard<'_, Slots> {
+        self.inner.slots.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Runs both consumers and the revocation sweep until `cancel`; then closes every socket with
+    /// `1012` and waits (bounded) for them to end.
+    async fn run_events(&self, cancel: CancellationToken) -> Result<(), BoxError> {
+        let (records, principals) = {
+            let mut slots = self.slots();
+            (slots.records.take(), slots.principals.take())
+        };
+        let (Some(mut records), Some(mut principals)) = (records, principals) else {
+            return Err(BoxError::from("the realtime consumers were not subscribed"));
+        };
+        let mut sweep = tokio::time::interval(SWEEP_EVERY);
+        sweep.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                () = cancel.cancelled() => break,
+                delivery = records.next(&cancel) => match delivery {
+                    Some(Delivery::Message(received)) => self.deliver(&received).await,
+                    Some(Delivery::Reloaded) => self.resync_all(),
+                    None => break,
+                },
+                delivery = principals.next(&cancel) => match delivery {
+                    Some(Delivery::Message(received)) => {
+                        if let Some(user) = consumer::principal_subject(&received.subject) {
+                            self.on_principal(user).await;
+                        }
+                    }
+                    Some(Delivery::Reloaded) => self.recompute(|_| true).await,
+                    None => break,
+                },
+                _ = sweep.tick() => self.sweep(),
+            }
+        }
+        self.shutdown().await;
+        Ok(())
+    }
+
+    /// Closes every socket with `1012` and waits up to 5 s for their tasks to end.
+    pub async fn shutdown(&self) {
+        self.inner.shutdown.cancel();
+        let deadline = Instant::now() + SHUTDOWN_WAIT;
+        while self.inner.registry.sockets() > 0 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+fn close_all<I>(sockets: &[Held<I>], reason: &str) {
+    for socket in sockets {
+        socket.queue.close(close::REAUTHENTICATE, reason);
+    }
+}
+
+/// `GET /{slug}/ws/realtime`: the assertion (the edge's `ws` route, with `cexp` and `cjti`),
+/// the URL's tenant, an `ACTIVE` user with `API_ACCESS`, then the subprotocol `kn.realtime.v1`
+/// (`400` without it) and the upgrade. The connection limits apply after the `101` (`1013`).
+async fn handshake<G>(
+    State(rt): State<Realtime<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Response
+where
+    G: Gate,
+    G::Identity: std::fmt::Debug,
+{
+    let ctx = core_api::records::context(request_id, &head, &rt.inner.settings);
+    let admission = match rt.admit(&head).await {
+        Ok(admission) => admission,
+        Err(error) => return ctx.error(error),
+    };
+    if !offers_subprotocol(&head) {
+        return ctx.error(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "BAD_REQUEST",
+            protocol::SUBPROTOCOL_REQUIRED,
+        ));
+    }
+    let upgrade = match upgrade {
+        Ok(upgrade) => upgrade,
+        Err(_) => {
+            return ctx.error(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "BAD_REQUEST",
+                "WebSocket upgrade required",
+            ));
+        }
+    };
+    let max = keys::max_message_bytes(&rt.inner.settings.platform()).max(LIBRARY_MAX_MESSAGE);
+    upgrade
+        .protocols([SUBPROTOCOL])
+        .max_message_size(max)
+        .max_frame_size(max)
+        .on_upgrade(move |socket| rt.serve(socket, admission))
+}

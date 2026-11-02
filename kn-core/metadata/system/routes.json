@@ -56,6 +56,21 @@
       },
       "auth": "optional",
       "permission": "API_ACCESS"
+    },
+    {
+      "id": "realtime.socket",
+      "base": "root",
+      "tenant": true,
+      "path": "/ws/realtime",
+      "methods": [
+        "GET"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "kind": "ws"
     }
   ]
 }

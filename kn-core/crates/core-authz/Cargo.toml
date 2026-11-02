@@ -17,6 +17,7 @@ core-events.workspace = true
 core-identity-data.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
+core-query.workspace = true
 core-outbox.workspace = true
 core-settings.workspace = true
 core-tenancy.workspace = true

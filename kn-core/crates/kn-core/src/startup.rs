@@ -210,7 +210,16 @@ mod tests {
             );
         }
 
+        assert!(
+            nats.jetstream().get_key_value("KN_REVOCATIONS").await.is_err(),
+            "serve created KN_REVOCATIONS"
+        );
+
+        // As `migrate` does: the streams, then the revocation bucket (the realtime sweep's view).
         kn_nats::streams::provision(&nats, &CORE_STREAMS, StreamDecl::defaults)
+            .await
+            .unwrap();
+        kn_nats::buckets::provision(&nats, &kn_nats::buckets::CORE_BUCKETS)
             .await
             .unwrap();
         running.wait_ready().await;

@@ -6,7 +6,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,7 +19,8 @@ use core_metadata::{Actor, Pipeline, Request};
 use core_model::Collection;
 use core_model::kernel::{COLLECTIONS, FIELDS};
 use core_outbox::Emitter;
-use core_query::{Engine, Fresh};
+use core_query::grammar::query_field;
+use core_query::{Condition, Engine, Fresh, Operator, ReadScope, Typed};
 use core_settings::TenantScopes;
 use core_settings::api::RequestHead;
 use core_storage::UserCollections;
@@ -130,6 +131,9 @@ struct Rules {
     deny: BTreeSet<String>,
     /// How long the access stage takes.
     delay: Option<Duration>,
+    /// Collections whose reads an access hook narrows to `size >= n` (spec p2/02: the read
+    /// scope narrows every read path).
+    narrow: BTreeMap<String, i64>,
     /// `caller` and `access <collection> <action>`, in call order.
     steps: Vec<String>,
 }
@@ -184,14 +188,18 @@ impl Gate for TestGate {
         _tx: &'a mut TenantTx<'_>,
         collection: &'a Collection,
         operation: Operation,
-    ) -> BoxFuture<'a, Result<(), ApiError>> {
+    ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
         Box::pin(async move {
-            let (denied, delay) = {
+            let (denied, delay, narrow) = {
                 let mut rules = self.rules.lock().unwrap();
                 rules
                     .steps
                     .push(format!("access {} {}", collection.name(), operation.action()));
-                (rules.deny.contains(collection.name()), rules.delay)
+                (
+                    rules.deny.contains(collection.name()),
+                    rules.delay,
+                    rules.narrow.get(collection.name()).copied(),
+                )
             };
             if let Some(delay) = delay {
                 tokio::time::sleep(delay).await;
@@ -199,8 +207,27 @@ impl Gate for TestGate {
             if denied {
                 return Err(ApiError::forbidden(operation.action(), collection.name()));
             }
-            Ok(())
+            Ok(match narrow {
+                Some(min) => ReadScope::Rows(vec![Condition::Compare {
+                    field: query_field(collection, "size").unwrap(),
+                    op: Operator::Gte,
+                    value: Typed::Integer(min),
+                }]),
+                None => ReadScope::All,
+            })
         })
+    }
+
+    fn holds(&self, _caller: &(TenantId, Uuid), _permission: &str) -> bool {
+        true
+    }
+
+    fn subject(&self, _identity: &TenantScope) -> Option<Uuid> {
+        Some(self.user)
+    }
+
+    fn credential(&self, _identity: &TenantScope) -> Option<kn_service::assertion::Credential> {
+        None
     }
 
     fn actor(&self, caller: &(TenantId, Uuid)) -> Option<Actor> {
@@ -459,6 +486,14 @@ impl Harness {
         std::mem::take(&mut self.rules.lock().unwrap().steps)
     }
 
+    fn narrow(&self, collection: &str, min_size: i64) {
+        self.rules
+            .lock()
+            .unwrap()
+            .narrow
+            .insert(collection.to_owned(), min_size);
+    }
+
     fn deny(&self, collection: &str) {
         self.rules.lock().unwrap().deny.insert(collection.to_owned());
     }
@@ -555,6 +590,28 @@ async fn crud_round_trip(pool: PgPoolOptions, connect: PgConnectOptions) {
         (status, detail(&body)),
         (StatusCode::NOT_FOUND, "Collection 'nothing-here' not found")
     );
+    h.stop().await;
+}
+
+/// Spec p2/02: a read scope the access stage narrows applies to the list (rows and count) and
+/// to a `GET`, which answers `404` for a record outside it.
+#[sqlx::test(migrations = false)]
+async fn a_narrowed_read_lists_and_gets_only_its_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    let small = id(&h.create("gadgets", json!({"name": "small", "size": 1})).await);
+    let big = id(&h.create("gadgets", json!({"name": "big", "size": 5})).await);
+    h.narrow("gadgets", 3);
+    let (status, body) = h.call(Method::GET, "gadgets", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["meta"]["page"]["total"], 1);
+    assert_eq!(body["data"][0]["id"].as_str(), Some(big.as_str()));
+    let (status, _) = h.call(Method::GET, &format!("gadgets/{big}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = h.call(Method::GET, &format!("gadgets/{small}"), None).await;
+    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+    let (status, _) = h.call(Method::GET, "gadgets/small", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     h.stop().await;
 }
 

@@ -1,0 +1,272 @@
+//! The list grammar's conditions evaluated in memory on a record image (spec p2/02 → The
+//! per-event check), with the semantics of their SQL form in [`crate::sql`]: text compares
+//! byte-wise and folds ASCII only (the database's collation and ctype are `C`, spec p1/08 X10),
+//! a null value matches nothing but `isnull`, numbers, dates and instants compare as values,
+//! decimals exactly.
+//!
+//! An answer the image cannot give is `None` (undecidable): a field absent from the image (a
+//! server-only field, or a slim event), and any condition on a `JSON` field, whose SQL form
+//! compares jsonb's own text rendering. The caller re-reads the record instead. The corpus test
+//! (`tests::sql_and_memory_agree`) runs every operator of the matrix through both forms.
+
+use std::cmp::Ordering;
+
+use core_catalogs::StorageType;
+use jiff::civil::Date;
+use jiff::{RoundMode, Timestamp, TimestampRound, Unit};
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::grammar::{Condition, QueryField, Typed};
+use crate::operator::Operator;
+
+/// A record image: field name → served value, with `id` (the event's `data` and
+/// `previousData`, a store record).
+pub type Image = Map<String, Value>;
+
+/// Whether `image` matches every condition (ANDed, as SQL's `WHERE`): `Some(false)` as soon as
+/// one condition is false, else `None` when one is undecidable, else `Some(true)`.
+pub fn matches(conditions: &[Condition], image: &Image) -> Option<bool> {
+    let mut decided = true;
+    for c in conditions {
+        match condition(c, image) {
+            Some(false) => return Some(false),
+            Some(true) => {}
+            None => decided = false,
+        }
+    }
+    decided.then_some(true)
+}
+
+/// One condition on `image`; `None` when the image cannot decide it.
+pub fn condition(condition: &Condition, image: &Image) -> Option<bool> {
+    match condition {
+        Condition::Nothing => Some(false),
+        Condition::IsNull { field, null } => Some(value_of(field, image)?.is_null() == *null),
+        Condition::In { field, values } => {
+            let value = value_of(field, image)?;
+            if value.is_null() {
+                return Some(false);
+            }
+            let mut decided = true;
+            for v in values {
+                match compare(field, Operator::Eq, value, v) {
+                    Some(true) => return Some(true),
+                    Some(false) => {}
+                    None => decided = false,
+                }
+            }
+            decided.then_some(false)
+        }
+        Condition::Compare { field, op, value: v } => {
+            let value = value_of(field, image)?;
+            if value.is_null() {
+                // SQL: any comparison with NULL is unknown, which `WHERE` treats as false.
+                return Some(false);
+            }
+            compare(field, *op, value, v)
+        }
+    }
+}
+
+/// The field's value in the image; `None` when the image does not hold it.
+fn value_of<'i>(field: &QueryField, image: &'i Image) -> Option<&'i Value> {
+    image.get(&field.name)
+}
+
+/// `value <op> typed` for a non-null `value`.
+fn compare(field: &QueryField, op: Operator, value: &Value, typed: &Typed) -> Option<bool> {
+    if field.config.many {
+        return None;
+    }
+    match field.storage {
+        StorageType::String | StorageType::Text => {
+            let Typed::Text(t) = typed else { return None };
+            text(op, value.as_str()?, t)
+        }
+        StorageType::Integer => {
+            let Typed::Integer(t) = typed else { return None };
+            ordered(op, value.as_i64()?.cmp(t))
+        }
+        StorageType::Float => {
+            let Typed::Float(t) = typed else { return None };
+            ordered(op, float_cmp(value.as_f64()?, *t))
+        }
+        StorageType::Decimal => {
+            let Typed::Decimal(t) = typed else { return None };
+            let left = Decimal::parse(&number_text(value)?)?;
+            ordered(op, left.cmp(&Decimal::parse(t)?))
+        }
+        StorageType::Boolean => {
+            let Typed::Boolean(t) = typed else { return None };
+            ordered(op, value.as_bool()?.cmp(t))
+        }
+        StorageType::Date => {
+            let Typed::Date(t) = typed else { return None };
+            let left: Date = value.as_str()?.parse().ok()?;
+            ordered(op, left.cmp(&t.parse().ok()?))
+        }
+        StorageType::Datetime => {
+            let Typed::Instant(t) = typed else { return None };
+            let left = micros(value.as_str()?.parse().ok()?)?;
+            ordered(op, left.cmp(&micros(t.parse().ok()?)?))
+        }
+        StorageType::Uuid | StorageType::Reference => {
+            let Typed::Uuid(t) = typed else { return None };
+            let left = Uuid::try_parse(value.as_str()?).ok()?;
+            ordered(op, left.cmp(t))
+        }
+        // jsonb's text form is not the image's: the record is re-read.
+        StorageType::Json | StorageType::Vector | StorageType::Bytes => None,
+    }
+}
+
+/// An ordering or equality operator on a comparison's result; `None` for a text operator.
+fn ordered(op: Operator, ord: Ordering) -> Option<bool> {
+    Some(match op {
+        Operator::Eq | Operator::In => ord == Ordering::Equal,
+        Operator::Neq => ord != Ordering::Equal,
+        Operator::Gt => ord == Ordering::Greater,
+        Operator::Gte => ord != Ordering::Less,
+        Operator::Lt => ord == Ordering::Less,
+        Operator::Lte => ord != Ordering::Greater,
+        _ => return None,
+    })
+}
+
+/// A text operator, byte-wise; the `i` operators fold ASCII letters only (ctype `C`).
+fn text(op: Operator, value: &str, t: &str) -> Option<bool> {
+    let lower = |s: &str| s.to_ascii_lowercase();
+    Some(match op {
+        Operator::Contains => value.contains(t),
+        Operator::Starts => value.starts_with(t),
+        Operator::Ends => value.ends_with(t),
+        Operator::IContains => lower(value).contains(&lower(t)),
+        Operator::IStarts => lower(value).starts_with(&lower(t)),
+        Operator::IEnds => lower(value).ends_with(&lower(t)),
+        Operator::IEq => lower(value) == lower(t),
+        // `str`'s order is byte order, the `C` collation's.
+        _ => return ordered(op, value.as_bytes().cmp(t.as_bytes())),
+    })
+}
+
+/// PostgreSQL's `double precision` order: `NaN` equals itself and sorts above every number.
+fn float_cmp(a: f64, b: f64) -> Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
+    }
+}
+
+/// An instant as `timestamptz` holds it: rounded to the microsecond, half to even (`rint`).
+fn micros(t: Timestamp) -> Option<Timestamp> {
+    t.round(
+        TimestampRound::new()
+            .smallest(Unit::Microsecond)
+            .mode(RoundMode::HalfEven),
+    )
+    .ok()
+}
+
+/// The text of a JSON number (or of a numeric string).
+fn number_text(value: &Value) -> Option<String> {
+    match value {
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// An exact decimal: sign, significant digits without leading or trailing zeros, and the
+/// exponent of the last digit. Zero has no digits.
+#[derive(Debug, PartialEq, Eq)]
+struct Decimal {
+    negative: bool,
+    digits: Vec<u8>,
+    exponent: i64,
+}
+
+impl Decimal {
+    /// `[+-]digits[.digits][(e|E)[+-]digits]`, as `numeric` reads it.
+    fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let (negative, rest) = match text.as_bytes().first()? {
+            b'-' => (true, &text[1..]),
+            b'+' => (false, &text[1..]),
+            _ => (false, text),
+        };
+        let (mantissa, exp) = match rest.find(['e', 'E']) {
+            Some(i) => (&rest[..i], rest[i + 1..].parse::<i64>().ok()?),
+            None => (rest, 0),
+        };
+        let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+        if int.is_empty() && frac.is_empty() {
+            return None;
+        }
+        let mut digits = Vec::with_capacity(int.len() + frac.len());
+        for b in int.bytes().chain(frac.bytes()) {
+            if !b.is_ascii_digit() {
+                return None;
+            }
+            digits.push(b - b'0');
+        }
+        let mut exponent = exp.checked_sub(i64::try_from(frac.len()).ok()?)?;
+        while digits.last() == Some(&0) {
+            digits.pop();
+            exponent += 1;
+        }
+        let leading = digits.iter().take_while(|d| **d == 0).count();
+        digits.drain(..leading);
+        if digits.is_empty() {
+            return Some(Self {
+                negative: false,
+                digits,
+                exponent: 0,
+            });
+        }
+        Some(Self {
+            negative,
+            digits,
+            exponent,
+        })
+    }
+
+    /// The exponent of the most significant digit.
+    fn magnitude(&self) -> i64 {
+        self.exponent + i64::try_from(self.digits.len()).unwrap_or(i64::MAX) - 1
+    }
+
+    fn cmp_abs(&self, other: &Self) -> Ordering {
+        match (self.digits.is_empty(), other.digits.is_empty()) {
+            (true, true) => return Ordering::Equal,
+            (true, false) => return Ordering::Less,
+            (false, true) => return Ordering::Greater,
+            (false, false) => {}
+        }
+        self.magnitude()
+            .cmp(&other.magnitude())
+            .then_with(|| self.digits.cmp(&other.digits))
+    }
+}
+
+impl Ord for Decimal {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (self.negative, other.negative) {
+            (false, true) => Ordering::Greater,
+            (true, false) => Ordering::Less,
+            (false, false) => self.cmp_abs(other),
+            (true, true) => other.cmp_abs(self),
+        }
+    }
+}
+
+impl PartialOrd for Decimal {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[cfg(test)]
+mod tests;

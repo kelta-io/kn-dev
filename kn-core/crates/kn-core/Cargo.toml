@@ -24,6 +24,7 @@ core-metadata.workspace = true
 core-model.workspace = true
 core-outbox.workspace = true
 core-query.workspace = true
+core-realtime.workspace = true
 core-identity-data.workspace = true
 core-settings.workspace = true
 core-storage.workspace = true
@@ -53,8 +54,10 @@ insta.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
+kn-revocation.workspace = true
 kn-settings = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
+tokio-tungstenite.workspace = true
 tower.workspace = true
 reqwest.workspace = true
 tracing-subscriber.workspace = true

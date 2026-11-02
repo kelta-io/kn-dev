@@ -542,7 +542,7 @@ mod tests {
     use super::*;
 
     /// The declared tables pass the validator the edge runs, and core's routes are the four of
-    /// spec p1/10 → Sources.
+    /// spec p1/10 → Sources and the realtime socket of spec p2/02.
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -551,7 +551,13 @@ mod tests {
         let ids: Vec<&str> = core.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["core.api", "core.api.admin", "core.api.tenants", "core.api.tenants.one"]
+            [
+                "core.api",
+                "core.api.admin",
+                "core.api.tenants",
+                "core.api.tenants.one",
+                "realtime.socket"
+            ]
         );
         for route in core {
             assert_eq!(route.base, Base::Root);
@@ -574,6 +580,25 @@ mod tests {
             assert_eq!(route.response_headers, "shell");
             assert_eq!(route.tenant, route.id == "shell.pages");
         }
+    }
+
+    /// Spec p2/02 C1: `realtime.socket` is the one `ws` route: `GET /{slug}/ws/realtime` to
+    /// kn-core, signed in, with `API_ACCESS`.
+    #[test]
+    fn realtime_socket_is_the_only_ws_route() {
+        let routes = declared_routes().unwrap();
+        let ws: Vec<&Route> = routes.iter().filter(|r| r.kind == kn_routes::Kind::Ws).collect();
+        assert_eq!(ws.len(), 1, "{ws:?}");
+        let socket = ws[0];
+        assert_eq!(socket.id, "realtime.socket");
+        assert_eq!(socket.owner, CORE_OWNER);
+        assert_eq!(socket.base, Base::Root);
+        assert!(socket.tenant);
+        assert_eq!(socket.path, "/ws/realtime");
+        assert_eq!(socket.methods, Some(vec![kn_routes::Method::Get]));
+        assert_eq!(socket.target, Target::Service(Service::Core));
+        assert_eq!(socket.auth, Auth::Required);
+        assert_eq!(socket.permission.as_deref(), Some("API_ACCESS"));
     }
 
     /// Spec p1/06 C6: the edge's segments, `api` and `robots.txt` included; spec p1/11: the

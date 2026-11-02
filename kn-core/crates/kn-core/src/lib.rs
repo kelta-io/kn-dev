@@ -15,6 +15,7 @@ pub mod config;
 pub mod edge;
 mod lifecycle;
 pub mod migrate;
+pub mod realtime;
 pub mod routes;
 pub mod schema;
 pub mod settings;
@@ -171,8 +172,20 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         settings::relay(&settings),
     ));
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
-    let dispatcher = settings::dispatcher(&settings, &tenants, &collections);
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone());
+    let engine = Engine::new(pipeline.clone(), collections.clone());
+    let realtime = realtime::service(
+        RecordGate::new(auth.clone(), db.clone()),
+        engine.clone(),
+        db.clone(),
+        settings.clone(),
+        tenants.clone(),
+    );
+    let dispatcher = realtime::follow(
+        settings::dispatcher(&settings, &tenants, &collections),
+        &registry,
+        &realtime,
+    );
     let state = routes::CoreState::new(
         LayersState::new(
             settings::layers(&db, &tenants),
@@ -197,16 +210,18 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         edge::internal::EdgeState::new(db.clone(), internal_token),
         RecordsState::new(
             RecordGate::new(auth, db.clone()),
-            Engine::new(pipeline.clone(), collections.clone()),
+            engine,
             db.clone(),
             settings.clone(),
             dispatcher.clone(),
         ),
+        realtime.clone(),
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
     let (settings_load, settings_events) =
         settings::tasks(nats.clone(), settings.clone(), tenants, collections, dispatcher);
+    let (realtime_startup, realtime_background) = realtime.tasks(nats.clone(), settings::broadcast(&settings));
     let fallback_settings = settings.clone();
     let too_large_settings = settings.clone();
     let mut service = Service::new(SERVICE_NAME, routes::routes(state, settings.clone()))
@@ -235,6 +250,12 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         }))
         .background_task(settings_events)
         .health_check(lifecycle::nats_health(nats.clone()));
+    for task in realtime_startup {
+        service = service.startup_task(task);
+    }
+    for task in realtime_background {
+        service = service.background_task(task);
+    }
     for step in lifecycle::shutdown_steps(db, nats) {
         service = service.shutdown_step(step);
     }

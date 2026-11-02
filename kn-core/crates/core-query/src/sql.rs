@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::grammar::{Condition, ListQuery, QueryField, SortKey, Typed};
 use crate::operator::Operator;
 use crate::pagination::Page;
+use crate::scope::ReadScope;
 
 /// The alias every statement gives the collection's table.
 const T: &str = "t";
@@ -222,10 +223,26 @@ fn filtered(source: &Source, query: &ListQuery) -> SelectStatement {
     select
 }
 
+/// Narrows `select` to the records `scope` admits (spec p2/02: every read path applies the
+/// read decision's scope).
+pub fn narrow(select: &mut SelectStatement, scope: &ReadScope) {
+    for term in scope.conditions() {
+        select.and_where(condition(term));
+    }
+}
+
 /// `SELECT count(*)` of a list (R8).
 pub fn count(source: &Source, query: &ListQuery) -> SelectStatement {
     let mut select = filtered(source, query);
     select.expr(Func::count(Expr::col(Asterisk)));
+    select
+}
+
+/// The ids of a list's records, for the in-memory corpus test.
+#[cfg(test)]
+pub(crate) fn ids(source: &Source, query: &ListQuery) -> SelectStatement {
+    let mut select = filtered(source, query);
+    select.expr(column_of("id"));
     select
 }
 

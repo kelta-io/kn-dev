@@ -14,4 +14,4 @@ pub mod routes;
 mod testing;
 
 pub use error::{ApiError, Context};
-pub use records::{Gate, Operation, RecordsState};
+pub use records::{Gate, Operation, ReadDecision, ReadDecisions, RecordsState, read_decisions};
