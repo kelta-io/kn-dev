@@ -1,0 +1,18 @@
+{
+  "topology": "split",
+  "run": 1,
+  "distribution": {
+    "name": "phase-1",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "commits": {
+    "knDev": "1111111111111111111111111111111111111111",
+    "knAcceptance": "2222222222222222222222222222222222222222"
+  },
+  "workflow": {
+    "runId": "100",
+    "attempt": 1,
+    "url": "https://github.invalid/runs/100"
+  },
+  "startedAt": "2026-11-01T10:00:00.000Z"
+}

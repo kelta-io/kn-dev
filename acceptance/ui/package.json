@@ -1,0 +1,16 @@
+{
+  "name": "kn-acceptance-kn-ui",
+  "private": true,
+  "description": "The kn/ui/ suite: black-box browser specs for Kelta Next's shell, sign-in, boot and pages, and the catalog's record blocks (slice p1/11). Kelta Next only.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.64.1",
+    "@types/node": "^26.6.5",
+    "typescript": "^5.9.3"
+  }
+}

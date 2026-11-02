@@ -1,0 +1,280 @@
+{
+  "config": {
+    "configFile": "/work/kn/demo/playwright.config.ts",
+    "rootDir": "/work/kn/demo/tests",
+    "version": "1.64.1",
+    "workers": 1,
+    "projects": [
+      {
+        "outputDir": "/work/kn/demo/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "id": "setup",
+        "name": "setup",
+        "testDir": "/work/kn/demo/tests",
+        "timeout": 300000
+      },
+      {
+        "outputDir": "/work/kn/demo/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "id": "main",
+        "name": "main",
+        "testDir": "/work/kn/demo/tests",
+        "timeout": 300000
+      }
+    ]
+  },
+  "suites": [
+    {
+      "title": "auth.setup.ts",
+      "file": "auth.setup.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "sign in",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "setup",
+              "projectName": "setup",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 120,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-01T10:00:00.000Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "auth.setup.ts-1",
+          "file": "auth.setup.ts",
+          "line": 1,
+          "column": 5
+        }
+      ],
+      "suites": []
+    },
+    {
+      "title": "a.spec.ts",
+      "file": "a.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "top level",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "main",
+              "projectName": "main",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 120,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-01T10:00:00.000Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "a.spec.ts-1",
+          "file": "a.spec.ts",
+          "line": 1,
+          "column": 5
+        }
+      ],
+      "suites": [
+        {
+          "title": "Outer",
+          "file": "a.spec.ts",
+          "line": 2,
+          "column": 1,
+          "specs": [
+            {
+              "title": "first",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 300000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "main",
+                  "projectName": "main",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 120,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-11-01T10:00:00.000Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "a.spec.ts-3",
+              "file": "a.spec.ts",
+              "line": 3,
+              "column": 5
+            }
+          ],
+          "suites": [
+            {
+              "title": "Inner",
+              "file": "a.spec.ts",
+              "line": 4,
+              "column": 1,
+              "specs": [
+                {
+                  "title": "second",
+                  "ok": true,
+                  "tags": [],
+                  "tests": [
+                    {
+                      "timeout": 300000,
+                      "annotations": [],
+                      "expectedStatus": "passed",
+                      "projectId": "main",
+                      "projectName": "main",
+                      "results": [
+                        {
+                          "workerIndex": 0,
+                          "parallelIndex": 0,
+                          "status": "passed",
+                          "duration": 120,
+                          "errors": [],
+                          "stdout": [],
+                          "stderr": [],
+                          "retry": 0,
+                          "startTime": "2026-11-01T10:00:00.000Z",
+                          "annotations": [],
+                          "attachments": []
+                        }
+                      ],
+                      "status": "expected"
+                    }
+                  ],
+                  "id": "a.spec.ts-5",
+                  "file": "a.spec.ts",
+                  "line": 5,
+                  "column": 5
+                }
+              ],
+              "suites": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "b.spec.ts",
+      "file": "b.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "Later",
+          "file": "b.spec.ts",
+          "line": 1,
+          "column": 1,
+          "specs": [
+            {
+              "title": "phase two",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 300000,
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "description": "lands in Phase 2; set KN_PHASE=2",
+                      "location": {
+                        "file": "/work/kn/demo/tests/b.spec.ts",
+                        "line": 4,
+                        "column": 5
+                      }
+                    }
+                  ],
+                  "expectedStatus": "skipped",
+                  "projectId": "main",
+                  "projectName": "main",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "skipped",
+                      "duration": 2,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-11-01T10:00:01.000Z",
+                      "annotations": [
+                        {
+                          "type": "skip",
+                          "description": "lands in Phase 2; set KN_PHASE=2"
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "skipped"
+                }
+              ],
+              "id": "b.spec.ts-2",
+              "file": "b.spec.ts",
+              "line": 2,
+              "column": 5
+            }
+          ],
+          "suites": []
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-11-01T10:00:00.000Z",
+    "duration": 1000,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

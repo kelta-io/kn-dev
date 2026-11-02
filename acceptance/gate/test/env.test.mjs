@@ -1,0 +1,342 @@
+// env.sh: the fixtures file mapped to each gate suite's variables, with fresh tokens per suite
+// (test/fixtures/stub-platform/identity-token.sh) and replica names from the stack
+// (test/fixtures/stub-bin/docker). Every suite and probe script of p1.yaml has a mapping.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { chmodSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+import { promisify } from "node:util";
+import { GATE_DIR, loadList } from "../lib/list.mjs";
+import { FIXTURES, tempDir } from "./helpers.mjs";
+
+const run = promisify(execFile);
+const ENV_SH = path.join(GATE_DIR, "env.sh");
+const ORIGIN = "http://app.localhost:8080";
+
+const now = () => Math.floor(Date.now() / 1000);
+const jwt = (claims) => ["e30", Buffer.from(JSON.stringify(claims)).toString("base64url"), "sig"].join(".");
+
+function fixturesFile(dir, values) {
+  const file = path.join(dir, "gate.env");
+  writeFileSync(file, Object.entries(values).map(([name, value]) => `GATE_${name}='${value}'\n`).join(""));
+  chmodSync(file, 0o600);
+  return file;
+}
+
+const FIXTURE_VALUES = (overrides = {}) => ({
+  TOPOLOGY: "split",
+  ORIGIN,
+  ISSUER_BASE: "http://auth.app.localhost:8080",
+  COMPOSE: "docker compose -p kn-gate-test",
+  NATS_URL: "nats://nats:4222",
+  CORS_ORIGIN: "https://cors.example.test",
+  PG_HOST: "postgres",
+  PG_PORT: "5432",
+  PG_DATABASE: "kelta_next",
+  PG_USER: "postgres",
+  PG_PASSWORD: "pg-password-value",
+  TOKEN_CLIENT: "kn-gate-tokens",
+  CONFIDENTIAL_CLIENT: "kn-gate-confidential",
+  REFRESH_CLIENT: "kn-gate-refresh",
+  REFRESH_REDIRECT_URI: "http://localhost:5173/gate-a/auth/callback",
+  PLATFORM_SLUG: "dev",
+  PLATFORM_ISSUER: "http://auth.app.localhost:8080/dev",
+  PLATFORM_USERNAME: "admin@example.test",
+  PLATFORM_PASSWORD: "Gate-platform-password-0000000000",
+  TENANT_A: "gate-a",
+  A_ISSUER: "http://auth.app.localhost:8080/gate-a",
+  A_USERNAME: "gate-a@example.test",
+  A_PASSWORD: "Gate-a-password-00000000000000000",
+  A_LOGIN_NAME: "gate-a-admin",
+  A_REDIRECT_URI: "http://127.0.0.1:53682/gate-a/auth/callback",
+  TENANT_B: "gate-b",
+  B_ISSUER: "http://auth.app.localhost:8080/gate-b",
+  B_USERNAME: "gate-b@example.test",
+  B_PASSWORD: "Gate-b-password-00000000000000000",
+  MEMBER_USERNAME: "gate-member@example.test",
+  MEMBER_PASSWORD: "Gate-member-password-000000000000",
+  MINIMUM_USERNAME: "gate-minimum@example.test",
+  MINIMUM_PASSWORD: "Gate-minimum-password-00000000000",
+  SECOND_USERNAME: "gate-second-admin@example.test",
+  SECOND_PASSWORD: "Gate-second-password-000000000000",
+  FORCED_PASSWORD: "Gate-forced-password-000000000000",
+  FORCED_ISSUER: "http://auth.app.localhost:8080/acc-forced",
+  FORCED_USERNAME: "acc-forced@example.test",
+  FORCED_REDIRECT_URI: "http://127.0.0.1:53682/acc-forced/auth/callback",
+  FORCED_LOCKOUT_ISSUER: "http://auth.app.localhost:8080/acc-forced-lockout",
+  FORCED_LOCKOUT_USERNAME: "acc-forced-lockout@example.test",
+  FORCED_LOCKOUT_REDIRECT_URI: "http://127.0.0.1:53682/acc-forced-lockout/auth/callback",
+  EXPIRED_PLATFORM_TOKEN: jwt({ sub: "admin@example.test", exp: now() - 600 }),
+  EXPIRED_A_TOKEN: jwt({ sub: "gate-a@example.test", exp: now() - 600 }),
+  EXPIRED_USABLE_AT: String(now() - 400),
+  ...overrides,
+});
+
+/** Runs env.sh <args> -- env -0; resolves to {code, vars, stdout, stderr, ms}. */
+async function envOf(file, args, extra = {}) {
+  const started = Date.now();
+  const env = {
+    PATH: `${path.join(FIXTURES, "stub-bin")}:${process.env.PATH}`,
+    HOME: process.env.HOME,
+    KN_GATE_SECRETS: file,
+    KN_GATE_PLATFORM_DIR: path.join(FIXTURES, "stub-platform"),
+    ...extra,
+  };
+  try {
+    const { stdout, stderr } = await run("bash", [ENV_SH, ...args, "--", "env", "-0"], { env, timeout: 30_000 });
+    const vars = Object.fromEntries(stdout.split("\0").filter(Boolean).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+    return { code: 0, vars, stdout, stderr, ms: Date.now() - started };
+  } catch (error) {
+    return { code: error.code, vars: {}, stdout: error.stdout ?? "", stderr: error.stderr ?? "", ms: Date.now() - started };
+  }
+}
+
+const claims = (token) => JSON.parse(Buffer.from(token.split(".")[1], "base64url"));
+
+describe("env.sh", () => {
+  let dir;
+  let split;
+  let allInOne;
+  let values;
+
+  before(() => {
+    dir = tempDir("kn-gate-env-");
+    values = FIXTURE_VALUES();
+    split = fixturesFile(dir, values);
+    const aio = tempDir("kn-gate-env-");
+    allInOne = fixturesFile(aio, FIXTURE_VALUES({ TOPOLOGY: "all-in-one", ORIGIN: "http://localhost:8080", ISSUER_BASE: "http://localhost:8080/auth" }));
+  });
+
+  after(() => {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(path.dirname(allInOne), { recursive: true, force: true });
+  });
+
+  test("every suite and probe script of p1.yaml has a mapping", async () => {
+    const { list } = loadList(path.join(GATE_DIR, "p1.yaml"));
+    for (const suite of list.suites) {
+      for (const script of suite.probes ? Object.keys(suite.probes) : [null]) {
+        const args = ["--known", suite.id, ...(script ? [script] : [])];
+        await assert.doesNotReject(run("bash", [ENV_SH, ...args]), `env.sh ${args.join(" ")}`);
+      }
+    }
+  });
+
+  test("kn-api: tenant A's base, an admin, a member, a user without API_ACCESS, the platform admin and tenant B", async () => {
+    const { code, vars, stderr } = await envOf(split, ["kn-api"], { KN_SLICES: "01,02" });
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.equal(vars.EDGE_URL, ORIGIN);
+    assert.equal(vars.OIDC_ISSUER_BASE, "http://auth.app.localhost:8080");
+    assert.equal(vars.PLATFORM_BASE_URL, `${ORIGIN}/dev`);
+    assert.equal(vars.TENANT_B_BASE_URL, `${ORIGIN}/gate-b`);
+    assert.equal(vars.ALLOW_MUTATION, "1");
+    assert.equal(claims(vars.API_TOKEN).sub, "gate-a@example.test");
+    assert.equal(claims(vars.MEMBER_TOKEN).sub, "gate-member@example.test");
+    assert.equal(claims(vars.NO_API_ACCESS_TOKEN).sub, "gate-minimum@example.test");
+    assert.equal(claims(vars.PLATFORM_TOKEN).sub, "admin@example.test");
+    assert.equal(claims(vars.TENANT_B_TOKEN).sub, "gate-b@example.test");
+    assert.equal(claims(vars.API_TOKEN).client_id, "kn-gate-tokens");
+    assert.equal("KN_SLICES" in vars, false, "KN_SLICES is unset (spec R8)");
+    assert.equal("GATE_A_PASSWORD" in vars, false, "the fixtures file's own values stay unexported");
+    const minted = readFileSync(`${split}.minted`, "utf-8").split("\n");
+    for (const token of [vars.API_TOKEN, vars.MEMBER_TOKEN, vars.PLATFORM_TOKEN]) assert.ok(minted.includes(token), "scan-secrets.sh searches for every minted token");
+    assert.equal(statSync(`${split}.minted`).mode & 0o777, 0o600);
+  });
+
+  test("kn-edge: tenant A's expired token, an ID token of the same sign-in and a revocable token of its own", async () => {
+    const { code, vars, stderr } = await envOf(split, ["kn-edge"]);
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.EXPIRED_TOKEN, values.EXPIRED_A_TOKEN);
+    assert.equal(claims(vars.ID_TOKEN).kind, "id");
+    assert.equal(claims(vars.ID_TOKEN).sub, "gate-a@example.test");
+    assert.equal(claims(vars.REVOCABLE_TOKEN).sub, "gate-a@example.test");
+    assert.equal(claims(vars.REVOCABLE_TOKEN).client_id, "kn-gate-tokens");
+    assert.notEqual(vars.REVOCABLE_TOKEN, vars.API_TOKEN, "the revoked case ends its own sign-in's grant, not API_TOKEN's");
+    assert.ok(readFileSync(`${split}.minted`, "utf-8").split("\n").includes(vars.REVOCABLE_TOKEN));
+    assert.equal(vars.OIDC_ISSUER, "http://auth.app.localhost:8080/gate-a");
+    assert.equal(vars.CORS_ORIGIN, "https://cors.example.test");
+  });
+
+  test("a suite that reads an expired token waits until it is two minutes past expiry", async () => {
+    const waiting = fixturesFile(tempDir("kn-gate-env-"), FIXTURE_VALUES({ EXPIRED_USABLE_AT: String(now() + 2) }));
+    try {
+      const edge = await envOf(waiting, ["kn-edge"]);
+      assert.equal(edge.code, 0, edge.stderr);
+      assert.ok(edge.ms >= 1000, `waited ${edge.ms} ms`);
+      assert.match(edge.stderr, /^env: waiting [12]s until the expired tokens are two minutes past expiry$/m);
+      const api = await envOf(waiting, ["kn-api"]);
+      assert.equal(api.stderr, "");
+    } finally {
+      rmSync(path.dirname(waiting), { recursive: true, force: true });
+    }
+  });
+
+  test("kn-identity: tenant A's account, tenant B, the SPA, refresh and forced-change clients", async () => {
+    const { code, vars, stderr } = await envOf(split, ["kn-identity"], { AUTH_BASE_URL: "http://kn-identity:8080" });
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.OIDC_USERNAME, "gate-a@example.test");
+    assert.equal(vars.OIDC_PASSWORD, "Gate-a-password-00000000000000000");
+    assert.equal(vars.OIDC_LOGIN_NAME, "gate-a-admin");
+    assert.equal(vars.OIDC_CLIENT_ID, "kelta-cli");
+    assert.equal(vars.OIDC_SPA_REDIRECT_URI, `${ORIGIN}/gate-a/auth/callback`);
+    assert.equal(vars.CORS_ALLOWED_ORIGIN, ORIGIN);
+    assert.equal(vars.TENANT_B_REDIRECT_URI, "http://127.0.0.1:53682/gate-b/auth/callback");
+    assert.equal(vars.OIDC_REFRESH_CLIENT_ID, "kn-gate-refresh");
+    assert.equal(vars.FORCED_LOCKOUT_USERNAME, "acc-forced-lockout@example.test");
+    assert.equal(vars.DIRECT_LOGIN, "1");
+    assert.equal("AUTH_BASE_URL" in vars, false, "the Chromium cases skip when AUTH_BASE_URL is set");
+  });
+
+  test("kn-identity-direct-login-off: kn-identity's variables with DIRECT_LOGIN=0, direct login off around the command", async () => {
+    const log = path.join(dir, "curl.log");
+    const extra = { STUB_CURL_LOG: log, KN_GATE_POLL_SECONDS: "0" };
+    const { code, vars, stderr } = await envOf(split, ["kn-identity-direct-login-off"], extra);
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.DIRECT_LOGIN, "0");
+    assert.equal(vars.OIDC_USERNAME, "gate-a@example.test");
+    const calls = readFileSync(log, "utf8").trim().split("\n");
+    const setting = "http://app.localhost:8080/dev/api/admin/settings/identity.direct-login.enabled/platform";
+    const probe = "POST http://auth.app.localhost:8080/gate-a/auth/direct-login";
+    assert.equal(calls[0], `PUT ${setting} false`);
+    assert.deepEqual(calls.slice(1, 11), Array(10).fill(probe), "ten 404s in a row before the command");
+    assert.equal(calls[11], `PUT ${setting} true`);
+    assert.deepEqual(calls.slice(12), Array(10).fill(probe), "and ten non-404 answers after it");
+    assert.equal(readFileSync(`${log}.state`, "utf8").trim(), "true");
+    rmSync(log, { force: true });
+    rmSync(`${log}.state`, { force: true });
+  });
+
+  test("kn-identity-direct-login-off: a failed command keeps its exit code and direct login is back on", async () => {
+    const log = path.join(dir, "curl-failed.log");
+    const env = {
+      PATH: `${path.join(FIXTURES, "stub-bin")}:${process.env.PATH}`,
+      HOME: process.env.HOME,
+      KN_GATE_SECRETS: split,
+      KN_GATE_PLATFORM_DIR: path.join(FIXTURES, "stub-platform"),
+      STUB_CURL_LOG: log,
+      KN_GATE_POLL_SECONDS: "0",
+    };
+    const failed = await run("bash", [ENV_SH, "kn-identity-direct-login-off", "--", "bash", "-c", "exit 3"], { env }).catch((e) => e);
+    assert.equal(failed.code, 3);
+    assert.equal(readFileSync(`${log}.state`, "utf8").trim(), "true");
+    const kn = await envOf(split, ["kn-identity"], { STUB_CURL_LOG: log });
+    assert.equal(kn.vars.DIRECT_LOGIN, "1");
+    assert.equal(readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("PUT")).length, 2, "kn-identity itself writes no setting");
+    rmSync(log, { force: true });
+    rmSync(`${log}.state`, { force: true });
+  });
+
+  test("the contract suites: the platform admin on its tenant, per-tenant issuer and refresh callback", async () => {
+    const api = await envOf(split, ["contract-api"]);
+    assert.equal(api.code, 0, api.stderr);
+    assert.equal(api.vars.E2E_API_BASE_URL, ORIGIN);
+    assert.equal(api.vars.E2E_AUTH_BASE_URL, "http://auth.app.localhost:8080");
+    assert.equal(api.vars.E2E_TENANT_SLUG, "dev");
+    assert.equal(api.vars.E2E_TEST_USERNAME, "admin@example.test");
+    assert.equal(api.vars.EXPIRED_TOKEN, values.EXPIRED_PLATFORM_TOKEN);
+    assert.equal(api.vars.OIDC_ISSUER, "http://auth.app.localhost:8080/{slug}");
+    assert.equal(api.vars.OIDC_REFRESH_REDIRECT_URI, "http://localhost:5173/{slug}/auth/callback");
+    const identity = await envOf(split, ["contract-identity"]);
+    assert.equal(identity.vars.E2E_SIGN_IN_CLIENT_ID, "kn-gate-refresh");
+    assert.equal(identity.vars.E2E_SIGN_IN_REDIRECT_URI, "http://localhost:5173/{slug}/auth/callback");
+    assert.equal(identity.vars.E2E_ISSUER_URL, "http://auth.app.localhost:8080");
+    const platform = await envOf(split, ["contract-platform"]);
+    assert.equal(platform.vars.E2E_UI_BASE_URL, ORIGIN);
+    assert.equal(platform.vars.E2E_TEST_PASSWORD, "Gate-platform-password-0000000000");
+  });
+
+  test("kn-platform: a second admin and fault commands on replica 1 of the writer and on NATS", async () => {
+    const splitRun = await envOf(split, ["kn-platform"]);
+    assert.equal(splitRun.code, 0, splitRun.stderr);
+    assert.equal(claims(splitRun.vars.SECOND_TOKEN).sub, "gate-second-admin@example.test");
+    assert.equal(splitRun.vars.ADMIN_TOKEN, splitRun.vars.API_TOKEN);
+    assert.equal(splitRun.vars.KILL_CMD, "docker kill kn-gate-test-kn-core-1");
+    assert.equal(splitRun.vars.RECOVER_CMD, "docker start kn-gate-test-kn-core-1");
+    assert.equal(splitRun.vars.NATS_KILL_CMD, "docker stop kn-gate-test-nats-1");
+    assert.equal(splitRun.vars.LARGE_EVENT, "1");
+    const aioRun = await envOf(allInOne, ["kn-platform"]);
+    assert.equal(aioRun.vars.KILL_CMD, "docker kill kn-gate-test-kn-1");
+  });
+
+  test("kn-ui: tenant A's admin, member and user without API_ACCESS, no token", async () => {
+    const { code, vars, stderr } = await envOf(split, ["kn-ui"]);
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.UI_BASE_URL, ORIGIN);
+    assert.equal(vars.UI_TENANT_SLUG, "gate-a");
+    assert.equal(vars.UI_MEMBER_USERNAME, "gate-member@example.test");
+    assert.equal(vars.UI_NO_API_USERNAME, "gate-minimum@example.test");
+    assert.equal("API_TOKEN" in vars, false);
+  });
+
+  test("the probes: the database, compose and each script's own values, by topology", async () => {
+    const rows = await envOf(split, ["kn-probes", "package-rows.sh"]);
+    assert.equal(rows.code, 0, rows.stderr);
+    assert.equal(rows.vars.PGHOST, "postgres");
+    assert.equal(rows.vars.ADMIN_PASSWORD, "pg-password-value");
+    assert.equal(rows.vars.MIGRATE_CMD, "docker compose -p kn-gate-test run --rm --no-deps -T kn-core-migrate");
+    const aioRows = await envOf(allInOne, ["kn-probes", "package-rows.sh"]);
+    assert.equal(aioRows.vars.MIGRATE_CMD, "docker compose -p kn-gate-test run --rm --no-deps -T kn-migrate");
+    const startup = await envOf(split, ["kn-probes", "identity-startup.sh"]);
+    assert.equal(startup.vars.SERVICE, "kn-identity");
+    assert.equal(startup.vars.STACK_DIRECT_LOGIN_ALLOWED, "true");
+    assert.equal(startup.vars.PASSWORD, "Gate-a-password-00000000000000000");
+    const bootstrap = await envOf(split, ["kn-probes", "identity-bootstrap.sh"]);
+    assert.equal(bootstrap.vars.SERVICE, "kn-bootstrap");
+    assert.equal(bootstrap.vars.LOG_SERVICES, "kn-core kn-identity kn-edge");
+    assert.equal(bootstrap.vars.CONFIDENTIAL_CLIENT_ID, "kn-gate-confidential");
+    const aioBootstrap = await envOf(allInOne, ["kn-probes", "identity-bootstrap.sh"]);
+    assert.equal(aioBootstrap.vars.LOG_SERVICES, "kn");
+  });
+
+  test("settings-propagation: each kn replica's own listener, replica 1 first", async () => {
+    const { code, vars, stderr } = await envOf(allInOne, ["settings-propagation"]);
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.POD_URLS, "http://kn-gate-test-kn-1:8080/gate-a,http://kn-gate-test-kn-2:8080/gate-a");
+  });
+
+  test("edge-lifecycle: the edge and the services it stops", async () => {
+    const { code, vars, stderr } = await envOf(split, ["edge-lifecycle"]);
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.EDGE_URL, ORIGIN);
+    assert.equal(vars.CORE_SERVICE, "kn-core");
+    assert.equal(vars.COMPOSE, "docker compose -p kn-gate-test");
+  });
+
+  test("prints nothing of its own", async () => {
+    const result = await run("bash", [ENV_SH, "kn-api", "--", "true"], {
+      env: { PATH: `${path.join(FIXTURES, "stub-bin")}:${process.env.PATH}`, KN_GATE_SECRETS: split, KN_GATE_PLATFORM_DIR: path.join(FIXTURES, "stub-platform") },
+    });
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, "");
+  });
+
+  test("refuses a fixtures file others can read, a missing one, an unknown suite and a missing command", async () => {
+    chmodSync(split, 0o644);
+    try {
+      const open = await envOf(split, ["kn-api"]);
+      assert.equal(open.code, 1);
+      assert.match(open.stderr, /must be mode 0600/);
+    } finally {
+      chmodSync(split, 0o600);
+    }
+    const missing = await envOf(path.join(dir, "none.env"), ["kn-api"]);
+    assert.equal(missing.code, 1);
+    assert.match(missing.stderr, /does not name the fixtures file/);
+    const unknown = await envOf(split, ["kn-nothing"]);
+    assert.equal(unknown.code, 2);
+    assert.match(unknown.stderr, /no mapping for suite "kn-nothing"/);
+    const script = await envOf(split, ["kn-probes", "rls-isolation.sh"]);
+    assert.equal(script.code, 2);
+    await assert.rejects(run("bash", [ENV_SH, "kn-api"]), (error) => error.code === 2);
+  });
+
+  test("an account that cannot sign in stops the suite before it runs", async () => {
+    const log = path.join(dir, "stub.log");
+    writeFileSync(log, "claim\tgate-member@example.test\tanother-password-000000\n");
+    const { code, stderr } = await envOf(split, ["kn-api"], { STUB_LOG: log });
+    assert.equal(code, 1);
+    assert.match(stderr, /^env: gate-member@example\.test could not sign in at http:\/\/auth\.app\.localhost:8080\/gate-a: stub: wrong password/m);
+  });
+});

@@ -1,0 +1,8 @@
+.git
+.state
+**/node_modules
+**/.out
+**/test-results
+**/playwright-report
+**/.auth
+stack/kelta-ref/.env

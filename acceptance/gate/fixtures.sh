@@ -1,0 +1,377 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034  # the fixture values are read by name (${!name}) when the file is written
+# The gate run's fixtures (kn-dev spec p1/12, "Fixtures (per run)", R24). kn-dev's
+# scripts/gate.sh runs it once per run in the runner container, after `up` and the image digest
+# check, before the first suite. It makes every account, client and setting the gate suites need
+# on the fresh stack, and writes what the suites read to one env file, KN_GATE_SECRETS (mode
+# 0600, on a tmpfs). ./env.sh maps that file to each suite's variables. Nothing secret is printed:
+# progress goes to stderr ("fixtures: <step>"), stdout stays empty, passwords and tokens reach
+# curl on stdin or in header files in a private directory next to KN_GATE_SECRETS.
+#
+# Steps (each needs the ones before it):
+#   1. the platform admin: first access by claim link (../platform/identity-first-access.sh)
+#   2. the stack origin in the SPA client and identity's CORS list (kn-dev scripts/stack-origin.sh)
+#   3. tenants A and B, whose admins are tenant admins only (identity-first-access.sh with
+#      TENANT_SLUG)
+#   4. platform settings: direct login on (identity.direct-login.enabled), one edge CORS origin
+#      (edge.cors.allowed-origin-patterns), and three clients in identity.clients: the runner's
+#      token client (the CLI client with a 2 h access token, so a token minted at a suite's start
+#      outlives the suite), the expiring client (60 s access tokens) and a confidential client
+#   5. expired tokens: the platform admin and tenant A's admin sign in with the expiring client;
+#      ./env.sh holds a suite that reads them until they are two minutes past expiry
+#   6. the body-refresh client (../platform/identity-refresh-client.sh)
+#   7. tenant A's users: its admin gets a username; a member (Standard User), a user without
+#      API_ACCESS (Minimum Access) and a second admin (System Administrator), each with a
+#      password set through a claim link
+#   8. the forced-change accounts (../platform/identity-sessions.sh with FORCED_PASSWORD)
+#
+# Every password is random (16 bytes of /dev/urandom). The file is written once, at the end; a
+# failed step leaves no file and exits 1.
+#
+# Environment:
+#   KN_GATE_TOPOLOGY       required. all-in-one or split.
+#   KN_GATE_COMPOSE        required. The stack's compose command, as the runner container runs it
+#                          ("docker compose -p kn-gate-<topology> -f … -f …").
+#   KN_GATE_SECRETS        required. The env file to write: a new file in a directory on a tmpfs.
+#   KN_GATE_STACK_ORIGIN   required. kn-dev's scripts/stack-origin.sh, as the container sees it.
+#   KN_GATE_PG_PASSWORD    required. The stack's database superuser password (its dev value).
+#   KN_GATE_PG_HOST, KN_GATE_PG_PORT, KN_GATE_PG_DATABASE, KN_GATE_PG_USER
+#                          the database as the runner reaches it (default postgres, 5432,
+#                          kelta_next, postgres: kn-dev's compose values).
+#   KN_GATE_NATS_URL       the stack's NATS (default nats://nats:4222).
+#   KN_GATE_ORIGIN, KN_GATE_ISSUER_BASE
+#                          the app origin and the issuer base the browser sees (default by
+#                          topology, spec R14: http://localhost:8080 and
+#                          http://localhost:8080/auth all-in-one; http://app.localhost:8080 and
+#                          http://auth.app.localhost:8080 split).
+#   KN_GATE_PLATFORM_DIR   the kn/platform scripts (default ../platform next to this file).
+#   KN_GATE_SETTLE_SECONDS how long a settings write may take to reach kn-identity (default 30).
+#   HTTP_TIMEOUT           seconds per request (default 30).
+#
+# Needs bash 4.4+, curl, jq, GNU coreutils; the kn/platform scripts it runs need openssl, docker
+# compose v2 and psql as well (the runner image has them).
+set -euo pipefail
+shopt -s inherit_errexit
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PLATFORM_DIR="${KN_GATE_PLATFORM_DIR:-$HERE/../platform}"
+HTTP_TIMEOUT="${HTTP_TIMEOUT:-30}"
+SETTLE_SECONDS="${KN_GATE_SETTLE_SECONDS:-30}"
+
+# Fixed names of this run's fixtures. Emails are on example.test (RFC 2606); the tenant admins'
+# addresses come from identity-first-access.sh.
+TENANT_A=gate-a
+TENANT_B=gate-b
+A_LOGIN_NAME=gate-a-admin
+MEMBER_EMAIL=gate-member@example.test
+MINIMUM_EMAIL=gate-minimum@example.test
+SECOND_EMAIL=gate-second-admin@example.test
+TOKEN_CLIENT=kn-gate-tokens
+EXPIRING_CLIENT=kn-gate-expiring
+CONFIDENTIAL_CLIENT=kn-gate-confidential
+REFRESH_CLIENT=kn-gate-refresh
+CORS_ORIGIN=https://cors.example.test
+
+die() { printf 'fixtures: %s\n' "$1" >&2; exit 1; }
+step() { printf 'fixtures: %s\n' "$1" >&2; }
+
+# --- inputs ------------------------------------------------------------------------------------
+
+case "${KN_GATE_TOPOLOGY:-}" in
+  all-in-one) default_origin=http://localhost:8080; default_issuer_base=http://localhost:8080/auth ;;
+  split) default_origin=http://app.localhost:8080; default_issuer_base=http://auth.app.localhost:8080 ;;
+  *) die "set KN_GATE_TOPOLOGY to all-in-one or split" ;;
+esac
+ORIGIN="${KN_GATE_ORIGIN:-$default_origin}"
+ORIGIN="${ORIGIN%/}"
+ISSUER_BASE="${KN_GATE_ISSUER_BASE:-$default_issuer_base}"
+ISSUER_BASE="${ISSUER_BASE%/}"
+[[ -n "${KN_GATE_COMPOSE:-}" ]] || die "set KN_GATE_COMPOSE: the stack's compose command"
+[[ -n "${KN_GATE_SECRETS:-}" ]] || die "set KN_GATE_SECRETS: the env file to write"
+[[ -x "${KN_GATE_STACK_ORIGIN:-}" ]] || die "set KN_GATE_STACK_ORIGIN to kn-dev's scripts/stack-origin.sh"
+[[ -n "${KN_GATE_PG_PASSWORD:-}" ]] || die "set KN_GATE_PG_PASSWORD: the stack's database superuser password"
+for script in identity-first-access.sh identity-token.sh identity-refresh-client.sh identity-sessions.sh; do
+  [[ -x "$PLATFORM_DIR/$script" ]] || die "$PLATFORM_DIR/$script is missing or not executable"
+done
+
+secrets_dir="$(dirname "$KN_GATE_SECRETS")"
+[[ -d "$secrets_dir" ]] || die "$secrets_dir does not exist"
+[[ "$(stat -f -c %T "$secrets_dir")" == tmpfs ]] || die "$secrets_dir is not on a tmpfs: the secrets must never reach a disk"
+[[ ! -e "$KN_GATE_SECRETS" ]] || die "$KN_GATE_SECRETS exists: each run writes a new one"
+
+umask 077
+WORK="$(mktemp -d -p "$secrets_dir" .fixtures.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+
+# The database as ../platform/lib.sh reads it (identity-sessions.sh connects as the superuser).
+export PGHOST="${KN_GATE_PG_HOST:-postgres}" PGPORT="${KN_GATE_PG_PORT:-5432}"
+export PGDATABASE="${KN_GATE_PG_DATABASE:-kelta_next}"
+export ADMIN_USER="${KN_GATE_PG_USER:-postgres}" ADMIN_PASSWORD="$KN_GATE_PG_PASSWORD"
+NATS_URL="${KN_GATE_NATS_URL:-nats://nats:4222}"
+export COMPOSE="$KN_GATE_COMPOSE"
+
+# A password the stack's rules accept: 35 characters, 16 random bytes, no word. kn-identity refuses
+# a password holding any 3-character segment of the account's email local part or name (`gate`
+# of gate-a@…, `Gate Fixture`), so the prefix is no such segment and the rest is hex.
+new_password() { printf 'Pw-%s' "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; }
+
+# --- HTTP --------------------------------------------------------------------------------------
+
+# http <out> <method> <url> [curl args…]: the status; the body in <out>, headers in <out>.h.
+http() {
+  local out="$1" method="$2" url="$3"
+  shift 3
+  curl -sS -o "$out" -D "$out.h" -w '%{http_code}' --max-time "$HTTP_TIMEOUT" -X "$method" "$@" "$url"
+}
+
+errors_of() { jq -c '.errors // empty' "$1" 2>/dev/null | head -c 300 || true; }
+
+# token <name> <issuer> <username> <password var> [client]: signs the account in with the code
+# flow (../platform/identity-token.sh) and keeps the answer in $WORK/<name>.tokens; writes the
+# Authorization header to $WORK/<name>.h.
+token() {
+  local name="$1" issuer="$2" username="$3" password="${!4}" client="${5:-kelta-cli}"
+  ISSUER="$issuer" USERNAME="$username" PASSWORD="$password" CLIENT_ID="$client" \
+    "$PLATFORM_DIR/identity-token.sh" >"$WORK/$name.tokens" 2>"$WORK/$name.err" \
+    || die "$username could not sign in at $issuer with $client: $(tail -n 1 "$WORK/$name.err")"
+  printf 'Authorization: Bearer %s\n' "$(sed -n 's/^ACCESS_TOKEN=//p' "$WORK/$name.tokens")" >"$WORK/$name.h"
+}
+access_token() { sed -n 's/^ACCESS_TOKEN=//p' "$WORK/$1.tokens"; }
+
+# api <who> <out> <method> <base> <path> [json]: a JSON:API call as <who> (token's name).
+api() {
+  local who="$1" out="$2" method="$3" url="$4$5" body="${6:-}"
+  if [[ -n "$body" ]]; then
+    printf '%s' "$body" | http "$out" "$method" "$url" -H @"$WORK/$who.h" \
+      -H 'Accept: application/vnd.api+json' -H 'Content-Type: application/vnd.api+json' --data-binary @-
+  else
+    http "$out" "$method" "$url" -H @"$WORK/$who.h" -H 'Accept: application/vnd.api+json'
+  fi
+}
+
+# put_setting <key> <json value>: the platform value, as the platform admin.
+put_setting() {
+  local status
+  status="$(api platform "$WORK/setting" PUT "$PLATFORM_BASE" "/api/admin/settings/$1/platform" \
+    "$(jq -cn --argjson v "$2" '{data: {type: "setting-values", attributes: {value: $v}}}')")"
+  [[ "$status" == 200 ]] || die "PUT the platform value of $1 answered $status $(errors_of "$WORK/setting")"
+}
+
+b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
+
+# authorizes <issuer> <client> <redirect uri>: true once kn-identity redirects an authorize
+# request of the client (a client it does not know gets its 400 page). The request is never
+# redeemed, so its S256 challenge is any 43 base64url characters.
+authorizes() {
+  local challenge query
+  challenge="$(head -c 32 /dev/urandom | b64url)"
+  query="$(CLIENT="$2" REDIRECT="$3" CHALLENGE="$challenge" jq -rnj '
+    [["response_type","code"],["client_id",env.CLIENT],["redirect_uri",env.REDIRECT],["scope","openid"],
+     ["state","gate"],["code_challenge",env.CHALLENGE],["code_challenge_method","S256"]]
+    | map("\(.[0])=\(.[1]|@uri)") | join("&")')"
+  [[ "$(http "$WORK/authorize" GET "$1/oauth2/authorize?$query")" == 302 ]]
+}
+
+wait_authorizes() {
+  local deadline=$((SECONDS + SETTLE_SECONDS))
+  until authorizes "$@"; do
+    ((SECONDS < deadline)) || die "kn-identity does not accept $2 at $1 after ${SETTLE_SECONDS}s"
+    sleep 1
+  done
+}
+
+# exp_of <jwt>: its exp claim.
+exp_of() {
+  local payload
+  payload="$(printf '%s' "$1" | cut -d. -f2 | tr '_-' '/+')"
+  while ((${#payload} % 4)); do payload+='='; done
+  printf '%s' "$payload" | base64 -d 2>/dev/null | jq -r '.exp // empty'
+}
+
+# first_access <prefix> [tenant slug]: identity-first-access.sh with a new password; sets
+# <prefix>_ISSUER, <prefix>_USERNAME and <prefix>_PASSWORD.
+first_access() {
+  local prefix="$1" slug="${2:-}" password out
+  password="$(new_password)"
+  out="$(OIDC_PASSWORD="$password" TENANT_SLUG="$slug" "$PLATFORM_DIR/identity-first-access.sh" 2>"$WORK/first-access.err")" \
+    || die "first access${slug:+ for $slug}: $(tail -n 1 "$WORK/first-access.err")"
+  printf -v "${prefix}_ISSUER" '%s' "$(sed -n 's/^OIDC_ISSUER=//p' <<<"$out")"
+  printf -v "${prefix}_USERNAME" '%s' "$(sed -n 's/^OIDC_USERNAME=//p' <<<"$out")"
+  printf -v "${prefix}_PASSWORD" '%s' "$password"
+  local issuer="${prefix}_ISSUER" username="${prefix}_USERNAME"
+  [[ -n "${!issuer}" && -n "${!username}" ]] || die "first access${slug:+ for $slug} printed no issuer or username"
+}
+
+# claim <issuer> <user id> <password var>: the user's password, set through a claim link minted
+# by tenant A's admin and redeemed as the claim page's form posts it.
+claim() {
+  local issuer="$1" user_id="$2" password="${!3}" status link claim_url action origin title
+  status="$(api a "$WORK/link" POST "$issuer" /claim-links \
+    "$(jq -cn --arg u "$user_id" '{data: {type: "claim-links", attributes: {userId: $u}}}')")"
+  [[ "$status" == 201 ]] || die "minting a claim link answered $status $(errors_of "$WORK/link")"
+  link="$(jq -r '.data.attributes.url // empty' "$WORK/link")"
+  rm -f "$WORK/link"
+  [[ "$link" =~ ^(https?://[^/]+)(/.*)?/claim#[A-Za-z0-9_-]+$ ]] || die "the claim-link answer holds no claim link"
+  origin="${BASH_REMATCH[1]}"
+  claim_url="${link%%#*}"
+  status="$(http "$WORK/claim.html" GET "$claim_url" -H 'Accept: text/html')"
+  [[ "$status" == 200 ]] || die "GET the claim page answered $status"
+  action="$(sed -n 's/.*<form method="post" action="\([^"]*\)".*/\1/p' "$WORK/claim.html" | head -n 1 \
+    | sed -e 's/&#x2[fF];/\//g; s/&#47;/\//g; s/&#x3[dD];/=/g; s/&#x3[fF];/?/g; s/&amp;/\&/g')"
+  [[ -n "$action" ]] || die "the claim page has no form"
+  [[ "$action" == /* ]] && action="$origin$action"
+  status="$(CLAIM_TOKEN="${link#*#}" PASSWORD="$password" jq -rnj \
+      '"token=\(env.CLAIM_TOKEN|@uri)&newPassword=\(env.PASSWORD|@uri)&confirmPassword=\(env.PASSWORD|@uri)"' \
+    | http "$WORK/claimed.html" POST "$action" -H 'Accept: text/html' \
+        -H 'Content-Type: application/x-www-form-urlencoded' -H "Origin: $origin" --data-binary @-)"
+  title="$(sed -n 's/.*<title>\([^<]*\)<\/title>.*/\1/p' "$WORK/claimed.html" | head -n 1)"
+  [[ "$status" == 200 && "$title" == "Password set" ]] || die "redeeming the claim link answered $status \"$title\""
+}
+
+# tenant_user <var prefix> <email> <profile name>: a tenant A user on that profile, with a password.
+tenant_user() {
+  local prefix="$1" email="$2" profile="$3" status profile_id user_id
+  status="$(api a "$WORK/profiles" GET "$A_BASE" "/api/profiles?filter%5Bname%5D%5Beq%5D=$(jq -rn --arg n "$profile" '$n|@uri')")"
+  [[ "$status" == 200 ]] || die "GET the profile $profile answered $status"
+  profile_id="$(jq -r '.data[0].id // empty' "$WORK/profiles")"
+  [[ -n "$profile_id" ]] || die "tenant $TENANT_A has no profile $profile"
+  status="$(api a "$WORK/user" POST "$A_BASE" /api/users "$(jq -cn --arg e "$email" --arg p "$profile_id" \
+    '{data: {type: "users", attributes: {email: $e, firstName: "Gate", lastName: "Fixture", profileId: $p}}}')")"
+  [[ "$status" == 201 ]] || die "creating $email answered $status $(errors_of "$WORK/user")"
+  user_id="$(jq -r '.data.id' "$WORK/user")"
+  printf -v "${prefix}_USERNAME" '%s' "$email"
+  printf -v "${prefix}_PASSWORD" '%s' "$(new_password)"
+  claim "$A_ISSUER" "$user_id" "${prefix}_PASSWORD"
+}
+
+# --- 1. the platform admin ---------------------------------------------------------------------
+
+step "first access: the platform admin"
+first_access PLATFORM
+PLATFORM_SLUG="${PLATFORM_ISSUER##*/}"
+PLATFORM_BASE="$ORIGIN/$PLATFORM_SLUG"
+
+# --- 2. the stack origin -----------------------------------------------------------------------
+
+step "the stack origin $ORIGIN in the SPA client"
+ADMIN_PASSWORD="$PLATFORM_PASSWORD" ADMIN_EMAIL="$PLATFORM_USERNAME" TENANT_SLUG="$PLATFORM_SLUG" \
+  STACK_ORIGIN="$ORIGIN" ISSUER="$PLATFORM_ISSUER" SETTLE_SECONDS="$SETTLE_SECONDS" \
+  "$KN_GATE_STACK_ORIGIN" >/dev/null 2>"$WORK/stack-origin.err" \
+  || die "stack-origin.sh: $(tail -n 1 "$WORK/stack-origin.err")"
+
+# --- 3. tenants A and B ------------------------------------------------------------------------
+
+step "first access: tenants $TENANT_A and $TENANT_B"
+first_access A "$TENANT_A"
+first_access B "$TENANT_B"
+A_BASE="$ORIGIN/$TENANT_A"
+A_REDIRECT_URI="http://127.0.0.1:53682/$TENANT_A/auth/callback"
+
+# --- 4. platform settings ----------------------------------------------------------------------
+
+step "platform settings: direct login, edge CORS, the gate clients"
+token platform "$PLATFORM_ISSUER" "$PLATFORM_USERNAME" PLATFORM_PASSWORD
+put_setting identity.direct-login.enabled true
+put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
+status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"
+[[ "$status" == 200 ]] || die "GET identity.clients answered $status $(errors_of "$WORK/clients")"
+clients="$(TOKENS="$TOKEN_CLIENT" EXPIRING="$EXPIRING_CLIENT" CONFIDENTIAL="$CONFIDENTIAL_CLIENT" jq -c '
+  .data.attributes.value as $clients
+  | ($clients | map(select(.clientId == "kelta-cli")) | first) as $cli
+  | if $cli == null then error("identity.clients has no kelta-cli") else . end
+  | [$clients[] | select(.clientId != env.TOKENS and .clientId != env.EXPIRING and .clientId != env.CONFIDENTIAL)]
+    + [$cli + {clientId: env.TOKENS, name: "Gate runner tokens", accessTokenTtlSeconds: 7200},
+       $cli + {clientId: env.EXPIRING, name: "Gate expiring tokens", accessTokenTtlSeconds: 60},
+       {clientId: env.CONFIDENTIAL, name: "Gate confidential client", type: "confidential",
+        tokenEndpointAuthMethods: ["client_secret_basic"], redirectRule: "exact",
+        redirectUris: ["https://client.example.test/callback"], scopes: ["openid"],
+        requirePkce: true, accessTokenTtlSeconds: 300, idTokenTtlSeconds: 300}]' "$WORK/clients")" \
+  || die "identity.clients has no kelta-cli entry to copy"
+put_setting identity.clients "$clients"
+wait_authorizes "$A_ISSUER" "$TOKEN_CLIENT" "$A_REDIRECT_URI"
+wait_authorizes "$A_ISSUER" "$EXPIRING_CLIENT" "$A_REDIRECT_URI"
+
+# --- 5. expired tokens -------------------------------------------------------------------------
+
+step "expired tokens: the platform admin and tenant $TENANT_A's admin (${EXPIRING_CLIENT})"
+token expired-platform "$PLATFORM_ISSUER" "$PLATFORM_USERNAME" PLATFORM_PASSWORD "$EXPIRING_CLIENT"
+token expired-a "$A_ISSUER" "$A_USERNAME" A_PASSWORD "$EXPIRING_CLIENT"
+EXPIRED_PLATFORM_TOKEN="$(access_token expired-platform)"
+EXPIRED_A_TOKEN="$(access_token expired-a)"
+exp_platform="$(exp_of "$EXPIRED_PLATFORM_TOKEN")"
+exp_a="$(exp_of "$EXPIRED_A_TOKEN")"
+[[ "$exp_platform" =~ ^[0-9]+$ && "$exp_a" =~ ^[0-9]+$ ]] || die "an expiring access token has no exp claim"
+# The suites want a token that expired more than two minutes ago; 5 s more for clock skew.
+EXPIRED_USABLE_AT=$(((exp_platform > exp_a ? exp_platform : exp_a) + 125))
+
+# --- 6. the body-refresh client ----------------------------------------------------------------
+
+step "the body-refresh client $REFRESH_CLIENT"
+out="$(PLATFORM_ISSUER="$PLATFORM_ISSUER" PLATFORM_USERNAME="$PLATFORM_USERNAME" PLATFORM_PASSWORD="$PLATFORM_PASSWORD" \
+  PLATFORM_BASE_URL="$PLATFORM_BASE" OIDC_ISSUER="$A_ISSUER" SIGN_IN_CLIENT_ID=kelta-cli \
+  TEMPLATE_CLIENT_ID=kelta-platform REFRESH_CLIENT_ID="$REFRESH_CLIENT" SETTLE_SECONDS="$SETTLE_SECONDS" \
+  "$PLATFORM_DIR/identity-refresh-client.sh" 2>"$WORK/refresh.err")" \
+  || die "identity-refresh-client.sh: $(tail -n 1 "$WORK/refresh.err")"
+REFRESH_REDIRECT_URI="$(sed -n 's/^OIDC_REFRESH_REDIRECT_URI=//p' <<<"$out")"
+[[ -n "$REFRESH_REDIRECT_URI" ]] || die "identity-refresh-client.sh printed no redirect URI"
+
+# --- 7. tenant A's users -----------------------------------------------------------------------
+
+step "tenant $TENANT_A: the admin's username, a member, a user without API_ACCESS, a second admin"
+token a "$A_ISSUER" "$A_USERNAME" A_PASSWORD "$TOKEN_CLIENT"
+status="$(api a "$WORK/me" GET "$A_BASE" /api/me/identity)"
+[[ "$status" == 200 ]] || die "GET /api/me/identity as tenant $TENANT_A's admin answered $status"
+a_user_id="$(jq -r '.userId // empty' "$WORK/me")"
+[[ -n "$a_user_id" ]] || die "/api/me/identity holds no userId"
+status="$(api a "$WORK/username" PATCH "$A_BASE" "/api/users/$a_user_id" \
+  "$(jq -cn --arg id "$a_user_id" --arg u "$A_LOGIN_NAME" '{data: {type: "users", id: $id, attributes: {username: $u}}}')")"
+[[ "$status" == 200 ]] || die "setting the admin's username answered $status $(errors_of "$WORK/username")"
+tenant_user MEMBER "$MEMBER_EMAIL" "Standard User"
+tenant_user MINIMUM "$MINIMUM_EMAIL" "Minimum Access"
+tenant_user SECOND "$SECOND_EMAIL" "System Administrator"
+
+# --- 8. the forced-change accounts -------------------------------------------------------------
+
+step "the forced-change accounts"
+FORCED_PASSWORD="$(new_password)"
+out="$(FORCED_PASSWORD="$FORCED_PASSWORD" ISSUER_BASE="$ISSUER_BASE" DIRECT_LOGIN=1 \
+  OIDC_REDIRECT_URI="$A_REDIRECT_URI" "$PLATFORM_DIR/identity-sessions.sh" 2>"$WORK/forced.err")" \
+  || die "identity-sessions.sh: $(grep -m1 '^FAIL' <<<"$out" || tail -n 1 "$WORK/forced.err")"
+forced() { sed -n "s/^$1=//p" <<<"$out"; }
+FORCED_ISSUER="$(forced FORCED_ISSUER)" FORCED_USERNAME="$(forced FORCED_USERNAME)"
+FORCED_REDIRECT_URI="$(forced FORCED_REDIRECT_URI)"
+FORCED_LOCKOUT_ISSUER="$(forced FORCED_LOCKOUT_ISSUER)" FORCED_LOCKOUT_USERNAME="$(forced FORCED_LOCKOUT_USERNAME)"
+FORCED_LOCKOUT_REDIRECT_URI="$(forced FORCED_LOCKOUT_REDIRECT_URI)"
+[[ -n "$FORCED_ISSUER" && -n "$FORCED_LOCKOUT_ISSUER" ]] || die "identity-sessions.sh printed no forced-change accounts"
+
+# --- the file ----------------------------------------------------------------------------------
+
+step "writing $KN_GATE_SECRETS"
+{
+  echo "# kn/gate/fixtures.sh, $(date -u +%Y-%m-%dT%H:%M:%SZ). Secret: never print, upload or copy it."
+  for name in TOPOLOGY ORIGIN ISSUER_BASE COMPOSE NATS_URL CORS_ORIGIN \
+    PG_HOST PG_PORT PG_DATABASE PG_USER PG_PASSWORD \
+    TOKEN_CLIENT CONFIDENTIAL_CLIENT REFRESH_CLIENT REFRESH_REDIRECT_URI \
+    PLATFORM_SLUG PLATFORM_ISSUER PLATFORM_USERNAME PLATFORM_PASSWORD \
+    TENANT_A A_ISSUER A_USERNAME A_PASSWORD A_LOGIN_NAME A_REDIRECT_URI \
+    TENANT_B B_ISSUER B_USERNAME B_PASSWORD \
+    MEMBER_USERNAME MEMBER_PASSWORD MINIMUM_USERNAME MINIMUM_PASSWORD SECOND_USERNAME SECOND_PASSWORD \
+    FORCED_PASSWORD FORCED_ISSUER FORCED_USERNAME FORCED_REDIRECT_URI \
+    FORCED_LOCKOUT_ISSUER FORCED_LOCKOUT_USERNAME FORCED_LOCKOUT_REDIRECT_URI \
+    EXPIRED_PLATFORM_TOKEN EXPIRED_A_TOKEN EXPIRED_USABLE_AT; do
+    case "$name" in
+      TOPOLOGY) value="$KN_GATE_TOPOLOGY" ;;
+      COMPOSE) value="$KN_GATE_COMPOSE" ;;
+      PG_HOST) value="$PGHOST" ;;
+      PG_PORT) value="$PGPORT" ;;
+      PG_DATABASE) value="$PGDATABASE" ;;
+      PG_USER) value="$ADMIN_USER" ;;
+      PG_PASSWORD) value="$ADMIN_PASSWORD" ;;
+      *) value="${!name}" ;;
+    esac
+    printf 'GATE_%s=%q\n' "$name" "$value"
+  done
+} >"$WORK/secrets"
+chmod 600 "$WORK/secrets"
+mv "$WORK/secrets" "$KN_GATE_SECRETS"
+step "done"

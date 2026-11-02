@@ -1,0 +1,115 @@
+# The Phase 1 gate cases (kn-dev spec p1/12, "The gate cases"). Read by kn-dev's scripts/gate.sh
+# (through `verdict.mjs plan`) and by verdict.mjs. Schema: schema/gate-list.schema.json; check
+# with `node kn/gate/verdict.mjs validate`.
+#
+# A gate case is a case this list selects for a topology and does not exclude for it (R1). Every
+# gate case must pass on its first and only attempt; a skip, a retry or a missing case fails the
+# run (R2, R3, R4). An excluded case may still run: its outcome is recorded and does not count
+# (R5). A case tagged for a later phase's slice (`@p2-05`, set with the suites' `forSlice`) is out
+# of this gate by rule, with no entry here (README → Later-phase cases; Craig, 2026-11-02). Craig
+# reviews every other exclusion (Q1): an entry with `status: proposed` waits for his OK, and the
+# gate cannot pass while a run's list holds one.
+#
+# `cases` is the number of tests `playwright test --list` names for the entry (setup tests and
+# excluded cases included). The resolve step refuses another number, so a PR that adds, removes or
+# renames a test of a gate suite updates this list in the same commit. Counted at kn-acceptance
+# main 4cb9ee1 with KN_PHASE=1, KN_SLICES unset and every fixture set; recounted for kn-dev specs
+# p2/01, p2/02, p2/04, p2/05 and p2/09a (2026-11-02), whose cases are all later-phase cases, so the
+# gate cases per run do not change. Gate cases per run, after the later-phase cases and the
+# exclusions:
+#
+#   suite                 all-in-one  split
+#   kn-api                       158    158
+#   kn-edge                       53     53
+#   kn-identity                  111    111   (all but the direct-login-off case)
+#   kn-identity-direct-login-off   1      1   (its own pass: env.sh turns direct login off)
+#   contract-api                  99     99   (@contract: records 68, edge 7, /api/me 7, OIDC 17)
+#   contract-identity              8      8   (@contract sign-in 7, plus the suite's tenant setup)
+#   contract-platform              4      4   (@contract tenant isolation)
+#   kn-platform                   51     51
+#   kn-ui                        108    109   (two setup tests included)
+#   kn-probes (PASS lines)        59     59
+#   settings-propagation           3      -
+#   edge-lifecycle                 -      3
+#   in all                       655    656
+schema: 1
+phase: 1
+topologies: [all-in-one, split]
+env: { KN_PHASE: "1" }                 # KN_SLICES must be unset (R8): the schema refuses it here
+suites:                                # in run order (spec "Order")
+  - { id: kn-api,      dir: kn/api,      cases: 202, timeout: 1800 }
+  - { id: kn-edge,     dir: kn/edge,     cases: 78,  timeout: 900 }
+  - { id: kn-identity, dir: kn/identity, grepInvert: "@direct-login-off", cases: 111, timeout: 1800 }
+  # The gate stacks have direct login on; this pass turns the platform setting off around the one
+  # case that needs it off, and back on (env.sh).
+  - { id: kn-identity-direct-login-off, dir: kn/identity, grep: "@direct-login-off", cases: 1, timeout: 600 }
+  - { id: contract-api,      dir: api,      grep: "@contract", env: { E2E_STACK: kelta-next }, cases: 122, timeout: 1800 }
+  - { id: contract-identity, dir: identity, grep: "@contract", env: { E2E_STACK: kelta-next }, cases: 14,  timeout: 600 }
+  - { id: contract-platform, dir: platform, grep: "@contract", env: { E2E_STACK: kelta-next }, cases: 9,   timeout: 600 }
+  - { id: kn-platform, dir: kn/platform, cases: 76,  timeout: 1200 }
+  - { id: kn-ui,       dir: kn/ui,       cases: 137, timeout: 3300 }   # its globalTimeout is 50 min
+  - id: kn-probes
+    dir: kn/platform
+    probes:
+      package-rows.sh: 12
+      provisioning.sh: 7
+      reconcile.sh: 5
+      user-tables.sh: 10
+      identity-bootstrap.sh: 13
+      identity-startup.sh: 11
+      identity-sessions.sh: 1
+  - { id: settings-propagation, dir: kn/platform, probes: { settings-propagation.sh: 3 }, topologies: [all-in-one] }
+  - { id: edge-lifecycle, dir: kn/platform, probes: { edge-lifecycle.sh: 3 }, env: { CASES: lifecycle }, topologies: [split] }
+
+exclude:
+  # Later-phase @contract cases (spec "Not gate cases") that no slice tags yet: Phases 5 and 6 have
+  # no slice plan. On Kelta Next they skip themselves by phase. The Phase 2 ones (include, PAT,
+  # realtime) are tagged for their slices (p2/03, p2/01, p2/02) and are out by rule.
+  - case: "identity/tests/portal.spec.ts › *"
+    why: "magic-link and portal sign-in rows are Phase 5"
+  - case: "identity/tests/oidc-federation.spec.ts › *"
+    why: "OIDC federation rows are Phase 5; the case also needs Keycloak, which no Kelta Next stack runs"
+  - case: "api/tests/endpoints/config-webhooks.spec.ts › *"
+    why: "notify.ses-feedback is Phase 5"
+  - case: "api/tests/messaging/availability-event.spec.ts › *"
+    why: "alerting.availability-matcher is Phase 6"
+
+  # Kelta Next cases that cannot run on a topology (spec "Not gate cases").
+  - case: "kn/ui/tests/shell/setup-hub.spec.ts › Setup Home › filter tab narrows the visible groups"
+    why: "needs two setup groups; Phase 1 seeds only core (deferred to Phase 2)"
+  - case: "kn/ui/tests/shell/security.spec.ts › * › sign-in works with the issuer on its own origin"
+    topologies: [all-in-one]
+    why: "needs the issuer on its own origin; the all-in-one stack serves it under /auth of the app origin"
+  - case: "kn/platform/edge-lifecycle.sh › *"
+    topologies: [all-in-one]
+    why: "the lifecycle group stops core alone; the all-in-one kn starts the edge and core together"
+  - case: "kn/platform/edge-lifecycle.sh › a direct connection is refused when PROXY is required"
+    why: "the PROXY group (CASES=proxy) needs an edge with KN_EDGE_PROXY_PROTOCOL=required behind a trusted sender, the homelab front (spec §4); kn-edge's framing tests cover it"
+  - case: "kn/platform/edge-lifecycle.sh › the health listener answers without PROXY"
+    why: "the PROXY group (CASES=proxy), as above"
+  - case: "kn/platform/settings-propagation.sh › *"
+    topologies: [split]
+    why: "needs each replica's own edge (spec X1); on split every gate case runs against two core replicas instead"
+
+  # Found while counting (2026-11-01) and accepted by Craig on 2026-11-01 (spec Q1): this case
+  # tests streams of Phases 3 and 6 and skips below KN_PHASE=3. The later-phase rule does not
+  # cover it: it waits for no single slice (Phase 2's slice 39 splits it by owner). The other five
+  # cases accepted that day are tagged for their Phase 2 slices (p2/05, p2/06, p2/23, p2/25,
+  # p2/32) and are out by rule. So are slices p2/01's, p2/02's, p2/04's, p2/05's and p2/09a's
+  # cases.
+  - case: "kn/platform/tests/streams.spec.ts › the other kept streams keep their names, subjects and retention"
+    why: "no stream besides KELTA_RECORDS and KN_CONFIG is kept by Phase 1, so the case skips below KN_PHASE=2 (spec p1/05 R14)"
+
+timeouts:                              # seconds (spec "Steps and timeouts")
+  job: 25200
+  preflight: 300
+  pull: 900
+  build: 1200
+  leftover: 300
+  up: 600
+  digests: 120
+  fixtures: 600
+  probe: 600
+  verdict: 120
+  teardown: 300
+  report: 900

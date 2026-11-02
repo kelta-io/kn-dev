@@ -1,0 +1,281 @@
+// fixtures.sh against a stand-in stack: a local HTTP server answers the settings, users, profiles,
+// claim-link and authorize calls, and test/fixtures/stub-platform/ stands in for the kn/platform
+// scripts and kn-dev's stack-origin.sh. kn-dev spec p1/12 R24: the secrets go only to the 0600
+// env file, never to stdout or stderr; the file is written on a tmpfs or not at all.
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { appendFileSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { after, before, describe, test } from "node:test";
+import { promisify } from "node:util";
+import { FIXTURES } from "./helpers.mjs";
+import { GATE_DIR } from "../lib/list.mjs";
+
+const run = promisify(execFile);
+const STUBS = path.join(FIXTURES, "stub-platform");
+const SHM = "/dev/shm";
+// The file goes on a tmpfs; fixtures.sh needs bash, curl and jq (the runner image has them).
+const skipReason = (() => {
+  try {
+    if (execFileSync("stat", ["-f", "-c", "%T", SHM], { encoding: "utf-8" }).trim() !== "tmpfs") return `${SHM} is not a tmpfs`;
+    for (const tool of ["bash", "curl", "jq"]) execFileSync("sh", ["-c", `command -v ${tool}`], { stdio: "ignore" });
+    return false;
+  } catch {
+    return `needs ${SHM} on a tmpfs, bash, curl and jq`;
+  }
+})();
+
+const SEEDED_CLIENTS = [
+  { clientId: "kelta-platform", name: "Kelta Platform", type: "public", redirectRule: "origin-tenant-callback", redirectUris: ["http://localhost:5173/auth/callback"], scopes: ["openid"], accessTokenTtlSeconds: 3600, idTokenTtlSeconds: 1800 },
+  { clientId: "kelta-cli", name: "Kelta CLI", type: "public", redirectRule: "loopback-tenant-callback", redirectUris: [], scopes: ["openid", "profile", "email"], requirePkce: true, accessTokenTtlSeconds: 900, idTokenTtlSeconds: 1800, apiAccess: true },
+];
+
+/** The stand-in stack: what fixtures.sh calls, with the state a test reads back. */
+function stack(log) {
+  const state = { settings: {}, users: {}, usernames: {}, claimed: {}, clients: new Set(SEEDED_CLIENTS.map((c) => c.clientId)), unauthenticated: 0 };
+  let origin = "";
+  let next = 0;
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      const url = new URL(req.url, origin);
+      const send = (status, value, type = "application/vnd.api+json", headers = {}) => {
+        res.writeHead(status, { "content-type": type, ...headers });
+        res.end(typeof value === "string" ? value : JSON.stringify(value));
+      };
+      const bearer = /^Bearer \S+$/.test(req.headers.authorization ?? "");
+      const p = url.pathname;
+      let m;
+      if (req.method === "GET" && (m = /^\/auth\/([a-z0-9-]+)\/oauth2\/authorize$/.exec(p))) {
+        return state.clients.has(url.searchParams.get("client_id")) ? send(302, "", "text/plain", { location: "/x" }) : send(400, "unknown client", "text/html");
+      }
+      if (req.method === "GET" && (m = /^\/auth\/([a-z0-9-]+)\/claim$/.exec(p))) {
+        return send(200, `<html><form method="post" action="&#x2f;auth&#x2f;${m[1]}&#x2f;claim"><input type="hidden" name="token" value=""><input type="password" name="newPassword"><input type="password" name="confirmPassword"></form></html>`, "text/html");
+      }
+      if (req.method === "POST" && (m = /^\/auth\/([a-z0-9-]+)\/claim$/.exec(p))) {
+        const form = new URLSearchParams(body);
+        const userId = (form.get("token") ?? "").replace(/^tok-/, "");
+        const ok = req.headers.origin === origin && userId in state.users && form.get("newPassword") === form.get("confirmPassword");
+        if (!ok) return send(400, "<title>Set your password</title>", "text/html");
+        state.claimed[state.users[userId].email] = form.get("newPassword");
+        appendFileSync(log, `claim\t${state.users[userId].email}\t${form.get("newPassword")}\n`);
+        return send(200, "<html><head><title>Password set</title></head></html>", "text/html");
+      }
+      if (!bearer) {
+        state.unauthenticated += 1;
+        return send(401, { errors: [{ code: "UNAUTHORIZED" }] });
+      }
+      if (req.method === "POST" && (m = /^\/auth\/([a-z0-9-]+)\/claim-links$/.exec(p))) {
+        const userId = JSON.parse(body).data.attributes.userId;
+        return send(201, { data: { type: "claim-links", attributes: { url: `${origin}/auth/${m[1]}/claim#tok-${userId}` } } });
+      }
+      if (req.method === "GET" && p === "/dev/api/admin/settings/identity.clients") {
+        return send(200, { data: { type: "settings", attributes: { value: SEEDED_CLIENTS } } });
+      }
+      if (req.method === "PUT" && (m = /^\/dev\/api\/admin\/settings\/([a-z.-]+)\/platform$/.exec(p))) {
+        const value = JSON.parse(body).data.attributes.value;
+        state.settings[m[1]] = value;
+        if (m[1] === "identity.clients") for (const client of value) state.clients.add(client.clientId);
+        return send(200, { data: { type: "setting-values", attributes: { value } } });
+      }
+      if (req.method === "GET" && p === "/gate-a/api/me/identity") return send(200, { userId: "user-admin", email: "gate-a@example.test" }, "application/json");
+      if (req.method === "PATCH" && (m = /^\/gate-a\/api\/users\/([a-z0-9-]+)$/.exec(p))) {
+        state.usernames[m[1]] = JSON.parse(body).data.attributes.username;
+        return send(200, { data: { type: "users", id: m[1] } });
+      }
+      if (req.method === "GET" && p === "/gate-a/api/profiles") {
+        return send(200, { data: [{ type: "profiles", id: `profile:${url.searchParams.get("filter[name][eq]")}` }] });
+      }
+      if (req.method === "POST" && p === "/gate-a/api/users") {
+        const attributes = JSON.parse(body).data.attributes;
+        const id = `user-${++next}`;
+        state.users[id] = { email: attributes.email, profileId: attributes.profileId, firstName: attributes.firstName, lastName: attributes.lastName };
+        return send(201, { data: { type: "users", id, attributes } });
+      }
+      return send(404, { errors: [{ code: "NOT_FOUND", detail: `${req.method} ${p}` }] });
+    });
+  });
+  return {
+    state,
+    get origin() {
+      return origin;
+    },
+    async start() {
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      origin = `http://127.0.0.1:${server.address().port}`;
+    },
+    stop: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+/** Runs fixtures.sh; resolves to {code, stdout, stderr}. */
+async function fixtures(env) {
+  try {
+    const { stdout, stderr } = await run("bash", [path.join(GATE_DIR, "fixtures.sh")], { env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, timeout: 60_000 });
+    return { code: 0, stdout, stderr };
+  } catch (error) {
+    return { code: error.code, stdout: error.stdout ?? "", stderr: error.stderr ?? "" };
+  }
+}
+
+/** The GATE_* values of a fixtures file, read as env.sh reads it (bash `source`). */
+async function sourced(file) {
+  const { stdout } = await run("bash", ["-c", 'source "$1"; for v in ${!GATE_@}; do printf "%s=%s\\0" "$v" "${!v}"; done', "_", file]);
+  return Object.fromEntries(stdout.split("\0").filter(Boolean).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+}
+
+describe("fixtures.sh", { skip: skipReason }, () => {
+  const fake = { stack: null, dir: "", log: "" };
+  let result;
+  let values;
+
+  const baseEnv = () => ({
+    KN_GATE_TOPOLOGY: "all-in-one",
+    KN_GATE_ORIGIN: fake.stack.origin,
+    KN_GATE_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    KN_GATE_COMPOSE: "docker compose -p kn-gate-test -f compose.yaml",
+    KN_GATE_STACK_ORIGIN: path.join(STUBS, "stack-origin.sh"),
+    KN_GATE_PG_PASSWORD: "pg-dev-value-not-secret-here",
+    KN_GATE_PLATFORM_DIR: STUBS,
+    KN_GATE_SETTLE_SECONDS: "3",
+    STUB_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    STUB_LOG: fake.log,
+  });
+
+  before(async () => {
+    fake.dir = mkdtempSync(path.join(SHM, "kn-gate-fixtures-"));
+    fake.log = path.join(fake.dir, "stub.log");
+    writeFileSync(fake.log, "");
+    fake.stack = stack(fake.log);
+    await fake.stack.start();
+    result = await fixtures({ ...baseEnv(), KN_GATE_SECRETS: path.join(fake.dir, "gate.env") });
+    if (result.code === 0) values = await sourced(path.join(fake.dir, "gate.env"));
+  });
+
+  after(async () => {
+    await fake.stack.stop();
+    rmSync(fake.dir, { recursive: true, force: true });
+  });
+
+  test("makes every fixture and prints only its steps", () => {
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.stdout, "");
+    for (const line of result.stderr.trim().split("\n")) assert.match(line, /^(fixtures|stack-origin): /);
+    assert.match(result.stderr, /fixtures: done$/m);
+  });
+
+  test("writes the file 0600 and leaves nothing else next to it", () => {
+    assert.equal(statSync(path.join(fake.dir, "gate.env")).mode & 0o777, 0o600);
+    assert.deepEqual(readdirSync(fake.dir, { withFileTypes: false }).sort(), ["gate.env", "stub.log"]);
+  });
+
+  test("never prints a password or a token (R24)", () => {
+    const secrets = Object.entries(values).filter(([name]) => /(PASSWORD|_TOKEN)$/.test(name)).map(([, value]) => value);
+    assert.equal(secrets.length, 10, `secrets found: ${secrets.length}`);
+    for (const secret of secrets) {
+      assert.ok(secret.length >= 15);
+      assert.equal(result.stdout.includes(secret) || result.stderr.includes(secret), false);
+    }
+  });
+
+  test("gives every account its own random password, the one it was claimed with", () => {
+    const passwords = ["PLATFORM", "A", "B", "MEMBER", "MINIMUM", "SECOND", "FORCED"].map((who) => values[`GATE_${who}_PASSWORD`]);
+    assert.equal(new Set(passwords).size, passwords.length);
+    for (const password of passwords) assert.match(password, /^Pw-[0-9a-f]{32}$/);
+    // kn-identity's personal-data rule: no segment of 3 or more characters of an account's email
+    // local part or name (split on . + _ - and spaces) is in its password.
+    const segments = [
+      ...Object.values(fake.stack.state.users).flatMap((u) => [u.email.split("@")[0], u.firstName ?? "", u.lastName ?? ""]),
+      "gate-a", "gate-b", "Acceptance gate-a", "Acceptance gate-b", "admin",
+    ]
+      .flatMap((text) => text.split(/[.+_\-\s]/))
+      .map((segment) => segment.toLowerCase())
+      .filter((segment) => segment.length >= 3);
+    assert.ok(segments.includes("gate") && segments.includes("fixture"), segments.join(","));
+    for (const password of passwords) {
+      for (const segment of segments) assert.equal(password.toLowerCase().includes(segment), false, `${segment} in a password`);
+    }
+    assert.equal(fake.stack.state.claimed[values.GATE_MEMBER_USERNAME], values.GATE_MEMBER_PASSWORD);
+    assert.equal(fake.stack.state.claimed[values.GATE_MINIMUM_USERNAME], values.GATE_MINIMUM_PASSWORD);
+    assert.equal(fake.stack.state.claimed[values.GATE_SECOND_USERNAME], values.GATE_SECOND_PASSWORD);
+  });
+
+  test("makes the tenant A users on their profiles, and names tenant A's admin", () => {
+    const byEmail = Object.fromEntries(Object.values(fake.stack.state.users).map((u) => [u.email, u.profileId]));
+    assert.deepEqual(byEmail, {
+      "gate-member@example.test": "profile:Standard User",
+      "gate-minimum@example.test": "profile:Minimum Access",
+      "gate-second-admin@example.test": "profile:System Administrator",
+    });
+    assert.deepEqual(fake.stack.state.usernames, { "user-admin": values.GATE_A_LOGIN_NAME });
+    assert.equal(fake.stack.state.unauthenticated, 0);
+  });
+
+  test("turns direct login on, allows one CORS origin and adds the gate clients", () => {
+    const { settings } = fake.stack.state;
+    assert.equal(settings["identity.direct-login.enabled"], true);
+    assert.deepEqual(settings["edge.cors.allowed-origin-patterns"], [values.GATE_CORS_ORIGIN]);
+    const clients = Object.fromEntries(settings["identity.clients"].map((c) => [c.clientId, c]));
+    assert.deepEqual(Object.keys(clients).sort(), ["kelta-cli", "kelta-platform", "kn-gate-confidential", "kn-gate-expiring", "kn-gate-tokens"]);
+    assert.equal(clients["kn-gate-tokens"].accessTokenTtlSeconds, 7200);
+    assert.equal(clients["kn-gate-expiring"].accessTokenTtlSeconds, 60);
+    assert.equal(clients["kn-gate-tokens"].redirectRule, "loopback-tenant-callback");
+    assert.equal(clients["kn-gate-confidential"].type, "confidential");
+    assert.equal(values.GATE_TOKEN_CLIENT, "kn-gate-tokens");
+    assert.equal(values.GATE_CONFIDENTIAL_CLIENT, "kn-gate-confidential");
+  });
+
+  test("keeps the expired tokens and when they are two minutes past expiry", () => {
+    const exp = (jwt) => JSON.parse(Buffer.from(jwt.split(".")[1], "base64url")).exp;
+    assert.equal(Number(values.GATE_EXPIRED_USABLE_AT), Math.max(exp(values.GATE_EXPIRED_PLATFORM_TOKEN), exp(values.GATE_EXPIRED_A_TOKEN)) + 125);
+    const claims = JSON.parse(Buffer.from(values.GATE_EXPIRED_A_TOKEN.split(".")[1], "base64url"));
+    assert.equal(claims.client_id, "kn-gate-expiring");
+    assert.equal(claims.sub, values.GATE_A_USERNAME);
+  });
+
+  test("records the stack, the tenants, the refresh client and the forced-change accounts", () => {
+    assert.equal(values.GATE_TOPOLOGY, "all-in-one");
+    assert.equal(values.GATE_COMPOSE, "docker compose -p kn-gate-test -f compose.yaml");
+    assert.equal(values.GATE_PLATFORM_ISSUER, `${fake.stack.origin}/auth/dev`);
+    assert.equal(values.GATE_PLATFORM_SLUG, "dev");
+    assert.equal(values.GATE_A_ISSUER, `${fake.stack.origin}/auth/gate-a`);
+    assert.equal(values.GATE_B_ISSUER, `${fake.stack.origin}/auth/gate-b`);
+    assert.equal(values.GATE_REFRESH_REDIRECT_URI, "http://localhost:5173/gate-a/auth/callback");
+    assert.equal(values.GATE_FORCED_ISSUER, `${fake.stack.origin}/auth/acc-forced`);
+    assert.equal(values.GATE_PG_HOST, "postgres");
+    assert.equal(values.GATE_NATS_URL, "nats://nats:4222");
+  });
+
+  test("refuses a directory that is not a tmpfs", async (t) => {
+    const disk = mkdtempSync(path.join(GATE_DIR, ".test-disk-"));
+    try {
+      const { stdout: type } = await run("stat", ["-f", "-c", "%T", disk]);
+      if (type.trim() === "tmpfs") return t.skip("the checkout is on a tmpfs here");
+      const refused = await fixtures({ ...baseEnv(), KN_GATE_SECRETS: path.join(disk, "gate.env") });
+      assert.equal(refused.code, 1);
+      assert.match(refused.stderr, /is not on a tmpfs: the secrets must never reach a disk/);
+      assert.deepEqual(readdirSync(disk), []);
+    } finally {
+      rmSync(disk, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses to overwrite a fixtures file", async () => {
+    const refused = await fixtures({ ...baseEnv(), KN_GATE_SECRETS: path.join(fake.dir, "gate.env") });
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /exists: each run writes a new one/);
+  });
+
+  test("refuses an unknown topology before it calls anything", async () => {
+    const dir = mkdtempSync(path.join(SHM, "kn-gate-fixtures-"));
+    try {
+      const refused = await fixtures({ ...baseEnv(), KN_GATE_TOPOLOGY: "hybrid", KN_GATE_SECRETS: path.join(dir, "gate.env") });
+      assert.equal(refused.code, 1);
+      assert.match(refused.stderr, /set KN_GATE_TOPOLOGY to all-in-one or split/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

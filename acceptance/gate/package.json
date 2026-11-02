@@ -1,0 +1,17 @@
+{
+  "name": "kn-acceptance-kn-gate",
+  "private": true,
+  "description": "The Phase 1 gate's list, verdict and runner tooling (kn-dev spec p1/12). Node only: no browser, no stack.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "validate": "node verdict.mjs validate"
+  },
+  "dependencies": {
+    "ajv": "8.18.0",
+    "yaml": "2.8.4"
+  }
+}

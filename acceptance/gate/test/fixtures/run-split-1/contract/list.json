@@ -1,0 +1,92 @@
+{
+  "config": {
+    "configFile": "/work/api/playwright.config.ts",
+    "rootDir": "/work/api/tests",
+    "version": "1.64.1",
+    "workers": 1,
+    "projects": [
+      {
+        "outputDir": "/work/api/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "id": "",
+        "name": "",
+        "testDir": "/work/api/tests",
+        "timeout": 300000
+      }
+    ]
+  },
+  "suites": [
+    {
+      "title": "x.spec.ts",
+      "file": "x.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "contract",
+          "file": "x.spec.ts",
+          "line": 1,
+          "column": 1,
+          "specs": [
+            {
+              "title": "one",
+              "ok": true,
+              "tags": [
+                "contract"
+              ],
+              "tests": [
+                {
+                  "timeout": 300000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "x.spec.ts-2",
+              "file": "x.spec.ts",
+              "line": 2,
+              "column": 5
+            },
+            {
+              "title": "two",
+              "ok": true,
+              "tags": [
+                "contract"
+              ],
+              "tests": [
+                {
+                  "timeout": 300000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [],
+                  "status": "skipped"
+                }
+              ],
+              "id": "x.spec.ts-3",
+              "file": "x.spec.ts",
+              "line": 3,
+              "column": 5
+            }
+          ],
+          "suites": []
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-11-01T10:00:00.000Z",
+    "duration": 1000,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

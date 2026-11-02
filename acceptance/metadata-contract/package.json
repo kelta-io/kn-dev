@@ -1,0 +1,17 @@
+{
+  "name": "kn-acceptance-metadata-contract",
+  "private": true,
+  "description": "The metadata-contract/ suite: every config type's JSON Schema, its items, the validator's agreement with the schema, the dependency graph and the reference guards (kn-dev spec p2/08). Kelta Next only.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "^26.6.5",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "typescript": "^5.9.3"
+  }
+}

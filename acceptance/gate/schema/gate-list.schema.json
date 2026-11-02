@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kelta-io/kn-acceptance/kn/gate/schema/gate-list.schema.json",
+  "title": "Gate list",
+  "description": "The cases a phase gate runs (kn-dev spec p1/12, 'The gate list'). Written by hand in kn-acceptance next to the tests it names (kn/gate/p<phase>.yaml); read by kn-dev's scripts/gate.sh through `verdict.mjs plan` and by verdict.mjs. verdict.mjs validate checks this schema and the rules a schema cannot state.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "phase", "topologies", "env", "suites", "exclude", "timeouts"],
+  "properties": {
+    "schema": { "const": 1 },
+    "phase": { "type": "integer", "minimum": 1 },
+    "topologies": {
+      "description": "Every topology the gate runs; each passes on its own (spec R6, R7).",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/topology" }
+    },
+    "env": {
+      "description": "Variables every suite and probe runs with. KN_SLICES is refused here and in every suite (spec R8).",
+      "$ref": "#/$defs/env"
+    },
+    "suites": {
+      "description": "In run order (spec 'Order'). Every suite runs even when an earlier one failed.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [{ "$ref": "#/$defs/playwrightSuite" }, { "$ref": "#/$defs/probeSuite" }]
+      }
+    },
+    "exclude": {
+      "description": "Cases the list selects that are not gate cases, each with its reason (spec R1, R5). An excluded case may still run; its outcome is recorded and does not count.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/exclusion" }
+    },
+    "timeouts": {
+      "description": "Step timeouts in seconds (spec 'Steps and timeouts'). A Playwright suite's own timeout is on its entry; each probe script gets `probe`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["job", "preflight", "pull", "build", "leftover", "up", "digests", "fixtures", "probe", "verdict", "teardown", "report"],
+      "properties": {
+        "job": { "$ref": "#/$defs/seconds" },
+        "preflight": { "$ref": "#/$defs/seconds" },
+        "pull": { "$ref": "#/$defs/seconds" },
+        "build": { "$ref": "#/$defs/seconds" },
+        "leftover": { "$ref": "#/$defs/seconds" },
+        "up": { "$ref": "#/$defs/seconds" },
+        "digests": { "$ref": "#/$defs/seconds" },
+        "fixtures": { "$ref": "#/$defs/seconds" },
+        "probe": { "$ref": "#/$defs/seconds" },
+        "verdict": { "$ref": "#/$defs/seconds" },
+        "teardown": { "$ref": "#/$defs/seconds" },
+        "report": { "$ref": "#/$defs/seconds" }
+      }
+    }
+  },
+  "$defs": {
+    "topology": { "enum": ["all-in-one", "split"] },
+    "seconds": { "type": "integer", "minimum": 1 },
+    "suiteId": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "dir": {
+      "description": "The suite folder, relative to the kn-acceptance root.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*(/[a-z][a-z0-9-]*)*$"
+    },
+    "env": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Z][A-Z0-9_]*$", "not": { "const": "KN_SLICES" } },
+      "additionalProperties": { "type": "string" }
+    },
+    "topologies": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/topology" }
+    },
+    "playwrightSuite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "dir", "cases", "timeout"],
+      "properties": {
+        "id": { "$ref": "#/$defs/suiteId" },
+        "dir": { "$ref": "#/$defs/dir" },
+        "testDir": {
+          "description": "The suite's Playwright testDir, relative to dir (default tests).",
+          "type": "string",
+          "default": "tests"
+        },
+        "grep": { "description": "Playwright's --grep (the @contract suites; a pass of its own).", "type": "string", "minLength": 1 },
+        "grepInvert": { "description": "Playwright's --grep-invert: the cases another entry of the same folder runs in a pass of its own.", "type": "string", "minLength": 1 },
+        "env": { "$ref": "#/$defs/env" },
+        "topologies": { "$ref": "#/$defs/topologies" },
+        "cases": {
+          "description": "How many tests `playwright test --list` names with this entry's arguments, setup tests and excluded cases included. The resolve step refuses another count, so a change to the suite's tests changes this list in the same commit.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeout": { "$ref": "#/$defs/seconds" }
+      }
+    },
+    "probeSuite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "dir", "probes"],
+      "properties": {
+        "id": { "$ref": "#/$defs/suiteId" },
+        "dir": { "$ref": "#/$defs/dir" },
+        "env": { "$ref": "#/$defs/env" },
+        "topologies": { "$ref": "#/$defs/topologies" },
+        "probes": {
+          "description": "Script (in dir) to the number of PASS lines it prints when every case passes.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9-]*\\.sh$" },
+          "additionalProperties": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "exclusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case", "why"],
+      "properties": {
+        "case": {
+          "description": "A case id pattern: '<dir>/<file> › <title path>', where '*' matches any text, ' › ' included.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9/._-]* › .+$"
+        },
+        "why": { "type": "string", "minLength": 10 },
+        "topologies": { "$ref": "#/$defs/topologies" },
+        "status": {
+          "description": "accepted (the default): Craig agreed (spec Q1). proposed: waiting for his OK; the gate cannot pass while a run's list holds one.",
+          "enum": ["accepted", "proposed"],
+          "default": "accepted"
+        }
+      }
+    }
+  }
+}

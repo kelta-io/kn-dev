@@ -1,0 +1,91 @@
+/**
+ * P1.07 — `GET /api/collections/{name}/schema` (spec Schema endpoint contract, R22, R23, C16).
+ *
+ * Kelta Next suite; no case is `@contract` (spec §6). Status (2026-11-01): not yet run; every case
+ * waits for 06 / 07 / 08 / 09a / 10 (gateOnCollectionSlices). Environment: see
+ * ../support/collections.ts.
+ *
+ * The shape is today's; the audit fields at the head of a user collection's list are new (C16).
+ */
+import { expect, test } from '@playwright/test';
+import {
+  AUDIT_FIELDS,
+  call,
+  createUserCollection,
+  deleteCollection,
+  eventually,
+  gateOnCollectionSlices,
+  isRecord,
+  patch,
+  show,
+  targetOf,
+  tenantA,
+  type UserCollection,
+} from '../support/collections';
+
+test.describe('P1.07 collection schema', () => {
+  gateOnCollectionSlices();
+
+  const made: UserCollection[] = [];
+
+  test.afterEach(async ({ request }) => {
+    for (const collection of made.reverse()) {
+      await deleteCollection(request, tenantA, collection.id);
+    }
+    made.length = 0;
+  });
+
+  test('the schema lists active fields in order', async ({ request }) => {
+    const target = await createUserCollection(request, tenantA);
+    made.push(target);
+    const collection = await createUserCollection(request, tenantA, [
+      { name: 'title', type: 'STRING', required: true, description: 'The title' },
+      { name: 'ref', type: 'LOOKUP', relationships: targetOf(target.id), relationshipName: 'Target' },
+      { name: 'hidden', type: 'STRING' },
+    ]);
+    made.push(collection);
+    const off = await patch(request, tenantA, 'fields', collection.fieldIds.hidden, { active: false });
+    expect(off.status, show(off)).toBe(200);
+
+    await eventually('the schema drops the inactive field', async () => {
+      const schema = await call(request, tenantA, 'GET', `/api/collections/${collection.name}/schema`);
+      const fields = Array.isArray(schema.body.fields) ? schema.body.fields : [];
+      return schema.status === 200 && !fields.some((field) => isRecord(field) && field.name === 'hidden');
+    });
+
+    const schema = await call(request, tenantA, 'GET', `/api/collections/${collection.name}/schema`);
+    expect(schema.status, show(schema)).toBe(200);
+    expect(schema.body).toMatchObject({ name: collection.name, systemCollection: false });
+    const fields = (schema.body.fields as unknown[]).filter(isRecord);
+    expect(fields.map((field) => field.name)).toEqual([...AUDIT_FIELDS, 'title', 'ref']);
+    expect(fields[0]).toMatchObject({ name: 'createdAt', type: 'DATETIME', systemMaintained: true });
+    expect(fields[4]).toMatchObject({
+      name: 'title',
+      type: 'STRING',
+      required: true,
+      isRelationship: false,
+      description: 'The title',
+      systemMaintained: false,
+    });
+    expect(fields[5]).toMatchObject({
+      name: 'ref',
+      type: 'LOOKUP',
+      isRelationship: true,
+      reference: { target: target.name, relationshipType: 'LOOKUP', relationshipName: 'Target' },
+    });
+  });
+
+  test('an unknown or inactive collection is 404', async ({ request }) => {
+    const unknown = await call(request, tenantA, 'GET', '/api/collections/no_such_collection_p107/schema');
+    expect(unknown.status, show(unknown)).toBe(404);
+    expect(JSON.stringify(unknown.body)).toContain('COLLECTION_NOT_FOUND');
+
+    const collection = await createUserCollection(request, tenantA);
+    made.push(collection);
+    const off = await patch(request, tenantA, 'collections', collection.id, { active: false });
+    expect(off.status, show(off)).toBe(200);
+    await eventually('the inactive collection has no schema', async () => {
+      return (await call(request, tenantA, 'GET', `/api/collections/${collection.name}/schema`)).status === 404;
+    });
+  });
+});

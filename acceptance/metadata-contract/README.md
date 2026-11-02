@@ -1,0 +1,92 @@
+# metadata-contract/ — config type schemas, items, the validator, the dependency graph
+
+Playwright `request` specs for kn-dev slice p2/08:
+[`kn-dev/specs/p2/08-config-schemas-graph.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/08-config-schemas-graph.md)
+(ready to build, 2026-11-02). Kelta Next only: no case is `@contract`, so nothing here runs on
+today's Kelta (its admin and metadata APIs may change, kn-dev rule 2).
+
+This is the metadata contract oracle the ROADMAP names. Every case iterates the config types the
+stack serves (`GET /api/admin/config/types`), so a slice that adds a config type is checked here
+without editing a test. Nothing lists a type by name except the Phase 1 floor
+(`config-types.spec.ts`) and the builders (`support/builders.ts`).
+
+**Status (2026-11-02): none of these has run.** Every describe takes `forSlice('p2/08')`
+(`support/slices.ts`, kn/api's file: `../kn/gate/test/slices.test.mjs` checks the copy), which
+tags its cases `@p2-08` and skips them with "runs when p2/08 lands" until the stack has the slice:
+`KN_PHASE` 3 or later, `KN_PHASE` 2 with `KN_SLICES` unset (the Phase 2 gate), or `KN_SLICES`
+listing `p2/08`. The tag keeps them out of the Phase 1 gate by rule
+(`../kn/gate/README.md` → Later-phase cases).
+
+## Files
+
+| File | Checks | Spec rows (§6) |
+|---|---|---|
+| `tests/config-types.spec.ts` | the types list (shape, sorted, `403` without `VIEW_SETUP`); the types are exactly the system collections with `kind: "config"` and `tenancy: "tenant"`; the eight Phase 1 types; every writable type has a builder | P1, C12, API |
+| `tests/schemas.spec.ts` | each type's schema: `application/schema+json`, canonical pretty bytes, `schemaHash`, valid against the meta-schema, compiles alone (self-contained), root annotations agree with the types list, the generation rules; `404` for an unknown type | Schema generation, vocabulary, Publishing, Canonical serialization |
+| `tests/items.spec.ts` | every item of every type: the item form (F1–F8), validates against its schema, `key` is R30 over `content` (K1, K2), unique and sorted, one item per record; provenance, `modified`, `personal`, `inTree` (Q2, Q3); a user collection's rows and its audit field rows; system definition rows; seeded catalog rows; filters; paging | F1–F8, K1, K2, Tree membership, API |
+| `tests/validator.spec.ts` | for each writable type and each constraint of each plain property (type, `minLength`, `maxLength`, `pattern`, `enum`, `minimum`, `maximum`, required), a body breaking only that constraint is refused `400` at `/data/attributes/<property>`; the builder's body is accepted and becomes one more `tenant` item; a `readOnly` property is refused `systemMaintained`; an unknown attribute is ignored (p1/03 R17) | Validator agreement |
+| `tests/graph.spec.ts` | nodes are every item, sorted, with the items' tree attributes; every reference the test finds by walking each item with its schema is an edge and every edge is one (with `onDelete`, `scope`, `missing`); `order` is the smallest topological order, recomputed; a collection's own display field is a `deferred` edge; `filter[type]`; impact in both directions, `depth`, `found: false`, `404`, `400 INVALID_QUERY` | The walker, API, Graph shapes |
+| `tests/guards.spec.ts` | G2: a looked-up collection and a display field are `409 IN_USE` with `meta.dependants` and `meta.dependantCount`, `?force=true` included, nothing deleted; G3: a delete cascades to the collection's fields and frees what it referenced; G1 keeps the codes other validators report first (`enum` on an undefined setting key, `VALIDATION_FAILED` on an unknown field type) | G1, G2, G3, C5 |
+| `support/api.ts` | environment, the HTTP call and error helpers | — |
+| `support/slices.ts` | `forSlice('p2/08')` (the tag and the skip), `sliceBuilt`: kn/api's file, unchanged | — |
+| `support/config.ts` | the read API, the vendored schemas compiled with ajv 2020 and the `x-kn-` vocabulary, the canonical layout check, R30, the walker | — |
+| `support/builders.ts` | one builder per writable config type, and the two-collection fixture of the graph and guard cases | — |
+| `schemas/` | kn-protocol's `schemas/config/config-type-schema.v1.schema.json` and `config-graph.v1.schema.json`, vendored at kn-protocol `69c0a35` | — |
+
+The suite checks the canonical layout and key order of each schema, not its number formatting:
+kn-core's unit test reproduces the exact bytes (kn-protocol `schemas/config/canonical-vectors.json`).
+The walker here does not resolve `x-kn-schema-from` schemas, so an edge under such a value (for
+example a reference inside a setting value) is left to kn-core's unit test.
+
+G4 (rename of a by-key target) and G5 (required cycles) have no black-box case in Phase 2: no
+tenant-writable type is a by-key target yet, and no writable Phase 1 type can close a required
+cycle. kn-core's unit tests check both (spec §6).
+
+## Adding a config type
+
+A slice that makes a type writable adds a builder to `support/builders.ts`: `prepare` creates what
+a valid create needs and returns a fresh valid `POST /api/<type>` body on each call, and `cleanup`
+deletes what it made. `config-types.spec.ts › every writable config type has a builder` fails until
+it does. A type whose writes are read-only needs nothing here.
+
+## Inventory rows
+
+Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
+on main. Test paths are relative to `metadata-contract/`; kn-dev's `extract_acceptance.py` reads
+this table as `kn-acc:metadata-contract/<test>`.
+
+| Test | Inventory rows |
+|---|---|
+| `tests/config-types.spec.ts` | `core.metadata.dependency-graph` |
+| `tests/schemas.spec.ts` | `core.metadata.dependency-graph` |
+| `tests/items.spec.ts` | `core.metadata.dependency-graph` |
+| `tests/validator.spec.ts` | `core.metadata.dependency-graph` |
+| `tests/graph.spec.ts` | `core.metadata.dependency-graph` |
+| `tests/guards.spec.ts` | `core.metadata.dependency-graph`, `core.metadata.collections` |
+
+## Environment
+
+| Variable | Value | Needed by |
+|---|---|---|
+| `API_BASE_URL` | a tenant's base URL through the edge (`<edge>/<tenant slug>`) | every case |
+| `API_TOKEN` | a user of that tenant on the System Administrator profile | every case |
+| `MEMBER_TOKEN` | a user of that tenant on the Standard User profile (no `VIEW_SETUP`) | `config-types.spec.ts › the config read API needs VIEW_SETUP` (skips without it) |
+| `KN_PHASE`, `KN_SLICES` | what the stack has built (above) | gating |
+
+Every collection a case makes is a new `acc_p208_…` user collection, deleted after its case. The
+`setting-values` builder takes a tenant-scope setting the tenant has no value for and deletes the
+value it wrote; when every candidate has a value, the validator cases skip that type. One worker:
+the graph cases compare whole-tenant answers, so run the suite alone against its tenant.
+
+## Running
+
+From this folder, against a stack with p2/08:
+
+```bash
+npm ci
+export API_BASE_URL=http://<kn edge>/<tenant slug> API_TOKEN=<tenant admin token>
+export MEMBER_TOKEN=<tenant Standard User token>
+export KN_SLICES=p2/08          # on a stack with the slice; unset at the Phase 2 gate (KN_PHASE=2)
+npx playwright test
+npm run typecheck
+```

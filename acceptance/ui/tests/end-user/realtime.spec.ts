@@ -1,0 +1,156 @@
+/**
+ * P2.02 — the shell's realtime provider (spec: kn-dev/specs/p2/02-realtime.md §6, "Shell"). Ports
+ * the two cases of kn-acceptance `ui/tests/end-user/realtime-updates.spec.ts` with the same titles,
+ * plus the provider's reconnect rules: one socket per tab, a resync after a gap, a fresh token
+ * after 4001.
+ *
+ * Kelta Next only (UI routes and markup are not external contract). Status (2026-11-02): written
+ * with the spec; not yet run. Every case skips until slice p2/02 is built (`forSlice('p2/02')`,
+ * ../../support/slices.ts, which also tags it `@p2-02`). Environment: see ../../support/ui.ts.
+ */
+import type { Page, WebSocketRoute } from '@playwright/test';
+
+import { expect, requireSlices, test } from '../../support/ui';
+import { RecordDetailPage, RecordListPage } from '../../support/pages';
+import { forSlice } from '../../support/slices';
+
+/** Resolves once the server acknowledges a subscription to `collection` on any socket of the page. */
+function waitForSubscribed(page: Page, collection: string): Promise<void> {
+  return new Promise((resolve) => {
+    page.on('websocket', (ws) => {
+      if (!ws.url().includes('/ws/realtime')) {
+        return;
+      }
+      ws.on('framereceived', (frame) => {
+        try {
+          const message = JSON.parse(String(frame.payload)) as Record<string, unknown>;
+          if (message.action === 'subscribed' && message.collection === collection) {
+            resolve();
+          }
+        } catch {
+          // not JSON: ignore
+        }
+      });
+    });
+  });
+}
+
+/**
+ * Routes the page's realtime sockets through the test: each one is connected to the server and
+ * its frames pass both ways, until `refuse` is set (new sockets are then closed with 1013).
+ */
+class SocketTap {
+  readonly urls: string[] = [];
+  readonly live: WebSocketRoute[] = [];
+  refuse = false;
+
+  static async on(page: Page): Promise<SocketTap> {
+    const tap = new SocketTap();
+    await page.routeWebSocket(/\/ws\/realtime/, (ws) => {
+      tap.urls.push(ws.url());
+      if (tap.refuse) {
+        void ws.close({ code: 1013, reason: 'test: try again later' });
+        return;
+      }
+      ws.connectToServer();
+      tap.live.push(ws);
+    });
+    return tap;
+  }
+
+  /** Closes every live socket from the server's side with `code`. */
+  async drop(code: number): Promise<void> {
+    for (const ws of this.live.splice(0)) {
+      await ws.close({ code, reason: 'test' });
+    }
+  }
+}
+
+function tokenOf(url: string): string | null {
+  return new URL(url).searchParams.get('token');
+}
+
+test.describe('Realtime updates', forSlice('p2/02'), () => {
+  requireSlices();
+
+  test('an open record page shows a change made elsewhere', async ({ page, data }) => {
+    const collection = await data.titledCollection();
+    const id = await data.createRecord(collection, { title: `Before ${Date.now()}` });
+
+    const subscribed = waitForSubscribed(page, collection.name);
+    const detail = new RecordDetailPage(page);
+    await detail.goto(collection.name, id);
+    await subscribed;
+
+    const after = `After ${Date.now()}`;
+    await data.patchRecord(collection, id, { title: after });
+    await expect(detail.fieldValues).toContainText(after, { timeout: 15_000 });
+  });
+
+  test('an open list shows a record created elsewhere', async ({ page, data }) => {
+    const collection = await data.titledCollection();
+
+    const subscribed = waitForSubscribed(page, collection.name);
+    await RecordListPage.app(page, collection.name).goto();
+    await subscribed;
+
+    const title = `Created elsewhere ${Date.now()}`;
+    await data.createRecord(collection, { title });
+    await expect(page.getByText(title)).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('one socket serves the tab across pages', async ({ page, data }) => {
+    // spec S1: one socket per tab; pages add and drop subscriptions on it
+    const first = await data.titledCollection();
+    const second = await data.titledCollection();
+    const tap = await SocketTap.on(page);
+
+    const firstSubscribed = waitForSubscribed(page, first.name);
+    await RecordListPage.app(page, first.name).goto();
+    await firstSubscribed;
+    const secondSubscribed = waitForSubscribed(page, second.name);
+    await RecordListPage.app(page, second.name).goto();
+    await secondSubscribed;
+
+    expect(tap.urls).toHaveLength(1);
+  });
+
+  test('after a gap the list shows a record created while the socket was down', async ({ page, data }) => {
+    // spec S3, C13: on reconnect the provider resubscribes and refetches what it subscribes to
+    const collection = await data.titledCollection();
+    const tap = await SocketTap.on(page);
+
+    const subscribed = waitForSubscribed(page, collection.name);
+    await RecordListPage.app(page, collection.name).goto();
+    await subscribed;
+
+    tap.refuse = true;
+    await tap.drop(1012);
+    const title = `Created during the gap ${Date.now()}`;
+    await data.createRecord(collection, { title });
+    await page.waitForTimeout(1_000);
+    await expect(page.getByText(title)).toHaveCount(0);
+
+    tap.refuse = false;
+    await expect(page.getByText(title)).toBeVisible({ timeout: 45_000 });
+    expect(tap.urls.length).toBeGreaterThan(1);
+  });
+
+  test('after a 4001 close the provider reconnects with a fresh token', async ({ page, data }) => {
+    // spec S4: 4001 means re-authenticate; the provider refreshes the access token first
+    const collection = await data.titledCollection();
+    const tap = await SocketTap.on(page);
+
+    const subscribed = waitForSubscribed(page, collection.name);
+    await RecordListPage.app(page, collection.name).goto();
+    await subscribed;
+    const before = tokenOf(tap.urls[0] ?? '');
+
+    const resubscribed = waitForSubscribed(page, collection.name);
+    await tap.drop(4001);
+    await resubscribed;
+    const after = tokenOf(tap.urls[tap.urls.length - 1] ?? '');
+    expect(after).not.toBeNull();
+    expect(after).not.toBe(before);
+  });
+});

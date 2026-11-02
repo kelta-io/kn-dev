@@ -1,0 +1,52 @@
+// The runner image (kn-dev spec p1/12 R22): Chromium only from the pinned Playwright image.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, test } from "node:test";
+import { GATE_DIR, loadList, REPO_ROOT } from "../lib/list.mjs";
+
+const dockerfile = readFileSync(path.join(GATE_DIR, "Dockerfile"), "utf-8");
+const code = dockerfile
+  .split("\n")
+  .filter((line) => !line.trim().startsWith("#"))
+  .join("\n");
+
+describe("the runner Dockerfile", () => {
+  test("starts FROM the Playwright image pinned by digest", () => {
+    const arg = code.match(/^ARG PLAYWRIGHT_IMAGE=(\S+)$/m);
+    assert.ok(arg, "an ARG PLAYWRIGHT_IMAGE default");
+    assert.match(arg[1], /^mcr\.microsoft\.com\/playwright:v\d+\.\d+\.\d+-noble@sha256:[0-9a-f]{64}$/);
+    const froms = [...code.matchAll(/^FROM (\S+)/gm)].map((m) => m[1]);
+    assert.equal(froms.at(-1), "${PLAYWRIGHT_IMAGE}");
+    for (const from of froms.slice(0, -1)) assert.match(from, /@sha256:[0-9a-f]{64}$/, `${from} is pinned by digest`);
+  });
+
+  test("installs the tools the probe scripts need", () => {
+    const apt = code.match(/apt-get install -y --no-install-recommends ([^\\\n]+)/)[1].trim().split(/\s+/);
+    for (const tool of ["postgresql-client", "jq", "curl", "openssl", "apache2-utils"]) assert.ok(apt.includes(tool), `${tool} is installed`);
+    assert.match(code, /^COPY --from=docker-cli \/usr\/local\/bin\/docker /m);
+    assert.match(code, /^COPY --from=compose \/docker-compose \/usr\/local\/lib\/docker\/cli-plugins\/docker-compose$/m);
+  });
+
+  test("never downloads a browser", () => {
+    assert.doesNotMatch(code, /playwright\s+install|PLAYWRIGHT_BROWSERS_PATH|install-deps/);
+  });
+
+  test("its Playwright version is the one of every suite's @playwright/test", () => {
+    const version = code.match(/playwright:v(\d+\.\d+\.\d+)-noble/)[1];
+    const { list } = loadList(path.join(GATE_DIR, "p1.yaml"));
+    for (const dir of new Set(list.suites.map((s) => s.dir))) {
+      const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, dir, "package.json"), "utf-8"));
+      const wanted = pkg.devDependencies?.["@playwright/test"] ?? pkg.dependencies?.["@playwright/test"];
+      assert.equal(wanted, version, `${dir}/package.json pins @playwright/test ${wanted}`);
+    }
+  });
+
+  test("installs every suite of the gate list", () => {
+    const { list } = loadList(path.join(GATE_DIR, "p1.yaml"));
+    const installed = code.match(/^RUN for suite in ([^;]+); do/m)[1].trim().split(/\s+/);
+    for (const dir of new Set(list.suites.map((s) => s.dir))) assert.ok(installed.includes(dir), `${dir} is installed`);
+    assert.ok(installed.includes("kn/gate"));
+    for (const dir of installed) assert.match(code, new RegExp(`^COPY ${dir}/package\\.json ${dir}/package-lock\\.json ${dir}/$`, "m"));
+  });
+});

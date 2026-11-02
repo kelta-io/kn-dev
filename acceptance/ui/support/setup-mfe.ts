@@ -1,0 +1,124 @@
+/**
+ * P2.09a — helpers for the setup MFE cases (spec: kn-dev/specs/p2/09a-setup-mfe.md §6). Not a
+ * test file.
+ *
+ * The slice moves the setup UI out of the shell into the `setup` bundle under `/ui/setup/`, which
+ * a browser loads only for a route of the caller's table that needs it. These helpers watch what
+ * a page requests and how much JavaScript it runs.
+ */
+import type { Locator, Page } from '@playwright/test';
+
+import { sliceBuilt } from './slices';
+import { UI_BASE_URL } from './ui';
+
+export const SETUP_MFE_SLICE = 'p2/09a';
+
+/**
+ * True when slice p2/09a is built (./slices.ts `sliceBuilt`: KN_PHASE 2 with KN_SLICES unset or
+ * naming p2/09a, or KN_PHASE 3 or later). The Phase 1 cases it changes (spec p2/09a C3, C4) branch
+ * on it; setup-mfe.spec.ts's own cases take `forSlice('p2/09a')`, its tag and its skip.
+ */
+export function setupMfeBuilt(): boolean {
+  return sliceBuilt(SETUP_MFE_SLICE);
+}
+
+/**
+ * The end-user walk's JavaScript budget, uncompressed bytes (spec p2/09a D9). kn-shell's
+ * `scripts/check-bundles.mjs` (B5) holds the same number: a change raises both.
+ */
+export const END_USER_JS_BUDGET = 720_000;
+
+/** Where the setup bundle is served (spec p2/09a Serving). */
+export const SETUP_PREFIX = '/ui/setup/';
+
+/** The not-found page's description for a path the caller cannot open (spec p2/09a C3, Q1). */
+export const NOT_FOUND_DESCRIPTION = 'The address is wrong, or you do not have access to this page.';
+
+/** The setup paths of Phase 1's seed (spec p1/11 Seeded routes) that a member may not open. */
+export const MEMBER_DENIED_PATHS = ['/setup', '/collections', '/resources', '/users'] as const;
+
+function sameOrigin(url: URL): boolean {
+  return UI_BASE_URL === '' || url.origin === new URL(UI_BASE_URL).origin;
+}
+
+/** Records the path of every request the page makes from now on. */
+export class RequestLog {
+  readonly paths: string[] = [];
+
+  constructor(page: Page) {
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (sameOrigin(url)) {
+        this.paths.push(url.pathname);
+      }
+    });
+  }
+
+  /** The requests under `/ui/setup/`. */
+  setup(): string[] {
+    return this.paths.filter((path) => path.startsWith(SETUP_PREFIX));
+  }
+
+  count(path: string): number {
+    return this.paths.filter((seen) => seen === path).length;
+  }
+}
+
+/**
+ * Sums the decoded bodies of every distinct JavaScript response of the page from now on (by URL,
+ * so a file loaded twice counts once). Call `settle()` before each navigation, so every body is
+ * read while its document is still alive.
+ */
+export class ScriptBytes {
+  private readonly sizes = new Map<string, Promise<number>>();
+
+  constructor(page: Page) {
+    page.on('response', (response) => {
+      const url = new URL(response.url());
+      if (!sameOrigin(url) || !url.pathname.endsWith('.js') || response.status() !== 200 || this.sizes.has(url.href)) {
+        return;
+      }
+      this.sizes.set(
+        url.href,
+        response.body().then(
+          (body) => body.length,
+          (error: unknown) => {
+            throw new Error(`could not read ${url.pathname}: ${String(error)}`);
+          },
+        ),
+      );
+    });
+  }
+
+  async settle(): Promise<void> {
+    await Promise.all(this.sizes.values());
+  }
+
+  async total(): Promise<number> {
+    let sum = 0;
+    for (const size of this.sizes.values()) {
+      sum += await size;
+    }
+    return sum;
+  }
+
+  urls(): string[] {
+    return [...this.sizes.keys()];
+  }
+}
+
+/** Waits until one of `locators` is visible (content or an error: the walk counts bytes only). */
+export async function waitForAny(page: Page, ...locators: Locator[]): Promise<void> {
+  const [first, ...rest] = locators;
+  if (first === undefined) {
+    return;
+  }
+  const any = rest.reduce((all, next) => all.or(next), first);
+  await any.first().waitFor({ state: 'visible', timeout: 20_000 });
+  await page.waitForLoadState('networkidle');
+}
+
+/** The `bundle-unavailable` notice (spec p2/09a Router integration). */
+export function bundleNotice(page: Page): Locator {
+  return page.getByTestId('bundle-unavailable');
+}

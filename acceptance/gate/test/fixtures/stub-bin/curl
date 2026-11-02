@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Test stub of curl (env.test.mjs): the settings PUT and the direct-login probe of env.sh's
+# direct-login-off pass. Each call is one line of $STUB_CURL_LOG ("<method> <url> [<value>]"); a
+# PUT of identity.direct-login.enabled keeps its value in $STUB_CURL_LOG.state, and the probe
+# answers 404 while it is false, 400 otherwise. -w prints the status, -o takes the body.
+set -euo pipefail
+method=GET url="" out=/dev/null
+while (($#)); do
+  case "$1" in
+    -X) method="$2"; shift 2 ;;
+    -o) out="$2"; shift 2 ;;
+    -w | -H | --max-time | --data | --data-binary) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+log="${STUB_CURL_LOG:?stub curl: set STUB_CURL_LOG}"
+case "$method $url" in
+  "PUT "*/api/admin/settings/identity.direct-login.enabled/platform)
+    value="$(jq -r '.data.attributes.value')"
+    printf '%s\n' "$value" >"$log.state"
+    printf 'PUT %s %s\n' "$url" "$value" >>"$log"
+    printf '{}' >"$out"
+    printf '200' ;;
+  "POST "*/auth/direct-login)
+    printf 'POST %s\n' "$url" >>"$log"
+    if [[ "$(cat "$log.state" 2>/dev/null || echo true)" == false ]]; then printf '404'; else printf '400'; fi ;;
+  *)
+    printf '%s %s\n' "$method" "$url" >>"$log"
+    printf '500' ;;
+esac

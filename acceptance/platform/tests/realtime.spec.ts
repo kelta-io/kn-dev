@@ -1,0 +1,287 @@
+/**
+ * P2.02 — Realtime: kn-core's part of the socket (spec: kn-dev/specs/p2/02-realtime.md §6).
+ *
+ * Kelta Next only: none of these is `@contract`. The record-change events Kelta Next keeps are
+ * tested on both stacks by kn-acceptance `platform/tests/presence.spec.ts` (`@contract`); the
+ * edge's part of the handshake by `kn/edge/tests/realtime.spec.ts`.
+ *
+ * Status (2026-11-02): written with the spec; not yet run. Every case skips until slice p2/02
+ * is built (`forSlice('p2/02')`, support/slices.ts, which also tags it `@p2-02`).
+ *
+ * Environment: support/events.ts (API_BASE_URL, API_TOKEN), support/settings.ts (MEMBER_TOKEN,
+ * PLATFORM_BASE_URL and PLATFORM_TOKEN, ALLOW_MUTATION) and support/realtime.ts
+ * (SOCKET_REVOCABLE_TOKEN, SHORT_LIVED_TOKEN).
+ */
+import { expect, test, type APIRequestContext } from '@playwright/test';
+
+import {
+  createFixture,
+  createRecord,
+  deleteFixture,
+  deleteRecord,
+  resourceOf,
+  sleep,
+  tenantA,
+  updateRecord,
+  type Fixture,
+} from '../support/events';
+import {
+  call,
+  member,
+  needMutation,
+  needPlatform,
+  putValue,
+  restoreValue,
+  saveValue,
+  type Client,
+} from '../support/settings';
+import {
+  REVOCATION_BOUND_MS,
+  SHORT_LIVED_TOKEN,
+  SOCKET_REVOCABLE_TOKEN,
+  Socket,
+  WAITS,
+  changeOf,
+  claimsOf,
+  type Message,
+} from '../support/realtime';
+import { forSlice } from '../support/slices';
+
+/** How long a socket is watched for an event that must not come, after a later one did. */
+const QUIET_MS = 1_500;
+
+/** The record-change event's fields: nothing else, so no record data (spec C2). */
+const EVENT_KEYS = ['changeType', 'collection', 'event', 'recordId', 'timestamp'];
+
+test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
+  let fixture: Fixture;
+  let other: Fixture;
+  const sockets: Socket[] = [];
+
+  async function open(token: string = tenantA.token, ...collections: string[]): Promise<Socket> {
+    const socket = await Socket.subscribed(tenantA.base, token, ...collections);
+    sockets.push(socket);
+    return socket;
+  }
+
+  async function newRecord(request: APIRequestContext, into: Fixture, name: string): Promise<string> {
+    const created = await createRecord(request, tenantA, into, { name, code: name });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    return resourceOf(created).id;
+  }
+
+  test.beforeAll(async ({ playwright }) => {
+    const request = await playwright.request.newContext();
+    fixture = await createFixture(request, tenantA);
+    other = await createFixture(request, tenantA);
+    await request.dispose();
+  });
+
+  test.afterEach(() => {
+    for (const socket of sockets.splice(0)) {
+      socket.close();
+    }
+  });
+
+  test.afterAll(async ({ playwright }) => {
+    const request = await playwright.request.newContext();
+    await deleteFixture(request, tenantA, fixture);
+    await deleteFixture(request, tenantA, other);
+    await request.dispose();
+  });
+
+  test('an event carries the change and no record data', async ({ request }) => {
+    // spec C2, R4: invalidation only
+    const socket = await open(tenantA.token, fixture.name);
+    const id = await newRecord(request, fixture, 'created');
+    const created = await socket.next('CREATED', changeOf(id, 'CREATED'));
+    expect(Object.keys(created).sort()).toEqual(EVENT_KEYS);
+    expect(created.collection).toBe(fixture.name);
+    expect(Number.isNaN(Date.parse(String(created.timestamp)))).toBe(false);
+
+    expect((await updateRecord(request, tenantA, fixture, id, { note: 'changed' })).status).toBe(200);
+    const updated = await socket.next('UPDATED', changeOf(id, 'UPDATED'));
+    expect(Object.keys(updated).sort()).toEqual(EVENT_KEYS);
+
+    expect((await deleteRecord(request, tenantA, fixture, id)).status).toBeLessThan(300);
+    const deleted = await socket.next('DELETED', changeOf(id, 'DELETED'));
+    expect(Object.keys(deleted).sort()).toEqual(EVENT_KEYS);
+  });
+
+  test('a subscribe is answered as a list read of the collection is', async ({ request }) => {
+    // spec C5, R2: the subscribe decision is the list path's read decision, with its codes
+    const memberClient: Client = member;
+    const users = await call(request, memberClient, 'GET', '/api/users?page[size]=1');
+    expect(users.status, `precondition: the member cannot list users: ${JSON.stringify(users.body)}`).toBe(403);
+
+    const socket = await open(memberClient.token ?? '');
+    const unknown = `acc_none_${Date.now().toString(36)}`;
+    for (const collection of [fixture.name, 'users', 'setting-values', unknown]) {
+      const listed = await call(request, memberClient, 'GET', `/api/${collection}?page[size]=1`);
+      const reply = await socket.subscribeReply(collection);
+      if (listed.status === 200) {
+        expect(reply, collection).toEqual({ action: 'subscribed', collection });
+        continue;
+      }
+      const code = { 403: 'FORBIDDEN', 404: 'NOT_FOUND' }[listed.status];
+      expect(code, `${collection}: the list read answered ${listed.status}`).toBeDefined();
+      expect(reply, collection).toMatchObject({ action: 'error', code, collection });
+      const detail = (listed.body.errors as { detail?: string }[] | undefined)?.[0]?.detail;
+      expect(reply.message, `${collection}: the list path's detail`).toBe(detail);
+    }
+  });
+
+  test('a subscribe is idempotent', async ({ request }) => {
+    // spec R14: a second subscribe is answered again and the change arrives once
+    const socket = await open(tenantA.token, fixture.name, fixture.name);
+    const id = await newRecord(request, fixture, 'once');
+    await socket.next('the change', changeOf(id));
+    await sleep(QUIET_MS);
+    expect(socket.received(changeOf(id))).toEqual([]);
+  });
+
+  test('every socket receives the change, whichever replica serves it', async ({ request }) => {
+    // spec C11: each core replica consumes every record event; sockets spread over replicas
+    const many = await Promise.all(Array.from({ length: 8 }, () => open(tenantA.token, fixture.name)));
+    const id = await newRecord(request, fixture, 'fan-out');
+    await Promise.all(many.map((socket, index) => socket.next(`socket ${index}`, changeOf(id))));
+  });
+
+  test('a malformed message is answered with an error and the socket stays open', async () => {
+    // spec R8, C6: today's texts, plus a code
+    const socket = await open();
+    const cases: [string, string][] = [
+      ['not json', 'Invalid message format'],
+      ['[]', 'Invalid message format'],
+      ['{}', 'Missing action'],
+      ['{"action":"subscribe"}', 'Missing action or collection'],
+      ['{"action":"unsubscribe","collection":7}', 'Invalid message format'],
+    ];
+    for (const [frame, message] of cases) {
+      socket.sendRaw(frame);
+      const error = await socket.next(`reply to ${frame}`, (m) => m.action === 'error');
+      expect(error, frame).toMatchObject({ code: 'INVALID_MESSAGE', message });
+    }
+    await socket.subscribe(fixture.name);
+  });
+
+  test('presence and chat actions are unknown', async () => {
+    // spec C16: presence is later, chat belongs to a Phase 4 module
+    const socket = await open();
+    for (const action of ['presence.join', 'presence.leave', 'chat.join', 'no-such-action']) {
+      socket.send({ action, resource: 'record:x/1', conversationId: 'x' });
+      const error = await socket.next(`reply to ${action}`, (m) => m.action === 'error');
+      expect(error, action).toMatchObject({ code: 'UNKNOWN_ACTION', message: `Unknown action: ${action}` });
+    }
+  });
+
+  test('an unsubscribe of a collection not subscribed is answered', async ({ request }) => {
+    // spec R3: unsubscribe is always answered, and other subscriptions stay
+    const socket = await open(tenantA.token, fixture.name);
+    socket.send({ action: 'unsubscribe', collection: other.name });
+    await socket.next('unsubscribed', (m) => m.action === 'unsubscribed' && m.collection === other.name);
+    const id = await newRecord(request, fixture, 'still subscribed');
+    await socket.next('the change', changeOf(id));
+  });
+
+  test('a binary frame closes the socket with 1003', async () => {
+    // spec C9
+    const socket = await open();
+    socket.sendRaw(new Uint8Array([1, 2, 3]));
+    expect(await socket.closeCode('binary frame')).toBe(1003);
+  });
+
+  test('a message over the size limit closes the socket with 1009', async () => {
+    // spec C9; realtime.socket.max-message-bytes, default 4096
+    const socket = await open();
+    socket.sendRaw(JSON.stringify({ action: 'subscribe', collection: 'x'.repeat(8192) }));
+    expect(await socket.closeCode('oversized message')).toBe(1009);
+  });
+
+  test('the subscription limit is a setting', async ({ request }) => {
+    // spec R9, C10: realtime.socket.max-subscriptions (platform value on a throwaway stack)
+    needMutation();
+    const platform = needPlatform();
+    const key = 'realtime.socket.max-subscriptions';
+    const saved = await saveValue(request, platform, key, 'platform');
+    await putValue(request, platform, key, 'platform', 1);
+    try {
+      let refused: Message | null = null;
+      const deadline = Date.now() + 15_000;
+      while (refused === null && Date.now() < deadline) {
+        const socket = await open(tenantA.token, fixture.name);
+        const reply = await socket.subscribeReply(other.name);
+        socket.close();
+        if (reply.action === 'error') {
+          refused = reply;
+        } else {
+          await sleep(500);
+        }
+      }
+      expect(refused, 'a second subscription is refused once the value applies').toMatchObject({
+        action: 'error',
+        code: 'SUBSCRIPTION_LIMIT',
+        message: 'Subscription limit reached',
+        collection: other.name,
+      });
+    } finally {
+      await restoreValue(request, platform, saved);
+    }
+  });
+
+  test('the connection limit per tenant is a setting', async ({ request }) => {
+    // spec R10, C10: realtime.socket.max-per-tenant counts per core process, so with one socket
+    // allowed, three sockets on at most two replicas leave at least one refused with 1013
+    needMutation();
+    const platform = needPlatform();
+    const key = 'realtime.socket.max-per-tenant';
+    const saved = await saveValue(request, platform, key, 'platform');
+    await putValue(request, platform, key, 'platform', 1);
+    try {
+      const deadline = Date.now() + 15_000;
+      let codes: number[] = [];
+      while (Date.now() < deadline) {
+        const opened = await Promise.allSettled([0, 1, 2].map(() => Socket.open(tenantA.base, tenantA.token)));
+        const live = opened.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+        sockets.push(...live);
+        codes = await Promise.all(live.map((socket) => socket.closeCode('limit', 3_000).catch(() => 0)));
+        live.forEach((socket) => socket.close());
+        if (codes.includes(1013)) {
+          break;
+        }
+        await sleep(500);
+      }
+      expect(codes, 'a socket over the limit is closed with 1013').toContain(1013);
+    } finally {
+      await restoreValue(request, platform, saved);
+    }
+  });
+
+  test("a revoked token's socket is closed with 4001", async ({ request }) => {
+    // spec C9: core follows the revocation view for the socket's credential (cjti)
+    test.skip(SOCKET_REVOCABLE_TOKEN === null, WAITS.revocable);
+    const token = SOCKET_REVOCABLE_TOKEN ?? '';
+    const socket = await open(token, fixture.name);
+    const claims = claimsOf(token);
+    const discovery = await request.get(`${String(claims.iss)}/.well-known/openid-configuration`);
+    expect(discovery.status(), await discovery.text()).toBe(200);
+    const endpoint = String(((await discovery.json()) as Record<string, unknown>).revocation_endpoint);
+    const revoked = await request.post(endpoint, { form: { token, client_id: String(claims.client_id) } });
+    expect(revoked.status(), await revoked.text()).toBe(200);
+    expect(await socket.closeCode('revoked', REVOCATION_BOUND_MS + 5_000)).toBe(4001);
+  });
+
+  test('a socket is closed with 4001 when its token expires', async () => {
+    // spec R11: at the credential's exp (cexp), as today's "Token expired"
+    test.skip(SHORT_LIVED_TOKEN === null, WAITS.shortLived);
+    const token = SHORT_LIVED_TOKEN ?? '';
+    const expiresAt = Number(claimsOf(token).exp) * 1000;
+    const left = expiresAt - Date.now();
+    expect(left, 'SHORT_LIVED_TOKEN expires 30 s to 240 s from now').toBeGreaterThan(30_000);
+    expect(left).toBeLessThan(240_000);
+    const socket = await open(token, fixture.name);
+    const code = await socket.closeCode('expiry', left + 10_000);
+    expect(code).toBe(4001);
+    expect(Date.now()).toBeGreaterThanOrEqual(expiresAt - 1_000);
+  });
+});

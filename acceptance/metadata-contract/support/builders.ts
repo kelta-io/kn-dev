@@ -1,0 +1,150 @@
+/**
+ * P2.08 — one builder per writable config type (kn-dev spec p2/08 → Adding a config type, step
+ * 4). A builder prepares what a valid create of its type needs (the items it references) and
+ * returns a fresh valid body each time. A slice that makes a type writable adds its builder here;
+ * `config-types.spec.ts › every writable config type has a builder` fails until it does.
+ *
+ * Bodies are record API bodies (`POST /api/<type>`): a by-id reference holds the target's UUID.
+ */
+import { expect, type APIRequestContext } from '@playwright/test';
+import { call, resourceOf, resourcesOf, show, uniqueName } from './api';
+
+export interface Prepared {
+  /** A valid `attributes` object for `POST /api/<type>`; a new natural key on every call. */
+  body(): Record<string, unknown>;
+  /** Deletes what `prepare` made and every item of the type this run created through it. */
+  cleanup(): Promise<void>;
+}
+
+export interface Builder {
+  /** null when the stack offers nothing to build on (the case then skips, saying why). */
+  prepare(request: APIRequestContext): Promise<Prepared | null>;
+}
+
+/** POST /api/collections with a new user collection; returns its id. */
+export async function createCollection(request: APIRequestContext, name = uniqueName()): Promise<string> {
+  const created = await call(request, 'POST', '/api/collections', {
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } },
+  });
+  expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
+  return resourceOf(created).id;
+}
+
+/** POST /api/fields on `collectionId`; returns its id. */
+export async function createField(
+  request: APIRequestContext,
+  collectionId: string,
+  attributes: Record<string, unknown>,
+  relationships?: Record<string, unknown>,
+): Promise<string> {
+  const data: Record<string, unknown> = {
+    type: 'fields',
+    attributes: { collectionId, displayName: String(attributes.name), ...attributes },
+  };
+  if (relationships !== undefined) data.relationships = relationships;
+  const created = await call(request, 'POST', '/api/fields', { data });
+  expect(created.status, `create field ${String(attributes.name)}: ${show(created)}`).toBe(201);
+  return resourceOf(created).id;
+}
+
+/** Deletes a collection, confirmed; any status is accepted (cleanup). */
+export async function dropCollection(request: APIRequestContext, id: string): Promise<void> {
+  await call(request, 'DELETE', `/api/collections/${id}?force=true`);
+}
+
+/**
+ * Two user collections that reference each other the ways the graph cases need (spec p2/08 →
+ * The `metadata-contract/` suite): `a` has a field `title` that is its display field (an optional
+ * edge inside a cycle: deferred), and `b` has a LOOKUP field `ref` to `a` (a restrict edge).
+ */
+export interface LinkedPair {
+  readonly a: { readonly id: string; readonly name: string; readonly titleId: string };
+  readonly b: { readonly id: string; readonly name: string; readonly refId: string };
+}
+
+export async function createLinkedPair(request: APIRequestContext): Promise<LinkedPair> {
+  const aName = uniqueName();
+  const aId = await createCollection(request, aName);
+  const titleId = await createField(request, aId, { name: 'title', type: 'STRING' });
+  const display = await call(request, 'PATCH', `/api/collections/${aId}`, {
+    data: { type: 'collections', id: aId, attributes: {}, relationships: { displayFieldId: { data: { type: 'fields', id: titleId } } } },
+  });
+  expect(display.status, `set the display field of ${aName}: ${show(display)}`).toBe(200);
+  const bName = uniqueName();
+  const bId = await createCollection(request, bName);
+  const refId = await createField(
+    request,
+    bId,
+    { name: 'ref', type: 'LOOKUP' },
+    { referenceCollectionId: { data: { type: 'collections', id: aId } } },
+  );
+  return { a: { id: aId, name: aName, titleId }, b: { id: bId, name: bName, refId } };
+}
+
+/** Deletes a pair, the referencing collection first. */
+export async function dropLinkedPair(request: APIRequestContext, pair: LinkedPair): Promise<void> {
+  await dropCollection(request, pair.b.id);
+  await dropCollection(request, pair.a.id);
+}
+
+/** Deletes every `acc_p208_` user collection this run's builders made, newest first. */
+async function dropCollectionsNamed(request: APIRequestContext, prefix: string): Promise<void> {
+  const list = await call(request, 'GET', `/api/collections?filter[name][starts]=${encodeURIComponent(prefix)}&page[size]=200`);
+  if (list.status !== 200) return;
+  for (const r of resourcesOf(list).reverse()) await dropCollection(request, r.id);
+}
+
+const fieldName = (): string => `f_${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * Tenant-scope setting definitions with a simple schema and a valid value (kn-core's
+ * `platform/setting-definitions.json`). The builder takes the first one the tenant has no value
+ * for, so it never changes a value someone set.
+ */
+const SETTING_CANDIDATES: readonly [string, unknown][] = [
+  ['users.locale.default', 'en_US'],
+  ['users.timezone.default', 'UTC'],
+  ['query.page-size.default', 50],
+];
+
+export const builders: Readonly<Record<string, Builder>> = {
+  collections: {
+    async prepare(request) {
+      const prefix = uniqueName('acc_p208_c');
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}_${n++}`, displayName: 'Acc p208' }),
+        cleanup: () => dropCollectionsNamed(request, prefix),
+      };
+    },
+  },
+  fields: {
+    async prepare(request) {
+      const collectionId = await createCollection(request);
+      return {
+        body: () => ({ collectionId, name: fieldName(), displayName: 'Acc p208 field', type: 'STRING' }),
+        cleanup: () => dropCollection(request, collectionId),
+      };
+    },
+  },
+  'setting-values': {
+    async prepare(request) {
+      for (const [key, value] of SETTING_CANDIDATES) {
+        const existing = await call(request, 'GET', `/api/setting-values?filter[key][eq]=${encodeURIComponent(key)}`);
+        expect(existing.status, show(existing)).toBe(200);
+        if (resourcesOf(existing).length > 0) continue;
+        return {
+          // The natural key is (scope, key): one valid create per candidate. The cases that create
+          // delete it again before the next body.
+          body: () => ({ scope: 'tenant', key, value }),
+          async cleanup() {
+            const made = await call(request, 'GET', `/api/setting-values?filter[key][eq]=${encodeURIComponent(key)}`);
+            if (made.status !== 200) return;
+            for (const r of resourcesOf(made)) await call(request, 'DELETE', `/api/setting-values/${r.id}`);
+          },
+        };
+      }
+      return null;
+    },
+  },
+};

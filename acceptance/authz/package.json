@@ -1,0 +1,15 @@
+{
+  "name": "kn-acceptance-kn-authz",
+  "private": true,
+  "description": "The kn/authz/ suite: black-box specs for Kelta Next's authorization: profiles, the permissions catalog and /api/me (slice p2/04), then Cedar record authorization (p2/14), field-level security (p2/24) and owner scope (p2/25). Kelta Next only.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "^26.6.5",
+    "typescript": "^5.9.3"
+  }
+}

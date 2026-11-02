@@ -1,0 +1,19 @@
+# A small gate list for verdict.mjs's tests: two Playwright suites and two probe suites.
+schema: 1
+phase: 1
+topologies: [all-in-one, split]
+env: { KN_PHASE: "1" }
+suites:
+  - { id: demo, dir: kn/demo, cases: 5, timeout: 60 }
+  - { id: contract, dir: api, grep: "@contract", env: { E2E_STACK: kelta-next }, cases: 2, timeout: 60 }
+  - { id: probes, dir: kn/probes, probes: { check.sh: 2 } }
+  - { id: split-only, dir: kn/probes, probes: { split.sh: 1 }, topologies: [split] }
+exclude:
+  - case: "kn/demo/tests/b.spec.ts › Later › *"
+    why: "a later phase serves this area"
+  - case: "kn/probes/split.sh › *"
+    topologies: [all-in-one]
+    why: "needs a split-only service"
+  - case: "kn/probes/check.sh › a proxy case"
+    why: "needs a trusted PROXY sender"
+timeouts: { job: 600, preflight: 60, pull: 60, build: 60, leftover: 60, up: 60, digests: 60, fixtures: 60, probe: 60, verdict: 60, teardown: 60, report: 60 }
