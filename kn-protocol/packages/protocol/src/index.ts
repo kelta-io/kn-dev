@@ -37,17 +37,17 @@ export type UiRoute = {
 /**
  * UI route target v1
  *
- * What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is a page-component key of the shell's component registry (`kn.record-list`, `core.collection-wizard`), rendered with `params` as props; an unknown key renders a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{"$route": "<parameter>"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. Phase 2 adds the kinds `view` and `external`.
+ * What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{"$route": "<parameter>"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. Phase 2 adds the kinds `view` and `external`.
  *
  * Source: `schemas/ui/ui-route-target.v1.schema.json`.
  */
 export type UiRouteTarget = {
   kind: "component" | "redirect";
-  /** A page-component key (`component`) or a route name (`redirect`). */
+  /** A `components` key with the placement `route` (`component`) or a route name (`redirect`). */
   ref: string;
   /** The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. */
   params?: { [key: string]: UiRouteTargetValue };
-} & unknown;
+} & unknown & unknown;
 
 /**
  * UI setup category v1
