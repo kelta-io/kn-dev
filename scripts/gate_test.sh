@@ -89,6 +89,18 @@ EOF
 for tool in npm node; do
   printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>"$STUB_LOG"\n' "$tool" >"$T/bin/$tool"
 done
+# date: a new local run id on every call, as runs minutes apart get; anything else is the real date.
+REAL_DATE="$(command -v date)"
+cat >"$T/bin/date" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == "-u +%Y%m%dT%H%M%SZ" ]]; then
+  n=\$((\$(cat "\$STUB_LOG.date" 2>/dev/null || echo 0) + 1))
+  echo "\$n" >"\$STUB_LOG.date"
+  printf '20261102T0000%02dZ\n' "\$n"
+else
+  exec "$REAL_DATE" "\$@"
+fi
+EOF
 # Python: distribution.py for real, except `check` (registries and repos).
 cat >"$T/bin/python" <<EOF
 #!/usr/bin/env bash
@@ -246,6 +258,12 @@ check "gate.yml: report reads every attempt's runs (run-id, job token, actions: 
 
 gate run hybrid 1
 check "an unknown topology is a usage error" code_is 2
+
+rm -rf "$T/out"
+gate pair split
+same_job() { [[ "$(jq -r .workflow.runId "$T/out/split/run-1/meta.json")" == "$(jq -r .workflow.runId "$T/out/split/run-2/meta.json")" ]]; }
+check "a local pair passes" code_is 0
+check "  and its two runs carry one local run id (one job for merge)" same_job
 
 if ((failures > 0)); then
   printf '%s failed\n' "$failures"

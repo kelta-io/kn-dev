@@ -1184,3 +1184,62 @@ Open findings, both for kn-acceptance:
   reserves no `auth` there and creates the tenant (`201`). kn-core follows spec p1/10's mechanism;
   the case should take the reserved segment from the stack's issuer base, and check `auth` only
   where the issuer has that path.
+
+Both closed by kelta-io/kn-acceptance#41 (merged as `80171bb`; its `contract` check on main green,
+workflow run 41383830853), pinned by kn-dev#107:
+
+- **apps-me**: only the setup changed. `claimMember` (`api/support/errors-support.ts`) keeps the
+  invite mail on today's Kelta; on Kelta Next (`E2E_STACK=kelta-next`) the tenant admin mints the
+  member's claim link, the one-time sign-in link of spec p1/11 C19 (p1/09a "Claim links"), and its
+  page sets the password (`claimWithLink`, `api/support/tenants.ts`, shared with the first-admin
+  claim of `provisionTenant`). The seven `@contract` assertions are unchanged and pass on today's
+  Kelta (`contract`) and on both Kelta Next topologies (below). A gate fixture account was not
+  used: the member must belong to the suite's own second tenant (`otherTenant`).
+- **The reserved slug**: the case takes the issuer segment from `OIDC_ISSUER_BASE`
+  (`issuerPathSegment()`, `kn/api/support/tenancy.ts`). `actuator`, `api`, `internal` and `ui`
+  are refused on both topologies; the issuer's first path segment (`auth` on all-in-one) is
+  refused where there is one; where the issuer has no path (split) the case checks that `auth`
+  is not refused as `reserved` (`201`, or `400 unique` on a stack where an earlier run made it),
+  so no hand-kept list holds it (spec p1/06 C6, p1/10 → Reserved top-level segments). No case was
+  added or removed: `kn/gate/p1.yaml`'s counts stand.
+
+**Gate runner fixes** (kn-dev#106): the preflight reads the `contract` job through the Actions
+API, and `gate.yml`'s report reads every attempt's artifacts (step 7, differences 3 and 5).
+`KN_GATE_GH_TOKEN` (Actions: read on kn-acceptance) was set on 2026-11-02.
+
+**Local attempt 3** (2026-11-02): kn-acceptance at kn-acceptance#41's head `18338fa` (the same
+tree as `80171bb`), the other pins of the `distribution.yaml` above (`kn` `7ed8eb7`, kn-core
+v0.19.4, kn-identity v0.4.3, kn-edge v0.1.5, kn-shell v0.1.1), images built locally from those tags
+(`KN_GATE_LOCAL_IMAGES=1`), `gate.sh pair` on both topologies at once. All four runs **passed**,
+each in 12 to 14 min, with no problem, no failed case and a clean secret scan:
+
+| Suite | all-in-one run 1 | all-in-one run 2 | split run 1 | split run 2 |
+|---|---:|---:|---:|---:|
+| kn-api | 158 of 158 | 158 of 158 | 158 of 158 | 158 of 158 |
+| kn-edge | 53 of 53 | 53 of 53 | 53 of 53 | 53 of 53 |
+| kn-identity | 111 of 111 | 111 of 111 | 111 of 111 | 111 of 111 |
+| kn-identity-direct-login-off | 1 of 1 | 1 of 1 | 1 of 1 | 1 of 1 |
+| contract-api | 99 of 99 | 99 of 99 | 99 of 99 | 99 of 99 |
+| contract-identity | 8 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| contract-platform | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
+| kn-platform | 51 of 51 | 51 of 51 | 51 of 51 | 51 of 51 |
+| kn-ui | 108 of 108 | 108 of 108 | 109 of 109 | 109 of 109 |
+| kn-probes | 59 of 59 | 59 of 59 | 59 of 59 | 59 of 59 |
+| settings-propagation (all-in-one) / edge-lifecycle (split) | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
+| **Total** | **655 of 655** | **655 of 655** | **656 of 656** | **656 of 656** |
+
+Excluded and recorded, not counted: 31 cases on all-in-one, 32 on split (the list's exclusions;
+in contract-api the Phase 2 `pat` and `include` cases skip, and the Phase 5/6 `config-webhooks`
+and `availability-event` cases fail, as listed). The run is evidence, not the gate: its images
+are local builds, not the pinned digests.
+
+`gate.sh merge` of the four verdicts answered "job … has no first run" for both topologies: each
+local run took its own `local-<time>` id, so a local pair was two jobs. Fixed in the same kn-dev
+PR as this record: `pair` gives both its runs one `KN_GATE_LOCAL_RUN_ID` (`gate_test.sh`, with a
+`date` stub that moves on every call). The same four verdicts with one id per pair merge to
+"gate passed".
+
+**CI attempt 3** (workflow run 41384448047, started by kn-dev#107's merge): the preflight passed
+on both topologies (the Actions API with `KN_GATE_GH_TOKEN`), then `up` failed on both: the
+published `ghcr.io/kelta-io/kn-shell` v0.1.1 image exits with "/etc/kn-shell/version is missing"
+(the local build of the same tag works). Another builder fixes kn-shell (v0.1.2) and re-pins it.

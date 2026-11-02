@@ -538,7 +538,8 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   since no local token reads GHCR), skips the pull and the digest comparison and records each
   image's local id; `KN_GATE_PROJECT_PREFIX`, `KN_GATE_OUT`, `KN_GATE_ACCEPTANCE_DIR` (a checkout
   at the pinned commit) and `KN_GATE_DISTRIBUTION` move the rest. Such a run is evidence, never a
-  gate pass. Python is the one `distribution.py` needs (`KN_GATE_PYTHON`).
+  gate pass. Its run id is `local-<time>`; `pair` gives both runs one (`KN_GATE_LOCAL_RUN_ID`), so
+  `merge` reads them as one job. Python is the one `distribution.py` needs (`KN_GATE_PYTHON`).
 - **`gate.yml`**: `workflow_dispatch` and pushes to `main` that change `distribution.yaml` (D10);
   `concurrency: kn-gate`. A matrix job per topology (420 min: preflight, prepare, run 1, run 2),
   each uploading `p1-gate-<run id>-<attempt>-<topology>`; then `report` merges every verdict of

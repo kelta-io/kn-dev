@@ -42,6 +42,8 @@
 #                           locally), skip the pull and the digest comparison, and record each
 #                           image's local id. Such a run is evidence, never a gate pass.
 #   KN_GATE_RUNNER_IMAGE    use this runner image instead of building one
+#   KN_GATE_LOCAL_RUN_ID    off CI: the run id meta.json records (local-<time> of the run's
+#                           start); `pair` sets one for both its runs, so `merge` sees one job
 #   GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_STEP_SUMMARY
 #                           the workflow run, when on CI
 set -euo pipefail
@@ -282,7 +284,7 @@ json_meta() {
     run_id="$GITHUB_RUN_ID"
     url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-kelta-io/kn-dev}/actions/runs/$GITHUB_RUN_ID"
   else
-    run_id="local-$(date -u +%Y%m%dT%H%M%SZ)"
+    run_id="${KN_GATE_LOCAL_RUN_ID:-local-$(date -u +%Y%m%dT%H%M%SZ)}"
     url=""
   fi
   jq -n --arg topology "$topology" --argjson run "$run" \
@@ -548,6 +550,8 @@ cmd_pair() {
   local topology="$1" run
   [[ "$topology" == all-in-one || "$topology" == split ]] || usage
   cmd_prepare
+  # Off CI, both runs carry one local run id, so `merge` reads them as one job's pair.
+  [[ -n "${GITHUB_RUN_ID:-}" ]] || export KN_GATE_LOCAL_RUN_ID="${KN_GATE_LOCAL_RUN_ID:-local-$(date -u +%Y%m%dT%H%M%SZ)}"
   for run in 1 2; do
     # Each run in its own process: its EXIT trap tears its stack down.
     "${BASH_SOURCE[0]}" run "$topology" "$run" || die "$topology run $run did not pass: the pair ends (spec R6)"
