@@ -87,10 +87,11 @@ test.describe('config types', forSlice('p2/08'), () => {
     const types = await call(request, 'GET', '/api/admin/config/types', undefined, member ?? undefined);
     expect(types.status, show(types)).toBe(403);
     for (const path of [
-      '/api/admin/config/types/collections/schema',
+      '/api/admin/config/types/collections',
       '/api/admin/config/types/collections/items',
       '/api/admin/config/graph',
-      '/api/admin/config/impact?type=collections&key=collections',
+      '/api/admin/config/types/collections/items/collections/dependants',
+      '/api/admin/config/types/collections/items/collections/dependencies',
     ]) {
       const result = await call(request, 'GET', path, undefined, member ?? undefined);
       expect(result.status, `${path}: ${show(result)}`).toBe(403);

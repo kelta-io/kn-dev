@@ -129,15 +129,14 @@ test.describe('the validator agrees with the schema', forSlice('p2/08'), () => {
     }
   });
 
-  test('an unknown attribute is ignored (p1/03 R17)', async ({ request }) => {
+  test('an unknown attribute is refused (C16)', async ({ request }) => {
     for (const t of (await configTypes(request)).filter((c) => !c.readOnly)) {
       const prepared = await builders[t.name]?.prepare(request);
       if (prepared === undefined || prepared === null) continue;
       try {
         const result = await post(request, t.name, { ...prepared.body(), zzUnknownP208: 1 });
-        expect(result.status, `${t.name}: ${show(result)}`).toBe(201);
-        expect(resourceOf(result).attributes).not.toHaveProperty('zzUnknownP208');
         await undo(request, t.name, result);
+        expectErrorAt(result, 400, '/data/attributes/zzUnknownP208', 'unknownAttribute');
       } finally {
         await prepared.cleanup();
       }

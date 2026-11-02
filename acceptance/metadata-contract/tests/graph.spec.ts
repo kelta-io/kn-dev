@@ -1,19 +1,19 @@
-// The dependency graph and impact answers (kn-dev spec p2/08 → The walker, API, Graph shapes).
+// The dependency graph and the dependants and dependencies reads (kn-dev spec p2/08 → The walker,
+// API, Graph shapes; spec p2/40 S5, S6).
 // Every edge the stack reports is checked against the references the test finds itself by walking
 // each item's content with its type's schema. Kelta Next only.
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { call, codePointCompare, errorsOf, show } from '../support/api';
 import { createLinkedPair, dropLinkedPair, type LinkedPair } from '../support/builders';
 import {
-  checks,
   compareRefs,
   configTypes,
+  dependencyPath,
   edgeId,
-  expectValid,
   graph,
-  impactPath,
   items,
   nodeId,
+  reachedOf,
   targetKey,
   typeSchema,
   walker,
@@ -164,59 +164,57 @@ test.describe('the dependency graph', forSlice('p2/08'), () => {
     expect(g.edges.every((e) => e.from.type === 'collections' && (e.to.type === 'collections' || e.to.scope === 'platform'))).toBe(true);
   });
 
-  test('impact lists dependants and dependencies', async ({ request }) => {
+  test('dependants and dependencies list direct edges and transitive items', async ({ request }) => {
     if (pair === null) throw new Error('no pair');
     const { a, b } = pair;
-    const dependants = await call(request, 'GET', impactPath({ type: 'collections', key: a.name }));
+    const dependants = await call(request, 'GET', dependencyPath('collections', a.name, 'dependants'));
     expect(dependants.status, show(dependants)).toBe(200);
-    expectValid(checks.impactDocument, dependants.body, 'impact answer');
-    const d = dependants.body.data as Record<string, unknown>;
-    expect(d).toMatchObject({ node: { type: 'collections', key: a.name }, found: true, direction: 'dependants' });
-    const direct = (d.direct as Edge[]).map(edgeId);
-    expect(direct).toContain(`fields/${b.name}.ref /referenceCollectionId -> collections/${a.name}`);
-    expect(direct).toContain(`fields/${a.name}.title /collectionId -> collections/${a.name}`);
-    const transitive = (d.transitive as ItemRef[]).map(nodeId);
-    expect(transitive).toContain(`fields/${b.name}.ref`);
-    expect(transitive).not.toContain(`collections/${a.name}`);
-    expect(d.transitiveCount).toBe(transitive.length);
+    const down = reachedOf(dependants);
+    expect(down.found).toBe(true);
+    const ids = down.items.map((i) => nodeId(i.ref));
+    expect(ids).toContain(`fields/${b.name}.ref`);
+    expect(ids).toContain(`fields/${a.name}.title`);
+    expect(ids).not.toContain(`collections/${a.name}`);
+    expect(down.transitiveCount).toBe(down.items.length);
+    const ref = down.items.find((i) => nodeId(i.ref) === `fields/${b.name}.ref`);
+    expect(ref?.distance).toBe(1);
+    expect(ref?.edges).toEqual([{ path: '/referenceCollectionId', onDelete: 'restrict', required: false, missing: false }]);
+    const order = down.items.map((i) => i.distance);
+    expect(order, 'ordered by distance').toEqual([...order].sort((x, y) => x - y));
+    for (const i of down.items) expect(i.edges === undefined, nodeId(i.ref)).toBe(i.distance !== 1);
 
-    const dependencies = await call(request, 'GET', impactPath({ type: 'fields', key: `${b.name}.ref`, direction: 'dependencies' }));
+    const dependencies = await call(request, 'GET', dependencyPath('fields', `${b.name}.ref`, 'dependencies'));
     expect(dependencies.status, show(dependencies)).toBe(200);
-    expectValid(checks.impactDocument, dependencies.body, 'impact answer');
-    const up = dependencies.body.data as Record<string, unknown>;
-    expect(up.direction).toBe('dependencies');
-    expect((up.transitive as ItemRef[]).map(nodeId)).toEqual(
+    const up = reachedOf(dependencies);
+    expect(up.items.map((i) => nodeId(i.ref))).toEqual(
       expect.arrayContaining([`collections/${a.name}`, `collections/${b.name}`, `fields/${a.name}.title`]),
     );
 
-    const shallow = await call(request, 'GET', impactPath({ type: 'fields', key: `${b.name}.ref`, direction: 'dependencies', depth: 1 }));
+    const shallow = await call(request, 'GET', dependencyPath('fields', `${b.name}.ref`, 'dependencies', 1));
     expect(shallow.status, show(shallow)).toBe(200);
-    const one = (shallow.body.data as Record<string, unknown>).transitive as ItemRef[];
-    expect(one.map(nodeId)).toEqual(expect.arrayContaining([`collections/${a.name}`, `collections/${b.name}`]));
-    expect(one.map(nodeId)).not.toContain(`fields/${a.name}.title`);
+    const one = reachedOf(shallow).items.map((i) => nodeId(i.ref));
+    expect(one).toEqual(expect.arrayContaining([`collections/${a.name}`, `collections/${b.name}`]));
+    expect(one).not.toContain(`fields/${a.name}.title`);
   });
 
-  test('impact of an unknown key is found: false; bad parameters are refused', async ({ request }) => {
-    const absent = await call(request, 'GET', impactPath({ type: 'collections', key: 'acc_p208_no_such_collection' }));
+  test('an unknown key is found: false; an unknown type is 404; a bad maxDepth is 400', async ({ request }) => {
+    const absent = await call(request, 'GET', dependencyPath('collections', 'acc_p208_no_such_collection', 'dependants'));
     expect(absent.status, show(absent)).toBe(200);
-    expectValid(checks.impactDocument, absent.body, 'impact answer');
-    expect(absent.body.data).toMatchObject({ found: false, direct: [], transitive: [], transitiveCount: 0 });
+    expect(reachedOf(absent)).toEqual({ found: false, transitiveCount: 0, items: [] });
 
-    const unknownType = await call(request, 'GET', impactPath({ type: 'no-such-type', key: 'x' }));
+    const unknownType = await call(request, 'GET', dependencyPath('no-such-type', 'x', 'dependants'));
     expect(unknownType.status, show(unknownType)).toBe(404);
     expect(errorsOf(unknownType).some((e) => e.code === 'NOT_FOUND'), show(unknownType)).toBe(true);
 
-    for (const [params, parameter] of [
-      [{ type: 'collections', key: 'x', direction: 'sideways' }, 'direction'],
-      [{ type: 'collections', key: 'x', depth: 0 }, 'depth'],
-      [{ type: 'collections', key: 'x', depth: 'deep' }, 'depth'],
-      [{ type: 'collections' }, 'key'],
-    ] as const) {
-      const bad = await call(request, 'GET', impactPath(params));
-      expect(bad.status, `${parameter}: ${show(bad)}`).toBe(400);
+    for (const maxDepth of [0, 'deep']) {
+      const bad = await call(request, 'GET', dependencyPath('collections', 'x', 'dependants', maxDepth));
+      expect(bad.status, `maxDepth=${maxDepth}: ${show(bad)}`).toBe(400);
       const error = errorsOf(bad).find((e) => e.code === 'INVALID_QUERY');
       expect(error, show(bad)).toBeDefined();
-      expect(error?.source?.parameter, show(bad)).toBe(parameter);
+      expect(error?.source?.parameter, show(bad)).toBe('maxDepth');
     }
+    const unknownFilter = await call(request, 'GET', '/api/admin/config/graph?filter[kind]=x');
+    expect(unknownFilter.status, show(unknownFilter)).toBe(400);
+    expect(errorsOf(unknownFilter)[0]?.source?.parameter, show(unknownFilter)).toBe('filter[kind]');
   });
 });

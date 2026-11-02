@@ -3,8 +3,10 @@
  * spec p2/08 → API, Schema generation, The x-kn- vocabulary, The walker, Canonical
  * serialization). Not a test file.
  *
- * schemas/ holds kn-protocol's `schemas/config/config-type-schema.v1.schema.json` and
- * `config-graph.v1.schema.json` as of kn-protocol 69c0a35 (#25): copy them again when they change.
+ * schemas/ holds kn-protocol's `schemas/config/config-type-schema.v1.schema.json`,
+ * `config-graph.v1.schema.json` and `schemas/jsonapi/document.schema.json` (with
+ * `error-document.schema.json`, which it names) as of kn-protocol#41 (spec p2/08's build): copy
+ * them again when they change.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -52,6 +54,8 @@ export function newAjv(): Ajv2020 {
 
 const contractAjv = newAjv();
 contractAjv.addSchema(vendored('config-type-schema.v1.schema.json'));
+contractAjv.addSchema(vendored('jsonapi-error-document.schema.json'));
+contractAjv.addSchema(vendored('jsonapi-document.schema.json'));
 contractAjv.addSchema(vendored('config-graph.v1.schema.json'));
 const GRAPH = 'https://schemas.kelta.io/kn-protocol/schemas/config/config-graph.v1.schema.json';
 
@@ -64,7 +68,7 @@ function validator(ref: string): ValidateFunction {
 export const checks = {
   configTypeSchema: validator('https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json'),
   graphDocument: validator(GRAPH),
-  impactDocument: validator(`${GRAPH}#/$defs/impactDocument`),
+  dependencyDocument: validator(`${GRAPH}#/$defs/dependencyDocument`),
   configTypeAttributes: validator(`${GRAPH}#/$defs/configTypeAttributes`),
   configItemAttributes: validator(`${GRAPH}#/$defs/configItemAttributes`),
 };
@@ -102,16 +106,24 @@ export async function configTypes(request: APIRequestContext): Promise<ConfigTyp
 export interface ServedSchema {
   readonly result: ApiResult;
   readonly schema: JsonObject;
+  /** The `config-types` resource's attributes, `schema` included. */
+  readonly attributes: JsonObject;
 }
 
+/** `GET /api/admin/config/types/{type}`: the type, its schema in attribute `schema` (spec p2/40 S4). */
 export async function typeSchema(request: APIRequestContext, type: string): Promise<ServedSchema> {
-  const result = await call(request, 'GET', `/api/admin/config/types/${type}/schema`);
+  const result = await call(request, 'GET', `/api/admin/config/types/${encodeURIComponent(type)}`);
   expect(result.status, show(result)).toBe(200);
-  return { result, schema: JSON.parse(result.text) as JsonObject };
+  const data = isRecord(result.body.data) ? result.body.data : {};
+  const attributes = (isRecord(data.attributes) ? data.attributes : {}) as JsonObject;
+  expect(isRecord(attributes.schema), `${type}: attribute schema`).toBe(true);
+  return { result, schema: attributes.schema as JsonObject, attributes };
 }
 
+/** A `config-items` resource's attributes, with `type` = its `configType` (an attribute may not be named `type`, spec p2/40 S9). */
 export interface ConfigItem {
   readonly type: string;
+  readonly configType: string;
   readonly key: string;
   readonly provenance: string;
   readonly modified: boolean;
@@ -137,9 +149,10 @@ export async function items(
     for (const r of batch) {
       expectValid(checks.configItemAttributes, r.attributes, `${type} item ${r.id}`);
       expect(r.type).toBe('config-items');
-      out.push(r.attributes as unknown as ConfigItem);
+      expect(r.id).toBe(`${String(r.attributes.configType)}/${String(r.attributes.key)}`);
+      out.push({ ...(r.attributes as unknown as ConfigItem), type: String(r.attributes.configType) });
     }
-    const meta = isRecord(result.body.meta) ? result.body.meta : {};
+    const meta = isRecord(result.body.meta) && isRecord(result.body.meta.page) ? result.body.meta.page : {};
     if (batch.length === 0 || page >= Number(meta.totalPages ?? 1)) return out;
   }
 }
@@ -178,13 +191,39 @@ export async function graph(request: APIRequestContext, types?: string[]): Promi
   const result = await call(request, 'GET', `/api/admin/config/graph${filter}`);
   expect(result.status, show(result)).toBe(200);
   expectValid(checks.graphDocument, result.body, 'graph answer');
-  return result.body.data as unknown as Graph;
+  const data = isRecord(result.body.data) ? result.body.data : {};
+  expect(data.type).toBe('config-graphs');
+  expect(data.id).toBe('current');
+  return data.attributes as unknown as Graph;
 }
 
-export function impactPath(params: Record<string, string | number>): string {
-  return `/api/admin/config/impact?${Object.entries(params)
-    .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
-    .join('&')}`;
+/** `…/types/{type}/items/{key}/dependants` (or `dependencies`), with `maxDepth` when given. */
+export function dependencyPath(type: string, key: string, direction: 'dependants' | 'dependencies', maxDepth?: string | number): string {
+  const path = `/api/admin/config/types/${encodeURIComponent(type)}/items/${encodeURIComponent(key)}/${direction}`;
+  return maxDepth === undefined ? path : `${path}?maxDepth=${encodeURIComponent(String(maxDepth))}`;
+}
+
+/** A dependants or dependencies answer: each item's ref, distance and (at distance 1) edges. */
+export interface Reached {
+  readonly ref: ItemRef;
+  readonly distance: number;
+  readonly edges: { path: string; onDelete: string; required: boolean; missing: boolean }[] | undefined;
+}
+
+export function reachedOf(result: ApiResult): { found: boolean; transitiveCount: number; items: Reached[] } {
+  expectValid(checks.dependencyDocument, result.body, 'dependency answer');
+  const meta = isRecord(result.body.meta) ? result.body.meta : {};
+  const data = Array.isArray(result.body.data) ? result.body.data.filter(isRecord) : [];
+  const items = data.map((raw) => {
+    const r = { attributes: isRecord(raw.attributes) ? raw.attributes : {} };
+    const m = isRecord(raw.meta) ? raw.meta : {};
+    return {
+      ref: { type: String(r.attributes.configType), key: String(r.attributes.key) },
+      distance: Number(m.distance),
+      edges: m.edges as Reached['edges'],
+    };
+  });
+  return { found: meta.found === true, transitiveCount: Number(meta.transitiveCount), items };
 }
 
 export const nodeId = (ref: ItemRef): string => `${ref.type}/${ref.key}`;
@@ -272,6 +311,16 @@ export function prettyOf(compact: string): string | null {
     }
   }
   return `${out}\n`;
+}
+
+/** The canonical compact text of a JSON value: object keys in code-point order, no whitespace. */
+export function canonicalCompact(value: Json): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalCompact).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const keys = Object.keys(value).sort(codePointCompare);
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalCompact((value as JsonObject)[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
 }
 
 export function sha256Hex(text: string): string {

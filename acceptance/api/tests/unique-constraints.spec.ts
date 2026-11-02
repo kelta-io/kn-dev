@@ -24,7 +24,7 @@ import {
   type UserCollection,
 } from '../support/collections';
 import { errorsWith, patchCollection, setUniqueConstraints } from '../support/field-types';
-import { forSlice, sliceBuilt } from '../support/slices';
+import { forSlice } from '../support/slices';
 import { member, token, WAITS } from '../support/tenancy';
 
 test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
@@ -138,21 +138,14 @@ test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
     await setUniqueConstraints(request, tenantA, owner, [['qty', 'region']]);
     const refused = await call(request, tenantA, 'DELETE', `/api/fields/${owner.fieldIds.region}?confirmDestructive=true`);
     const [error] = errorsWith(refused, 409);
-    if (sliceBuilt('p2/08')) {
-      // kn-dev spec p2/08 G2: the dependency graph is the one source of "in use" (spec 05 D8);
-      // `fields[]` is an `x-kn-ref` to `fields` with `within: "self"`.
-      expect([error.code, error.detail]).toEqual([
-        'IN_USE',
-        `fields '${owner.name}.region' is used by collections '${owner.name}'; change or delete them first`,
-      ]);
-      expect(error.meta?.dependants).toEqual([{ type: 'collections', key: owner.name, path: '/uniqueConstraints/0/fields/1' }]);
-      expect(error.meta?.dependantCount).toBe(1);
-    } else {
-      expect([error.code, error.detail]).toEqual([
-        'IN_USE',
-        "Field 'region' is part of unique constraint (qty, region); remove it from uniqueConstraints first",
-      ]);
-    }
+    // kn-dev spec p2/08 G2: the dependency graph is the one source of "in use" (spec 05 D8);
+    // `fields[]` is an `x-kn-ref` to `fields` with `within: "self"`.
+    expect([error.code, error.detail]).toEqual([
+      'IN_USE',
+      `fields '${owner.name}.region' is used by collections '${owner.name}'; change or delete them first`,
+    ]);
+    expect(error.meta?.dependants).toEqual([{ type: 'collections', key: owner.name, path: '/uniqueConstraints/0/fields/1' }]);
+    expect(error.meta?.dependantCount).toBe(1);
     await setUniqueConstraints(request, tenantA, owner, []);
     const deleted = await call(request, tenantA, 'DELETE', `/api/fields/${owner.fieldIds.region}?confirmDestructive=true`);
     expect(deleted.status, show(deleted)).toBe(204);

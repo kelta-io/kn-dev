@@ -89,7 +89,7 @@ test.describe('config items', forSlice('p2/08'), () => {
       expect(collection?.content.name).toBe(name);
       const title = await item(request, 'fields', `${name}.title`);
       expect(title).toMatchObject({ provenance: 'tenant', inTree: true });
-      expect(title?.content).toMatchObject({ collectionId: name, name: 'title', type: 'STRING' });
+      expect(title?.content).toMatchObject({ collectionId: name, name: 'title', fieldType: 'STRING' });
       for (const audit of AUDIT) {
         expect(await item(request, 'fields', `${name}.${audit}`), audit).toMatchObject({ provenance: 'platform', inTree: false });
       }

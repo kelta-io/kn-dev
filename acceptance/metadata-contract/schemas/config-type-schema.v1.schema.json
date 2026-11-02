@@ -185,17 +185,10 @@
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
-      "description": "Whether a profile holds one system permission (spec p1/06 X1). Read-only in Phase 1: the core package installs each profile's grants; Phase 2 adds the editor.",
+      "description": "A system permission a profile holds (spec p2/04 → Grants): the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.",
       "properties": {
-        "granted": {
-          "description": "Whether the profile holds the permission.",
-          "title": "granted",
-          "type": "boolean",
-          "x-kn-field-type": "BOOLEAN",
-          "x-kn-order": 2
-        },
         "permissionName": {
-          "description": "The system permission, e.g. API_ACCESS. MANAGE_TENANTS is never a profile permission: the platform-admin grant carries it.",
+          "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS.",
           "maxLength": 100,
           "pattern": "^[A-Z][A-Z0-9_]*$",
           "title": "permissionName",
@@ -205,7 +198,7 @@
           "x-kn-order": 1
         },
         "profileId": {
-          "description": "The profile that holds or lacks the permission.",
+          "description": "The profile that holds the permission.",
           "title": "profileId",
           "type": "string",
           "x-kn-field-type": "MASTER_DETAIL",
@@ -214,8 +207,7 @@
           "x-kn-ref": { "by": "id", "onDelete": "cascade", "scope": "tenant", "type": "profiles" }
         }
       },
-      "readOnly": true,
-      "required": ["profileId", "permissionName", "granted"],
+      "required": ["profileId", "permissionName"],
       "title": "Profile system permissions",
       "type": "object",
       "x-kn-natural-key": ["profileId", "permissionName"],
