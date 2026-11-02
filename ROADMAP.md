@@ -83,16 +83,20 @@ well. Today's code shows what users need done, not how to build it. Wherever pos
 is data, configuration and dynamic metadata, not code (Guiding rule 8). The rules below follow
 from this.
 
-1. **No compatibility with today's Kelta** (Craig, 2026-11-02, "drop java compat completely";
-   spec ops/acceptance-in-kn-dev). Kelta Next's external contract is its own: the OpenAPI,
-   AsyncAPI and JSON Schema in `kn-protocol` (Guiding rule 4). No path, shape, status code or
-   name is kept because today's Kelta has it. Each tenant's client apps, pollers and webhook
-   senders are ported to Kelta Next's API during that tenant's Phase 7 move. Data migration
-   stays (`kn-migrate-from-kelta`: metadata, records, users, password hashes, PATs): it imports
-   data; it is not API compatibility. OIDC is kept as a standard, not for compatibility. Only
-   Craig changes this policy. (Until 2026-11-02 this rule kept a small external contract:
-   record CRUD and its query grammar, OIDC, PATs, tenant resolution, `/api/me`, realtime, module
-   routes, inbound webhook URLs and the availability poller subject.)
+1. **Standards, not Java compatibility** (Craig, 2026-11-02: "drop java compat completely",
+   "make sure we are still following JSON:API 100%"; spec ops/acceptance-in-kn-dev). Every HTTP
+   API under `/api/**` and `/{slug}/api/**` follows JSON:API 1.1 exactly: media type
+   `application/vnd.api+json`, document structure, resource objects, relationships, `include`,
+   sparse fieldsets, sorting, pagination links, error objects. A shape another standard mandates
+   follows that standard instead: OIDC/OAuth 2.0 endpoints, JWKS, health probes, the realtime
+   socket (AsyncAPI). Kelta Next's contract is kn-protocol's OpenAPI/AsyncAPI/JSON Schema
+   (Guiding rule 4); no path, shape, status code or name is kept because today's Kelta has it.
+   Each tenant's client apps, pollers and webhook senders are ported to Kelta Next's API during
+   that tenant's Phase 7 move. Data migration stays (`kn-migrate-from-kelta`: metadata, records,
+   users, password hashes, PATs): it imports data; it is not API compatibility. (Until
+   2026-11-02 this rule kept a small external contract: record CRUD and its query grammar, OIDC,
+   PATs, tenant resolution, `/api/me`, realtime, module routes, inbound webhook URLs and the
+   availability poller subject.)
 2. **The UI reuses what works; it does not match today.** Today's React components seed the
    catalog where they fit. Routes, markup and `data-testid`s are not a contract. UI tests are
    written against Kelta Next's own shell.

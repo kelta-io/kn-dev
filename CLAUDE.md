@@ -54,12 +54,16 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 1. **Nothing hardcoded: code is mechanism, everything else is data.** Litmus test for every PR:
    *could two tenants want this different, or an operator want it changed without a deploy?*
    If yes, it is metadata, a catalog entry or a setting with a seeded default.
-2. **No compatibility with today's Kelta** (ROADMAP → Guiding rule 1; Craig, 2026-11-02).
-   Kelta Next's external contract is its own: the OpenAPI, AsyncAPI and JSON Schema in
-   `kn-protocol` (rule 9). Each tenant's client apps, pollers and webhook senders are ported
-   during that tenant's Phase 7 move. Data migration stays (`kn-migrate-from-kelta`: metadata,
-   records, users, password hashes, PATs): it imports data; it is not API compatibility. OIDC
-   is kept as a standard, not for compatibility. Only Craig changes this policy.
+2. **Standards, not Java compatibility** (ROADMAP → Guiding rule 1; Craig, 2026-11-02). Every
+   HTTP API under `/api/**` and `/{slug}/api/**` follows JSON:API 1.1 exactly: media type
+   `application/vnd.api+json`, document structure, resource objects, relationships, `include`,
+   sparse fieldsets, sorting, pagination links, error objects. A shape another standard mandates
+   follows that standard instead: OIDC/OAuth 2.0 endpoints, JWKS, health probes, the realtime
+   socket (AsyncAPI). Kelta Next's contract is kn-protocol's OpenAPI/AsyncAPI/JSON Schema
+   (rule 9); nothing is kept because today's Kelta has it. Each tenant's client apps, pollers
+   and webhook senders are ported during that tenant's Phase 7 move; data migration
+   (`kn-migrate-from-kelta`: metadata, records, users, password hashes, PATs) imports data and
+   is not API compatibility.
 3. **Config changes broadcast.** A registry or cache of configuration mutates **only** inside a
    `ConfigChanged` handler fed by NATS, so a one-pod refresh cannot compile. Same-pod
    read-after-write is allowed only in addition to the broadcast.
