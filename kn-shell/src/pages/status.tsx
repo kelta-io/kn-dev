@@ -2,7 +2,7 @@
 // workspace-unavailable, a new version, not-found and the unknown-component placeholder.
 import { RouteLink } from '@kn/blocks';
 import { Button, ErrorMessage, Page, PageHeader, Skeleton, useT, VisuallyHidden } from '@kn/ui';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import type { BootErrorReason } from '../boot/machine.ts';
 import { shellPaths } from '../boot/tenant.ts';
 import { useShellNavigation } from '../router/navigation.ts';
@@ -88,7 +88,11 @@ export function NotFound({ what = 'page' }: { readonly what?: NotFoundWhat }): R
   const navigation = useShellNavigation();
   return (
     <Page testId="not-found-page">
-      <PageHeader title={t(`shell.notFound.${what}`)} description={t('shell.notFound.description')} />
+      <PageHeader
+        title={t(`shell.notFound.${what}`)}
+        // A page: the address is wrong, or the caller's table has no such route (spec p2/09a C3).
+        description={t(what === 'page' ? 'shell.notFound.pageDescription' : 'shell.notFound.description')}
+      />
       {navigation.has('core.app.home') ? (
         <p>
           <RouteLink route="core.app.home" className="text-primary underline-offset-4 hover:underline">
@@ -97,6 +101,40 @@ export function NotFound({ what = 'page' }: { readonly what?: NotFoundWhat }): R
         </p>
       ) : null}
     </Page>
+  );
+}
+
+/**
+ * A bundle a route needs could not be loaded (spec p2/09a → Router integration; D8): an alert in
+ * place of the route, focus on its title, Retry (no reload) and the app home when it exists.
+ */
+export function BundleUnavailable({ onRetry }: { readonly onRetry: () => void }): ReactNode {
+  const t = useT();
+  const navigation = useShellNavigation();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('h1')?.focus();
+  }, []);
+  return (
+    <div ref={ref}>
+      <Page testId="bundle-unavailable" role="alert">
+        <PageHeader title={t('shell.bundle.title')} />
+        <div className="flex flex-wrap items-center gap-4">
+          <Button testId="bundle-retry" onClick={onRetry}>
+            {t('shell.bundle.retry')}
+          </Button>
+          {navigation.has('core.app.home') ? (
+            <RouteLink
+              route="core.app.home"
+              testId="bundle-home"
+              className="text-primary underline-offset-4 hover:underline"
+            >
+              {t('shell.bundle.home')}
+            </RouteLink>
+          ) : null}
+        </div>
+      </Page>
+    </div>
   );
 }
 

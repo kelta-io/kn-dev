@@ -15,6 +15,10 @@ FROM node:24.22.2-alpine@sha256:8a32c8cf649a49915a66e81e7a609223c708d0adabf288ee
 RUN apk add --no-cache git openssh-client
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# The workspace packages' manifests, so the install layer knows every package (spec p2/09a).
+COPY packages/mfe-vite/package.json packages/mfe-vite/
+COPY packages/shell-api/package.json packages/shell-api/
+COPY mfe/setup/package.json mfe/setup/
 RUN npm install -g --silent "$(node -p 'require("./package.json").packageManager')"
 # GitHub's published ed25519 host key: the SSH path never trusts a key on first use.
 RUN mkdir -p /root/.ssh && chmod 700 /root/.ssh \
@@ -48,19 +52,27 @@ FROM nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb
 COPY --chmod=0444 nginx.conf /etc/nginx/nginx.conf
 COPY --chmod=0555 docker/entrypoint.sh /usr/local/bin/kn-shell-entrypoint
 COPY --from=build /out/etc/ /etc/
-COPY --from=build /src/dist /usr/share/nginx/html/ui/shell
+COPY --chmod=0444 --from=build /src/dist/nginx/kn-script-hashes.conf /etc/nginx/kn-script-hashes.conf
+# The shell under /ui/shell/ and each bundle under /ui/<name>/ (spec p2/09a → Serving).
+COPY --from=build /src/dist/ui /usr/share/nginx/html/ui
 # The image as built, checked as its runtime user (the base image's USER, never root): every path
 # a COPY above adds can be read, every directory on the way entered, the entrypoint run, and the
-# version file holds a version the entrypoint accepts. A new COPY adds its path here.
+# version file holds a version the entrypoint accepts, and nginx accepts its config. A new COPY adds
+# its path here.
 RUN set -eu -o pipefail; \
     uid=$(id -u); \
     if [ "$uid" -eq 0 ]; then echo 'kn-shell image check: runs as root, so it proves nothing' >&2; exit 1; fi; \
-    find /etc/nginx/nginx.conf /usr/local/bin/kn-shell-entrypoint /etc/kn-shell /usr/share/nginx/html/ui \
+    find /etc/nginx/nginx.conf /etc/nginx/kn-script-hashes.conf /usr/local/bin/kn-shell-entrypoint /etc/kn-shell \
+      /usr/share/nginx/html/ui \
       | while read -r path; do \
           if [ ! -r "$path" ] || { [ -d "$path" ] && [ ! -x "$path" ]; }; then \
             echo "kn-shell image check: uid $uid cannot read $path" >&2; exit 1; \
           fi; \
         done; \
+    for file in /usr/share/nginx/html/ui/shell/index.html /usr/share/nginx/html/ui/setup/ui-manifest.json; do \
+      [ -s "$file" ] || { echo "kn-shell image check: $file is missing" >&2; exit 1; }; \
+    done; \
+    nginx -t -q; \
     KELTA_AUTH_ISSUER_URI=https://example.com/auth \
       /usr/local/bin/kn-shell-entrypoint --print "$(cat /etc/kn-shell/version)" > /dev/null
 EXPOSE 8080

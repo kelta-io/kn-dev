@@ -1,0 +1,35 @@
+// The shell's side of `@kn/shell-api` (spec p2/09a): the value a bundle reaches the shell
+// through, built from the `ShellValue` and the router's hooks. No token, refresh or session object
+// is in it, and of the issuer client only `mintClaimLink`.
+import { type ShellApi, ShellApiProvider } from '@kn/shell-api';
+import { type ReactNode, useMemo } from 'react';
+import { Brand, Main, SkipLinks } from '../chrome/parts.tsx';
+import { UserMenu } from '../chrome/UserMenu.tsx';
+import { useCurrentRow, useShellNavigation } from '../router/navigation.ts';
+import { useCollections } from './collections.ts';
+import { type ShellValue, useShell } from './context.tsx';
+
+const PARTS: ShellApi['parts'] = { Brand, Main, SkipLinks, UserMenu };
+
+export function createShellApi(shell: ShellValue): ShellApi {
+  const { issuer } = shell;
+  return {
+    workspace: shell.workspace,
+    permissions: shell.permissions,
+    routes: { rows: shell.routes.rows, setupCategories: shell.setupCategories, get: shell.routes.get },
+    useCurrentRoute: useCurrentRow,
+    useNavigation: useShellNavigation,
+    useCollections,
+    issuer: { mintClaimLink: (userId) => issuer.mintClaimLink(userId) },
+    addMessages: shell.addMessages,
+    localStorage: shell.localStorage,
+    parts: PARTS,
+  };
+}
+
+/** Provides `@kn/shell-api` below the `ShellProvider`. */
+export function ShellApiBridge({ children }: { readonly children: ReactNode }): ReactNode {
+  const shell = useShell();
+  const value = useMemo(() => createShellApi(shell), [shell]);
+  return <ShellApiProvider value={value}>{children}</ShellApiProvider>;
+}

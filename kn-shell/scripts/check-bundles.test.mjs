@@ -1,0 +1,189 @@
+// `check-bundles.mjs` against a synthetic build: the clean one passes, and each change below fails
+// exactly its check (spec p2/09a B1–B6, B8). `pnpm run test` runs it with `node --test`.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { checkBundles, packageOfModule, scripts } from './check-bundles.mjs';
+
+const sri = (text) => `sha256-${createHash('sha256').update(text).digest('base64')}`;
+const temp = mkdtempSync(join(tmpdir(), 'kn-check-bundles-'));
+after(() => rmSync(temp, { recursive: true, force: true }));
+
+let count = 0;
+
+/** The model of a small, clean build; `change` edits it before it is written and hashed. */
+function model() {
+  return {
+    pageCode: 'import { useState } from "react";\nexport const Page = () => typeof useState;\n',
+    sharedImports: ['useState'],
+    range: '^19.2',
+    facadeExports: ['useState'],
+    shellModules: ['src/main.tsx', 'node_modules/react/index.js'],
+    bundleModules: ['mfe/setup/src/page.ts'],
+    extraInline: '',
+    importMapFirst: true,
+    importMap: null,
+    headerHash: null,
+    pinned: true,
+  };
+}
+
+function write(file, content) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, content);
+}
+
+/** Writes the build of `m` and returns its `dist` and `info` directories. */
+function build(m) {
+  const base = join(temp, `build-${count++}`);
+  const root = join(base, 'root');
+  const dist = join(base, 'dist');
+  const info = join(base, 'info');
+
+  const page = 'assets/core-page-1.js';
+  const manifest = {
+    name: 'setup',
+    version: '0.2.0',
+    shared: { react: { range: m.range, imports: m.sharedImports } },
+    exposes: { 'core.page': { kind: 'page', file: page, export: 'Page', imports: [] } },
+    files: { [page]: sri(m.pageCode) },
+  };
+  const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+  write(join(dist, 'ui/setup', page), m.pageCode);
+  write(join(dist, 'ui/setup/ui-manifest.json'), manifestText);
+  const integrity = sri(manifestText);
+
+  const facade = 'assets/shared-react-1.js';
+  const entry = 'assets/index-1.js';
+  write(join(dist, 'ui/shell', facade), 'export { useState } from "./react-1.js";\n');
+  write(join(dist, 'ui/shell', entry), `const pin = ${JSON.stringify(m.pinned ? integrity : 'none')};\n`);
+  const importMap = m.importMap ?? JSON.stringify({ imports: { react: `/ui/shell/${facade}` } });
+  const mapScript = `<script type="importmap">${importMap}</script>`;
+  const moduleScript = `<script type="module" crossorigin src="/ui/shell/${entry}"></script>`;
+  const head = m.importMapFirst ? `${mapScript}${moduleScript}` : `${moduleScript}${mapScript}`;
+  write(join(dist, 'ui/shell/index.html'), `<!doctype html><html><head>${head}${m.extraInline}</head></html>\n`);
+  write(
+    join(dist, 'nginx/kn-script-hashes.conf'),
+    `add_header Kn-Script-Hashes "'${m.headerHash ?? sri(importMap)}'" always;\n`,
+  );
+
+  const chunk = (name, moduleIds, imports = [], facadeModuleId = null) => ({
+    name,
+    isEntry: true,
+    facadeModuleId,
+    imports,
+    dynamicImports: [],
+    moduleIds: moduleIds.map((id) => join(root, id)),
+  });
+  write(
+    join(info, 'shell.json'),
+    JSON.stringify({
+      root,
+      base: '/ui/shell/',
+      importMap,
+      bundleMap: {
+        bundles: [
+          { name: 'setup', manifest: '/ui/setup/ui-manifest.json', integrity, exposes: { 'core.page': 'page' } },
+        ],
+        shared: { react: { version: '19.2.9', exports: m.facadeExports } },
+      },
+      facades: { react: { file: facade, exports: m.facadeExports } },
+      chunks: {
+        [entry]: chunk('index', m.shellModules, [facade], join(root, 'index.html')),
+        [facade]: chunk('shared-react', ['node_modules/react/index.js']),
+      },
+    }),
+  );
+  write(
+    join(info, 'setup.json'),
+    JSON.stringify({ name: 'setup', chunks: { [page]: { moduleIds: m.bundleModules.map((id) => join(root, id)) } } }),
+  );
+  return { dist, info, setup: join(dist, 'ui/setup') };
+}
+
+/** The checks a build fails, by number. */
+function failing(m, options = {}) {
+  const built = build(m);
+  options.after?.(built);
+  return [...new Set(checkBundles({ ...built, budget: options.budget }).failures.map((f) => f.slice(0, 2)))];
+}
+
+const changed = (edit) => {
+  const m = model();
+  edit(m);
+  return m;
+};
+
+describe('check-bundles', () => {
+  it('passes a clean build', () => {
+    assert.deepEqual(failing(model()), []);
+  });
+
+  it('B1: a module under mfe/ in the shell graph', () => {
+    assert.deepEqual(failing(changed((m) => m.shellModules.push('mfe/setup/src/SetupHub.tsx'))), ['B1']);
+  });
+
+  it('B2: a bundle bundling a package the shell bundles, or a workspace package', () => {
+    assert.deepEqual(failing(changed((m) => m.bundleModules.push('node_modules/react/index.js'))), ['B2']);
+    assert.deepEqual(failing(changed((m) => m.bundleModules.push('packages/shell-api/src/index.tsx'))), ['B2']);
+  });
+
+  it('B3: a shared name the facade does not export, or a range the shell does not satisfy', () => {
+    assert.deepEqual(failing(changed((m) => m.sharedImports.push('useId'))), ['B3']);
+    assert.deepEqual(failing(changed((m) => (m.range = '^19.3'))), ['B3']);
+  });
+
+  it('B4: a second inline script, a map after the module script, a non-shared mapping, a header off the hash', () => {
+    assert.deepEqual(failing(changed((m) => (m.extraInline = '<script>alert(1)</script>'))), ['B4']);
+    assert.deepEqual(failing(changed((m) => (m.importMapFirst = false))), ['B4']);
+    assert.deepEqual(
+      failing(
+        changed((m) => (m.importMap = JSON.stringify({ imports: { lodash: '/ui/shell/assets/shared-react-1.js' } }))),
+      ),
+      ['B4'],
+    );
+    assert.deepEqual(
+      failing(changed((m) => (m.importMap = JSON.stringify({ imports: { react: 'https://cdn.example/react.js' } })))),
+      ['B4'],
+    );
+    assert.deepEqual(failing(changed((m) => (m.headerHash = sri('another map')))), ['B4']);
+  });
+
+  it('B5: an end-user graph over the budget', () => {
+    assert.deepEqual(failing(model(), { budget: 10 }), ['B5']);
+  });
+
+  it('B6: a file off its hash, an unlisted file, a manifest the shell does not pin', () => {
+    assert.deepEqual(
+      failing(model(), { after: ({ setup }) => appendFileSync(join(setup, 'assets/core-page-1.js'), '//') }),
+      ['B6'],
+    );
+    assert.deepEqual(failing(model(), { after: ({ setup }) => write(join(setup, 'assets/extra-1.js'), '') }), ['B6']);
+    assert.deepEqual(failing(changed((m) => (m.pinned = false))), ['B6']);
+  });
+
+  it('B8: a dynamic import() in bundle code', () => {
+    assert.deepEqual(failing(changed((m) => (m.pageCode = 'export const Page = () => import("./other.js");\n'))), [
+      'B8',
+    ]);
+  });
+
+  it('reads packages and scripts', () => {
+    assert.equal(packageOfModule('/r/node_modules/.pnpm/react@19.2.0/node_modules/react/index.js'), 'react');
+    assert.equal(packageOfModule('/r/node_modules/@kn/ui/dist/index.js'), '@kn/ui');
+    assert.equal(packageOfModule('/r/src/main.tsx'), null);
+    assert.deepEqual(
+      scripts('<script type="importmap">{}</script><script type="module" src="/a.js"></script>').map((s) => [
+        s.inline,
+        s.type,
+      ]),
+      [
+        [true, 'importmap'],
+        [false, 'module'],
+      ],
+    );
+  });
+});

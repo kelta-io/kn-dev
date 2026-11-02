@@ -1,6 +1,7 @@
 // What every signed-in page reads from the shell (spec p1/11 → Boot step 7, Ready): the
 // workspace, the caller, the route table, the issuer client and the page-level moves.
 import type { MePermissions } from '@kn/sdk';
+import type { Messages } from '@kn/ui';
 import { createContext, type ReactNode, useContext } from 'react';
 import type { IssuerClient } from '../auth/issuerClient.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
@@ -25,6 +26,8 @@ export interface ShellValue {
   readonly localStorage: Storage;
   /** Full page loads (another workspace, the chooser). */
   readonly navigation: PageNavigation;
+  /** Adds a bundle's messages to the app's catalog (spec p2/09a; a key already there stays). */
+  readonly addMessages: (messages: Messages) => void;
   readonly now: () => number;
   readonly signOut: () => void;
 }

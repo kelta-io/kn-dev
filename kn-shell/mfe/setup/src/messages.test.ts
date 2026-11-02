@@ -1,0 +1,75 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createTranslate } from '@kn/ui';
+import { describe, expect, it } from 'vitest';
+import { MESSAGES } from '../../../src/i18n/messages.ts';
+import { SETUP_MESSAGES } from './messages.ts';
+
+const SRC = join(process.cwd(), 'mfe', 'setup', 'src');
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return sourceFiles(path);
+    }
+    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) && entry.name !== 'testing.tsx'
+      ? [path]
+      : [];
+  });
+}
+
+/** Keys built from a template: every value the code can pass. */
+const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
+  'core.wizard.template.': ['custom'],
+};
+
+describe('setup messages', () => {
+  it("every key the bundle uses has a message, its own or the shell's", () => {
+    const used = new Set<string>();
+    const patterns = [
+      /\bt\(\s*'([^']+)'/g,
+      /\bt\([^()]*?\?\s*'([^']+)'\s*:\s*'([^']+)'/g,
+      /labelKey:\s*'([^']+)'/g,
+      /'((?:core|shell)\.[A-Za-z]+\.error\.[A-Za-z]+)'/g,
+    ];
+    const prefixes = new Set<string>();
+    for (const file of sourceFiles(SRC)) {
+      const text = readFileSync(file, 'utf8');
+      for (const pattern of patterns) {
+        for (const match of text.matchAll(pattern)) {
+          for (const key of match.slice(1)) {
+            if (key !== undefined) {
+              used.add(key);
+            }
+          }
+        }
+      }
+      for (const match of text.matchAll(/\bt\(`([^`$]*)\$\{/g)) {
+        if (match[1] !== undefined) {
+          prefixes.add(match[1]);
+        }
+      }
+    }
+    expect([...prefixes].sort()).toEqual(Object.keys(TEMPLATE_KEYS).sort());
+    for (const [prefix, values] of Object.entries(TEMPLATE_KEYS)) {
+      for (const value of values) {
+        used.add(`${prefix}${value}`);
+      }
+    }
+    expect(used.size).toBeGreaterThan(50);
+    const missing = [...used].filter((key) => !Object.hasOwn(SETUP_MESSAGES, key) && !Object.hasOwn(MESSAGES, key));
+    expect(missing).toEqual([]);
+  });
+
+  it("the bundle's keys are its own: none is also a shell message", () => {
+    expect(Object.keys(SETUP_MESSAGES).filter((key) => Object.hasOwn(MESSAGES, key))).toEqual([]);
+  });
+
+  it('plural forms use Intl.PluralRules', () => {
+    const t = createTranslate(SETUP_MESSAGES, 'en');
+    expect(t('core.resources.count', { count: 0 })).toBe('0 collections');
+    expect(t('core.resources.count', { count: 1 })).toBe('1 collection');
+    expect(t('core.resources.count', { count: 1200 })).toBe('1,200 collections');
+  });
+});

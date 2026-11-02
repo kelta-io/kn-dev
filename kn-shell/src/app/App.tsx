@@ -1,11 +1,11 @@
 // The app (spec p1/11 → Boot): the boot state machine's state, rendered. Messages, toasts and a
 // polite live region sit above every state; the static start-up notice goes once React renders.
-import { I18nProvider, LiveRegion, Toaster, useT } from '@kn/ui';
-import { type ReactNode, useEffect } from 'react';
+import { I18nProvider, LiveRegion, type Messages, Toaster, useT } from '@kn/ui';
+import { type ReactNode, useEffect, useState } from 'react';
 import { signOut } from '../auth/logout.ts';
 import { shellPaths } from '../boot/tenant.ts';
 import { useBoot } from '../boot/useBoot.ts';
-import { MESSAGES } from '../i18n/messages.ts';
+import { createMessageCatalog } from '../i18n/messages.ts';
 import { AccessDenied } from '../pages/AccessDenied.tsx';
 import { Chooser } from '../pages/Chooser.tsx';
 import { LoginPage } from '../pages/LoginPage.tsx';
@@ -13,7 +13,13 @@ import { BarePage, BootstrapError, Loading, WorkspaceUnavailable } from '../page
 import type { AppDeps } from './deps.ts';
 import { Workspace } from './Workspace.tsx';
 
-function BootView({ deps }: { readonly deps: AppDeps }): ReactNode {
+function BootView({
+  deps,
+  addMessages,
+}: {
+  readonly deps: AppDeps;
+  readonly addMessages: (messages: Messages) => void;
+}): ReactNode {
   const t = useT();
   const { state, retry } = useBoot(deps);
   let view: ReactNode;
@@ -59,7 +65,7 @@ function BootView({ deps }: { readonly deps: AppDeps }): ReactNode {
       );
       break;
     case 'ready':
-      view = <Workspace state={state} deps={deps} />;
+      view = <Workspace state={state} deps={deps} addMessages={addMessages} />;
       break;
   }
   return (
@@ -71,12 +77,14 @@ function BootView({ deps }: { readonly deps: AppDeps }): ReactNode {
 }
 
 export function App({ deps }: { readonly deps: AppDeps }): ReactNode {
+  // One catalog per app: `I18nProvider` reads it at each translation, and bundles add to it.
+  const [catalog] = useState(() => createMessageCatalog());
   useEffect(() => {
     deps.document.getElementById('kn-start-notice')?.remove();
   }, [deps]);
   return (
-    <I18nProvider messages={MESSAGES}>
-      <BootView deps={deps} />
+    <I18nProvider messages={catalog.messages}>
+      <BootView deps={deps} addMessages={catalog.add} />
       <Toaster />
     </I18nProvider>
   );

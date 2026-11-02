@@ -61,12 +61,23 @@ export function Main(): ReactNode {
   );
 }
 
-/** `chrome: none`: the page alone, with its skip link. */
-export function BareChrome(): ReactNode {
+/** The `none` chrome's frame around any content: a bundle's chrome loading or failing renders here. */
+export function BareChromeFrame({ children }: { readonly children: ReactNode }): ReactNode {
   return (
     <div className="flex min-h-screen flex-col bg-bg text-fg">
       <SkipLinks navigation={false} />
-      <Main />
+      <main id="main" tabIndex={-1} className="flex-1 outline-none">
+        {children}
+      </main>
     </div>
+  );
+}
+
+/** `chrome: none`: the page alone, with its skip link. */
+export function BareChrome(): ReactNode {
+  return (
+    <BareChromeFrame>
+      <Outlet />
+    </BareChromeFrame>
   );
 }

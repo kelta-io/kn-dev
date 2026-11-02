@@ -1,0 +1,7 @@
+{
+  "name": "@kn/mfe-setup",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The setup bundle (kn-dev spec p2/09a): the setup pages, the setup chrome and the setup record action, loaded only for a route that needs them. Its version is kn-shell's; its shared packages come from the shell."
+}

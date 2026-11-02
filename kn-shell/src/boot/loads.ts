@@ -1,5 +1,7 @@
-// Boot step 6 (spec p1/11): the signed-in loads, in parallel, each with the request timeout;
-// `ui-routes` and `ui-setup-categories` follow `links.next` under the client's link rule.
+// Boot step 6 (spec p1/11; spec p2/09a C2): the signed-in loads, in parallel, each with the
+// request timeout. The caller's routes and setup categories come from `GET /api/ui/manifest`,
+// which holds only the routes the caller may open; the settings list follows `links.next` under
+// the client's link rule.
 import type { BootApi, ResourcePage } from './ports.ts';
 
 export interface MeIdentity {
@@ -153,22 +155,52 @@ function toSettings(resources: Resource[]): Record<string, unknown> {
 
 const notNull = <T>(value: T | null): value is T => value !== null;
 
+/**
+ * The `ui-manifests` singleton (kn-protocol `ui-manifest.v1`): each relationship's resources, in
+ * its `data` order, from `included`. A member the shell does not know is ignored.
+ */
+export function readUiManifest(document: unknown): {
+  readonly routes: UiRouteRow[];
+  readonly setupCategories: UiSetupCategoryRow[];
+} {
+  const doc = record(document);
+  const included = new Map<string, Resource>();
+  for (const item of Array.isArray(doc.included) ? doc.included : []) {
+    const resource = record(item);
+    const type = str(resource.type);
+    const id = str(resource.id);
+    if (type !== null && id !== null) {
+      included.set(`${type}:${id}`, resource);
+    }
+  }
+  const related = (name: string, type: string): Resource[] => {
+    const data = record(record(record(doc.data).relationships)[name]).data;
+    return (Array.isArray(data) ? data : []).flatMap((identifier: unknown) => {
+      const id = str(record(identifier).id);
+      const resource = id === null ? undefined : included.get(`${type}:${id}`);
+      return resource === undefined ? [] : [resource];
+    });
+  };
+  return {
+    routes: related('routes', 'ui-routes').map(toRouteRow).filter(notNull),
+    setupCategories: related('setupCategories', 'ui-setup-categories').map(toCategoryRow).filter(notNull),
+  };
+}
+
 /** Every load of step 6; rejects with the first failure (the client's `ApiError`). */
 export async function loadSignedIn(api: BootApi, signal?: AbortSignal): Promise<SignedInLoads> {
   const options = signal === undefined ? {} : { signal };
-  const [identity, permissions, settings, routes, categories] = await Promise.all([
+  const [identity, permissions, settings, manifest] = await Promise.all([
     api.get<unknown>('/api/me/identity', options),
     api.get<unknown>('/api/me/permissions', options),
     allResources(api, '/api/me/settings', signal),
-    allResources(api, '/api/ui-routes', signal),
-    allResources(api, '/api/ui-setup-categories', signal),
+    api.get<unknown>('/api/ui/manifest', options),
   ]);
   return {
     identity: toIdentity(identity.data),
     permissions: toPermissions(permissions.data),
     settings: toSettings(settings),
-    routes: routes.map(toRouteRow).filter(notNull),
-    setupCategories: categories.map(toCategoryRow).filter(notNull),
+    ...readUiManifest(manifest.data),
   };
 }
 

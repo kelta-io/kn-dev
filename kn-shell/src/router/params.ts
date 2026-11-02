@@ -109,32 +109,3 @@ export function fieldControls(value: unknown): FieldControlOptions | undefined {
   }
   return controls;
 }
-
-export interface StatSpec {
-  readonly label: string;
-  readonly collection: string;
-  /** Field → value, sent as `filter[<field>][eq]`. */
-  readonly filter: Readonly<Record<string, string>>;
-}
-
-/** The setup hub's `params.stats`: `[{label, collection, filter?}]`. */
-export function statSpecs(value: unknown): StatSpec[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.flatMap((item): StatSpec[] => {
-    if (!isObject(item) || typeof item.label !== 'string' || text(item.collection) === null) {
-      return [];
-    }
-    const filter: Record<string, string> = {};
-    if (isObject(item.filter)) {
-      for (const [key, v] of Object.entries(item.filter)) {
-        const s = scalar(v);
-        if (s !== undefined) {
-          filter[key] = s;
-        }
-      }
-    }
-    return [{ label: item.label, collection: String(item.collection), filter }];
-  });
-}

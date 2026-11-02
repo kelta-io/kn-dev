@@ -4,7 +4,7 @@ import { createTranslate, type PluralMessage, THEME_MODES } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import { LOGIN_ERROR_CODES, loginErrorMessageKey } from '../auth/login.ts';
 import type { BootErrorReason } from '../boot/machine.ts';
-import { MESSAGES, shellMessages } from './messages.ts';
+import { createMessageCatalog, MESSAGES, shellMessages } from './messages.ts';
 
 // Vitest runs from the package root.
 const SRC = join(process.cwd(), 'src');
@@ -57,13 +57,12 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'shell.notFound.': ['page', 'record', 'collection'],
   'shell.password.': ['currentPassword', 'newPassword', 'confirmPassword'],
   'shell.theme.': THEME_MODES,
-  'core.wizard.template.': ['custom'],
 };
 
 describe('i18n/messages', () => {
   it('every key used has an English message', () => {
     const used = keysUsed();
-    expect(used.size).toBeGreaterThan(100);
+    expect(used.size).toBeGreaterThan(60);
     for (const [prefix, values] of Object.entries(TEMPLATE_KEYS)) {
       for (const value of values) {
         used.add(`${prefix}${value}`);
@@ -89,11 +88,10 @@ describe('i18n/messages', () => {
   });
 
   it('plural forms use Intl.PluralRules', () => {
-    const t = createTranslate(MESSAGES, 'en');
-    expect(t('core.resources.count', { count: 0 })).toBe('0 collections');
-    expect(t('core.resources.count', { count: 1 })).toBe('1 collection');
-    expect(t('core.resources.count', { count: 2 })).toBe('2 collections');
-    expect(t('core.resources.count', { count: 1200 })).toBe('1,200 collections');
+    const t = createTranslate({ ...MESSAGES, 'test.count': { one: '{count} thing', other: '{count} things' } }, 'en');
+    expect(t('test.count', { count: 0 })).toBe('0 things');
+    expect(t('test.count', { count: 1 })).toBe('1 thing');
+    expect(t('test.count', { count: 1200 })).toBe('1,200 things');
     // Every plural message names only categories the locale's rules produce, and has `other`.
     const categories = new Intl.PluralRules('en').resolvedOptions().pluralCategories;
     for (const message of Object.values(shellMessages)) {
@@ -105,6 +103,16 @@ describe('i18n/messages', () => {
         }
       }
     }
+  });
+
+  it("a bundle's messages join the catalog; a key already there keeps its message", () => {
+    const catalog = createMessageCatalog({ 'a.one': 'One' });
+    const t = createTranslate(catalog.messages, 'en');
+    expect(t('a.one')).toBe('One');
+    catalog.add({ 'a.one': 'Changed', 'b.two': 'Two' });
+    // Read at each call: a key added after the translate was made is found.
+    expect(t('b.two')).toBe('Two');
+    expect(t('a.one')).toBe('One');
   });
 
   it('a later source wins on a shared key', () => {

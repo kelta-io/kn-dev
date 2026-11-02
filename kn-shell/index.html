@@ -9,7 +9,9 @@
     <!-- Static: paints the first frame in the system theme and reveals the start-up notice
          after 15 s unless the app removed it (spec p1/11, Serving → Start-up notice). -->
     <link rel="stylesheet" href="/src/static.css" />
-    <!-- The only script: a hashed module under /ui/shell/assets/ (script-src 'self'). -->
+    <!-- The only scripts: the import map the build writes just before this module (allowed by
+         its hash, sent as Kn-Script-Hashes; spec p2/09a), and a hashed module under
+         /ui/shell/assets/ (script-src 'self'). -->
     <script type="module" src="/src/main.tsx"></script>
   </head>
   <body>

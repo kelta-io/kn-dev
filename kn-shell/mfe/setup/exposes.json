@@ -1,0 +1,12 @@
+{
+  "setup": { "kind": "chrome", "entry": "src/SetupChrome.tsx", "export": "SetupChrome" },
+  "core.setup-hub": { "kind": "page", "entry": "src/SetupHub.tsx", "export": "SetupHub" },
+  "core.collection-wizard": {
+    "kind": "page",
+    "entry": "src/core/wizard/CollectionWizard.tsx",
+    "export": "CollectionWizard"
+  },
+  "core.collection-detail": { "kind": "page", "entry": "src/core/CollectionDetail.tsx", "export": "CollectionDetail" },
+  "core.resource-browser": { "kind": "page", "entry": "src/core/ResourceBrowser.tsx", "export": "ResourceBrowser" },
+  "core.users.sign-in-link": { "kind": "action", "entry": "src/core/actions.ts", "export": "signInLinkAction" }
+}

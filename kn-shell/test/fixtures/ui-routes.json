@@ -151,7 +151,7 @@
       "chrome": "setup",
       "target": {
         "kind": "component",
-        "ref": "shell.setup-hub",
+        "ref": "core.setup-hub",
         "params": {
           "stats": [
             { "label": "Collections", "collection": "collections" },

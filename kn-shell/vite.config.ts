@@ -1,12 +1,48 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { knShellHost } from '@kn/mfe-vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+
+const root = dirname(fileURLToPath(import.meta.url));
 
 // `pnpm dev`: the app on Vite's dev server, with the API proxied to the dev stack's edge (kn-dev
 // `docker compose up`) and the issuer reached on its own origin, as in production's split
 // topology (spec p1/09a Topology 2). Dev-only values; no kn binary reads them.
 const edge = process.env.KN_SHELL_DEV_EDGE ?? 'http://localhost:8080';
 const issuerBase = process.env.KN_SHELL_DEV_ISSUER ?? `${edge}/auth`;
+
+/**
+ * The first-party bundles (spec p2/09a): each built into `dist/ui/<name>/` before the shell, which
+ * pins its manifest and gives it the shared modules. `pnpm dev` serves the built files.
+ */
+const BUNDLES = [
+  { name: 'setup', dir: join(root, 'dist/ui/setup'), exposesFile: join(root, 'mfe/setup/exposes.json') },
+];
+
+/** Serves a built bundle's files in dev, under the path the shell's loader asks for. */
+function devBundles(): Plugin {
+  return {
+    name: 'kn-shell-dev-bundles',
+    apply: 'serve',
+    configureServer(server) {
+      for (const bundle of BUNDLES) {
+        server.middlewares.use(`/ui/${bundle.name}/`, (req, res, next) => {
+          const file = join(bundle.dir, (req.url ?? '').split('?')[0] ?? '');
+          if (!file.startsWith(`${bundle.dir}/`) || !existsSync(file)) {
+            next();
+            return;
+          }
+          res.setHeader('Content-Type', file.endsWith('.json') ? 'application/json' : 'text/javascript');
+          res.setHeader('Cache-Control', 'no-cache');
+          res.end(readFileSync(file));
+        });
+      }
+    },
+  };
+}
 
 /** Serves `/ui/shell/config.json` in dev, as the image's entrypoint does in production. */
 function devConfig(): Plugin {
@@ -27,9 +63,21 @@ export default defineConfig(({ command }) => ({
   // Production: every file under /ui/shell/ (spec p1/11 → Serving). Dev: the root, so every
   // `/{slug}/…` page reaches the app.
   base: command === 'build' ? '/ui/shell/' : '/',
-  plugins: [react(), tailwindcss(), devConfig()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    devConfig(),
+    devBundles(),
+    knShellHost({
+      bundles: BUNDLES,
+      root,
+      hashesInclude: join(root, 'dist/nginx/kn-script-hashes.conf'),
+      buildInfo: join(root, '.kn-build/shell.json'),
+    }),
+  ],
   build: {
-    outDir: 'dist',
+    // The shell under /ui/shell/, next to each bundle's /ui/<name>/ (spec p2/09a → Serving).
+    outDir: 'dist/ui/shell',
     assetsDir: 'assets',
     emptyOutDir: true,
     sourcemap: false,

@@ -20,5 +20,5 @@ jobs:
       image: true
       # Pages link by route name, never by a path literal (spec p1/11, Router → Links); the
       # few fixed shell paths (sign-in, callback, chooser) come from one helper module.
-      route-literal-dirs: src
+      route-literal-dirs: src mfe/setup/src
     secrets: inherit

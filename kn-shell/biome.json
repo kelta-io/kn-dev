@@ -74,6 +74,66 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/mfe/**", "@kn/mfe-*"],
+                    "message": "spec p2/09a B7: the shell never imports a bundle's code; it loads a bundle through src/boot/bundles.ts."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["mfe/**", "!**/*.test.ts", "!**/*.test.tsx", "!mfe/*/src/testing.tsx", "!mfe/*/vite.config.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!./**",
+                      "!../**",
+                      "!react",
+                      "!react/jsx-runtime",
+                      "!react-dom",
+                      "!react-dom/client",
+                      "!react-router",
+                      "!@tanstack/react-query",
+                      "!react-hook-form",
+                      "!zod",
+                      "!@kn/ui",
+                      "!@kn/blocks",
+                      "!@kn/sdk",
+                      "!@kn/shell-api"
+                    ],
+                    "message": "spec p2/09a B7: a bundle imports only @kn/shell-api, the shared packages and its own files."
+                  },
+                  {
+                    "group": ["**/src/**"],
+                    "message": "spec p2/09a B7: a bundle never imports the shell's src/; it reaches the shell through @kn/shell-api."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

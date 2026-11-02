@@ -2,6 +2,7 @@
 // QueryClient, what every page reads from the shell, and the router built from its `ui-routes`
 // under the basename `/{slug}`.
 import { ApiProvider, createApiClient } from '@kn/sdk';
+import type { Messages } from '@kn/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo } from 'react';
 import { createBrowserRouter } from 'react-router';
@@ -11,17 +12,18 @@ import { signOut } from '../auth/logout.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
 import { peekSession, sessionEmail } from '../auth/storage.ts';
 import { type SignedInSessionDeps, useSignedInSession } from '../auth/useSignedInSession.ts';
+import { BUNDLE_MAP, SHARED_MODULES } from '../boot/bundleMap.ts';
+import { createBundleLoader } from '../boot/bundles.ts';
 import type { BootState } from '../boot/machine.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
-import { SetupChrome } from '../chrome/SetupChrome.tsx';
-import { RECORD_ACTIONS } from '../core/actions.ts';
-import { buildRoutes } from '../router/build.tsx';
+import { type BundleKeys, buildRoutes } from '../router/build.tsx';
 import { PAGE_REGISTRY } from '../router/registry.ts';
 import { RouteError, ShellRoot } from '../router/ShellRoot.tsx';
 import { createRouteTable } from '../router/table.ts';
 import { ShellProvider, type ShellValue } from '../shell/context.tsx';
 import { toSdkPermissions } from '../shell/permissions.ts';
+import { ShellApiBridge } from '../shell/shellApi.tsx';
 import type { AppDeps } from './deps.ts';
 import { createQueryClient } from './queryClient.ts';
 
@@ -35,7 +37,15 @@ function ShellPathReload({ navigation }: { readonly navigation: PageNavigation }
   return null;
 }
 
-export function Workspace({ state, deps }: { readonly state: ReadyState; readonly deps: AppDeps }): ReactNode {
+export function Workspace({
+  state,
+  deps,
+  addMessages,
+}: {
+  readonly state: ReadyState;
+  readonly deps: AppDeps;
+  readonly addMessages: (messages: Messages) => void;
+}): ReactNode {
   const { config, workspace, session, loads } = state;
   const slug = workspace.slug;
 
@@ -68,34 +78,44 @@ export function Workspace({ state, deps }: { readonly state: ReadyState; readonl
       apiFor: deps.apiFor,
       localStorage: deps.localStorage,
       navigation: deps.navigation,
+      addMessages,
       now: deps.now,
       signOut: () => void signOut(config, slug, deps),
     }),
-    [config, workspace, loads, slug, deps, session],
+    [config, workspace, loads, slug, deps, session, addMessages],
   );
+
+  // One loader per workspace: its manifests and modules are kept for the page's life (spec p2/09a).
+  const bundles = useMemo<BundleKeys>(() => {
+    const loader = createBundleLoader(BUNDLE_MAP, SHARED_MODULES, deps.bundles);
+    return { kindOf: (key) => loader.bundleFor(key)?.exposes[key], load: (key) => loader.loadExpose(key) };
+  }, [deps.bundles]);
 
   const router = useMemo(
     () =>
       createBrowserRouter(
         buildRoutes(shell.routes, {
           registry: PAGE_REGISTRY,
-          layouts: { app: <AppChrome />, setup: <SetupChrome />, none: <BareChrome /> },
-          root: <ShellRoot recordActions={RECORD_ACTIONS} />,
+          bundles,
+          layouts: { app: <AppChrome />, none: <BareChrome /> },
+          root: <ShellRoot />,
           error: <RouteError />,
           shellPath: <ShellPathReload navigation={deps.navigation} />,
         }),
         { basename: `/${encodeURIComponent(slug)}` },
       ),
-    [shell.routes, slug, deps.navigation],
+    [shell.routes, slug, deps.navigation, bundles],
   );
 
   return (
     <ShellProvider value={shell}>
-      <ApiProvider client={client}>
-        <QueryClientProvider client={queryClient}>
-          <RouterProvider router={router} />
-        </QueryClientProvider>
-      </ApiProvider>
+      <ShellApiBridge>
+        <ApiProvider client={client}>
+          <QueryClientProvider client={queryClient}>
+            <RouterProvider router={router} />
+          </QueryClientProvider>
+        </ApiProvider>
+      </ShellApiBridge>
     </ShellProvider>
   );
 }

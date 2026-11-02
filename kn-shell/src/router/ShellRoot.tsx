@@ -14,10 +14,13 @@ import { useShellNavigation } from './navigation.ts';
 
 const FALLBACKS: BlocksFallbacks = { Forbidden: AccessDeniedRoute, NotFound };
 
+/** The shell's own record actions: none; a bundle's come with the route that names them (spec p2/09a). */
+const NO_ACTIONS: Readonly<Record<string, RecordAction>> = {};
+
 export function ShellRoot({
-  recordActions,
+  recordActions = NO_ACTIONS,
 }: {
-  readonly recordActions: Readonly<Record<string, RecordAction>>;
+  readonly recordActions?: Readonly<Record<string, RecordAction>>;
 }): ReactNode {
   const { permissions } = useShell();
   const navigation = useShellNavigation();

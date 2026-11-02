@@ -1,6 +1,7 @@
-// English messages of the shell's own pages and the core screens (spec p1/11 C15: strings are
-// message keys), and every message the app renders: the catalog's, the blocks', sign-in's and
-// boot's, then these. A plural message is chosen with `Intl.PluralRules` from `count`.
+// English messages of the shell's own pages (spec p1/11 C15: strings are message keys), and every
+// message the app renders: the catalog's, the blocks', sign-in's and boot's, then these. A bundle
+// adds its own at run time (`messageCatalog`, spec p2/09a). A plural message is chosen with
+// `Intl.PluralRules` from `count`.
 import { blocksMessages } from '@kn/blocks';
 import { type Messages, uiMessages } from '@kn/ui';
 import { authMessages } from '../auth/messages.ts';
@@ -54,6 +55,11 @@ export const shellMessages = {
   'shell.notFound.record': 'Record not found',
   'shell.notFound.collection': 'Collection not found',
   'shell.notFound.description': 'It may have been deleted, or the address is wrong.',
+  'shell.notFound.pageDescription': 'The address is wrong, or you do not have access to this page.',
+
+  'shell.bundle.title': 'This part of Kelta could not be loaded.',
+  'shell.bundle.retry': 'Retry',
+  'shell.bundle.home': 'Go to the home page',
   'shell.notFound.home': 'Go to the home page',
   'shell.unknown.title': 'This page is not available',
   'shell.unknown.detail': "The route {route} names the page component '{key}', which this version does not have.",
@@ -67,20 +73,6 @@ export const shellMessages = {
   'shell.home.recent': 'Recent Items',
   'shell.home.noRecent': 'Records you open appear here.',
 
-  'shell.setup.title': 'Setup',
-  'shell.setup.description': 'Configure this workspace.',
-  'shell.setup.stats': 'At a glance',
-  'shell.setup.count': '{count}',
-  'shell.setup.search': 'Search setup',
-  'shell.setup.clear': 'Clear',
-  'shell.setup.pinned': 'Pinned',
-  'shell.setup.recent': 'Recently visited',
-  'shell.setup.pin': 'Pin {title}',
-  'shell.setup.unpin': 'Unpin {title}',
-  'shell.setup.groups': 'Setup groups',
-  'shell.setup.all': 'All',
-  'shell.setup.noMatches': 'No setup item matches your search.',
-
   'shell.password.title': 'Change password',
   'shell.password.description': 'You stay signed in on this device after the change.',
   'shell.password.currentPassword': 'Current password',
@@ -92,94 +84,6 @@ export const shellMessages = {
   'shell.password.mismatch': 'The passwords do not match.',
   'shell.password.failed': 'The password was not changed',
   'shell.password.unavailable': 'The sign-in service could not be reached. Try again.',
-
-  'core.resources.title': 'Resource browser',
-  'core.resources.description': 'Every collection, system ones included.',
-  'core.resources.search': 'Search collections',
-  'core.resources.clear': 'Clear',
-  'core.resources.count': { one: '{count} collection', other: '{count} collections' },
-  'core.resources.empty': 'There are no collections you can read.',
-  'core.resources.system': 'System',
-  'core.resources.inactive': 'Inactive',
-
-  'core.wizard.title': 'New collection',
-  'core.wizard.basics': 'Basics',
-  'core.wizard.fields': 'Fields',
-  'core.wizard.review': 'Review',
-  'core.wizard.displayName': 'Display name',
-  'core.wizard.name': 'API name',
-  'core.wizard.nameHint': 'Lower-case letters, digits, _ and -, starting with a letter. It cannot change later.',
-  'core.wizard.description': 'Description',
-  'core.wizard.active': 'Active',
-  'core.wizard.status': 'Status',
-  'core.wizard.activeYes': 'Active',
-  'core.wizard.activeNo': 'Inactive',
-  'core.wizard.template': 'Start from',
-  'core.wizard.template.custom': 'Custom',
-  'core.wizard.addField': 'Add field',
-  'core.wizard.noFields': 'No fields yet.',
-  'core.wizard.reviewField': '{displayName} ({type})',
-  'core.wizard.displayField': 'Display field',
-  'core.wizard.displayFieldHint': 'Shown as the record’s title. Without one, the record id is shown.',
-  'core.wizard.displayFieldNone': 'None',
-  'core.wizard.back': 'Back',
-  'core.wizard.next': 'Next',
-  'core.wizard.cancel': 'Cancel',
-  'core.wizard.create': 'Create collection',
-  'core.wizard.failed': 'The collection was not created',
-  'core.wizard.fieldErrors': 'Some fields need changes: see the Fields step.',
-  'core.wizard.error.required': 'This is required.',
-  'core.wizard.error.namePattern': 'Use at most 63 lower-case letters, digits, _ and -, starting with a letter.',
-
-  'core.field.addTitle': 'Add field',
-  'core.field.editTitle': 'Edit field',
-  'core.field.name': 'Name',
-  'core.field.displayName': 'Display name',
-  'core.field.type': 'Type',
-  'core.field.target': 'Target collection',
-  'core.field.required': 'Required',
-  'core.field.chooseType': 'Choose a type',
-  'core.field.chooseTarget': 'Choose a collection',
-  'core.field.locked': 'Cannot change after creation',
-  'core.field.add': 'Add field',
-  'core.field.save': 'Save',
-  'core.field.failed': 'The field was not saved',
-  'core.field.actions': 'Actions',
-  'core.field.edit': 'Edit',
-  'core.field.editNamed': 'Edit {name}',
-  'core.field.remove': 'Remove',
-  'core.field.removeNamed': 'Remove {name}',
-  'core.field.delete': 'Delete',
-  'core.field.deleteNamed': 'Delete {name}',
-  'core.field.deleteTitle': 'Delete field',
-  'core.field.deleteDescription': 'Delete the field {name} and its values from every record?',
-  'core.field.system': 'System',
-  'core.field.yes': 'Yes',
-  'core.field.no': 'No',
-  'core.field.error.required': 'This is required.',
-  'core.field.error.namePattern': 'Use letters, digits and _, starting with a letter.',
-  'core.field.error.duplicate': 'Another field already has this name.',
-
-  'core.collection.fields': 'Fields',
-  'core.collection.apiName': 'API name',
-  'core.collection.status': 'Status',
-  'core.collection.description': 'Description',
-  'core.collection.edit': 'Edit',
-  'core.collection.delete': 'Delete',
-  'core.collection.deleteTitle': 'Delete collection',
-  'core.collection.deleteDescription': 'Delete the collection {name}, its fields and its records?',
-
-  'core.signInLink.action': 'Create sign-in link',
-  'core.signInLink.title': 'Sign-in link',
-  'core.signInLink.description': 'Send this one-time link to the user. It is shown only once.',
-  'core.signInLink.expires': 'Expires {when}',
-  'core.signInLink.copy': 'Copy link',
-  'core.signInLink.copied': 'Link copied',
-  'core.signInLink.copyFailed': 'The link could not be copied',
-  'core.signInLink.done': 'Done',
-  'core.signInLink.hasPassword': 'This user already has a password.',
-  'core.signInLink.failed': 'The sign-in link was not created',
-  'core.signInLink.unavailable': 'The sign-in service could not be reached. Try again.',
 } as const satisfies Messages;
 
 /** Every message the app renders; later sources win on a shared key. */
@@ -190,3 +94,24 @@ export const MESSAGES: Messages = {
   ...bootMessages,
   ...shellMessages,
 };
+
+/**
+ * The catalog the app's `I18nProvider` reads: `MESSAGES`, plus what bundles add. `@kn/ui`'s
+ * translate reads a key when it is called, so a message added before its first use is found.
+ */
+export function createMessageCatalog(base: Messages = MESSAGES): {
+  readonly messages: Messages;
+  add(messages: Messages): void;
+} {
+  const messages: Record<string, Messages[string]> = { ...base };
+  return {
+    messages,
+    add: (more) => {
+      for (const [key, message] of Object.entries(more)) {
+        if (!Object.hasOwn(messages, key)) {
+          messages[key] = message;
+        }
+      }
+    },
+  };
+}

@@ -1,7 +1,8 @@
 // Test harness of the signed-in shell: a fake JSON:API behind the real `@kn/sdk` client, the seed
-// route rows (`test/fixtures/`), the real router, chromes and registry, and a `ShellValue` whose
-// moves are recorded. Never imported by app code.
-import { BlocksProvider } from '@kn/blocks';
+// route rows (`test/fixtures/`), the real router, chromes and registry, `@kn/shell-api`, and a
+// `ShellValue` whose moves are recorded. Never imported by app code. A bundle's tests render its
+// pages through it, with `bundles` loading the bundle's source (spec p2/09a).
+import { BlocksProvider, type RecordAction } from '@kn/blocks';
 import { ApiProvider, createApiClient, type MePermissions } from '@kn/sdk';
 import { I18nProvider, Toaster } from '@kn/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -17,16 +18,18 @@ import type { IssuerAnswer, IssuerClient } from '../auth/issuerClient.ts';
 import { toCategoryRow, toRouteRow, type UiRouteRow, type UiSetupCategoryRow } from '../boot/loads.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
-import { SetupChrome } from '../chrome/SetupChrome.tsx';
-import { RECORD_ACTIONS } from '../core/actions.ts';
-import { MESSAGES } from '../i18n/messages.ts';
+import { createMessageCatalog } from '../i18n/messages.ts';
 import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
 import { NotFound } from '../pages/status.tsx';
-import { buildRoutes, type PageRegistry } from '../router/build.tsx';
+import { type BundleKeys, buildRoutes, NO_BUNDLES, type PageRegistry } from '../router/build.tsx';
+
+export type { BundleKeys };
+
 import { PAGE_REGISTRY } from '../router/registry.ts';
 import { RouteError, ShellRoot } from '../router/ShellRoot.tsx';
 import { createRouteTable } from '../router/table.ts';
 import { ShellProvider, type ShellValue } from '../shell/context.tsx';
+import { ShellApiBridge } from '../shell/shellApi.tsx';
 import { CONFIG, MemoryStorage, ORIGIN, recordingNavigation, SLUG } from './fakes.ts';
 
 const notNull = <T,>(value: T | null): value is T => value !== null;
@@ -130,6 +133,7 @@ export function testShell(options: ShellOptions = {}) {
     ...options.issuer,
   };
   const api = fakeApi(options.api);
+  const catalog = createMessageCatalog();
   const shell: ShellValue = {
     config: CONFIG,
     workspace: WORKSPACE,
@@ -146,11 +150,22 @@ export function testShell(options: ShellOptions = {}) {
     apiFor: () => api.client,
     localStorage: storage,
     navigation,
+    addMessages: catalog.add,
     now: () => Date.now(),
     signOut,
   };
   const queryClient = createQueryClient();
-  return { shell, issuer, storage, navigation, signOut, requests: api.requests, client: api.client, queryClient };
+  return {
+    shell,
+    issuer,
+    storage,
+    navigation,
+    signOut,
+    messages: catalog.messages,
+    requests: api.requests,
+    client: api.client,
+    queryClient,
+  };
 }
 
 /** The providers above the router, as `Workspace` stacks them. */
@@ -162,11 +177,13 @@ function Providers({
   readonly children: ReactNode;
 }): ReactNode {
   return (
-    <I18nProvider messages={MESSAGES}>
+    <I18nProvider messages={harness.messages}>
       <ShellProvider value={harness.shell}>
-        <ApiProvider client={harness.client}>
-          <QueryClientProvider client={harness.queryClient}>{children}</QueryClientProvider>
-        </ApiProvider>
+        <ShellApiBridge>
+          <ApiProvider client={harness.client}>
+            <QueryClientProvider client={harness.queryClient}>{children}</QueryClientProvider>
+          </ApiProvider>
+        </ShellApiBridge>
       </ShellProvider>
       <Toaster />
     </I18nProvider>
@@ -174,13 +191,17 @@ function Providers({
 }
 
 /** Renders the signed-in shell at `path` (under the workspace) with the real route tree. */
-export function renderShell(path: string, options: ShellOptions & { readonly registry?: PageRegistry } = {}) {
+export function renderShell(
+  path: string,
+  options: ShellOptions & { readonly registry?: PageRegistry; readonly bundles?: BundleKeys } = {},
+) {
   const harness = testShell(options);
   const router = createMemoryRouter(
     buildRoutes(harness.shell.routes, {
       registry: options.registry ?? PAGE_REGISTRY,
-      layouts: { app: <AppChrome />, setup: <SetupChrome />, none: <BareChrome /> },
-      root: <ShellRoot recordActions={RECORD_ACTIONS} />,
+      bundles: options.bundles ?? NO_BUNDLES,
+      layouts: { app: <AppChrome />, none: <BareChrome /> },
+      root: <ShellRoot />,
       error: <RouteError />,
       shellPath: <p data-testid="shell-path" />,
     }),
@@ -202,7 +223,10 @@ const NO_NAVIGATION = {
 const FALLBACKS = { Forbidden: AccessDeniedRoute, NotFound };
 
 /** Renders one component with the shell's providers and a memory router, outside the route tree. */
-export function renderWithShell(ui: ReactNode, options: ShellOptions = {}) {
+export function renderWithShell(
+  ui: ReactNode,
+  options: ShellOptions & { readonly recordActions?: Readonly<Record<string, RecordAction>> } = {},
+) {
   const harness = testShell(options);
   const router = createMemoryRouter(
     [
@@ -212,7 +236,7 @@ export function renderWithShell(ui: ReactNode, options: ShellOptions = {}) {
           <BlocksProvider
             navigation={NO_NAVIGATION}
             permissions={harness.shell.permissions}
-            recordActions={RECORD_ACTIONS}
+            recordActions={options.recordActions ?? {}}
             fallbacks={FALLBACKS}
           >
             {ui}

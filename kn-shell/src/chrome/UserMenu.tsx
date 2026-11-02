@@ -1,5 +1,5 @@
 // The user menu (spec p1/11 → Workspaces; R14, R15, R31): switch workspace, change password
-// (when its route exists), Setup (with `VIEW_SETUP`) or Back to app, Sign out, and the theme.
+// (when its route exists), Setup (when the caller's table has `core.setup`) or Back to app, Sign out, and the theme.
 import {
   Avatar,
   Button,
@@ -13,7 +13,7 @@ import {
 } from '@kn/ui';
 import { type ReactNode, useState } from 'react';
 import { useShellNavigation } from '../router/navigation.ts';
-import { holds, useShell } from '../shell/context.tsx';
+import { useShell } from '../shell/context.tsx';
 import { useThemeMode } from '../theme/mode.ts';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
 
@@ -44,7 +44,8 @@ export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNod
       onSelect: () => navigation.navigate('core.account.password'),
     });
   }
-  if (area === 'app' && holds(shell.permissions, 'VIEW_SETUP') && navigation.has('core.setup')) {
+  // The server sends `core.setup` only to a caller who may open it (spec p2/09a R4).
+  if (area === 'app' && navigation.has('core.setup')) {
     items.push({
       key: 'setup',
       label: t('shell.menu.setup'),

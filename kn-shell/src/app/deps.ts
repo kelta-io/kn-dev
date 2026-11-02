@@ -7,12 +7,15 @@ import type { SignInDeps } from '../auth/login.ts';
 import { browserNavigation } from '../auth/navigation.ts';
 import { realSleep } from '../auth/retry.ts';
 import type { SignedInSessionDeps } from '../auth/useSignedInSession.ts';
+import { type BundleLoaderDeps, browserBundleDeps } from '../boot/bundles.ts';
 import { hasSecureContext } from '../boot/config.ts';
 import type { BootDeps } from '../boot/machine.ts';
 
 export interface AppDeps extends BootDeps, SignInDeps {
   readonly document: Document;
   readonly window: SignedInSessionDeps['window'];
+  /** The bundle loader's ports (spec p2/09a). */
+  readonly bundles: BundleLoaderDeps;
 }
 
 export function browserDeps(): AppDeps {
@@ -44,5 +47,6 @@ export function browserDeps(): AppDeps {
       }),
     document,
     window,
+    bundles: browserBundleDeps(() => timeoutMs),
   };
 }

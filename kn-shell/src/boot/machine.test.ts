@@ -47,10 +47,37 @@ const signedInRoutes = (): Record<string, Route> => ({
         },
       ],
     }),
-  '/api/ui-routes': () =>
+  // The caller's routes and the categories they name, in relationship order (spec p2/09a C2).
+  '/api/ui/manifest': () =>
     ok({
-      data: [
+      jsonapi: { version: '1.1' },
+      data: {
+        type: 'ui-manifests',
+        id: 'u1',
+        relationships: {
+          routes: {
+            data: [
+              { type: 'ui-routes', id: 'r1' },
+              { type: 'ui-routes', id: 'r2' },
+            ],
+          },
+          setupCategories: { data: [{ type: 'ui-setup-categories', id: 'c1' }] },
+        },
+        links: { self: `/${SLUG}/api/ui/manifest` },
+      },
+      included: [
         {
+          type: 'ui-setup-categories',
+          id: 'c1',
+          attributes: { name: 'dataModel', displayName: 'Data model', group: 'core' },
+        },
+        {
+          type: 'ui-routes',
+          id: 'r2',
+          attributes: { name: 'core.setup', path: '/setup', permissions: ['VIEW_SETUP'] },
+        },
+        {
+          type: 'ui-routes',
           id: 'r1',
           attributes: {
             name: 'core.app.home',
@@ -60,13 +87,9 @@ const signedInRoutes = (): Record<string, Route> => ({
             target: { kind: 'component', ref: 'shell.app-home' },
           },
         },
+        { type: 'ui-routes', id: 'r9', attributes: { name: 'unlinked', path: '/unlinked' } },
       ],
-      links: { next: `/${SLUG}/api/ui-routes?page[number]=2` },
     }),
-  [`/${SLUG}/api/ui-routes?page[number]=2`]: () =>
-    ok({ data: [{ id: 'r2', attributes: { name: 'core.setup', path: '/setup', permissions: ['VIEW_SETUP'] } }] }),
-  '/api/ui-setup-categories': () =>
-    ok({ data: [{ id: 'c1', attributes: { name: 'dataModel', displayName: 'Data model', group: 'core' } }] }),
 });
 
 /**
@@ -178,16 +201,7 @@ describe('boot', () => {
         .filter((c) => c.authorized)
         .map((c) => c.path)
         .sort(),
-    ).toEqual(
-      [
-        '/api/me/identity',
-        '/api/me/permissions',
-        '/api/me/settings',
-        '/api/ui-routes',
-        `/${SLUG}/api/ui-routes?page[number]=2`,
-        '/api/ui-setup-categories',
-      ].sort(),
-    );
+    ).toEqual(['/api/me/identity', '/api/me/permissions', '/api/me/settings', '/api/ui/manifest'].sort());
     expect(t.calls.find((c) => c.path === '/api/tenants')?.authorized).toBe(false);
     expect(listWorkspaces(t.localStorage)).toEqual([
       { slug: SLUG, name: 'Acme', users: [{ email: 'admin@example.com', name: 'Ada Admin' }], lastUsedAt: NOW },
@@ -227,7 +241,7 @@ describe('boot', () => {
     const busy = make({ routes: { '/api/tenants': () => fail(503, 'SERVICE_UNAVAILABLE') } });
     signIn(busy.localStorage);
     await expect(runBoot(busy.deps)).resolves.toMatchObject({ kind: 'bootstrap-error', reason: 'busy' });
-    const offline = make({ routes: { ...signedInRoutes(), '/api/ui-routes': () => fail(null, null, 'network') } });
+    const offline = make({ routes: { ...signedInRoutes(), '/api/ui/manifest': () => fail(null, null, 'network') } });
     signIn(offline.localStorage);
     await expect(runBoot(offline.deps)).resolves.toMatchObject({ kind: 'bootstrap-error', reason: 'network' });
     expect([...busy.navigation.moves, ...offline.navigation.moves]).toEqual([]);
@@ -295,13 +309,7 @@ describe('boot', () => {
 
   it('a 401 on every signed-in call stops after one trip to the login page', async () => {
     const routes: Record<string, Route> = { '/api/tenants': tenantsOk };
-    for (const path of [
-      '/api/me/identity',
-      '/api/me/permissions',
-      '/api/me/settings',
-      '/api/ui-routes',
-      '/api/ui-setup-categories',
-    ]) {
+    for (const path of ['/api/me/identity', '/api/me/permissions', '/api/me/settings', '/api/ui/manifest']) {
       routes[path] = () => fail(401, 'UNAUTHORIZED');
     }
     const t = make({

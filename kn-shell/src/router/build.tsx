@@ -3,12 +3,18 @@
 // segments rank above `:param` segments (React Router's ranking); the shell's own paths come
 // first and a final `*` renders the not-found page. Nothing here names a tenant's route: the
 // tree is the data.
-import { type ComponentType, type ReactNode, useEffect } from 'react';
+//
+// A route that needs a UI bundle (spec p2/09a → Router integration) loads it on its first render:
+// a chrome a bundle exposes is a layout route that loads it, and a row whose page or one of whose
+// `params` keys a bundle exposes loads those first. A failed load shows `bundle-unavailable` in
+// place; every other route is unaffected.
+import { type BlocksContextValue, BlocksProvider, type RecordAction, useBlocks } from '@kn/blocks';
+import { type ComponentType, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Navigate, type RouteObject, useParams } from 'react-router';
+import type { ExposeKind } from '../boot/bundles.ts';
 import type { UiRouteRow } from '../boot/loads.ts';
-import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
-import { Loading, NotFound, UnknownComponent } from '../pages/status.tsx';
-import { recordSetupVisit } from '../setup/shortcuts.ts';
+import { BareChromeFrame } from '../chrome/parts.tsx';
+import { BundleUnavailable, Loading, NotFound, UnknownComponent } from '../pages/status.tsx';
 import { useShell } from '../shell/context.tsx';
 import type { RouteHandle } from './navigation.ts';
 import type { PageProps } from './params.ts';
@@ -20,11 +26,25 @@ export type PageComponent = ComponentType<PageProps>;
 export type PageLoader = () => Promise<PageComponent>;
 export type PageRegistry = Readonly<Record<string, PageLoader>>;
 
-export type Chrome = 'app' | 'setup' | 'none';
+/** The shell's own chromes; any other `chrome` value is a bundle's, or else `app`. */
+export type Chrome = 'app' | 'none';
+
+/** The bundles' keys, as the router reads them (the loader, or a fake in tests). */
+export interface BundleKeys {
+  /** The kind of `key` when a bundle exposes it. */
+  kindOf(key: string): ExposeKind | undefined;
+  load(key: string): Promise<unknown>;
+}
+
+export const NO_BUNDLES: BundleKeys = {
+  kindOf: () => undefined,
+  load: (key) => Promise.reject(new Error(`no bundle exposes ${key}`)),
+};
 
 export interface BuildOptions {
   readonly registry: PageRegistry;
-  /** The layout element of each `chrome` (each renders an `<Outlet />` in its `main`). */
+  readonly bundles: BundleKeys;
+  /** The layout element of each shell chrome (each renders an `<Outlet />` in its `main`). */
   readonly layouts: Readonly<Record<Chrome, ReactNode>>;
   /** The root element (`ShellRoot`): providers and the route announcer. */
   readonly root: ReactNode;
@@ -33,11 +53,164 @@ export interface BuildOptions {
   readonly shellPath: ReactNode;
 }
 
-function chromeOf(row: UiRouteRow): Chrome {
-  return row.chrome === 'setup' || row.chrome === 'none' ? row.chrome : 'app';
+/** The layout group of a row: a shell chrome, a chrome a bundle exposes, else `app`. */
+function chromeOf(row: UiRouteRow, bundles: BundleKeys): string {
+  const chrome = row.chrome ?? 'app';
+  return chrome === 'app' || chrome === 'none' || bundles.kindOf(chrome) === 'chrome' ? chrome : 'app';
 }
 
-/** The row's page: access denied in place without a listed permission (C6), else its component. */
+/** Every string at any depth of `value`. */
+function strings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === 'string') {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) {
+      strings(item, out);
+    }
+  } else if (typeof value === 'object' && value !== null) {
+    for (const item of Object.values(value)) {
+      strings(item, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * The bundle keys a row needs (spec → Router integration): its `chrome`, its `target.ref` and any
+ * string at any depth of its `target.params`, each when a bundle exposes it.
+ */
+export function bundleKeysOf(row: UiRouteRow, bundles: BundleKeys): string[] {
+  const target = parseTarget(row.target);
+  const candidates = [row.chrome ?? '', target.ref, ...(target.kind === 'component' ? strings(target.params) : [])];
+  return [...new Set(candidates.filter((key) => key !== '' && bundles.kindOf(key) !== undefined))];
+}
+
+type Load<T> =
+  | { readonly state: 'loading' }
+  | { readonly state: 'ready'; readonly value: T }
+  | { readonly state: 'failed'; readonly retry: () => void };
+
+/** Runs `load` once per `attempt`; Retry runs it again without a reload (spec D8). */
+function useLoad<T>(load: () => Promise<T>): Load<T> {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ readonly attempt: number; readonly value?: T; readonly failed?: true }>({
+    attempt: -1,
+  });
+  useEffect(() => {
+    let live = true;
+    load().then(
+      (value) => live && setResult({ attempt, value }),
+      () => live && setResult({ attempt, failed: true }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [load, attempt]);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  if (result.attempt !== attempt) {
+    return { state: 'loading' };
+  }
+  return result.failed === true ? { state: 'failed', retry } : { state: 'ready', value: result.value as T };
+}
+
+/** A chrome a bundle exposes: loads it, in the `none` chrome until it renders or fails. */
+function BundleChrome({ chrome, bundles }: { readonly chrome: string; readonly bundles: BundleKeys }): ReactNode {
+  const load = useCallback(async () => (await bundles.load(chrome)) as ComponentType, [bundles, chrome]);
+  const loaded = useLoad(load);
+  if (loaded.state === 'ready') {
+    const Chrome = loaded.value;
+    return <Chrome />;
+  }
+  return (
+    <BareChromeFrame>
+      {loaded.state === 'loading' ? <Loading /> : <BundleUnavailable onRetry={loaded.retry} />}
+    </BareChromeFrame>
+  );
+}
+
+/** The record actions a row's bundles add, above its page. */
+function WithActions({
+  actions,
+  children,
+}: {
+  readonly actions: Readonly<Record<string, RecordAction>>;
+  readonly children: ReactNode;
+}): ReactNode {
+  const blocks: BlocksContextValue = useBlocks();
+  if (Object.keys(actions).length === 0) {
+    return children;
+  }
+  return (
+    <BlocksProvider
+      navigation={blocks.navigation}
+      permissions={blocks.permissions}
+      recordActions={{ ...blocks.recordActions, ...actions }}
+      fallbacks={blocks.fallbacks}
+    >
+      {children}
+    </BlocksProvider>
+  );
+}
+
+interface Loaded {
+  readonly Page: PageComponent | null;
+  readonly actions: Readonly<Record<string, RecordAction>>;
+}
+
+/** A row that needs a bundle: nothing loads for a row the caller may not open. */
+function BundledRowPage(props: Parameters<typeof BundledRowLoad>[0]): ReactNode {
+  const { permissions } = useShell();
+  return mayOpen(props.row, permissions.systemPermissions) ? <BundledRowLoad {...props} /> : <NotFound />;
+}
+
+/** Loads a row's page and its actions, then renders it like `RowPage`. */
+function BundledRowLoad({
+  row,
+  params,
+  componentKey,
+  loadPage,
+  actionKeys,
+  bundles,
+}: {
+  readonly row: UiRouteRow;
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly componentKey: string;
+  readonly loadPage: PageLoader | undefined;
+  readonly actionKeys: readonly string[];
+  readonly bundles: BundleKeys;
+}): ReactNode {
+  const { addMessages } = useShell();
+  const load = useCallback(async (): Promise<Loaded> => {
+    const [Page, ...actions] = await Promise.all([
+      loadPage === undefined ? Promise.resolve(null) : loadPage(),
+      ...actionKeys.map(async (key) => {
+        const action = (await bundles.load(key)) as RecordAction & { readonly messages?: Record<string, string> };
+        if (action.messages !== undefined) {
+          addMessages(action.messages);
+        }
+        return [key, action] as const;
+      }),
+    ]);
+    return { Page, actions: Object.fromEntries(actions) };
+  }, [loadPage, actionKeys, bundles, addMessages]);
+  const loaded = useLoad(load);
+  if (loaded.state === 'loading') {
+    return <Loading />;
+  }
+  if (loaded.state === 'failed') {
+    return <BundleUnavailable onRetry={loaded.retry} />;
+  }
+  return (
+    <WithActions actions={loaded.value.actions}>
+      <RowPage row={row} params={params} Page={loaded.value.Page} componentKey={componentKey} />
+    </WithActions>
+  );
+}
+
+/**
+ * The row's page, or not-found when the caller may not open it (spec p2/09a C3): the server
+ * already left such rows out, so this second check covers a table that is stale.
+ */
 function RowPage({
   row,
   params,
@@ -49,16 +222,10 @@ function RowPage({
   readonly Page: PageComponent | null;
   readonly componentKey: string;
 }): ReactNode {
-  const { permissions, localStorage } = useShell();
+  const { permissions } = useShell();
   const pathParams = useParams();
-  const allowed = mayOpen(row, permissions.systemPermissions);
-  useEffect(() => {
-    if (allowed && row.setupCategory !== null) {
-      recordSetupVisit(localStorage, row.name);
-    }
-  }, [allowed, row, localStorage]);
-  if (!allowed) {
-    return <AccessDeniedRoute />;
+  if (!mayOpen(row, permissions.systemPermissions)) {
+    return <NotFound />;
   }
   if (Page === null) {
     return <UnknownComponent componentKey={componentKey} route={row.name} />;
@@ -73,7 +240,7 @@ function RedirectPage({ row, to }: { readonly row: UiRouteRow; readonly to: stri
   const { permissions, routes } = useShell();
   const pathParams = useParams();
   if (!mayOpen(row, permissions.systemPermissions)) {
-    return <AccessDeniedRoute />;
+    return <NotFound />;
   }
   const path = routes.path(to, pathParams);
   if (path === null) {
@@ -82,14 +249,40 @@ function RedirectPage({ row, to }: { readonly row: UiRouteRow; readonly to: stri
   return <Navigate replace to={path} />;
 }
 
-function rowRoute(row: UiRouteRow, registry: PageRegistry): RouteObject {
+function rowRoute(row: UiRouteRow, registry: PageRegistry, bundles: BundleKeys): RouteObject {
   const handle: RouteHandle = { row };
   const where = row.path === '/' ? { index: true as const } : { path: row.path.slice(1) };
   const target = parseTarget(row.target);
   if (target.kind === 'redirect') {
     return { id: row.name, handle, ...where, element: <RedirectPage row={row} to={target.ref} /> };
   }
-  const load = target.kind === 'component' && Object.hasOwn(registry, target.ref) ? registry[target.ref] : undefined;
+  const bundled = target.kind === 'component' && bundles.kindOf(target.ref) === 'page';
+  const load =
+    target.kind !== 'component'
+      ? undefined
+      : bundled
+        ? async () => (await bundles.load(target.ref)) as PageComponent
+        : Object.hasOwn(registry, target.ref)
+          ? registry[target.ref]
+          : undefined;
+  const actionKeys = bundleKeysOf(row, bundles).filter((key) => bundles.kindOf(key) === 'action');
+  if (target.kind === 'component' && (bundled || actionKeys.length > 0)) {
+    return {
+      id: row.name,
+      handle,
+      ...where,
+      element: (
+        <BundledRowPage
+          row={row}
+          params={target.params}
+          componentKey={target.ref}
+          loadPage={load}
+          actionKeys={actionKeys}
+          bundles={bundles}
+        />
+      ),
+    };
+  }
   if (target.kind !== 'component' || load === undefined) {
     return {
       id: row.name,
@@ -111,12 +304,24 @@ function rowRoute(row: UiRouteRow, registry: PageRegistry): RouteObject {
 
 // Layout and shell route ids start with `#`: a route row's name never does.
 export function buildRoutes(table: RouteTable, options: BuildOptions): RouteObject[] {
-  const children: Record<Chrome, RouteObject[]> = { app: [], setup: [], none: [] };
+  const children = new Map<string, RouteObject[]>([
+    ['app', []],
+    ['none', []],
+  ]);
   for (const row of table.rows) {
-    children[chromeOf(row)].push(rowRoute(row, options.registry));
+    const chrome = chromeOf(row, options.bundles);
+    const group = children.get(chrome) ?? [];
+    group.push(rowRoute(row, options.registry, options.bundles));
+    children.set(chrome, group);
   }
   const notFound: RouteHandle = { notFound: true };
-  children.app.push({ id: '#not-found', path: '*', handle: notFound, element: <NotFound /> });
+  children.get('app')?.push({ id: '#not-found', path: '*', handle: notFound, element: <NotFound /> });
+  const layout = (chrome: string): ReactNode =>
+    chrome === 'app' || chrome === 'none' ? (
+      options.layouts[chrome]
+    ) : (
+      <BundleChrome chrome={chrome} bundles={options.bundles} />
+    );
   return [
     {
       id: '#shell',
@@ -126,9 +331,11 @@ export function buildRoutes(table: RouteTable, options: BuildOptions): RouteObje
       children: [
         { id: '#login', path: 'login', element: options.shellPath },
         { id: '#callback', path: 'auth/callback', element: options.shellPath },
-        { id: '#chrome-app', element: options.layouts.app, children: children.app },
-        { id: '#chrome-setup', element: options.layouts.setup, children: children.setup },
-        { id: '#chrome-none', element: options.layouts.none, children: children.none },
+        ...[...children].map(([chrome, routes]) => ({
+          id: `#chrome-${chrome}`,
+          element: layout(chrome),
+          children: routes,
+        })),
       ],
     },
   ];

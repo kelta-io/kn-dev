@@ -1,0 +1,116 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { UiSetupCategoryRow } from '../../../src/boot/loads.ts';
+import { MemoryStorage } from '../../../src/testing/fakes.ts';
+import { ALL_SEED_PERMISSIONS, apiError, jsonApi, SEED_CATEGORIES, SEED_ROUTES } from '../../../src/testing/shell.tsx';
+import { SETUP_PINNED_KEY, SETUP_RECENT_KEY } from './shortcuts.ts';
+import { renderSetup as renderShell } from './testing.tsx';
+
+const count = (n: number) => () => jsonApi(200, { data: [], meta: { totalCount: n }, links: {} });
+const STATS = { 'GET /api/collections': count(12), 'GET /api/users': count(3) };
+
+const entries = (): string[] =>
+  screen
+    .queryAllByTestId(/^setup-item-/)
+    .map((item) => item.getAttribute('data-testid')?.slice('setup-item-'.length) ?? '');
+
+describe('setup hub', () => {
+  it('shows the entries the user may open, grouped by category in order', async () => {
+    renderShell('/setup', { api: STATS });
+    expect(await screen.findByTestId('setup-home-page')).toBeVisible();
+    const categories = screen.getAllByTestId(/^setup-category-/).map((c) => c.getAttribute('data-testid'));
+    expect(categories).toEqual(['setup-category-dataModel', 'setup-category-administration']);
+    expect(within(screen.getByTestId('setup-category-dataModel')).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Data model',
+    );
+    expect(entries()).toEqual(['core.collections', 'core.resources', 'core.users']);
+  });
+
+  it('every entry is a route row with a category that the user may open', async () => {
+    renderShell('/setup', { api: STATS, system: { VIEW_SETUP: true } });
+    await screen.findByTestId('setup-home-page');
+    const expected = SEED_ROUTES.filter(
+      (row) => row.setupCategory !== null && row.permissions.some((p) => p === 'VIEW_SETUP'),
+    ).map((row) => row.name);
+    expect(entries()).toEqual(expected);
+    // A category with nothing to open is not shown.
+    expect(screen.queryByTestId('setup-category-administration')).toBeNull();
+  });
+
+  it('shows the stats of params.stats, leaving out one the user may not read', async () => {
+    const view = renderShell('/setup', { api: STATS });
+    const stats = await screen.findByTestId('setup-stats');
+    await waitFor(() => expect(stats.children).toHaveLength(2));
+    await waitFor(() => expect(stats).toHaveTextContent('12'));
+    expect(stats).toHaveTextContent('3');
+    const counted = view.requests.filter((r) => r.method === 'GET' && r.query.get('page[size]') === '1');
+    expect(counted.map((r) => r.path).sort()).toEqual(['/api/collections', '/api/users']);
+    view.unmount();
+
+    renderShell('/setup', {
+      api: { ...STATS, 'GET /api/users': () => apiError(403, 'FORBIDDEN') },
+      objectPermissions: { collections: { canCreate: true, canRead: false, canEdit: true, canDelete: true } },
+    });
+    const only = await screen.findByTestId('setup-stats');
+    await waitFor(() => expect(only.children).toHaveLength(0));
+  });
+
+  it('search narrows the entries by title and description, and Clear restores them', async () => {
+    const { user } = renderShell('/setup', { api: STATS });
+    await screen.findByTestId('setup-home-page');
+    expect(screen.queryByTestId('setup-search-clear')).toBeNull();
+    await user.type(screen.getByTestId('setup-search-input'), 'collection');
+    expect(entries()).toEqual(['core.collections', 'core.resources']);
+    await user.clear(screen.getByTestId('setup-search-input'));
+    await user.type(screen.getByTestId('setup-search-input'), 'sign-in link');
+    expect(entries()).toEqual(['core.users']);
+    await user.click(screen.getByTestId('setup-search-clear'));
+    expect(screen.getByTestId('setup-search-input')).toHaveValue('');
+    expect(entries()).toHaveLength(3);
+  });
+
+  it('pins and recent visits are kept in the browser by route name', async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(SETUP_RECENT_KEY, JSON.stringify(['core.users', 'core.gone']));
+    const { user } = renderShell('/setup', { api: STATS, localStorage: storage });
+    await screen.findByTestId('setup-home-page');
+    expect(screen.getByTestId('setup-recent-core.users')).toBeVisible();
+    // A remembered name that is no entry is not shown.
+    expect(screen.queryByTestId('setup-recent-core.gone')).toBeNull();
+
+    const pin = screen.getByTestId('setup-pin-core.collections');
+    expect(pin).toHaveAttribute('aria-pressed', 'false');
+    await user.click(pin);
+    expect(pin).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('setup-pinned-core.collections')).toBeVisible();
+    expect(JSON.parse(storage.getItem(SETUP_PINNED_KEY) ?? '[]')).toEqual(['core.collections']);
+    await user.click(pin);
+    expect(screen.queryByTestId('setup-pinned-core.collections')).toBeNull();
+  });
+
+  it('opening an entry records the visit', async () => {
+    const storage = new MemoryStorage();
+    const { user, router } = renderShell('/setup', {
+      api: { ...STATS, 'GET /api/collections/collections/schema': () => apiError(503, 'BUSY') },
+      localStorage: storage,
+    });
+    await user.click(await screen.findByTestId('setup-item-core.resources'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/acme-co/resources'));
+    await waitFor(() => expect(JSON.parse(storage.getItem(SETUP_RECENT_KEY) ?? '[]')).toEqual(['core.resources']));
+  });
+
+  it('group tabs appear when there are two groups and narrow the groups shown', async () => {
+    const categories: UiSetupCategoryRow[] = SEED_CATEGORIES.map((c) =>
+      c.name === 'administration' ? { ...c, group: 'people' } : c,
+    );
+    const { user } = renderShell('/setup', { api: STATS, categories, system: ALL_SEED_PERMISSIONS });
+    await screen.findByTestId('setup-home-page');
+    expect(screen.getByTestId('setup-group-core')).toBeVisible();
+    expect(screen.getByTestId('setup-group-people')).toBeVisible();
+    await user.click(screen.getByTestId('setup-filter-people'));
+    expect(screen.queryByTestId('setup-group-core')).toBeNull();
+    expect(screen.getByTestId('setup-group-people')).toBeVisible();
+    await user.click(screen.getByTestId('setup-filter-all'));
+    expect(screen.getByTestId('setup-group-core')).toBeVisible();
+  });
+});

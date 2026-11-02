@@ -1,0 +1,63 @@
+// The shell's shared list (spec p2/09a → Shared singletons and the import map): the specifiers a
+// bundle takes from the shell, never bundling its own copy. Fixed in kn-shell's build; `@kn/formula`
+// and `@kn/view-runtime` join when slices 16 and 29 add them.
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+export const SHARED_SPECIFIERS = [
+  'react',
+  'react/jsx-runtime',
+  'react-dom',
+  'react-dom/client',
+  'react-router',
+  '@tanstack/react-query',
+  'react-hook-form',
+  'zod',
+  '@kn/ui',
+  '@kn/blocks',
+  '@kn/sdk',
+  '@kn/shell-api',
+] as const;
+
+/** The package of a specifier: `react/jsx-runtime` → `react`, `@kn/ui` → `@kn/ui`. */
+export function packageOf(specifier: string): string {
+  const parts = specifier.split('/');
+  return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? specifier);
+}
+
+/** The installed version of `pkg`, read from `node_modules/<pkg>/package.json` above `root`. */
+export function installedVersion(pkg: string, root: string): string {
+  for (let dir = root; ; dir = dirname(dir)) {
+    const file = join(dir, 'node_modules', pkg, 'package.json');
+    if (existsSync(file)) {
+      const version: unknown = JSON.parse(readFileSync(file, 'utf8')).version;
+      if (typeof version !== 'string') {
+        throw new Error(`${file} has no version`);
+      }
+      return version;
+    }
+    if (dirname(dir) === dir) {
+      throw new Error(`${pkg} is not installed above ${root}`);
+    }
+  }
+}
+
+/** The caret range a bundle built against `version` needs: `^major.minor`. */
+export function caretRange(version: string): string {
+  const match = /^([0-9]+)\.([0-9]+)\./.exec(version);
+  if (match === null) {
+    throw new Error(`not a version: ${version}`);
+  }
+  return `^${match[1]}.${match[2]}`;
+}
+
+/** SHA-256 in SRI form. */
+export function sri(content: string | Uint8Array): string {
+  return `sha256-${createHash('sha256').update(content).digest('base64')}`;
+}
+
+/** The facade entry name of a specifier: `react/jsx-runtime` → `shared-react-jsx-runtime`. */
+export function facadeName(specifier: string): string {
+  return `shared-${specifier.replace(/^@/, '').replace(/[^a-z0-9]+/gi, '-')}`;
+}
