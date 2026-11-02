@@ -245,6 +245,14 @@ table (`[patch]` applies only in a workspace root), and `kn/tests/pingora_fork.r
 `Cargo.lock` takes every Pingora crate from the fork (spec p1/10 → Pingora), under the one
 required check.
 
+**The `kn` image** (spec p1/12, D4): `kn.yml` calls `rust-ci.yml` with `image: true`,
+`image-name: kn` and `image-push: main`, so every push to `main` that changes `kn`'s paths
+pushes `ghcr.io/kelta-io/kn:<commit sha>` (the digest is in the job summary); pull requests only
+build it. `kn/Dockerfile` reads the private repos through the deploy keys forwarded under their
+names (one `type=ssh` mount each: kn-sdk-rust, kn-core, kn-identity, kn-edge), a default agent,
+or the BuildKit secret `github_token` (the dev stack). A new private dependency adds its mount
+line with its deploy key.
+
 **`kn serve`** (`kn/src/serve.rs`, a security path: it builds the edge's trust; spec p1/01 Q10,
 spec p1/10) runs the edge in front of core and identity:
 
@@ -336,7 +344,8 @@ None signs a `Kn-Assertion`: the edge strips a client's.
 `docker compose up --build --wait` (with `GH_TOKEN=$(gh auth token)` for the build, which reads
 the private `kn-*` repos through the BuildKit secret `github_token`) runs `kn` on Postgres 15
 and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, plus busybox's
-`wget` for the healthcheck.
+`wget` for the healthcheck (`docker build --ssh default -t kn kn/` works too, with your own key
+in the agent).
 
 - **Role init script** (`compose/postgres/10-kelta-next.sh`): on an empty data volume the
   postgres image runs it once as the superuser. It creates the database and role contract of

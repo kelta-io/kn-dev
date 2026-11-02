@@ -13,10 +13,19 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/rust-ci.yml
+    # Image builds kn/Dockerfile on every run that changes these paths and pushes
+    # ghcr.io/kelta-io/kn:<commit> from main (spec p1/12, D4): the all-in-one image of the gate
+    # stack, and the image a split install runs `kn bootstrap` from.
+    permissions:
+      contents: read
+      packages: write
     with:
       working-directory: kn
       # compose(.test).yaml and the dev stack's edge key: kn/tests/compose.rs reads them (spec
       # p1/09a Q8, p1/10).
       paths: '^(kn/|compose/kn/|compose(\.test)?\.yaml$|\.github/workflows/(kn|rust-ci)\.yml$)'
       postgres: true
+      image: true
+      image-name: kn
+      image-push: main
     secrets: inherit
