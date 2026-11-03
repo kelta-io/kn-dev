@@ -96,6 +96,25 @@ impl Values {
             definition.default.as_u64().unwrap_or_default()
         }
     }
+    /// Shared upstream request-body ceiling; no second module-specific knob exists.
+    pub fn body_bytes(&self) -> u64 {
+        self.view
+            .get("edge.request.max-body-bytes")
+            .unwrap_or(kn_service::body_limit::MAX_BODY_BYTES)
+    }
+    /// Shared page defaults and HTTP maximum.
+    pub fn page_sizes(&self) -> (u64, u64) {
+        (
+            self.view.get("query.page-size.default").unwrap_or(20),
+            self.view.get("query.page-size.max-http").unwrap_or(200),
+        )
+    }
+    /// Shared regex execution budget used by the definition-schema validator.
+    pub fn regex_limit(&self) -> usize {
+        self.view
+            .get("metadata.validation.regex-backtrack-limit")
+            .unwrap_or(1_000_000)
+    }
     /// Fresh Core call complete deadline.
     pub fn core_timeout(&self) -> Duration {
         Duration::from_millis(self.number("notify.core-call.timeout-ms"))

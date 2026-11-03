@@ -10,6 +10,7 @@ pub mod store;
 pub mod template;
 
 pub mod admission;
+pub mod api;
 pub mod config;
 pub mod email_log;
 pub mod metrics;

@@ -37,6 +37,7 @@ core-metadata.workspace = true
 kn-jsonapi.workspace = true
 axum.workspace = true
 jiff.workspace = true
+kn-routes.workspace = true
 sqlx.workspace = true
 
 [dev-dependencies]
@@ -45,3 +46,5 @@ kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
+kn-service = { workspace = true, features = ["testing"] }
+insta.workspace = true
