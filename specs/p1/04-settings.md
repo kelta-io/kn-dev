@@ -1700,7 +1700,7 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 
 | Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
 |---|---|---|---|---|---|---|
-| `kelta.external-base-url`<br>env `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:135` | setting | `platform.public-base-url` | P | `http://localhost:8080` | core · P2 |  |
+| `kelta.external-base-url`<br>env `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:135` | setting | `platform.public-base-url` | P | blank | core · P2·13 | claim links use this when platform.ui-base-url is blank; the dev setup writes its stack origin |
 | `kelta.platform.version`<br>env `KELTA_VERSION`<br>`kelta-worker/src/main/resources/application.yml:106` | dropped | — | — | — | — | compiled into the binary; `/actuator/info` reports it (slice 01) |
 | `kelta.ui-base-url`<br>env `KELTA_UI_BASE_URL`, `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:139` | setting | `platform.ui-base-url` | P | blank = no link (P1); `platform.public-base-url` from P2 | core · P1·09a | spec p1/09a X4e |
 

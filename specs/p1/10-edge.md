@@ -1920,6 +1920,13 @@ Design calls where the spec is silent (recorded; none changes a job):
 
 ### Follow-ups (build 2026-11-01)
 
+**Code follow-ups 3, 4, 5, 12 and 15 are implemented and merged green by
+[P2.13](../p2/13-edge-identity-knobs.md#9-merged-implementation-and-validation).** The split
+edge uses DB-free `NatsBootstrap` declared readers; the full `Bootstrap` requires database
+configuration. Core's process-wide body policy now covers every known tenant path, including
+composed Identity, and413 sends JSON:API/no-store/Connection: close. Historical build notes
+below remain the Phase1 record; final source-candidate runtime acceptance is still pending.
+
 1. (done 2026-11-02: kelta-io/kn-dev#81 merged, and the `kn/edge` suite passed at the Phase 1 gate) **`kn` wiring** (kelta-io/kn-dev#81; as built above): kn-edge `v0.1.3` (fork tag `0.9.0-kn.3`:
    `kn`'s `[patch.crates-io]` table moves with it) joins `kn` beside the kn-core and
    kn-identity tags `kn` pins (all on kn-sdk-rust `v0.11.4`; kn-edge depends on no kn-core
