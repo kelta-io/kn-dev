@@ -1,6 +1,7 @@
 //! Tenant email delivery (approved kn-dev spec p2/07).
 //!
 //! Templates are read fresh from Core; queued mail content remains in tenant-scoped storage.
+pub mod core_client;
 pub mod delivery;
 pub mod locale;
 pub mod template;
