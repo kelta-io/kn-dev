@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -13,6 +14,15 @@ import tempfile
 from candidate_distribution import object_of
 from candidate_node import verify as verify_archive
 from distribution import LiveSources, Problem, ROOT, load_file, schema_problems
+
+STAGES = {'install', 'import', 'metadata', 'CLI', 'compile', 'CRUD', 'cleanup'}
+
+
+class ProbeFailure(Problem):
+    def __init__(self, stage):
+        self.stage = stage if stage in STAGES else 'import'
+        super().__init__('installed Node probe failed at ' + self.stage)
+
 
 CHECKS = {'Node HTTP/PAT/ETag', 'CLI generation/check', 'strict NodeNext without DOM or React'}
 
@@ -66,7 +76,11 @@ def command(args, *, cwd, env, timeout):
     completed = subprocess.run(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     if completed.returncode:
-        raise Problem('installed Node probe subprocess failed')
+        stage = 'install' if args[0] == 'npm' else 'import'
+        markers = re.findall(rb'^STAGE (import|metadata|CLI|compile|CRUD|cleanup)$', completed.stderr, re.MULTILINE)
+        if args[0] == 'node' and len(markers) == 1:
+            stage = markers[0].decode('ascii')
+        raise ProbeFailure(stage)
     return completed.stdout
 
 
@@ -110,6 +124,9 @@ def main():
         with tempfile.TemporaryDirectory(prefix='kn-node-source-') as cache:
             print(run(data, LiveSources(Path(cache))), end='')
         return 0
+    except ProbeFailure as error:
+        print('FAIL installed Node SDK real Core probe (stage: ' + error.stage + ')', file=sys.stderr)
+        return 1
     except (Exception, SystemExit):
         print('FAIL installed Node SDK real Core probe (redacted)', file=sys.stderr)
         return 1

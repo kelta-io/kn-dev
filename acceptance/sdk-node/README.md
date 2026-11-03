@@ -44,7 +44,9 @@ and includedIndex(). Unknown write/query fields must fail TypeScript compilation
 
 The PAT, own grants and own collections are cleaned up even on failure. Cleanup
 failure cannot produce PASS. The directory and subprocess output are private and
-removed; output is exactly one fixed nonsecret PASS line or a redacted FAIL.
+removed; output is exactly one fixed nonsecret PASS line or a redacted FAIL. On failure,
+only the allowlisted stage (install/import/metadata/CLI/compile/CRUD/cleanup) is
+reported; raw SDK, API, compiler and npm output is never retained.
 Incomplete PAT capture leaves the existing scanner's fail-closed private marker.
 Portable unit stubs test boundaries/redaction only and never count as real Core
 integration evidence.

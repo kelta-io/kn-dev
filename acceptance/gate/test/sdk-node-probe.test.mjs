@@ -32,7 +32,8 @@ for (const stage of ['missing fixtures', 'SDK exception', 'browser dependency'])
       }, timeout: 10_000 });
       assert.equal(result.status, 1);
       assert.equal(result.stdout, '');
-      assert.equal(result.stderr, 'FAIL installed Node SDK real Core probe (redacted)\n');
+      const expectedStage = stage === 'SDK exception' ? 'metadata' : 'import';
+      assert.equal(result.stderr, `STAGE ${expectedStage}\nFAIL installed Node SDK real Core probe (redacted)\n`);
       assert(!result.stderr.includes('private-'));
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });

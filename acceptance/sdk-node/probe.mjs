@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { registerHooks } from 'node:module';
 import { beginRunSecretCapture, markRunSecretCaptureIncomplete, registerRunSecret } from './run-secrets.ts';
 
+let stage = 'import';
 const pass = 'PASS installed Node SDK real metadata and typed CRUD/query/compound documents\n';
 const fail = () => { throw new Error('installed Node probe failed'); };
 async function exercise() {
@@ -23,13 +24,14 @@ async function exercise() {
   try { sdk = await import('@kn/sdk'); } finally { guard.deregister(); }
   registerRunSecret(process.env.API_TOKEN ?? '');
   const { generateTypes, schemasFromApi } = await import('@kn/sdk/codegen');
+  stage = 'metadata';
   const base = sdk.parseBaseUrl(process.env.API_BASE_URL ?? '');
   const admin = sdk.createApiClient({ ...base, timeoutMs: () => 5_000, session: sdk.tokenSession(process.env.API_TOKEN ?? '') });
   const me = (await admin.get('/api/me')).data.data;
   const profileId = me?.relationships?.profile?.data?.id;
   if (typeof profileId !== 'string') fail();
   const collections = [], grants = [];
-  let patId, pat, cleanupFailed = false;
+  let patId, pat, failedStage, cleanupFailed = false;
   const suffix = randomUUID().replaceAll('-', '');
   const target = `acc_node_target_${suffix}`, subject = `acc_node_subject_${suffix}`;
   try {
@@ -80,6 +82,7 @@ async function exercise() {
     const schema = selected.find(schema => schema.name === subject).schema;
     assert.equal(schema.properties.account['x-kn-ref'].by, 'id');
     assert.equal(schema.properties.account['x-kn-ref'].type, target);
+    stage = 'CLI';
     const cli = 'node_modules/@kn/sdk/dist/cli.js';
     const cliArgs = [cli, '--base-url', process.env.API_BASE_URL, '--out', 'live-types.ts'];
     const cliEnv = { PATH: process.env.PATH, HOME: process.env.HOME, KN_TOKEN: pat };
@@ -89,18 +92,25 @@ async function exercise() {
     await writeFile('typed-consumer.ts', typedConsumer(target, subject));
     // The compiler is the gate's locked tool, not an SDK source alias. Resolution of
     // @kn/sdk occurs solely through this consumer's own installed package.
+    stage = 'compile';
     execFileSync(process.execPath, [process.argv[2], '--strict', '--skipLibCheck', 'false', '--module', 'NodeNext',
       '--moduleResolution', 'NodeNext', '--target', 'ES2023', '--lib', 'ES2023', '--types', 'node',
       '--typeRoots', process.argv[3], '--outDir', 'compiled', 'typed-consumer.ts', 'generated.ts'],
     { stdio: 'pipe', timeout: 30_000, env: { PATH: process.env.PATH, HOME: process.env.HOME } });
     const { checkRecords } = await import('./compiled/typed-consumer.js');
+    stage = 'CRUD';
     await checkRecords(client);
+  } catch (error) {
+    failedStage = stage;
+    throw error;
   } finally {
+    stage = 'cleanup';
     // Always revoke the real PAT and remove only this probe's own grants/collections.
     if (patId) try { await admin.delete(`/api/me/tokens/${encodeURIComponent(patId)}`); } catch { cleanupFailed = true; }
     for (const id of grants.reverse()) try { await sdk.records(admin, 'profile-object-permissions').delete(id); } catch { cleanupFailed = true; }
     for (const id of collections.reverse()) try { await sdk.records(admin, 'collections').delete(id, { confirmDestructive: true }); } catch { cleanupFailed = true; }
     if (cleanupFailed) fail();
+    if (failedStage) stage = failedStage;
   }
 }
 function typedConsumer(target, subject) {
@@ -151,4 +161,4 @@ function objectStatus(error: unknown): number | undefined {
 `;
 }
 try { await exercise(); process.stdout.write(pass); }
-catch { process.stderr.write('FAIL installed Node SDK real Core probe (redacted)\n'); process.exitCode = 1; }
+catch { process.stderr.write('STAGE ' + stage + '\nFAIL installed Node SDK real Core probe (redacted)\n'); process.exitCode = 1; }

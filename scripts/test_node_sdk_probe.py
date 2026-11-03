@@ -1,6 +1,7 @@
 """Portable provenance-before-execution and clean-consumer boundary tests, never live proof."""
 import copy
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -112,6 +113,15 @@ class InstalledNodeProbeTest(unittest.TestCase):
     def test_unexpected_result_is_never_a_passing_retained_result(self):
         with self.assertRaises(Problem):
             probe.run(self.data, self.sources, self.root, self.env, lambda *_a, **_k: b'private-reply-canary')
+
+    def test_subprocess_diagnostics_keep_only_a_fixed_stage(self):
+        for marker, expected in [(b'STAGE CRUD', 'CRUD'), (b'STAGE private-token-canary', 'import')]:
+            reply = subprocess.CompletedProcess(['node'], 1, b'private-response-canary', marker + b'\nprivate-compiler-canary')
+            with patch('node_sdk_probe.subprocess.run', return_value=reply):
+                with self.assertRaises(probe.ProbeFailure) as raised:
+                    probe.command(['node', 'probe.mjs'], cwd=self.root, env={}, timeout=1)
+            self.assertEqual(raised.exception.stage, expected)
+            self.assertNotIn('private-', str(raised.exception))
 
     def test_released_or_different_sdk_source_cannot_select_an_archive(self):
         for mutate in (lambda d: d.pop('mode'), lambda d: d['libraries']['kn-sdk-web'].update(repo='other/repo')):
