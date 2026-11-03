@@ -47,6 +47,7 @@ const TYPES = [
   ['UiBundleManifest', 'schemas/ui/ui-bundle-manifest.v1.schema.json', ''],
   ['ComponentDescriptor', 'schemas/ui/component.v1.schema.json', ''],
   ['CollectionSchema', 'schemas/metadata/collection-schema.v1.schema.json', ''],
+  ['PicklistOptions', 'schemas/metadata/picklist-options.v1.schema.json', ''],
   ['JsonApiDocument', 'schemas/jsonapi/document.schema.json', ''],
   ['ErrorDocument', 'schemas/jsonapi/error-document.schema.json', ''],
   ['Principal', 'schemas/core/principal.v1.schema.json', ''],
