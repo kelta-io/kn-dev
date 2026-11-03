@@ -494,6 +494,35 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
 ) {
     let stack = Stack::new(pool, connect).await;
     let routes = public(stack.api.clone());
+    let mut listener_table = kn_service::Process::new(kn_service::BuildInfo {
+        name: SERVICE_NAME,
+        version: "0.0.0",
+    })
+    .route_table();
+    listener_table.extend(routes.table().iter().copied());
+    listener_table.extend(internal(stack.api.clone()).table().iter().copied());
+    let table = listener_table
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    insta::assert_snapshot!("route_table", table);
+    let declared =
+        kn_routes::RoutesFile::parse(include_bytes!("../../package/routes.json")).unwrap();
+    assert_eq!(declared.owner, SERVICE_NAME);
+    let declared = declared.into_routes();
+    assert!(
+        declared
+            .iter()
+            .all(|route| route.target == kn_routes::Target::Service(kn_routes::Service::Notify))
+    );
+    let fallback = declared
+        .iter()
+        .find(|route| route.id == "notify.api")
+        .unwrap();
+    let pattern = kn_routes::Pattern::parse(&fallback.path).unwrap();
+    assert!(pattern.matches(&["api", "notify"]));
+    assert!(pattern.matches(&["api", "notify", "unknown", "deep"]));
     let prefixes = kn_routes::ApiPrefixes::contract();
     let owned: Vec<_> = prefixes
         .0
@@ -519,7 +548,8 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
             path: entry.path.strip_prefix("/{slug}").unwrap_or(entry.path),
         })
         .collect();
-    kn_service::check_no_wildcard_under_api(&normalized, &["/api/notify/{*path}"]).unwrap();
+    let allowed = format!("/api/{}/{{*path}}", owned[0]);
+    kn_service::check_no_wildcard_under_api(&normalized, &[allowed.as_str()]).unwrap();
     for path in [
         "/alpha/api/notify",
         "/alpha/api/notify/unknown",
