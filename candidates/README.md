@@ -6,6 +6,12 @@ successful main-source CI and actual checkouts, current publisher artifacts, act
 manifest/config labels and digests, exported dependency metadata, and installed Node evidence.
 Its registry verification never substitutes a push log for immutable registry metadata.
 
+Every service and `kn-*` Rust library requires its own committed Cargo lock. An external
+library can omit its development lock only when its exact source is pinned by consuming
+workspace locks. Its declared `kelta-io` Git dependencies must appear in each such lock independently;
+another workspace cannot supply missing pins. Present external locks are still inspected,
+and each consumer's exported locked build metadata must match its committed lock as usual.
+
 When a local credential cannot read private GHCR metadata, manually dispatch the main-branch
 `distribution` workflow with the `candidate_request` JSON input. This uses the workflow's
 read-only package credential, existing read-only deploy keys and `KN_GATE_GH_TOKEN` for
