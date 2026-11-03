@@ -555,6 +555,12 @@ evidence that the service or its routes have been built.
 
 ## 6. Test map
 
+The original sixteen public jobs remain. Two additional black-box regressions exercise numeric
+JSON variable comparisons/rendering in subject/HTML/text and JSON:API create/list/get resource,
+negotiation and error contracts (p2/40). The resulting eighteen cases require configured Mailpit
+when selected. Discovery/typechecks are not delivery evidence; both-topology live execution
+remains pending.
+
 Black-box cases are `acceptance/platform/tests/email.spec.ts` (Kelta Next; every case
 `forSlice('p2/07')`, so it skips until the slice is built). Internal tests are named as the
 implementer should write them (`<crate>::<module>::<test>`).

@@ -1,11 +1,11 @@
-//! `kn serve`: the edge in front of core and identity, in one process (spec p1/01 Q10; spec p1/10
+//! `kn serve`: the edge in front of Core, Identity and Notify, in one process (spec p1/01 Q10; spec p1/10
 //! → Bootstrap config, Forwarding → Assertion → All-in-one).
 //!
 //! - The edge holds the public listener on `SERVER_PORT` (and the health-only listener on
 //!   `KN_EDGE_HEALTH_PORT` when set).
-//! - Core and identity serve one loopback listener on an ephemeral port ([`LOOPBACK`]), which
+//! - Core, Identity and Notify serve one loopback listener on an ephemeral port ([`LOOPBACK`]), which
 //!   only the edge calls. `main()` hands its bound address to the edge as the `kn-core` and
-//!   `kn-identity` upstreams (routes and internal API), and to identity as core's address unless
+//!   `kn-identity` and `kn-notify` upstreams (routes and internal API), and to Identity/Notify as Core's address unless
 //!   `KN_CORE_URL` is set.
 //! - The edge's signing key is the key the in-process `Kn-Assertion` verifiers trust: its public
 //!   half goes into the bootstrap's `assertion_public_keys`, so `KN_ASSERTION_PUBLIC_KEYS` may be
