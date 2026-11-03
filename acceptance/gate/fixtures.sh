@@ -159,6 +159,21 @@ api() {
   fi
 }
 
+# New-tenant seeding can cause a fail-closed config resynchronization. Before mutating
+# platform settings, require this known API_ACCESS admin's read-only identity response to
+# become usable within p2/14's existing five-second convergence budget. No write is retried.
+wait_platform_authorization() {
+  local status deadline=$((SECONDS + 5))
+  while :; do
+    status="$(api platform "$WORK/platform-ready" GET "$PLATFORM_BASE" /api/me)"
+    [[ "$status" != 200 ]] || return 0
+    if [[ "$status" != 403 && "$status" != 503 ]] || ((SECONDS >= deadline)); then
+      die "platform authorization readiness answered $status $(errors_of "$WORK/platform-ready")"
+    fi
+    sleep 1
+  done
+}
+
 # put_setting <key> <json value>: the platform value, as the platform admin: a `setting-values`
 # resource (kn-dev spec p2/40 → Settings), PATCHed when one is stored, else POSTed.
 put_setting() {
@@ -307,6 +322,8 @@ A_REDIRECT_URI="http://127.0.0.1:53682/$TENANT_A/auth/callback"
 
 step "platform settings: direct login, edge CORS, the gate clients"
 token platform "$PLATFORM_ISSUER" "$PLATFORM_USERNAME" PLATFORM_PASSWORD
+step "platform authorization readiness"
+wait_platform_authorization
 put_setting identity.direct-login.enabled true
 if [[ "$KN_PHASE" != 1 ]]; then
 put_setting notify.smtp.host '"mailpit"'

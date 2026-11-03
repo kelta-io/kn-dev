@@ -9,6 +9,7 @@ export function classifyFixtureFailure(text) {
     ['the stack origin ', 'stack-origin'],
     ['first access: tenants ', 'tenant-first-access'],
     ['platform settings: ', 'platform-settings'],
+    ['platform authorization readiness', 'platform-authorization'],
     ['setting value identity.direct-login.enabled', 'setting-direct-login'],
     ['setting value notify.smtp.host', 'setting-smtp-host'],
     ['setting value notify.smtp.port', 'setting-smtp-port'],
