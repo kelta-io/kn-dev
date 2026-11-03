@@ -30,3 +30,26 @@ served field metadata pinned with the authorization bundle. A same-revision meta
 would not order concurrent old/new builds; these dependencies therefore participate in the
 same once-per-transaction row update/outbox notification. Settings and foreign tenants remain
 outside this input set. This is the metadata dependency seam shared with P2/15.
+
+The next pure compiler increment (`core-authz::compiler`) constructs typed JSON Cedar schema,
+policies and entities; it never interpolates metadata names or values into Cedar source.
+Collection resource types use injective UTF-8 hex names. Strict validation precedes immutable
+snapshot construction. Current profile grants generate exactly the independent record actions;
+read-only collection identities enter no write grant set. Missing/foreign/inactive principals deny, and
+cached principal permission names do not participate. Effective platform-admin status is a
+separate authenticated fact. Read partial evaluation admits only constant Allow with zero
+residuals/errors; diagnostic errors also deny an apparent direct Allow.
+
+The compiler tests compare generated decisions with p2/04 `access::allowed` over all16
+object-flag combinations, all16 catalog action sets, held/missing system/global permissions,
+system/data/read-only collection variants and absent/empty/present permission lists. Additional
+fixtures cover missing/unknown/foreign/inactive principals, platform-admin separation, metadata
+name encoding/fingerprints, apparent-Allow diagnostics and residual denial. These tests still
+require successful CI execution; the compiler is not yet wired to request paths or NATS.
+
+The record compiler follows the constant-policy identity-set contract (kn-protocol #61):
+exactly four action policies consult generated Profile sets of collection UUID identities.
+Separate extra system sets require the trusted platform-admin fact; ordinary grant sets never
+infer it. Resource identity attributes are built solely by the compiler, with the UUID matching
+the entity UID. No record values enter Cedar. This keeps policy evaluation independent of the
+size of the profile/collection grant matrix while preserving every oracle case.

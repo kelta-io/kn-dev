@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 axum.workspace = true
+cedar-policy.workspace = true
 core-api.workspace = true
 core-events.workspace = true
 core-identity-data.workspace = true
@@ -32,6 +33,7 @@ kn-service.workspace = true
 kn-settings.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 tracing.workspace = true
 uuid.workspace = true
