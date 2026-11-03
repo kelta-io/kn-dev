@@ -150,6 +150,20 @@ pub fn decode(
     if TenantId::parse(suffix).ok() != Some(tenant) {
         return None;
     }
+    let shape: serde_json::Value = serde_json::from_slice(payload).ok()?;
+    let object = shape.as_object()?;
+    const FIELDS: [&str; 7] = [
+        "eventId",
+        "eventType",
+        "tenantId",
+        "correlationId",
+        "userId",
+        "timestamp",
+        "payload",
+    ];
+    if object.len() != FIELDS.len() || !FIELDS.iter().all(|field| object.contains_key(*field)) {
+        return None;
+    }
     let event: PlatformEvent<Queued> = serde_json::from_slice(payload).ok()?;
     if event.event_type != "kn.notify.email.queued"
         || event.event_id.is_nil()
