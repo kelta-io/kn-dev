@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import {
   adminForMutation, Browser, createUser, isRecord, issuerOf,
-  newPassword, reach, redeemClaimLink, setUserStatus, signIn,
+  newPassword, reach, redeemClaimLink, setUserStatus, signIn, optional,
 } from '../support/identity';
 import { invitationMailIds, nextInvitationLink } from '../support/invitation-mail';
 import { withAutoInvite } from '../support/invitation-fixtures';
@@ -61,4 +61,54 @@ test.describe('P2.17 actual invitation email', forSlice('p2/17'), () => {
       } finally { expect((await setUserStatus(request, api, user.id, 'INACTIVE')).status).toBe(200); }
     });
   });
+  test('automatic invite off suppresses creation mail while an authorized explicit invite still works', async ({ request }) => {
+    const api = adminForMutation();
+    await withAutoInvite(request, api, false, async () => {
+      const user = await createUser(request, api);
+      try {
+        const deadline = Date.now() + 2000;
+        do {
+          expect((await invitationMailIds(user.email)).length, 'disabled automatic invitation sends no mail').toBe(0);
+          await new Promise(resolve => setTimeout(resolve, 200));
+        } while (Date.now() < deadline);
+        const issuer = issuerOf(api);
+        const response = await request.post(reach(`${issuer}/user-invitations`, issuer), {
+          headers: { Authorization: `Bearer ${api.token}`, Accept: 'application/vnd.api+json', 'Content-Type': 'application/vnd.api+json' },
+          data: { data: { type: 'user-invitations', attributes: { userId: user.id } } },
+          maxRedirects: 0, failOnStatusCode: false,
+        });
+        expect(response.status(), 'auto-invite off does not disable explicit invitation').toBe(202);
+        await nextInvitationLink(user.email, [], issuer);
+        expect((await invitationMailIds(user.email)).length, 'explicit request produces one actual mail').toBe(1);
+      } finally { expect((await setUserStatus(request, api, user.id, 'INACTIVE')).status).toBe(200); }
+    });
+  });
+
+  test('an emailed token is bound to its tenant issuer and remains usable only there', async ({ request, playwright }) => {
+    const api = adminForMutation();
+    const issuerB = optional('TENANT_B_ISSUER');
+    if (!issuerB) throw new Error('P2/17 requires the second tenant issuer fixture');
+    const foreignIssuer = issuerB.replace(/\/+$/, '');
+    expect(foreignIssuer === issuerOf(api), 'tenant fixture must be distinct').toBe(false);
+    await withAutoInvite(request, api, true, async () => {
+      const user = await createUser(request, api);
+      try {
+        const issuer = issuerOf(api);
+        const link = await nextInvitationLink(user.email, [], issuer);
+        const foreignLink = new URL(`${foreignIssuer}/claim`);
+        foreignLink.hash = new URL(link).hash;
+        const foreign = await Browser.open(playwright, foreignIssuer);
+        try {
+          expect((await redeemClaimLink(foreign, foreignLink.toString(), newPassword())).page.status,
+            'a second tenant cannot consume the credential token').toBe(400);
+        } finally { await foreign.dispose(); }
+        const owner = await Browser.open(playwright, issuer);
+        try {
+          expect((await redeemClaimLink(owner, link, newPassword())).page.status,
+            'foreign redemption must not consume the owner token').toBe(200);
+        } finally { await owner.dispose(); }
+      } finally { expect((await setUserStatus(request, api, user.id, 'INACTIVE')).status).toBe(200); }
+    });
+  });
+
 });
