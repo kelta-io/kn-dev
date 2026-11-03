@@ -86,3 +86,8 @@ unmapped constraint, an RLS refusal and a data error on a list are defects: `500
 3. Run the tests: `every_code_has_wording` fails until both lists agree; `envelope_per_code`
    records the new row (`cargo insta review`).
 4. Add the code to kn-protocol's `errors.yaml` and to this table.
+
+Reserved collection names and migration route ownership now read the same
+`kn_routes::ApiPrefixes::contract()` list. A non-core service target under a tenant API
+prefix must match that prefix owner; an unlisted or differently owned prefix refuses
+the entire route migration without a write or event (p2/13).

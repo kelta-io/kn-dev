@@ -126,6 +126,7 @@ mod tests {
         ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
         // Spec p1/09a X4e: the claim page's link, blank (no link) until Phase 2.
         ("platform.ui-base-url", r#""""#, "P", "platform", false),
+        ("platform.public-base-url", r#""""#, "P", "platform", false),
         // Spec p1/11 → Settings this slice reads or adds (X18).
         ("ui.http.timeout-ms", r#"30000"#, "P T", "client", false),
         // Spec p2/05 → Map settings: no provider until an operator picks one.
@@ -178,7 +179,7 @@ mod tests {
             "platform.ui-base-url",
             "P1·09a",
             "P",
-            "blank = no link (P1); `platform.public-base-url` from P2 (today `http://localhost:5173`)",
+            "blank = derived from `platform.public-base-url` (P2·13)",
         ),
         ("security.outbound.allowed-private-cidrs", "P3", "P", "`[]`"),
         ("service.log-filter", "P1·04", "P", "`info`"),
@@ -203,7 +204,7 @@ mod tests {
             "P",
             "blank = derived from `platform.public-base-url`",
         ),
-        ("platform.public-base-url", "P2", "P", "`http://localhost:8080`"),
+        ("platform.public-base-url", "P2·13", "P", "blank = no public link"),
         ("flows.executor.max-concurrent", "P3", "P", "10"),
         ("flows.log-retention.batch-size", "P3", "P", "1000"),
         ("flows.log-retention.dry-run", "P3", "P N", "true"),

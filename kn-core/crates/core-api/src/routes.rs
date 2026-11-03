@@ -20,18 +20,9 @@ use kn_settings::Settings;
 use crate::error::ApiError;
 use crate::records::{self, Gate, RecordsState, context};
 
-/// kn-protocol's `public-api/api-prefixes.yaml` (copied into `schemas/public-api/`): the `/api/`
-/// segments of the external contract and of other services.
-const API_PREFIXES: &str = include_str!("../../../schemas/public-api/api-prefixes.yaml");
-
-/// The segments of [`API_PREFIXES`] (its `- segment: <name>` lines).
+/// The segments of kn-routes' embedded kn-protocol API-prefix ownership contract.
 pub fn contract_prefixes() -> BTreeSet<String> {
-    API_PREFIXES
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("- segment:"))
-        .map(|segment| segment.trim().to_owned())
-        .filter(|segment| !segment.is_empty())
-        .collect()
+    kn_routes::ApiPrefixes::contract().0.keys().cloned().collect()
 }
 
 /// The reserved collection names (finding 22): the first segment of every static
