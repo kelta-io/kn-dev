@@ -27,3 +27,9 @@ The approved behavior is [Phase 2 slice 07](https://github.com/kelta-io/kn-dev/b
   topologies. Never label unrun runtime checks successful.
 - Docker's target cache is `sharing=locked`; refresh copied source/manifests inside that same
   locked RUN before building/copying the binary. Source labels cannot prove a stale binary.
+
+Source-candidate builds capture `cargo metadata --locked --all-features --format-version 1`
+in the existing authenticated, locked-cache build step. The scratch `candidate-metadata`
+target exports only `cargo-metadata.json`; the final distroless runtime excludes this proof
+and all temporary Git/SSH configuration. The publisher verifies the exported source graph
+against this exact commit's lock before retaining immutable image evidence.
