@@ -62,3 +62,9 @@ unknown-git = "deny"
 
 [sources.allow-org]
 github = ["kelta-io"]
+
+# lettre's reviewed MIME encoder uses unrestricted BSD Zero Clause permission/warranty terms.
+[[licenses.exceptions]]
+name = "quoted_printable"
+version = "=0.5.2"
+allow = ["0BSD"]
