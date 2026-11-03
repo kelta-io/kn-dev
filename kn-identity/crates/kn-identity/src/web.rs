@@ -284,6 +284,58 @@ pub fn create_attributes(body: &str, kind: &str) -> Result<Map<String, Value>, E
     }
 }
 
+/// The shared edge limit, using the URL tenant's effective settings when readable.
+pub fn body_limit(state: &AppState) -> kn_service::BodyLimit {
+    let state = state.clone();
+    kn_service::BodyLimit::per_request(move |parts| {
+        let tenant = parts
+            .uri
+            .path()
+            .strip_prefix('/')
+            .and_then(|path| path.split('/').next())
+            .and_then(|slug| state.tenants.by_slug(slug))
+            .and_then(|tenant| TenantId::from_uuid(tenant.id).ok());
+        let settings = state.settings.clone();
+        async move {
+            if let Some(tenant) = tenant
+                && let Ok(values) = settings.tenant(tenant).await
+            {
+                return values.max_body_bytes();
+            }
+            settings.platform().max_body_bytes()
+        }
+    })
+}
+
+/// The service-wide 413 is JSON:API even for OAuth and HTML routes, before route dispatch.
+pub fn payload_too_large(
+    state: &Identity,
+    too_large: kn_service::PayloadTooLarge,
+    request_id: RequestId,
+    uri: &Uri,
+) -> Response {
+    let path = uri.path();
+    let path = path
+        .strip_prefix('/')
+        .and_then(|rest| rest.split_once('/'))
+        .and_then(|(slug, rest)| state.tenants.by_slug(slug).map(|_| format!("/{rest}")))
+        .unwrap_or_else(|| path.to_owned());
+    let mut response = api_error(
+        &request_id,
+        &path,
+        ErrorObject::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "PAYLOAD_TOO_LARGE",
+            format!("The request body is larger than {} bytes", too_large.max_bytes),
+        )
+        .with_title("Payload Too Large"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    response
+}
+
 /// A JSON:API error document with `status`, through kn-jsonapi's one renderer: every error
 /// carries `meta.requestId`, and one without a `source` also `meta.path`. The answer is
 /// `no-store`; kn-service's request-id layer sends `X-Request-Id`.
@@ -490,6 +542,61 @@ mod tests {
             run(&h, &headers_with(&h.assertion(acme, None, "GET", PATH)), "acme", PATH).unwrap_err(),
             Refusal::NotFound
         );
+    }
+
+    #[tokio::test]
+    async fn oauth_and_page_bodies_use_the_live_limit_and_jsonapi_413() {
+        let h = crate::testing::harness_with(
+            crate::testing::lazy_db(),
+            vec![(crate::settings::MAX_BODY_BYTES, json!(128))],
+            false,
+        )
+        .await;
+        let tenant = h.tenant("acme").await;
+        h.layers.set_tenant(
+            TenantId::from_uuid(tenant).unwrap(),
+            kn_settings::TenantLayer {
+                tenant_id: tenant,
+                edition: None,
+                values: vec![kn_settings::TenantValue {
+                    scope: kn_settings::Scope::Tenant,
+                    key: crate::settings::MAX_BODY_BYTES.to_owned(),
+                    value: json!(64),
+                }],
+            },
+        );
+        let other = h.tenant("other").await;
+        let served = crate::testing::Served::start(h.state.clone()).await;
+        for path in ["/acme/oauth2/token", "/acme/login", "/acme/claim"] {
+            let (status, headers, body) = h
+                .call(
+                    &served,
+                    tenant,
+                    "POST",
+                    path,
+                    Some(("application/x-www-form-urlencoded", "x".repeat(65))),
+                )
+                .await;
+            assert_eq!(status, 413, "{path}: {body}");
+            assert_eq!(headers[header::CONTENT_TYPE], JSON_API);
+            assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+            assert_eq!(headers[header::CONNECTION], "close");
+            let body: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(body["errors"][0]["code"], "PAYLOAD_TOO_LARGE");
+            assert_eq!(body["errors"][0]["meta"]["path"], path.strip_prefix("/acme").unwrap());
+            assert!(body["errors"][0]["meta"]["requestId"].is_string());
+        }
+        let (status, _, _) = h
+            .call(
+                &served,
+                other,
+                "POST",
+                "/other/oauth2/token",
+                Some(("application/x-www-form-urlencoded", "x".repeat(65))),
+            )
+            .await;
+        assert_ne!(status, 413, "another tenant inherits the larger platform limit");
+        served.stop().await;
     }
 
     /// The error document through kn-jsonapi (spec p2/40 rule 7): `jsonapi`, `meta.requestId`

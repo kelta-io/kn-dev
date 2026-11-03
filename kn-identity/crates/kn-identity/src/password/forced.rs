@@ -145,7 +145,7 @@ pub(crate) async fn start(
         .await
         .is_err()
     {
-        return state.pages.unavailable();
+        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     }
     let action = ctx.path("/change-password");
     let form = ChangeForm {
@@ -156,6 +156,7 @@ pub(crate) async fn start(
     };
     let mut response = state
         .pages
+        .for_tenant(&ctx.tenant.name)
         .change_password(&form, &origin_of(&value.pending.grant.redirect_uri));
     if matches!(session::parse(cookie), Some(CookieValue::Anonymous(_))) {
         set_cookie(&mut response, &cookie_spec(state, ctx, values).set(cookie, ttl));
@@ -191,11 +192,11 @@ pub async fn submit(
     drop(body);
     let values = state.settings.platform();
     let (Some(tenant_id), Some(scope)) = (ctx.tenant_id(), ctx.scope()) else {
-        return state.pages.unavailable();
+        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
     let tenant_values = match state.settings.tenant(tenant_id).await {
         Ok(v) => v,
-        Err(_) => return state.pages.unavailable(),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     let spec = cookie_spec(&state, &ctx, &values);
     let restart = || restart_sign_in(&state, &ctx, &spec, &form.authorize_url);
@@ -206,12 +207,12 @@ pub async fn submit(
     let read = match state.kv.read::<Ticket>(Bucket::Tickets, &key, state.clock.now()).await {
         Ok(Some(read)) if read.value.tenant_id == ctx.id() => read,
         Ok(_) => return restart(),
-        Err(_) => return state.pages.unavailable(),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     let ticket = read.value;
     let cookie = session::read_cookie(&headers, &spec.name);
     if cookie.as_deref().map(session::binding).as_deref() != Some(ticket.binding.as_str()) {
-        return state.pages.sign_in_error(OTHER_BROWSER);
+        return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(OTHER_BROWSER);
     }
     let action = ctx.path("/change-password");
     let origin = origin_of(&ticket.pending.grant.redirect_uri);
@@ -223,7 +224,7 @@ pub async fn submit(
             authorize_url: &ticket.pending.authorize_url,
             error: Some(error),
         };
-        state.pages.change_password(&form, &origin)
+        state.pages.for_tenant(&ctx.tenant.name).change_password(&form, &origin)
     };
     if form.new.expose() != form.confirm.expose() {
         return refuse("confirmation", PASSWORDS_DIFFER);
@@ -231,7 +232,7 @@ pub async fn submit(
     let found = match state.core.lookup(ctx.id(), &ticket.login).await {
         Ok(found) if found.user_id == ticket.user_id => Some(found),
         Ok(_) | Err(CoreError::NotFound) => None,
-        Err(CoreError::Unavailable(_)) => return state.pages.unavailable(),
+        Err(CoreError::Unavailable(_)) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     let reused = form.new.expose() == form.current.expose();
     let user = found.as_ref().map(|f| f.user_id);
@@ -239,7 +240,9 @@ pub async fn submit(
     let checked = check_credential(&state, &scope, &tenant_values, user, current).await;
     let (found, matched) = match (found, checked) {
         (Some(found), CredentialCheck::Matched(matched)) => (found, matched),
-        (_, CredentialCheck::Busy | CredentialCheck::Unavailable) => return state.pages.unavailable(),
+        (_, CredentialCheck::Busy | CredentialCheck::Unavailable) => {
+            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        }
         (_, CredentialCheck::Failed | CredentialCheck::Matched(_)) => {
             pad_failure(started, tenant_values.min_failure()).await;
             return refuse("current-password", CURRENT_PASSWORD_INCORRECT);
@@ -264,7 +267,7 @@ pub async fn submit(
         .await
     {
         Ok(Some(hash)) => hash,
-        Ok(None) | Err(_) => return state.pages.unavailable(),
+        Ok(None) | Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     let changed = async {
         let mut tx = state
@@ -310,7 +313,7 @@ pub async fn submit(
         Ok(done) => done,
         Err(Unchanged::Conflict) => return refuse("conflict", PASSWORD_CHANGED_MEANWHILE),
         Err(Unchanged::TicketUsed) => return restart(),
-        Err(Unchanged::Unavailable) => return state.pages.unavailable(),
+        Err(Unchanged::Unavailable) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     sessions_ended(&ctx, found.user_id, sessions);
     tracing::info!(

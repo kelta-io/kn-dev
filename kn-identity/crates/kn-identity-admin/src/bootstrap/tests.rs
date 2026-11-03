@@ -20,6 +20,35 @@ const PASSWORD: &str = "correct horse battery staple 42";
 const ISSUER: &str = "https://auth.example.test";
 const MIGRATE: &str = "kn migrate";
 
+#[test]
+fn declared_caller_variables_are_accepted_but_unknown_values_stay_redacted() {
+    const EXTRA: kn_config::ServiceVars = kn_config::ServiceVars {
+        service: "test-edge",
+        vars: &[kn_config::VarSpec {
+            name: "KN_EDGE_UPSTREAM_POOL_MAX",
+            required: false,
+            default: None,
+            secret: false,
+            format: "integer",
+        }],
+    };
+    let vars = [
+        ("DATABASE_URL", "postgres://placeholder@localhost/placeholder"),
+        ("KELTA_AUTH_ISSUER_URI", ISSUER),
+        ("KN_BOOTSTRAP_TENANT_SLUG", SLUG),
+        ("KN_BOOTSTRAP_TENANT_NAME", "Acme"),
+        ("KN_BOOTSTRAP_ADMIN_EMAIL", EMAIL),
+        ("KN_EDGE_UPSTREAM_POOL_MAX", "16"),
+    ];
+    assert!(Config::from_vars_with(vars, &[identity_config::VARS, EXTRA]).is_ok());
+    assert!(Config::from_vars(vars).is_err());
+    let mut unknown = vars.to_vec();
+    unknown.push(("KN_UNDECLARED_TEST", "must-never-appear"));
+    let errors = Config::from_vars_with(unknown, &[identity_config::VARS, EXTRA]).unwrap_err();
+    assert!(errors.to_string().contains("KN_UNDECLARED_TEST"));
+    assert!(!errors.to_string().contains("must-never-appear"));
+}
+
 #[derive(Debug, Parser)]
 struct Cli {
     #[command(flatten)]

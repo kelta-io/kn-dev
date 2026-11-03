@@ -84,13 +84,14 @@ pub fn service(
 ) -> Result<Service, BoxError> {
     let db = Db::connect(&bootstrap.database, DbOptions::default())?;
     let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
-    let layers = HttpLayers::new(
+    let layers = Arc::new(HttpLayers::new(
         &identity.core_url,
         bootstrap.internal_token.clone(),
         PREFIXES.iter().map(|p| (*p).to_owned()).collect(),
-        wiring::SETTINGS_CALL_TIMEOUT,
-    )?;
-    let settings = IdentitySettings::new(Settings::new(Arc::new(layers), fallback_registry()));
+        settings::Values::of_registry(fallback_registry()).core_timeout(),
+    )?);
+    let settings = IdentitySettings::new(Settings::new(layers.clone(), fallback_registry()));
+    layers.set_timeout(settings.live_platform().map(|values| values.core_timeout()));
     let core_timeout = {
         let settings = settings.clone();
         Live::from_fn(move || settings.platform().core_timeout())
@@ -127,7 +128,7 @@ pub fn service(
         kv: KvStore::new(nats_kv.clone()),
         db: db.clone(),
         outbox: outbox.clone(),
-        hasher: Hasher::new(password::default_workers()),
+        hasher: Hasher::new(settings.platform().hash_workers()),
         verifier: Verifier::new(keys, AUDIENCE),
         clock: Arc::new(SystemClock),
         pages: Pages::new(),
@@ -137,9 +138,23 @@ pub fn service(
         routes = routes.merge(internal::routes(state.clone()))?;
     }
     let reloaded = Arc::new(tokio::sync::Notify::new());
-    let dispatcher = wiring::dispatcher(&settings, &tenants, reloaded.clone());
-    let (settings_load, settings_events) = wiring::settings_tasks(nats.clone(), settings.clone(), tenants, dispatcher);
+    let dispatcher = wiring::dispatcher(&settings, &tenants, reloaded.clone(), &state.hasher);
+    let (settings_load, settings_events) = wiring::settings_tasks(
+        nats.clone(),
+        settings.clone(),
+        tenants,
+        dispatcher,
+        state.hasher.clone(),
+    );
+    let too_large_state = state.clone();
     let mut service = Service::new(SERVICE_NAME, routes)
+        .body_limit(web::body_limit(&state))
+        .payload_too_large(
+            move |too_large: kn_service::PayloadTooLarge, request_id: kn_service::RequestId, uri: axum::http::Uri| {
+                let state = too_large_state.clone();
+                async move { web::payload_too_large(&state, too_large, request_id, &uri) }
+            },
+        )
         .timings(wiring::timings(&settings))
         .startup_task(wiring::schema_check(db.clone(), migrate_command))
         .startup_task(wiring::bucket_check(nats_kv, migrate_command))

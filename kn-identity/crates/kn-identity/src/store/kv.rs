@@ -747,6 +747,29 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn bucket_ceilings_cover_setting_maxima() {
+        let definitions = crate::settings::definitions();
+        for (bucket, key) in [
+            (Bucket::Pending, crate::settings::PENDING_TTL),
+            (Bucket::Tickets, crate::settings::PENDING_TTL),
+            (Bucket::Sessions, crate::settings::SESSION_MAX_AGE),
+        ] {
+            let maximum = definitions
+                .iter()
+                .find(|definition| definition.key == key)
+                .and_then(|definition| definition.schema.get("maximum"))
+                .and_then(serde_json::Value::as_u64)
+                .unwrap();
+            assert!(
+                bucket.max_age() >= Duration::from_secs(maximum),
+                "{} must cover {key}",
+                bucket.name()
+            );
+        }
+        assert!(Bucket::Codes.max_age() >= crate::oidc::CODE_TTL);
+    }
+
     #[derive(Debug, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct V {

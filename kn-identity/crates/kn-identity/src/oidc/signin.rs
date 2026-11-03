@@ -246,7 +246,7 @@ pub(crate) fn restart_sign_in(state: &Identity, ctx: &TenantCtx, spec: &CookieSp
             set_cookie(&mut response, &spec.set_notice());
             response
         }
-        None => state.pages.sign_in_error(NO_REQUEST),
+        None => state.pages.for_tenant(&ctx.tenant.name).sign_in_error(NO_REQUEST),
     }
 }
 
@@ -264,7 +264,7 @@ pub async fn page(
     };
     let query = pairs(uri.query().unwrap_or_default());
     let Ok(Some(id)) = single(&query, "auth_request") else {
-        return state.pages.sign_in_error(NO_REQUEST);
+        return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(NO_REQUEST);
     };
     let values = state.settings.platform();
     let pending = match state
@@ -273,8 +273,8 @@ pub async fn page(
         .await
     {
         Ok(Some(read)) if read.value.tenant_id == ctx.id() => read.value,
-        Ok(_) => return state.pages.sign_in_error(NO_REQUEST),
-        Err(_) => return state.pages.unavailable(),
+        Ok(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(NO_REQUEST),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     let spec = cookie_spec(&state, &ctx, &values);
     let expired = session::read_cookie(&headers, &spec.notice_name()).as_deref() == Some("expired");
@@ -287,7 +287,10 @@ pub async fn page(
         failed: false,
         expired,
     };
-    let mut response = state.pages.sign_in(&form, &origin_of(&pending.grant.redirect_uri));
+    let mut response = state
+        .pages
+        .for_tenant(&ctx.tenant.name)
+        .sign_in(&form, &origin_of(&pending.grant.redirect_uri));
     if expired {
         set_cookie(&mut response, &spec.clear_notice());
     }
@@ -313,11 +316,11 @@ pub async fn submit(
     let (auth_request, authorize_url) = (field("auth_request"), field("authorize_url"));
     let values = state.settings.platform();
     let Some(tenant_id) = ctx.tenant_id() else {
-        return state.pages.unavailable();
+        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
     let tenant_values = match state.settings.tenant(tenant_id).await {
         Ok(v) => v,
-        Err(_) => return state.pages.unavailable(),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     let spec = cookie_spec(&state, &ctx, &values);
     let restart = || restart_sign_in(&state, &ctx, &spec, &authorize_url);
@@ -331,7 +334,7 @@ pub async fn submit(
             .await
         {
             Ok(read) => read.filter(|r| r.value.tenant_id == ctx.id()),
-            Err(_) => return state.pages.unavailable(),
+            Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
         }
     };
     let Some(pending) = pending else {
@@ -345,16 +348,16 @@ pub async fn submit(
             match state.kv.read::<Session>(Bucket::Sessions, &key, now).await {
                 Ok(Some(_)) => return restart(),
                 Ok(None) => {}
-                Err(_) => return state.pages.unavailable(),
+                Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
             }
         }
-        return state.pages.sign_in_error(OTHER_BROWSER);
+        return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(OTHER_BROWSER);
     }
     let password = Secret::new(field("password"));
     let login = field("username");
     let checked = check_password(&state, &ctx, &tenant_values, &login, password).await;
     let (found, proven) = match checked {
-        Checked::Unavailable => return state.pages.unavailable(),
+        Checked::Unavailable => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
         Checked::Failed => {
             pad_failure(started, tenant_values.min_failure()).await;
             let action = ctx.path("/login");
@@ -368,6 +371,7 @@ pub async fn submit(
             };
             return state
                 .pages
+                .for_tenant(&ctx.tenant.name)
                 .sign_in(&form, &origin_of(&pending.value.grant.redirect_uri));
         }
         Checked::MustChange(found) => (found, None),
@@ -382,15 +386,15 @@ pub async fn submit(
     {
         Ok(()) => {}
         Err(KvError::Conflict) => return restart(),
-        Err(_) => return state.pages.unavailable(),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     }
     match proven {
         Some(Proven { tx, lock, db_now }) => {
             let Ok(started) = start_session(&state, &ctx, &tenant_values, &found, &tx, &lock, db_now).await else {
-                return state.pages.unavailable();
+                return state.pages.for_tenant(&ctx.tenant.name).unavailable();
             };
             if tx.commit().await.is_err() {
-                return state.pages.unavailable();
+                return state.pages.for_tenant(&ctx.tenant.name).unavailable();
             }
             finish_sign_in(
                 &state,
@@ -469,7 +473,7 @@ pub(crate) async fn finish_sign_in(
     );
     let location = match issue_code(state, ctx, grant, subject_of_match(found), &session, key).await {
         Ok(location) => location,
-        Err(_) => return state.pages.unavailable(),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     let mut response = redirect(StatusCode::SEE_OTHER, &location);
     set_cookie(

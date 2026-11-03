@@ -224,7 +224,7 @@ async fn reloaded_applies_the_tenant_rule(pool: PgPoolOptions, connect: PgConnec
         tokio::spawn(async move { sweeps::run_tenant_sweep(&state, &jetstream, reloaded, cancel).await })
     };
     s.h.core.set_status(s.tenant, "SUSPENDED");
-    let dispatcher = crate::wiring::dispatcher(&s.h.state.settings, &s.h.state.tenants, reloaded);
+    let dispatcher = crate::wiring::dispatcher(&s.h.state.settings, &s.h.state.tenants, reloaded, &s.h.state.hasher);
     dispatcher.deliver(kn_nats::testing::reloaded_delivery()).await.unwrap();
     assert!(
         !s.h.state.tenants.by_id(s.tenant).unwrap().is_routable(),
@@ -465,4 +465,84 @@ async fn tenant_rule_reports_progress_per_user(pool: PgPoolOptions, connect: PgC
         3,
         "the listing, then each of two users"
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn principal_reads_follow_the_setting(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    for email in ["one@example.test", "two@example.test", "three@example.test"] {
+        signed_in(&s, email).await;
+    }
+    for limit in [2, 1] {
+        s.h.layers.update_platform(|layers| {
+            layers.values.retain(|value| value.key != crate::settings::SWEEP_READS);
+            layers.values.push(kn_settings::PlatformValue {
+                scope: kn_settings::Scope::Platform,
+                tier_id: None,
+                key: crate::settings::SWEEP_READS.to_owned(),
+                value: json!(limit),
+            });
+        });
+        s.h.state
+            .settings
+            .apply(&kn_nats::testing::reloaded_delivery())
+            .await
+            .unwrap();
+        s.h.core.track_principal_reads(40);
+        assert_eq!(sweeps::gap_sweep(&s.h.state).await.failed, 0);
+        assert_eq!(s.h.core.peak_principal_reads(), limit);
+    }
+}
+
+#[tokio::test]
+async fn failed_event_is_redelivered_after_the_setting() {
+    use async_nats::jetstream::consumer::{AckPolicy, pull};
+    use futures::StreamExt as _;
+    let (_server, nats) = nats().await;
+    kn_nats::streams::provision(&nats, &kn_nats::streams::CORE_STREAMS, kn_nats::StreamDecl::defaults)
+        .await
+        .unwrap();
+    let stream = nats
+        .jetstream()
+        .get_stream(kn_nats::streams::KN_INVAL.name)
+        .await
+        .unwrap();
+    let consumer = stream
+        .create_consumer(pull::Config {
+            ack_policy: AckPolicy::Explicit,
+            filter_subject: "kn.inval.principal.>".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut messages = consumer.messages().await.unwrap();
+    nats.jetstream()
+        .publish("kn.inval.principal.test", "test".into())
+        .await
+        .unwrap()
+        .await
+        .unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(5), messages.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let values = crate::settings::tests::values_with(&[(crate::settings::SWEEP_RETRY, json!(400))]);
+    sweeps::settle(&first, Handled::Retry, values.sweep_retry())
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), messages.next())
+            .await
+            .is_err()
+    );
+    let retry = tokio::time::timeout(Duration::from_secs(5), messages.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(retry.info().unwrap().delivered, 2);
+    sweeps::settle(&retry, Handled::Done, values.sweep_retry())
+        .await
+        .unwrap();
 }

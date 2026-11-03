@@ -401,11 +401,11 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     let values = state.settings.platform();
     // Step 0.
     if raw.len() > values.max_request_bytes() {
-        return state.pages.sign_in_error(NOT_VALID);
+        return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(NOT_VALID);
     }
     let request = match check(&pairs(raw), &ctx.tenant.slug, &values) {
         Ok(request) => request,
-        Err(AuthError::Page(message)) => return state.pages.sign_in_error(message),
+        Err(AuthError::Page(message)) => return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(message),
         Err(AuthError::Redirect {
             redirect_uri,
             state: s,
@@ -430,15 +430,15 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         let key = session::session_key(ctx.id(), user, &id);
         // The tenant's idle limit, read when the session is used (spec 09b finding 22).
         let Some(tenant_id) = ctx.tenant_id() else {
-            return state.pages.unavailable();
+            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
         };
         let idle = match state.settings.tenant(tenant_id).await {
             Ok(values) => values.session_idle(),
-            Err(_) => return state.pages.unavailable(),
+            Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
         };
         let read = match session::read(&state.kv, &key, now, idle).await {
             Ok(read) => read,
-            Err(_) => return state.pages.unavailable(),
+            Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
         };
         if let Some(read) = read {
             let fresh = request.max_age.is_none_or(|max| {
@@ -459,17 +459,17 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
             }
             if fresh && hint_matches {
                 match user_check(state, &ctx, user, &read.value).await {
-                    Err(_) => return state.pages.unavailable(),
+                    Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
                     Ok(UserCheck::Ended) => {
                         if purge_dead_session(state, &ctx, user, &key).await.is_err() {
-                            return state.pages.unavailable();
+                            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
                         }
                     }
                     Ok(UserCheck::Ok(principal)) => {
                         // The throttled touch (spec 09b → Touch); a key gone meanwhile is no
                         // session.
                         match session::touch(&state.kv, &key, read, now, idle).await {
-                            Err(_) => return state.pages.unavailable(),
+                            Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
                             Ok(None) => {}
                             Ok(Some(session)) => {
                                 return match issue_code(
@@ -483,7 +483,7 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
                                 .await
                                 {
                                     Ok(location) => found(&location),
-                                    Err(_) => state.pages.unavailable(),
+                                    Err(_) => state.pages.for_tenant(&ctx.tenant.name).unavailable(),
                                 };
                             }
                         }
@@ -528,8 +528,8 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         .await
     {
         Ok(_) => {}
-        Err(KvError::TooLarge) => return state.pages.sign_in_error(NOT_VALID),
-        Err(_) => return state.pages.unavailable(),
+        Err(KvError::TooLarge) => return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(NOT_VALID),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     }
     let mut response = found(&format!("{}?auth_request={id}", ctx.url("/login")));
     if let Some(set) = new_cookie {

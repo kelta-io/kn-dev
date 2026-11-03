@@ -131,7 +131,7 @@ const LIVE_ACCESS: &str = "SELECT t.grant_id, t.access_jti, \
      (extract(epoch FROM t.access_expires_at) * 1000)::bigint AS exp_ms, \
      (extract(epoch FROM now()) * 1000)::bigint AS now_ms \
      FROM identity.grant_token t \
-     WHERE t.tenant_id = $1 AND t.grant_id = ANY($2) AND t.access_expires_at > now() - interval '120 seconds'";
+     WHERE t.tenant_id = $1 AND t.grant_id = ANY($2) AND t.access_expires_at > now() - ($3::double precision * interval '1 second')";
 
 impl Revocations {
     /// No revocation yet.
@@ -188,6 +188,7 @@ impl Revocations {
         let tokens = sqlx::query(LIVE_ACCESS)
             .bind(tenant)
             .bind(&ids)
+            .bind(kn_nats::buckets::REVOCATION_MARGIN.as_secs_f64())
             .fetch_all(tx.conn())
             .await?;
         for token in &tokens {

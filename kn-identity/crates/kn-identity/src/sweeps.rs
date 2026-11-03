@@ -46,10 +46,6 @@ use crate::web::Identity;
 pub const TENANT_CONSUMER: &str = "kn-identity-tenant-sweep";
 /// Its filter.
 pub const TENANT_SUBJECTS: &str = "kn.config.tenants.>";
-/// The most principal reads the gap sweep has in flight.
-pub const PRINCIPAL_READS_IN_FLIGHT: usize = 8;
-/// How long a failed event waits before it is redelivered.
-const NAK_DELAY: Duration = Duration::from_secs(1);
 
 /// What ends: everything, or what was created before a status change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -346,7 +342,7 @@ async fn tenant_sweep(state: &Identity, tenant: &TenantDoc) -> Swept {
 /// events): for each tenant of the registry, the tenant rule from the registry's values; then,
 /// for each routable tenant, the user rule for the users with an unrevoked grant whose
 /// `expires_at` is ahead and the users of the tenant's session keys, at most
-/// [`PRINCIPAL_READS_IN_FLIGHT`] principal reads in flight; then 09a's claim-link sweep. A user
+/// `identity.sweep.principal-reads-in-flight` principal reads in flight; then 09a's claim-link sweep. A user
 /// or a tenant that fails is logged, counted and left for the next run (review finding 1); the
 /// sweep goes on.
 pub async fn gap_sweep(state: &Identity) -> Swept {
@@ -356,6 +352,7 @@ pub async fn gap_sweep(state: &Identity) -> Swept {
 }
 
 async fn gap_sweep_once(state: &Identity) -> Swept {
+    let in_flight = state.settings.platform().sweep_reads();
     let mut swept = Swept::default();
     for tenant in state.tenants.all() {
         swept += tenant_sweep(state, &tenant).await;
@@ -376,7 +373,7 @@ async fn gap_sweep_once(state: &Identity) -> Swept {
                 let core = core.clone();
                 async move { (tenant_id, user, core.principal(tenant_id.as_uuid(), user).await) }
             })
-            .buffer_unordered(PRINCIPAL_READS_IN_FLIGHT);
+            .buffer_unordered(in_flight);
         while let Some((tenant_id, user, principal)) = principals.next().await {
             match apply_user_rule(state, tenant_id, user, principal).await {
                 Ok(ended) => swept += ended,
@@ -541,10 +538,10 @@ pub async fn on_tenant_event(
 /// # Errors
 ///
 /// The ack did not reach NATS.
-pub async fn settle(message: &async_nats::jetstream::Message, handled: Handled) -> Result<(), String> {
+pub async fn settle(message: &async_nats::jetstream::Message, handled: Handled, retry: Duration) -> Result<(), String> {
     let kind = match handled {
         Handled::Done => AckKind::Ack,
-        Handled::Retry => AckKind::Nak(Some(NAK_DELAY)),
+        Handled::Retry => AckKind::Nak(Some(retry)),
     };
     message.ack_with(kind).await.map_err(|e| e.to_string())
 }
@@ -603,7 +600,7 @@ pub async fn run_tenant_sweep(
                     .map(|v| v.as_str().to_owned());
                 let handled =
                     on_tenant_event(state, &message.subject, header.as_deref(), &message.payload, &message).await;
-                settle(&message, handled).await?;
+                settle(&message, handled, state.settings.platform().sweep_retry()).await?;
             }
         }
     }

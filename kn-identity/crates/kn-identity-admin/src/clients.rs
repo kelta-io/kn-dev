@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Args;
-use kn_config::{ConfigErrors, Database, DatabaseBootstrap, Secret, Telemetry};
+use kn_config::{ConfigErrors, Database, DatabaseBootstrap, Secret, ServiceVars, Telemetry};
 use kn_db::migrate::check_schema;
 use kn_db::{Db, DbOptions};
 use kn_identity::clients::{Client, ClientType};
@@ -67,9 +67,19 @@ impl Config {
         K: Into<String>,
         V: Into<String>,
     {
+        Self::from_vars_with(vars, &[identity_config::VARS])
+    }
+
+    /// Parses command input while accepting all bootstrap names of the calling binary.
+    pub fn from_vars_with<I, K, V>(vars: I, declared: &[ServiceVars]) -> Result<Self, ConfigErrors>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<String>,
+        V: Into<String>,
+    {
         let ours: BTreeMap<String, String> = vars.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
         let mut errors = Vec::new();
-        let base = DatabaseBootstrap::from_vars_with(ours.clone(), &[identity_config::VARS])
+        let base = DatabaseBootstrap::from_vars_with(ours.clone(), declared)
             .map_err(|e| errors.extend(e.0))
             .ok();
         let hash_key = identity_config::hash_key_from(&ours)
@@ -88,6 +98,11 @@ impl Config {
     /// Reads and checks the process environment.
     pub fn from_env() -> Result<Self, ConfigErrors> {
         Self::from_vars(identity_config::env_vars())
+    }
+
+    /// Reads command input with the caller's full declared environment.
+    pub fn from_env_with(declared: &[ServiceVars]) -> Result<Self, ConfigErrors> {
+        Self::from_vars_with(identity_config::env_vars(), declared)
     }
 }
 
@@ -115,7 +130,17 @@ fn failed<E: std::fmt::Display>(context: &str) -> impl Fn(E) -> ClientSecretErro
 /// `kn identity-client-secret`: reads the environment, runs, answers the exit code (`0`, `1`,
 /// or `78` for the config).
 pub fn main(args: &ClientSecretArgs, build: BuildInfo, migrate_command: &'static str) -> ExitCode {
-    let config = match Config::from_env() {
+    main_with(args, build, migrate_command, &[identity_config::VARS])
+}
+
+/// Runs the command with the declarations of its containing binary (p2/13).
+pub fn main_with(
+    args: &ClientSecretArgs,
+    build: BuildInfo,
+    migrate_command: &'static str,
+    declared: &[ServiceVars],
+) -> ExitCode {
+    let config = match Config::from_env_with(declared) {
         Ok(config) => config,
         Err(errors) => return crate::config_failure(&errors),
     };

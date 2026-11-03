@@ -62,7 +62,7 @@ pub enum FormAction {
 }
 
 /// The templates, parsed once, and the CSP hashes of the inline style and script.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Pages {
     env: Environment<'static>,
     style: &'static str,
@@ -145,6 +145,14 @@ impl Pages {
             script,
             script_hash: csp_hash(script),
         }
+    }
+
+    /// A request-local template view of a known tenant's display name. The environment
+    /// clones share parsed templates but globals stay local; HTML autoescaping remains on.
+    pub fn for_tenant(&self, name: &str) -> Self {
+        let mut pages = self.clone();
+        pages.env.add_global("tenant_name", name.to_owned());
+        pages
     }
 
     fn csp(&self, script: bool, action: &FormAction) -> String {
@@ -424,6 +432,27 @@ mod tests {
         ] {
             assert!(claim.contains(needle), "missing {needle}");
         }
+    }
+
+    #[tokio::test]
+    async fn tenant_titles_are_escaped_and_request_local() {
+        let pages = Pages::new();
+        let tenant = pages.for_tenant("Acme <script>& Co");
+        for response in [
+            tenant.sign_in(&SignInForm::default(), "https://app.test"),
+            tenant.claim(StatusCode::OK, "/acme/claim", "", &[]),
+            tenant.signed_out(),
+            tenant.sign_out_confirm(&SignOutForm::default(), None),
+        ] {
+            let html = body(response).await;
+            assert!(html.contains("<title>Acme &lt;script&gt;&amp; Co</title>"), "{html}");
+            assert!(!html.contains("<title>Acme <script>"));
+        }
+        let generic = body(pages.sign_in(&SignInForm::default(), "https://app.test")).await;
+        assert!(generic.contains("<title>Sign In — Kelta Platform</title>"));
+        let other = body(pages.for_tenant("Other tenant").signed_out()).await;
+        assert!(other.contains("<title>Other tenant</title>"));
+        assert!(!other.contains("Acme"));
     }
 
     /// R8, finding 19: `login_hint` reaches the page only escaped.

@@ -364,11 +364,11 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     };
     let values = state.settings.platform();
     if raw.len() > values.max_request_bytes() {
-        return state.pages.sign_out_error(NOT_VALID);
+        return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(NOT_VALID);
     }
     let checked = match check(state, &ctx, pairs(raw)) {
         Ok(checked) => checked,
-        Err(message) => return state.pages.sign_out_error(message),
+        Err(message) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(message),
     };
     let spec = cookie_spec(state, &ctx, &values);
     let raw_cookie = session::read_cookie(headers, &spec.name);
@@ -379,7 +379,7 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     let cookie = raw_cookie.as_deref().and_then(session::parse);
     if let Err(error) = end(state, &ctx, &request, cookie.as_ref()).await {
         tracing::warn!(tenant_id = %ctx.id(), user_id = %request.user, %error, "end-session did not finish");
-        return state.pages.sign_out_unfinished();
+        return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished();
     }
     let clear = clears_cookies(cookie.as_ref(), request.user);
     finished(
@@ -413,7 +413,7 @@ fn finished(
             security_headers(response.headers_mut());
             response
         }
-        None => state.pages.signed_out(),
+        None => state.pages.for_tenant(&ctx.tenant.name).signed_out(),
     };
     if clear {
         set_cookie(&mut response, &spec.set("", Duration::ZERO));
@@ -459,8 +459,8 @@ async fn ask(
         .await
     {
         Ok(_) => {}
-        Err(KvError::TooLarge) => return state.pages.sign_out_error(NOT_VALID),
-        Err(_) => return state.pages.sign_out_unfinished(),
+        Err(KvError::TooLarge) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(NOT_VALID),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished(),
     }
     let action = ctx.path("/connect/logout/confirm");
     let origin = ticket.post_logout_redirect_uri.as_deref().map(origin_of);
@@ -468,7 +468,10 @@ async fn ask(
         action: &action,
         logout_request: &id,
     };
-    let mut response = state.pages.sign_out_confirm(&form, origin.as_deref());
+    let mut response = state
+        .pages
+        .for_tenant(&ctx.tenant.name)
+        .sign_out_confirm(&form, origin.as_deref());
     if anonymous {
         set_cookie(&mut response, &spec.set(&cookie_value, ttl));
     }
@@ -495,7 +498,7 @@ pub async fn confirm(
     };
     let values = state.settings.platform();
     if body.len() > values.max_request_bytes() {
-        return state.pages.sign_out_error(NOT_VALID);
+        return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(NOT_VALID);
     }
     let mut fields = pairs(&body);
     drop(body);
@@ -503,7 +506,7 @@ pub async fn confirm(
     drop(fields);
     let key = match ticket {
         Ok(Some(ticket)) if !ticket.expose().is_empty() => sign_out_key(ticket.expose()),
-        _ => return state.pages.sign_out_error(CONFIRM_INVALID),
+        _ => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(CONFIRM_INVALID),
     };
     let read = match state
         .kv
@@ -511,18 +514,18 @@ pub async fn confirm(
         .await
     {
         Ok(Some(read)) if read.value.tenant_id == ctx.id() => read,
-        Ok(_) => return state.pages.sign_out_error(CONFIRM_INVALID),
-        Err(_) => return state.pages.sign_out_unfinished(),
+        Ok(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(CONFIRM_INVALID),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished(),
     };
     let spec = cookie_spec(&state, &ctx, &values);
     let raw_cookie = session::read_cookie(&headers, &spec.name);
     if raw_cookie.as_deref().map(session::binding).as_deref() != Some(read.value.binding.as_str()) {
-        return state.pages.sign_out_error(OTHER_BROWSER);
+        return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(OTHER_BROWSER);
     }
     match state.kv.take(Bucket::Tickets, &key, read.revision).await {
         Ok(()) => {}
-        Err(KvError::Conflict) => return state.pages.sign_out_error(CONFIRM_INVALID),
-        Err(_) => return state.pages.sign_out_unfinished(),
+        Err(KvError::Conflict) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(CONFIRM_INVALID),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished(),
     }
     let ticket = read.value;
     let cookie = raw_cookie.as_deref().and_then(session::parse);
@@ -537,7 +540,7 @@ pub async fn confirm(
         };
         if let Err(error) = end(&state, &ctx, &request, cookie.as_ref()).await {
             tracing::warn!(tenant_id = %ctx.id(), user_id = %user, %error, "end-session did not finish");
-            return state.pages.sign_out_unfinished();
+            return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished();
         }
     } else {
         // An anonymous cookie: no session to end.
@@ -853,7 +856,7 @@ mod tests {
                 assert_eq!(status, 400, "{name} {method}: {body}");
                 assert!(headers.get("location").is_none(), "{name} {method}");
                 assert!(headers.get("set-cookie").is_none(), "{name} {method}");
-                assert!(body.contains("<title>Sign-out error</title>"), "{name} {method}");
+                assert!(body.contains("<title>Tenant acme</title>"), "{name} {method}");
                 assert!(body.contains(r#"<p id="error">"#), "{name} {method}");
                 assert!(
                     !body.contains(&hint) && !body.contains(&access),
@@ -922,12 +925,12 @@ mod tests {
         h.call_with(served, tenant, "POST", &path, &headers, Some(body)).await
     }
 
-    fn assert_error_page(answer: &(u16, axum::http::HeaderMap, String), text: &str, name: &str) {
+    fn assert_error_page(answer: &(u16, axum::http::HeaderMap, String), text: &str, name: &str, tenant_name: &str) {
         let (status, headers, body) = answer;
         assert_eq!(*status, 400, "{name}: {body}");
         assert!(headers.get("location").is_none(), "{name}");
         assert!(headers.get("set-cookie").is_none(), "{name}");
-        assert!(body.contains("<title>Sign-out error</title>"), "{name}");
+        assert!(body.contains(&format!("<title>{tenant_name}</title>")), "{name}");
         assert!(body.contains(&format!(r#"<p id="error">{text}</p>"#)), "{name}: {body}");
     }
 
@@ -976,7 +979,7 @@ mod tests {
             assert_eq!(headers["cache-control"], "no-store");
             assert!(headers.get("location").is_none());
             for needle in [
-                "<title>Sign out — Kelta Platform</title>",
+                "<title>Tenant acme</title>",
                 r#"<p id="message">Do you want to sign out?</p>"#,
                 r#"<form method="post" action="&#x2f;acme&#x2f;connect&#x2f;logout&#x2f;confirm">"#,
                 r#"<input type="hidden" name="logout_request" value=""#,
@@ -1038,16 +1041,18 @@ mod tests {
         let posted = || encoded(&[("logout_request", ticket.as_str())]);
 
         let other = format!("{name}={}", crate::util::random_token());
-        for (case, answer, text) in [
+        for (case, answer, text, title) in [
             (
                 "no cookie",
                 confirm_with(&h, &served, acme, posted(), None).await,
                 OTHER_BROWSER,
+                "Tenant acme",
             ),
             (
                 "another browser",
                 confirm_with(&h, &served, acme, posted(), Some(&other)).await,
                 OTHER_BROWSER,
+                "Tenant acme",
             ),
             (
                 "unknown ticket",
@@ -1060,11 +1065,13 @@ mod tests {
                 )
                 .await,
                 CONFIRM_INVALID,
+                "Tenant acme",
             ),
             (
                 "no ticket",
                 confirm_with(&h, &served, acme, String::new(), Some(&cookie)).await,
                 CONFIRM_INVALID,
+                "Tenant acme",
             ),
             (
                 "repeated",
@@ -1077,28 +1084,30 @@ mod tests {
                 )
                 .await,
                 CONFIRM_INVALID,
+                "Tenant acme",
             ),
             (
                 "another tenant",
                 confirm_with(&h, &served, (beta, "beta"), posted(), Some(&cookie)).await,
                 CONFIRM_INVALID,
+                "Tenant beta",
             ),
         ] {
-            assert_error_page(&answer, text, case);
+            assert_error_page(&answer, text, case, title);
             assert!(!answer.2.contains(&ticket), "{case}: no request value on the page");
         }
         assert_eq!(h.kv.len(Bucket::Tickets), 1, "nothing spent");
 
         let (status, headers, body) = confirm_with(&h, &served, acme, posted(), Some(&cookie)).await;
         assert_eq!(status, 200, "{body}");
-        assert!(body.contains("<title>Signed out — Kelta Platform</title>"));
+        assert!(body.contains("<title>Tenant acme</title>"));
         let cleared = set_cookies(&headers);
         assert_eq!(cleared.len(), 2, "{cleared:?}");
         assert!(cleared[0].starts_with(&format!("{name}=;")) && cleared[0].contains("Max-Age=0"));
         assert!(cleared[1].starts_with("__Secure-kn_rt=;") && cleared[1].contains("Max-Age=0"));
         assert_eq!(h.kv.len(Bucket::Tickets), 0);
         let again = confirm_with(&h, &served, acme, posted(), Some(&cookie)).await;
-        assert_error_page(&again, CONFIRM_INVALID, "spent");
+        assert_error_page(&again, CONFIRM_INVALID, "spent", "Tenant acme");
 
         // A browser with an anonymous id keeps it: the ticket binds that id, set again for the
         // ticket's lifetime.
@@ -1158,7 +1167,7 @@ mod tests {
         for (case, pairs, text) in &refused {
             for method in ["GET", "POST"] {
                 let answer = end_session(&h, &served, tenant, method, pairs, None).await;
-                assert_error_page(&answer, text, &format!("{case} {method}"));
+                assert_error_page(&answer, text, &format!("{case} {method}"), "Tenant acme");
             }
         }
         assert_eq!(h.kv.len(Bucket::Tickets), 0, "no ticket for a refusal");

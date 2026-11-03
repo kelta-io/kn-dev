@@ -37,7 +37,7 @@ use core_metadata::{Actor, Pipeline};
 use core_outbox::Emitter;
 use core_tenancy::provision::normalize_slug;
 use core_tenancy::{NewTenant, ProvisionError, Provisioner, TenantRegistry};
-use kn_config::{ConfigError, ConfigErrors, Database, DatabaseBootstrap, Secret, Telemetry};
+use kn_config::{ConfigError, ConfigErrors, Database, DatabaseBootstrap, Secret, ServiceVars, Telemetry};
 use kn_db::migrate::check_schema;
 use kn_db::{Db, DbOptions, PlatformTx, TenantId, TenantTx};
 use kn_identity::claim::{self, MintError, Minter};
@@ -132,9 +132,19 @@ impl Config {
         K: Into<String>,
         V: Into<String>,
     {
+        Self::from_vars_with(vars, &[identity_config::VARS])
+    }
+
+    /// Parses command input while accepting all bootstrap names of the calling binary.
+    pub fn from_vars_with<I, K, V>(vars: I, declared: &[ServiceVars]) -> Result<Self, ConfigErrors>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<String>,
+        V: Into<String>,
+    {
         let ours: BTreeMap<String, String> = vars.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
         let mut errors = Vec::new();
-        let base = DatabaseBootstrap::from_vars_with(ours.clone(), &[identity_config::VARS])
+        let base = DatabaseBootstrap::from_vars_with(ours.clone(), declared)
             .map_err(|e| errors.extend(e.0))
             .ok();
         let issuer = identity_config::issuer_from(&ours).map_err(|e| errors.extend(e.0)).ok();
@@ -169,6 +179,11 @@ impl Config {
     /// Reads and checks the process environment.
     pub fn from_env() -> Result<Self, ConfigErrors> {
         Self::from_vars(identity_config::env_vars())
+    }
+
+    /// Reads command input with the caller's full declared environment.
+    pub fn from_env_with(declared: &[ServiceVars]) -> Result<Self, ConfigErrors> {
+        Self::from_vars_with(identity_config::env_vars(), declared)
     }
 }
 
@@ -273,7 +288,17 @@ type AdminRow = (Uuid, String, String, Option<String>, Option<String>);
 /// without a credential, and answers the exit code (`0`, `1`, or `78` for the config).
 /// `migrate_command` is what a schema or package that is behind names.
 pub fn main(args: &BootstrapArgs, build: BuildInfo, migrate_command: &'static str) -> ExitCode {
-    let config = match Config::from_env() {
+    main_with(args, build, migrate_command, &[identity_config::VARS])
+}
+
+/// Runs the command with the declarations of its containing binary (p2/13).
+pub fn main_with(
+    args: &BootstrapArgs,
+    build: BuildInfo,
+    migrate_command: &'static str,
+    declared: &[ServiceVars],
+) -> ExitCode {
+    let config = match Config::from_env_with(declared) {
         Ok(config) => config,
         Err(errors) => return crate::config_failure(&errors),
     };
