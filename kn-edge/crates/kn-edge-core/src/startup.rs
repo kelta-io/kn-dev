@@ -284,6 +284,7 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
                         &config_slot,
                         subscription
                             .with_backstop(backstop(&edge))
+                            .with_initial_reload()
                             .with_resynchronized(Arc::new(move || initial_dispatch.cancel()))
                             .with_invalidation(Arc::new(move || closed.invalidate_authorization())),
                     );

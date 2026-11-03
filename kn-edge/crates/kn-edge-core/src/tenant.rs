@@ -162,7 +162,13 @@ impl Tenants {
         if delivery.collection() != Some(TENANTS) {
             return Ok(());
         }
-        let Some(id) = delivery.tenant().map(|t| t.as_uuid()) else {
+        // Tenant lifecycle writes are platform-scoped: the record identity is the
+        // tenant being changed. Legacy tenant-scoped deliveries retain their binding.
+        let Some(id) = delivery
+            .tenant()
+            .map(|t| t.as_uuid())
+            .or_else(|| delivery.changed().map(|change| change.record_id))
+        else {
             return Ok(());
         };
         let mut next = (*current).clone();
