@@ -199,3 +199,37 @@ fn field_records() {
     assert_eq!(body["referenceTarget"], json!("users"));
     assert_eq!(body["relationshipName"], json!("owned"));
 }
+
+#[test]
+fn formula_creation_orders_sources_without_changing_declared_field_order() {
+    let fields = json!([
+        {"name":"grand","type":"FORMULA","formula":{"expression":"total + 1","returnType":"NUMBER"}},
+        {"name":"total","type":"FORMULA","formula":{"expression":"amount * 2","returnType":"NUMBER"}},
+        {"name":"amount","type":"DOUBLE"},
+        {"name":"label","type":"STRING"}
+    ]);
+    let list = fields
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| field.as_object().unwrap().clone())
+        .collect::<Vec<_>>();
+    assert_eq!(formula_order(&list).unwrap(), vec![2, 3, 1, 0]);
+    assert_eq!(field_body(&json!("c1"), 0, &list[0])["fieldOrder"], json!(0));
+}
+
+#[test]
+fn formula_creation_cycles_are_rejected_before_any_pipeline_write() {
+    let fields = json!([
+        {"name":"dependent","type":"FORMULA","formula":{"expression":"a + 1","returnType":"NUMBER"}},
+        {"name":"a","type":"FORMULA","formula":{"expression":"b","returnType":"NUMBER"}},
+        {"name":"b","type":"FORMULA","formula":{"expression":"a","returnType":"NUMBER"}}
+    ]);
+    let list = fields
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| field.as_object().unwrap().clone())
+        .collect::<Vec<_>>();
+    assert!(formula_order(&list).is_err());
+}
