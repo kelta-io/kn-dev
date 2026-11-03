@@ -164,3 +164,96 @@ async fn committed_outbox_reaches_smtp_and_parts_clear_before_ack(
     nats.drain(Duration::from_secs(5)).await.unwrap();
     stack.db.close().await;
 }
+
+#[sqlx::test(migrations = false)]
+async fn abandoned_live_lease_defers_work_then_recovers_after_expiry(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = store::tests::setup(pool, connect).await;
+    let server = NatsServer::start();
+    let nats = Nats::connect(
+        &server.config(),
+        "kn-notify-crash-test",
+        NatsOptions::default(),
+    )
+    .unwrap();
+    nats.wait_connected(Duration::from_secs(30)).await.unwrap();
+    let js = nats.jetstream().clone();
+    queue::provision(&js, 1_048_576).await.unwrap();
+    let (port, smtp) = relay_server().await;
+    let settings = settings(port).await;
+    let id = store::tests::add(&stack, &stack.a, "api", None).await;
+    // Persist the original owner's claim, then abandon it without an outcome, as a crashed
+    // process would. A subsequent broker delivery must not ACK this still-live lease.
+    let scope = store::scope(stack.a.id());
+    let mut tx = stack.db.begin_tenant(&scope).await.unwrap();
+    let first = store::claim(&mut tx, id, Duration::from_secs(2), 5)
+        .await
+        .unwrap();
+    assert!(matches!(first, store::Claim::Send(_)));
+    tx.commit().await.unwrap();
+    drop(first);
+    let relay = Relay::new(
+        &stack.db,
+        stack.outbox.clone(),
+        Arc::new(nats.clone()),
+        RelaySettings {
+            tasks: 1,
+            poll: Duration::from_millis(10),
+            ..RelaySettings::default()
+        },
+    );
+    let relay_stop = CancellationToken::new();
+    let stop = relay_stop.clone();
+    let relay_task = tokio::spawn(async move { relay.run(stop).await });
+    let consumer = queue::consumer(&js, settings.platform().lease())
+        .await
+        .unwrap();
+    let mut batch = consumer
+        .fetch()
+        .max_messages(1)
+        .expires(Duration::from_secs(5))
+        .messages()
+        .await
+        .unwrap();
+    let message = batch.next().await.unwrap().unwrap();
+    let worker = Worker::new(stack.db.clone(), js.clone(), settings);
+    worker.deliver(message).await.unwrap();
+    let mut stream = js.get_stream(queue::NAME).await.unwrap();
+    assert_eq!(stream.info().await.unwrap().state.messages, 1);
+    assert!(
+        !smtp.is_finished(),
+        "live owner must prevent a second SMTP attempt"
+    );
+    let mut admin = stack.tdb.admin().await;
+    let row: (String, i32, bool) = sqlx::query_as(
+        "SELECT status,attempts,body_html IS NOT NULL FROM notify.email_message WHERE id=$1",
+    )
+    .bind(id)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(row, ("SENDING".into(), 1, true));
+    let worker_stop = CancellationToken::new();
+    let stop = worker_stop.clone();
+    let worker_task = tokio::spawn(async move { worker.run(stop).await });
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let row: (String, i32, bool) = sqlx::query_as("SELECT status,attempts,body_html IS NULL AND body_text IS NULL FROM notify.email_message WHERE id=$1")
+                .bind(id).fetch_one(&mut admin).await.unwrap();
+            if row.0 == "SENT" && stream.info().await.unwrap().state.messages == 0 {
+                assert_eq!(row, ("SENT".into(), 2, true));
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+    worker_stop.cancel();
+    worker_task.await.unwrap().unwrap();
+    relay_stop.cancel();
+    relay_task.await.unwrap().unwrap();
+    assert!(smtp.await.unwrap().contains("SECRET-TOKEN"));
+    nats.drain(Duration::from_secs(5)).await.unwrap();
+    stack.db.close().await;
+}
