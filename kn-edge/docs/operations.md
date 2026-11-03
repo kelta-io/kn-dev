@@ -99,12 +99,20 @@ placeholders and no other brace:
   `warn` naming the profile, never the value. The edge's own replies (errors, preflights) always
   fill it with nothing.
 
-The seeded `shell` profile's CSP has `script-src 'self' {scriptHashes}`: kn-shell's nginx sends
+The seeded `shell` profile's CSP has `script-src 'self' 'wasm-unsafe-eval' {scriptHashes}`: kn-shell's nginx sends
 the hash of the inline import map with each `index.html`. **An install that customized its
 `shell` profile keeps its value**: add `{scriptHashes}` to its `script-src`, or the browser blocks
 the import map and the shell cannot load its bundles. The edge logs a `warn`, once per profile
 and process, when an upstream sends `Kn-Script-Hashes` on a route whose profile has no
 `{scriptHashes}`.
+
+P2.16 uses the narrow `'wasm-unsafe-eval'` token for the same-origin formula WASM engine.
+It permits WebAssembly compilation while JavaScript `eval`, inline scripts without the
+upstream hash, and external script origins remain blocked; Trusted Types remains required.
+See the [W3C CSP3 processing rule](https://www.w3.org/TR/2026/WD-CSP3-20261027/).
+An installation that customized its shell response-header profile must add
+`'wasm-unsafe-eval'` to that profile to use formula previews. Custom profiles are preserved.
+Exact packaged-WASM browser/CSP evidence is required separately from Edge header tests.
 
 The edge removes every `Kn-*` header (any case) from every upstream response, on every route:
 `Kn-` is the edge's namespace in both directions, and a request's `Kn-*` headers are stripped
