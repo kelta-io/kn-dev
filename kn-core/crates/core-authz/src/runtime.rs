@@ -32,7 +32,7 @@ pub struct TenantAuthorization {
     nats: kn_nats::Nats,
     registry: SystemCollectionRegistry,
     snapshots: Snapshots<Bundle>,
-    deliveries: kn_nats::ConfigRegistry<()>,
+    deliveries: kn_nats::config::ConfigRegistry<()>,
 }
 
 fn refused(error: impl std::fmt::Display) -> Refused {
@@ -47,7 +47,7 @@ impl TenantAuthorization {
             nats,
             registry,
             snapshots: Snapshots::default(),
-            deliveries: kn_nats::ConfigRegistry::new(()),
+            deliveries: kn_nats::config::ConfigRegistry::new(()),
         }
     }
 
