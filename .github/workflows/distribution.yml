@@ -23,18 +23,8 @@ on:
       - acceptance/*/package-lock.json
       - scripts/distribution.py
       - scripts/test_distribution.py
-      - scripts/candidate_sources.py
-      - scripts/test_candidate_sources.py
-      - scripts/candidate_images.py
-      - scripts/test_candidate_images.py
-      - scripts/candidate_ci.py
-      - scripts/test_candidate_ci.py
-      - scripts/candidate_actions.py
-      - scripts/test_candidate_actions.py
-      - scripts/candidate_node.py
-      - scripts/test_candidate_node.py
-      - scripts/candidate_registry.py
-      - scripts/test_candidate_registry.py
+      - scripts/candidate_*.py
+      - scripts/test_candidate_*.py
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
@@ -53,18 +43,8 @@ on:
       - acceptance/*/package-lock.json
       - scripts/distribution.py
       - scripts/test_distribution.py
-      - scripts/candidate_sources.py
-      - scripts/test_candidate_sources.py
-      - scripts/candidate_images.py
-      - scripts/test_candidate_images.py
-      - scripts/candidate_ci.py
-      - scripts/test_candidate_ci.py
-      - scripts/candidate_actions.py
-      - scripts/test_candidate_actions.py
-      - scripts/candidate_node.py
-      - scripts/test_candidate_node.py
-      - scripts/candidate_registry.py
-      - scripts/test_candidate_registry.py
+      - scripts/candidate_*.py
+      - scripts/test_candidate_*.py
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
