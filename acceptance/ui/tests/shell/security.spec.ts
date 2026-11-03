@@ -1,3 +1,4 @@
+import { newCapturedContext } from '../../support/ui';
 /**
  * Kelta Next suite for `acceptance/ui/shell/` (spec 11 Serving, Runtime config, Security
  * headers and CSP; C2, C3, C16, C25). From slice p2/09a (spec p2/09a C4) `index.html` holds one
@@ -170,7 +171,7 @@ test.describe('Shell serving and headers', () => {
     const { origin: issuerOrigin, issuer } = await issuerOf(request);
     test.skip(issuerOrigin === new URL(UI_BASE_URL).origin, WAITS.splitTopology);
     test.setTimeout(120_000);
-    const context = await browser.newContext({ storageState: SIGNED_OUT });
+    const context = await newCapturedContext(browser, { storageState: SIGNED_OUT });
     const page = await context.newPage();
     const violations = await watchCsp(page);
     const visited = new Set<string>();

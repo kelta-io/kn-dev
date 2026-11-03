@@ -272,6 +272,20 @@ fail closed: no output leaves the runner. Inspection is bounded to 128 MiB per f
 exceeding a bound fails the run rather than skipping content. Python 3 is installed in the
 runner. Tests use actual deflated credential canaries, nested archives, corruption and limits.
 
+UI setup sign-in, automatic page contexts and manual contexts also register dynamic OAuth
+request codes/verifiers/refresh tokens/client secrets, JSON token responses and rotated
+`kn_rt` cookies in the private inventory. The shared observer imports Playwright types only;
+it never loads another suite's Playwright runtime. It drains in-flight captures at teardown
+under a5s total bound. Failed/incomplete capture leaves a private `.minted.incomplete` or
+pending `.capture-*` marker: the scanner exits2 before any hit report and releases no output.
+The inventory is read with O_NOFOLLOW and verified0600/owned/single-link, bounded32MiB;
+responses are decoded only up to64KiB, with64 pending reads, bounded object traversal and
+4096 distinct values per context. Playwright owns transport buffering and has no portable
+streaming response API; these bounds apply to collector decoding, not a claim of network-
+buffer enforcement. Portable canaries exercise delayed responses, rotation, capture failure,
+timeout, encoded credentials and private-inventory alias rejection. A portable coverage check prevents UI tests from bypassing the captured fixture or manual-context factory. This tooling does not establish deployed acceptance.
+
+
 ## The runner image
 
 Built by `gate.sh prepare` from the kn-dev root (the context `Dockerfile.dockerignore` narrows
