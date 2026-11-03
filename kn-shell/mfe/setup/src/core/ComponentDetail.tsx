@@ -413,7 +413,7 @@ export function ComponentDetail(props: PageProps): ReactNode {
     );
   }
 
-  const a: Json = component.data.record.attributes;
+  const a: Json = { ...component.data.record.attributes };
   const key = str(a.key);
   return (
     <Page testId="component-detail-page">

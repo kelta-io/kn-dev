@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { type ApiHandler, list, renderShell, SEED_ROUTES } from '../testing/shell.tsx';
 
@@ -21,7 +21,7 @@ describe('user menu', () => {
   it('offers Setup when the caller’s route table has core.setup (spec p2/09a R4)', async () => {
     const view = await openMenu();
     await view.user.click(screen.getByTestId('switch-to-setup'));
-    expect(view.router.state.location.pathname).toBe('/acme-co/setup');
+    await waitFor(() => expect(view.router.state.location.pathname).toBe('/acme-co/setup'));
   });
 
   it('offers no Setup when the server left core.setup out, whatever the caller holds', async () => {
@@ -32,7 +32,7 @@ describe('user menu', () => {
   it('offers API tokens when its route exists and self-service is on (spec p2/01)', async () => {
     const view = await openMenu();
     await view.user.click(screen.getByTestId('api-tokens-menu-item'));
-    expect(view.router.state.location.pathname).toBe('/acme-co/account/tokens');
+    await waitFor(() => expect(view.router.state.location.pathname).toBe('/acme-co/account/tokens'));
   });
 
   it('with self-service off, offers API tokens only to a caller who holds one', async () => {

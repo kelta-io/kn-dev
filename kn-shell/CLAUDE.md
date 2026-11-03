@@ -103,3 +103,6 @@ Import client/types/helpers from `@kn/sdk`; context/hooks and `recordKeys` from 
 the setup MFE takes the React entry from the import map so its context matches the host.
 During the release hold, all three SDK package dependencies use one exact source commit.
 The opt-in sibling SDK preview aliases both entries explicitly.
+
+React record hooks take structured `CollectionQuery` inputs and preserve generated record/write
+types. Setup stats use structured filters/paging; record variants retain separate cache entries.

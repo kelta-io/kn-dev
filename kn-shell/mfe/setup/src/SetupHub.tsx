@@ -2,7 +2,7 @@
 // route rows with a `setupCategory` the caller may open, grouped by category. Entries, pins and
 // recents are keyed by route name. Stats come from `params.stats`.
 import { RouteLink } from '@kn/blocks';
-import { filterParam, type JsonApiListDocument, type QueryPair } from '@kn/sdk';
+import type { CollectionQuery, JsonApiListDocument } from '@kn/sdk';
 import { recordsQuery, useApi } from '@kn/sdk/react';
 import {
   byOrderThenName,
@@ -47,10 +47,10 @@ function Stats({ stats }: { readonly stats: readonly StatSpec[] }): ReactNode {
   const readable = stats.filter((stat) => permissions.objectPermissions[stat.collection]?.canRead !== false);
   const results = useQueries({
     queries: readable.map((stat) => {
-      const query: QueryPair[] = [
-        ['page[size]', '1'],
-        ...Object.entries(stat.filter).map(([f, v]) => filterParam(f, 'eq', v)),
-      ];
+      const query: CollectionQuery = {
+        page: { number: 1, size: 1 },
+        filter: Object.fromEntries(Object.entries(stat.filter).map(([field, value]) => [field, { eq: value }])),
+      };
       return recordsQuery(client, stat.collection, query);
     }),
   });

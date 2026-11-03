@@ -11,6 +11,7 @@ import {
   filterParam,
   isApiError,
   type JsonApiResource,
+  type ProfilesRecord,
   type QueryPair,
   recordPath,
   sortParam,
@@ -458,7 +459,7 @@ function EditDialog({
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly profile: JsonApiResource;
+  readonly profile: ProfilesRecord;
 }): ReactNode {
   const t = useT();
   const client = useApi();
@@ -516,7 +517,7 @@ function CopyDialog({
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly profile: JsonApiResource;
+  readonly profile: ProfilesRecord;
 }): ReactNode {
   const t = useT();
   const client = useApi();
