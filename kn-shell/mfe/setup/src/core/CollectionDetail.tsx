@@ -19,11 +19,20 @@ import { recordKeys, useApi, useDeleteRecord, useFieldTypes, useRecord } from '@
 import { type PageProps, useMessages, useNavigation, useRouteTable } from '@kn/shell-api';
 import { Badge, Button, buttonVariants, ErrorMessage, Icon, Page, PageHeader, Section, Skeleton, useT } from '@kn/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { SETUP_MESSAGES } from '../messages.ts';
 import { Misconfigured, text } from '../parts.tsx';
 import { FieldDialog } from './FieldDialog.tsx';
-import { EMPTY_FIELD, type FieldDraft, type FieldDraftKey, picklistOf, toDraft, typeLabel } from './fields.ts';
+import {
+  EMPTY_FIELD,
+  type FieldDraft,
+  type FieldDraftKey,
+  formulaOf,
+  isFormulaType,
+  picklistOf,
+  toDraft,
+  typeLabel,
+} from './fields.ts';
 
 const LIST_ROUTE = 'core.collections';
 const EDIT_ROUTE = 'core.collections.edit';
@@ -35,6 +44,7 @@ const DRAFT_KEYS: Readonly<Record<string, FieldDraftKey>> = {
   required: 'required',
   referenceTarget: 'referenceTarget',
   picklist: 'picklist',
+  formula: 'formula',
 };
 
 interface FieldEditor {
@@ -90,6 +100,7 @@ function Fields({
   const queries = useQueryClient();
   const types = useFieldTypes();
   const fields = useCollectionFields(collectionId);
+  const fieldDrafts = useMemo(() => (fields.data ?? []).map(toDraft), [fields.data]);
   const deleteField = useDeleteRecord('fields');
   const [editor, setEditor] = useState<FieldEditor>(CLOSED);
   const [deleting, setDeleting] = useState<JsonApiResource | null>(null);
@@ -114,7 +125,8 @@ function Fields({
               name: draft.name,
               displayName: draft.displayName.trim(),
               fieldType: draft.type,
-              required: draft.required,
+              required: isFormulaType(types.data, draft.type) ? false : draft.required,
+              ...(formulaOf(draft, types.data) === undefined ? {} : { formula: formulaOf(draft, types.data) }),
               ...(picklistOf(draft, types.data) === undefined ? {} : { picklist: picklistOf(draft, types.data) }),
               ...(draft.referenceTarget === '' ? {} : { referenceTarget: draft.referenceTarget }),
             },
@@ -130,7 +142,8 @@ function Fields({
             {
               attributes: {
                 displayName: draft.displayName.trim(),
-                required: draft.required,
+                required: isFormulaType(types.data, draft.type) ? false : draft.required,
+                ...(formulaOf(draft, types.data) === undefined ? {} : { formula: formulaOf(draft, types.data) }),
                 ...(picklistOf(draft, types.data) === undefined ? {} : { picklist: picklistOf(draft, types.data) }),
               },
             },
@@ -243,6 +256,9 @@ function Fields({
         mode={editor.field === null ? 'create' : 'edit'}
         initial={editor.field === null ? EMPTY_FIELD : toDraft(editor.field)}
         types={types.data}
+        collectionId={collectionId}
+        fields={fieldDrafts}
+        {...(editor.field === null ? {} : { fieldId: editor.field.id })}
         errors={editor.errors}
         summary={editor.summary}
         busy={editor.busy}

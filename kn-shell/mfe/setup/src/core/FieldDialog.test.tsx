@@ -1,7 +1,7 @@
 import type { FieldTypeEntry } from '@kn/sdk/react';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { list, renderWithShell } from '../../../../src/testing/shell.tsx';
+import { type ApiHandler, jsonApi, list, renderWithShell } from '../../../../src/testing/shell.tsx';
 import { FieldDialog, type FieldDialogProps } from './FieldDialog.tsx';
 import { EMPTY_FIELD } from './fields.ts';
 
@@ -20,7 +20,7 @@ const COLLECTIONS = () =>
     { type: 'collections', id: 'c2', attributes: { name: 'orders', displayName: 'Orders' } },
   ]);
 
-function renderDialog(props: Partial<FieldDialogProps> = {}) {
+function renderDialog(props: Partial<FieldDialogProps> = {}, api: Readonly<Record<string, ApiHandler>> = {}) {
   const onSubmit = vi.fn();
   const view = renderWithShell(
     <FieldDialog
@@ -32,7 +32,7 @@ function renderDialog(props: Partial<FieldDialogProps> = {}) {
       onSubmit={onSubmit}
       {...props}
     />,
-    { api: { 'GET /api/collections': COLLECTIONS } },
+    { api: { 'GET /api/collections': COLLECTIONS, ...api } },
   );
   return { ...view, onSubmit, dialog: screen.getByRole('dialog') };
 }
@@ -141,4 +141,100 @@ it('creates structured picklist options and validates empty or duplicate machine
   expect(onSubmit).toHaveBeenCalledWith(
     expect.objectContaining({ picklist: { values: [{ value: 'open', label: 'Open' }] } }),
   );
+});
+
+const FORMULA_TYPES = new Map(TYPES).set('DERIVED', {
+  key: 'DERIVED',
+  displayName: 'Formula',
+  renderer: 'formula',
+  formatter: null,
+  companions: [],
+  active: true,
+});
+const NUMBER_TYPE = {
+  key: 'DOUBLE',
+  displayName: 'Amount',
+  renderer: 'number',
+  formatter: null,
+  companions: [],
+  active: true,
+  storageType: 'decimal' as const,
+};
+FORMULA_TYPES.set('DOUBLE', NUMBER_TYPE);
+
+it('edits a prospective wizard formula without creating hidden metadata or checking a missing collection', async () => {
+  const { user, dialog, onSubmit, requests } = renderDialog({ types: FORMULA_TYPES });
+  await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'Total');
+  await user.type(within(dialog).getByLabelText('Display name'), 'Total');
+  await user.selectOptions(within(dialog).getByLabelText('Type'), 'DERIVED');
+  expect(within(dialog).getByRole('checkbox', { name: 'Required' })).toBeDisabled();
+  expect(within(dialog).getByRole('button', { name: 'Check formula' })).toBeDisabled();
+  expect(within(dialog).queryByTestId('formula-samples')).not.toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+  expect(onSubmit).not.toHaveBeenCalled();
+  await user.type(within(dialog).getByRole('textbox', { name: /expression/i }), 'Amount + 1');
+  await user.selectOptions(within(dialog).getByRole('combobox', { name: /result type/i }), 'NUMBER');
+  await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ formula: { expression: 'Amount + 1', returnType: 'NUMBER' }, required: false }),
+  );
+  expect(requests.some((request) => request.method === 'POST')).toBe(false);
+});
+
+it('binds existing field checks to collection/field identity and exact explicit samples', async () => {
+  const checked = vi.fn(() =>
+    jsonApi(201, {
+      data: {
+        type: 'formula-checks',
+        id: 'check',
+        attributes: {
+          valid: true,
+          inferredType: 'NUMBER',
+          nullable: false,
+          fieldRefs: ['Amount'],
+          diagnostics: [],
+          environment: { now: '2026-11-03T00:30:00.123Z', tz: 'UTC' },
+          engineVersion: '1.0.0',
+          tzdbVersion: '2026e',
+          limits: { maxExpressionBytes: 65536, maxNesting: 512, maxEvaluationSteps: 1000000, maxOutputBytes: 1048576 },
+          preview: { value: '9007199254740994' },
+        },
+      },
+    }),
+  );
+  const { user, dialog, requests } = renderDialog(
+    {
+      mode: 'edit',
+      collectionId: 'collection-1',
+      fieldId: 'field-1',
+      types: FORMULA_TYPES,
+      fields: [{ ...EMPTY_FIELD, name: 'Amount', type: 'DOUBLE', displayName: 'Amount' }],
+      initial: {
+        ...EMPTY_FIELD,
+        name: 'Total',
+        displayName: 'Total',
+        type: 'DERIVED',
+        formula: { expression: 'Amount + 1', returnType: 'NUMBER' },
+      },
+    },
+    { 'POST /api/formula-checks': checked },
+  );
+  expect(within(dialog).getByRole('combobox', { name: /result type/i })).toBeDisabled();
+  const sample = within(dialog).getByTestId('formula-samples');
+  fireEvent.change(sample, { target: { value: '{"Amount":9007199254740993}' } });
+  expect(within(dialog).getByRole('button', { name: 'Check formula' })).toBeDisabled();
+  fireEvent.change(sample, { target: { value: '{"Amount":"9007199254740993"}' } });
+  await user.click(within(dialog).getByRole('button', { name: 'Check formula' }));
+  await within(dialog).findByText('Formula is valid');
+  expect(checked).toHaveBeenCalledOnce();
+  expect(requests.find((request) => request.path === '/api/formula-checks')?.body).toEqual({
+    data: {
+      type: 'formula-checks',
+      attributes: { expression: 'Amount + 1', returnType: 'NUMBER', values: { Amount: '9007199254740993' } },
+      relationships: {
+        collectionId: { data: { type: 'collections', id: 'collection-1' } },
+        fieldId: { data: { type: 'fields', id: 'field-1' } },
+      },
+    },
+  });
 });

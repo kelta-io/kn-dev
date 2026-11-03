@@ -3,23 +3,34 @@
 // keys, labels display names), Required and, for a reference type, Target collection. Editing
 // locks name, type and target ("Cannot change after creation", spec 07 `immutable`). The caller
 // owns what Submit does; its errors (server or its own checks) show at their fields.
+import { FormulaEditor } from '@kn/blocks';
+import type { JsonValue } from '@kn/sdk';
 import { useCollections, useMessages } from '@kn/shell-api';
 import { Button, Checkbox, Dialog, ErrorMessage, Field, Input, Label, NativeSelect, useT } from '@kn/ui';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { SETUP_MESSAGES } from '../messages.ts';
+import { FormulaSamples } from './FormulaSamples.tsx';
 import {
   checkDraft,
   type FieldDraft,
   type FieldDraftErrors,
   type FieldDraftKey,
   type FieldTypes,
+  formulaOf,
+  formulaSchema,
+  isFormulaType,
   isPicklistType,
   isReferenceType,
   picklistOf,
 } from './fields.ts';
 import { PicklistEditor } from './PicklistEditor.tsx';
 
+const NO_FIELDS: readonly FieldDraft[] = Object.freeze([]);
+
 export interface FieldDialogProps {
+  readonly collectionId?: string;
+  readonly fieldId?: string;
+  readonly fields?: readonly FieldDraft[];
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   /** The title and the submit label: "Add field" or "Save". */
@@ -40,6 +51,9 @@ export interface FieldDialogProps {
 
 export function FieldDialog({
   open,
+  collectionId,
+  fieldId,
+  fields = NO_FIELDS,
   onOpenChange,
   mode,
   locked = mode === 'edit',
@@ -54,6 +68,21 @@ export function FieldDialog({
   useMessages(SETUP_MESSAGES);
   const t = useT();
   const [draft, setDraft] = useState(initial);
+  const [samples, setSamples] = useState<Readonly<Record<string, JsonValue>>>({});
+  const [samplesValid, setSamplesValid] = useState(true);
+  const changeSamples = useCallback((values: Readonly<Record<string, JsonValue>>, valid: boolean) => {
+    setSamples(values);
+    setSamplesValid(valid);
+  }, []);
+
+  const context = useMemo(
+    () => ({
+      schema: formulaSchema(fields, types),
+      computed: fields.filter((field) => isFormulaType(types, field.type)).map((field) => field.name),
+    }),
+    [fields, types],
+  );
+  const formula = formulaOf(draft, types);
   const [problems, setProblems] = useState<FieldDraftErrors>({});
   const collections = useCollections('all');
   const editing = mode === 'edit';
@@ -63,7 +92,15 @@ export function FieldDialog({
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   const set = <K extends FieldDraftKey>(key: K, value: FieldDraft[K]): void => {
-    setDraft((current) => ({ ...current, [key]: value }));
+    if (key === 'type') {
+      setSamples({});
+      setSamplesValid(true);
+    }
+    setDraft((current) => ({
+      ...current,
+      [key]: value,
+      ...(key === 'type' && isFormulaType(types, String(value)) ? { required: false } : {}),
+    }));
   };
   const errorOf = (key: FieldDraftKey): string | undefined => {
     const own = problems[key];
@@ -76,7 +113,11 @@ export function FieldDialog({
     const found = { ...checkDraft(draft, types), ...check?.(draft) };
     setProblems(found);
     if (Object.keys(found).length === 0) {
-      onSubmit(reference ? draft : { ...draft, referenceTarget: '' });
+      onSubmit({
+        ...draft,
+        ...(reference ? {} : { referenceTarget: '' }),
+        ...(formula === undefined ? {} : { formula, required: false }),
+      });
     }
   };
 
@@ -133,6 +174,34 @@ export function FieldDialog({
             </NativeSelect>
           )}
         </Field>
+        {formula === undefined ? null : (
+          <>
+            <FormulaEditor
+              {...(collectionId === undefined ? {} : { collectionId })}
+              {...(fieldId === undefined ? {} : { fieldId })}
+              value={formula}
+              onChange={(value) => set('formula', value)}
+              fieldSchema={context.schema}
+              computedFields={context.computed}
+              sampleValues={samples}
+              disabled={busy || !samplesValid}
+            />
+            {collectionId === undefined ? null : (
+              <FormulaSamples
+                key={draft.type}
+                schema={context.schema}
+                computed={context.computed}
+                disabled={busy}
+                onChange={changeSamples}
+              />
+            )}
+            {errorOf('formula') === undefined ? null : (
+              <p role="alert" className="text-danger text-xs">
+                {errorOf('formula')}
+              </p>
+            )}
+          </>
+        )}
         {isPicklistType(types, draft.type) ? (
           <>
             <PicklistEditor
@@ -176,7 +245,8 @@ export function FieldDialog({
           <Checkbox
             id="field-dialog-required"
             testId="field-dialog-required"
-            checked={draft.required}
+            checked={formula === undefined && draft.required}
+            disabled={formula !== undefined || busy}
             onCheckedChange={(checked) => set('required', checked === true)}
           />
           <Label htmlFor="field-dialog-required">{t('core.field.required')}</Label>

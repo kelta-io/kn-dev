@@ -55,7 +55,7 @@ and active state; shared sources use the tenant list name. Empty/duplicate value
 colors show an inline error. Source edits preserve existing dependency mappings, whose advanced
 configuration remains in the generic config browser. Create sends `picklist` with the field;
 PATCH preserves it while changing labels or other field properties. Record controls and display
-labels come from the same SDK metadata contract. All three SDK source dependencies stay on one
+labels come from the same SDK metadata contract. All four SDK source dependencies stay on one
 exact commit during the Phase 2 release hold.
 
 
@@ -63,3 +63,11 @@ Formula integration adds `@kn/formula` to the shared host specifiers and the sib
 preview alias. It has no React or WASM initialization at import: only explicit preview loads
 its transport and WASM asset. The four SDK subdirectory dependencies pin one source commit;
 this wiring prerequisite does not implement field setup or complete slice16 acceptance.
+
+
+The setup field dialog consumes `FormulaEditor` from the shared blocks facade; the wizard
+supports draft editing without dispatching a check for a nonexistent collection. Existing
+collection fields bind checks to real collection/field IDs and explicit caller sample values.
+Setup owns the sample JSON editor and field metadata writes; shared SDK components own check
+results, diagnostics, lazy WASM initialization and read-only computed record display. No setup
+implementation is imported into the end-user entry. Keep the existing bundle budget and CSP.

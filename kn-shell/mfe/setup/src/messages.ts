@@ -4,6 +4,11 @@
 import type { Messages } from '@kn/ui';
 
 export const SETUP_MESSAGES = {
+  'core.formula.samples': 'Preview sample values (JSON)',
+  'core.formula.samplesHint':
+    'Optional field values for preview only. Use quoted decimal strings for numbers. Computed values come from the server; no record is fetched.',
+  'core.formula.samplesInvalid':
+    'Enter a JSON object using current source field names and quoted decimal strings for numeric fields. Numbers inside JSON must not lose precision.',
   'shell.setup.title': 'Setup',
   'shell.setup.description': 'Configure this workspace.',
   'shell.setup.stats': 'At a glance',

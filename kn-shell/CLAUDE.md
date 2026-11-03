@@ -29,7 +29,7 @@ creation. Everything else auto-merges. Adding or bumping a dependency touches a 
 | `src/router/` | The route tree from `/api/ui/manifest` (`build.tsx`: a route per enabled row under its chrome's layout, a bundle's chrome or page through the loader, permission gate (a route the caller may not open is not-found), shell paths first, `*` not-found); `table.ts` (name and params to path: pages never spell one); `targets.ts` and `params.ts` (a row's `target`, `$route` bindings); `registry.ts` (`PAGE_REGISTRY`: component key to lazy chunk); `navigation.ts` (`href`/`navigate` by name); `effects.ts` (title, focus to `h1`, announcement); `ShellRoot.tsx` (blocks provider, record actions, `RouteError`) |
 | `src/chrome/` | `AppChrome.tsx` (`chrome: app`: mark, workspace, object navigation, user menu), `UserMenu.tsx` (Setup when the table has `core.setup`; API tokens when it has `core.account.tokens` and `pat.self-service-enabled`, or self-service is off and the caller still holds a token), `WorkspaceSwitcher.tsx`, `parts.tsx` (skip links, brand, `main`, `BareChromeFrame`) |
 | `src/pages/` | The shell's pages: `Chooser.tsx`, `LoginPage.tsx`, `AppHome.tsx`, `AccessDenied.tsx`, `blocks.tsx` (`kn.record-*` route pages), `status.tsx` (loading, errors, not-found, unknown component, `BundleUnavailable`) |
-| `mfe/setup/` | The setup bundle (`@kn/mfe-setup`, built to `dist/ui/setup/`): `exposes.json` (key → kind, entry, export), `src/SetupChrome.tsx`, `SetupHub.tsx`, `shortcuts.ts` (pinned and recent entries), `messages.ts` (every `shell.setup.*` and `core.*` message), `parts.tsx`, `core/` (`ResourceBrowser`, `CollectionDetail`, `ComponentDetail` (`core.component-detail`: one `components` record as a reference, its dependants from the config graph; kn-dev spec p2/09), `FieldDialog`, `fields.ts`, `wizard/` (its Authorization step: kn-dev spec p2/04 R15), `profiles/` (`ProfileEditor`, `core.profile-editor`, and `grants.ts`, each tab's Save as record writes: spec p2/04), `signInLink.tsx`, `userApiTokens.tsx` (`core.users.api-tokens`: a user's personal access tokens, kn-dev spec p2/01), `actions.ts`), `testing.tsx` (`renderSetup`: the shell harness with the bundle's source) |
+| `mfe/setup/` | The setup bundle (`@kn/mfe-setup`, built to `dist/ui/setup/`): `exposes.json` (key → kind, entry, export), `src/SetupChrome.tsx`, `SetupHub.tsx`, `shortcuts.ts` (pinned and recent entries), `messages.ts` (every `shell.setup.*` and `core.*` message), `parts.tsx`, `core/` (`ResourceBrowser`, `CollectionDetail`, `ComponentDetail` (`core.component-detail`: one `components` record as a reference, its dependants from the config graph; kn-dev spec p2/09), `FieldDialog` (shared formula metadata editor and explicit sample values; prospective wizard checks wait for a saved collection), `FormulaSamples.tsx`, `fields.ts` (catalog storage-based formula input schema), `wizard/` (its Authorization step: kn-dev spec p2/04 R15), `profiles/` (`ProfileEditor`, `core.profile-editor`, and `grants.ts`, each tab's Save as record writes: spec p2/04), `signInLink.tsx`, `userApiTokens.tsx` (`core.users.api-tokens`: a user's personal access tokens, kn-dev spec p2/01), `actions.ts`), `testing.tsx` (`renderSetup`: the shell harness with the bundle's source) |
 | `packages/shell-api/` | `@kn/shell-api`: what a bundle may reach of the shell (workspace, permissions, route table, navigation, collections, `mintClaimLink`, messages, chrome parts); no token or session |
 | `packages/mfe-vite/` | `@kn/mfe-vite`: `knMfe` (a bundle's build: externals, `ui-manifest.json`, B8), `knShellHost` (the shell's: facades, the import map, `Kn-Script-Hashes` include, `virtual:kn-bundle-map`), the shared list |
 | `src/account/` | `ChangePassword.tsx` (`shell.change-password`, through the issuer client), `ApiTokens.tsx` (`shell.api-tokens`: the caller's personal access tokens through `/api/me/tokens`, kn-dev spec p2/01; a minted token lives only in the page's state; its messages, `API_TOKEN_MESSAGES`, sit in the lazy chunk and join the catalog when it renders) |
@@ -120,3 +120,21 @@ The opt-in sibling SDK preview aliases both entries explicitly.
 
 React record hooks take structured `CollectionQuery` inputs and preserve generated record/write
 types. Setup stats use structured filters/paging; record variants retain separate cache entries.
+
+
+## Formula field setup (Phase 2 slice16)
+
+The field dialog uses the shared `FormulaEditor` for catalog renderer `formula`. New wizard
+fields edit only a prospective definition; they cannot mint hidden collections or call the
+collection-bound check endpoint before save. Existing collection fields pass the real collection
+and field IDs. Existing return types stay immutable. Computed metadata sends required:false,
+the whole typed formula definition, and no computed output. The wizard sends all source and
+formula definitions together for the server's prospective graph validation.
+
+Preview samples are explicit JSON, never fetched business records. Numeric field samples must
+be quoted decimal strings to avoid JavaScript rounding. Opaque JSON/array numbers must also round-trip exactly; source-token checks reject silent
+rounding, overflow and underflow before a sample reaches the API. Invalid or stale source samples retain
+the draft and disable checks/preview. Computed sample keys are refused. Browser field types
+come from catalog storage semantics and multiplicity, independent of display renderer/formatter.
+Backend checks and save-time validation remain authoritative. Source-preview verification is
+separate from frozen dependency, deployed acceptance and final source-candidate gate evidence.

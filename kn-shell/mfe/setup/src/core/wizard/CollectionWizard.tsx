@@ -575,6 +575,7 @@ export function CollectionWizard(): ReactNode {
         locked={false}
         initial={editing ?? EMPTY_FIELD}
         types={types.data}
+        fields={fields}
         check={uniqueName}
         onSubmit={saveField}
       />
