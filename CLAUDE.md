@@ -662,7 +662,7 @@ nor builds the candidate; the publisher must subsequently verify its exact clean
 and publish using its own repository-scoped package credential. The main-only source diagnostic
 uses the same action with the cross-repository gate reader.
 
-`.github/actions/publish-candidate` is the Rust publisher mechanism. Pin both actions to a
+`.github/actions/publish-candidate` is the common publisher mechanism. Pin both actions to a
 reviewed commit that includes the verifier's `python` output, and pass its `proof` and `python`
 outputs in the same job. After checking the exact clean source and tracked context lock, it
 builds Linux/amd64, exports the Dockerfile's `candidate-metadata` target and compares all Git
@@ -673,6 +673,15 @@ trusted main/manual workflow with `packages: write` on its own repository and re
 dependency deploy keys. Docker credentials live in an ephemeral private directory; cleanup
 removes only this action's image references and SSH agent. This action has not yet been
 exercised by a hosted publisher caller; no candidate/full-gate pass is established by unit CI.
+
+The publisher's `runtime` defaults to `rust`; TypeScript callers select `typescript` or
+`typescript-browser` and must supply the matching exact-checkout CI proof. The web path checks
+tracked regular package/lock inputs and every Git package/subdirectory resolution before the
+normal Docker build, retains the selected frozen pnpm lock as `metadata/pnpm-lock.yaml`, and
+rechecks source cleanliness before publication. Rust keeps its actual Cargo metadata export.
+Both paths use the same source/revision/platform checks, unique candidate tags, credential
+isolation and post-push OCI proof. Existing workflow callers pinned to older Rust-only action
+commits are unchanged; advance the shared workflow pin/runtime input before enabling web calls.
 
 `source-candidate.yml` supplies a main-only manual image publisher for `kn` and a reusable
 workflow for Rust service repositories. Callers pin the reusable workflow to a reviewed commit,

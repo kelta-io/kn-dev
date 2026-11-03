@@ -1,6 +1,9 @@
-name: Publish verified Rust candidate
-description: Build a clean exact source, check Cargo metadata, and retain verified immutable OCI evidence
+name: Publish verified candidate
+description: Build a clean exact source, check locked dependencies, and retain verified immutable OCI evidence
 inputs:
+  runtime:
+    default: rust
+    description: rust, typescript, or typescript-browser
   commit:
     required: true
     description: Verified full source commit
@@ -9,7 +12,7 @@ inputs:
     description: GHCR package name under the caller repository owner
   context:
     default: .
-    description: Repository-relative Docker context containing Cargo.lock
+    description: Repository-relative Docker context with its tracked dependency lock
   source-proof:
     required: true
     description: Proof output of verify-candidate-source in this job
@@ -23,7 +26,7 @@ inputs:
     description: Caller repository-scoped package-write token
 outputs:
   evidence:
-    description: Directory containing source, Cargo and verified OCI evidence
+    description: Directory containing source, dependency and verified OCI evidence
     value: ${{ steps.publish.outputs.evidence }}
 runs:
   using: composite
@@ -43,6 +46,7 @@ runs:
         CALLER_REF: ${{ github.ref }}
         CALLER_EVENT: ${{ github.event_name }}
         SOURCE_REPOSITORY: ${{ github.repository }}
+        SOURCE_RUNTIME: ${{ inputs.runtime }}
       run: |
         set -euo pipefail
         if [[ "$CALLER_REF" != refs/heads/main ]]; then exit 1; fi
@@ -53,6 +57,8 @@ runs:
         import json, os, re, subprocess
         from pathlib import Path
         root = Path.cwd().resolve()
+        runtime = os.environ['SOURCE_RUNTIME']
+        if runtime not in ('rust', 'typescript', 'typescript-browser'): raise SystemExit('invalid source runtime')
         commit = os.environ['SOURCE_COMMIT']
         if not re.fullmatch('[0-9a-f]{40}', commit): raise SystemExit('full commit required')
         if not re.fullmatch('kelta-io/kn-[a-z0-9-]+', os.environ['SOURCE_REPOSITORY']): raise SystemExit('first-party repository required')
@@ -60,15 +66,33 @@ runs:
         relative = Path(os.environ['BUILD_CONTEXT'])
         if relative.is_absolute() or '..' in relative.parts: raise SystemExit('relative context required')
         context = (root / relative).resolve()
-        if not context.is_relative_to(root) or not (context / 'Cargo.lock').is_file(): raise SystemExit('invalid Rust context')
-        subprocess.run(['git','ls-files','--error-unmatch','--', (context / 'Cargo.lock').relative_to(root).as_posix()], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not context.is_relative_to(root): raise SystemExit('context outside checkout')
+        required = ['Cargo.lock'] if runtime == 'rust' else ['package.json', 'pnpm-lock.yaml']
+        for name in required:
+            path = context / name
+            if not path.is_file() or path.is_symlink(): raise SystemExit('tracked regular build input required')
+            subprocess.run(['git','ls-files','--error-unmatch','--', path.relative_to(root).as_posix()], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip() != commit: raise SystemExit('wrong source checkout')
         if subprocess.check_output(['git','status','--porcelain','--untracked-files=all'], text=True).strip(): raise SystemExit('dirty source checkout')
         proof = json.loads(Path(os.environ['SOURCE_PROOF']).read_text())
         if proof.get('repository') != os.environ['SOURCE_REPOSITORY'] or proof.get('commit') != commit: raise SystemExit('wrong source CI proof')
         history = proof.get('main_history', {})
         if history.get('merge_base') != commit or history.get('status') not in ('ahead','identical'): raise SystemExit('missing main ancestry')
-        if not proof.get('jobs'): raise SystemExit('missing runtime CI proof')
+        required_jobs = {'ci / Rust'} if runtime == 'rust' else {'ci / TypeScript'}
+        if runtime == 'typescript-browser': required_jobs.add('ci / Browser')
+        verified_jobs = {job.get('name') for job in proof.get('jobs', []) if isinstance(job, dict) and job.get('checkoutCommit') == commit}
+        if not required_jobs <= verified_jobs: raise SystemExit('missing matching runtime CI proof')
+        if runtime != 'rust':
+            from candidate_sources import npm_lock_problems
+            paths = subprocess.check_output(['git', 'ls-files', '-z'], text=True).split('\0')
+            manifests = {}
+            for name in paths:
+                path = root / name
+                if path.name != 'package.json' or not path.is_relative_to(context) or 'node_modules' in path.parts: continue
+                if path.is_symlink(): raise SystemExit('manifest must be a regular tracked file')
+                manifests[path.relative_to(context).as_posix()] = path.read_text()
+            problems = npm_lock_problems(manifests, (context / 'pnpm-lock.yaml').read_text())
+            if problems: raise SystemExit('; '.join(problems))
         PY
         evidence=$(mktemp -d "$RUNNER_TEMP/kn-image-candidate.XXXXXXXX")
         scratch=$(mktemp -d "$RUNNER_TEMP/kn-image-private.XXXXXXXX")
@@ -104,16 +128,26 @@ runs:
           --label "org.opencontainers.image.source=https://github.com/$SOURCE_REPOSITORY" \
           --label "org.opencontainers.image.revision=$SOURCE_COMMIT" \
           -t "$local_image" "$BUILD_CONTEXT"
-        timeout 3000 docker build "${ssh_args[@]}" --platform linux/amd64 --target candidate-metadata \
-          --output "type=local,dest=$evidence/metadata" "$BUILD_CONTEXT"
+        if [[ "$SOURCE_RUNTIME" == rust ]]; then
+          timeout 3000 docker build "${ssh_args[@]}" --platform linux/amd64 --target candidate-metadata \
+            --output "type=local,dest=$evidence/metadata" "$BUILD_CONTEXT"
+        else
+          mkdir "$evidence/metadata"
+          cp "$BUILD_CONTEXT/pnpm-lock.yaml" "$evidence/metadata/pnpm-lock.yaml"
+        fi
         export CANDIDATE_EVIDENCE="$evidence"
         "$VERIFY_PYTHON" - <<'PY'
-        import os
+        import os, subprocess
         from pathlib import Path
         from candidate_sources import metadata_problems
         output = Path(os.environ['CANDIDATE_EVIDENCE'])
-        problems = metadata_problems((Path(os.environ['BUILD_CONTEXT']) / 'Cargo.lock').read_text(), (output / 'metadata/cargo-metadata.json').read_text())
-        if problems: raise SystemExit('; '.join(problems))
+        if subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip() != os.environ['SOURCE_COMMIT']: raise SystemExit('source changed during build')
+        if subprocess.check_output(['git','status','--porcelain','--untracked-files=all'], text=True).strip(): raise SystemExit('source changed during build')
+        if os.environ['SOURCE_RUNTIME'] == 'rust':
+            problems = metadata_problems((Path(os.environ['BUILD_CONTEXT']) / 'Cargo.lock').read_text(), (output / 'metadata/cargo-metadata.json').read_text())
+            if problems: raise SystemExit('; '.join(problems))
+        elif (output / 'metadata/pnpm-lock.yaml').read_bytes() != (Path(os.environ['BUILD_CONTEXT']) / 'pnpm-lock.yaml').read_bytes():
+            raise SystemExit('published pnpm lock differs from selected source')
         PY
         cp "$SOURCE_PROOF" "$evidence/source-ci-proof.json"
         timeout 30 docker inspect "$local_image" > "$evidence/local-image.json"
