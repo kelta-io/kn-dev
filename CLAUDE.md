@@ -832,3 +832,9 @@ requires `compose.p2.yaml`, split additionally `compose.split.p2.yaml`, and fina
 Phase1. Gate preflight/prepare/run/report bind the distribution and list phase. Every pinned
 platform image variable is forwarded to the runner dynamically; overlay files are copied
 with the existing project-scoped stack files. This does not add a complete Phase2 list.
+
+The source-candidate reusable workflow also accepts an optional dedicated read-only
+`KN_NOTIFY_DEPLOY_KEY`. When supplied it appends a `kn-notify` entry to the existing opaque
+deploy-key pack for the all-in-one dependency; absent secrets add no empty key entry. This
+does not replace or rotate `KN_DEPLOY_KEYS`, distribute the key to other repositories, or
+create credentials. Key/secret provisioning is a separate explicit access decision.
