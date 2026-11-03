@@ -62,14 +62,18 @@ test('P2.17 admin reset revokes both sessions and refresh grants, then emailed l
       const next = newPassword();
       expect((await redeemClaimLink(recipient, link, next)).page.status, 'reset link replaces existing credential').toBe(200);
       expect((await redeemClaimLink(recipient, link, newPassword())).page.status, 'reset link is single use').toBe(400);
-      const fresh = await open();
-      await signInWith(fresh, client, { username: user.email, password: next });
       if (!ticket) throw new Error('forced-change form missing');
       const stale = newPassword();
       const obsolete = await recipient.postForm(ticket.action, {
         ...ticket.hidden, currentPassword: user.password, newPassword: stale, confirmPassword: stale,
       });
-      expect(obsolete.status, 'pre-reset forced-change ticket cannot overwrite the newly committed credential').toBe(400);
+      // Existing invalid forced forms may rerender200 or report expired400. The required
+      // security outcome is no new session/grant and no overwrite of the committed password.
+      expect([200, 400], 'obsolete forced form is refused or rerendered without redirect').toContain(obsolete.status);
+      expect(obsolete.headers.location === undefined, 'stale form cannot redirect an authorization code').toBe(true);
+      expect(await showsForm(recipient, client), 'stale form cannot create an authenticated browser session').toBe(true);
+      const fresh = await open();
+      await signInWith(fresh, client, { username: user.email, password: next });
       // A completed reset cannot restore any pre-reset grant.
       expectInvalidGrant(await refresh(request, client.clientId, mine.refreshToken as string, {}, issuer));
     } finally {
