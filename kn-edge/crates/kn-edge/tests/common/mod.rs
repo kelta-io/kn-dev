@@ -92,6 +92,7 @@ pub fn upstreams_at(addr: SocketAddr) -> Upstreams {
     let url = || Some(UpstreamUrl::parse(&format!("http://{addr}")).unwrap());
     Upstreams {
         core: url(),
+        notify: url(),
         identity: url(),
         identity_internal: url(),
         shell: url(),
@@ -853,6 +854,7 @@ impl Binary {
             .env("KN_EDGE_HEALTH_PORT", health_port.to_string())
             .env("KN_EDGE_THREADS", "2")
             .env("KN_CORE_URL", format!("http://{core_addr}"))
+            .env("KN_NOTIFY_URL", format!("http://{core_addr}"))
             .env("KN_IDENTITY_URL", format!("http://{identity_addr}"))
             .env("KN_IDENTITY_INTERNAL_URL", format!("http://{identity_addr}"))
             .env(

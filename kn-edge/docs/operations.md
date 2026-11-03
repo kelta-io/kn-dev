@@ -16,13 +16,15 @@ setting served by core (spec p1/04), never an environment variable.
 | `KN_EDGE_UPSTREAM_POOL_MAX` | `2000` | pooled upstream connections kept |
 | `KN_EDGE_ASSERTION_SIGNING_KEY_FILE` | — | a mounted file holding the PEM PKCS#8 P-256 key (preferred) |
 | `KN_EDGE_ASSERTION_SIGNING_KEY` | — | the PEM itself; exactly one of the two |
-| `KN_CORE_URL`, `KN_IDENTITY_URL`, `KN_IDENTITY_INTERNAL_URL` | — | required by `kn-edge serve`; `kn serve` sets them in `main()` |
+| `KN_CORE_URL`, `KN_NOTIFY_URL`, `KN_IDENTITY_URL`, `KN_IDENTITY_INTERNAL_URL` | — | required by `kn-edge serve`; `kn serve` sets them in `main()` |
 | `KN_SHELL_URL` | unset | optional in both topologies: unset, the `kn-shell` routes answer `503` and the edge is ready without it |
 | `KELTA_AUTH_ISSUER_URI` | — | the issuer base, the same value as kn-identity's |
 | `KN_INTERNAL_TOKEN`, `NATS_URL`, `NATS_CREDS_FILE` | — | spec p1/04, p1/05 |
 
 A problem exits `78` with one `config error:` line per variable and never prints a value. An
 unknown `KN_*` variable is a problem in `kn-edge serve`.
+
+The Notify public upstream is distinct from its internal send listener. The edge forwards only protocol-owned Notify public routes with audience `kn-notify`; a missing Notify address refuses the route table rather than sending mail requests to Core. In the combined topology `kn` supplies the shared loopback address.
 
 ## Listeners
 

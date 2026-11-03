@@ -1555,6 +1555,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn notify_contract_forwards_to_notify_with_bound_audience_and_existing_authz() {
+        use kn_service::assertion::{AssertionKeys, Verifier};
+        let builder = EdgeBuilder::new();
+        builder.core.set_routes(testing::notify_route_feed(2));
+        builder
+            .core
+            .set_principal_permissions(builder.user, &["API_ACCESS", "SEND_EMAIL", "VIEW_EMAIL_LOG"]);
+        let edge = builder.build_loaded().await;
+        for (method, path, route) in [
+            ("POST", "/acme/api/notify/email-messages", "notify.email-messages.send"),
+            ("GET", "/acme/api/notify/email-messages", "notify.email-messages.list"),
+            (
+                "GET",
+                "/acme/api/notify/email-messages/opaque",
+                "notify.email-messages.get",
+            ),
+            ("GET", "/acme/api/notify/unknown", "notify.api"),
+        ] {
+            let request = testing::authorized(&builder, method, path, &[]);
+            let forward = plan(edge.decide(&request, Phase::Ready).await);
+            assert_eq!(forward.route_id, route);
+            assert_eq!(forward.service, Service::Notify);
+            assert_eq!(forward.upstream, "127.0.0.1:18084");
+            let mut headers = request.headers.clone();
+            forward.apply_request_headers(&mut headers);
+            let keys = AssertionKeys::from_pems([edge.signer().public_key_pem()]).unwrap();
+            let verified = Verifier::new(keys.clone(), "kn-notify")
+                .verify(&headers, &method.parse().unwrap(), &path.parse().unwrap())
+                .unwrap();
+            assert_eq!(verified.tenant, builder.tenant);
+            assert_eq!(verified.subject, Some(builder.user));
+            assert!(
+                Verifier::new(keys, "kn-core")
+                    .verify(&headers, &method.parse().unwrap(), &path.parse().unwrap())
+                    .is_err()
+            );
+        }
+        let request = testing::head("POST", "/acme/api/notify/email-messages", &[]);
+        assert_eq!(reply(edge.decide(&request, Phase::Ready).await).status, 401);
+        builder.core.set_principal_permissions(builder.user, &["API_ACCESS"]);
+        edge.tenant_policies().load_all().await.unwrap();
+        edge.principals().drop_tenant(builder.tenant);
+        let request = testing::authorized(&builder, "POST", "/acme/api/notify/email-messages", &[]);
+        assert_eq!(reply(edge.decide(&request, Phase::Ready).await).status, 403);
+        let request = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert_eq!(plan(edge.decide(&request, Phase::Ready).await).service, Service::Core);
+    }
+
+    #[tokio::test]
     async fn forwarded_request_headers() {
         let builder = EdgeBuilder::new();
         let edge = builder.build_loaded().await;
@@ -1917,6 +1966,7 @@ mod tests {
             ("KN_INTERNAL_TOKEN", testing::INTERNAL_TOKEN.to_owned()),
             ("KELTA_AUTH_ISSUER_URI", "https://auth.example.test".to_owned()),
             ("KN_CORE_URL", base.clone()),
+            ("KN_NOTIFY_URL", base.clone()),
             ("KN_IDENTITY_URL", base.clone()),
             ("KN_IDENTITY_INTERNAL_URL", base),
             ("KN_EDGE_ASSERTION_SIGNING_KEY", testing::signing_key_pem()),
