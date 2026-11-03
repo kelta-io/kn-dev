@@ -62,6 +62,8 @@ pub fn address(upstreams: &Upstreams, service: Service) -> Option<&UpstreamUrl> 
         Service::Core => upstreams.core.as_ref(),
         Service::Identity => upstreams.identity.as_ref(),
         Service::Shell => upstreams.shell.as_ref(),
+        // Notify's upstream/CLI wiring belongs to p2/07; no route may silently target Core.
+        Service::Notify => None,
     }
 }
 

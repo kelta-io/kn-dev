@@ -378,6 +378,8 @@ struct CoreState {
     tenants: HashMap<Uuid, TenantDoc>,
     routes: Value,
     policies: PolicyDoc,
+    tenant_policy_versions: HashMap<Uuid, u64>,
+    tenant_policy_docs: HashMap<Uuid, crate::tenant_policies::TenantPolicyDoc>,
     /// User → (the tenant core serves it under, the principal).
     principals: HashMap<Uuid, (Uuid, Principal)>,
     /// (tenant, sha256) → the token.
@@ -399,6 +401,7 @@ pub struct FakeCore {
     policy_calls: AtomicUsize,
     principal_calls: AtomicUsize,
     principal_pause: Mutex<Option<PrincipalPause>>,
+    tenant_policy_pause: Mutex<Option<PrincipalPause>>,
     tenant_calls: AtomicUsize,
     pat_calls: AtomicUsize,
 }
@@ -413,6 +416,8 @@ impl Default for FakeCore {
                     version: 1,
                     policies: SEEDED_POLICIES.to_owned(),
                 },
+                tenant_policy_versions: HashMap::new(),
+                tenant_policy_docs: HashMap::new(),
                 principals: HashMap::new(),
                 pats: HashMap::new(),
                 last_used: Vec::new(),
@@ -424,6 +429,7 @@ impl Default for FakeCore {
             policy_calls: AtomicUsize::new(0),
             principal_calls: AtomicUsize::new(0),
             principal_pause: Mutex::new(None),
+            tenant_policy_pause: Mutex::new(None),
             tenant_calls: AtomicUsize::new(0),
             pat_calls: AtomicUsize::new(0),
         }
@@ -525,7 +531,9 @@ impl FakeCore {
             system_permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
             platform_admin: false,
         };
-        self.state().principals.insert(user, (tenant, principal));
+        let mut state = self.state();
+        state.principals.insert(user, (tenant, principal));
+        *state.tenant_policy_versions.entry(tenant).or_default() += 1;
         user
     }
 
@@ -565,9 +573,27 @@ impl FakeCore {
     }
 
     pub fn set_principal_permissions(&self, user: Uuid, permissions: &[&str]) {
-        if let Some(entry) = self.state().principals.get_mut(&user) {
+        let mut state = self.state();
+        if let Some(entry) = state.principals.get_mut(&user) {
             entry.1.system_permissions = permissions.iter().map(|p| (*p).to_owned()).collect();
+            let tenant = entry.1.tenant_id;
+            *state.tenant_policy_versions.entry(tenant).or_default() += 1;
         }
+    }
+
+    /// Explicit malformed/delayed document fixture; no production policy editing API exists.
+    pub fn set_tenant_policy_document(&self, tenant: Uuid, doc: crate::tenant_policies::TenantPolicyDoc) {
+        self.state().tenant_policy_docs.insert(tenant, doc);
+    }
+
+    /// Captures the next lifecycle RPC answer before pausing its delivery.
+    pub fn pause_next_tenant_policy(&self) -> PrincipalPause {
+        let pause = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        *self.tenant_policy_pause.lock().unwrap() = Some(pause.clone());
+        pause
     }
 
     pub fn principal_calls(&self) -> usize {
@@ -637,6 +663,54 @@ impl CoreApi for FakeCore {
         self.policy_calls.fetch_add(1, Ordering::SeqCst);
         let answer = self.down("policies").map(|()| self.state().policies.clone());
         async move { answer }.boxed()
+    }
+
+    fn tenant_edge_route_policies(
+        &self,
+        tenant: Uuid,
+        minimum: u64,
+    ) -> BoxFuture<'_, Result<crate::tenant_policies::TenantPolicyDoc, CallError>> {
+        let answer = self.down("tenant-policies").and_then(|()| {
+            let state = self.state();
+            let doc = state.tenant_policy_docs.get(&tenant).cloned().unwrap_or_else(|| {
+                let profiles = state
+                    .principals
+                    .values()
+                    .filter(|(_, principal)| principal.tenant_id == tenant)
+                    .filter_map(|(_, principal)| {
+                        principal.profile_id.map(|profile| {
+                            (
+                                profile,
+                                principal
+                                    .system_permissions
+                                    .iter()
+                                    .filter(|permission| permission.as_str() != "MANAGE_TENANTS")
+                                    .cloned()
+                                    .collect(),
+                            )
+                        })
+                    })
+                    .collect();
+                crate::tenant_policies::test_document(
+                    tenant,
+                    state.tenant_policy_versions.get(&tenant).copied().unwrap_or(0),
+                    profiles,
+                )
+            });
+            if doc.generation < minimum {
+                return Err(CallError::Unavailable("tenant policy revision below minimum".into()));
+            }
+            Ok(doc)
+        });
+        let pause = self.tenant_policy_pause.lock().unwrap().take();
+        async move {
+            if let Some((observed, release)) = pause {
+                observed.notify_one();
+                release.notified().await;
+            }
+            answer
+        }
+        .boxed()
     }
 
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>> {
