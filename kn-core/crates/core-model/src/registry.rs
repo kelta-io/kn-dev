@@ -212,10 +212,23 @@ impl Field {
     }
 }
 
+/// The immutable authorization/served-metadata bundle a runtime collection came from.
+/// Internal only: never serialized as metadata or accepted from an API request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuthorizationVersion {
+    /// Durable JSON-safe tenant revision.
+    pub generation: u64,
+    /// Complete deterministic compiler input fingerprint.
+    pub input_hash: [u8; 32],
+}
+
 /// A collection resolved against the catalog: its definition and its fields, the four audit
 /// fields first (R2; not on a platform resource).
 #[derive(Clone, Debug)]
 pub struct Collection {
+    /// Runtime authorization bundle provenance. The real record gate requires a current
+    /// matching stamp; build-time/framework collections have none.
+    pub authorization_version: Option<AuthorizationVersion>,
     /// The definition.
     pub spec: CollectionSpec,
     /// The fields, in order.
@@ -969,6 +982,7 @@ fn resolve(
     }
 
     let collection = Collection {
+        authorization_version: None,
         spec: spec.clone(),
         fields,
         origin,

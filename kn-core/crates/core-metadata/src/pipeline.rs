@@ -40,7 +40,7 @@ use kn_outbox::{EventScope, PendingReceipt};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::actor::Actor;
+use crate::actor::{Actor, UserAuthorization};
 use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks};
@@ -81,6 +81,7 @@ pub struct Pipeline {
     hooks: Arc<Hooks>,
     emitter: Emitter,
     quota: Option<Arc<dyn QuotaRules>>,
+    user_authorization: Option<Arc<dyn UserAuthorization>>,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -215,6 +216,18 @@ impl Pipeline {
             hooks,
             emitter,
             quota: None,
+            user_authorization: None,
+        }
+    }
+
+    /// A request-local clone carrying immutable verified user evidence. The shared pipeline
+    /// remains unchanged; nested hooks inherit this same clone through HookContext.pipeline.
+    /// This never changes Actor::User into a trusted pipeline actor or skips ordinary guards.
+    #[must_use]
+    pub fn with_user_authorization(&self, evidence: Option<Arc<dyn UserAuthorization>>) -> Self {
+        Self {
+            user_authorization: evidence,
+            ..self.clone()
         }
     }
 
@@ -269,6 +282,7 @@ impl Pipeline {
         HookContext {
             collection,
             actor: request.actor,
+            user_authorization: self.user_authorization.as_deref(),
             correlation_id: request.correlation_id,
             registry: &self.registry,
             emitter: &self.emitter,

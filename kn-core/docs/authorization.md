@@ -63,3 +63,12 @@ pause after the revision read while a revoke/field change commits, proving the o
 complete at the old revision and a new load is complete at the new one. Another fixture checks
 that identical names in a foreign tenant do not enter the bound input. These additions still
 need full CI execution and lifecycle wiring; no request path uses a loader fallback.
+
+Runtime seams prepare atomic metadata/policy bundles: an internal revision/hash stamp follows
+each resolved Collection, and Engine can read immutable tenant metadata through a typed source.
+A request-local Pipeline/Engine clone can carry immutable verified user evidence into nested
+hooks. Actor::User and Request stay unchanged; this evidence cannot elevate an ordinary API
+actor or skip read-only/protected metadata guards. The shared pipeline retains no caller facts.
+An interleaved-user fixture asserts that each clone retains only its own identity/admin fact.
+These seams are not yet wired into production; missing/mismatched evidence enforcement and
+full controller/realtime integration remain required before P2/14 completion.

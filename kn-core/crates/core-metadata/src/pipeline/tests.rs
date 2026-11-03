@@ -771,3 +771,89 @@ async fn quota_stage_fails_closed(pool: PgPoolOptions, connect: PgConnectOptions
             .unwrap();
     }
 }
+
+#[tokio::test]
+async fn interleaved_request_clones_never_share_user_authorization_evidence() {
+    #[derive(Debug)]
+    struct Evidence {
+        tenant: kn_db::TenantId,
+        user: Uuid,
+        admin: bool,
+    }
+    impl UserAuthorization for Evidence {
+        fn tenant(&self) -> kn_db::TenantId {
+            self.tenant
+        }
+        fn user(&self) -> Uuid {
+            self.user
+        }
+        fn platform_admin(&self) -> bool {
+            self.admin
+        }
+        fn authorization_version(&self) -> core_model::AuthorizationVersion {
+            core_model::AuthorizationVersion {
+                generation: 1,
+                input_hash: [1; 32],
+            }
+        }
+    }
+    let registry = crate::testing::test_registry();
+    let global = Pipeline::new(
+        registry.clone(),
+        Arc::new(Hooks::default()),
+        Emitter::new(kn_outbox::Outbox::new(), || None),
+    );
+    let tenant = kn_db::TenantId::generate();
+    let first = Uuid::now_v7();
+    let second = Uuid::now_v7();
+    let first_pipeline = global.with_user_authorization(Some(Arc::new(Evidence {
+        tenant,
+        user: first,
+        admin: true,
+    })));
+    let second_pipeline = global.with_user_authorization(Some(Arc::new(Evidence {
+        tenant,
+        user: second,
+        admin: false,
+    })));
+    let check = |pipeline: Pipeline, user: Uuid, admin| async move {
+        let actor = Actor::User {
+            tenant_id: tenant,
+            user_id: user,
+        };
+        let request = Request {
+            actor: &actor,
+            correlation_id: None,
+        };
+        tokio::task::yield_now().await;
+        let context = pipeline.context(pipeline.registry().get("tools").unwrap(), &request);
+        let evidence = context.user_authorization.unwrap();
+        assert_eq!(evidence.tenant(), tenant);
+        assert_eq!(evidence.user(), user);
+        assert_eq!(evidence.platform_admin(), admin);
+        assert!(
+            context.actor.is_api_caller(),
+            "verified evidence never promotes the actor"
+        );
+        tokio::task::yield_now().await;
+        assert_eq!(context.user_authorization.unwrap().user(), user);
+    };
+    tokio::join!(
+        check(first_pipeline, first, true),
+        check(second_pipeline, second, false)
+    );
+    let actor = Actor::User {
+        tenant_id: tenant,
+        user_id: first,
+    };
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    assert!(
+        global
+            .context(registry.get("tools").unwrap(), &request)
+            .user_authorization
+            .is_none()
+    );
+}

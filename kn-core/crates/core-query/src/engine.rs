@@ -2,15 +2,16 @@
 //! `GET` and the writes in the request's `TenantTx`, and maps database errors by kind (C23).
 //! Every statement runs in the transaction it is given; the caller commits.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use core_metadata::history::{self, Change, RecordAccess, Version};
 use core_metadata::messages::render;
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{FieldError, Pipeline, Request, WriteError, Written};
-use core_model::{Collection, Origin};
+use core_model::{AuthorizationVersion, Collection, Origin};
 use core_storage::UserCollections;
-use core_storage::definition;
+use core_storage::definition::{self, UserCollection};
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
 use sqlx::{Postgres, QueryBuilder};
@@ -81,11 +82,35 @@ pub struct DeleteOptions<'a> {
     pub cascade_max: u64,
 }
 
+/// One complete tenant metadata snapshot, published atomically with authorization policies.
+#[derive(Clone, Debug)]
+pub struct MetadataSnapshot {
+    /// Its durable revision/fingerprint; each resolved collection carries this stamp.
+    pub version: AuthorizationVersion,
+    /// User definitions from the same repeatable snapshot as the compiler inputs.
+    pub collections: BTreeMap<String, Arc<UserCollection>>,
+}
+
+impl MetadataSnapshot {
+    /// Inverse relationships derived solely from this same immutable metadata bundle.
+    pub fn to_many(&self, name: &str) -> Vec<core_model::ToMany> {
+        Engine::to_many_in(self.collections.values(), name)
+    }
+}
+
+/// Read-only typed access to the usable authorization bundle's served metadata. There is no
+/// request-side loader; absence is an authorization refusal until lifecycle resynchronizes.
+pub trait CollectionSnapshotSource: std::fmt::Debug + Send + Sync {
+    /// The currently usable complete metadata bundle for this tenant.
+    fn snapshot(&self, tenant: kn_db::TenantId) -> Option<Arc<MetadataSnapshot>>;
+}
+
 /// The record engine.
 #[derive(Clone, Debug)]
 pub struct Engine {
     pipeline: Pipeline,
     users: UserCollections,
+    authorized_metadata: Option<Arc<dyn CollectionSnapshotSource>>,
 }
 
 /// The ETag of a record (R29): `"` + base64url without padding of `updatedAt` as served + `"`.
@@ -291,7 +316,28 @@ fn decode(collection: &Collection, rows: &[String]) -> Result<Vec<Record>, Engin
 impl Engine {
     /// An engine writing through `pipeline`, with the user collections of `users`.
     pub fn new(pipeline: Pipeline, users: UserCollections) -> Self {
-        Self { pipeline, users }
+        Self {
+            pipeline,
+            users,
+            authorized_metadata: None,
+        }
+    }
+
+    /// Uses the authorization controller's immutable served metadata. The service wires this
+    /// once; this is not an operator setting or a request-side cache-fill path.
+    #[must_use]
+    pub fn with_metadata_source(mut self, source: Arc<dyn CollectionSnapshotSource>) -> Self {
+        self.authorized_metadata = Some(source);
+        self
+    }
+
+    /// A request-local engine/pipeline clone with verified immutable user evidence.
+    #[must_use]
+    pub fn with_user_authorization(&self, evidence: Option<Arc<dyn core_metadata::UserAuthorization>>) -> Self {
+        Self {
+            pipeline: self.pipeline.with_user_authorization(evidence),
+            ..self.clone()
+        }
     }
 
     /// The write pipeline.
@@ -304,12 +350,23 @@ impl Engine {
     /// no tenant collection.
     pub async fn resolve(&self, tx: &mut TenantTx<'_>, name: &str, fresh: Fresh) -> Result<Resolved, EngineError> {
         let registry = self.pipeline.registry();
+        let authorized = self
+            .authorized_metadata
+            .as_ref()
+            .map(|source| {
+                source
+                    .snapshot(tx.tenant())
+                    .ok_or_else(|| EngineError::Write(WriteError::Forbidden("Access denied".into())))
+            })
+            .transpose()?;
         if let Some(collection) = registry.get(name) {
             if collection.origin == Origin::Platform {
                 return Err(EngineError::CollectionNotFound(name.to_owned()));
             }
+            let mut collection = collection.clone();
+            collection.authorization_version = authorized.as_ref().map(|snapshot| snapshot.version);
             return Ok(Resolved {
-                collection: collection.clone(),
+                collection,
                 definition: None,
             });
         }
@@ -319,10 +376,13 @@ impl Engine {
             _ => EngineError::internal(error),
         };
         let user = match fresh {
-            Fresh::Registry => match self.users.get(tx.tenant(), name) {
-                Some(user) => Some((*user).clone()),
-                // A name the registry does not know yet: the database decides (C21).
-                None => definition::load_by_name(tx, name, false).await.map_err(from_database)?,
+            Fresh::Registry => match &authorized {
+                Some(snapshot) => snapshot.collections.get(name).map(|user| (**user).clone()),
+                None => match self.users.get(tx.tenant(), name) {
+                    Some(user) => Some((*user).clone()),
+                    // Framework users retain C21; the authorization source never fills here.
+                    None => definition::load_by_name(tx, name, false).await.map_err(from_database)?,
+                },
             },
             Fresh::Database { lock } => definition::load_by_name(tx, name, lock).await.map_err(from_database)?,
         };
@@ -334,7 +394,11 @@ impl Engine {
             .map_err(|problems| EngineError::internal(problems.join("; ")))?;
         // Spec p2/03 → Inverse name contract, item 7: the to-many relationships the tenant's
         // reference fields give this collection, from the user-collection registry (rule 3).
-        collection.to_many = self.to_many(tx.tenant(), name);
+        collection.to_many = match &authorized {
+            Some(snapshot) => snapshot.to_many(name),
+            None => self.to_many(tx.tenant(), name),
+        };
+        collection.authorization_version = authorized.as_ref().map(|snapshot| snapshot.version);
         Ok(Resolved {
             collection,
             definition: Some(Definition {
@@ -348,8 +412,14 @@ impl Engine {
     /// field of an active user collection that targets it with an `inverseName`, in name order.
     fn to_many(&self, tenant: kn_db::TenantId, name: &str) -> Vec<core_model::ToMany> {
         let snapshot = self.users.snapshot();
-        let mut found: Vec<core_model::ToMany> = snapshot
-            .of(tenant)
+        Self::to_many_in(snapshot.of(tenant), name)
+    }
+
+    fn to_many_in<'a>(
+        collections: impl Iterator<Item = &'a Arc<UserCollection>>,
+        name: &str,
+    ) -> Vec<core_model::ToMany> {
+        let mut found: Vec<core_model::ToMany> = collections
             .filter(|child| child.active)
             .flat_map(|child| {
                 child.fields.iter().filter_map(move |field| {
