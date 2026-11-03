@@ -70,6 +70,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 
 | Test | Inventory rows |
 |---|---|
+| `tests/picklists.spec.ts` | `core.metadata.picklists`, `core.metadata.extended-field-types` |
 | `tests/tenants.spec.ts` | `core.tenancy.tenants` |
 | `tests/users.spec.ts` | `core.identity-data.users` |
 | `tests/me.spec.ts` | `core.identity-data.me` |
@@ -683,3 +684,9 @@ operation kn-protocol's OpenAPI lists against JSON:API 1.1, without a case per r
 KN_PHASE=2 KN_SLICES=p2/40 npx playwright test tests/jsonapi-conformance.spec.ts --grep "the checker"   # no stack
 KN_PHASE=2 npx playwright test tests/jsonapi-conformance.spec.ts                                         # a stack with p2/40
 ```
+
+### Slice p2/15 (draft)
+
+`tests/picklists.spec.ts` adds nine black-box cases gated with `forSlice('p2/15')`.
+Typecheck/list validation only; not run against an implemented stack. Member/isolation case
+requires MEMBER_TOKEN and TENANT_B credentials. Spec requires Craig review before implementation.

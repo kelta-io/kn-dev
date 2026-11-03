@@ -196,6 +196,7 @@
     - "e2e:journeys/record-parity.spec.ts › * › create through the form persists every field type"
     - "kn-dev:acceptance/api/tests/field-type-records.spec.ts"
     - "kn-dev:acceptance/api/tests/field-types.spec.ts"
+    - "kn-dev:acceptance/api/tests/picklists.spec.ts"
   notes: |
     planned: slice p2/05
     Each entry's storage type and parameters are in spec p1/03 Appendix B. `CURRENCY` and `GEOLOCATION` need companion columns and `FORMULA` and `ROLLUP_SUMMARY` have no storage type (spec p1/03 Q3); `ENCRYPTED` stores `bytes`, `MULTI_PICKLIST` a `string` with `many`.
@@ -255,6 +256,7 @@
     - "kn-acc:api/tests/endpoints/data-picklists.spec.ts › Endpoint index: picklists › DELETE /api/global-picklists/{id}"
     - "kn-acc:api/tests/endpoints/data-picklists.spec.ts › Endpoint index: picklists › POST /api/picklist-values"
     - "kn-acc:ui/tests/admin/customization/picklists.spec.ts"
+    - "kn-dev:acceptance/api/tests/picklists.spec.ts"
   notes: |
     planned: slice p2/15
 
