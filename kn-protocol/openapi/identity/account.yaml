@@ -72,6 +72,7 @@ paths:
                         currentPassword: { type: string, minLength: 1, description: "A secret: never logged." }
                         newPassword: { type: string, minLength: 1, description: "A secret: never logged." }
       responses:
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '201':
           description: Changed.
           headers:
@@ -126,6 +127,16 @@ paths:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/Errors' }
 components:
+  responses:
+    PayloadTooLarge:
+      description: 'PAYLOAD_TOO_LARGE: the body exceeds the tenant effective edge.request.max-body-bytes limit (p2/13).'
+      headers:
+        Cache-Control: { schema: { const: no-store } }
+        Connection: { schema: { const: close } }
+        X-Request-Id: { schema: { type: string } }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
   schemas:
     Errors: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
     PasswordChangeData:

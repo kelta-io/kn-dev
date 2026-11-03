@@ -125,3 +125,9 @@ Planned:
 
 MIT (see `LICENSE`), so that a third-party module in any language can implement the protocol.
 This matches today's module protocol and SDKs (kelta-io/kelta#2131).
+
+Phase 2 slice 13 adds live edge robots/DNS settings and identity hashing/sweep settings,
+narrows authorization requests to 2048–4096 bytes (default 4096), and documents identity's
+JSON:API `413` on every request-body operation. Identity page titles use the tenant display
+name (Craig, 2026-11-02), so there is no unused platform product-name setting. Source contracts
+merge before their consumers; tags/releases remain on hold until Phase 2 completion.
