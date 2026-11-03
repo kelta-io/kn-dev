@@ -98,6 +98,18 @@ The shared UI defaults to a compact enterprise workbench: 13px working text, 32p
 
 ## Phase 2 SDK entries
 
+The shared SDK subdirectory packages use exact source `8e85e264e0a59ce506bfbb2bd71e1709ca129eef`,
+matching the verified private Node candidate. This advances only source provenance from the
+prior `9b445c9` pin; the SDK runtime/package manifests are unchanged between those sources.
+The frozen lock's importer, package and nested peer identities all use the same SDK commit.
+
+The main-only manual `source-candidate.yml` caller pins the shared publisher workflow and
+selects TypeScript CI plus frozen pnpm evidence. It builds both shell and setup through the
+normal Dockerfile and retains source/lock/OCI evidence under a unique candidate transport tag.
+It passes only the existing read-only SDK deploy-key pack and uses this repository's package
+token. Hosted candidate publication, final source alignment and the full Phase 2 gate remain
+separate milestones; no Git tag, release or version image alias is created.
+
 Import client/types/helpers from `@kn/sdk`; context/hooks and `recordKeys` from `@kn/sdk/react`.
 `useCollectionDefinition` replaces `useCollectionSchema`. Both SDK entries have host facades;
 the setup MFE takes the React entry from the import map so its context matches the host.
