@@ -142,7 +142,7 @@ mod wiring_tests {
             ),
             (
                 "KN_INTERNAL_TOKEN".to_owned(),
-                "internal-test-token".to_owned(),
+                "internal-token-0123456789abcdefghij".to_owned(),
             ),
             (
                 "KN_ASSERTION_PUBLIC_KEYS".to_owned(),
