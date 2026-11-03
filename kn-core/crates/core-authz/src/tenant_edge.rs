@@ -345,10 +345,18 @@ mod tests {
         let schema: Value =
             serde_json::from_str(include_str!("../schemas/tenant-edge-route-policies.v1.schema.json")).unwrap();
         let value = serde_json::to_value(&doc).unwrap();
-        assert!(
-            core_catalogs::json_schema::validate(&schema, &value, core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT)
-                .is_empty()
-        );
+        let validator = jsonschema::draft202012::options()
+            .should_validate_formats(true)
+            .build(&schema)
+            .unwrap();
+        let errors: Vec<_> = validator.iter_errors(&value).map(|error| error.to_string()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        let mut invalid = value.clone();
+        invalid["tenantId"] = json!("not-a-uuid");
+        assert!(!validator.is_valid(&invalid));
+        invalid = value.clone();
+        invalid["entities"][0]["uid"]["type"] = json!("");
+        assert!(!validator.is_valid(&invalid), "entity uid local refs must be validated");
         assert_eq!(value["generation"], 7);
         assert_eq!(value["tenantId"], input.tenant.as_uuid().to_string());
         assert!(allows(&doc, input.tenant, Some(profile), MANAGE_TENANTS, true));
