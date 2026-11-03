@@ -1,6 +1,6 @@
 # P2.39 — Source candidates and the Phase 2 gate
 
-> **Status:** ⚪ Draft for Craig's review; no implementation in this PR.
+> **Status:** Spec approved by Craig, 2026-11-02; ready to build. This PR contains no implementation or gate-pass claim.
 > **Repos:** kn-dev; image workflow callers in kn-core, kn-identity, kn-edge, kn-shell and
 > kn-notify when available. kn-sdk-web supplies its existing private Node candidate artifact.
 > **Extractor session:** parallel edge_identity_knobs agent, 2026-11-02.
@@ -173,9 +173,9 @@ The official gate never sets KN_SLICES and never accepts local image overrides.
 
 ## 5. Open questions
 
-No unresolved product choice is required to implement the tooling: Craig's standing release
-hold determines the candidate path. Craig reviews this spec and may overturn the concrete
-design choices below before a different session implements it.
+Craig approved this recommended design on 2026-11-02. The standing release hold determines
+the candidate path. The implementer is a different session from the extractor; current
+repository CI, candidate publication and full-gate evidence remain separate milestones.
 
 - **D1. Separate candidate file**, written/checked by the existing distribution tool; keep the
   released distribution untouched until coordinated rollout.
