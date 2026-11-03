@@ -548,11 +548,23 @@ mod tests {
     async fn oauth_and_page_bodies_use_the_live_limit_and_jsonapi_413() {
         let h = crate::testing::harness_with(
             crate::testing::lazy_db(),
-            vec![(crate::settings::MAX_BODY_BYTES, json!(64))],
+            vec![(crate::settings::MAX_BODY_BYTES, json!(128))],
             false,
         )
         .await;
         let tenant = h.tenant("acme").await;
+        h.layers.set_tenant(
+            TenantId::from_uuid(tenant).unwrap(),
+            kn_settings::TenantLayer {
+                tenant_id: tenant,
+                edition: None,
+                values: vec![kn_settings::TenantValue {
+                    key: crate::settings::MAX_BODY_BYTES.to_owned(),
+                    value: json!(64),
+                }],
+            },
+        );
+        let other = h.tenant("other").await;
         let served = crate::testing::Served::start(h.state.clone()).await;
         for path in ["/acme/oauth2/token", "/acme/login", "/acme/claim"] {
             let (status, headers, body) = h
@@ -573,6 +585,16 @@ mod tests {
             assert_eq!(body["errors"][0]["meta"]["path"], path.strip_prefix("/acme").unwrap());
             assert!(body["errors"][0]["meta"]["requestId"].is_string());
         }
+        let (status, _, _) = h
+            .call(
+                &served,
+                other,
+                "POST",
+                "/other/oauth2/token",
+                Some(("application/x-www-form-urlencoded", "x".repeat(65))),
+            )
+            .await;
+        assert_ne!(status, 413, "another tenant inherits the larger platform limit");
         served.stop().await;
     }
 
