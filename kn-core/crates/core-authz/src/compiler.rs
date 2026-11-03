@@ -113,6 +113,19 @@ fn and(left: Value, right: Value) -> Value {
     json!({"&&": {"left": left, "right": right}})
 }
 
+fn action_attribute(action: Action, admin: bool) -> &'static str {
+    match (action, admin) {
+        (Action::Read, false) => "readCollections",
+        (Action::Create, false) => "createCollections",
+        (Action::Edit, false) => "editCollections",
+        (Action::Delete, false) => "deleteCollections",
+        (Action::Read, true) => "adminReadCollections",
+        (Action::Create, true) => "adminCreateCollections",
+        (Action::Edit, true) => "adminEditCollections",
+        (Action::Delete, true) => "adminDeleteCollections",
+    }
+}
+
 fn entity_type(attributes: Value) -> Value {
     json!({"shape": {"type": "Record", "attributes": attributes}})
 }
@@ -126,10 +139,17 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
         "Share".into(),
         entity_type(json!({"target": {"type": "Entity", "name": "Group"}})),
     );
-    types.insert(
-        "Profile".into(),
-        entity_type(json!({"tenant": {"type": "Entity", "name": "Tenant"}})),
-    );
+    let mut profile_attributes =
+        serde_json::Map::from_iter([("tenant".to_owned(), json!({"type": "Entity", "name": "Tenant"}))]);
+    for action in Action::ALL {
+        for admin in [false, true] {
+            profile_attributes.insert(
+                action_attribute(action, admin).to_owned(),
+                json!({"type": "Set", "element": {"type": "String"}}),
+            );
+        }
+    }
+    types.insert("Profile".into(), entity_type(Value::Object(profile_attributes)));
     let mut user = entity_type(json!({
         "tenant": {"type": "Entity", "name": "Tenant"},
         "profile": {"type": "Entity", "name": "Profile"},
@@ -140,7 +160,7 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
     for name in &resources {
         types.insert(
             name.clone(),
-            entity_type(json!({"tenant": {"type": "Entity", "name": "Tenant"}})),
+            entity_type(json!({"tenant": {"type": "Entity", "name": "Tenant"}, "id": {"type": "String"}})),
         );
     }
     let actions: serde_json::Map<String, Value> = Action::ALL
@@ -157,7 +177,7 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
 }
 
 // This is policy generation logic, not a second request-time authorization path. False
-// object flags add no rule; read-only prevents every write rule from being emitted.
+// object flags add no grant; read-only prevents its identity entering any write set.
 fn grants_action(
     profile: &ProfileInput,
     catalog: &[CatalogEntry],
@@ -268,58 +288,41 @@ impl Compiled {
         };
         let schema = schema(resources.values().cloned())?;
         let mut policies = PolicySet::new();
-        for (profile_id, profile) in &input.profiles {
-            for collection in &collections {
-                for action in Action::ALL {
-                    let normal = grants_action(profile, &input.catalog, collection, action, false);
-                    let admin = grants_action(profile, &input.catalog, collection, action, true);
-                    if !normal && !admin {
-                        continue;
-                    }
-                    let principal = json!({"Var": "principal"});
-                    let binding = and(
-                        eq(
-                            attr(principal.clone(), "tenant"),
-                            json!({"Value": {"__entity": entity_ref("Tenant", input.tenant)}}),
-                        ),
-                        eq(
-                            attr(principal.clone(), "profile"),
-                            json!({"Value": {"__entity": entity_ref("Profile", profile_id)}}),
-                        ),
-                    );
-                    let binding = and(
-                        binding,
-                        eq(
-                            attr(attr(principal.clone(), "profile"), "tenant"),
-                            attr(principal.clone(), "tenant"),
-                        ),
-                    );
-                    let binding = if normal {
-                        binding
-                    } else {
-                        and(binding, attr(principal, "platformAdmin"))
-                    };
-                    let kind = resources
-                        .get(&collection.id)
-                        .ok_or_else(|| refuse("missing resource type"))?;
-                    let policy = Policy::from_json(
-                        Some(PolicyId::new(format!(
-                            "p{}c{}{}",
-                            profile_id.simple(),
-                            collection.id.simple(),
-                            action.word()
-                        ))),
-                        json!({
-                            "effect": "permit", "principal": {"op": "All"},
-                            "action": {"op": "==", "entity": entity_ref("Action", action.word())},
-                            "resource": {"op": "==", "entity": entity_ref(kind, collection.id)},
-                            "conditions": [{"kind": "when", "body": binding}],
-                        }),
-                    )
-                    .map_err(refuse)?;
-                    policies.add(policy).map_err(refuse)?;
-                }
-            }
+        // Four constant policies; trusted profile entities carry collection-identity sets.
+        // This keeps decision cost independent of the number of profile/collection grants.
+        for action in Action::ALL {
+            let principal = json!({"Var": "principal"});
+            let resource = json!({"Var": "resource"});
+            let profile = attr(principal.clone(), "profile");
+            let binding = and(
+                eq(
+                    attr(principal.clone(), "tenant"),
+                    json!({"Value": {"__entity": entity_ref("Tenant", input.tenant)}}),
+                ),
+                eq(attr(profile.clone(), "tenant"), attr(principal.clone(), "tenant")),
+            );
+            let binding = and(
+                binding,
+                eq(attr(resource.clone(), "tenant"), attr(principal.clone(), "tenant")),
+            );
+            let contains = |admin| {
+                json!({"contains": {
+                    "left": attr(profile.clone(), action_attribute(action, admin)),
+                    "right": attr(resource.clone(), "id"),
+                }})
+            };
+            let grant = json!({"||": {"left": contains(false),
+                "right": and(attr(principal, "platformAdmin"), contains(true))}});
+            let policy = Policy::from_json(
+                Some(PolicyId::new(format!("record-{}", action.word()))),
+                json!({
+                    "effect": "permit", "principal": {"op": "All"},
+                    "action": {"op": "==", "entity": entity_ref("Action", action.word())},
+                    "resource": {"op": "All"}, "conditions": [{"kind": "when", "body": and(binding, grant)}],
+                }),
+            )
+            .map_err(refuse)?;
+            policies.add(policy).map_err(refuse)?;
         }
         let validation = Validator::new(schema.clone()).validate(&policies, ValidationMode::Strict);
         if !validation.validation_passed() {
@@ -333,12 +336,36 @@ impl Compiled {
         }
         let mut entities = vec![Entity::new_no_attrs(uid("Tenant", input.tenant)?, Default::default())];
         let tenant_reference = RestrictedExpression::new_entity_uid(uid("Tenant", input.tenant)?);
-        let tenant_attr = || [("tenant".to_owned(), tenant_reference.clone())].into_iter().collect();
-        for id in input.profiles.keys() {
-            entities.push(Entity::new(uid("Profile", id)?, tenant_attr(), Default::default()).map_err(refuse)?);
+        let tenant_attr = || -> std::collections::HashMap<String, RestrictedExpression> {
+            [("tenant".to_owned(), tenant_reference.clone())].into_iter().collect()
+        };
+        for (id, profile) in &input.profiles {
+            let mut attributes = tenant_attr();
+            for action in Action::ALL {
+                for admin in [false, true] {
+                    let identities = collections
+                        .iter()
+                        .filter(|collection| {
+                            let normal = grants_action(profile, &input.catalog, collection, action, false);
+                            if admin {
+                                !normal && grants_action(profile, &input.catalog, collection, action, true)
+                            } else {
+                                normal
+                            }
+                        })
+                        .map(|collection| RestrictedExpression::new_string(collection.id.to_string()));
+                    attributes.insert(
+                        action_attribute(action, admin).to_owned(),
+                        RestrictedExpression::new_set(identities),
+                    );
+                }
+            }
+            entities.push(Entity::new(uid("Profile", id)?, attributes, Default::default()).map_err(refuse)?);
         }
         for (id, kind) in &resources {
-            entities.push(Entity::new(uid(kind, id)?, tenant_attr(), Default::default()).map_err(refuse)?);
+            let mut attributes = tenant_attr();
+            attributes.insert("id".to_owned(), RestrictedExpression::new_string(id.to_string()));
+            entities.push(Entity::new(uid(kind, id)?, attributes, Default::default()).map_err(refuse)?);
         }
         let entities = Entities::from_entities(entities, Some(&schema)).map_err(refuse)?;
         Ok(Self {
@@ -396,8 +423,11 @@ impl Compiled {
             Default::default(),
         )
         .map_err(refuse)?;
-        let entities =
-            Entities::from_entities(self.entities.iter().cloned().chain([user]), Some(&self.schema)).map_err(refuse)?;
+        let entities = self
+            .entities
+            .clone()
+            .add_entities([user], Some(&self.schema))
+            .map_err(refuse)?;
         let request = Request::new(
             user_uid,
             uid("Action", action.word())?,
@@ -552,6 +582,11 @@ mod tests {
                 },
             ];
             let compiled = Compiled::compile(&input).unwrap();
+            assert_eq!(
+                compiled.policies.policies().count(),
+                4,
+                "policy count is independent of grant matrix size"
+            );
             for (profile_id, profile) in &input.profiles {
                 let principal = principal(input.tenant, Some(*profile_id));
                 let grants = Grants {

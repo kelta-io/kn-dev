@@ -35,7 +35,7 @@ The next pure compiler increment (`core-authz::compiler`) constructs typed JSON 
 policies and entities; it never interpolates metadata names or values into Cedar source.
 Collection resource types use injective UTF-8 hex names. Strict validation precedes immutable
 snapshot construction. Current profile grants generate exactly the independent record actions;
-read-only collections generate no write permit. Missing/foreign/inactive principals deny, and
+read-only collection identities enter no write grant set. Missing/foreign/inactive principals deny, and
 cached principal permission names do not participate. Effective platform-admin status is a
 separate authenticated fact. Read partial evaluation admits only constant Allow with zero
 residuals/errors; diagnostic errors also deny an apparent direct Allow.
@@ -46,3 +46,10 @@ system/data/read-only collection variants and absent/empty/present permission li
 fixtures cover missing/unknown/foreign/inactive principals, platform-admin separation, metadata
 name encoding/fingerprints, apparent-Allow diagnostics and residual denial. These tests still
 require successful CI execution; the compiler is not yet wired to request paths or NATS.
+
+The record compiler follows the constant-policy identity-set contract (kn-protocol #61):
+exactly four action policies consult generated Profile sets of collection UUID identities.
+Separate extra system sets require the trusted platform-admin fact; ordinary grant sets never
+infer it. Resource identity attributes are built solely by the compiler, with the UUID matching
+the entity UID. No record values enter Cedar. This keeps policy evaluation independent of the
+size of the profile/collection grant matrix while preserving every oracle case.
