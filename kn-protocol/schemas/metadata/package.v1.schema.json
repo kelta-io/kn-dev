@@ -208,6 +208,17 @@
           "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
           "type": "string"
         },
+        "picklist": {
+          "anyOf": [
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Picklist source and optional controller whitelist (spec p2/15)."
+        },
         "reference": {
           "anyOf": [
             {
@@ -286,16 +297,6 @@
           "type": [
             "string",
             "null"
-          ]
-        },
-        "picklist": {
-          "anyOf": [
-            {
-              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json"
-            },
-            {
-              "type": "null"
-            }
           ]
         }
       },
@@ -551,6 +552,16 @@
       ],
       "type": "object"
     },
+    "SelfItemScope": {
+      "description": "The scalar spelling of the existing item-relative scope.",
+      "oneOf": [
+        {
+          "const": "self",
+          "description": "The owning item's natural key is the target's first part.",
+          "type": "string"
+        }
+      ]
+    },
     "Tenancy": {
       "description": "How a collection's rows belong to tenants. There is no shared tenancy (C26) and no child\ntenancy: a child carries `tenant_id` and references its parent by composite key (spec p1/02\nC11).",
       "oneOf": [
@@ -611,27 +622,27 @@
       "type": "object"
     },
     "Within": {
-      "oneOf": [
+      "anyOf": [
         {
-          "type": "string",
-          "enum": [
-            "self"
-          ]
+          "$ref": "#/$defs/SelfItemScope",
+          "description": "The referencing item is the rest of the target's key."
         },
         {
-          "type": "object",
           "additionalProperties": false,
+          "description": "Resolve an owning reference attribute to the target key's first part (p2/15).",
+          "properties": {
+            "attribute": {
+              "description": "The reference attribute on the owning item.",
+              "type": "string"
+            }
+          },
           "required": [
             "attribute"
           ],
-          "properties": {
-            "attribute": {
-              "type": "string",
-              "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
-            }
-          }
+          "type": "object"
         }
-      ]
+      ],
+      "description": "`reference.within`: the value is the last part of the target's natural key (spec p2/08 →\n`x-kn-ref`)."
     }
   },
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/package.v1.schema.json",
@@ -2289,8 +2300,14 @@
                 "type": "string",
                 "x-kn-order": 2
               },
+              "recordValues": {
+                "description": "Values used by picklist dependency whitelists.",
+                "title": "Current record values",
+                "type": "object",
+                "x-kn-order": 7
+              },
               "value": {
-                "description": "The control's value: text, a boolean, a reference's id or null, or parts.",
+                "description": "The control's value: text, a boolean, a reference's id or null, string arrays, or parts.",
                 "title": "Value",
                 "x-kn-bindable": true,
                 "x-kn-order": 1
@@ -2313,7 +2330,7 @@
             ],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -5145,6 +5162,60 @@
       ]
     },
     {
+      "description": "Shared ordered picklist options, resolved by tenant natural key.",
+      "displayField": "displayName",
+      "displayName": "Global picklists",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          }
+        },
+        {
+          "name": "displayName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 255
+          }
+        },
+        {
+          "name": "description",
+          "type": "TEXT"
+        },
+        {
+          "name": "values",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json#/properties/values",
+          "type": "JSON"
+        },
+        {
+          "default": true,
+          "name": "restricted",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "global-picklists",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "global_picklist",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
       "formatVersion": 1,
       "id": "core",
       "settingNamespaces": [
@@ -5230,6 +5301,31 @@
     {
       "collection": "field-types",
       "records": [
+        {
+          "active": true,
+          "aliases": [
+            "picklist"
+          ],
+          "displayName": "Picklist",
+          "key": "PICKLIST",
+          "renderer": "picklist",
+          "search": "exact",
+          "storageType": "string"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "multi_picklist"
+          ],
+          "displayName": "Multi-picklist",
+          "key": "MULTI_PICKLIST",
+          "renderer": "multi_picklist",
+          "search": "exact",
+          "storageConfig": {
+            "many": true
+          },
+          "storageType": "string"
+        },
         {
           "active": true,
           "aliases": [
