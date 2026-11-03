@@ -1,0 +1,75 @@
+name: Source CI verification
+
+# Read-only diagnostic for p2/39. Does not publish, release, deploy or run source code.
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: First-party source repository (kelta-io/kn-...)
+        type: string
+        required: true
+      source_commit:
+        description: Full source commit whose main-push runtime CI must pass
+        type: string
+        required: true
+      runtime:
+        description: Runtime checks required by this source
+        type: choice
+        options: [rust, typescript, typescript-browser]
+        required: true
+      workflow:
+        description: Source CI workflow path
+        type: string
+        default: .github/workflows/ci.yml
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  UV_VERSION: 0.13.1
+  UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: kn-runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+      - name: Python 3.12 and pinned requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Verify actual source checkouts and runtime results
+        timeout-minutes: 3
+        env:
+          # Existing Actions-read gate credential; never print or extract its value.
+          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN || github.token }}
+          SOURCE_REPOSITORY: ${{ inputs.repository }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          SOURCE_RUNTIME: ${{ inputs.runtime }}
+          SOURCE_WORKFLOW: ${{ inputs.workflow }}
+        run: |
+          set -euo pipefail
+          python scripts/candidate_actions.py --repo "$SOURCE_REPOSITORY" --commit "$SOURCE_COMMIT" \
+            --runtime "$SOURCE_RUNTIME" --workflow "$SOURCE_WORKFLOW" > source-ci-proof.json
+          cat source-ci-proof.json
+      - name: Retain verified proof
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: source-ci-proof-${{ inputs.source_commit }}
+          path: source-ci-proof.json
+          if-no-files-found: error
+          retention-days: 30
