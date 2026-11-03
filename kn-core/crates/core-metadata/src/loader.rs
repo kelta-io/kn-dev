@@ -1087,9 +1087,10 @@ impl Loader {
     }
 
     /// [`Loader::apply_platform_content`] of another package: a system module's package (spec
-    /// p1/04 Q5), which carries platform content only, applied to the registry's declared platform
+    /// p1/04 Q5), applied to the registry's declared platform
     /// resources with its own provenance (`package_key` = its id) and owner (`module:<id>`). Run
-    /// [`crate::checks::platform_package_problems`] on it first.
+    /// [`crate::checks::platform_package_problems`] on it first. Any tenant content must already
+    /// belong to the checked compiled registry graph and is installed separately by the tenant loader.
     pub async fn apply_package_platform_content(
         &self,
         db: &Db,

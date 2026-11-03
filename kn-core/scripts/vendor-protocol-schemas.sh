@@ -20,6 +20,7 @@ files=(
   ui/ui-route-target.v1.schema.json
   metadata/unique-constraints.v1.schema.json
   metadata/picklist-options.v1.schema.json
+  settings/definition-schema.v1.schema.json
   config/config-type-schema.v1.schema.json
   metadata/collection-type-schema.v1.schema.json
   config/canonical-vectors.json
@@ -28,6 +29,7 @@ files=(
 if [[ "$ref" == origin/* ]]; then
   git -C "$protocol" fetch --quiet origin
 fi
+git -C "$protocol" rev-parse --verify "$ref^{commit}" >/dev/null
 for file in "${files[@]}"; do
   mkdir -p "schemas/$(dirname "$file")"
   git -C "$protocol" show "$ref:schemas/$file" > "schemas/$file"

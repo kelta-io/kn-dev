@@ -41,6 +41,9 @@ global-picklists defaults picklists
 global-picklists validator picklists
 global-picklists validator reference-guard
 global-picklists delete-guard reference-guard
+message-templates validator message-template
+message-templates validator reference-guard
+message-templates delete-guard reference-guard
 permissions validator reference-guard
 permissions delete-guard reference-guard
 profile-field-permissions validator unique-natural-key

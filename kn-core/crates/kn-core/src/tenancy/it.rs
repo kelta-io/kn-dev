@@ -297,9 +297,9 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
         6,
         "every built-in profile but Minimum Access holds one: {profiles:?}"
     );
-    assert_eq!(grants.len(), 29, "the row is the grant (spec p2/04 R3): only held rows");
+    assert_eq!(grants.len(), 31, "the row is the grant (spec p2/04 R3): only held rows");
     let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
-    assert_eq!(admin_grants, 15);
+    assert_eq!(admin_grants, 17);
     assert!(
         grants.iter().all(|(_, name)| name != "MANAGE_TENANTS"),
         "no profile row names the grant (C10)"

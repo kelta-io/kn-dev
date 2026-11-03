@@ -1,14 +1,8 @@
-//! The system modules' packages (spec p1/04 Q5; spec p1/10 → Sources, Settings): kn-edge,
-//! kn-identity and kn-shell (spec p1/11: its routes only) have no `migrate` of their own in
-//! Phase 1, so kn-core's carries their package files and is their one writer. Phase 4's module
-//! manifests replace this.
-//!
-//! The files under `metadata/system-modules/<id>/` are copies of kn-protocol's
-//! `packages/system-modules/<id>/` (`scripts/vendor-system-modules.sh` refreshes them); kn-protocol
-//! is the source. A module's metadata package (`package.json` and `platform/*.json`) carries
-//! platform content only: the [`LOAD_STEP`] step applies it with the loader's platform-content
-//! rule, owner `module:<id>`. Its edge files (`routes.json`, `route-policies.cedar`) are read by
-//! [`crate::edge`].
+//! Compiled system-module metadata and routes. Core owns their platform settings and generic
+//! tenant config tables, even when a module has its own runtime schema/migrate (kn-notify).
+//! Files are vendored from kn-protocol; the registry checks the combined tenant graph, the Core
+//! loader preserves each package's tenant provenance, and [`LOAD_STEP`] applies platform content.
+//! Phase 4's module manifests replace this explicitly compiled list.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -39,7 +33,7 @@ pub struct SystemModule {
 
 /// Every vendored system module, in apply order. A test checks that the files are exactly the
 /// contents of `metadata/system-modules/`.
-pub const MODULES: [SystemModule; 3] = [
+pub const MODULES: [SystemModule; 4] = [
     SystemModule {
         id: "kn-edge",
         package: &[
@@ -70,6 +64,37 @@ pub const MODULES: [SystemModule; 3] = [
             ),
         ],
         routes: Some(include_str!("../../../metadata/system-modules/kn-identity/routes.json")),
+        route_policies: None,
+    },
+    SystemModule {
+        id: "kn-notify",
+        package: &[
+            (
+                "package.json",
+                include_str!("../../../metadata/system-modules/kn-notify/package.json"),
+            ),
+            (
+                "platform/setting-definitions.json",
+                include_str!("../../../metadata/system-modules/kn-notify/platform/setting-definitions.json"),
+            ),
+            (
+                "collections/message-templates.json",
+                include_str!("../../../metadata/system-modules/kn-notify/collections/message-templates.json"),
+            ),
+            (
+                "records/message-templates.json",
+                include_str!("../../../metadata/system-modules/kn-notify/records/message-templates.json"),
+            ),
+            (
+                "records/permissions.json",
+                include_str!("../../../metadata/system-modules/kn-notify/records/permissions.json"),
+            ),
+            (
+                "records/profile-system-permissions.json",
+                include_str!("../../../metadata/system-modules/kn-notify/records/profile-system-permissions.json"),
+            ),
+        ],
+        routes: Some(include_str!("../../../metadata/system-modules/kn-notify/routes.json")),
         route_policies: None,
     },
     SystemModule {
@@ -262,10 +287,17 @@ mod tests {
         let registry = crate::wiring::registry().unwrap();
         let packages = packages(&registry).unwrap();
         let ids: Vec<&str> = packages.iter().map(Package::key).collect();
-        assert_eq!(ids, ["kn-edge", "kn-identity", "kn-shell"]);
-        assert!(packages[2].manifest.setting_namespaces.is_empty());
-        assert!(core_settings::definitions::of_package(&packages[2]).is_empty());
-        for (package, namespace) in packages.iter().zip(["edge", "identity"]) {
+        assert_eq!(ids, ["kn-edge", "kn-identity", "kn-notify", "kn-shell"]);
+        let mut altered = packages[2].clone();
+        altered.hash.push('a');
+        assert!(
+            core_metadata::checks::platform_package_problems(&registry, &altered)
+                .iter()
+                .any(|problem| problem.contains("checked compiled registry package"))
+        );
+        assert!(packages[3].manifest.setting_namespaces.is_empty());
+        assert!(core_settings::definitions::of_package(&packages[3]).is_empty());
+        for (package, namespace) in packages.iter().zip(["edge", "identity", "notify"]) {
             assert_eq!(package.manifest.setting_namespaces, [namespace]);
             let definitions = core_settings::definitions::of_package(package);
             assert!(!definitions.is_empty());

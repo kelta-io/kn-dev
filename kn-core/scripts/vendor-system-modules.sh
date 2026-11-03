@@ -21,6 +21,13 @@ files=(
   kn-identity/package.json
   kn-identity/routes.json
   kn-identity/platform/setting-definitions.json
+  kn-notify/package.json
+  kn-notify/routes.json
+  kn-notify/platform/setting-definitions.json
+  kn-notify/collections/message-templates.json
+  kn-notify/records/message-templates.json
+  kn-notify/records/permissions.json
+  kn-notify/records/profile-system-permissions.json
   kn-shell/package.json
   kn-shell/routes.json
 )
@@ -28,6 +35,7 @@ files=(
 if [[ "$ref" == origin/* ]]; then
   git -C "$protocol" fetch --quiet origin
 fi
+git -C "$protocol" rev-parse --verify "$ref^{commit}" >/dev/null
 for file in "${files[@]}"; do
   mkdir -p "$dest/$(dirname "$file")"
   git -C "$protocol" show "$ref:packages/system-modules/$file" > "$dest/$file"

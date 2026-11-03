@@ -24,6 +24,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`profile-field-permissions`](#profile-field-permissions) | `profile_field_permission` | core package | `config` |
 | [`ui-setup-categories`](#ui-setup-categories) | `ui_setup_category` | core package | `config` |
 | [`ui-routes`](#ui-routes) | `ui_route` | core package | `config` |
+| [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
 
@@ -365,6 +366,27 @@ UI routes · table `ui_route` · core package · kind `config` · tenancy `tenan
 | `setupCategory` | `STRING` | `setup_category` | ≤ 100 chars | A ui-setup-categories name: the route is a setup hub entry. |
 | `enabled` | `BOOLEAN` | `enabled` | default `true` | A disabled row is not routed. |
 | `sortOrder` | `INTEGER` | `sort_order` | default `0` | Order on the setup hub and in collisions. |
+
+## `message-templates`
+
+Tenant email templates; packaged defaults may be overridden with version history.
+
+Message templates · table `message_template` · kn-notify package · kind `config` · tenancy `tenant` · natural key `key`, `locale`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `key` | `STRING` | `key` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$` |  |
+| `locale` | `STRING` | `locale` | required, ≤ 35 chars, pattern `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$` | Authored spelling is retained; variants of a key are unique ignoring locale case. |
+| `name` | `STRING` | `name` | required, ≤ 200 chars |  |
+| `description` | `TEXT` | `description` | ≤ 2000 chars |  |
+| `subject` | `STRING` | `subject` | required, ≤ 500 chars |  |
+| `html` | `TEXT` | `html` | required, ≤ 524288 chars |  |
+| `text` | `TEXT` | `text` | ≤ 524288 chars |  |
+| `variables` | `JSON` | `variables` | required | Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots. |
 
 # Platform resources
 
