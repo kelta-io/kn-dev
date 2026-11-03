@@ -1,0 +1,340 @@
+//! Tenant snapshot publication barrier (p2/14).
+//!
+//! This state machine is independent of SQL and NATS. The config follower owns mutation;
+//! request paths can only evaluate through [`Snapshots::with_current`]. A retained snapshot
+//! is diagnostic data after invalidation, never an authorization fallback.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, RwLock};
+
+use kn_db::TenantId;
+
+/// Largest revision JSON can transport without loss.
+pub const MAX_GENERATION: u64 = 9_007_199_254_740_991;
+
+/// A durable committed tenant revision, bounded by the protocol.
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Generation(u64);
+
+impl Generation {
+    /// Refuses negative and non-JSON-safe database values.
+    pub fn new(value: i64) -> Option<Self> {
+        u64::try_from(value).ok().filter(|v| *v <= MAX_GENERATION).map(Self)
+    }
+
+    /// The wire value.
+    pub fn value(self) -> u64 {
+        self.0
+    }
+}
+
+/// Fingerprint of the complete authorization-relevant input and served metadata.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InputHash(pub [u8; 32]);
+
+/// The registry metadata served with an authorization generation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MetadataVersion {
+    /// Durable revision read in the same repeatable snapshot.
+    pub generation: Generation,
+    /// Complete deterministic authorization input fingerprint.
+    pub input_hash: InputHash,
+}
+
+/// A build's captured tenant, follower epoch and minimum revision. Only this registry
+/// creates tickets; a request path cannot manufacture a usable generation.
+#[derive(Clone, Copy, Debug)]
+pub struct BuildTicket {
+    tenant: TenantId,
+    epoch: u64,
+    watermark: Generation,
+}
+
+#[derive(Debug)]
+struct Installed<T> {
+    metadata: MetadataVersion,
+    value: Arc<T>,
+}
+
+#[derive(Debug)]
+struct TenantState<T> {
+    watermark: Generation,
+    usable: bool,
+    installed: Option<Installed<T>>,
+    served_metadata: Option<MetadataVersion>,
+}
+
+impl<T> Default for TenantState<T> {
+    fn default() -> Self {
+        Self {
+            watermark: Generation::default(),
+            usable: false,
+            installed: None,
+            served_metadata: None,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct State<T> {
+    epoch: u64,
+    follower_ready: bool,
+    tenants: BTreeMap<TenantId, TenantState<T>>,
+}
+
+/// Shared publication and decision gate. Mutation belongs exclusively to config handlers
+/// and their startup/reconnect lifecycle; no lazy/request-side loader exists.
+#[derive(Debug)]
+pub struct Snapshots<T> {
+    state: RwLock<State<T>>,
+}
+
+impl<T> Default for Snapshots<T> {
+    fn default() -> Self {
+        Self {
+            state: RwLock::new(State {
+                epoch: 0,
+                follower_ready: false,
+                tenants: BTreeMap::new(),
+            }),
+        }
+    }
+}
+
+impl<T> Snapshots<T> {
+    /// Marks an observed transport disconnect or replay gap. This closes all decisions
+    /// before any rebuild can run. Poison or epoch exhaustion stays permanently closed.
+    pub fn follower_lost(&self) {
+        if let Ok(mut state) = self.state.write() {
+            state.follower_ready = false;
+            if let Some(epoch) = state.epoch.checked_add(1) {
+                state.epoch = epoch;
+            }
+            for tenant in state.tenants.values_mut() {
+                tenant.usable = false;
+            }
+        }
+    }
+
+    /// Opens compilation after the transport has resynchronized. This never makes old
+    /// snapshots usable: each tenant still needs authoritative input and metadata publication.
+    pub fn follower_resynchronized(&self) {
+        if let Ok(mut state) = self.state.write() {
+            // At exhaustion no old ticket can ever safely be reused.
+            if state.epoch != u64::MAX {
+                state.follower_ready = true;
+            }
+        }
+    }
+
+    /// Observes an invalidation before starting any asynchronous work. Duplicate/older
+    /// deliveries cannot lower a watermark or reopen a previously invalidated generation.
+    pub fn invalidate(&self, tenant: TenantId, generation: Generation) {
+        if let Ok(mut state) = self.state.write() {
+            let tenant = state.tenants.entry(tenant).or_default();
+            tenant.watermark = tenant.watermark.max(generation);
+            tenant.usable = false;
+        }
+    }
+
+    /// Captures the build barrier in a ready follower epoch. Startup/new-tenant lifecycle
+    /// must first observe its authoritative revision through [`Self::invalidate`].
+    pub fn begin_build(&self, tenant: TenantId) -> Option<BuildTicket> {
+        let state = self.state.read().ok()?;
+        if !state.follower_ready {
+            return None;
+        }
+        Some(BuildTicket {
+            tenant,
+            epoch: state.epoch,
+            watermark: state.tenants.get(&tenant)?.watermark,
+        })
+    }
+
+    /// Records the actual served registry pair. A change immediately closes authorization
+    /// until the matching complete snapshot is published.
+    pub fn metadata_served(&self, tenant: TenantId, metadata: MetadataVersion) {
+        if let Ok(mut state) = self.state.write() {
+            let tenant = state.tenants.entry(tenant).or_default();
+            if tenant.served_metadata != Some(metadata) {
+                tenant.usable = false;
+                tenant.served_metadata = Some(metadata);
+            }
+        }
+    }
+
+    /// Atomically publishes a complete schema/entities/policy value only when its snapshot
+    /// revision meets every current barrier. Refusal leaves admission closed.
+    pub fn publish(&self, ticket: BuildTicket, metadata: MetadataVersion, value: T) -> bool {
+        let Ok(mut state) = self.state.write() else {
+            return false;
+        };
+        if !state.follower_ready || state.epoch != ticket.epoch {
+            return false;
+        }
+        let Some(tenant) = state.tenants.get_mut(&ticket.tenant) else {
+            return false;
+        };
+        if metadata.generation < ticket.watermark
+            || metadata.generation < tenant.watermark
+            || tenant.served_metadata != Some(metadata)
+            || tenant
+                .installed
+                .as_ref()
+                .is_some_and(|old| metadata.generation < old.metadata.generation)
+        {
+            return false;
+        }
+        tenant.installed = Some(Installed {
+            metadata,
+            value: Arc::new(value),
+        });
+        tenant.usable = true;
+        true
+    }
+
+    /// Evaluates only while the follower and tenant remain usable and the resolved
+    /// collection's metadata matches. The read lock covers the decision itself, so an Arc
+    /// fetched before invalidation cannot authorize afterwards. No snapshot escapes.
+    pub fn with_current<R>(
+        &self,
+        tenant: TenantId,
+        metadata: MetadataVersion,
+        decide: impl FnOnce(&T) -> R,
+    ) -> Option<R> {
+        let state = self.state.read().ok()?;
+        if !state.follower_ready {
+            return None;
+        }
+        let tenant = state.tenants.get(&tenant)?;
+        let installed = tenant.installed.as_ref()?;
+        if !tenant.usable
+            || installed.metadata != metadata
+            || tenant.served_metadata != Some(metadata)
+            || installed.metadata.generation < tenant.watermark
+        {
+            return None;
+        }
+        Some(decide(&installed.value))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use uuid::Uuid;
+
+    fn tenant() -> TenantId {
+        TenantId::from_uuid(Uuid::now_v7()).unwrap()
+    }
+
+    fn metadata(revision: i64, hash: u8) -> MetadataVersion {
+        MetadataVersion {
+            generation: Generation::new(revision).unwrap(),
+            input_hash: InputHash([hash; 32]),
+        }
+    }
+
+    fn install(snapshots: &Snapshots<bool>, tenant: TenantId, pair: MetadataVersion, allowed: bool) {
+        snapshots.invalidate(tenant, pair.generation);
+        let ticket = snapshots.begin_build(tenant).unwrap();
+        snapshots.metadata_served(tenant, pair);
+        assert!(snapshots.publish(ticket, pair, allowed));
+    }
+
+    #[test]
+    fn generation_refuses_negative_and_non_json_safe_values() {
+        assert!(Generation::new(-1).is_none());
+        assert_eq!(Generation::new(0).unwrap().value(), 0);
+        assert_eq!(Generation::new(MAX_GENERATION as i64).unwrap().value(), MAX_GENERATION);
+        assert!(Generation::new(MAX_GENERATION as i64 + 1).is_none());
+    }
+
+    #[test]
+    fn older_build_cannot_reopen_revoked_generation() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        let old = metadata(4, 1);
+        install(&snapshots, tenant, old, true);
+        let slow = snapshots.begin_build(tenant).unwrap();
+        snapshots.invalidate(tenant, Generation::new(5).unwrap());
+        assert_eq!(snapshots.with_current(tenant, old, |v| *v), None);
+        assert!(!snapshots.publish(slow, old, true));
+        let current = metadata(5, 2);
+        install(&snapshots, tenant, current, false);
+        assert!(!snapshots.publish(slow, old, true));
+        assert_eq!(snapshots.with_current(tenant, current, |v| *v), Some(false));
+    }
+
+    #[test]
+    fn matching_registry_is_required_before_publication_and_each_decision() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        let pair = metadata(3, 1);
+        snapshots.invalidate(tenant, pair.generation);
+        let ticket = snapshots.begin_build(tenant).unwrap();
+        assert!(!snapshots.publish(ticket, pair, true));
+        snapshots.metadata_served(tenant, metadata(3, 2));
+        assert!(!snapshots.publish(ticket, pair, true));
+        snapshots.metadata_served(tenant, pair);
+        assert!(snapshots.publish(ticket, pair, true));
+        assert_eq!(snapshots.with_current(tenant, metadata(3, 2), |v| *v), None);
+        snapshots.metadata_served(tenant, metadata(4, 1));
+        assert_eq!(snapshots.with_current(tenant, pair, |v| *v), None);
+    }
+
+    #[test]
+    fn disconnect_before_revoke_denies_until_current_resync() {
+        let snapshots = Snapshots::default();
+        let tenant = tenant();
+        let pair = metadata(1, 1);
+        assert!(snapshots.begin_build(tenant).is_none());
+        snapshots.follower_resynchronized();
+        install(&snapshots, tenant, pair, true);
+        let old_epoch = snapshots.begin_build(tenant).unwrap();
+        snapshots.follower_lost();
+        assert_eq!(snapshots.with_current(tenant, pair, |v| *v), None);
+        assert!(!snapshots.publish(old_epoch, pair, true));
+        snapshots.invalidate(tenant, Generation::new(2).unwrap());
+        snapshots.follower_resynchronized();
+        assert!(!snapshots.publish(old_epoch, pair, true));
+        assert_eq!(snapshots.with_current(tenant, pair, |v| *v), None);
+        install(&snapshots, tenant, metadata(2, 2), false);
+        assert_eq!(snapshots.with_current(tenant, metadata(2, 2), |v| *v), Some(false));
+    }
+
+    #[test]
+    fn duplicate_and_out_of_order_notifications_never_lower_watermark() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        snapshots.invalidate(tenant, Generation::new(9).unwrap());
+        snapshots.invalidate(tenant, Generation::new(8).unwrap());
+        let ticket = snapshots.begin_build(tenant).unwrap();
+        snapshots.metadata_served(tenant, metadata(8, 1));
+        assert!(!snapshots.publish(ticket, metadata(8, 1), true));
+        install(&snapshots, tenant, metadata(9, 2), false);
+        snapshots.invalidate(tenant, Generation::new(9).unwrap());
+        assert_eq!(snapshots.with_current(tenant, metadata(9, 2), |v| *v), None);
+        assert!(!snapshots.publish(ticket, metadata(8, 1), true));
+    }
+
+    #[test]
+    fn tenant_invalidation_does_not_rebuild_or_authorize_another_tenant() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let a = tenant();
+        let b = tenant();
+        let pair = metadata(1, 1);
+        install(&snapshots, a, pair, true);
+        install(&snapshots, b, pair, false);
+        snapshots.invalidate(a, Generation::new(2).unwrap());
+        assert_eq!(snapshots.with_current(a, pair, |v| *v), None);
+        assert_eq!(snapshots.with_current(b, pair, |v| *v), Some(false));
+        assert_eq!(snapshots.with_current(tenant(), pair, |v| *v), None);
+    }
+}

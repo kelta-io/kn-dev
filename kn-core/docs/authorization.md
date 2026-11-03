@@ -1,0 +1,26 @@
+# Tenant authorization
+
+P2/14 is being implemented against the approved kn-dev specification. This first increment
+adds the publication state machine in `core-authz::snapshot`; it does not yet replace the
+Phase 1 record gate. Object-grant runtime enforcement and the full acceptance gate remain pending.
+
+`Generation` accepts only nonnegative JSON-safe durable revisions. `Snapshots` starts closed.
+The startup/config follower observes an authoritative tenant revision, marks the tenant invalid,
+then captures a build ticket. The complete compiler input must be read in one
+`Db::begin_tenant_read` transaction, and the served collection/field registry must publish the
+same revision/fingerprint before the compiled schema/entities/policies can be published.
+
+A delivered change takes the maximum revision and closes admission before asynchronous work.
+Publication checks the captured follower epoch, current readiness, invalidation watermark,
+installed revision and exact served registry pair under one lock. Failed or older work cannot
+restore admission. Request evaluation runs inside `with_current`, which checks readiness and
+the resolved metadata pair while holding the read lock for the whole decision; no usable
+snapshot handle escapes the gate. An observed disconnect or replay gap invalidates all tenants.
+Reconnect only opens compilation: every tenant still needs a complete authoritative rebuild.
+
+The lifecycle unit regressions cover old-build/revoke ordering, exact registry pairing,
+disconnect-before-revoke and obsolete epochs, duplicate/out-of-order watermarks, safe integer
+bounds and cross-tenant invalidation isolation. Repository SQL/NATS, two-replica and realtime
+integration tests are still required before P2/14 is complete. They must exercise actual health
+transitions, transactional revision/outbox behavior and every entry point named by the spec.
+No Phase 2 tag/release is created before the full phase gate passes.

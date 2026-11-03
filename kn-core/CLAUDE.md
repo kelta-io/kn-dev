@@ -524,3 +524,12 @@ P2/13 uses `kn_routes::ApiPrefixes::contract()` for both route migration and res
 collection names; there is no separate Core prefix copy. `platform.public-base-url` defaults
 to blank. Edge/identity setting packages are copied from protocol #52; all SDK crates use
 one exact unreleased source commit during the Phase 2 tag/release hold.
+
+## P2/14 implementation in progress
+
+`core-authz::snapshot` owns the pure tenant publication barrier: JSON-safe durable revisions,
+maximum invalidation watermark, follower epoch/readiness, served registry fingerprint match,
+and atomic complete-snapshot publication. Decisions execute under `with_current` so invalidated
+handles cannot survive as authorization leases. Only startup/config follower lifecycle may call
+mutation methods; runtime wiring, compiler, transactional revision/outbox and gate integration
+remain pending. See `docs/authorization.md`; this increment is not acceptance completion.
