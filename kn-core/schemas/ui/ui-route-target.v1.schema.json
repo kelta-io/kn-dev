@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-route-target.v1.schema.json",
   "title": "UI route target v1",
-  "description": "What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is a page-component key of the shell's component registry (`kn.record-list`, `core.collection-wizard`), rendered with `params` as props; an unknown key renders a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{\"$route\": \"<parameter>\"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. Phase 2 adds the kinds `view` and `external`.",
+  "description": "What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{\"$route\": \"<parameter>\"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. Phase 2 adds the kinds `view` and `external`.",
   "type": "object",
   "required": [
     "kind",
@@ -20,7 +20,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "description": "A page-component key (`component`) or a route name (`redirect`)."
+      "description": "A `components` key with the placement `route` (`component`) or a route name (`redirect`)."
     },
     "params": {
       "type": "object",
@@ -32,7 +32,7 @@
   },
   "allOf": [
     {
-      "description": "A redirect's `ref` names a route (spec p2/08 → x-kn-ref): an edge of the config graph, and a route a redirect names cannot be deleted. A component's `ref` is a catalog key (slice p2/09 declares it).",
+      "description": "A redirect's `ref` names a route (spec p2/08 → x-kn-ref): an edge of the config graph, and a route a redirect names cannot be deleted.",
       "if": {
         "required": [
           "kind"
@@ -48,6 +48,31 @@
           "ref": {
             "x-kn-ref": {
               "type": "ui-routes",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "A component's `ref` names a `components` catalog entry by key (spec p2/09 → The reference): an edge of the config graph, so the config items API lists a component's routes and a package upgrade that drops a component a route still targets is refused.",
+      "if": {
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "const": "component"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "ref": {
+            "x-kn-ref": {
+              "type": "components",
               "by": "key",
               "scope": "tenant",
               "onDelete": "restrict"
@@ -419,6 +444,40 @@
           "core.users.sign-in-link",
           "core.users.api-tokens"
         ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "kn.record-list",
+      "params": {
+        "collection": "components",
+        "routes": {
+          "list": "core.components",
+          "detail": "core.components.detail"
+        },
+        "columns": [
+          "displayName",
+          "key",
+          "category",
+          "version"
+        ],
+        "filters": [
+          {
+            "field": "category",
+            "control": "text",
+            "op": "eq",
+            "label": "Category"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "component",
+      "ref": "core.component-detail",
+      "params": {
+        "id": {
+          "$route": "id"
+        }
       }
     }
   ]

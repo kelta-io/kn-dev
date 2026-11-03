@@ -20,6 +20,7 @@ fn phase1_types() {
         names,
         [
             "collections",
+            "components",
             "field-types",
             "fields",
             "permissions",

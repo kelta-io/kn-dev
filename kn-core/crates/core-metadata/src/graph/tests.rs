@@ -70,6 +70,8 @@ fn phase1_rows() -> BTreeMap<String, Vec<Record>> {
         json!({"id": F2, "collectionId": C2, "name": "account", "fieldType": "LOOKUP",
                "referenceCollectionId": C1, "referenceTarget": "accounts", "active": true}),
     );
+    // Component routes now reference the catalog, just as redirects reference routes.
+    add("components", json!({"id": id(9), "key": "shell.app-home"}));
     add("field-types", json!({"id": id(1), "key": "STRING"}));
     add("field-types", json!({"id": id(2), "key": "LOOKUP"}));
     add("profiles", json!({"id": P1, "name": "Standard User"}));
@@ -138,6 +140,7 @@ fn edges_from_annotations() {
             "profile-system-permissions 'Standard User:VIEW_SETUP' /profileId (required) -> profiles 'Standard User' cascade by id",
             "setting-values 'tenant:ui.theme.default' /key (required) -> platform setting-definitions 'ui.theme.default' restrict by key",
             "ui-routes 'core.app.home' /setupCategory -> ui-setup-categories 'data' restrict by key",
+            "ui-routes 'core.app.home' /target/ref (required) -> components 'shell.app-home' restrict by key",
             "ui-routes 'core.app.root' /target/ref (required) -> ui-routes 'core.app.home' restrict by key",
         ]
     );

@@ -93,6 +93,7 @@ mod tests {
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
         let expected: Vec<(String, String)> = [
             "collection",
+            "component",
             "field",
             "field_type",
             "outbox",
@@ -170,9 +171,10 @@ mod tests {
         // `setting_platform_value` are platform tables. Spec p1/10's `edge_route`,
         // `edge_route_version` and `edge_route_policy` are platform tables. Spec p1/11's
         // `ui_route` and `ui_setup_category` are tenant tables. Spec p2/06's `quota_usage` is a
-        // tenant table.
+        // tenant table. Spec p2/09's `component` is a tenant table too.
         let tables = [
             "collection",
+            "component",
             "edge_route",
             "edge_route_policy",
             "edge_route_version",

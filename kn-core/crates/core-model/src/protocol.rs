@@ -22,7 +22,11 @@ pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
+    (
+        "ui/component.v1.schema.json",
+        include_str!("../../../schemas/ui/component.v1.schema.json"),
+    ),
     (
         "ui/ui-route-target.v1.schema.json",
         include_str!("../../../schemas/ui/ui-route-target.v1.schema.json"),
@@ -74,11 +78,32 @@ pub fn schema(id: &str) -> Option<&'static ProtocolSchema> {
     SCHEMAS.iter().find(|s| s.id == id)
 }
 
+/// An embedded schema or one of its JSON-pointer fragments, without a network lookup.
+pub fn schema_node(id: &str) -> Option<(&'static ProtocolSchema, &'static Value)> {
+    let (uri, fragment) = id.split_once('#').unwrap_or((id, ""));
+    let root = schema(uri)?;
+    let node = if fragment.is_empty() {
+        &root.document
+    } else {
+        root.document.pointer(fragment)?
+    };
+    (node.is_object() || node.is_boolean()).then_some((root, node))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn schema_fragments_resolve_only_existing_schema_nodes() {
+        let id = "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json";
+        let (_, node) = schema_node(&format!("{id}#/properties/placements")).unwrap();
+        assert_eq!(node["type"], "array");
+        assert!(schema_node(&format!("{id}#/missing")).is_none());
+        assert!(schema_node(&format!("{id}#/title")).is_none());
+    }
 
     /// Every file parses, and its `$id` is its kn-protocol path.
     #[test]

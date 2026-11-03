@@ -268,7 +268,7 @@ fn string_rules(p: &mut Map<String, Value>, rules: &core_catalogs::ValidationRul
 /// keyed by file name, with its own `$id` (spec p2/08 → Self-contained). Its `$schema` and
 /// `examples` are left out: the root names the dialect.
 fn embed(id: &str, embedded: &mut BTreeMap<String, Value>) {
-    let Some(schema) = protocol::schema(id) else {
+    let Some((schema, _)) = protocol::schema_node(id) else {
         return;
     };
     if embedded.contains_key(&schema.name) {
@@ -389,7 +389,16 @@ pub type SchemaSource<'a> = dyn Fn(&Ref, &str, &str) -> Option<Value> + 'a;
 /// `x-kn-env` and `x-kn-schema-from` annotation with the pointer of its value (spec p2/08 → The
 /// walker). `source` resolves `x-kn-schema-from` schemas; their annotations are collected too.
 pub fn walk(schema: &Value, value: &Value, source: &SchemaSource<'_>) -> Vec<Found> {
-    let mut resources = Resources::new([schema]);
+    walk_prepared(schema, value, source, Resources::new([schema]))
+}
+
+/// A fresh walk using a prepared immutable base; dynamically attached schemas stay local.
+pub(crate) fn walk_prepared(
+    schema: &Value,
+    value: &Value,
+    source: &SchemaSource<'_>,
+    mut resources: Resources,
+) -> Vec<Found> {
     let base = schema
         .get("$id")
         .and_then(Value::as_str)

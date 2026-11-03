@@ -1311,6 +1311,9 @@ async fn read_only_before_access(pool: PgPoolOptions, connect: PgConnectOptions)
     let (status, body) = h.call(Method::POST, "permissions", Some(document(json!({})))).await;
     assert_eq!(code(&body), "READ_ONLY_COLLECTION", "{status} {body}");
     assert_eq!(h.steps(), ["caller"]);
+    h.deny("components");
+    let (status, body) = h.call(Method::POST, "components", Some(document(json!({})))).await;
+    assert_eq!(code(&body), "READ_ONLY_COLLECTION", "{status} {body}");
     let (_, body) = read(
         h.send(
             Method::POST,

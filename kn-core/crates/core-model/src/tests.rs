@@ -20,6 +20,7 @@ fn every_collection_is_served_at_api_name() {
         // New in Kelta Next: `field-types` (spec p1/03), `setting-values` (spec p1/04),
         // `ui-routes` and `ui-setup-categories` (spec p1/11), `permissions` (spec p2/04 C1).
         if ![
+            "components",
             "field-types",
             "setting-values",
             "ui-routes",

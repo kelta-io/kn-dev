@@ -176,7 +176,7 @@ pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> 
             }
             // P12.
             if let Some(id) = &field.spec.schema
-                && core_model::protocol::schema(id).is_none()
+                && core_model::protocol::schema_node(id).is_none()
             {
                 report(fname, format!("schema {id} is not an embedded kn-protocol schema"));
             }

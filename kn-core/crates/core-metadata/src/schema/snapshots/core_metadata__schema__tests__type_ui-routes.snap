@@ -58,7 +58,7 @@ expression: to_canonical_pretty(schema)
       "additionalProperties": false,
       "allOf": [
         {
-          "description": "A redirect's `ref` names a route (spec p2/08 → x-kn-ref): an edge of the config graph, and a route a redirect names cannot be deleted. A component's `ref` is a catalog key (slice p2/09 declares it).",
+          "description": "A redirect's `ref` names a route (spec p2/08 → x-kn-ref): an edge of the config graph, and a route a redirect names cannot be deleted.",
           "if": {
             "properties": {
               "kind": {
@@ -81,9 +81,34 @@ expression: to_canonical_pretty(schema)
               }
             }
           }
+        },
+        {
+          "description": "A component's `ref` names a `components` catalog entry by key (spec p2/09 → The reference): an edge of the config graph, so the config items API lists a component's routes and a package upgrade that drops a component a route still targets is refused.",
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "component"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "components"
+                }
+              }
+            }
+          }
         }
       ],
-      "description": "What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is a page-component key of the shell's component registry (`kn.record-list`, `core.collection-wizard`), rendered with `params` as props; an unknown key renders a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{\"$route\": \"<parameter>\"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. Phase 2 adds the kinds `view` and `external`.",
+      "description": "What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{\"$route\": \"<parameter>\"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. Phase 2 adds the kinds `view` and `external`.",
       "properties": {
         "kind": {
           "enum": [
@@ -99,7 +124,7 @@ expression: to_canonical_pretty(schema)
           "type": "object"
         },
         "ref": {
-          "description": "A page-component key (`component`) or a route name (`redirect`).",
+          "description": "A `components` key with the placement `route` (`component`) or a route name (`redirect`).",
           "maxLength": 100,
           "minLength": 1,
           "type": "string"

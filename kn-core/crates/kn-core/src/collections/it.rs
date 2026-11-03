@@ -1274,8 +1274,13 @@ async fn a_drop_does_not_wait_for_another_tenants_write(pool: PgPoolOptions, con
 
     let started = std::time::Instant::now();
     f.delete(FIELDS, title, false).await.unwrap();
+    let field_elapsed = started.elapsed();
     f.delete(COLLECTIONS, projects, false).await.unwrap();
-    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "field delete {field_elapsed:?}; total {:?}",
+        started.elapsed()
+    );
     assert!(!f.table_exists("projects").await);
     held.rollback().await.unwrap();
 }

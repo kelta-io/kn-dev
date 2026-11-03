@@ -2,7 +2,19 @@
 # a database and starts a private NATS container/network; unrestricted parallel startup can
 # leave a container without a running server during the 30 s readiness budget.
 [test-groups]
-docker-fixtures = { max-threads = 4 }
+docker-fixtures = { max-threads = 2 }
+
+# Run the catalog-sensitive DDL budget first for quick regression feedback. It still reserves
+# the entire test pool, uses the original assertion, and is followed by the complete suite.
+[[profile.default.overrides]]
+filter = 'package(kn-core) & test(=collections::it::a_drop_does_not_wait_for_another_tenants_write)'
+priority = 100
+threads-required = "num-test-threads"
+
+# Schema, startup and wiring assertions follow the DDL budget before longer fixtures.
+[[profile.default.overrides]]
+filter = 'package(kn-core) & (test(schema::tests::) | test(startup::tests::) | test(wiring::tests::) | test(=metadata_docs_are_current))'
+priority = 90
 
 # Timing tests measure the code, not the runner: each runs with no other test beside it.
 [[profile.default.overrides]]

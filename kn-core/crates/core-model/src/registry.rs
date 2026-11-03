@@ -523,6 +523,7 @@ impl SystemCollectionRegistry {
         check_platform_files(&package, &resolved_platform, &mut problems);
         // Spec p1/11: the shell's routes and setup categories.
         problems.extend(crate::ui_routes::check(&package));
+        problems.extend(crate::components::check(&package, &[]));
 
         if problems.is_empty() {
             Ok(Self {

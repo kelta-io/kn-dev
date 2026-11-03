@@ -332,3 +332,16 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary, segments)`), in order
      route table, the edge route registry's declared routes, and the first segment of the issuer
      base's path when `migrate` reads a `KELTA_AUTH_ISSUER_URI` with one, spec p1/10 Q7). It
      fails only when the tenants cannot be read.
+
+## Component vocabulary (p2/09)
+
+`metadata/system/collections/components.json` declares the tenant-scoped `component` table as
+read-only config with natural key `key`, display field `displayName` and no read permission
+beyond API access. Its descriptor rows come from kn-shell's generated catalog via kn-protocol,
+installed as core-owned package records into each tenant. The generic record API serves lists,
+filters, sorting and detail; API writes are refused before the access/write stages.
+
+JSON fields reference fragments of the embedded `component.v1` contract. Generated config
+schemas embed the complete descriptor contract and its referenced meta-schema; the validator,
+graph walker and package checks share schema resolution. `core_model::components` validates
+descriptors and component/action placements. Catalog pages are seeded under User interface.

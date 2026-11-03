@@ -237,6 +237,14 @@ pub const EDGE_FILES: [&str; 2] = ["routes.json", "route-policies.cedar"];
 /// The core package's files, in apply order, embedded in the binary. A test checks that the
 /// list is exactly the contents of `metadata/system/` but its [`EDGE_FILES`].
 pub const CORE_FILES: &[(&str, &str)] = &[
+    (
+        "collections/components.json",
+        include_str!("../../../metadata/system/collections/components.json"),
+    ),
+    (
+        "records/components.json",
+        include_str!("../../../metadata/system/records/components.json"),
+    ),
     ("package.json", include_str!("../../../metadata/system/package.json")),
     (
         "collections/setting-values.json",

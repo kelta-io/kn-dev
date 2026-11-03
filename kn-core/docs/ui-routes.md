@@ -97,11 +97,12 @@ refused (G1); a route a redirect names, or a category a route names, cannot be d
 | `setup_routes_carry_a_permission` | Every `area: setup` row has a non-empty `permissions`. |
 | `setup_routes_are_hub_entries_or_listed` | Every enabled `setup` route without a path parameter has a `setupCategory`, except `NOT_HUB_ENTRIES`: `core.setup` (the hub), `core.collections.new`, `core.users.new` and `core.profiles.new` (opened from their lists). |
 
-A component's key is checked against the shell too (spec p2/09a C6):
-`ui_routes::tests::component_refs_are_known_keys` requires every seeded `component` target, and
-every record action in a row's `params.actions`, to be a `kn.*` block, a `shell.*` page or a key
-of the setup bundle (`crates/core-model/src/ui_routes/setup-bundle-keys.json`, a copy of kn-shell
-`mfe/setup/exposes.json`'s keys), and `core.setup`'s target to be `core.setup-hub`.
+Component keys are checked against the generated `components` catalog (spec p2/09 P1–P3).
+`core_model::components::check` validates each descriptor against `component.v1`, requires a
+`route` placement for component targets and a `record-action` placement for detail actions.
+Dependencies may supply catalog entries. This replaces the setup-bundle key fixture and broad
+`kn.*`/`shell.*` prefix allowance. The target schema's reference to `components` feeds the
+config graph and its restrict guard, so used-by lists and deletion checks share the same edge.
 
 ## Field renderers
 
@@ -118,4 +119,6 @@ Append a row to `metadata/system/records/ui-routes.json` (a module: to its packa
 `KN_UPDATE_DOCS=1 cargo test -p core-model` and copy `schemas/metadata/` to kn-protocol (its
 package schema's examples carry the core files). A new page component key needs the shell's
 registry entry too (kn-shell), or, for a setup page, an entry in kn-shell's
-`mfe/setup/exposes.json` and in `setup-bundle-keys.json` here.
+`mfe/setup/exposes.json` and a descriptor in the generated catalog. Copy that catalog through
+kn-protocol and run `scripts/vendor-component-catalog.sh`; use exact source commits during
+Phase 2 and defer tags/releases until the phase is complete.

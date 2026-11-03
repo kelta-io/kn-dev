@@ -60,6 +60,7 @@ pub struct ConfigType {
     pub schema_id: String,
     /// The lower-case hex SHA-256 of the schema's canonical compact form.
     pub schema_hash: String,
+    resources: schema::json::Resources,
 }
 
 /// Every config type of a registry, by name.
@@ -84,6 +85,7 @@ impl ConfigTypes {
                     package: CORE_PACKAGE.to_owned(),
                     schema_id: schema::config_type_id(c.name()),
                     schema_hash: schema::schema_hash(&schema),
+                    resources: schema::json::Resources::new([&schema]),
                     schema,
                 };
                 (c.name().to_owned(), config_type)
@@ -303,7 +305,7 @@ pub fn source<'a>(
 /// The walker's annotations of item form `content` of `kind`.
 pub fn walk(types: &ConfigTypes, kind: &str, content: &Map<String, Value>, source: &SchemaSource<'_>) -> Vec<Found> {
     match types.get(kind) {
-        Some(t) => schema::walk(&t.schema, &Value::Object(content.clone()), source),
+        Some(t) => schema::walk_prepared(&t.schema, &Value::Object(content.clone()), source, t.resources.clone()),
         None => Vec::new(),
     }
 }

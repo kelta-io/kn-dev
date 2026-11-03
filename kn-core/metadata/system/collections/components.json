@@ -1,0 +1,120 @@
+{
+  "name": "components",
+  "displayName": "Components",
+  "description": "The component vocabulary generated from UI descriptors (spec p2/09). Only packages write it; every API caller may read it.",
+  "table": "component",
+  "readOnly": true,
+  "naturalKey": [
+    "key"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "key"
+  ],
+  "fields": [
+    {
+      "name": "key",
+      "type": "STRING",
+      "description": "The natural key, as a route's `target.ref`, a record action key and (slice 29) a view node's `type` name it. The first segment names who owns the component: `kn.` kn-sdk-web's catalog, `shell.` the shell, `core.` core's pages (whose code is the setup bundle's or the shell's), `<module id>.` a module (Phase 4). Immutable.",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      }
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "description": "The catalog page's and the builder palette's label.",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "description": "What the component is for, in one or two sentences.",
+      "validation": {
+        "maxLength": 1000
+      }
+    },
+    {
+      "name": "category",
+      "type": "STRING",
+      "description": "Groups the catalog page and the palette: `primitives`, `layout`, `data`, `pages`, `actions`, `providers` for core's entries; a module may add its own.",
+      "required": true,
+      "validation": {
+        "maxLength": 50,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      }
+    },
+    {
+      "name": "icon",
+      "type": "STRING",
+      "description": "An icon name of `@kn/ui`'s set; an unknown name shows the default icon.",
+      "validation": {
+        "maxLength": 50
+      }
+    },
+    {
+      "name": "version",
+      "type": "STRING",
+      "description": "The component's contract version (semver).",
+      "required": true,
+      "validation": {
+        "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+      }
+    },
+    {
+      "name": "placements",
+      "type": "JSON",
+      "description": "Where metadata may name the component. Empty: code only (documented, importable through `codeExport`, never named by metadata). Slice 29 adds `view`.",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/placements"
+    },
+    {
+      "name": "codeExport",
+      "type": "JSON",
+      "description": "How code imports the component, or null for a page or action that only the shell or a bundle loads by key.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/codeExport"
+    },
+    {
+      "name": "propsSchema",
+      "type": "JSON",
+      "description": "propsSchema",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/propsSchema"
+    },
+    {
+      "name": "events",
+      "type": "JSON",
+      "description": "What the component reports, each through the callback prop `on<Name>`; ordered by `name`.",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/events"
+    },
+    {
+      "name": "slots",
+      "type": "JSON",
+      "description": "Where the component renders other components; ordered by `name`.",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/slots"
+    },
+    {
+      "name": "testIds",
+      "type": "JSON",
+      "description": "testIds",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/testIds"
+    },
+    {
+      "name": "a11y",
+      "type": "JSON",
+      "description": "a11y",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/a11y"
+    }
+  ]
+}

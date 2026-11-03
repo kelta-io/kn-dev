@@ -16,6 +16,7 @@ ref="${2:-origin/main}"
 
 # Every vendored file, as a path below kn-protocol's schemas/.
 files=(
+  ui/component.v1.schema.json
   ui/ui-route-target.v1.schema.json
   metadata/unique-constraints.v1.schema.json
   config/config-type-schema.v1.schema.json

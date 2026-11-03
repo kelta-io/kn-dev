@@ -9,7 +9,12 @@ vectors, the published `types/<type>.v1.schema.json`) and `openapi/core/config.y
 A system collection with `kind: config` and `tenancy: tenant` is a config type
 (`core_metadata::config::ConfigTypes`). Every one gets a generated JSON Schema
 (`core_metadata::schema::config_type_schema`), a node per row in the tenant's config graph, and
-the reference guards. Adding one needs no code here: declare its references (below), run
+the reference guards. The read-only `components` catalog is also a config type (p2/09); route targets reference it
+by key, and its package rows stay outside tenant exports. JSON field schemas may name a
+JSON-pointer fragment of an embedded contract, such as `component.v1#/properties/placements`.
+The published config schema embeds the full resource, including definitions needed by that fragment.
+
+Adding one needs no code here: declare its references (below), run
 `KN_UPDATE_DOCS=1 cargo nextest run -p kn-core published_config_schemas_are_generated`, accept
 the `core_metadata::schema` snapshot, and copy `schemas/config/types/<type>.v1.schema.json` to
 kn-protocol. The acceptance suite (`acceptance/metadata-contract/`) needs a builder for it.

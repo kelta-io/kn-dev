@@ -59,7 +59,11 @@ pub(crate) async fn bare_nats() -> (NatsServer, Nats) {
         Err(e) => panic!("connect to NATS: {e}"),
     };
     if let Err(e) = nats.wait_connected(Duration::from_secs(10)).await {
-        panic!("connect to NATS: {e}");
+        panic!(
+            "connect to NATS: {e}; server={server:?}; health={:?}; connections={:?}",
+            server.monitor_get("/healthz?js-enabled-only=true"),
+            server.monitor_get("/connz")
+        );
     }
     (server, nats)
 }

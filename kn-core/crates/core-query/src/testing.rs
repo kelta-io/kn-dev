@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::sync::OnceLock;
+
 use core_model::package::{CORE_FILES, CORE_VERSION};
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
 use core_model::{Collection, Package, SystemCollectionRegistry};
@@ -39,7 +41,12 @@ pub(crate) fn registry() -> SystemCollectionRegistry {
 
 /// `gadgets`, resolved.
 pub(crate) fn gadgets() -> Collection {
-    registry().get("gadgets").unwrap().clone()
+    // Property tests vary request text, not metadata. Validate the immutable fixture once;
+    // each caller still receives its own collection clone.
+    static COLLECTION: OnceLock<Collection> = OnceLock::new();
+    COLLECTION
+        .get_or_init(|| registry().get("gadgets").unwrap().clone())
+        .clone()
 }
 
 /// Parameters from `(key, value)` pairs.

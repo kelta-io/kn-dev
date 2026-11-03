@@ -15,6 +15,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`collections`](#collections) | `collection` | kernel | `config` |
 | [`fields`](#fields) | `field` | kernel | `config` |
 | [`field-types`](#field-types) | `field_type` | kernel | `config` |
+| [`components`](#components) | `component` | core package | `config` |
 | [`setting-values`](#setting-values) | `setting_value` | core package | `config` |
 | [`permissions`](#permissions) | `permission` | core package | `config` |
 | [`profile-system-permissions`](#profile-system-permissions) | `profile_system_permission` | core package | `config` |
@@ -174,6 +175,34 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 | `masking` | `JSON` | `masking` |  | Masking default. |
 | `search` | `STRING` | `search` | one of none, fulltext, exact | Search behavior. |
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
+
+## `components`
+
+The component vocabulary generated from UI descriptors (spec p2/09). Only packages write it; every API caller may read it.
+
+Components · table `component` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key, as a route's `target.ref`, a record action key and (slice 29) a view node's `type` name it. The first segment names who owns the component: `kn.` kn-sdk-web's catalog, `shell.` the shell, `core.` core's pages (whose code is the setup bundle's or the shell's), `<module id>.` a module (Phase 4). Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The catalog page's and the builder palette's label. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the component is for, in one or two sentences. |
+| `category` | `STRING` | `category` | required, ≤ 50 chars, pattern `^[a-z][a-z0-9-]*$` | Groups the catalog page and the palette: `primitives`, `layout`, `data`, `pages`, `actions`, `providers` for core's entries; a module may add its own. |
+| `icon` | `STRING` | `icon` | ≤ 50 chars | An icon name of `@kn/ui`'s set; an unknown name shows the default icon. |
+| `version` | `STRING` | `version` | required, pattern `^(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)$` | The component's contract version (semver). |
+| `placements` | `JSON` | `placements` | required | Where metadata may name the component. Empty: code only (documented, importable through `codeExport`, never named by metadata). Slice 29 adds `view`. |
+| `codeExport` | `JSON` | `code_export` |  | How code imports the component, or null for a page or action that only the shell or a bundle loads by key. |
+| `propsSchema` | `JSON` | `props_schema` | required | propsSchema |
+| `events` | `JSON` | `events` | required | What the component reports, each through the callback prop `on<Name>`; ordered by `name`. |
+| `slots` | `JSON` | `slots` | required | Where the component renders other components; ordered by `name`. |
+| `testIds` | `JSON` | `test_ids` | required | testIds |
+| `a11y` | `JSON` | `a11y` | required | a11y |
 
 ## `setting-values`
 

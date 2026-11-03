@@ -42,6 +42,7 @@ fn phase1_types_snapshot() {
         names,
         [
             "collections",
+            "components",
             "field-types",
             "fields",
             "permissions",
@@ -129,7 +130,7 @@ fn refs(found: &[Found]) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// `ui-routes.target`: a redirect's `ref` is a reference to a route, a component's is not.
+/// `ui-routes.target`: a redirect's `ref` is a reference to a route, a component's points at the catalog.
 #[test]
 fn walker_follows_only_matching_branches() {
     let schema = schema_of("ui-routes");
@@ -160,11 +161,14 @@ fn walker_follows_only_matching_branches() {
     );
     assert_eq!(
         refs(&component),
-        [(
-            "/setupCategory".to_owned(),
-            "ui-setup-categories".to_owned(),
-            "data".to_owned()
-        )]
+        [
+            (
+                "/setupCategory".to_owned(),
+                "ui-setup-categories".to_owned(),
+                "data".to_owned()
+            ),
+            ("/target/ref".to_owned(), "components".to_owned(), "kn.list".to_owned())
+        ]
     );
     // A value that fails its schema yields nothing below it.
     let broken = walk(&schema, &route(json!({"kind": "redirect"})), &no_source);
@@ -435,4 +439,47 @@ fn schema_hash_is_canonical_sha256() {
     let mut changed = schema.clone();
     changed["properties"]["extra"] = json!({"type": "string"});
     assert_ne!(schema_hash(&changed), hash, "a field added");
+}
+
+/// Routes produce dependency edges to their component; the existing restrict guard prevents
+/// removing a catalog entry while a route still names it (p2/09 C4/D5).
+#[test]
+fn route_targets_are_edges_to_components() {
+    use crate::graph::{Graph, NodeId, edges_of};
+    let route = NodeId::new("ui-routes", "core.app.records");
+    let component = NodeId::new("components", "kn.record-list");
+    let found = walk(
+        &schema_of("ui-routes"),
+        &json!({
+            "name":"core.app.records", "path":"/app/:collection", "area":"app", "chrome":"app",
+            "target":{"kind":"component", "ref":"kn.record-list"}
+        }),
+        &no_source,
+    );
+    let graph = Graph::new(
+        [route.clone(), component.clone()],
+        edges_of(&route, &found, &|_| ":".into()),
+        &|_| false,
+    );
+    let blocked = graph.restricting(&BTreeSet::from([component]));
+    assert_eq!(blocked.len(), 1);
+    assert_eq!(blocked[0].from, route);
+    assert_eq!(blocked[0].path, "/target/ref");
+}
+
+#[test]
+fn component_field_schemas_embed_the_descriptor_contract() {
+    let schema = schema_of("components");
+    let resources = Resources::new([&schema]);
+    let id = schema["$id"].as_str().unwrap();
+    let record = core_model::package::core()
+        .unwrap()
+        .records_of("components")
+        .unwrap()
+        .records[0]
+        .clone();
+    assert!(is_valid(&resources, id, &schema, &Value::Object(record.clone())));
+    let mut broken = record;
+    broken.insert("placements".into(), json!(["invalid"]));
+    assert!(!is_valid(&resources, id, &schema, &Value::Object(broken)));
 }

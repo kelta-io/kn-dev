@@ -13,6 +13,7 @@
 //!   (spec p1/11).
 
 pub mod canonical;
+pub mod components;
 pub mod kernel;
 pub mod package;
 pub mod platform;
