@@ -76,6 +76,8 @@ struct TenantState<T> {
     usable: bool,
     installed: Option<Installed<T>>,
     served_metadata: Option<MetadataVersion>,
+    #[cfg(any(test, feature = "testing"))]
+    publications: u64,
 }
 
 impl<T> Default for TenantState<T> {
@@ -86,6 +88,8 @@ impl<T> Default for TenantState<T> {
             usable: false,
             installed: None,
             served_metadata: None,
+            #[cfg(any(test, feature = "testing"))]
+            publications: 0,
         }
     }
 }
@@ -244,7 +248,19 @@ impl<T> Snapshots<T> {
             value: Arc::new(value),
         });
         tenant.usable = true;
+        #[cfg(any(test, feature = "testing"))]
+        {
+            tenant.publications = tenant.publications.saturating_add(1);
+        }
         true
+    }
+
+    /// Test-only observation at the actual successful install point. It never changes
+    /// admission, tickets, retry timing or publication order, and observes closed entries too.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn publication_count(&self, tenant: TenantId) -> Option<u64> {
+        let state = self.state.read().ok()?;
+        Some(state.tenants.get(&tenant)?.publications)
     }
 
     /// Reads a usable complete bundle without request-side filling. Intended to extract

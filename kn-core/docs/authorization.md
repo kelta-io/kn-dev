@@ -173,3 +173,15 @@ do not cancel their own builds, commits a revocation, observes a newer invalidat
 requires both obsolete snapshot builds to fail publication. Both metadata sources stay
 closed until the new builds install; cached principal permission booleans cannot restore
 revoked read decisions in their report maps. This fixture is implemented, CI pending.
+
+The strengthened lifecycle-race fixture runs two actual ConfigSubscriptions and real
+committed config outbox receipts. Test-only instrumentation increments at the successful
+snapshot install point under the existing lock; it never influences admission or scheduling
+and is absent from normal production builds. After obsolete completion, both served sources
+must remain unavailable, counters must show no transient stale publication, retained stamps
+cannot authorize, and actual successful-resync callbacks must remain at zero. Releasing the
+queued genuine revision event permits exactly one new revoked-generation install per replica;
+all four actions remain denied even with cached old principal permission booleans. A genuine
+subsequent broker restart must invoke the real resync callbacks and retain that revoked
+revision/hash. These stronger assertions replace delivery-return-value coupling; exact CI
+and live combined topology acceptance are still pending.
