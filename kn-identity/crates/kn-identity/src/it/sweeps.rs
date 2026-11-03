@@ -493,3 +493,56 @@ async fn principal_reads_follow_the_setting(pool: PgPoolOptions, connect: PgConn
         assert_eq!(s.h.core.peak_principal_reads(), limit);
     }
 }
+
+#[tokio::test]
+async fn failed_event_is_redelivered_after_the_setting() {
+    use async_nats::jetstream::consumer::{AckPolicy, pull};
+    use futures::StreamExt as _;
+    let (_server, nats) = nats().await;
+    kn_nats::streams::provision(&nats, &kn_nats::streams::CORE_STREAMS, kn_nats::StreamDecl::defaults)
+        .await
+        .unwrap();
+    let stream = nats
+        .jetstream()
+        .get_stream(kn_nats::streams::KN_INVAL.name)
+        .await
+        .unwrap();
+    let consumer = stream
+        .create_consumer(pull::Config {
+            ack_policy: AckPolicy::Explicit,
+            filter_subject: "kn.inval.principal.>".to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut messages = consumer.messages().await.unwrap();
+    nats.jetstream()
+        .publish("kn.inval.principal.test", "test".into())
+        .await
+        .unwrap()
+        .await
+        .unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(5), messages.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let values = crate::settings::tests::values_with(&[(crate::settings::SWEEP_RETRY, json!(400))]);
+    sweeps::settle(&first, Handled::Retry, values.sweep_retry())
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), messages.next())
+            .await
+            .is_err()
+    );
+    let retry = tokio::time::timeout(Duration::from_secs(5), messages.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(retry.info().unwrap().delivered, 2);
+    sweeps::settle(&retry, Handled::Done, values.sweep_retry())
+        .await
+        .unwrap();
+}
