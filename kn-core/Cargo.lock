@@ -579,7 +579,7 @@ checksum = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c"
 
 [[package]]
 name = "core-api"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -611,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "core-authz"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "axum",
  "cedar-policy",
@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "core-catalogs"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "fancy-regex 0.20.0",
  "insta",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "core-events"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "core-outbox",
  "kn-db",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "core-formula"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "jiff",
  "jiff-tzdb",
@@ -692,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "core-formula-wasm"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "core-formula",
  "js-sys",
@@ -719,7 +719,7 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "core-identity-data"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "core-metadata",
  "core-model",
@@ -744,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "core-metadata"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "core-catalogs",
  "core-events",
@@ -774,7 +774,7 @@ dependencies = [
 
 [[package]]
 name = "core-model"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "core-catalogs",
  "fancy-regex 0.20.0",
@@ -788,7 +788,7 @@ dependencies = [
 
 [[package]]
 name = "core-outbox"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "insta",
  "jiff",
@@ -811,7 +811,7 @@ dependencies = [
 
 [[package]]
 name = "core-query"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "base64 0.22.1",
  "core-catalogs",
@@ -839,7 +839,7 @@ dependencies = [
 
 [[package]]
 name = "core-realtime"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "axum",
  "core-api",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "core-settings"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "axum",
  "core-catalogs",
@@ -901,7 +901,7 @@ dependencies = [
 
 [[package]]
 name = "core-storage"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "core-catalogs",
  "core-model",
@@ -920,7 +920,7 @@ dependencies = [
 
 [[package]]
 name = "core-tenancy"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "core-metadata",
  "core-model",
@@ -2300,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "kn-core"
-version = "0.26.0"
+version = "0.27.0"
 dependencies = [
  "async-nats",
  "axum",
