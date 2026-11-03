@@ -53,3 +53,22 @@ Separate extra system sets require the trusted platform-admin fact; ordinary gra
 infer it. Resource identity attributes are built solely by the compiler, with the UUID matching
 the entity UID. No record values enter Cedar. This keeps policy evaluation independent of the
 size of the profile/collection grant matrix while preserving every oracle case.
+
+`core-authz::loader::load` opens its own repeatable read-only tenant transaction and reads
+revision first, then all profiles/grants/catalog, collection identities, field descriptors and
+user registry definitions in that same transaction. The returned `Loaded` carries both pure
+compiler input and the exact user definitions for the registry publication barrier. No external
+transaction can silently reduce isolation to READ COMMITTED. Private repository fixture hooks
+pause after the revision read while a revoke/field change commits, proving the old input is
+complete at the old revision and a new load is complete at the new one. Another fixture checks
+that identical names in a foreign tenant do not enter the bound input. These additions still
+need full CI execution and lifecycle wiring; no request path uses a loader fallback.
+
+Runtime seams prepare atomic metadata/policy bundles: an internal revision/hash stamp follows
+each resolved Collection, and Engine can read immutable tenant metadata through a typed source.
+A request-local Pipeline/Engine clone can carry immutable verified user evidence into nested
+hooks. Actor::User and Request stay unchanged; this evidence cannot elevate an ordinary API
+actor or skip read-only/protected metadata guards. The shared pipeline retains no caller facts.
+An interleaved-user fixture asserts that each clone retains only its own identity/admin fact.
+These seams are not yet wired into production; missing/mismatched evidence enforcement and
+full controller/realtime integration remain required before P2/14 completion.

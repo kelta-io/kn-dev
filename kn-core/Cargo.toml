@@ -64,6 +64,8 @@ futures = "0.3"
 getrandom = "0.3"
 http = "1"
 jiff = "0.2"
+# Full Draft2020-12 contract validation in tests (not the settings-schema subset).
+jsonschema = { version = "0.60.2", default-features = false }
 # The package format's JSON Schema is generated from the Rust types (spec p1/03).
 schemars = "1.2"
 # Dynamic collection SQL (spec p1/08 C19a): built with sea-query from the definition, run

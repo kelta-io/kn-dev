@@ -944,6 +944,7 @@ fn context<'a>(registry: &'a SystemCollectionRegistry, collection: &str, actor: 
     HookContext {
         collection: registry.get(collection).unwrap(),
         actor,
+        user_authorization: None,
         correlation_id: None,
         registry,
         emitter: &EMITTER,
