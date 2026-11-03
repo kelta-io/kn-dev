@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use core_api::{ApiError, Context};
-use kn_config::Secret;
+use kn_config::{Live, Secret};
 use kn_db::{Db, TenantId};
 use kn_jsonapi::{LinkBuilder, Policy, QueryParams, Source};
 use kn_nats::EventContext;
@@ -20,8 +20,8 @@ use kn_service::{RequestId, Routes, assertion::Verifier};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use uuid::Uuid;
-/// Public API audience and executable service name.
-pub const SERVICE_NAME: &str = "kn-notify";
+/// Public API assertion audience.
+pub const AUDIENCE: &str = "kn-notify";
 /// Email log query families; no compound documents or implementation parameters.
 pub const LIST: Policy = Policy::new().fields().sort().page().filter();
 /// A singleton accepts exactly its sparse fieldset.
@@ -36,6 +36,7 @@ pub struct Api {
     settings: NotifySettings,
     verifier: Verifier,
     token: Secret<String>,
+    admission: Live<bool>,
 }
 impl Api {
     /// Wires one coherent source graph; startup loads/checks dependencies separately.
@@ -47,6 +48,26 @@ impl Api {
         verifier: Verifier,
         token: Secret<String>,
     ) -> Arc<Self> {
+        Self::new_gated(
+            db,
+            outbox,
+            core,
+            settings,
+            verifier,
+            token,
+            Live::from_fn(|| true),
+        )
+    }
+    /// The process keeps admission closed until every startup check has succeeded.
+    pub fn new_gated(
+        db: Db,
+        outbox: Outbox,
+        core: core_client::Client,
+        settings: NotifySettings,
+        verifier: Verifier,
+        token: Secret<String>,
+        admission: Live<bool>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             db,
             outbox,
@@ -54,6 +75,7 @@ impl Api {
             settings,
             verifier,
             token,
+            admission,
         })
     }
     /// Live shared request-body reader for the service wrapper, including tenant overrides.
@@ -89,6 +111,9 @@ impl Api {
             .verifier
             .verify(&parts.headers, &parts.method, &parts.uri)
             .map_err(|_| ApiError::unauthorized())?;
+        if !self.admission.get() {
+            return Err(unavailable());
+        }
         let tenant_id =
             TenantId::from_uuid(assertion.tenant).map_err(|_| ApiError::unauthorized())?;
         let user = assertion.subject.ok_or_else(ApiError::unauthorized)?;
@@ -316,7 +341,15 @@ pub fn public(state: Arc<Api>) -> Routes {
 /// The internal port never accepts a signed public assertion as internal authorization.
 pub fn internal(state: Arc<Api>) -> Routes {
     Routes::new()
-        .post("/internal/notify/send", internal_send)
+        .post(INTERNAL_PATH, internal_send)
+        .with_state(state)
+}
+/// Constant route shared by the inventory and the split listener.
+pub const INTERNAL_PATH: &str = "/internal/notify/send";
+/// Internal-only router. The process supplies readiness, health and shutdown handling.
+pub fn internal_router(state: Arc<Api>) -> axum::Router {
+    axum::Router::new()
+        .route(INTERNAL_PATH, axum::routing::post(internal_send))
         .with_state(state)
 }
 async fn list(
@@ -529,6 +562,9 @@ async fn internal_send(State(api): State<Arc<Api>>, request: Request) -> Respons
     }
     let context = context(&parts, "");
     let result = async {
+        if !api.admission.get() {
+            return Err(unavailable());
+        }
         let input = admission::internal(
             &bytes(body, api.settings.platform().body_bytes()).await?,
             api.settings.platform().variable_bytes(),
@@ -658,3 +694,40 @@ async fn method_not_allowed(State(api): State<Arc<Api>>, request: Request) -> Re
 
 #[cfg(test)]
 mod tests;
+
+/// Split internal HTTP intake participates in the shared listener lifecycle and deadline.
+pub fn internal_listener(api: Arc<Api>, port: u16) -> kn_service::Intake {
+    kn_service::Intake::new("notify internal listener", move |ctx| async move {
+        let readiness = ctx.readiness.clone();
+        let guard = api.clone();
+        let router = internal_router(api)
+            .layer(axum::middleware::from_fn(
+                move |request: Request, next: axum::middleware::Next| {
+                    let (readiness, guard) = (readiness.clone(), guard.clone());
+                    async move {
+                        // Token validation still precedes readiness and body parsing. Health routes are
+                        // merged outside this layer and retain the process's normal probe semantics.
+                        if !readiness.is_ready()
+                            && kn_service::is_internal_caller(request.headers(), &guard.token)
+                        {
+                            let (parts, _) = request.into_parts();
+                            return internal_error(&context(&parts, ""), unavailable());
+                        }
+                        let mut response = next.run(request).await;
+                        if readiness.is_draining() {
+                            response
+                                .headers_mut()
+                                .insert(header::CONNECTION, HeaderValue::from_static("close"));
+                        }
+                        response
+                    }
+                },
+            ))
+            .merge(ctx.health);
+        let listener = tokio::net::TcpListener::bind(([0, 0, 0, 0], port)).await?;
+        axum::serve(listener, router)
+            .with_graceful_shutdown(ctx.stop.cancelled_owned())
+            .await
+            .map_err(kn_service::BoxError::from)
+    })
+}

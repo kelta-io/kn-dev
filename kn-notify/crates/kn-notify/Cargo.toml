@@ -41,6 +41,10 @@ jiff.workspace = true
 kn-routes.workspace = true
 sqlx.workspace = true
 
+kn-telemetry.workspace = true
+
+clap.workspace = true
+
 [dev-dependencies]
 kn-core.workspace = true
 kn-db = { workspace = true, features = ["testing"] }

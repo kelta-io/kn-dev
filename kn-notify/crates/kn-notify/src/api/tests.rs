@@ -111,7 +111,7 @@ impl Served {
             .merge(unrelated)
             .unwrap();
         let limited = api.clone();
-        let service = kn_service::Service::new(SERVICE_NAME, routes)
+        let service = kn_service::Service::new(AUDIENCE, routes)
             .body_limit(api.body_limit())
             .payload_too_large(
                 move |large: kn_service::PayloadTooLarge, id: RequestId, uri: axum::http::Uri| {
@@ -128,7 +128,7 @@ impl Served {
                 },
             );
         let process = kn_service::Process::new(kn_service::BuildInfo {
-            name: SERVICE_NAME,
+            name: AUDIENCE,
             version: "0.0.0",
         })
         .timings(kn_service::Timings {
@@ -164,6 +164,7 @@ struct Stack {
     served: Served,
     http: reqwest::Client,
     signer: TestSigner,
+    admission: Arc<AtomicBool>,
 }
 impl Stack {
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
@@ -212,13 +213,16 @@ impl Stack {
         ));
         settings.settings().load().await.unwrap();
         let signer = TestSigner::new();
-        let api = Api::new(
+        let admission = Arc::new(AtomicBool::new(true));
+        let flag = admission.clone();
+        let api = Api::new_gated(
             store.db.clone(),
             store.outbox.clone(),
             core_client::Client::new(base, Secret::new("internal-test-token".to_owned())).unwrap(),
             settings,
-            Verifier::new(signer.keys(), SERVICE_NAME),
+            Verifier::new(signer.keys(), AUDIENCE),
             Secret::new("internal-test-token".to_owned()),
+            Live::from_fn(move || flag.load(Ordering::Acquire)),
         );
         let served = Served::start(api.clone()).await;
         Self {
@@ -229,6 +233,7 @@ impl Stack {
             served,
             http: reqwest::Client::new(),
             signer,
+            admission,
         }
     }
     fn request(
@@ -271,7 +276,7 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
     let tenant = stack.core.a;
     let user = stack.core.user_a;
     let response = stack
-        .request(Method::POST, path, tenant, user, SERVICE_NAME)
+        .request(Method::POST, path, tenant, user, AUDIENCE)
         .body(public_body().to_string())
         .send()
         .await
@@ -290,7 +295,7 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
     );
     assert!(!doc.to_string().contains("SECRET-LINK"));
     let response = stack
-        .request(Method::POST, path, tenant, user, SERVICE_NAME)
+        .request(Method::POST, path, tenant, user, AUDIENCE)
         .body(public_body().to_string())
         .send()
         .await
@@ -315,7 +320,7 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
             &format!("{location}?fields[email-messages]=status"),
             tenant,
             user,
-            SERVICE_NAME,
+            AUDIENCE,
         )
         .send()
         .await
@@ -330,7 +335,7 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
             &location,
             stack.core.b,
             stack.core.user_b,
-            SERVICE_NAME,
+            AUDIENCE,
         )
         .send()
         .await
@@ -347,7 +352,7 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
             &other_location,
             stack.core.b,
             stack.core.user_b,
-            SERVICE_NAME,
+            AUDIENCE,
         )
         .send()
         .await
@@ -360,7 +365,7 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
         .unwrap()
         .retain(|permission| permission != "SEND_EMAIL");
     let response = stack
-        .request(Method::POST, path, tenant, user, SERVICE_NAME)
+        .request(Method::POST, path, tenant, user, AUDIENCE)
         .body(public_body().to_string())
         .send()
         .await
@@ -373,7 +378,7 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
     let mut invalid = public_body();
     invalid["data"]["attributes"]["to"] = "Display <ada@example.com>".into();
     let response = stack
-        .request(Method::POST, path, tenant, user, SERVICE_NAME)
+        .request(Method::POST, path, tenant, user, AUDIENCE)
         .body(invalid.to_string())
         .send()
         .await
@@ -385,7 +390,7 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
     );
     stack.core.active.store(false, Ordering::SeqCst);
     let response = stack
-        .request(Method::GET, path, tenant, user, SERVICE_NAME)
+        .request(Method::GET, path, tenant, user, AUDIENCE)
         .send()
         .await
         .unwrap();
@@ -417,7 +422,7 @@ async fn internal_send_is_token_first_idempotent_and_bypasses_public_cap(
             "/alpha/api/notify/email-messages",
             stack.core.a,
             stack.core.user_a,
-            SERVICE_NAME,
+            AUDIENCE,
         )
         .body(public_body().to_string())
         .send()
@@ -495,7 +500,7 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
     let stack = Stack::new(pool, connect).await;
     let routes = public(stack.api.clone());
     let mut listener_table = kn_service::Process::new(kn_service::BuildInfo {
-        name: SERVICE_NAME,
+        name: AUDIENCE,
         version: "0.0.0",
     })
     .route_table();
@@ -509,7 +514,7 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
     insta::assert_snapshot!("route_table", table);
     let declared =
         kn_routes::RoutesFile::parse(include_bytes!("../../package/routes.json")).unwrap();
-    assert_eq!(declared.owner, SERVICE_NAME);
+    assert_eq!(declared.owner, AUDIENCE);
     let declared = declared.into_routes();
     assert!(
         declared
@@ -527,7 +532,7 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
     let owned: Vec<_> = prefixes
         .0
         .iter()
-        .filter(|(_, owner)| owner.as_str() == SERVICE_NAME)
+        .filter(|(_, owner)| owner.as_str() == AUDIENCE)
         .map(|(prefix, _)| prefix.as_str())
         .collect();
     assert_eq!(owned, ["notify"]);
@@ -556,13 +561,7 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
         "/alpha/api/notify/unknown/deep/path",
     ] {
         let response = stack
-            .request(
-                Method::GET,
-                path,
-                stack.core.a,
-                stack.core.user_a,
-                SERVICE_NAME,
-            )
+            .request(Method::GET, path, stack.core.a, stack.core.user_a, AUDIENCE)
             .send()
             .await
             .unwrap();
@@ -587,26 +586,14 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
     }
     let path = "/alpha/api/notify/unknown";
     let response = stack
-        .request(
-            Method::PUT,
-            path,
-            stack.core.a,
-            stack.core.user_a,
-            SERVICE_NAME,
-        )
+        .request(Method::PUT, path, stack.core.a, stack.core.user_a, AUDIENCE)
         .send()
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let path = "/alpha/api/notify/email-messages";
     let response = stack
-        .request(
-            Method::PUT,
-            path,
-            stack.core.a,
-            stack.core.user_a,
-            SERVICE_NAME,
-        )
+        .request(Method::PUT, path, stack.core.a, stack.core.user_a, AUDIENCE)
         .send()
         .await
         .unwrap();
@@ -621,7 +608,7 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
             path,
             stack.core.a,
             stack.core.user_a,
-            SERVICE_NAME,
+            AUDIENCE,
         )
         .send()
         .await
@@ -648,5 +635,62 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
                 .starts_with("Core")
         );
     }
+    stack.stop().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn startup_gate_refuses_writes_and_internal_token_still_precedes_parsing(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = Stack::new(pool, connect).await;
+    stack.admission.store(false, Ordering::Release);
+    let response = stack
+        .request(
+            Method::POST,
+            "/alpha/api/notify/email-messages",
+            stack.core.a,
+            stack.core.user_a,
+            AUDIENCE,
+        )
+        .body(public_body().to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()[header::RETRY_AFTER], "1");
+    let url = format!("{}{INTERNAL_PATH}", stack.served.url);
+    let response = stack.http.post(&url).body("not-json").send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = stack
+        .http
+        .post(&url)
+        .bearer_auth("internal-test-token")
+        .body("not-json")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(stack.core.template_reads.load(Ordering::Acquire), 0);
+    let mut admin = stack.store.tdb.admin().await;
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.email_message")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+    stack.admission.store(true, Ordering::Release);
+    let response = stack
+        .request(
+            Method::POST,
+            "/alpha/api/notify/email-messages",
+            stack.core.a,
+            stack.core.user_a,
+            AUDIENCE,
+        )
+        .body(public_body().to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
     stack.stop().await;
 }
