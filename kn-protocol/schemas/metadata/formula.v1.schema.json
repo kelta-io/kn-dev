@@ -9,7 +9,8 @@
       "type": "string",
       "minLength": 1,
       "pattern": "\\S",
-      "description": "Nonblank expression. Compilation uses tenant budgets, exact-case collection fields and the shared formula engine; dependencies are compiler-derived, record-local restrict-delete graph edges."
+      "description": "Nonblank expression. Compilation uses tenant budgets, exact-case collection fields and the shared formula engine; dependencies are compiler-derived, record-local restrict-delete graph edges.",
+      "maxLength": 1048576
     },
     "returnType": {
       "type": "string",

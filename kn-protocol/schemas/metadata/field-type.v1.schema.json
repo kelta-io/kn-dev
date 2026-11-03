@@ -257,18 +257,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One `field-types` record (`kn-protocol/schemas/metadata/field-type.v1.schema.json`).",
+  "else": {
+    "required": [
+      "storageType"
+    ]
+  },
   "examples": [
-    {
-      "key": "FORMULA",
-      "displayName": "Formula",
-      "computed": true,
-      "aliases": [
-        "formula"
-      ],
-      "renderer": "formula",
-      "search": "none",
-      "active": true
-    },
     {
       "active": true,
       "aliases": [
@@ -594,6 +588,16 @@
       "storageType": "json"
     }
   ],
+  "if": {
+    "properties": {
+      "computed": {
+        "const": true
+      }
+    },
+    "required": [
+      "computed"
+    ]
+  },
   "properties": {
     "active": {
       "description": "Inactive entries take no new fields.",
@@ -622,6 +626,10 @@
         "array",
         "null"
       ]
+    },
+    "computed": {
+      "description": "A computed logical entry has no physical storage type.",
+      "type": "boolean"
     },
     "description": {
       "description": "What the type is for.",
@@ -697,7 +705,7 @@
     },
     "storageType": {
       "$ref": "#/$defs/StorageType",
-      "description": "The storage type it is built on."
+      "description": "The physical storage type; absent only for a computed entry."
     },
     "unique": {
       "description": "Every field of the type gets a unique index, whatever its own `uniqueConstraint`.",
@@ -716,29 +724,12 @@
         }
       ],
       "description": "Type rules: checked on every value of every field of the type, before and independently\nof the field's own rules (spec p2/05 C1)."
-    },
-    "computed": {
-      "type": "boolean",
-      "default": false,
-      "description": "Logical computed entry: no physical storageType; formula values are evaluated after row authorization and are never persisted."
     }
   },
   "required": [
     "key",
     "displayName"
   ],
-  "title": "A field-types record (spec p1/03 → Kernel contract, Field-type catalog contract)",
-  "type": "object",
-  "if": {
-    "required": [
-      "computed"
-    ],
-    "properties": {
-      "computed": {
-        "const": true
-      }
-    }
-  },
   "then": {
     "not": {
       "required": [
@@ -746,17 +737,26 @@
       ]
     },
     "properties": {
-      "storageConfig": {
-        "type": "null"
-      },
       "companions": {
+        "maxItems": 0,
         "type": [
           "array",
           "null"
-        ],
-        "maxItems": 0
+        ]
       },
       "relationship": {
+        "type": "null"
+      },
+      "schema": {
+        "type": "null"
+      },
+      "search": {
+        "enum": [
+          "none",
+          null
+        ]
+      },
+      "storageConfig": {
         "type": "null"
       },
       "unique": {
@@ -765,17 +765,11 @@
           null
         ]
       },
-      "search": {
-        "enum": [
-          "none",
-          null
-        ]
+      "validation": {
+        "type": "null"
       }
     }
   },
-  "else": {
-    "required": [
-      "storageType"
-    ]
-  }
+  "title": "A field-types record (spec p1/03 → Kernel contract, Field-type catalog contract)",
+  "type": "object"
 }

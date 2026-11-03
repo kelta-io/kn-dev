@@ -190,6 +190,17 @@
           "description": "The value is environment-specific (spec p2/08: a config tree's overlay).",
           "type": "boolean"
         },
+        "formula": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FormulaSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Formula source and immutable logical result type (spec p2/16)."
+        },
         "immutable": {
           "description": "Field-level immutability: an update may resend the stored value, never change it (C8).",
           "type": "boolean"
@@ -298,22 +309,53 @@
             "string",
             "null"
           ]
-        },
-        "formula": {
-          "anyOf": [
-            {
-              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Computed field expression and immutable result type; no stored column."
         }
       },
       "required": [
         "name",
         "type"
+      ],
+      "type": "object"
+    },
+    "FormulaReturnType": {
+      "description": "A formula's immutable logical result type, independent of physical storage.",
+      "oneOf": [
+        {
+          "const": "TEXT",
+          "description": "Text result.",
+          "type": "string"
+        },
+        {
+          "const": "NUMBER",
+          "description": "Exact decimal result (long numeric results use normalized strings on the wire).",
+          "type": "string"
+        },
+        {
+          "const": "BOOLEAN",
+          "description": "Boolean result.",
+          "type": "string"
+        }
+      ]
+    },
+    "FormulaSpec": {
+      "additionalProperties": false,
+      "description": "Closed formula source configuration (spec p2/16). Save-time compilation checks semantics.",
+      "properties": {
+        "expression": {
+          "description": "Nonblank source, bounded further by the live tenant expression limit.",
+          "maxLength": 1048576,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "returnType": {
+          "$ref": "#/$defs/FormulaReturnType",
+          "description": "Immutable logical result type."
+        }
+      },
+      "required": [
+        "expression",
+        "returnType"
       ],
       "type": "object"
     },

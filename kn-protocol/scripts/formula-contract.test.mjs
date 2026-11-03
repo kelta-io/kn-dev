@@ -37,3 +37,19 @@ test('formula checks have typed diagnostics and explicit environment and budget 
   runtime.data.attributes.preview.value = '#ERROR'
   assert.equal(check(runtime), false)
 })
+test('published formula config agrees with the actual Core-generated package definition', () => {
+  const generated = read('metadata/package.v1.schema.json')
+  const native = ajv.compile({ ...generated.$defs.FormulaSpec, $defs: generated.$defs })
+  const published = ajv.getSchema(read('metadata/formula.v1.schema.json').$id)
+  for (const value of [
+    { expression: 'amount + 1', returnType: 'NUMBER' },
+    { expression: 'null', returnType: 'TEXT' },
+    { expression: 'true', returnType: 'BOOLEAN' },
+    { expression: ' ', returnType: 'NUMBER' },
+    { expression: '1', returnType: 'DOUBLE' },
+    { expression: '1', returnType: 'NUMBER', hostFunction: 'forbidden' },
+    { expression: '1' },
+  ]) assert.equal(published(value), native(value), JSON.stringify(value))
+  assert.equal(generated.$defs.FormulaSpec.properties.expression.maxLength, 1048576)
+  assert.equal(read('metadata/formula.v1.schema.json').properties.expression.maxLength, 1048576)
+})
