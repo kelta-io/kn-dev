@@ -2710,6 +2710,7 @@
     - "kn-dev:acceptance/platform/tests/quotas.spec.ts"
     - "kn-dev:acceptance/platform/tests/tenant-values.spec.ts"
     - "kn-dev:acceptance/platform/tests/tiers.spec.ts"
+    - "kn-dev:acceptance/platform/tests/rate-limits.spec.ts"
   notes: |
     finding: quotas `maxReports` and `maxWorkflows` are defined but never read; `maxUsers` is only displayed by GovernorLimitsController, never enforced.
     finding: `storageGb` is enforced only on attachment upload (AttachmentUploadController), which reads the tenant's explicit limit and falls back to a hardcoded 10 GB instead of the tier default (FREE = 1 GB, ENTERPRISE = unlimited); media-field uploads are not counted.
@@ -3627,6 +3628,7 @@
   tests:
     - "kn-acc:platform/tests/rate-limits.spec.ts › Per-client limits on public paths › *"
     - "kn-acc:platform/tests/rate-limits.spec.ts › Tenant API budget › *"
+    - "kn-dev:acceptance/platform/tests/rate-limits.spec.ts"
   notes: |
     finding: no test proves two replicas share a counter, and e2e no longer exercises the limiters (ROADMAP: rate limits have zero e2e coverage).
     Portal public paths are limited in kelta-auth, not the gateway.

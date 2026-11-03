@@ -97,6 +97,7 @@ no cases, so they have no row.
 | `tests/tiers.spec.ts` | `core.tenancy.governor-limits` |
 | `tests/tenant-values.spec.ts` | `core.tenancy.governor-limits`, `core.settings.tenant-settings` |
 | `tests/quotas.spec.ts` | `core.tenancy.governor-limits` |
+| `tests/rate-limits.spec.ts` | `edge.rate-limiting`, `core.tenancy.governor-limits` |
 | `tests/realtime.spec.ts` | `edge.realtime`, `core.storage.rls` |
 | `tests/email.spec.ts` | `notify.email-send`, `notify.email-templates` |
 | `settings-propagation.sh` | `core.settings.tenant-settings`, `core.events.config-broadcast` |
@@ -963,3 +964,26 @@ read/config admission recovers. The case records this phase-specific assertion a
 `deliberate-change` annotation; no case is silently skipped. Production write/outbox durability
 while the relay is paused with config healthy, followed by broker loss and replay, is tested
 separately by `acceptance/authz/tests/runtime-faults.spec.ts`. No live P2/14 pass is claimed.
+
+## Proposed P2/18 rate limits (draft, no live pass)
+
+`tests/rate-limits.spec.ts` adds eight Next-only executable requirements, tagged `@p2-18`.
+The draft [slice18 spec](../../specs/p2/18-rate-limits.md) records the reference jobs,
+Next spike findings, proposed settings/behavior, product decisions and full unit/integration
+map. Craig's approval and independent security review are required before implementation.
+Only typecheck/discovery has run; no live rate or fleet accuracy result is claimed.
+
+Run on a disposable stack, one suite at a time, with existing platform/tenant A/member/tenant B
+credentials and `ALLOW_MUTATION=1`. Use `KN_PHASE=2 KN_SLICES=p2/18 npx playwright test
+tests/rate-limits.spec.ts --retries=0` from this directory. The cases restore stored settings
+through the separate platform tenant even when the target tenant is throttled. They deliberately
+fail on missing required fixtures once selected; no selected skips substitute for evidence.
+
+Additional fixture inputs: `RATE_LIMIT_TEST_PROXY_CIDRS` is a JSON literal array of the runner's
+actual trusted proxy peer CIDRs; `RATE_LIMIT_EXEMPT_TEST_CIDR` is a literal host/CIDR containing
+the runner's real socket source; `OIDC_ISSUER` is the complete issuer URL for the login-page
+case. Only this disposable fixture grants trust to injected TEST-NET-3 forwarded addresses.
+Do not broaden production trusted proxies or exemptions to run tests. The later gate fixture
+must derive exact project-scoped addresses and record its non-secret source graph. Proposed
+public tests do not replace real three-controller NATS membership/debt/fault tests or the
+central-GCRA accuracy oracle required by the spec, on both deployment topologies.
