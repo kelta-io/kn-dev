@@ -492,7 +492,18 @@ impl Served {
             ..kn_service::Timings::default()
         };
         let info = crate::wiring::info(&state.settings, state.direct_login_allowed);
-        let service = kn_service::Service::new(crate::SERVICE_NAME, crate::routes::routes(state)).info(info);
+        let limited = state.clone();
+        let service = kn_service::Service::new(crate::SERVICE_NAME, crate::routes::routes(state.clone()))
+            .body_limit(crate::web::body_limit(&state))
+            .payload_too_large(
+                move |too_large: kn_service::PayloadTooLarge,
+                      request_id: kn_service::RequestId,
+                      uri: axum::http::Uri| {
+                    let state = limited.clone();
+                    async move { crate::web::payload_too_large(&state, too_large, request_id, &uri) }
+                },
+            )
+            .info(info);
         let process = kn_service::Process::new(crate::BUILD).timings(timings).service(service);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

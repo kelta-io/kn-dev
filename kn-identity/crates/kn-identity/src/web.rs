@@ -544,6 +544,38 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn oauth_and_page_bodies_use_the_live_limit_and_jsonapi_413() {
+        let h = crate::testing::harness_with(
+            crate::testing::lazy_db(),
+            vec![(crate::settings::MAX_BODY_BYTES, json!(64))],
+            false,
+        )
+        .await;
+        let tenant = h.tenant("acme").await;
+        let served = crate::testing::Served::start(h.state.clone()).await;
+        for path in ["/acme/oauth2/token", "/acme/login", "/acme/claim"] {
+            let (status, headers, body) = h
+                .call(
+                    &served,
+                    tenant,
+                    "POST",
+                    path,
+                    Some(("application/x-www-form-urlencoded", "x".repeat(65))),
+                )
+                .await;
+            assert_eq!(status, 413, "{path}: {body}");
+            assert_eq!(headers[header::CONTENT_TYPE], JSON_API);
+            assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+            assert_eq!(headers[header::CONNECTION], "close");
+            let body: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(body["errors"][0]["code"], "PAYLOAD_TOO_LARGE");
+            assert_eq!(body["errors"][0]["meta"]["path"], path.strip_prefix("/acme").unwrap());
+            assert!(body["errors"][0]["meta"]["requestId"].is_string());
+        }
+        served.stop().await;
+    }
+
     /// The error document through kn-jsonapi (spec p2/40 rule 7): `jsonapi`, `meta.requestId`
     /// on every error, `meta.path` on one without `source`; `application/vnd.api+json`,
     /// `no-store`.

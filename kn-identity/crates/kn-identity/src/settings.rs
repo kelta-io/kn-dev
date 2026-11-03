@@ -621,8 +621,22 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn layers(values: Vec<(&str, Value)>) -> Layers {
+        let mut definitions = definitions();
+        // Borrowed platform/edge keys arrive from core's layers, never Identity's package.
+        for (key, default, schema) in [
+            (UI_BASE_URL, json!(""), json!({"type": "string"})),
+            (PUBLIC_BASE_URL, json!(""), json!({"type": "string"})),
+            (MAX_BODY_BYTES, json!(10485760), json!({"type": "integer"})),
+        ] {
+            let mut definition = definitions[0].clone();
+            definition.key = key.to_owned();
+            definition.default = default;
+            definition.schema = schema;
+            definition.allowed_scopes = vec![Scope::Platform, Scope::Tenant];
+            definitions.push(definition);
+        }
         Layers {
-            definitions: definitions(),
+            definitions,
             tiers: Vec::new(),
             values: values
                 .into_iter()
