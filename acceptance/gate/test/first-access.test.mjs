@@ -15,12 +15,20 @@ test('real first-access helper checks successful claim content independently of 
   let status = 200;
   let title = 'Tenant Display Name';
   let heading = 'Password set';
+  let reads = [];
+  let getCount = 0;
+  let postCount = 0;
   const server = http.createServer((request, response) => {
     request.resume();
     request.on('end', () => {
       response.setHeader('content-type', 'text/html');
-      if (request.method === 'GET') response.end('<form method="post" action="/dev/claim"><input name="newPassword"></form>');
+      if (request.method === 'GET') {
+        getCount++;
+        response.statusCode = reads.shift() ?? 200;
+        response.end('<form method="post" action="/dev/claim"><input name="newPassword"></form>');
+      }
       else {
+        postCount++;
         response.statusCode = status;
         response.end(`<title>${title}</title><h1>${heading}</h1>`);
       }
@@ -33,10 +41,13 @@ test('real first-access helper checks successful claim content independently of 
 set -eu
 if [[ "$1" == inspect ]]; then printf 'KN_BOOTSTRAP_ADMIN_EMAIL=admin@example.test\\n'
 elif [[ " $* " == *" ps "* ]]; then printf 'bootstrap-container\\n'
-elif [[ " $* " == *" cp "* ]]; then tar -cf - -C "$STUB_LINK_DIR" kn-claim-link
+elif [[ "$1" == rm || " $* " == *" run "* ]]; then exit 0
+elif [[ "$1" == cp || " $* " == *" cp "* ]]; then tar -cf - -C "$STUB_LINK_DIR" kn-claim-link
 else exit 2
 fi
 `, { mode: 0o700 });
+  // Only the fake bootstrap transport uses this shim; it executes no external work.
+  writeFileSync(path.join(directory, 'timeout'), '#!/usr/bin/env bash\nshift\nexec "$@"\n', { mode: 0o700 });
   const env = { ...process.env, PATH: `${directory}:${process.env.PATH}`, STUB_LINK_DIR: directory,
     OIDC_PASSWORD: 'claim-password-canary', COMPOSE: 'docker compose', TENANT_SLUG: '', KN_GATE_SECRETS: '' };
   try {
@@ -50,6 +61,19 @@ fi
       ({ status, title, heading } = invalid);
       await assert.rejects(run('bash', [script], { env }));
     }
+    status = 200; title = 'Tenant Display Name'; heading = 'Password set';
+    reads = [404, 200]; getCount = 0; postCount = 0;
+    await run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '3' } });
+    assert.equal(getCount, 2);
+    assert.equal(postCount, 1);
+    reads = [403, 200]; getCount = 0; postCount = 0;
+    await assert.rejects(run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '3' } }));
+    assert.equal(getCount, 1);
+    assert.equal(postCount, 0);
+    reads = [404, 404, 404, 404]; getCount = 0; postCount = 0;
+    await assert.rejects(run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '1' } }));
+    assert.ok(getCount <= 2);
+    assert.equal(postCount, 0);
   } finally {
     await new Promise(resolve => server.close(resolve));
     rmSync(directory, { recursive: true, force: true });

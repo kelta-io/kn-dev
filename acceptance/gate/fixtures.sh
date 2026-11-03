@@ -216,7 +216,7 @@ first_access() {
   local prefix="$1" slug="${2:-}" password out
   password="$(new_password)"
   remember_secret "$password"
-  out="$(OIDC_PASSWORD="$password" TENANT_SLUG="$slug" node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-first-access.sh" 2>"$WORK/first-access.err")" \
+  out="$(OIDC_PASSWORD="$password" TENANT_SLUG="$slug" SETTLE_SECONDS="$SETTLE_SECONDS" node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-first-access.sh" 2>"$WORK/first-access.err")" \
     || {
       # Classify the private nested error before cleanup; the supervisor's final redacted
       # line alone cannot distinguish a missing claim link from an HTTP failure.

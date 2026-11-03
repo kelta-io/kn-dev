@@ -36,6 +36,7 @@
 #   AUTH_BASE_URL   optional. The origin to reach the issuer's host through when it is not the
 #                   issuer's own (a container name), as in ../identity/.
 #   RUN_TIMEOUT     seconds per command (default 120).
+#   SETTLE_SECONDS  new-tenant claim-page propagation deadline, 0..120 (default 30).
 #
 # Needs bash 4.4+, docker compose v2, tar, curl, jq.
 set -euo pipefail
@@ -45,11 +46,15 @@ COMPOSE="${COMPOSE:-docker compose}"
 SERVICE="${SERVICE:-kn-bootstrap}"
 LINK_PATH="${LINK_PATH:-/tmp/kn-claim-link}"
 RUN_TIMEOUT="${RUN_TIMEOUT:-120}"
+SETTLE_SECONDS="${SETTLE_SECONDS:-30}"
 read -r -a COMPOSE_CMD <<<"$COMPOSE"
 
 die() { printf 'identity-first-access: %s\n' "$1" >&2; exit 1; }
 
 [[ -n "${OIDC_PASSWORD:-}" ]] || die "set OIDC_PASSWORD: the password to give the admin"
+if [[ ! "$SETTLE_SECONDS" =~ ^(0|[1-9][0-9]{0,2})$ ]] || ((SETTLE_SECONDS > 120)); then
+  die "SETTLE_SECONDS must be an integer from 0 to 120"
+fi
 if [[ -n "${TENANT_SLUG:-}" && ! "$TENANT_SLUG" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]]; then
   die "TENANT_SLUG '$TENANT_SLUG' is not a tenant slug (lower-case letters, digits and '-')"
 fi
@@ -106,7 +111,14 @@ reach() {
 }
 
 # The claim page: a form with the hidden token field its script fills from the fragment.
-status="$(curl -sS -o "$WORK/claim.html" -w '%{http_code}' --max-time 30 -H 'Accept: text/html' "$(reach "$claim_url")")"
+# A one-off bootstrap commits before the running replicas observe the new tenant.
+# Wait only for its read-only claim page's transient 404; never retry a redemption or a 403.
+deadline=$((SECONDS + SETTLE_SECONDS))
+while :; do
+  status="$(curl -sS -o "$WORK/claim.html" -w '%{http_code}' --max-time 30 -H 'Accept: text/html' "$(reach "$claim_url")")"
+  [[ -n "${TENANT_SLUG:-}" && "$status" == 404 && SECONDS -lt deadline ]] || break
+  sleep 1
+done
 [[ "$status" == 200 ]] || die "GET the claim page answered $status"
 # The action is HTML-escaped (`&#x2f;` for `/`): decode the entities a path can hold.
 action="$(sed -n 's/.*<form method="post" action="\([^"]*\)".*/\1/p' "$WORK/claim.html" | head -n 1 \
