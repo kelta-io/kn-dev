@@ -1,6 +1,6 @@
 # P2.13 — Edge and identity knobs (security): settings, declared variables, API prefixes, identity's `413`, tokio
 
-> **Status:** Implementation in progress. kn-protocol#52/#55/#59, kn-sdk-rust#31 and kn-edge#17 are merged green. kn-core#65, kn-identity#28 and kn-dev#183 are under CI; final-source conformance and both-topology acceptance remain required. No tags/releases until Phase 2 completion.
+> **Status:** Implementation in progress. kn-protocol#52/#55/#59, kn-sdk-rust#31, kn-edge#17 and kn-core#65 are merged green. kn-identity#28 and kn-dev#183 are under CI; final-source conformance and both-topology acceptance remain required. No tags/releases until Phase 2 completion.
 > Security slice (README → Security slices; agent guide rule 10). The security paths are kn-edge
 > (its settings reads, bootstrap and route-table validation), kn-identity (its settings reads, body
 > limit and pages), kn-sdk-rust `kn-routes` (the validator both the edge and `migrate` run), and
@@ -314,17 +314,17 @@ A `kn` test fails when `kn/Cargo.lock` holds a tokio below 1.54.
 | R2 | `acceptance/edge/tests/routing.spec.ts › P2.13 robots.txt › robots.txt answers edge.robots-txt` | Kelta Next suite (black-box) |
 | R3 | kn-edge `proxy::tests::upstream_is_resolved_again_after_the_ttl`, `::ttl_zero_resolves_every_connection` | kn-edge unit |
 | R4 | kn-identity `password::tests::lowering_workers_retires_running_permits_before_queued_work`, `::increasing_workers_cancels_retirement_debt`, `::zero_workers_uses_half_the_cpus` | kn-identity unit |
-| R5 | kn-identity `sweeps::it::principal_reads_follow_the_setting`, `::failed_event_is_redelivered_after_the_setting` | kn-identity integration |
+| R5 | kn-identity `it::sweeps::principal_reads_follow_the_setting`, `::failed_event_is_redelivered_after_the_setting` | kn-identity integration |
 | R6 | kn-identity `settings::tests::public_base_url_is_used_only_when_ui_base_url_is_blank` | kn-identity unit |
 | R7 | `acceptance/identity/tests/sign-in.spec.ts › P2.13 tenant display name › the sign-in page title is the tenant display name`; kn-identity `pages::tests::tenant_titles_are_escaped_and_request_local` | Kelta Next suite; kn-identity unit |
-| R8 | kn-identity `settings::tests::live_knobs_use_defaults_and_clamp_legacy_out_of_bounds_values`; kn-core `core_settings::tests::vendored_identity_package_matches` (the vendored copy) | unit |
-| R9 | kn-edge `pipeline::tests::settings_client_follows_internal_call_timeout`; kn-identity `wiring::tests::settings_client_follows_core_call_timeout`; kn-edge `shutdown_it::nats_drain_ends_by_the_deadline` | unit; kn-edge integration |
-| R10 | kn-edge `bootstrap::tests::vars_declare_every_name_with_its_rule`, `::split_edge_refuses_an_undeclared_kn_variable`; kn-dev `kn` `tests::the_edge_declaration_lists_every_edge_variable` (`check_declared` clean, no `EDGE_VARS`) | unit |
+| R8 | kn-identity `settings::tests::live_knobs_use_defaults_and_clamp_legacy_out_of_bounds_values`; platform acceptance above checks the installed contract bounds | unit |
+| R9 | kn-edge `pipeline::tests::settings_client_follows_internal_call_timeout`; shared kn-settings `tests/client.rs › http_timeout_is_read_live_for_each_request`, `› live_platform_follows_reload_without_keeping_source_alive`; kn-identity `core_client::tests::every_call_has_a_timeout`; kn-service `shutdown::tests::deadline_aware_steps_share_the_process_deadline` | shared SDK and service tests |
+| R10 | kn-edge `bootstrap::tests::vars_declare_every_name_with_its_rule`, `::split_refuses_unknown_kn_variables_and_all_in_one_leaves_that_to_bootstrap`; kn-dev `kn` `tests::the_edge_declaration_lists_every_edge_variable` (`check_declared` clean, no `EDGE_VARS`) | unit |
 | R11 | kn-dev `kn/tests/process.rs › bootstrap_provisions_once_and_prints_no_password` (edge variables accepted, unknown variable exits78 without leaking its value) | kn-dev integration |
-| R12 | kn-sdk-rust `kn_routes::tests::contract_prefixes_parse`, `::route_to_the_listed_owner_passes`, `::route_to_another_owner_is_refused`, `::handler_target_is_not_checked`; kn-edge `registry::tests::api_prefix_not_in_the_contract_list_is_refused` (now against the real list); kn-core `core_packages::tests::unlisted_api_prefix_fails_the_migration`, `wiring::tests::reserved_names_come_from_the_contract_list` | kn-sdk-rust unit; kn-edge unit; kn-core integration |
-| R13 | `acceptance/edge/tests/limits.spec.ts › P2.13 identity body limit › a body over the limit to the token endpoint is 413 as a JSON:API error`; kn-identity `web::tests::oauth_and_page_bodies_use_the_live_limit_and_jsonapi_413` (direct served routes, tenant isolation) | Kelta Next suite; kn-identity integration |
+| R12 | kn-sdk-rust `kn_routes::tests::contract_prefixes_parse`, `::route_to_the_listed_owner_passes`, `::route_to_another_owner_is_refused`, `::handler_target_is_not_checked`; kn-edge `registry::tests::api_prefix_not_in_the_contract_list_is_refused` (now against the real list); kn-core `edge::it::unlisted_api_prefix_fails_the_migration`, `wiring::tests::reserved_names_come_from_the_contract_list` | kn-sdk-rust unit; kn-edge unit; kn-core integration |
+| R13 | `acceptance/edge/tests/limits.spec.ts › P2.13 identity body limit › a body over the limit to the token endpoint is 413 as a JSON:API error`; kn-identity `web::tests::oauth_and_page_bodies_use_the_live_limit_and_jsonapi_413` (direct served routes, tenant isolation); Core `settings::it::body_limit_follows_the_edge_setting` and `core_api::routes::tests::composed_payload_too_large_closes_the_connection` | Kelta Next suite; service integration/unit |
 | R14 | kn-dev `kn/tests/pingora_fork.rs › tokio_is_current` | kn-dev unit |
-| R15 | kn-identity `store::kv::tests::bucket_ceilings_cover_setting_maxima`, `store::revoke::tests::margin_is_the_bucket_margin` | kn-identity unit |
+| R15 | kn-identity `store::kv::tests::bucket_ceilings_cover_setting_maxima`, `it::revoke::markers_cover_every_live_access_token` (boundaries and TTL derive from the shared margin) | kn-identity unit |
 | C1–C7 | as the rules they change: C1 R1–R7, C2 R8, C3 R13, C4 R9, C5 R11, C6 R12, C7 R6 | — |
 
 ## 7. Contracts touched

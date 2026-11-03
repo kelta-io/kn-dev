@@ -33,8 +33,8 @@ kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0
 # The edge Pingora adapter and core share the candidate SDK source with Core and Identity.
 kn-edge = { git = "https://github.com/kelta-io/kn-edge", rev = "094f190d275d028a8c19e331115a6e8d66626df0" }
 kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", rev = "094f190d275d028a8c19e331115a6e8d66626df0" }
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "a2798afb79c3f8ee803f16390c59e82716acedc8" }
-kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", rev = "a2798afb79c3f8ee803f16390c59e82716acedc8" }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "e1b0e9f67e244cc4bc6a3a31e87ab80eb1b6227f" }
+kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", rev = "e1b0e9f67e244cc4bc6a3a31e87ab80eb1b6227f" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9" }
 # The Pingora fork carries the tokio 1.54 fix; Identity no longer caps Tokio.
@@ -47,7 +47,7 @@ base64 = "0.22"
 form_urlencoded = "1"
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9", features = ["testing"] }
 # The test signing keys of JWK_SET.
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "a2798afb79c3f8ee803f16390c59e82716acedc8", features = ["testing"] }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "e1b0e9f67e244cc4bc6a3a31e87ab80eb1b6227f", features = ["testing"] }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9", features = ["testing"] }
 # A fresh edge signing key per test (`kn_edge_core::testing::signing_key_pem`).
 kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", rev = "094f190d275d028a8c19e331115a6e8d66626df0", features = ["testing"] }
