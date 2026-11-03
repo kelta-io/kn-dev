@@ -57,3 +57,13 @@ neither official nor milestone manifests may author it. Global slice detection i
 The operation table is refreshed from Protocol `b479aebdc9a4fcfc8f4c3ed438ff7f51a89f9cbc`;
 its eight additional operations increase raw API discovery to 454 while the Phase1 eligible
 214-case selection remains unchanged.
+
+Realtime fixtures use the ordinary public PKCE flow with the exact per-run token/expiring
+clients already provisioned through `identity.clients`. Platform cases mint a separate revocable
+JWT and mint the short-lived JWT immediately at its expiry-case boundary; the original 30–240s
+assertion is unchanged. The handshake case creates/deletes an actual self-PAT. Minted verifier,
+code, access/ID/refresh tokens and refresh cookies travel over a private child pipe into the
+existing owned 0600 inventory; malformed, missing, oversized or failed capture leaves incomplete
+scan evidence and emits only a fixed safe error. A bounded owned process group prevents a hung
+credential command from surviving its supervisor. Credential cases keep traces off. No JWT
+fabrication, database fixture, timeout/assertion relaxation or new application endpoint is used.

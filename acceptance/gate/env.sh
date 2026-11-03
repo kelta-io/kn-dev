@@ -240,6 +240,10 @@ case "$suite" in
     export NATS_URL="$GATE_NATS_URL" API_BASE_URL="$A_BASE" LARGE_EVENT=1 ALLOW_MUTATION=1
     admin_a; export ADMIN_TOKEN="$API_TOKEN"
     member; platform; tenant_b
+    if [[ "${KN_PHASE:-1}" == 2 ]]; then
+      export REALTIME_ISSUER="$GATE_A_ISSUER" REALTIME_USERNAME="$GATE_A_USERNAME" REALTIME_PASSWORD="$GATE_A_PASSWORD"
+      export REALTIME_CLIENT_ID="$GATE_TOKEN_CLIENT" REALTIME_EXPIRING_CLIENT_ID="$GATE_EXPIRING_CLIENT"
+    fi
     mint SECOND_TOKEN "$GATE_A_ISSUER" "$GATE_SECOND_USERNAME" GATE_SECOND_PASSWORD
     # The fault cases (README "Fault cases"): kill one writer replica and start it again; stop
     # NATS without deleting its store and start it again.

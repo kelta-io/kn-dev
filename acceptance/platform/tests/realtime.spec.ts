@@ -41,10 +41,8 @@ import {
 } from '../support/settings';
 import {
   REVOCATION_BOUND_MS,
-  SHORT_LIVED_TOKEN,
-  SOCKET_REVOCABLE_TOKEN,
+  freshRealtimeToken,
   Socket,
-  WAITS,
   changeOf,
   claimsOf,
   type Message,
@@ -57,6 +55,9 @@ const QUIET_MS = 1_500;
 /** The record-change event's fields: nothing else, so no record data (spec C2). */
 const EVENT_KEYS = ['changeType', 'collection', 'recordId', 'timestamp', 'type'];
 
+// Credentials minted by these jobs are inventoried, never retained in browser traces.
+test.use({trace: 'off'});
+
 test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
   let fixture: Fixture;
   let other: Fixture;
@@ -66,6 +67,14 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
     const socket = await Socket.subscribed(tenantA.base, token, ...collections);
     sockets.push(socket);
     return socket;
+  }
+
+  async function revokeToken(request: APIRequestContext, token: string): Promise<void> {
+    const claims = claimsOf(token);
+    const discovery = await request.get(`${String(claims.iss)}/.well-known/openid-configuration`);
+    expect(discovery.status()).toBe(200);
+    const endpoint = String(((await discovery.json()) as Record<string, unknown>).revocation_endpoint);
+    expect((await request.post(endpoint, {form: {token, client_id: String(claims.client_id)}})).status()).toBe(200);
   }
 
   async function newRecord(request: APIRequestContext, into: Fixture, name: string): Promise<string> {
@@ -288,30 +297,27 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
 
   test("a revoked token's socket is closed with 4001", async ({ request }) => {
     // spec C9: core follows the revocation view for the socket's credential (cjti)
-    test.skip(SOCKET_REVOCABLE_TOKEN === null, WAITS.revocable);
-    const token = SOCKET_REVOCABLE_TOKEN ?? '';
-    const socket = await open(token, fixture.name);
-    const claims = claimsOf(token);
-    const discovery = await request.get(`${String(claims.iss)}/.well-known/openid-configuration`);
-    expect(discovery.status(), await discovery.text()).toBe(200);
-    const endpoint = String(((await discovery.json()) as Record<string, unknown>).revocation_endpoint);
-    const revoked = await request.post(endpoint, { form: { token, client_id: String(claims.client_id) } });
-    expect(revoked.status(), await revoked.text()).toBe(200);
-    expect(await socket.closeCode('revoked', REVOCATION_BOUND_MS + 5_000)).toBe(4001);
+    const token = await freshRealtimeToken(false);
+    try {
+      const socket = await open(token, fixture.name);
+      await revokeToken(request, token);
+      expect(await socket.closeCode('revoked', REVOCATION_BOUND_MS + 5_000)).toBe(4001);
+    } finally { await revokeToken(request, token); }
   });
 
-  test('a socket is closed with 4001 when its token expires', async () => {
+  test('a socket is closed with 4001 when its token expires', async ({request}) => {
     // spec R11: at the credential's exp (cexp), as today's "Token expired"
-    test.skip(SHORT_LIVED_TOKEN === null, WAITS.shortLived);
-    const token = SHORT_LIVED_TOKEN ?? '';
-    const expiresAt = Number(claimsOf(token).exp) * 1000;
-    const left = expiresAt - Date.now();
-    expect(left, 'SHORT_LIVED_TOKEN expires 30 s to 240 s from now').toBeGreaterThan(30_000);
-    expect(left).toBeLessThan(240_000);
-    const socket = await open(token, fixture.name);
-    const code = await socket.closeCode('expiry', left + 10_000);
-    expect(code).toBe(4001);
-    expect(Date.now()).toBeGreaterThanOrEqual(expiresAt - 1_000);
+    const token = await freshRealtimeToken(true);
+    try {
+      const expiresAt = Number(claimsOf(token).exp) * 1000;
+      const left = expiresAt - Date.now();
+      expect(left, 'SHORT_LIVED_TOKEN expires 30 s to 240 s from now').toBeGreaterThan(30_000);
+      expect(left).toBeLessThan(240_000);
+      const socket = await open(token, fixture.name);
+      const code = await socket.closeCode('expiry', left + 10_000);
+      expect(code).toBe(4001);
+      expect(Date.now()).toBeGreaterThanOrEqual(expiresAt - 1_000);
+    } finally { await revokeToken(request, token); }
   });
 });
 

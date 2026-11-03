@@ -37,6 +37,7 @@ const FIXTURE_VALUES = (overrides = {}) => ({
   PG_USER: "postgres",
   PG_PASSWORD: "pg-password-value",
   TOKEN_CLIENT: "kn-gate-tokens",
+  EXPIRING_CLIENT: "kn-gate-expiring",
   CONFIDENTIAL_CLIENT: "kn-gate-confidential",
   REFRESH_CLIENT: "kn-gate-refresh",
   REFRESH_REDIRECT_URI: "http://localhost:5173/gate-a/auth/callback",
@@ -142,6 +143,15 @@ describe("env.sh", () => {
     const minted = readFileSync(`${split}.minted`, "utf-8").split("\n");
     for (const token of [vars.API_TOKEN, vars.MEMBER_TOKEN, vars.PLATFORM_TOKEN]) assert.ok(minted.includes(token), "scan-secrets.sh searches for every minted token");
     assert.equal(statSync(`${split}.minted`).mode & 0o777, 0o600);
+  });
+
+  test("P2 platform fixtures export the exact ordinary PKCE clients for case-boundary minting", async () => {
+    const {code, vars} = await envOf(split, ["kn-platform"], {KN_PHASE: "2"});
+    assert.equal(code, 0);
+    assert.equal(vars.REALTIME_CLIENT_ID, "kn-gate-tokens");
+    assert.equal(vars.REALTIME_EXPIRING_CLIENT_ID, "kn-gate-expiring");
+    assert.equal(vars.REALTIME_ISSUER, `${FIXTURE_VALUES().ISSUER_BASE}/gate-a`);
+    assert.equal(vars.REALTIME_PASSWORD, FIXTURE_VALUES().A_PASSWORD);
   });
 
   test("metadata contract fixtures receive ordinary admin/member credentials without SQL controls", async () => {

@@ -93,9 +93,17 @@ http() {
 
 header() { sed -n "s/^$2: *//Ip" "$1.h" | tr -d '\r' | tail -n 1; }
 
+# A supervised acceptance helper owns fd3 and registers these values in the private inventory.
+# No secret is placed in an argument or a diagnostic. Ordinary standalone behavior is unchanged.
+capture_secret() {
+  [[ "${KN_GATE_CAPTURE_FD:-}" == 3 ]] || return 0
+  CAPTURE_KIND="$1" CAPTURE_VALUE="$2" jq -cn '{kind:env.CAPTURE_KIND,value:env.CAPTURE_VALUE}' >&3
+}
+
 # PKCE (RFC 7636 S256): 32 random bytes, base64url.
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
 verifier="$(head -c 32 /dev/urandom | b64url)"
+capture_secret verifier "$verifier"
 challenge="$(printf '%s' "$verifier" | openssl dgst -sha256 -binary | b64url)"
 state="$(head -c 16 /dev/urandom | b64url)"
 query="$(CLIENT="$CLIENT_ID" REDIRECT="$redirect" SCOPE="$SCOPE" CHALLENGE="$challenge" STATE="$state" jq -rnj '
@@ -134,6 +142,7 @@ fi
 [[ "$(query_param "$callback" state)" == "$state" ]] || die "the callback's state is not the request's"
 code="$(query_param "$callback" code)"
 [[ -n "$code" ]] || die "the callback carries no code ($(query_param "$callback" error))"
+capture_secret code "$code"
 
 status="$(CODE="$code" REDIRECT="$redirect" CLIENT="$CLIENT_ID" VERIFIER="$verifier" jq -rnj '
     [["grant_type","authorization_code"],["code",env.CODE],["redirect_uri",env.REDIRECT],
@@ -143,6 +152,14 @@ status="$(CODE="$code" REDIRECT="$redirect" CLIENT="$CLIENT_ID" VERIFIER="$verif
 [[ "$status" == 200 ]] || die "the token request answered $status ($(jq -r '.error // empty' "$WORK/tokens" 2>/dev/null))"
 jq -e '(.access_token | type == "string") and (.id_token | type == "string")' "$WORK/tokens" >/dev/null \
   || die "the token answer has no access_token or id_token"
+
+if [[ "${KN_GATE_CAPTURE_FD:-}" == 3 ]]; then
+  jq -c 'to_entries[] | select(.key == "access_token" or .key == "id_token" or .key == "refresh_token") | {kind:.key,value:.value}' "$WORK/tokens" >&3
+  # Netscape curl cookie jar: refresh cookies may be HttpOnly-prefixed.
+  awk -F '\t' '$6 == "kn_rt" || $6 == "__Secure-kn_rt" {print $7}' "$WORK/jar" | while IFS= read -r cookie; do
+    capture_secret kn_rt "$cookie"
+  done
+fi
 
 echo "identity-token: signed $USERNAME in at $ISSUER with $CLIENT_ID" >&2
 jq -r '"ACCESS_TOKEN=\(.access_token)", "ID_TOKEN=\(.id_token)"' "$WORK/tokens"
