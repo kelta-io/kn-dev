@@ -194,6 +194,7 @@ class Dep:
     kind: str  # tag | rev | branch | none
     ref: str
     where: str  # "<repo>@<ref>:<path>"
+    url: str = ""  # Declared Cargo Git URL, retained for candidate SourceID verification.
 
 
 def _repo_of(url: str) -> str | None:
@@ -228,7 +229,7 @@ def cargo_deps(text: str, where: str) -> list[Dep]:
             if repo is None:
                 continue
             kind = next((k for k in ("tag", "rev", "branch") if k in spec), "none")
-            deps.append(Dep(repo, kind, str(spec.get(kind, "")), where))
+            deps.append(Dep(repo, kind, str(spec.get(kind, "")), where, spec["git"]))
     return deps
 
 
@@ -249,6 +250,8 @@ def npm_deps(text: str, where: str) -> list[Dep]:
             ref = ref.split("&", 1)[0]
             if ref.startswith("semver:"):
                 deps.append(Dep(repo, "range", ref, where))
+            elif SHA.fullmatch(ref):
+                deps.append(Dep(repo, "rev", ref, where))
             elif ref:
                 deps.append(Dep(repo, "tag", ref, where))
             else:
@@ -569,11 +572,17 @@ def manifest_deps(sources: Sources, repo: str, commit: str, ref: str, prefix: st
     return deps
 
 
-def discover(services: dict[str, dict[str, Any]], sources: Sources) -> Discovery:
+def discover(services: dict[str, dict[str, Any]], sources: Sources, *, source_candidate: bool = False) -> Discovery:
     """The libraries the services build with (their manifests' kelta-io git dependencies, and
     those libraries' own, recursively), and every disagreement: a dependency not pinned by tag,
     two tags of one library, a service named at a tag other than its own (kn-identity links
     kn-core: the kn-core it links is the kn-core service)."""
+    if source_candidate:
+        # Import here to keep the released path independent and its historic checks strict.
+        from candidate_sources import inspect
+
+        graph = inspect(services, sources)
+        return Discovery(graph.libraries, graph.problems, bool(graph.problems))
     found = Discovery()
     service_repos = {s["repo"]: (name, s) for name, s in services.items()}
     tags: dict[str, dict[str, list[str]]] = {}

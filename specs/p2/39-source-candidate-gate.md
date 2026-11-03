@@ -1,10 +1,10 @@
 # P2.39 — Source candidates and the Phase 2 gate
 
-> **Status:** Spec approved by Craig, 2026-11-02; ready to build. This PR contains no implementation or gate-pass claim.
+> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. The source graph foundation is under validation; candidate publication, full validation and the gate remain pending.
 > **Repos:** kn-dev; image workflow callers in kn-core, kn-identity, kn-edge, kn-shell and
 > kn-notify when available. kn-sdk-web supplies its existing private Node candidate artifact.
 > **Extractor session:** parallel edge_identity_knobs agent, 2026-11-02.
-> **Implementer session:** must be a different session (root orchestrator proposed).
+> **Implementer session:** root orchestrator, distinct from the extractor.
 > **Reference:** Kelta Next only, kn-dev `b536a3f`, p1/12 as built and p2/README.
 > No Java/reference implementation is needed or consulted: this is Next delivery tooling.
 > **Standing decision:** Craig holds Git version tags/releases until Phase 2 is complete.
