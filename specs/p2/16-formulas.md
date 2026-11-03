@@ -235,8 +235,8 @@ client beyond generic records transport; @kn/formula is the compute package, not
 
 Implementer updates core metadata/query/formula docs, protocol schemas/OpenAPI, SDK/WASM build
 and editor docs, native/WASM conformance CI, inventory completion after deployed checks, suite
-README and this status. Native tests must not be called WASM proof. No tags/releases until
-Phase 2 completes. Craig reviews this spec before a different session implements it.
+README and this status. Native tests must not be called WASM proof. Larger completed milestones may be tagged/released after their integration tests pass,
+per Craig’s updated 2026-11-03 decision. Craig reviews this spec before a different session implements it.
 
 ## 9. Merged implementation evidence — 2026-11-03
 
