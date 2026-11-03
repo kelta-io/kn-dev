@@ -54,3 +54,6 @@ jiff = { version = "0.2", features = ["serde"] }
 kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 insta = "1"
 core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "dbc761372d0b617d966a17897c68722253faf538" }
+
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
+clap = { version = "4", features = ["derive"] }

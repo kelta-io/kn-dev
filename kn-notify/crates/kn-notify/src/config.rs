@@ -42,6 +42,14 @@ pub struct Config {
     /// A distinct split listener, or none when kn merges internal routes.
     pub internal_port: Option<u16>,
 }
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("core_url", &"[configured]")
+            .field("internal_port", &self.internal_port)
+            .finish()
+    }
+}
 fn raw<'a>(vars: &'a BTreeMap<String, String>, name: &str) -> Option<&'a str> {
     vars.get(name)
         .map(|value| value.trim())

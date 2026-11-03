@@ -25,6 +25,10 @@ pub fn outbox_schema() -> kn_outbox::QueueSchema {
             .unwrap_or_else(|_| unreachable!("valid constant schema")),
     )
 }
+/// A module-owned outbox whose partitions are loaded by the startup check.
+pub fn outbox() -> Outbox {
+    Outbox::in_schema(outbox_schema())
+}
 /// The private schema's migration history is separate from Core's.
 pub fn migrations() -> kn_db::migrate::Migrations {
     kn_db::migrate::Migrations::new("notify", sqlx::migrate!("./migrations"))
