@@ -484,8 +484,14 @@ impl Loader {
             self.records(&mut t, tenant, items, &mut changed).await?;
         }
         let pending = self.publish(tx, tenant, changed).await?;
-        let package = self.registry.package();
-        sqlx::query(
+        for original in self.registry.content_packages() {
+            // Core's install row tracks the whole graph, while module rows retain their own hash.
+            let package = if original.key() == self.registry.package().key() {
+                self.registry.package()
+            } else {
+                original
+            };
+            sqlx::query(
             "INSERT INTO package_install (id, tenant_id, package_key, version, package_hash, installed_at, updated_at) \
              VALUES ($1, $2, $3, $4, $5, now(), now()) \
              ON CONFLICT (tenant_id, package_key) DO UPDATE \
@@ -499,6 +505,7 @@ impl Loader {
         .bind(&package.hash)
         .execute(tx.conn())
         .await?;
+        }
         Ok(pending)
     }
 
@@ -648,85 +655,89 @@ impl Loader {
         items: &mut Vec<Item>,
         changed: &mut Vec<Changed>,
     ) -> Result<(), WriteError> {
-        let package = self.registry.package();
         let mut keys = KeyIndex::default();
-        for file in self.registry.record_files() {
-            let collection = self.kernel_or_package(&file.collection)?;
-            let name = collection.name();
-            for target in collection
-                .fields
-                .iter()
-                .filter(|f| !is_tenant_column(f))
-                .filter_map(Field::target)
-            {
-                if target != name && !keys.has(target) {
-                    let target = self.kernel_or_package(target)?;
-                    keys.add(tx, target).await?;
-                }
-            }
-            let mut provenance = load_provenance(tx, tenant, package.key(), name).await?;
-            let rows: BTreeMap<String, Record> = store::list(tx, collection)
-                .await?
-                .into_iter()
-                .filter_map(|row| Some((keys.key_of(collection, &row)?, row)))
-                .collect();
-            for record in &file.records {
-                let key = record_key(collection, record).ok_or_else(|| {
-                    WriteError::Internal(format!("records/{name}.json: a record without a natural key"))
-                })?;
-                let Ok(resolved) = keys.resolve(collection, record) else {
-                    // The tenant deleted the record this one hangs on (a cascade took this row
-                    // too): kept deleted, like a row the tenant deleted itself (C20).
-                    provenance.remove(&key);
-                    items.push(Item::tenant(tenant, name, key, Action::KeepDeleted));
+        for ordered in self.registry.record_files() {
+            for package in self.registry.content_packages() {
+                let Some(file) = package.records_of(&ordered.collection) else {
                     continue;
                 };
-                let wanted = desired(collection, &resolved);
-                let wanted_hash = content_hash(collection, &wanted);
-                let own = provenance.remove(&key);
-                let row = match &own {
-                    Some(p) => store::find(tx, collection, p.resource_id, true).await?,
-                    None => rows.get(&key).cloned(),
-                };
-                let current_hash = row.as_ref().map(|r| content_hash(collection, r));
-                let action = decide(
-                    row.is_some(),
-                    own.as_ref().map(|p| (p.ownership, p.content_hash.as_deref())),
-                    current_hash.as_deref(),
-                    &wanted_hash,
-                );
-                match (action, row) {
-                    (Action::Create, _) => {
-                        let created = create(tx, collection, &wanted).await?;
-                        let hash = content_hash(collection, &created);
-                        let id = id_of(&created)?;
-                        record_provenance(tx, tenant, package, name, &key, id, Ownership::Created, Some(&hash)).await?;
-                        changed.push(Changed {
-                            collection: name.to_owned(),
-                            id,
-                            before: None,
-                            after: created,
-                        });
+                let collection = self.kernel_or_package(&file.collection)?;
+                let name = collection.name();
+                for target in collection
+                    .fields
+                    .iter()
+                    .filter(|f| !is_tenant_column(f))
+                    .filter_map(Field::target)
+                {
+                    if target != name && !keys.has(target) {
+                        let target = self.kernel_or_package(target)?;
+                        keys.add(tx, target).await?;
                     }
-                    (Action::Adopt, Some(row)) => {
-                        record_provenance(
-                            tx,
-                            tenant,
-                            package,
-                            name,
-                            &key,
-                            id_of(&row)?,
-                            Ownership::Adopted,
-                            current_hash.as_deref(),
-                        )
-                        .await?;
-                    }
-                    (Action::Update, Some(row)) => {
-                        let id = id_of(&row)?;
-                        let after = update(tx, collection, id, &differences(collection, &row, &wanted)).await?;
-                        let hash = content_hash(collection, &after);
-                        if let Some(p) = &own {
-                            let query = sqlx::query(
+                }
+                let mut provenance = load_provenance(tx, tenant, package.key(), name).await?;
+                let rows: BTreeMap<String, Record> = store::list(tx, collection)
+                    .await?
+                    .into_iter()
+                    .filter_map(|row| Some((keys.key_of(collection, &row)?, row)))
+                    .collect();
+                for record in &file.records {
+                    let key = record_key(collection, record).ok_or_else(|| {
+                        WriteError::Internal(format!("records/{name}.json: a record without a natural key"))
+                    })?;
+                    let Ok(resolved) = keys.resolve(collection, record) else {
+                        // The tenant deleted the record this one hangs on (a cascade took this row
+                        // too): kept deleted, like a row the tenant deleted itself (C20).
+                        provenance.remove(&key);
+                        items.push(Item::tenant(tenant, name, key, Action::KeepDeleted));
+                        continue;
+                    };
+                    let wanted = desired(collection, &resolved);
+                    let wanted_hash = content_hash(collection, &wanted);
+                    let own = provenance.remove(&key);
+                    let row = match &own {
+                        Some(p) => store::find(tx, collection, p.resource_id, true).await?,
+                        None => rows.get(&key).cloned(),
+                    };
+                    let current_hash = row.as_ref().map(|r| content_hash(collection, r));
+                    let action = decide(
+                        row.is_some(),
+                        own.as_ref().map(|p| (p.ownership, p.content_hash.as_deref())),
+                        current_hash.as_deref(),
+                        &wanted_hash,
+                    );
+                    match (action, row) {
+                        (Action::Create, _) => {
+                            let created = create(tx, collection, &wanted).await?;
+                            let hash = content_hash(collection, &created);
+                            let id = id_of(&created)?;
+                            record_provenance(tx, tenant, package, name, &key, id, Ownership::Created, Some(&hash))
+                                .await?;
+                            changed.push(Changed {
+                                collection: name.to_owned(),
+                                id,
+                                before: None,
+                                after: created,
+                            });
+                        }
+                        (Action::Adopt, Some(row)) => {
+                            record_provenance(
+                                tx,
+                                tenant,
+                                package,
+                                name,
+                                &key,
+                                id_of(&row)?,
+                                Ownership::Adopted,
+                                current_hash.as_deref(),
+                            )
+                            .await?;
+                        }
+                        (Action::Update, Some(row)) => {
+                            let id = id_of(&row)?;
+                            let after = update(tx, collection, id, &differences(collection, &row, &wanted)).await?;
+                            let hash = content_hash(collection, &after);
+                            if let Some(p) = &own {
+                                let query = sqlx::query(
                                 "UPDATE package_resource SET content_hash = $3, package_version = $4, updated_at = now() \
                                  WHERE tenant_id = $1 AND id = $2",
                             )
@@ -734,28 +745,29 @@ impl Loader {
                             .bind(p.id)
                             .bind(hash)
                             .bind(&package.version);
-                            on_conn!(tx, |conn| query.execute(conn).await)?;
+                                on_conn!(tx, |conn| query.execute(conn).await)?;
+                            }
+                            changed.push(Changed {
+                                collection: name.to_owned(),
+                                id,
+                                before: Some(row),
+                                after,
+                            });
                         }
-                        changed.push(Changed {
-                            collection: name.to_owned(),
-                            id,
-                            before: Some(row),
-                            after,
-                        });
+                        (Action::Keep, _) => continue,
+                        (Action::KeepModified | Action::KeepDeleted, _) => {}
+                        (other, _) => {
+                            return Err(WriteError::Internal(format!(
+                                "records/{name}.json {key}: unexpected action {}",
+                                other.as_str()
+                            )));
+                        }
                     }
-                    (Action::Keep, _) => continue,
-                    (Action::KeepModified | Action::KeepDeleted, _) => {}
-                    (other, _) => {
-                        return Err(WriteError::Internal(format!(
-                            "records/{name}.json {key}: unexpected action {}",
-                            other.as_str()
-                        )));
-                    }
+                    items.push(Item::tenant(tenant, name, key, action));
                 }
-                items.push(Item::tenant(tenant, name, key, action));
-            }
-            for key in provenance.into_keys() {
-                items.push(Item::tenant(tenant, name, key, Action::Orphaned));
+                for key in provenance.into_keys() {
+                    items.push(Item::tenant(tenant, name, key, Action::Orphaned));
+                }
             }
         }
         Ok(())
