@@ -32,6 +32,12 @@ describe("the gate list", () => {
     assert.equal(problems(() => {}), "");
   });
 
+  test("the gate and every suite use the selected phase", () => {
+    assert.match(problems((l) => (l.phase = 2)), /env.KN_PHASE must match/);
+    assert.match(problems((l) => (l.suites[0].env = { KN_PHASE: "2" })), /suite demo: KN_PHASE must match/);
+    assert.equal(problems((l) => { l.phase = 2; l.env.KN_PHASE = "2"; }), "");
+  });
+
   test("an exclusion without a reason is refused", () => {
     assert.match(problems((l) => delete l.exclude[0].why), /\/exclude\/0 must have required property 'why'/);
     assert.match(problems((l) => (l.exclude[0].why = "")), /\/exclude\/0\/why must NOT have fewer than 10 characters/);

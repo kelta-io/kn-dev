@@ -171,7 +171,7 @@ check "  forwards to kn-edge" has "node acceptance/gate/loopback.mjs --target kn
 first_line() { grep -nF -- "$1" <<<"$LOG" | head -n 1 | cut -d: -f1; }
 fixtures_first() { (($(first_line acceptance/gate/fixtures.sh) < $(first_line "playwright test"))); }
 check "the fixtures run before the first suite" fixtures_first
-check "the verdict and the secret scan run" bash -c 'grep -q "verdict.mjs verdict --run-dir /out" <<<"$0" && grep -q "scan-secrets.sh /out" <<<"$0"' "$LOG"
+check "the verdict and the secret scan run" bash -c 'grep -q "verdict.mjs verdict --list acceptance/gate/p1.yaml --run-dir /out" <<<"$0" && grep -q "scan-secrets.sh /out" <<<"$0"' "$LOG"
 json_ok() { jq -e "$2" "$1" >/dev/null; }
 check "meta.json names the run" json_ok "$T/out/split/run-1/meta.json" '.topology == "split" and .run == 1 and (.workflow.runId | startswith("local-"))'
 knDev="$(git -C "$ROOT" rev-parse HEAD)"
@@ -227,6 +227,49 @@ check "gate.yml: report reads every attempt's runs (run-id, job token, actions: 
 
 gate run hybrid 1
 check "an unknown topology is a usage error" code_is 2
+
+EXTRA='KN_GATE_PHASE=../2' gate preflight
+check "an unsafe phase is a usage error" code_is 2
+EXTRA='KN_GATE_PHASE=0' gate preflight
+check "phase zero is a usage error" code_is 2
+EXTRA='KN_GATE_PHASE=999' gate preflight
+check "a phase without a checked list is a usage error" code_is 2
+
+# An isolated second-phase list exercises selection without pretending the real
+# incomplete Phase 2 has a runnable full gate list.
+phase_root="$T/phase-root"
+mkdir -p "$phase_root/scripts" "$phase_root/acceptance/gate"
+cp "$GATE" "$phase_root/scripts/gate.sh"
+"$REAL_PY" - "$ROOT/acceptance/gate/p1.yaml" "$phase_root/acceptance/gate/p2.yaml" <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+doc["phase"] = 2
+doc["env"]["KN_PHASE"] = "2"
+with open(sys.argv[2], "w") as f:
+    yaml.safe_dump(doc, f)
+PY
+original_gate="$GATE"
+GATE="$phase_root/scripts/gate.sh"
+EXTRA='KN_GATE_PHASE=2' gate preflight
+check "phase two preflight selects its own checked list" code_is 0
+check "  every verdict command names the phase two list" has "validate --list $phase_root/acceptance/gate/p2.yaml"
+mkdir -p "$phase_root/schemas"
+cp "$ROOT/scripts/distribution.py" "$phase_root/scripts/"
+cp "$ROOT/schemas/distribution.schema.json" "$phase_root/schemas/"
+mkdir -p "$phase_root/compose/postgres" "$phase_root/compose/kn"
+cp "$ROOT/compose/postgres/10-kelta-next.sh" "$phase_root/compose/postgres/"
+cp "$ROOT/compose/kn/edge-assertion-signing-key.test-only.pem" "$phase_root/compose/kn/"
+git -C "$phase_root" init -q
+git -C "$phase_root" add .
+git -C "$phase_root" -c user.name=GateFixture -c user.email=gate@example.invalid commit -qm fixture
+EXTRA='KN_GATE_PHASE=2' gate run split 1
+check "phase two runner passes the selected list through all commands" code_is 0
+check "  the plan uses phase two" has "verdict.mjs plan --list acceptance/gate/p2.yaml"
+check "  resolve uses phase two" has "verdict.mjs resolve --list acceptance/gate/p2.yaml"
+check "  verdict uses phase two" has "verdict.mjs verdict --list acceptance/gate/p2.yaml"
+check "  fixtures receive phase two" has "-e KN_PHASE=2"
+check "  compose projects are isolated by phase" has "kn-gate-p2-split"
+GATE="$original_gate"
 
 rm -rf "$T/out"
 gate pair split

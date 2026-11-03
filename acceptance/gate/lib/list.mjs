@@ -88,9 +88,13 @@ export function laterPhaseOf(tags, gatePhase) {
 export function listProblems(list, root = REPO_ROOT) {
   const problems = validateListSchema(list);
   if (problems.length > 0) return problems;
+  if (list.env?.KN_PHASE !== String(list.phase)) problems.push("env.KN_PHASE must match the gate phase");
   const seen = new Set();
   for (const suite of list.suites) {
     const where = `suite ${suite.id}`;
+    if (suite.env?.KN_PHASE !== undefined && suite.env.KN_PHASE !== String(list.phase)) {
+      problems.push(`${where}: KN_PHASE must match the gate phase`);
+    }
     if (seen.has(suite.id)) problems.push(`${where}: the id is used twice`);
     seen.add(suite.id);
     if (!existsSync(path.join(root, suite.dir))) problems.push(`${where}: no folder ${suite.dir}`);

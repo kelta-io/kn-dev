@@ -1,6 +1,6 @@
 # P2.39 — Source candidates and the Phase 2 gate
 
-> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. The source graph foundation is under validation; candidate publication, full validation and the gate remain pending.
+> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. Source graph foundation merged in kn-dev #187; phase-aware runner under validation. Candidate publication, full validation and the gate remain pending.
 > **Repos:** kn-dev; image workflow callers in kn-core, kn-identity, kn-edge, kn-shell and
 > kn-notify when available. kn-sdk-web supplies its existing private Node candidate artifact.
 > **Extractor session:** parallel edge_identity_knobs agent, 2026-11-02.

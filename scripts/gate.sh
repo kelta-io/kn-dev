@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # the '$…' in single quotes are the runner container's shell's
-# The Phase 1 gate runner (spec p1/12 → The gate runner): runs the gate list of this checkout's
-# acceptance/ suites (acceptance/gate/p1.yaml) against distribution.yaml's platform on one
+# The phase gate runner (spec p1/12 and p2/39): runs the selected list of this checkout's
+# acceptance/ suites (acceptance/gate/p<n>.yaml) against distribution.yaml's platform on one
 # topology, from a fresh stack, and judges the run. The suites are this kn-dev commit's (spec
 # ops/acceptance-in-kn-dev); no other repository is read.
 #
@@ -36,6 +36,8 @@
 #   KN_GATE_OUT             output root (out/ in this checkout)
 #   KN_GATE_DOCKER_SOCKET   the daemon's socket path as the daemon sees it (/var/run/docker.sock)
 #   KN_GATE_PROJECT_PREFIX  compose project prefix (kn-gate): projects kn-gate-<topology>
+#   KN_GATE_PHASE           positive phase number (1); requires its checked p<n>.yaml list.
+#                           Later phases use <prefix>-p<n>-<topology> and out/p<n>/ by default.
 #   KN_GATE_LOCAL_IMAGES=1  off CI only: keep the KN_*_IMAGE variables already set (images built
 #                           locally), skip the pull and the digest comparison, and record each
 #                           image's local id. Such a run is evidence, never a gate pass.
@@ -49,6 +51,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="${KN_GATE_PYTHON:-python3}"
 DIST="${KN_GATE_DISTRIBUTION:-$ROOT/distribution.yaml}"
+PHASE="${KN_GATE_PHASE:-1}"
 OUT="${KN_GATE_OUT:-$ROOT/out}"
 SOCKET="${KN_GATE_DOCKER_SOCKET:-/var/run/docker.sock}"
 PREFIX="${KN_GATE_PROJECT_PREFIX:-kn-gate}"
@@ -56,6 +59,8 @@ LOCAL="${KN_GATE_LOCAL_IMAGES:-0}"
 # The suites and the gate tooling of this checkout.
 ACC="$ROOT/acceptance"
 GATE_DIR="$ACC/gate"
+RUN_LIST="acceptance/gate/p${PHASE}.yaml"
+LIST="$ROOT/$RUN_LIST"
 # How long the host waits beyond a step's own limit inside the runner container.
 GRACE=60
 # Where the runner container finds this checkout's stack files.
@@ -68,6 +73,11 @@ say() { printf 'gate: %s\n' "$1" >&2; }
 usage() { sed -n '3,/merge <gate.json>/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [[ -z "${KN_SLICES+set}" ]] || die "KN_SLICES is set: every gate suite runs with KN_SLICES unset (spec R8)" 2
+[[ "$PHASE" =~ ^[1-9][0-9]*$ ]] || die "KN_GATE_PHASE must be a positive phase number" 2
+if [[ "$PHASE" != 1 ]]; then
+  PREFIX="$PREFIX-p$PHASE"
+  OUT="${KN_GATE_OUT:-$ROOT/out/p$PHASE}"
+fi
 
 dist() { "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" "$@"; }
 
@@ -75,7 +85,16 @@ dist() { "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" "$@"; }
 
 # Checks this checkout has the gate list and reads its limits.
 acceptance() {
-  [[ -f "$GATE_DIR/p1.yaml" ]] || die "$GATE_DIR has no p1.yaml" 2
+  [[ -f "$LIST" ]] || die "$GATE_DIR has no p${PHASE}.yaml" 2
+  "$PY" - "$LIST" "$PHASE" <<'EOF' || die "gate list phase/environment does not match KN_GATE_PHASE" 2
+import sys, yaml
+with open(sys.argv[1]) as f:
+    doc = yaml.safe_load(f)
+phase = int(sys.argv[2])
+assert doc["phase"] == phase
+assert doc.get("env", {}).get("KN_PHASE") == str(phase)
+assert all(s.get("env", {}).get("KN_PHASE", str(phase)) == str(phase) for s in doc["suites"])
+EOF
   load_limits
 }
 
@@ -87,7 +106,7 @@ load_limits() {
   while read -r key value; do
     [[ "$value" =~ ^[0-9]+$ ]] || die "the gate list's timeout for $key is not a number of seconds: $value" 2
     LIMITS[$key]="$value"
-  done < <("$PY" - "$GATE_DIR/p1.yaml" <<'EOF'
+  done < <("$PY" - "$LIST" <<'EOF'
 import sys, yaml
 with open(sys.argv[1]) as f:
     for key, value in yaml.safe_load(f)["timeouts"].items():
@@ -158,7 +177,7 @@ cmd_preflight() {
   say "the gate tooling's tests and the gate list"
   (cd "$GATE_DIR" && timeout -k 30 "$(limit preflight)" npm ci --no-audit --no-fund --silent \
     && timeout -k 30 "$(limit preflight)" npm test --silent \
-    && timeout -k 30 "$(limit preflight)" node verdict.mjs validate) >&2
+    && timeout -k 30 "$(limit preflight)" node verdict.mjs validate --list "$LIST") >&2
   say "preflight passed"
 }
 
@@ -366,7 +385,7 @@ cmd_run() {
   say "$topology run $run: fixtures"
   if ! in_runner "$(limit fixtures)" -e "KN_GATE_TOPOLOGY=$topology" -e "KN_GATE_COMPOSE=$in_runner_compose" \
       -e "KN_GATE_SECRETS=$SECRETS" -e "KN_GATE_STACK_ORIGIN=$IN_RUNNER/scripts/stack-origin.sh" \
-      -e KN_GATE_PG_PASSWORD=postgres -- \
+      -e KN_GATE_PG_PASSWORD=postgres -e "KN_PHASE=$PHASE" -- \
       bash -c 'exec acceptance/gate/fixtures.sh > /out/fixtures.out 2> /out/fixtures.log'; then
     say "the fixtures failed (fixtures.log): no suite runs"
     failed=1
@@ -378,7 +397,7 @@ cmd_run() {
 
   say "$topology run $run: verdict"
   local verdict=0
-  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs verdict --run-dir "$RUN_OUT" >&2 || verdict=$?
+  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs verdict --list "$RUN_LIST" --run-dir "$RUN_OUT" >&2 || verdict=$?
 
   say "$topology run $run: container logs"
   in_runner "$(limit teardown)" -e "PROJECT=$PROJECT" -- bash -c '
@@ -426,7 +445,7 @@ cmd_run() {
 run_suites() {
   local topology="$1" stage="$2" plan count i
   plan="$stage/plan.json"
-  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs plan --topology "$topology" > "$plan"
+  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs plan --list "$RUN_LIST" --topology "$topology" > "$plan"
   count="$(jq 'length' "$plan")"
 
   # The listings first (R4), each through env.sh, so the list sees what the run sees.
@@ -446,7 +465,7 @@ run_suites() {
       /work/acceptance/gate/env.sh "$id" -- npx playwright test --list --reporter=json "${args[@]}" \
       || say "listing $id failed (list.err)"
   done
-  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs resolve --run-dir "$RUN_OUT" >&2 \
+  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs resolve --list "$RUN_LIST" --run-dir "$RUN_OUT" >&2 \
     || say "resolve found problems (cases.json): the verdict fails the run on them"
 
   for ((i = 0; i < count; i++)); do
@@ -499,7 +518,7 @@ cmd_merge() {
   local out="$1"
   shift
   (cd "$GATE_DIR" && timeout -k 30 "$(limit report)" npm ci --no-audit --no-fund --silent) >&2
-  timeout -k 30 "$(limit report)" node "$GATE_DIR/verdict.mjs" merge --out "$out" "$@"
+  timeout -k 30 "$(limit report)" node "$GATE_DIR/verdict.mjs" merge --list "$LIST" --out "$out" "$@"
 }
 
 command="${1:-}"
