@@ -97,7 +97,7 @@ test.describe('P2.15 picklists', forSlice('p2/15'), () => {
   });
   test('defaults and malformed configuration', async ({ request }) => {
     const id = collection.fieldIds.state;
-    expect((await call(request, tenantA, 'PATCH', `/api/fields/${id}`, { data: { type: 'fields', id, attributes: { default: 'open' } } })).status).toBe(200);
+    expect((await call(request, tenantA, 'PATCH', `/api/fields/${id}`, { data: { type: 'fields', id, attributes: { defaultValue: 'open' } } })).status).toBe(200);
     const created = await createRecord(request, tenantA, collection.name, {});
     expect((await readAttributes(request, tenantA, collection.name, created.id)).state).toBe('open');
     const cleared = await createRecord(request, tenantA, collection.name, { state: null });
