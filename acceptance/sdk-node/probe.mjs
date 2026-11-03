@@ -10,6 +10,11 @@ const pass = 'PASS installed Node SDK real metadata and typed CRUD/query/compoun
 const fail = () => { throw new Error('installed Node probe failed'); };
 async function exercise() {
   if (Number(process.versions.node.split('.')[0]) < 24 || !process.env.KN_GATE_SECRETS) fail();
+  const provenance = JSON.parse(await readFile('node_modules/@kn/sdk/PROVENANCE.json', 'utf8'));
+  assert.equal(provenance.repository, 'kelta-io/kn-sdk-web');
+  assert.equal(provenance.commit, process.env.KN_SDK_NODE_COMMIT);
+  assert.match(provenance.commit, /^[0-9a-f]{40}$/);
+  assert.equal(provenance.dirty, false);
   const guard = registerHooks({ resolve(specifier, context, next) {
     if (/^(?:react(?:\/|$)|@tanstack\/|node:)/.test(specifier)) fail();
     return next(specifier, context);
@@ -88,8 +93,6 @@ async function exercise() {
       '--moduleResolution', 'NodeNext', '--target', 'ES2023', '--lib', 'ES2023', '--types', 'node',
       '--typeRoots', process.argv[3], '--outDir', 'compiled', 'typed-consumer.ts', 'generated.ts'],
     { stdio: 'pipe', timeout: 30_000, env: { PATH: process.env.PATH, HOME: process.env.HOME } });
-    const provenance = JSON.parse(await readFile('node_modules/@kn/sdk/PROVENANCE.json', 'utf8'));
-    assert.equal(provenance.dirty, false);
     const { checkRecords } = await import('./compiled/typed-consumer.js');
     await checkRecords(client);
   } finally {

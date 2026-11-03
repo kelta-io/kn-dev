@@ -22,11 +22,12 @@ for (const stage of ['missing fixtures', 'SDK exception', 'browser dependency'])
         export function tokenSession() { return {}; }
         export function createApiClient() { return { get() { throw new Error('private-response-canary'); } }; }
       `);
+      writeFileSync(path.join(sdk, 'PROVENANCE.json'), JSON.stringify({ repository: 'kelta-io/kn-sdk-web', commit: 'a'.repeat(40), dirty: false }));
       writeFileSync(path.join(sdk, 'codegen.mjs'), 'export function generateTypes(){}; export function schemasFromApi(){};');
       const inventory = path.join(directory, 'inventory');
       writeFileSync(inventory, 'controlled fixture', { mode: 0o600 });
       const result = spawnSync(process.execPath, ['probe.mjs'], { cwd: directory, encoding: 'utf8', env: {
-        PATH: process.env.PATH, API_BASE_URL: 'http://app.localhost/acme', API_TOKEN: 'private-token-canary',
+        PATH: process.env.PATH, KN_SDK_NODE_COMMIT: 'a'.repeat(40), API_BASE_URL: 'http://app.localhost/acme', API_TOKEN: 'private-token-canary',
         ...(stage === 'missing fixtures' ? {} : { KN_GATE_SECRETS: inventory }),
       }, timeout: 10_000 });
       assert.equal(result.status, 1);

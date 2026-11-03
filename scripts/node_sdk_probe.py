@@ -76,6 +76,7 @@ def run(data, sources, root=ROOT, environment=None, execute=command):
         directory = Path(temporary)
         archive = verified_archive(data, sources, directory)
         env = consumer_environment(environment, directory)
+        env['KN_SDK_NODE_COMMIT'] = data['libraries']['kn-sdk-web']['commit']
         compiler = root / 'acceptance/metadata-contract/node_modules/typescript/bin/tsc'
         type_roots = root / 'acceptance/metadata-contract/node_modules/@types'
         if not compiler.is_file() or not (type_roots / 'node').is_dir():
