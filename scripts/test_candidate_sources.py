@@ -62,6 +62,52 @@ class IdentityTest(unittest.TestCase):
 
 
 class GraphTest(unittest.TestCase):
+    def external_world(self, transitive=False):
+        sources, services = world()
+        fork = 'kelta-io/pingora'
+        tag = '0.9.0-kn.4'
+        identity = f'git+https://github.com/{fork}?tag={tag}#{C}'
+        dep = f'[dependencies]\nproxy = {{git="https://github.com/{fork}", tag="{tag}"}}\n'
+        sources.tags[(fork, tag)] = C
+        sources.trees[(fork, C)] = {'Cargo.toml': manifest() if transitive else '[package]\nname="proxy"'}
+        sources.trees[('kelta-io/kn-core', B)] = {'Cargo.toml': dep,
+                                                         'Cargo.lock': lock(identity, source()) if transitive else lock(identity)}
+        return sources, services, fork, identity, dep
+
+    def test_external_library_without_development_lock_uses_exact_consumer_pin(self):
+        sources, services, fork, _, _ = self.external_world()
+        graph = c.inspect(services, sources)
+        self.assertEqual(graph.problems, [])
+        self.assertEqual(graph.libraries['pingora'], {'repo': fork, 'commit': C, 'tag': '0.9.0-kn.4'})
+
+    def test_lockless_external_library_requires_actual_consuming_lock_entry(self):
+        sources, services, _, _, _ = self.external_world()
+        sources.trees[('kelta-io/kn-core', B)]['Cargo.lock'] = 'version=4'
+        self.assertTrue(any('lacks a consuming Cargo.lock source pin' in p for p in c.inspect(services, sources).problems))
+
+    def test_external_transitive_git_closure_must_be_in_every_consuming_lock(self):
+        sources, services, _, identity, dep = self.external_world(transitive=True)
+        self.assertEqual(c.inspect(services, sources).problems, [])
+        edge = 'kelta-io/kn-edge'
+        services['kn-edge'] = {'repo': edge, 'commit': 'd' * 40}
+        sources.trees[(edge, 'd' * 40)] = {'Cargo.toml': dep, 'Cargo.lock': lock(identity)}
+        self.assertTrue(any('absent from consuming Cargo.lock ' + edge in p for p in c.inspect(services, sources).problems))
+        sources.trees[(edge, 'd' * 40)]['Cargo.lock'] = lock(identity, source())
+        self.assertEqual(c.inspect(services, sources).problems, [])
+
+    def test_external_present_lock_is_still_validated_and_service_lock_required(self):
+        sources, services, fork, _, _ = self.external_world(transitive=True)
+        sources.trees[(fork, C)]['Cargo.lock'] = lock(source(C, ref=A))
+        self.assertTrue(any('locks ' + C in p for p in c.inspect(services, sources).problems))
+        del sources.trees[(fork, C)]['Cargo.lock']
+        sources.trees[(fork, C)]['Cargo.toml'] = '[package]\nname="proxy"'
+        self.assertTrue(any('missing Cargo.lock' in p for p in c.inspect({'proxy': {'repo': fork, 'commit': C}}, sources).problems))
+
+    def test_first_party_library_still_requires_its_own_lock(self):
+        sources, services = world()
+        del sources.trees[(SDK, A)]['Cargo.lock']
+        self.assertTrue(any(SDK + '@' + A + ': missing Cargo.lock' in p for p in c.inspect(services, sources).problems))
+
     def test_recursive_exact_graph(self):
         sources, services = world()
         graph = c.inspect(services, sources)

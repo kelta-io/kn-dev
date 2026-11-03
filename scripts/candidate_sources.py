@@ -173,7 +173,9 @@ def inspect(services: dict[str, dict], sources: d.Sources) -> Graph:
 
     kn-* dependencies require full revs. The external fork may use a real release tag,
     resolved through Sources.peel, but still has one ref identity throughout the graph.
-    Missing manifests/locks fail rather than creating an empty successful graph.
+    Services and kn-* libraries require their own locks. An external library may
+    omit its development lock only when consuming locks pin its exact source and
+    contain its declared Git dependency closure. Every present lock is inspected.
     """
     graph = Graph()
     pinned = {service["repo"]: service["commit"] for service in services.values()}
@@ -182,6 +184,8 @@ def inspect(services: dict[str, dict], sources: d.Sources) -> Graph:
     visited: set[tuple[str, str, str]] = set()
     locked: list[tuple[str, str, CargoIdentity]] = []
     cargo_declared: list[tuple[str, str, set[tuple[str, str, str]]]] = []
+    unlocked_external: set[tuple[str, str]] = set()
+    service_repos = {service["repo"] for service in services.values()}
 
     def visit(repo: str, commit: str, prefix: str = "") -> None:
         key = (repo, commit, prefix)
@@ -236,7 +240,10 @@ def inspect(services: dict[str, dict], sources: d.Sources) -> Graph:
         locks = [path for path in files if path.endswith("Cargo.lock") and
                  (not prefix or path.startswith(prefix.rstrip("/") + "/"))]
         if not locks:
-            graph.problems.append(f"{repo}@{commit}: missing Cargo.lock")
+            if repo in service_repos or repo.split("/")[1].startswith("kn-"):
+                graph.problems.append(f"{repo}@{commit}: missing Cargo.lock")
+            else:
+                unlocked_external.add((repo, commit))
         for path in locks:
             try:
                 identities = lock_identities(sources.read(repo, commit, path) or "")
@@ -265,9 +272,23 @@ def inspect(services: dict[str, dict], sources: d.Sources) -> Graph:
         if identity.url not in urls.get(identity.repo, set()):
             graph.problems.append(f"{repo}:{path}: {identity.repo} lock URL differs from its manifests")
     for repo, commit, dependencies in cargo_declared:
-        present = {(i.repo, i.kind, i.ref) for owner, _, i in locked if owner == repo}
-        for dependency in sorted(dependencies - present):
-            graph.problems.append(f"{repo}@{commit}: declared Git dependency {dependency} is absent from Cargo.lock")
+        if (repo, commit) in unlocked_external:
+            # The lock belongs to the consuming workspace, not the external library's
+            # development tree. Require each actual consuming lock independently;
+            # an unrelated workspace's transitive entry cannot supply missing pins.
+            consumers = {(owner, path) for owner, path, identity in locked
+                         if identity.repo == repo and identity.commit == commit}
+            if not consumers:
+                graph.problems.append(f"{repo}@{commit}: external library lacks a consuming Cargo.lock source pin")
+            for owner, path in sorted(consumers):
+                present = {(i.repo, i.kind, i.ref) for origin, lock_path, i in locked
+                           if (origin, lock_path) == (owner, path)}
+                for dependency in sorted(dependencies - present):
+                    graph.problems.append(f"{repo}@{commit}: declared Git dependency {dependency} is absent from consuming Cargo.lock {owner}:{path}")
+        else:
+            present = {(i.repo, i.kind, i.ref) for owner, _, i in locked if owner == repo}
+            for dependency in sorted(dependencies - present):
+                graph.problems.append(f"{repo}@{commit}: declared Git dependency {dependency} is absent from Cargo.lock")
     for repo, refs in declared.items():
         if len(refs) != 1:
             graph.problems.append(f"{repo}: mixed manifest identities {sorted(refs)}")
