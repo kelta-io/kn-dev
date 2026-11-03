@@ -584,7 +584,12 @@ class LiveSources:
         if key not in self._candidate_metadata:
             with tempfile.TemporaryDirectory(prefix="kn-source-metadata-") as temporary:
                 checkout = Path(temporary) / "source"
-                _run(["git", "clone", "-q", "--shared", "--no-checkout", str(self._git_dir(repo, commit)), str(checkout)])
+                # Cached repos can be shallow and have only FETCH_HEAD, with no branch
+                # refs. A shared clone can silently omit their tree objects; fetch the
+                # exact object explicitly into an independent temporary repository.
+                _run(["git", "init", "-q", str(checkout)])
+                cached = self._git_dir(repo, commit).resolve().as_uri()
+                _run(["git", "-c", "protocol.file.allow=always", "fetch", "-q", "--depth", "1", cached, commit], cwd=checkout)
                 _run(["git", "checkout", "-q", "--detach", commit], cwd=checkout)
                 document = []
 

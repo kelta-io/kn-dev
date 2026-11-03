@@ -224,6 +224,10 @@ class LiveMetadataPortTest(unittest.TestCase):
                          ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture']):
                 subprocess.run(['git', *args], cwd=repository, check=True, capture_output=True)
             commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repository, text=True).strip()
+            # Match LiveSources' real cache: a shallow bare repo with only FETCH_HEAD.
+            bare = root / 'bare.git'
+            subprocess.run(['git', 'init', '-q', '--bare', str(bare)], check=True)
+            subprocess.run(['git', 'fetch', '-q', '--depth', '1', repository.resolve().as_uri(), commit], cwd=bare, check=True)
             original = candidate_metadata.command
             resolutions = []
 
@@ -234,7 +238,7 @@ class LiveMetadataPortTest(unittest.TestCase):
                 return original(args, checkout)
 
             live = d.LiveSources(root / 'cache')
-            with patch.object(live, '_git_dir', return_value=repository), patch.object(candidate_metadata, 'command', side_effect=execute):
+            with patch.object(live, '_git_dir', return_value=bare), patch.object(candidate_metadata, 'command', side_effect=execute):
                 first = live.cargo_metadata('kelta-io/kn-fixture', commit, 'Cargo.toml')
                 self.assertEqual(json.loads(first), {'packages': []})
                 self.assertEqual(live.cargo_metadata('kelta-io/kn-fixture', commit, 'Cargo.toml'), first)
