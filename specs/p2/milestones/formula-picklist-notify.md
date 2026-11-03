@@ -8,6 +8,17 @@ clarification: an explicit allowlisted KN_GATE_MILESTONE dispatch may reuse the 
 when unset, complete-list requirements and all official behavior remain unchanged. Wrapper
 manifests and milestone result kinds are rejected by the official verdict tool.
 
+## Release-scope amendment — review prepared 2026-11-03
+
+The original five-slice selection below is insufficient to certify release of the complete
+proposed binaries/libraries. The [live post-tag audit](release-scope-audit.md) identifies new
+02/06/09/10/13 and shared-control/typed-client/CSP effects outside that set. Before the first
+real manifest, rename the milestone **implemented-platform-cohort** and review its expanded
+01–10(including09a),13–16,40 selections, native12/user-tables11-PASS proof and39 provenance.
+Keep draft11/17–37 unselected. Do not change hardcoded policy/freeze guessed counts until the
+operation-owner projection, config builders, realtime credentials, explicit grants and real
+installed-Node prerequisites are ready. No subset pass certifies the whole cohort release.
+
 ## Recommendation
 
 Use a separately named manual `Completed source milestone integration` workflow and checked-in
@@ -23,10 +34,10 @@ zero unexpected skip/missing/duplicate cases and no .only. Retain per-topology l
 fixture errors, application logs, running digest proofs and cleanup/secret-scan results. Do not
 call this a complete Phase 2 gate. Historical P1 remains runnable with its released distribution.
 
-## Exact source graph first
+## Initial source graph proposal (historical; refresh before execution)
 
-All linked Core crates must share trusted main c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1.
-All eleven Rust SDK crates must share add9b975b25d374346dbe9fd3a7587af504ff13c. Identity34 and
+The initial proposal used trusted Core main c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1.
+Its eleven Rust SDK crates used add9b975b25d374346dbe9fd3a7587af504ff13c. Identity34 and
 Notify17 pin-only producers are currently pending; consume their trusted merge/main CI sources,
 not their temporary feature heads. Edge1ea40b67b2167ddb881c3fb1387bb6554ba44146 has Notify and14.
 Shell33 consumes all four web packages at9b2d5117a33ff8c0eec5ce83dfdf8009ad6bf9ca; its source
@@ -60,7 +71,8 @@ lost-event fail-closed14 branch; do not demand old permissive outage semantics o
 regression. Preserve the historical P1 distribution/list unchanged. Discover exact counts under
 the actual runtime selection; never reuse p1.yaml's total suite counts for filtered commands.
 
-Explicit new selections, in their own report directories, all with --retries=0:
+Original partial selections (historical; replace with the reviewed expanded audit selection),
+in their own report directories, all with --retries=0:
 - acceptance/api: tests/picklists.spec.ts and tests/formulas.spec.ts.
 - acceptance/platform: tests/email.spec.ts (real send→Mailpit/log, permissions, tenant isolation,
   template validation/locale/override/revert/secrets). Notify-specific JSON:API conformance must
