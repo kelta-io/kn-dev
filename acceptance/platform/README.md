@@ -953,3 +953,13 @@ makes the NATS-outage case harder.
   `crash_nats_kill` in kn-sdk-rust is C3's gate.
 - **`KELTA_PRESENCE`.** The stream is dropped (spec 05 §4; presence moves to core NATS in the
   edge slice). The C15/C21 case asserts it is absent.
+
+### P2/14 deliberate outage behavior change
+
+The historical P1 NATS-outage case remains reproducible when P2/14 is not built. With
+P2/14 enabled, every ordinary create/update after the observed outage must instead return
+403/503, no refused operation may add a record/event, and writes succeed again after
+read/config admission recovers. The case records this phase-specific assertion as a
+`deliberate-change` annotation; no case is silently skipped. Production write/outbox durability
+while the relay is paused with config healthy, followed by broker loss and replay, is tested
+separately by `acceptance/authz/tests/runtime-faults.spec.ts`. No live P2/14 pass is claimed.

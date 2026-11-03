@@ -73,7 +73,7 @@ const FIXTURE_VALUES = (overrides = {}) => ({
 });
 
 /** Runs env.sh <args> -- env -0; resolves to {code, vars, stdout, stderr, ms}. */
-async function envOf(file, args, extra = {}) {
+async function envOf(file, args, extra = {}, command = ["env", "-0"]) {
   const started = Date.now();
   const env = {
     PATH: `${path.join(FIXTURES, "stub-bin")}:${process.env.PATH}`,
@@ -83,7 +83,7 @@ async function envOf(file, args, extra = {}) {
     ...extra,
   };
   try {
-    const { stdout, stderr } = await run("bash", [ENV_SH, ...args, "--", "env", "-0"], { env, timeout: 30_000 });
+    const { stdout, stderr } = await run("bash", [ENV_SH, ...args, "--", ...command], { env, timeout: 30_000 });
     const vars = Object.fromEntries(stdout.split("\0").filter(Boolean).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
     return { code: 0, vars, stdout, stderr, ms: Date.now() - started };
   } catch (error) {
@@ -142,6 +142,24 @@ describe("env.sh", () => {
     const minted = readFileSync(`${split}.minted`, "utf-8").split("\n");
     for (const token of [vars.API_TOKEN, vars.MEMBER_TOKEN, vars.PLATFORM_TOKEN]) assert.ok(minted.includes(token), "scan-secrets.sh searches for every minted token");
     assert.equal(statSync(`${split}.minted`).mode & 0o777, 0o600);
+  });
+
+  test("kn-authz maps normal credentials; runtime list discovery receives trusted SQL controls without starting the fixture", async () => {
+    const ordinary = await envOf(split, ["kn-authz"]);
+    assert.equal(ordinary.code, 0, ordinary.stderr);
+    assert.equal(ordinary.vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.equal(ordinary.vars.OIDC_ISSUER_BASE, "http://auth.app.localhost:8080");
+    assert.equal(claims(ordinary.vars.API_TOKEN).sub, "gate-a@example.test");
+    assert.equal("PGPASSWORD" in ordinary.vars, false);
+    const runtime = await envOf(split, ["kn-authz-runtime"], {}, ["bash", "-c", "env -0", "--", "--list"]);
+    assert.equal(runtime.code, 0, runtime.stderr);
+    assert.equal(runtime.vars.AUTHZ_TOPOLOGY, "split");
+    assert.equal(runtime.vars.AUTHZ_TENANT, "gate-a");
+    assert.equal(runtime.vars.PGUSER, values.PG_USER);
+    assert.equal(runtime.vars.PGPASSWORD, values.PG_PASSWORD);
+    assert.equal(runtime.vars.NATS_URL, values.NATS_URL);
+    assert.equal(runtime.vars.ALLOW_MUTATION, "1");
+    assert.equal("GATE_A_PASSWORD" in runtime.vars, false);
   });
 
   test("kn-edge: tenant A's expired token, an ID token of the same sign-in and a revocable token of its own", async () => {
