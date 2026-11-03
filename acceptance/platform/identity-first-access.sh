@@ -124,7 +124,8 @@ status="$(CLAIM_TOKEN="${link#*#}" jq -rnj \
       -H 'Content-Type: application/x-www-form-urlencoded' -H "Origin: $origin" --data-binary @- \
       "$(reach "$action")")"
 title="$(sed -n 's/.*<title>\([^<]*\)<\/title>.*/\1/p' "$WORK/claimed.html" | head -n 1)"
-if [[ "$status" != 200 || "$title" != "Password set" ]]; then
+# Tenant branding owns the browser title; the success heading identifies this response.
+if [[ "$status" != 200 ]] || ! grep -Fq '<h1>Password set</h1>' "$WORK/claimed.html"; then
   errors="$(grep -o '<li>[^<]*</li>' "$WORK/claimed.html" | sed 's/<[^>]*>//g' | tr '\n' ';' || true)"
   die "the claim answered $status \"$title\"${errors:+ ($errors)}: a used or expired link means the admin already has a password (start over with \`down -v\`)"
 fi
