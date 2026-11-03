@@ -175,6 +175,9 @@ fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: &Value) -> 
     };
     match field.storage() {
         StorageType::String | StorageType::Text => match value {
+            Value::Null if field.config().many => {
+                qb.push_bind(None::<Vec<String>>);
+            }
             Value::Null => {
                 qb.push_bind(None::<String>);
             }

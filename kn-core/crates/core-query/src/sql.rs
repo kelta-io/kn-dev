@@ -166,6 +166,17 @@ fn lower(expr: Expr) -> Expr {
 fn condition(condition: &Condition) -> Expr {
     match condition {
         Condition::Nothing => Expr::val(false),
+        Condition::Array { field, op, values } => {
+            let column = column_of(&field.column);
+            let values = Expr::val(values.clone());
+            match op {
+                Operator::Eq => column.eq(values),
+                Operator::Neq => column.ne(values),
+                Operator::Contains | Operator::ContainsAll => column.binary(BinOper::Custom("@>"), values),
+                Operator::ContainsAny => column.binary(BinOper::Custom("&&"), values),
+                _ => Expr::val(false),
+            }
+        }
         Condition::IsNull { field, null: true } => column_of(&field.column).is_null(),
         Condition::IsNull { field, null: false } => column_of(&field.column).is_not_null(),
         Condition::In { field, values } => operand(field).is_in(values.iter().map(value)),
@@ -192,7 +203,7 @@ fn condition(condition: &Condition) -> Expr {
                 Operator::IEnds => like(lower(column), lower(ends())),
                 Operator::IEq => lower(column).eq(lower(Expr::val(text))),
                 // The grammar makes these conditions of their own.
-                Operator::In | Operator::IsNull => Expr::val(false),
+                Operator::In | Operator::IsNull | Operator::ContainsAny | Operator::ContainsAll => Expr::val(false),
             }
         }
     }

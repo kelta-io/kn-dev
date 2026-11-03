@@ -22,8 +22,10 @@ Field-type catalog contract). A field's `type` is a key; code works per storage 
 | `LONG` | Long | `integer` | `{"bits":64}` |  |  |  | integer |
 | `LOOKUP` | Lookup | `reference` |  |  | lookup | LOOKUP | reference |
 | `MASTER_DETAIL` | Master-Detail | `reference` |  |  | master_detail, reference | MASTER_DETAIL | reference |
+| `MULTI_PICKLIST` | Multi-picklist | `string` | `{"many":true}` |  | multi_picklist |  | multi_picklist |
 | `PERCENT` | Percent | `decimal` | `{"precision":8,"scale":4}` |  | percent |  | percent |
 | `PHONE` | Phone | `string` |  | `{"maxLength":40,"pattern":"^([+]?[0-9() \\-.ext]+)?$"}` | phone |  | phone |
+| `PICKLIST` | Picklist | `string` |  |  | picklist |  | picklist |
 | `RICH_TEXT` | Rich Text | `text` |  |  | rich_text |  | rich_text |
 | `STRING` | String | `string` |  |  | string |  | text |
 | `TEXT` | Text | `text` |  |  | text |  | textarea |

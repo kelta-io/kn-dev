@@ -112,9 +112,10 @@ pub fn bind(builder: HooksBuilder, config: Config) -> HooksBuilder {
     let first = Arc::new(DdlLockFirst { config: config.clone() });
     let collections = Arc::new(crate::collections::CollectionRules::new(config.clone()));
     let fields = Arc::new(crate::fields::FieldRules::new(config));
-    crate::field_types::FieldTypeRules::bind(builder)
+    crate::field_types::FieldTypeRules::bind(crate::picklists::bind(builder))
         .access(COLLECTIONS, DDL_LOCK_FIRST, first.clone())
-        .access(FIELDS, DDL_LOCK_FIRST, first)
+        .access(FIELDS, DDL_LOCK_FIRST, first.clone())
+        .access("global-picklists", DDL_LOCK_FIRST, first)
         .normalize(COLLECTIONS, NAME, collections.clone())
         .validator(COLLECTIONS, NAME, collections.clone())
         .effect(COLLECTIONS, NAME, collections.clone())

@@ -11,6 +11,7 @@ edge_route_policy
 edge_route_version
 field
 field_type
+global_picklist
 outbox
 outbox_dead
 outbox_partition

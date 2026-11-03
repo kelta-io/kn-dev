@@ -129,8 +129,8 @@ fn reference(target: &str, by: &str, platform: bool, on_delete: OnDelete, within
     r.insert("by".into(), json!(by));
     r.insert("scope".into(), json!(if platform { "platform" } else { "tenant" }));
     r.insert("onDelete".into(), json!(on_delete.as_str()));
-    if within.is_some() {
-        r.insert("within".into(), json!("self"));
+    if let Some(within) = within {
+        r.insert("within".into(), json!(within));
     }
     Value::Object(r)
 }
@@ -140,6 +140,17 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     let rules = &field.rules;
     let mut p = Map::new();
     p.insert("title".into(), json!(spec.label()));
+    if let Some(picklist) = &spec.picklist {
+        p.insert("x-kn-picklist".into(), picklist.clone());
+    }
+    if spec.picklist.is_some() {
+        let operators: Vec<Value> = core_catalogs::filter::Operator::ALL
+            .into_iter()
+            .filter(|op| op.applies_to_column(field.storage(), field.config().many))
+            .map(|op| json!({"name":op.as_str(),"operand":op.operand(field.config().many)}))
+            .collect();
+        p.insert("x-kn-operators".into(), json!(operators));
+    }
     if let Some(description) = &spec.description {
         p.insert("description".into(), json!(description));
     }
@@ -225,7 +236,13 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     } else if let Some(r) = field.key_reference() {
         p.insert(
             "x-kn-ref".into(),
-            reference(r.target(), "key", r.resource.is_some(), field.on_delete(), r.within),
+            reference(
+                r.target(),
+                "key",
+                r.resource.is_some(),
+                field.on_delete(),
+                r.within.clone(),
+            ),
         );
     }
     if collection.is_immutable(field.name()) {
@@ -326,6 +343,8 @@ pub struct Ref {
     pub on_delete: OnDelete,
     /// `within: "self"`: the value is the last part of the target's key.
     pub within_self: bool,
+    /// Scope through a reference attribute of the owning item (p2/15).
+    pub within_attribute: Option<String>,
 }
 
 impl Ref {
@@ -340,6 +359,11 @@ impl Ref {
                 _ => OnDelete::Restrict,
             },
             within_self: map.get("within").and_then(Value::as_str) == Some("self"),
+            within_attribute: map
+                .get("within")
+                .and_then(|v| v.get("attribute"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         })
     }
 }

@@ -37,3 +37,6 @@ pub use error::{FieldError, WriteError};
 pub use hooks::{HookContext, Hooks, HooksBuilder};
 pub use pipeline::{Pipeline, Precondition, Request, Written};
 pub use store::{Record, Tx};
+
+/// Picklist metadata and record rules (p2/15).
+pub mod picklists;

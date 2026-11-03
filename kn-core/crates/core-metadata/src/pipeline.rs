@@ -466,6 +466,10 @@ impl Pipeline {
         if !errors.is_empty() {
             return Err(WriteError::Validation(errors));
         }
+        let errors = crate::picklists::validate_record(collection, body, stored);
+        if !errors.is_empty() {
+            return Err(WriteError::Validation(errors));
+        }
         let validators = &self.hooks.of(collection.name()).validators;
         if validators.is_empty() {
             return Ok(());

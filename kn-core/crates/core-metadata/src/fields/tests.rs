@@ -6,7 +6,7 @@ use super::*;
 use crate::error::VALIDATION_FAILED;
 use crate::testing::registry_of;
 
-/// R11, R12: every catalog key and every alias resolves to its canonical key; a Phase 2 or
+/// R11, R12: every catalog key and every alias resolves to its canonical key; an unsupported or
 /// unknown type is refused.
 #[test]
 fn type_resolution() {
@@ -39,13 +39,13 @@ fn type_resolution() {
     ] {
         assert_eq!(resolve_type(catalog, alias).unwrap().key, key, "{alias}");
     }
-    for refused in ["PICKLIST", "VECTOR", "AUTO_NUMBER", "Number", "", "varchar"] {
+    for refused in ["VECTOR", "AUTO_NUMBER", "Number", "", "varchar"] {
         assert!(resolve_type(catalog, refused).is_none(), "{refused}");
     }
-    let error = type_error("PICKLIST", "type");
+    let error = type_error("VECTOR", "type");
     assert_eq!(error.field.as_deref(), Some("type"));
     assert_eq!(error.code.as_deref(), Some(VALIDATION_FAILED));
-    assert_eq!(error.message, "Invalid field type: 'PICKLIST'");
+    assert_eq!(error.message, "Invalid field type: 'VECTOR'");
 }
 
 /// R8, R9, R10: required, not reserved for API callers, patterned.

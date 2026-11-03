@@ -23,6 +23,7 @@ fn phase1_types() {
             "components",
             "field-types",
             "fields",
+            "global-picklists",
             "permissions",
             "profile-field-permissions",
             "profile-object-permissions",

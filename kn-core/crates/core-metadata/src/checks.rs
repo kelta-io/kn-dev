@@ -142,8 +142,15 @@ pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> 
                             // collection, the value).
                             if reference.within.is_some() {
                                 let key = t.natural_key();
-                                let led_by_this =
-                                    key.len() == 2 && t.field(&key[0]).and_then(|f| f.target()) == Some(name);
+                                let owner = match &reference.within {
+                                    Some(core_model::Within::Attribute { attribute }) => collection
+                                        .field(attribute)
+                                        .and_then(|f| f.target().or_else(|| f.key_reference().map(|r| r.target()))),
+                                    _ => Some(name),
+                                };
+                                let led_by_this = key.len() == 2
+                                    && owner.is_some()
+                                    && t.field(&key[0]).and_then(|f| f.target()) == owner;
                                 if !led_by_this {
                                     report(
                                         fname,
@@ -214,6 +221,7 @@ pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> 
             && let Some(meta) = meta
         {
             let schema = crate::schema::config_type_schema(collection, crate::config::CORE_PACKAGE);
+            check_attribute_scopes(&schema, collection, registry, &mut problems);
             let resources = crate::schema::json::Resources::new([&meta.document]);
             for failure in crate::schema::json::validate(&resources, &meta.id, &meta.document, &schema) {
                 problems.push(format!(
@@ -351,6 +359,85 @@ pub async fn schema_problems(
         }
     }
     Ok(problems)
+}
+
+/// Embedded reference annotations are checked along reachable schema paths. Unused `$defs`
+/// (such as a picklist dependency schema beside the global options fragment) are not owners.
+fn check_attribute_scopes(
+    schema: &serde_json::Value,
+    owner: &Collection,
+    registry: &SystemCollectionRegistry,
+    problems: &mut Vec<String>,
+) {
+    let resources = core_catalogs::document_schema::Resources::new([schema]);
+    let base = schema
+        .get("$id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let mut seen = std::collections::BTreeSet::new();
+    check_scope_node(schema, base, &resources, &mut seen, owner, registry, problems);
+}
+
+fn check_scope_node(
+    schema: &serde_json::Value,
+    base: &str,
+    resources: &core_catalogs::document_schema::Resources,
+    seen: &mut std::collections::BTreeSet<String>,
+    owner: &Collection,
+    registry: &SystemCollectionRegistry,
+    problems: &mut Vec<String>,
+) {
+    match schema {
+        serde_json::Value::Object(map) => {
+            let base = map.get("$id").and_then(serde_json::Value::as_str).unwrap_or(base);
+            if let Some(reference) = map.get("$ref").and_then(serde_json::Value::as_str)
+                && seen.insert(format!("{base}|{reference}"))
+                && let Some((resolved_base, node)) = resources.resolve(base, reference)
+            {
+                check_scope_node(node, &resolved_base, resources, seen, owner, registry, problems);
+            }
+            if let Some(reference) = map.get("x-kn-ref")
+                && let Some(attribute) = reference
+                    .get("within")
+                    .and_then(|w| w.get("attribute"))
+                    .and_then(serde_json::Value::as_str)
+            {
+                let target = reference
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|t| registry.get(t));
+                let target_key = target.map(Collection::natural_key).unwrap_or_default();
+                let owner_target = owner
+                    .field(attribute)
+                    .and_then(|f| f.target().or_else(|| f.key_reference().map(|r| r.target())));
+                let first_target = target
+                    .and_then(|t| target_key.first().and_then(|key| t.field(key)))
+                    .and_then(|f| f.target());
+                if reference.get("by").and_then(serde_json::Value::as_str) != Some("key")
+                    || reference.get("scope").and_then(serde_json::Value::as_str) != Some("tenant")
+                    || target_key.len() != 2
+                    || owner_target.is_none()
+                    || owner_target != first_target
+                {
+                    problems.push(format!("collection {}: within attribute {attribute} must reference the first part of the target's two-part natural key, by key in tenant scope", owner.name()));
+                }
+            }
+            for (key, value) in map {
+                if key != "$defs"
+                    && !key.starts_with("x-kn-")
+                    && !matches!(key.as_str(), "enum" | "const" | "default" | "examples")
+                {
+                    check_scope_node(value, base, resources, seen, owner, registry, problems);
+                }
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for value in values {
+                check_scope_node(value, base, resources, seen, owner, registry, problems);
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]

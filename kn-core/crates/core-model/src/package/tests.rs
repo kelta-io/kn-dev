@@ -481,6 +481,8 @@ fn grant_records_name_grantable_catalog_entries() {
 #[test]
 fn every_phase1_field_type_has_a_catalog_renderer() {
     let expected = [
+        ("PICKLIST", "picklist"),
+        ("MULTI_PICKLIST", "multi_picklist"),
         ("STRING", "text"),
         ("TEXT", "textarea"),
         ("INTEGER", "integer"),

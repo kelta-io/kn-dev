@@ -1731,3 +1731,6 @@ async fn decimals_beyond_a_double_round_trip_exact(pool: PgPoolOptions, connect:
         .collect();
     assert_eq!(amounts, [&json!("9999999999999999.99"), &json!(12.5)]);
 }
+
+#[path = "picklists_it.rs"]
+mod picklists;

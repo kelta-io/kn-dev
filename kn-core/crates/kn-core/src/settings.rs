@@ -239,7 +239,7 @@ pub fn dispatcher(settings: &Settings, tenants: &TenantRegistry, collections: &U
     });
     // Spec p1/07 Q17: the user-collection registry follows `collections` and `fields`; spec
     // p2/05: and `field-types`, whose tenant rows its collections resolve against.
-    for name in [COLLECTIONS, FIELDS, FIELD_TYPES] {
+    for name in [COLLECTIONS, FIELDS, FIELD_TYPES, "global-picklists"] {
         let collections = collections.clone();
         dispatcher = dispatcher.on(name, move |delivery| {
             let collections = collections.clone();

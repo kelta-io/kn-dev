@@ -170,7 +170,7 @@ impl UserCollections {
         let collection = match delivery.collection() {
             Some(COLLECTIONS) => Some(changed.record_id),
             Some(FIELDS) => changed.parents.get("collectionId").copied(),
-            Some(FIELD_TYPES) => None,
+            Some(FIELD_TYPES) | Some("global-picklists") => None,
             _ => return Ok(()),
         };
         let deleted = delivery.collection() == Some(COLLECTIONS) && delivery.change() == ConfigChange::Deleted;

@@ -8,6 +8,13 @@ review, never auto-merge. Check a PR that touches them ~10 minutes after creatin
 
 ## Package map
 
+P2.15 picklists: `core-model::picklists` owns strict option/dependency values and retirement rules;
+`core-metadata::picklists` validates config/defaults and final merged record pairs;
+`core-catalogs::filter` is the shared scalar/array operator and operand matrix consumed by
+query grammar, SQL/memory evaluation and generated schema metadata. Global ConfigChanged
+deliveries refresh immutable resolved user-definition options. See `docs/config-types.md`
+and `docs/query.md`. Migration0017 adds the field source and shared tenant table.
+
 | Crate | Owns | Spec |
 |---|---|---|
 | `crates/kn-core` | `service()` (the core `Service` value), `routes` (the core router), `cli` (`serve`/`migrate`), the `kn-core` binary | p1/01 |

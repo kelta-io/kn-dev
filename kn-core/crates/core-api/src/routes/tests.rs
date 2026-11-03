@@ -104,6 +104,7 @@ fn reserved_names_are_the_union() {
         "images",
         "me",
         "modules",
+        "notify",
         "shop",
         "webhooks",
     ]

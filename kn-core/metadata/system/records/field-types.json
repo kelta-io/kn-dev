@@ -1,6 +1,8 @@
 {
   "collection": "field-types",
   "records": [
+    {"key":"PICKLIST","displayName":"Picklist","storageType":"string","aliases":["picklist"],"renderer":"picklist","search":"exact","active":true},
+    {"key":"MULTI_PICKLIST","displayName":"Multi-picklist","storageType":"string","storageConfig":{"many":true},"aliases":["multi_picklist"],"renderer":"multi_picklist","search":"exact","active":true},
     {"key": "STRING", "displayName": "String", "description": "Short text. A length limit is a validation rule.", "storageType": "string", "aliases": ["string"], "renderer": "text", "search": "fulltext", "active": true},
     {"key": "TEXT", "displayName": "Text", "description": "Long text.", "storageType": "text", "aliases": ["text"], "renderer": "textarea", "search": "fulltext", "active": true},
     {"key": "INTEGER", "displayName": "Integer", "description": "Whole number within 32 bits.", "storageType": "integer", "storageConfig": {"bits": 32}, "renderer": "integer", "search": "none", "active": true},

@@ -42,6 +42,25 @@ pub fn matches(conditions: &[Condition], image: &Image) -> Option<bool> {
 pub fn condition(condition: &Condition, image: &Image) -> Option<bool> {
     match condition {
         Condition::Nothing => Some(false),
+        Condition::Array { field, op, values } => {
+            let stored = value_of(field, image)?;
+            if stored.is_null() {
+                return Some(false);
+            }
+            let stored = stored
+                .as_array()?
+                .iter()
+                .map(Value::as_str)
+                .collect::<Option<Vec<_>>>()?;
+            let contains = |v: &String| stored.contains(&v.as_str());
+            Some(match op {
+                Operator::Eq => stored.iter().copied().eq(values.iter().map(String::as_str)),
+                Operator::Neq => !stored.iter().copied().eq(values.iter().map(String::as_str)),
+                Operator::Contains | Operator::ContainsAll => values.iter().all(contains),
+                Operator::ContainsAny => values.iter().any(contains),
+                _ => return None,
+            })
+        }
         Condition::IsNull { field, null } => Some(value_of(field, image)?.is_null() == *null),
         Condition::In { field, values } => {
             let value = value_of(field, image)?;

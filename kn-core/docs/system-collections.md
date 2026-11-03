@@ -16,6 +16,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`fields`](#fields) | `field` | kernel | `config` |
 | [`field-types`](#field-types) | `field_type` | kernel | `config` |
 | [`components`](#components) | `component` | core package | `config` |
+| [`global-picklists`](#global-picklists) | `global_picklist` | core package | `config` |
 | [`setting-values`](#setting-values) | `setting_value` | core package | `config` |
 | [`permissions`](#permissions) | `permission` | core package | `config` |
 | [`profile-system-permissions`](#profile-system-permissions) | `profile_system_permission` | core package | `config` |
@@ -132,6 +133,7 @@ Immutable: `collectionId`, `columnName`.
 | `referenceTarget` | `STRING` | `reference_target` | ≤ 100 chars | Name of the collection a relationship field points at. |
 | `fieldOrder` | `INTEGER` | `field_order` |  | Ordinal position of the field within the collection. |
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
+| `picklist` | `JSON` | `picklist` |  | Field-owned options or a shared global source, with optional dependency. |
 | `constraints` | `JSON` | `constraints` |  | JSON validation constraints for the field. |
 | `description` | `STRING` | `description` | ≤ 500 chars | One-line explanation of the field, surfaced by the schema endpoint. |
 | `fieldTypeConfig` | `JSON` | `field_type_config` |  | JSON type-specific settings (currency code, formula, rollup, masking). |
@@ -203,6 +205,26 @@ Immutable: `key`.
 | `slots` | `JSON` | `slots` | required | Where the component renders other components; ordered by `name`. |
 | `testIds` | `JSON` | `test_ids` | required | testIds |
 | `a11y` | `JSON` | `a11y` | required | a11y |
+
+## `global-picklists`
+
+Shared ordered picklist options, resolved by tenant natural key.
+
+Global picklists · table `global_picklist` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9_-]*$` |  |
+| `displayName` | `STRING` | `display_name` | ≤ 255 chars |  |
+| `description` | `TEXT` | `description` |  |  |
+| `values` | `JSON` | `values` | required |  |
+| `restricted` | `BOOLEAN` | `restricted` | required, default `true` |  |
 
 ## `setting-values`
 

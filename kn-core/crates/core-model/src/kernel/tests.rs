@@ -128,6 +128,16 @@ fn kernel_matches_reference() {
                         .unwrap();
                     fields.push(field.clone());
                 }
+                // Spec p2/15 adds the field-owned picklist source next to the other constraints.
+                let picklist = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|field| field["name"] == "picklist")
+                    .unwrap()
+                    .clone();
+                let at = fields.iter().position(|field| field["name"] == "active").unwrap() + 1;
+                fields.insert(at, picklist);
                 // Spec p2/03: `inverseName` names a reference's to-many relationship on its
                 // target (after `relationshipName`).
                 let inverse = added["fields"]

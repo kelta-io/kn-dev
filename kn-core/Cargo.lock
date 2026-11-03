@@ -2257,8 +2257,8 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.16.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=cf29404a0101a82f5c0e72f8e27c48767fe10bdc#cf29404a0101a82f5c0e72f8e27c48767fe10bdc"
+version = "0.18.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
 dependencies = [
  "base64 0.22.1",
  "p256",
@@ -2318,8 +2318,8 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.16.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=cf29404a0101a82f5c0e72f8e27c48767fe10bdc#cf29404a0101a82f5c0e72f8e27c48767fe10bdc"
+version = "0.18.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
 dependencies = [
  "futures",
  "kn-config",
@@ -2335,8 +2335,8 @@ dependencies = [
 
 [[package]]
 name = "kn-jsonapi"
-version = "0.16.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=cf29404a0101a82f5c0e72f8e27c48767fe10bdc#cf29404a0101a82f5c0e72f8e27c48767fe10bdc"
+version = "0.18.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
 dependencies = [
  "axum",
  "bytes",
@@ -2350,8 +2350,8 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.16.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=cf29404a0101a82f5c0e72f8e27c48767fe10bdc#cf29404a0101a82f5c0e72f8e27c48767fe10bdc"
+version = "0.18.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
 dependencies = [
  "async-nats",
  "bytes",
@@ -2372,8 +2372,8 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.16.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=cf29404a0101a82f5c0e72f8e27c48767fe10bdc#cf29404a0101a82f5c0e72f8e27c48767fe10bdc"
+version = "0.18.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
 dependencies = [
  "bytes",
  "futures",
@@ -2392,8 +2392,8 @@ dependencies = [
 
 [[package]]
 name = "kn-revocation"
-version = "0.16.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=cf29404a0101a82f5c0e72f8e27c48767fe10bdc#cf29404a0101a82f5c0e72f8e27c48767fe10bdc"
+version = "0.18.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
 dependencies = [
  "async-nats",
  "futures",
@@ -2411,8 +2411,8 @@ dependencies = [
 
 [[package]]
 name = "kn-routes"
-version = "0.16.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=cf29404a0101a82f5c0e72f8e27c48767fe10bdc#cf29404a0101a82f5c0e72f8e27c48767fe10bdc"
+version = "0.18.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -2423,8 +2423,8 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.16.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=cf29404a0101a82f5c0e72f8e27c48767fe10bdc#cf29404a0101a82f5c0e72f8e27c48767fe10bdc"
+version = "0.18.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2449,8 +2449,8 @@ dependencies = [
 
 [[package]]
 name = "kn-settings"
-version = "0.16.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=cf29404a0101a82f5c0e72f8e27c48767fe10bdc#cf29404a0101a82f5c0e72f8e27c48767fe10bdc"
+version = "0.18.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
 dependencies = [
  "futures",
  "kn-config",
@@ -2468,8 +2468,8 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.16.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=cf29404a0101a82f5c0e72f8e27c48767fe10bdc#cf29404a0101a82f5c0e72f8e27c48767fe10bdc"
+version = "0.18.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
 dependencies = [
  "kn-config",
  "opentelemetry",

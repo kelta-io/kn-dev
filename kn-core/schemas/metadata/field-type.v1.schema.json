@@ -261,6 +261,31 @@
     {
       "active": true,
       "aliases": [
+        "picklist"
+      ],
+      "displayName": "Picklist",
+      "key": "PICKLIST",
+      "renderer": "picklist",
+      "search": "exact",
+      "storageType": "string"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "multi_picklist"
+      ],
+      "displayName": "Multi-picklist",
+      "key": "MULTI_PICKLIST",
+      "renderer": "multi_picklist",
+      "search": "exact",
+      "storageConfig": {
+        "many": true
+      },
+      "storageType": "string"
+    },
+    {
+      "active": true,
+      "aliases": [
         "string"
       ],
       "description": "Short text. A length limit is a validation rule.",

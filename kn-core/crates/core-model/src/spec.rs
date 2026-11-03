@@ -114,10 +114,22 @@ impl OnDelete {
 
 /// `reference.within`: the value is the last part of the target's natural key (spec p2/08 →
 /// `x-kn-ref`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum Within {
     /// The referencing item is the rest of the target's key.
+    SelfItem(SelfItemScope),
+    /// Resolve an owning reference attribute to the target key's first part (p2/15).
+    Attribute {
+        /// The reference attribute on the owning item.
+        attribute: String,
+    },
+}
+
+/// The scalar spelling of the existing item-relative scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum SelfItemScope {
+    /// The owning item's natural key is the target's first part.
     #[serde(rename = "self")]
     SelfItem,
 }
@@ -217,6 +229,10 @@ pub struct FieldSpec {
     /// The allowed values.
     #[serde(default, rename = "enum", skip_serializing_if = "Option::is_none")]
     pub enum_values: Option<Vec<String>>,
+    /// Picklist source and optional controller whitelist (spec p2/15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "picklist_schema")]
+    pub picklist: Option<Value>,
     /// Validation rules over the field type's defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation: Option<ValidationRules>,
@@ -260,6 +276,14 @@ pub struct FieldSpec {
     pub media_type: Option<String>,
 }
 
+// Keep package JSON values on the same published strict options contract as field rows.
+fn picklist_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"anyOf": [
+        {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json"},
+        {"type": "null"}
+    ]})
+}
+
 impl FieldSpec {
     /// A field of type `type_key` with every other key at its default.
     pub fn new(name: &str, type_key: &str) -> Self {
@@ -273,6 +297,7 @@ impl FieldSpec {
             unique: false,
             default: None,
             enum_values: None,
+            picklist: None,
             validation: None,
             reference: None,
             immutable: false,

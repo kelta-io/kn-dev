@@ -278,3 +278,34 @@ fn server_only_in_sparse_fieldset_is_400() {
     );
     assert_eq!(get_params(&params(&[("include", "")]), &collection).unwrap(), None);
 }
+
+#[test]
+fn many_strings_use_json_array_operands_and_refuse_sort_or_text_operators() {
+    let mut collection = gadgets();
+    let field = collection.fields.iter_mut().find(|f| f.name() == "name").unwrap();
+    field.entry.storage_config.get_or_insert_default().many = true;
+    for (op, operand, expected) in [
+        ("contains", "a,b", vec!["a,b"]),
+        ("containsAny", "[]", vec![]),
+        ("containsAll", "[\"b\",\"a,b\"]", vec!["b", "a,b"]),
+        ("eq", "[\"b\",\"a\"]", vec!["b", "a"]),
+        ("neq", "[]", vec![]),
+    ] {
+        let query = parse(&params(&[(&format!("filter[name][{op}]"), operand)]), &collection, 200).unwrap();
+        let Condition::Array { values, .. } = &query.filters[0] else {
+            panic!("array condition");
+        };
+        assert_eq!(values, &expected);
+    }
+    for (parameter, operand) in [
+        ("filter[name][eq]", "a,b"),
+        ("filter[name][eq]", "[1]"),
+        ("filter[name][containsAny]", "null"),
+        ("filter[name][starts]", "x"),
+        ("filter[name][gt]", "x"),
+        ("sort", "name"),
+    ] {
+        let error = parse(&params(&[(parameter, operand)]), &collection, 200).unwrap_err();
+        assert_eq!(error.parameter, parameter);
+    }
+}

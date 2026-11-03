@@ -273,3 +273,25 @@ fn decimals_compare_exactly() {
     assert!(Decimal::parse("").is_none());
     assert!(Decimal::parse(".").is_none());
 }
+
+#[test]
+fn array_null_empty_operands_and_ordered_equality() {
+    let mut field = crate::grammar::query_field(&crate::testing::gadgets(), "name").unwrap();
+    field.config.many = true;
+    let test = |op, operands: &[&str], stored| {
+        let condition = Condition::Array {
+            field: field.clone(),
+            op,
+            values: operands.iter().map(|s| (*s).to_owned()).collect(),
+        };
+        let image = serde_json::from_value(json!({"name":stored})).unwrap();
+        super::condition(&condition, &image)
+    };
+    assert_eq!(test(Operator::ContainsAll, &[], json!([])), Some(true));
+    assert_eq!(test(Operator::ContainsAny, &[], json!(["x"])), Some(false));
+    assert_eq!(test(Operator::ContainsAll, &[], Value::Null), Some(false));
+    assert_eq!(test(Operator::Neq, &[], Value::Null), Some(false));
+    assert_eq!(test(Operator::Eq, &["a", "b"], json!(["b", "a"])), Some(false));
+    assert_eq!(test(Operator::Eq, &["a", "b"], json!(["a", "b"])), Some(true));
+    assert_eq!(test(Operator::ContainsAll, &["a", "a"], json!(["a"])), Some(true));
+}
