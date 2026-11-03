@@ -16,12 +16,31 @@
         "runsPerTopology"
       ],
       "properties": {
-        "name": { "const": "formula-picklist-notify" },
+        "name": { "const": "implemented-platform-cohort" },
         "slices": {
           "type": "array",
           "uniqueItems": true,
           "minItems": 1,
-          "items": { "enum": ["p2-04", "p2-07", "p2-14", "p2-15", "p2-16"] }
+          "items": {
+            "enum": [
+              "p2-01",
+              "p2-02",
+              "p2-03",
+              "p2-04",
+              "p2-05",
+              "p2-06",
+              "p2-07",
+              "p2-08",
+              "p2-09",
+              "p2-09a",
+              "p2-10",
+              "p2-13",
+              "p2-14",
+              "p2-15",
+              "p2-16",
+              "p2-40"
+            ]
+          }
         },
         "notCovered": {
           "type": "array",
@@ -35,7 +54,7 @@
           "additionalProperties": false,
           "required": ["file", "sha256"],
           "properties": {
-            "file": { "const": "formula-picklist-notify.cases.json" },
+            "file": { "const": "implemented-platform-cohort.cases.json" },
             "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
           }
         }

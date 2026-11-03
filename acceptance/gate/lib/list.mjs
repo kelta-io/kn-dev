@@ -88,6 +88,7 @@ export function laterPhaseOf(tags, gatePhase) {
 export function listProblems(list, root = REPO_ROOT) {
   const problems = validateListSchema(list);
   if (problems.length > 0) return problems;
+  if (list.env?.KN_GATE_OPERATION_SCOPE !== undefined || list.suites.some(s => s.env?.KN_GATE_OPERATION_SCOPE !== undefined)) problems.push("operation scope cannot be authored in a gate list");
   if (list.env?.KN_PHASE !== String(list.phase)) problems.push("env.KN_PHASE must match the gate phase");
   const seen = new Set();
   for (const suite of list.suites) {

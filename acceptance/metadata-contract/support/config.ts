@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, type APIRequestContext } from '@playwright/test';
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import { registerEmbeddedResources } from './compound-schema';
 import { call, codePointCompare, isRecord, resourcesOf, show, type ApiResult } from './api';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -50,6 +51,13 @@ export function newAjv(): Ajv2020 {
   addFormats(ajv);
   ajv.addVocabulary(KN_VOCABULARY);
   return ajv;
+}
+
+/** Compile the served self-contained schema with its own embedded resource identities. */
+export function compileSchema(schema: JsonObject): ValidateFunction {
+  const ajv = newAjv();
+  registerEmbeddedResources(ajv, schema);
+  return ajv.compile(schema);
 }
 
 const contractAjv = newAjv();
@@ -379,6 +387,7 @@ export function walk(schema: JsonObject, content: Json): WalkResult {
 /** `walk` for many items of one type: one ajv instance and one compiled branch check each. */
 export function walker(schema: JsonObject): (content: Json) => WalkResult {
   const ajv = newAjv();
+  registerEmbeddedResources(ajv, schema);
   ajv.addSchema(schema);
   const resources = new Map<string, JsonObject>();
   const collect = (s: JsonObject): void => {

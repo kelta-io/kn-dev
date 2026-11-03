@@ -39,6 +39,7 @@ export function listWithPlaywright(root, suite, env, extraArgs = []) {
  * per topology (listed, minus later-phase cases, minus the topology's exclusions).
  */
 export function countsOf(loaded, root, lister = listWithPlaywright) {
+  if (process.env.KN_GATE_OPERATION_SCOPE !== undefined) throw new InputError("ambient operation scope is forbidden");
   const { list } = loaded;
   const rows = [];
   for (const suite of list.suites) {

@@ -8,7 +8,7 @@ import {
   checks,
   configTypes,
   expectValid,
-  newAjv,
+  compileSchema,
   prettyOf,
   sha256Hex,
   typeSchema,
@@ -45,7 +45,7 @@ test.describe('config type schemas', forSlice('p2/08'), () => {
     for (const t of await configTypes(request)) {
       const { schema } = await typeSchema(request, t.name);
       expectValid(checks.configTypeSchema, schema, `${t.name} against config-type-schema.v1`);
-      expect(() => newAjv().compile(schema), `${t.name} compiles (self-contained)`).not.toThrow();
+      expect(() => compileSchema(schema), `${t.name} compiles (self-contained)`).not.toThrow();
     }
   });
 
