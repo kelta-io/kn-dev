@@ -868,3 +868,76 @@ async fn seed_value_of_missing_tier_skipped(pool: PgPoolOptions, connect: PgConn
         "the created row is kept, keyed by its tier's code"
     );
 }
+
+fn module_registry(label: &str) -> Arc<SystemCollectionRegistry> {
+    let base = test_registry();
+    let rows = json!({"collection":"permissions","records":[
+        {"name":"SEND_EMAIL","displayName":label,"description":"Send mail","category":"Email","platformOnly":false,"dataActions":[]},
+        {"name":"VIEW_EMAIL_LOG","displayName":"View email log","description":"Read mail log","category":"Email","platformOnly":false,"dataActions":[]}
+    ]}).to_string();
+    let module = core_model::Package::parse(
+        &[
+            ("package.json", r#"{"formatVersion":1,"id":"kn-notify"}"#),
+            ("records/permissions.json", &rows),
+        ],
+        &[],
+        "0.1.0",
+    )
+    .unwrap();
+    Arc::new(
+        SystemCollectionRegistry::build_with_modules(
+            base.package().clone(),
+            vec![module],
+            base.platform_resources()
+                .map(|(resource, _)| resource.clone())
+                .collect(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap(),
+    )
+}
+
+/// Module content is tenant-local, carries its own provenance, and uses the same sticky
+/// override/deletion rule as Core content when an existing or newly provisioned tenant installs.
+#[sqlx::test(migrations = false)]
+async fn module_tenant_records_keep_provenance_and_overrides(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let a = tenant(&tdb, "module-existing").await;
+    install(&tdb.db(), test_registry(), a).await;
+    let registry = module_registry("Send email");
+    let (result, _) = run(&tdb, registry.clone()).await;
+    assert!(result.is_ok());
+    let b = tenant(&tdb, "module-new").await;
+    install(&tdb.db(), registry, b).await;
+    for tenant in [a, b] {
+        assert_eq!(count(&tdb, &format!("SELECT count(*) FROM package_resource WHERE tenant_id = '{}' AND package_key = 'kn-notify' AND resource_type = 'permissions'", tenant.as_uuid())).await, 2);
+        assert_eq!(
+            count(
+                &tdb,
+                &format!(
+                    "SELECT count(*) FROM package_install WHERE tenant_id = '{}' AND package_key = 'kn-notify'",
+                    tenant.as_uuid()
+                )
+            )
+            .await,
+            1
+        );
+    }
+    tdb.run_as_platform(&format!("UPDATE permission SET display_name = 'Tenant choice' WHERE tenant_id = '{}' AND name = 'SEND_EMAIL'; DELETE FROM permission WHERE tenant_id = '{}' AND name = 'VIEW_EMAIL_LOG'", a.as_uuid(), a.as_uuid())).await;
+    let (result, _) = run(&tdb, module_registry("Send mail")).await;
+    assert!(result.is_ok());
+    assert_eq!(count(&tdb, &format!("SELECT count(*) FROM permission WHERE tenant_id = '{}' AND name = 'SEND_EMAIL' AND display_name = 'Tenant choice'", a.as_uuid())).await, 1);
+    assert_eq!(
+        count(
+            &tdb,
+            &format!(
+                "SELECT count(*) FROM permission WHERE tenant_id = '{}' AND name = 'VIEW_EMAIL_LOG'",
+                a.as_uuid()
+            )
+        )
+        .await,
+        0
+    );
+    assert_eq!(count(&tdb, &format!("SELECT count(*) FROM permission WHERE tenant_id = '{}' AND name = 'SEND_EMAIL' AND display_name = 'Send mail'", b.as_uuid())).await, 1);
+}
