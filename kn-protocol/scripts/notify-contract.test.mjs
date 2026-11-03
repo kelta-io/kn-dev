@@ -23,6 +23,8 @@ test('notify templates use the shared collection definition and separate permiss
   const permissions = read(`${root}/records/permissions.json`)
   assert.deepEqual(permissions.records.map(record => record.name), ['SEND_EMAIL', 'VIEW_EMAIL_LOG'])
   assert.ok(permissions.records.every(record => !record.platformOnly && record.dataActions.length === 0))
+  assert.deepEqual(read(`${root}/records/profile-system-permissions.json`).records, permissions.records.map(record => ({ profileId: 'System Administrator', permissionName: record.name })))
+  for (const name of ['name', 'subject', 'html']) assert.equal(definition.fields.find(field => field.name === name).validation.minLength, 1)
 })
 
 test('four English defaults validate with optional firstName and secret action links', () => {

@@ -33,7 +33,7 @@
         {
           "locale": "en",
           "subject": "Your {{ tenant.name }} password was changed",
-          "html": "<p>Hi {{ firstName }}, your password was changed at {{ changedAt }}.</p>",
+          "html": "<p>Hi {{ firstName|default('there') }}, your password was changed at {{ changedAt }}.</p>",
           "text": null,
           "variables": { "type": "object", "required": ["changedAt"], "properties": { "firstName": { "type": "string" }, "changedAt": { "type": "string" } } },
           "version": 1
