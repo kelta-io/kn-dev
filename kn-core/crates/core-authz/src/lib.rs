@@ -34,6 +34,7 @@ pub mod config_api;
 pub mod error;
 pub mod grant;
 pub mod internal;
+pub mod loader;
 pub mod pats;
 pub mod principal;
 pub mod profiles;

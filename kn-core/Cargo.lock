@@ -595,6 +595,7 @@ dependencies = [
  "core-outbox",
  "core-query",
  "core-settings",
+ "core-storage",
  "core-tenancy",
  "futures",
  "jiff",
@@ -609,6 +610,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "sqlx",
+ "tokio",
  "tracing",
  "uuid",
 ]

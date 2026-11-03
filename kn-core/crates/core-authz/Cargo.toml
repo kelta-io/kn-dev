@@ -21,6 +21,7 @@ core-model.workspace = true
 core-query.workspace = true
 core-outbox.workspace = true
 core-settings.workspace = true
+core-storage.workspace = true
 core-tenancy.workspace = true
 futures.workspace = true
 jiff.workspace = true
@@ -37,3 +38,7 @@ sha2.workspace = true
 sqlx.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+kn-db = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
