@@ -324,6 +324,27 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/authz/tests/record-authorization.spec.ts",
+    "file": "acceptance/authz/README.md",
+    "line": 59,
+    "suite": "acceptance/authz",
+    "rows": [
+      "core.authz.record-authz"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/authz/tests/runtime-faults.spec.ts",
+    "file": "acceptance/authz/README.md",
+    "line": 60,
+    "suite": "acceptance/authz",
+    "rows": [
+      "core.authz.record-authz",
+      "core.events.record-change-events"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/edge/tests/caller-identity.spec.ts",
     "file": "acceptance/edge/README.md",
     "line": 86,

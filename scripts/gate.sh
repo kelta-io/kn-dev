@@ -369,7 +369,7 @@ cmd_run() {
   # The stack files, copied: on kn-runner the daemon cannot see this checkout.
   timeout -k 30 "$(limit up)" docker exec "$RUNNER" mkdir -p "$IN_RUNNER/scripts" "$RUN_OUT"
   for file in compose.yaml compose.test.yaml compose.gate.yaml compose.split.yaml \
-      compose.split.test.yaml compose.split.gate.yaml compose scripts/stack-origin.sh; do
+      compose.split.test.yaml compose.split.gate.yaml compose.split.authz-faults.yaml compose scripts/stack-origin.sh; do
     timeout -k 30 "$(limit up)" docker cp "$ROOT/$file" "$RUNNER:$IN_RUNNER/$file"
   done
   timeout -k 30 "$(limit up)" docker cp "$stage/meta.json" "$RUNNER:$RUN_OUT/meta.json"

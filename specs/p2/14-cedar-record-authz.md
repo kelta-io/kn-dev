@@ -279,6 +279,34 @@ Implementer uses descriptive test names for the internal rows in the PR and reco
 runs. ReadScope-constructor source guard remains; do not weaken existing route/body/tenant
 checks, increase settle budgets to hide stale grants, or skip deny tests to obtain a green gate.
 
+### Implementation evidence and remaining acceptance (2026-11-03)
+
+Core's combined runtime [PR76](https://github.com/kelta-io/kn-core/pull/76) and Edge's
+[PR21](https://github.com/kelta-io/kn-edge/pull/21) merged after their exact current-head
+required checks passed. This establishes repository implementation evidence, not integrated
+P2/14 acceptance. The follow-up Core [PR79](https://github.com/kelta-io/kn-core/pull/79)
+passed its earlier source CI and is being revalidated after rebasing onto combined main.
+Its actual-install counters assert no transient obsolete publication, no obsolete readiness
+callbacks, and only a fresh denied generation on both controllers. See Core
+`docs/authorization.md` for the complete internal rule-to-test map.
+
+| Fault/race rows above | Concrete fixture |
+|---|---|
+| Transaction serialization/rollback | Core `authz_it/revisions.rs`: `revision_is_transactional_and_bumps_once_per_transaction`, `revision_serializes_concurrent_writers_in_commit_order`, and package/input/exhaustion cases |
+| Repeatable input snapshot and obsolete build | Core `authz_it/lifecycle_builds.rs`: `actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoked_snapshot_builds`; real broker/config handlers, paused SQL readers and locked relay partitions |
+| Loss before remote revoke | Core `authz_it/runtime_faults.rs`: `two_core_replicas_close_on_observed_loss_and_recover_to_committed_revoke`; two production HTTP processes and an actual broker restart |
+| Two-Core/two-Edge requests, missing notification and active realtime | Dev `acceptance/authz/tests/runtime-faults.spec.ts`, invoked explicitly with `playwright.runtime.config.ts` through `runtime-faults.sh`; exact candidate image verification, real API201 plus queued production outbox row, observed outage before SQL grant/revision mutation, replay and a later positive realtime barrier on both consumers |
+
+The Dev runtime fixture and all 14 public cases remain **pending live execution on both
+split and all-in-one candidate topologies**. Typecheck, discovery, tooling checks and
+repository CI cannot satisfy that requirement. The runtime config selects one destructive
+case with zero retries; ordinary authz configuration retains the public cases separately.
+The cumulative Phase 2 platform lost-event case deliberately requires ordinary HTTP writes
+to fail closed during observed transport loss; its historical Phase 1 expectations remain
+available under the Phase 1 slice selection. No selected skips or widened deadlines stand
+in for these results. Ship 04+14 together only after acceptance, and retain the phase-wide
+release/tag hold.
+
 ## 7. Contracts touched
 
 Contract-first PR in kn-protocol before service consumption:
