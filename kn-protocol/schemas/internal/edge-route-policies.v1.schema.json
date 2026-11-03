@@ -22,7 +22,7 @@
   "examples": [
     {
       "version": 1,
-      "policies": "permit (principal, action == Action::\"route\", resource) when { !(resource has permission) || principal.permissions.contains(resource.permission) };"
+      "policies": "permit (principal, action == Action::\"route\", resource) when { if resource has permission then principal.permissions.contains(resource.permission) else true };"
     }
   ]
 }

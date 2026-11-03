@@ -27,3 +27,27 @@ test('ordinary config events retain their positive-or-null version contract', ()
   assert.equal(validate({ ...event, collection: 'fields', version: 1 }), true);
   assert.equal(validate({ ...event, collection: 'tiers', version: null }), true);
 });
+
+// Official Cedar WASM uses the same4.14 language/strict validator as kn-routes. It
+// needs no native linker and makes schema/example failures visible contract-first.
+const { default: cedar } = await import('@cedar-policy/cedar-wasm/nodejs');
+const edgeSchema = await readFile(new URL('../cedar/edge-route.cedarschema', import.meta.url), 'utf8');
+
+test('every platform and tenant route policy example validates strictly against Cedar', async () => {
+  for (const name of ['edge-route-policies', 'tenant-edge-route-policies']) {
+    const doc = JSON.parse(await readFile(new URL(`../schemas/internal/${name}.v1.schema.json`, import.meta.url)));
+    for (const example of doc.examples) {
+      const answer = cedar.validate({ schema: example.schema ?? edgeSchema,
+        policies: { staticPolicies: example.policies }, validationSettings: { mode: 'strict' } });
+      assert.equal(answer.type, 'success', JSON.stringify(answer));
+      assert.deepEqual(answer.validationErrors, [], JSON.stringify(answer));
+    }
+  }
+});
+
+test('record schema generation template parses with the reserved empty group and share seam', async () => {
+  const schema = await readFile(new URL('../cedar/record.cedarschema', import.meta.url), 'utf8');
+  const answer = cedar.validate({ schema, policies: { staticPolicies: '' }, validationSettings: { mode: 'strict' } });
+  assert.equal(answer.type, 'success', JSON.stringify(answer));
+  assert.deepEqual(answer.validationErrors, [], JSON.stringify(answer));
+});
