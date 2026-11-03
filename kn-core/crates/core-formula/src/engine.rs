@@ -172,12 +172,29 @@ impl Engine {
         schema: Option<&FieldSchema>,
         limits: Limits,
     ) -> Result<CompiledFormula, Diagnostic> {
+        let limits = limits
+            .validate()
+            .map_err(|error| Diagnostic::from_error(error, false))?;
+        if expression.len() > limits.max_expression_bytes as usize {
+            return Err(Diagnostic::from_error(crate::limits::exceeded(), false));
+        }
+        self.compile_shared(expression, schema.cloned().map(Arc::new), limits)
+    }
+
+    /// Compile against one immutable schema shared by a collection's formula handles. Sharing
+    /// changes no language behavior and avoids cloning every field definition per formula.
+    pub fn compile_shared(
+        &self,
+        expression: &str,
+        schema: Option<Arc<FieldSchema>>,
+        limits: Limits,
+    ) -> Result<CompiledFormula, Diagnostic> {
         let compile = || {
             let limits = limits.validate()?;
             if expression.len() > limits.max_expression_bytes as usize {
                 return Err(crate::limits::exceeded());
             }
-            if let Some(schema) = schema {
+            if let Some(schema) = schema.as_deref() {
                 for (name, field) in schema {
                     let mut chars = name.chars();
                     if !chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
@@ -189,12 +206,12 @@ impl Engine {
                 }
             }
             let ast = crate::parser::parse_with_limit(expression, limits.max_nesting)?;
-            let inferred = analyze(&ast, schema)?;
+            let inferred = analyze(&ast, schema.as_deref())?;
             let refs = ast.field_refs().into();
             let program = Arc::new(Program::compile(&ast, &Builtins)?);
             Ok(CompiledFormula {
                 program,
-                schema: schema.cloned().map(Arc::new),
+                schema,
                 refs,
                 inferred,
             })
@@ -391,6 +408,28 @@ impl Fields for TypedFields<'_> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
+    #[test]
+    fn collection_handles_share_one_immutable_schema() {
+        let schema = Arc::new(FieldSchema::from([(
+            "Amount".to_owned(),
+            crate::FieldType {
+                value_type: ValueType::Number,
+                nullable: false,
+            },
+        )]));
+        let engine = Engine::default();
+        let first = engine
+            .compile_shared("Amount + 1", Some(schema.clone()), Limits::default())
+            .unwrap();
+        let second = engine
+            .compile_shared("Amount + 2", Some(schema.clone()), Limits::default())
+            .unwrap();
+        assert!(Arc::ptr_eq(first.schema.as_ref().unwrap(), &schema));
+        assert!(Arc::ptr_eq(second.schema.as_ref().unwrap(), &schema));
+        assert_eq!(first.field_refs(), ["Amount"]);
+        assert_eq!(first.inferred_type(), ValueType::Number);
+    }
+
     use super::*;
     use crate::FieldType;
     use serde_json::json;
