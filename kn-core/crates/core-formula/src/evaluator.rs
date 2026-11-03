@@ -99,11 +99,6 @@ impl FormulaEvaluator {
         self.compile(expression).map(|_| ())
     }
 
-    /// Fields the expression reads, in source order. Syntax-only: unknown functions are fine.
-    pub(crate) fn extract_field_refs(&self, expression: &str) -> Result<Vec<String>> {
-        Ok(parser::parse(expression)?.field_refs())
-    }
-
     /// Parses + compiles through the bounded cache (cleared whole when full — the references'
     /// policy, which their tests pin).
     pub(crate) fn compile(&self, expression: &str) -> Result<Arc<Program>> {

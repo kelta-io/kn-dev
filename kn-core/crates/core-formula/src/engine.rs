@@ -434,6 +434,50 @@ mod tests {
     }
 
     #[test]
+    fn strict_comparisons_reject_impossible_types_without_restricting_untyped_compile() {
+        let engine = Engine::default();
+        let schema = FieldSchema::new();
+        for expression in [
+            "true < 1",
+            "1 > NOW()",
+            "DATEDIFF(false, TODAY())",
+            "IF(true, 1, false)",
+        ] {
+            assert_eq!(
+                engine
+                    .compile(expression, Some(&schema), Limits::default())
+                    .unwrap_err()
+                    .code,
+                "TYPE",
+                "{expression}"
+            );
+            assert!(
+                engine.compile(expression, None, Limits::default()).is_ok(),
+                "{expression}"
+            );
+        }
+        let schema = FieldSchema::from([(
+            "Payload".into(),
+            FieldType {
+                value_type: ValueType::Json,
+                nullable: true,
+            },
+        )]);
+        assert_eq!(
+            engine
+                .compile("Payload < null", Some(&schema), Limits::default())
+                .unwrap_err()
+                .code,
+            "TYPE"
+        );
+        assert!(
+            engine
+                .compile("TEXT(Payload)", Some(&schema), Limits::default())
+                .is_ok()
+        );
+    }
+
+    #[test]
     fn evaluation_stays_lazy_and_errors_do_not_expose_record_values() {
         let engine = Engine::default();
         let handle = engine

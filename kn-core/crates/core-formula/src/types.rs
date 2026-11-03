@@ -131,8 +131,18 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
                         inferred(T::Number, false)
                     }
                     BinOp::Gt | BinOp::Ge | BinOp::Lt | BinOp::Le => {
-                        if strict && (left.kind == T::Json || right.kind == T::Json) {
-                            return Err(type_error());
+                        if strict {
+                            let compatible = match (left.kind, right.kind) {
+                                (T::Json, _) | (_, T::Json) => false,
+                                (T::Null, _) | (_, T::Null) => true,
+                                (T::Boolean, T::Boolean) => true,
+                                (T::Number, T::Number | T::Text) | (T::Text, T::Number) => true,
+                                (T::Text | T::Date | T::Datetime, T::Text | T::Date | T::Datetime) => true,
+                                _ => false,
+                            };
+                            if !compatible {
+                                return Err(type_error());
+                            }
                         }
                         inferred(T::Boolean, false)
                     }

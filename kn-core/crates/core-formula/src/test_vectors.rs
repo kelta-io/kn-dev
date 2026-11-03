@@ -58,7 +58,10 @@ fn env_of(c: &Json) -> Env {
 }
 
 fn num_eq(a: &Json, b: &Json) -> bool {
-    match (a.as_f64(), b.as_f64()) {
+    // Only explicit `approx` expectations use tolerance. Exact value expectations below
+    // compare decimal coefficients and scales without a binary floating-point hop.
+    let number = |value: &Json| value.as_f64().or_else(|| value.as_str()?.parse::<f64>().ok());
+    match (number(a), number(b)) {
         (Some(x), Some(y)) => (x - y).abs() <= 1e-9 * y.abs().max(1.0),
         _ => false,
     }
@@ -66,7 +69,15 @@ fn num_eq(a: &Json, b: &Json) -> bool {
 
 fn deep_eq(actual: &Json, expected: &Json) -> bool {
     match (actual, expected) {
-        (Json::Number(_), Json::Number(_)) => num_eq(actual, expected),
+        (Json::Number(actual), Json::Number(expected)) => {
+            match (
+                crate::value::json_number_to_decimal(actual),
+                crate::value::json_number_to_decimal(expected),
+            ) {
+                (Ok(actual), Ok(expected)) => actual == expected,
+                _ => actual == expected,
+            }
+        }
         (Json::Array(a), Json::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| deep_eq(x, y)),
         (Json::Object(a), Json::Object(b)) => {
             a.len() == b.len() && b.iter().all(|(k, v)| a.get(k).is_some_and(|x| deep_eq(x, v)))
@@ -250,6 +261,31 @@ fn run_session(c: &Json, spec: &Json) -> Result<(), String> {
     Ok(())
 }
 
+// The public boundary executes ordinary evaluation/check/reference vectors. Legacy-only
+// AST/cache/host-operation vectors exercise private conformance machinery below.
+fn public_result(result: Result<Json, crate::Diagnostic>) -> Result<Json, FormulaError> {
+    result.map_err(|diagnostic| {
+        let kind = match diagnostic.code.as_str() {
+            "SYNTAX" => crate::ErrorKind::Syntax,
+            "UNKNOWN_FIELD" => crate::ErrorKind::UnknownField,
+            "UNKNOWN_FUNCTION" => crate::ErrorKind::UnknownFunction,
+            "ARITY" => crate::ErrorKind::Arity,
+            "TYPE" => crate::ErrorKind::Type,
+            "DIVISION_BY_ZERO" => crate::ErrorKind::DivisionByZero,
+            "OVERFLOW" => crate::ErrorKind::Overflow,
+            "INVALID_REGEX" => crate::ErrorKind::InvalidRegex,
+            "INVALID_DATE" => crate::ErrorKind::InvalidDate,
+            "LIMIT" => crate::ErrorKind::Limit,
+            other => panic!("unexpected public diagnostic code {other}"),
+        };
+        FormulaError {
+            kind,
+            message: diagnostic.message,
+            position: diagnostic.position,
+        }
+    })
+}
+
 fn run_case(c: &Json, expect: &Json, spec: &Json) -> Result<(), String> {
     // Approved spec C5 supersedes exactly this frozen spike midpoint expectation.
     // Keep the source vector unchanged and assert its provenance before overriding it.
@@ -284,19 +320,50 @@ fn run_case(c: &Json, expect: &Json, spec: &Json) -> Result<(), String> {
     let env = env_of(c);
     let owned = expr_of(c);
     let expr = owned.as_str();
+    // Frozen stress vectors intentionally exceed default source/step sizes. Supply the
+    // approved hard maxima explicitly; dedicated public API tests verify tenant defaults.
+    let limits = crate::Limits {
+        max_expression_bytes: 1_048_576,
+        max_nesting: 512,
+        max_evaluation_steps: 10_000_000,
+        max_output_bytes: 16_777_216,
+    };
+    let engine = crate::Engine::default();
+    let environment = crate::Environment::new(
+        &crate::value::format_timestamp(env.now),
+        c.get("env")
+            .and_then(|e| e.get("tz"))
+            .and_then(Json::as_str)
+            .unwrap_or("UTC"),
+    )
+    .unwrap();
     match c["op"].as_str().unwrap() {
         "eval" => check(
-            crate::evaluate_json(&ev, expr, &ctx_of(c, "ctx"), &env, &NoHost),
+            public_result(
+                engine
+                    .compile(expr, None, limits)
+                    .and_then(|compiled| engine.evaluate(&compiled, &ctx_of(c, "ctx"), &environment, limits)),
+            ),
             expect,
         ),
         "evalBool" => check(
-            ev.evaluate_boolean(expr, &ctx_of(c, "ctx"), &env, &NoHost)
-                .map(Json::Bool),
+            public_result(
+                engine
+                    .compile(expr, None, limits)
+                    .and_then(|compiled| engine.evaluate_boolean(&compiled, &ctx_of(c, "ctx"), &environment, limits))
+                    .map(Json::Bool),
+            ),
             expect,
         ),
-        "validate" => check(ev.validate(expr).map(|_| Json::Null), expect),
+        "validate" => check(
+            public_result(engine.compile(expr, None, limits).map(|_| Json::Null)),
+            expect,
+        ),
         "parse" => check(ev.parse(expr).and_then(|a| a.to_ts_json()), expect),
-        "refs" => check(ev.extract_field_refs(expr).map(|r| json!(r)), expect),
+        "refs" => check(
+            public_result(engine.extract_field_refs(expr, limits).map(|refs| json!(refs))),
+            expect,
+        ),
         "evalAst" => check(
             Ast::from_ts_json(&c["ast"])
                 .and_then(|a| ev.compile_ast(&a))
