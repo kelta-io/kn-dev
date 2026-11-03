@@ -18,6 +18,8 @@ permissions:
   packages: read
 
 env:
+  # Cargo must use the same per-repository SSH deploy-key aliases as Git.
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   # uv 0.13.1 (astral-sh/uv release asset), by checksum: Python 3.12 and the hashed requirements
   # of scripts/distribution.py, as in distribution.yml.
   KN_GATE_PHASE: "2"
