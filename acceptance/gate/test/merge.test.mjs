@@ -35,6 +35,29 @@ function aRun({ topology = "split", run = 1, runId = "100", attempt = 1, sha256 
 const job = (options) => [aRun({ ...options, run: 1, fail: options.fail === 1 }), aRun({ ...options, run: 2, fail: options.fail === 2 })];
 
 describe("merge", () => {
+  test("matching source and distribution cannot combine different gate lists", () => {
+    const allInOne = job({ topology: "all-in-one" });
+    const split = job({ topology: "split" });
+    for (const run of split) run.list.sha256 = SHA_D;
+    assert.equal(merge([...allInOne, ...split], TOPOLOGIES).passed, false);
+  });
+
+  test("one topology cannot pair two different resolved selections", () => {
+    const split = job({ topology: "split" });
+    split[1].cases[0].id += " changed case";
+    const gate = merge([...job({ topology: "all-in-one" }), ...split], TOPOLOGIES);
+    assert.equal(gate.passed, false);
+    assert.match(gate.topologies.split.reason, /different case selections/);
+  });
+
+  test("a complete pair can be reused only on the same list identity", () => {
+    const earlier = job({ topology: "all-in-one", attempt: 1 });
+    const later = job({ topology: "split", attempt: 2 });
+    assert.equal(merge([...earlier, ...later], TOPOLOGIES).passed, true);
+    later[1].list.sha256 = SHA_D;
+    assert.equal(merge([...earlier, ...later], TOPOLOGIES).passed, false);
+  });
+
   test("two clean runs of each topology on one hash pass the gate", () => {
     const gate = merge([...job({ topology: "all-in-one" }), ...job({ topology: "split" })], TOPOLOGIES);
     assert.equal(gate.passed, true, gate.reasons.join("; "));
@@ -119,6 +142,20 @@ describe("merge", () => {
     assert.throws(() => runsFrom([path.join(dir, "x.json")]), /neither a run verdict nor a gate\.json/);
   });
 
+  test("conflicting duplicate verdicts cannot overwrite an earlier failure", () => {
+    const dir = tempDir();
+    const run = aRun();
+    const changed = structuredClone(run);
+    changed.passed = false;
+    changed.problems.push("a recorded failure");
+    const first = path.join(dir, "first.json");
+    const second = path.join(dir, "second.json");
+    writeFileSync(first, JSON.stringify(run));
+    writeFileSync(second, JSON.stringify(changed));
+    assert.throws(() => runsFrom([first, second]), /conflicting verdicts/);
+    assert.throws(() => runsFrom([second, first]), /conflicting verdicts/);
+  });
+
   test("the merge command writes gate.json and exits 0 only when the gate passed", () => {
     const dir = tempDir();
     const files = [...job({ topology: "all-in-one" }), ...job({ topology: "split" })].map((run, i) => {
@@ -133,5 +170,11 @@ describe("merge", () => {
     const partial = spawnSync(process.execPath, [...args, ...files.slice(0, 3)], { encoding: "utf-8" });
     assert.equal(partial.status, 1);
     assert.match(partial.stdout, /gate not passed: .*split: job 100\/1 has no second run/);
+    const changed = JSON.parse(readFileSync(files[0], "utf-8"));
+    changed.list.sha256 = SHA_D;
+    writeFileSync(files[0], JSON.stringify(changed));
+    const wrongList = spawnSync(process.execPath, [...args, ...files], { encoding: "utf-8" });
+    assert.equal(wrongList.status, 2);
+    assert.match(wrongList.stderr, /differs from the requested gate list/);
   });
 });

@@ -10,6 +10,7 @@
 // reruns only split.
 import { InputError, schemaValidator } from "./list.mjs";
 import { readJson } from "./run.mjs";
+import { isDeepStrictEqual } from "node:util";
 
 const validateRun = schemaValidator("gate-result.schema.json", "#/$defs/run");
 const validateGate = schemaValidator("gate-result.schema.json");
@@ -28,11 +29,21 @@ export function runsFrom(files) {
     }
   }
   const unique = new Map();
-  for (const run of runs) unique.set(`${run.topology}|${run.workflow.runId}|${run.workflow.attempt}|${run.run}`, run);
+  for (const run of runs) {
+    const key = `${run.topology}|${run.workflow.runId}|${run.workflow.attempt}|${run.run}`;
+    const previous = unique.get(key);
+    if (previous && !isDeepStrictEqual(previous, run)) throw new InputError(`conflicting verdicts for ${key}`);
+    unique.set(key, run);
+  }
   return [...unique.values()].sort((a, b) => a.finishedAt.localeCompare(b.finishedAt));
 }
 
-const pairKey = (run) => `${run.distribution.sha256}|${run.commits.knAcceptance ?? run.commits.knDev}`;
+const pairKey = (run) => `${run.phase}|${run.distribution.sha256}|${run.commits.knAcceptance ?? run.commits.knDev}|${run.list.sha256}`;
+// Topologies may have different approved exclusions. Within one topology pair the
+// resolved selection must be identical, including cases excluded or tagged as later.
+const selectionKey = (run) => JSON.stringify(run.cases.map((c) =>
+  [c.suite, c.id, c.gate, c.excluded ?? null, c.later ?? null],
+).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
 const ref = (run) => ({ runId: run.workflow.runId, attempt: run.workflow.attempt, run: run.run, passed: run.passed });
 
 /** Each job's result: passed, or why not. */
@@ -51,7 +62,8 @@ function jobsOf(runs) {
     let reason = null;
     if (failed) reason = `run ${failed.run} of ${failed.workflow.runId}/${failed.workflow.attempt} failed`;
     else if (!first || !second) reason = `job ${job.runs[0].workflow.runId}/${job.runs[0].workflow.attempt} has no ${first ? "second" : "first"} run`;
-    else if (pairKey(first) !== pairKey(second)) reason = `runs 1 and 2 of ${first.workflow.runId}/${first.workflow.attempt} ran different distributions or tests commits`;
+    else if (pairKey(first) !== pairKey(second)) reason = `runs 1 and 2 of ${first.workflow.runId}/${first.workflow.attempt} ran different distributions or tests commits or gate lists`;
+    else if (selectionKey(first) !== selectionKey(second)) reason = `runs 1 and 2 of ${first.workflow.runId}/${first.workflow.attempt} resolved different case selections`;
     return { ...job, passed: reason === null, reason, key: first ? pairKey(first) : null, finishedAt: job.runs.at(-1).finishedAt };
   });
 }
