@@ -26,6 +26,7 @@ lettre.workspace = true
 kn-db.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true
+kn-settings.workspace = true
 sqlx.workspace = true
 
 [dev-dependencies]
