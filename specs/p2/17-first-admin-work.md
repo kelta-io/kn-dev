@@ -67,3 +67,11 @@ The canonical work must exist for runtime first-admin creation regardless of the
 5. Provision rollback after user creation yields no event/work/mail intent; Notify outage does not block Core commit, later delivery succeeds. Offline CLI creates no runtime trigger/work/intent on initial/rerun and preserves its existing claim-file/password behavior.
 6. Each eventual first-admin auto-off decision branch gets its corresponding exact receipt/policy observation only after Craig chooses it. Do not mark the unchosen branch passing or silently hardcode the recommendation.
 
+
+## Preparation refresh — 2026-11-03
+
+Rebased onto Dev main32e8f52, including the independently merged browser credential-capture
+hardening. Delivery-action tests use the captured manual-context factory. UI and Identity
+TypeScript checks pass; actual UI discovery is154 (main150 plus these four proposed cases).
+The official Phase1 UI selection remains108 all-in-one/109 split through the gate parser.
+These checks do not establish invitation delivery, runtime work progression or spec approval.
