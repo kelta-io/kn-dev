@@ -9,6 +9,8 @@ version = 2
 yanked = "deny"
 
 [licenses]
+# Match Core/Identity policy: unpublished organization workspace crates have no public license.
+private = { ignore = true }
 version = 2
 confidence-threshold = 0.9
 allow = [
