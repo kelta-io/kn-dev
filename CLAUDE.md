@@ -183,6 +183,12 @@ jobs:
   semver); `Wiring` (no `#[ctor]`, `linkme`, `inventory::submit!`, `distributed_slice`; no
   `AssertSqlSafe`, `set_config`, `app.current_tenant_id` or `SET ROLE` in Rust outside
   `sql-guard-allow`, spec p1/02 C6); `Image`; `Quality Gate`. Every job and run step has a timeout.
+- **Test failure evidence:** nextest uses `--no-fail-fast` to report all failing cases in one
+  run. Every failure fails the check; existing timeouts and ignored-test policy still apply.
+- **Image cache integrity:** `kn/Dockerfile` locks the shared target cache for its entire
+  build-and-copy RUN and refreshes build-context inputs before Cargo (excluding the target
+  cache). This prevents cross-branch timestamps or concurrent cache writes from selecting a
+  stale local binary. Candidate source labels rely on this build integrity (p2/39).
 - **`image: true`** (spec p1/12, D4): the `Image` job builds the `Dockerfile` in
   `working-directory` on every run that changes the Rust paths, and pushes it to
   `ghcr.io/kelta-io/<image-name>` (default: the repo's name) per `image-push`: `tags` (default,
