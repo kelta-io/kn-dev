@@ -31,6 +31,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { captureAuthSecrets, type AuthSecretCapture } from '../../identity/support/auth-secret-capture';
+import { registerRunSecret } from '../../identity/support/run-secrets';
+import type { Browser, BrowserContext } from '@playwright/test';
 import {
   expect,
   test as base,
@@ -328,6 +331,7 @@ export function apiToken(): string {
   }
   const fromEnv = optional('API_TOKEN');
   if (fromEnv !== null) {
+    registerRunSecret(fromEnv);
     cachedToken = fromEnv;
     return fromEnv;
   }
@@ -337,6 +341,7 @@ export function apiToken(): string {
     if (entry !== undefined) {
       const token = (JSON.parse(entry.value) as { accessToken?: unknown }).accessToken;
       if (typeof token === 'string' && token !== '') {
+        registerRunSecret(token);
         cachedToken = token;
         return token;
       }
@@ -578,8 +583,24 @@ export class DataFactory {
   }
 }
 
+const authCaptures = new Set<AuthSecretCapture>();
+/** Manual contexts need the same capture as the automatic page fixture. */
+export async function newCapturedContext(browser: Browser, options: Parameters<Browser['newContext']>[0] = {}): Promise<BrowserContext> {
+  const context = await browser.newContext(options);
+  authCaptures.add(captureAuthSecrets(context));
+  return context;
+}
+
 /** `test` with the signed-in admin's data factory, cleaned up after each test. */
-export const test = base.extend<{ data: DataFactory }>({
+export const test = base.extend<{ data: DataFactory; _authSecrets: void }>({
+  _authSecrets: [async ({ context }, use) => {
+    authCaptures.add(captureAuthSecrets(context));
+    try { await use(); } finally {
+      const results = await Promise.allSettled([...authCaptures].map(capture => capture.finish()));
+      authCaptures.clear();
+      if (results.some(result => result.status === 'rejected')) throw new Error('authentication secret capture incomplete');
+    }
+  }, { auto: true }],
   data: async ({ request }, use) => {
     const factory = new DataFactory(request);
     await use(factory);

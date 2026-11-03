@@ -40,7 +40,8 @@ trap 'rm -f "$patterns"' EXIT
     if [[ "$name" == *PASSWORD || "$name" == *_TOKEN ]] && [[ -n "${!name}" ]]; then printf '%s\n' "${!name}"; fi
   done
 ) >"$patterns"
-if [[ -f "$file.minted" ]]; then grep -v '^$' "$file.minted" >>"$patterns" || true; fi
+# scan-output.py reads the dynamic inventory through O_NOFOLLOW and verifies its private
+# ownership/mode/link count; an unreadable or unsafe inventory must not silently disappear.
 [[ -s "$patterns" ]] || die "$file holds no password or token"
 
 python3 "$(dirname "${BASH_SOURCE[0]}")/scan-output.py" "$patterns" "$@"

@@ -3,7 +3,7 @@
  * of kn-acceptance `ui/tests/auth/login.spec.ts` with the same titles.
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../support/ui';
 import { requireSlices, SIGNED_OUT, tenantPath } from '../../support/ui';
 
 test.use({ storageState: SIGNED_OUT });
