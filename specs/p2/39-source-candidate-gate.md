@@ -1,6 +1,6 @@
 # P2.39 — Source candidates and the Phase 2 gate
 
-> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. Source graph #187, evidence binding #188, phase runner #189, cumulative parity #190, provenance #191/#193 and source CI/current-main ancestry #196/#197 merged. Candidate-mode integration, publication, complete cumulative fixtures and the gate remain pending. The existing CI reader failed private SDK access in run 41586183598 (HTTP 404); credential update requested.
+> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. Source graph #187, evidence binding #188, phase runner #189, cumulative parity #190, provenance #191/#193 and source CI/current-main ancestry #196/#197 merged. Candidate-mode integration, publication, complete cumulative fixtures and the gate remain pending. The updated CI reader passed SDK-Web exact-source verification in run 41587126149; other repositories still need verification.
 > **Repos:** kn-dev; image workflow callers in kn-core, kn-identity, kn-edge, kn-shell and
 > kn-notify when available. kn-sdk-web supplies its existing private Node candidate artifact.
 > **Extractor session:** parallel edge_identity_knobs agent, 2026-11-02.
