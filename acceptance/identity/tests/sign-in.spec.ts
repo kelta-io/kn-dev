@@ -88,7 +88,7 @@ test.describe('the form', () => {
     try {
       const { page, form } = await openForm(browser);
       // R8
-      expect(page.title).toBe('Sign In — Kelta Platform');
+      expect(page.text).toContain('<h1>Sign In</h1>');
       expect(form.method).toBe('post');
       expect(new URL(form.action).pathname).toBe(`${new URL(env.issuer).pathname}/login`);
       expect(attr(form.markup.username, 'id')).toBe('username');
@@ -168,7 +168,7 @@ test.describe('the form', () => {
       // C27
       const page = await browser.get(`${env.issuer}/login`);
       expect(page.status).toBe(400);
-      expect(page.title).toBe('Sign-in error');
+      expect(page.text).toContain('<h1>Sign-in error</h1>');
       expect(formWith(page, 'password')).toBeNull();
       // review 2026-11-01, finding 5: an error page has no form
       expect(page.headers['content-security-policy'] ?? '').toContain("form-action 'none'");
@@ -378,7 +378,7 @@ test.describe('the pending request', () => {
         });
         expect(posted.location, target).toBeNull();
         expect(posted.status, target).toBe(400);
-        expect(posted.title, target).toBe('Sign-in error');
+        expect(posted.text, target).toContain('<h1>Sign-in error</h1>');
       }
     } finally {
       await browser.dispose();
