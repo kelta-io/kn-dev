@@ -116,3 +116,30 @@ fn reserved_names_are_the_union() {
         vec![(1, "files".to_owned())]
     );
 }
+
+#[tokio::test]
+async fn composed_payload_too_large_closes_the_connection() {
+    let settings = Settings::new(
+        std::sync::Arc::new(kn_settings::testing::StaticLayers::new(kn_settings::Layers::default())),
+        kn_settings::Registry::default(),
+    );
+    let response = payload_too_large(
+        settings,
+        RequestId::parse("request-413").unwrap(),
+        RequestHead {
+            method: Method::POST,
+            uri: "/acme/oauth2/token".parse().unwrap(),
+            headers: axum::http::HeaderMap::new(),
+        },
+        PayloadTooLarge { max_bytes: 64 },
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(response.headers()[header::CONNECTION], "close");
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/vnd.api+json");
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 16).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["errors"][0]["code"], "PAYLOAD_TOO_LARGE");
+    assert_eq!(body["errors"][0]["meta"]["requestId"], "request-413");
+}

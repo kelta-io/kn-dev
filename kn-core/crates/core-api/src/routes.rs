@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 
 use axum::extract::FromRef;
+use axum::http::{HeaderValue, header};
 use axum::response::Response;
 use core_settings::api::RequestHead;
 use kn_jsonapi::Policy;
@@ -118,7 +119,11 @@ pub async fn payload_too_large(
     too_large: PayloadTooLarge,
 ) -> Response {
     let ctx = context(request_id, &head, &settings);
-    ctx.error(ApiError::payload_too_large(too_large.max_bytes))
+    let mut response = ctx.error(ApiError::payload_too_large(too_large.max_bytes));
+    response
+        .headers_mut()
+        .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    response
 }
 
 /// `405 METHOD_NOT_ALLOWED` (R3, C3): the routes' method fallback.

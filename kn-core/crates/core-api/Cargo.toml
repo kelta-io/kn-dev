@@ -34,6 +34,7 @@ url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+kn-settings = { workspace = true, features = ["testing"] }
 insta = { workspace = true, features = ["json"] }
 jiff.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
