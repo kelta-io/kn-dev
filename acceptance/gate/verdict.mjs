@@ -39,6 +39,8 @@ import { resolve, verdict } from "./lib/run.mjs";
 const USAGE = "usage: verdict.mjs validate|counts|plan|resolve|verdict|merge [--list <file>] [--root <dir>] [--topology <t>] [--run-dir <dir>] [--out <file>] [files…]";
 
 function main(argv) {
+  if (process.env.KN_GATE_OPERATION_SCOPE !== undefined)
+    throw new InputError("ambient operation scope is forbidden");
   const [command, ...rest] = argv;
   const { values, positionals } = parseArgs({
     args: rest,

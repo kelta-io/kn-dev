@@ -19,6 +19,8 @@ import {
 const usage =
   "milestone.mjs validate|counts|freeze|plan|resolve|verdict|receipt|seal|merge --list <wrapper.yaml> [--root <root>] [--run-dir <dir>] [--topology <topology>] [--out <file>] [milestone results...]";
 function main(args) {
+  if (process.env.KN_GATE_OPERATION_SCOPE !== undefined)
+    throw new InputError("ambient operation scope is forbidden");
   if (process.env.KN_SLICES !== undefined)
     throw new InputError("KN_SLICES is forbidden for milestone integration");
   const [command, ...rest] = args;

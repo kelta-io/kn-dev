@@ -5,6 +5,12 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import YAML from "yaml";
 import {
+  COHORT_NAME,
+  COHORT_SLICES,
+  operationOwner,
+  projectOperations,
+} from "../../support/operation-owners.mjs";
+import {
   exclusionFor,
   InputError,
   listProblems,
@@ -55,6 +61,11 @@ export function loadMilestone(file, root, { requireDiscovery = true } = {}) {
   if (problems.length) bad(`invalid milestone wrapper: ${problems.join("; ")}`);
   problems.push(...listProblems(wrapper.selection, root));
   const list = wrapper.selection;
+  if (
+    list.env.KN_GATE_OPERATION_SCOPE !== undefined ||
+    list.suites.some((s) => s.env?.KN_GATE_OPERATION_SCOPE !== undefined)
+  )
+    problems.push("milestone operation scope must be derived by planner");
   if (list.phase !== 2 || list.env.KN_PHASE !== "2" || list.env.CI !== "1")
     problems.push("milestone needs phase2, KN_PHASE2 and CI1");
   if (!isDeepStrictEqual([...list.topologies].sort(), ["all-in-one", "split"]))
@@ -215,6 +226,48 @@ function validateSnapshot(loaded, snapshot, topology) {
         );
   }
 }
+// Only the validated milestone planner introduces this complete, test-only child scope.
+function operationSelection(loaded, suite) {
+  if (suite.dir !== "acceptance/api") return undefined;
+  const bytes = readFileSync(
+    path.join(loaded.root, "acceptance/api/conformance/operations.json"),
+  );
+  const operations = JSON.parse(bytes).operations;
+  const scope = {
+    kind: "milestone-operation-scope",
+    name: COHORT_NAME,
+    manifestSha256: loaded.sha256,
+    operationsSha256: sha(bytes),
+    slices: [...COHORT_SLICES],
+  };
+  const selected = projectOperations(operations, scope);
+  const ids = new Set(selected.map((op) => op.operationId));
+  return {
+    scope,
+    evidence: {
+      operationsSha256: scope.operationsSha256,
+      selected: selected.map((op) => ({
+        id: op.operationId,
+        owner: operationOwner(op),
+      })),
+      omitted: operations
+        .filter((op) => !ids.has(op.operationId))
+        .map((op) => ({
+          id: op.operationId,
+          owner: operationOwner(op),
+          reason: "contract-only owner outside implemented cohort",
+        })),
+    },
+  };
+}
+function milestoneEnv(loaded, suite, env) {
+  if (env.KN_GATE_OPERATION_SCOPE !== undefined)
+    bad("operation scope cannot be authored in manifest environment");
+  const projection = operationSelection(loaded, suite);
+  return projection
+    ? { ...env, KN_GATE_OPERATION_SCOPE: JSON.stringify(projection.scope) }
+    : env;
+}
 export function milestoneDiscovery(
   loaded,
   root,
@@ -224,7 +277,11 @@ export function milestoneDiscovery(
     .filter((s) => !s.probes)
     .map((suite) => {
       const entries = testsOf(
-        lister(root, suite, { ...loaded.list.env, ...suite.env }),
+        lister(
+          root,
+          suite,
+          milestoneEnv(loaded, suite, { ...loaded.list.env, ...suite.env }),
+        ),
         suite,
       )
         .map(identity)
@@ -260,7 +317,14 @@ export function checkDiscovery(loaded, snapshot, topology) {
 export function milestonePlan(loaded, topology) {
   return planOf(loaded.list, topology).map((step) =>
     step.kind === "playwright"
-      ? { ...step, args: [...step.args, "--forbid-only"] }
+      ? {
+          ...step,
+          args: [...step.args, "--forbid-only"],
+          env: milestoneEnv(loaded, step, step.env),
+          ...(operationSelection(loaded, step)
+            ? { operationProjection: operationSelection(loaded, step).evidence }
+            : {}),
+        }
       : step,
   );
 }

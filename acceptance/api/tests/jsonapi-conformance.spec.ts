@@ -16,6 +16,8 @@
  * write (spec rule 6).
  */
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { operationOwner, projectOperations, validateOperationScope } from '../../support/operation-owners.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext } from '@playwright/test';
@@ -59,32 +61,22 @@ interface Operation extends ListedOperation {
   readonly slice: string;
 }
 
-/**
- * The Phase 2 slice that adds an operation, by path prefix; any other is a Phase 1 route that
- * slice p2/40 reshapes. A prefix missing here is probed as soon as p2/40 is built.
- */
-const SLICE_OF: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^\/api\/admin\/audit-events/, 'p2/11'],
-  [/^\/api\/admin\/tiers/, 'p2/06'],
-  [/^\/api\/admin\/tenants\/\{tenantId\}\//, 'p2/06'],
-  [/^\/api\/notify\//, 'p2/07'],
-  [/^\/api\/ui\/manifest/, 'p2/09a'],
-  [/^\/api\/\{collection\}\/_aggregate/, 'p2/03'],
-  [/^\/api\/(me|admin\/users\/\{userId\})\/tokens/, 'p2/01'],
-];
-
-function sliceOf(path: string): string {
-  return SLICE_OF.find(([prefix]) => prefix.test(path))?.[1] ?? 'p2/40';
-}
-
 const here = dirname(fileURLToPath(import.meta.url));
-const OPERATIONS: readonly Operation[] = (
-  JSON.parse(readFileSync(join(here, '..', 'conformance', 'operations.json'), 'utf8')) as { operations: ListedOperation[] }
-).operations.map((op) => ({
+const operationBytes = readFileSync(join(here, '..', 'conformance', 'operations.json'));
+const hash = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+const requestedScope = process.env.KN_GATE_OPERATION_SCOPE;
+const scope = requestedScope === undefined ? undefined : validateOperationScope(
+  JSON.parse(requestedScope) as unknown,
+  hash(readFileSync(join(here, '..', '..', 'milestones', 'implemented-platform-cohort.yaml'))),
+  hash(operationBytes),
+);
+const OPERATIONS: readonly Operation[] = projectOperations(
+  (JSON.parse(operationBytes.toString('utf8')) as {operations: ListedOperation[]}).operations, scope,
+).map((op) => ({
   ...op,
   base: op.server === '{issuer}' ? 'issuer' : 'api',
   queryParameters: [...op.familyParameters, ...op.parameters.map((p) => p.name)],
-  slice: sliceOf(op.path),
+  slice: operationOwner(op),
 }));
 
 /** The operations the stack under test serves: every listed one whose slice is built. */

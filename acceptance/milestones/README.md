@@ -46,3 +46,14 @@ and no pass or release is claimed by the tooling change.
 
 The [official execution-ordering follow-up](../../specs/p2/milestones/official-gate-execution-seal-followup.md)
 remains required for Phase39/full-phase acceptance; milestone sealing does not fix it silently.
+
+The JSON:API conformance suite uses a planner-derived `KN_GATE_OPERATION_SCOPE` envelope only
+inside its milestone child process. It binds the tracked raw manifest SHA256 and the vendored
+Protocol operation-table SHA256 to the complete reviewed cohort scope. One pure ownership
+projection feeds both individual operation cases and every aggregate loop. The retained plan
+records selected operation IDs/owners and omitted contract-only owners with reasons. It cannot
+express individual operation exclusions. Official CLI/host mode rejects ambient scope, and
+neither official nor milestone manifests may author it. Global slice detection is unchanged.
+The operation table is refreshed from Protocol `b479aebdc9a4fcfc8f4c3ed438ff7f51a89f9cbc`;
+its eight additional operations increase raw API discovery to 454 while the Phase1 eligible
+214-case selection remains unchanged.
