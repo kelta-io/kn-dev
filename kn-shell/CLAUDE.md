@@ -115,7 +115,9 @@ separate milestones; no Git tag, release or version image alias is created.
 Import client/types/helpers from `@kn/sdk`; context/hooks and `recordKeys` from `@kn/sdk/react`.
 `useCollectionDefinition` replaces `useCollectionSchema`. Both SDK entries have host facades;
 the setup MFE takes the React entry from the import map so its context matches the host.
-During the release hold, all four SDK package dependencies use one exact source commit.
+All four SDK package dependencies use one exact source commit until a tested release cohort
+replaces these pins. Larger coherent milestones may be tagged and released after their
+integration tests pass (Craig’s updated 2026-11-03 instruction).
 The opt-in sibling SDK preview aliases both entries explicitly.
 
 React record hooks take structured `CollectionQuery` inputs and preserve generated record/write
