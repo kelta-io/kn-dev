@@ -57,7 +57,7 @@ test.describe('P1.08 record CRUD', () => {
     test.setTimeout(180_000);
     const context = await playwright.request.newContext();
     try {
-      fx = await createRecordFixture(context, tenantA, uniqueName('acc_p108c'));
+      fx = await createRecordFixture(context, tenantA, uniqueName('acc_p108c'), {canRead: true, canCreate: true, canEdit: true, canDelete: true});
       seed = await seedRecordFixture(context, tenantA, fx);
     } finally {
       await context.dispose();
@@ -66,7 +66,7 @@ test.describe('P1.08 record CRUD', () => {
 
   test.afterEach(async ({ request }) => {
     for (const collection of made.reverse()) {
-      await deleteCollection(request, tenantA, collection.id);
+      await deleteCollection(request, tenantA, collection);
     }
     made.length = 0;
   });
@@ -373,7 +373,7 @@ test.describe('P1.08 record CRUD', () => {
       { name: 'day', type: 'DATE' },
       { name: 'at', type: 'DATETIME' },
       { name: 'meta', type: 'JSON' },
-    ]);
+    ], true, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
     made.push(collection);
 
     const values = {

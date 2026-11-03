@@ -336,7 +336,7 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
 
   test.describe.serial('every API operation', () => {
     test.beforeAll(async ({ request }) => {
-      fixtures.records = await createRecordFixture(request, admin, 'jac');
+      fixtures.records = await createRecordFixture(request, admin, 'jac', {canRead: true, canCreate: true, canEdit: true, canDelete: true});
       const accounts = fixtures.records.accounts.name;
       for (const slug of ['jac-one', 'jac-two']) {
         const created = await createRecord(request, admin, accounts, { name: slug, slug });

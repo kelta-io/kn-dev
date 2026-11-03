@@ -21,7 +21,7 @@ test.describe('Collections CRUD', () => {
   });
 
   test('shows collections table with data', async ({ page, data }) => {
-    await data.defineCollection();
+    await data.defineCollection({}, {deferRecordRouteUntilAuthorized: true});
 
     const list = new CollectionsListPage(page);
     await list.goto();
@@ -31,7 +31,7 @@ test.describe('Collections CRUD', () => {
   });
 
   test('filters collections by name', async ({ page, data }) => {
-    const collection = await data.defineCollection({ displayName: 'FilterTestCollection' });
+    const collection = await data.defineCollection({ displayName: 'FilterTestCollection' }, {deferRecordRouteUntilAuthorized: true});
 
     const list = new CollectionsListPage(page);
     await list.goto();
@@ -46,8 +46,8 @@ test.describe('Collections CRUD', () => {
   });
 
   test('filters collections by status', async ({ page, data }) => {
-    const active = await data.defineCollection({ active: true });
-    const inactive = await data.defineCollection({ active: false });
+    const active = await data.defineCollection({ active: true }, {deferRecordRouteUntilAuthorized: true});
+    const inactive = await data.defineCollection({ active: false }, {deferRecordRouteUntilAuthorized: true});
 
     const list = new CollectionsListPage(page);
     await list.goto();
@@ -64,8 +64,8 @@ test.describe('Collections CRUD', () => {
   });
 
   test('sorts collections by name', async ({ page, data }) => {
-    await data.defineCollection({ displayName: 'Alpha Collection' });
-    await data.defineCollection({ displayName: 'Beta Collection' });
+    await data.defineCollection({ displayName: 'Alpha Collection' }, {deferRecordRouteUntilAuthorized: true});
+    await data.defineCollection({ displayName: 'Beta Collection' }, {deferRecordRouteUntilAuthorized: true});
 
     const list = new CollectionsListPage(page);
     await list.goto();
@@ -83,7 +83,7 @@ test.describe('Collections CRUD', () => {
   });
 
   test('navigates to collection detail on row click', async ({ page, data }) => {
-    await data.defineCollection();
+    await data.defineCollection({}, {deferRecordRouteUntilAuthorized: true});
 
     const list = new CollectionsListPage(page);
     await list.goto();
@@ -94,7 +94,7 @@ test.describe('Collections CRUD', () => {
   });
 
   test('deletes a collection with confirmation dialog', async ({ page, data }) => {
-    const collection = await data.defineCollection({ displayName: 'ToDeleteCollection' });
+    const collection = await data.defineCollection({ displayName: 'ToDeleteCollection' }, {deferRecordRouteUntilAuthorized: true});
 
     const list = new CollectionsListPage(page);
     await list.goto();
@@ -113,7 +113,7 @@ test.describe('Collections CRUD', () => {
   });
 
   test('filters run on the server', async ({ page, data }) => {
-    const collection = await data.defineCollection();
+    const collection = await data.defineCollection({}, {deferRecordRouteUntilAuthorized: true});
     const list = new CollectionsListPage(page);
     await list.goto();
     await list.waitForRows();
@@ -127,7 +127,7 @@ test.describe('Collections CRUD', () => {
   });
 
   test('deleting a collection with records asks again with the count', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     await data.createRecord(collection, { title: 'one' });
     await data.createRecord(collection, { title: 'two' });
 

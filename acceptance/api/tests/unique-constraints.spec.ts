@@ -9,6 +9,7 @@
  * permission case.
  */
 import { expect, test } from '@playwright/test';
+import type { RecordAccess } from '../../support/owned-record-access';
 import {
   call,
   collectionRow,
@@ -32,17 +33,17 @@ test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
 
   test.afterEach(async ({ request }) => {
     for (const collection of made.reverse()) {
-      await deleteCollection(request, tenantA, collection.id);
+      await deleteCollection(request, tenantA, collection);
     }
     made.length = 0;
   });
 
-  async function collection(request: Parameters<typeof createUserCollection>[0]): Promise<UserCollection> {
+  async function collection(request: Parameters<typeof createUserCollection>[0], recordAccess?: RecordAccess): Promise<UserCollection> {
     const created = await createUserCollection(request, tenantA, [
       { name: 'qty', type: 'INTEGER' },
       { name: 'region', type: 'STRING' },
       { name: 'label', type: 'STRING' },
-    ]);
+    ], {}, {recordAccess, deferRecordRouteUntilAuthorized: recordAccess === undefined});
     made.push(created);
     return created;
   }
@@ -71,7 +72,7 @@ test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
   });
 
   test('adding and removing a constraint changes what a record write accepts', async ({ request }) => {
-    const owner = await collection(request);
+    const owner = await collection(request, {canRead: true, canCreate: true});
     await write(request, owner, { qty: 1, region: 'EU' }, 201);
     await setUniqueConstraints(request, tenantA, owner, [['qty', 'region']]);
     const refused = await postRecord(request, tenantA, owner.name, { qty: 1, region: 'EU' });
@@ -85,7 +86,7 @@ test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
   });
 
   test('a one-field constraint answers 409 without meta.fields', async ({ request }) => {
-    const owner = await collection(request);
+    const owner = await collection(request, {canRead: true, canCreate: true});
     await setUniqueConstraints(request, tenantA, owner, [['label']]);
     await write(request, owner, { label: 'once' }, 201);
     const refused = await postRecord(request, tenantA, owner.name, { label: 'once' });
@@ -101,7 +102,7 @@ test.describe('P2.05 unique constraints', forSlice('p2/05'), () => {
   });
 
   test('existing duplicates refuse a constraint and change nothing', async ({ request }) => {
-    const owner = await collection(request);
+    const owner = await collection(request, {canRead: true, canCreate: true});
     await write(request, owner, { qty: 2, region: 'EU' }, 201);
     await write(request, owner, { qty: 2, region: 'EU' }, 201);
     const refused = await patchCollection(request, tenantA, owner.id, {

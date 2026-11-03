@@ -96,7 +96,7 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
     const context = await playwright.request.newContext();
     try {
       const prefix = uniqueName('acc_p203a');
-      regions = await createNamedCollection(context, tenantA, `${prefix}_regions`, [{ name: 'name', type: 'STRING' }]);
+      regions = await createNamedCollection(context, tenantA, `${prefix}_regions`, [{ name: 'name', type: 'STRING' }], true, {canRead: true, canCreate: true});
       tickets = await createNamedCollection(context, tenantA, `${prefix}_tickets`, [
         { name: 'status', type: 'STRING' },
         { name: 'priority', type: 'STRING' },
@@ -104,7 +104,7 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
         { name: 'score', type: 'DOUBLE' },
         { name: 'opened', type: 'DATE' },
         { name: 'region', type: 'LOOKUP', relationshipName: 'Region', relationships: targetOf(regions.id) },
-      ]);
+      ], true, {canRead: true, canCreate: true});
       seed.r1 = await createRecord(context, tenantA, regions.name, { name: 'North' });
       seed.r2 = await createRecord(context, tenantA, regions.name, { name: 'South' });
       const region = (label: string) => ({ region: { data: { type: regions?.name, id: seed[label].id } } });
@@ -129,7 +129,7 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
     try {
       for (const collection of [tickets, regions]) {
         if (collection !== null) {
-          await deleteCollection(context, tenantA, collection.id);
+          await deleteCollection(context, tenantA, collection);
         }
       }
     } finally {

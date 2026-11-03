@@ -29,6 +29,8 @@
  *                      router-goldens/ in this suite).
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from './slices';
 import { eventually, uniqueName } from './collections';
 import {
   admin,
@@ -400,6 +402,8 @@ export interface FieldInput {
 }
 
 export interface UserCollection {
+  /** Only the exact optional fixture grant made for this collection. */
+  readonly recordAccessGrant?: string;
   readonly id: string;
   readonly name: string;
   /** Field name to field id, for the fields this helper created. */
@@ -428,9 +432,13 @@ async function waitForFields(
   client: Client,
   collection: string,
   names: readonly string[],
+  recordRoute = true,
 ): Promise<void> {
-  await eventually(`record route /api/${collection}`, async () => {
+  if (recordRoute) await eventually(`record route /api/${collection}`, async () => {
     return (await call(request, client, 'GET', `/api/${collection}?page[size]=1`)).status === 200;
+  });
+  if (!recordRoute && names.length === 0) await eventually(`definition metadata ${collection}`, async () => {
+    return (await call(request, client, 'GET', `/api/collection-definitions/${collection}`)).status === 200;
   });
   if (names.length > 0) {
     await eventually(`schema of ${collection} lists ${names.join(', ')}`, async () => {
@@ -467,12 +475,15 @@ export async function createNamedCollection(
   name: string,
   fields: readonly FieldInput[],
   wait = true,
+  recordAccess?: RecordAccess,
 ): Promise<UserCollection> {
   const created = await call(request, client, 'POST', '/api/collections', {
     body: { data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } } },
   });
   expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
   const id = resourceOf(created).id;
+  // Grant BEFORE adding fields: wait=false retains the immediate-new-field assertion.
+  const recordAccessGrant = await grantOwnedRecordAccess((method, path, body) => call(request, client, method, path, body === undefined ? {} : {body}), eventually, sliceBuilt('p2/14'), {id,name}, recordAccess);
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {
     const added = await postField(request, client, id, field);
@@ -482,7 +493,7 @@ export async function createNamedCollection(
   if (wait) {
     await waitForFields(request, client, name, fields.map((field) => field.name));
   }
-  return { id, name, fieldIds };
+  return { id, name, fieldIds, ...(recordAccessGrant === undefined ? {} : {recordAccessGrant}) };
 }
 
 /**
@@ -509,8 +520,17 @@ export async function setDisplayField(
 }
 
 /** Deletes a collection with `?confirmDestructive=true`; any status is accepted (cleanup). */
-export function deleteCollection(request: APIRequestContext, client: Client, id: string): Promise<ApiResult> {
-  return call(request, client, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+export async function deleteCollection(request: APIRequestContext, client: Client, collection: string | UserCollection): Promise<ApiResult> {
+  const id = typeof collection === 'string' ? collection : collection.id;
+  const recordAccessGrant = typeof collection === 'string' ? undefined : collection.recordAccessGrant;
+  let cleanup: unknown;
+  if (recordAccessGrant !== undefined) {
+    try { await releaseOwnedRecordAccess((method, path, body) => call(request, client, method, path, body === undefined ? {} : {body}), eventually, recordAccessGrant); }
+    catch (failure) { cleanup = failure; }
+  }
+  const result = await call(request, client, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+  if (cleanup !== undefined) throw cleanup;
+  return result;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -582,8 +602,8 @@ export interface RecordFixture {
   readonly contacts: UserCollection;
 }
 
-export async function createRecordFixture(request: APIRequestContext, client: Client, prefix: string): Promise<RecordFixture> {
-  const regions = await createNamedCollection(request, client, `${prefix}_regions`, [{ name: 'name', type: 'STRING' }]);
+export async function createRecordFixture(request: APIRequestContext, client: Client, prefix: string, recordAccess?: RecordAccess): Promise<RecordFixture> {
+  const regions = await createNamedCollection(request, client, `${prefix}_regions`, [{ name: 'name', type: 'STRING' }], true, recordAccess);
   const accounts = await createNamedCollection(request, client, `${prefix}_accounts`, [
     { name: 'name', type: 'STRING', constraints: NOT_INVALID },
     { name: 'slug', type: 'STRING', required: true, uniqueConstraint: true },
@@ -591,12 +611,12 @@ export async function createRecordFixture(request: APIRequestContext, client: Cl
     { name: 'active', type: 'BOOLEAN' },
     { name: 'opened', type: 'DATE' },
     { name: 'region', type: 'LOOKUP', relationshipName: 'Region', relationships: targetOf(regions.id) },
-  ]);
+  ], true, recordAccess);
   await setDisplayField(request, client, accounts, 'slug');
   const contacts = await createNamedCollection(request, client, `${prefix}_contacts`, [
     { name: 'account', type: 'MASTER_DETAIL', relationshipName: 'Account', relationships: targetOf(accounts.id) },
     { name: 'firstName', type: 'STRING' },
-  ]);
+  ], true, recordAccess);
   return { prefix, regions, accounts, contacts };
 }
 
@@ -605,7 +625,7 @@ export async function deleteRecordFixture(request: APIRequestContext, client: Cl
     return;
   }
   for (const collection of [fx.contacts, fx.accounts, fx.regions]) {
-    await deleteCollection(request, client, collection.id);
+    await deleteCollection(request, client, collection);
   }
 }
 

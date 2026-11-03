@@ -11,7 +11,7 @@ test.describe('Accessibility', () => {
 
   test('core pages have no serious or critical axe violations', async ({ page, data }) => {
     test.setTimeout(180_000);
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     const record = await data.createRecord(collection, { title: 'Axe check' });
     const paths = [
       '/app/home',
@@ -52,7 +52,7 @@ test.describe('Accessibility', () => {
   });
 
   test('a route change moves focus to the heading', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true});
     await page.goto(tenantPath('/app/home'));
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
