@@ -22,17 +22,17 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
-kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
-kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
-kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
-kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
+kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
 
 core-api = { path = "crates/core-api" }
 core-formula = { path = "crates/core-formula" }
