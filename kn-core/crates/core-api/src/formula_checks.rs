@@ -349,7 +349,7 @@ mod tests {
             assert_eq!(
                 parse(bad.to_string().as_bytes()).unwrap_err().status(),
                 StatusCode::BAD_REQUEST,
-                pointer
+                "{pointer}"
             );
         }
         for (pointer, value) in [
@@ -363,7 +363,7 @@ mod tests {
             assert_eq!(
                 parse(bad.to_string().as_bytes()).unwrap_err().status(),
                 StatusCode::BAD_REQUEST,
-                pointer
+                "{pointer}"
             );
         }
         let mut id = input();
