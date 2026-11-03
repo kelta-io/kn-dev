@@ -21,7 +21,7 @@ use bytes::Bytes;
 use http::header::{AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, HeaderName, ORIGIN};
 use http::{HeaderMap, HeaderValue, StatusCode, Version};
 use jiff::Timestamp;
-use kn_config::{Live, Secret};
+use kn_config::Secret;
 use kn_db::TenantId;
 use kn_nats::config::ConfigDispatcher;
 use kn_routes::{Auth, Cors, Handler, Kind, Method, Route, Service, Target};
@@ -57,13 +57,6 @@ use crate::trace::ClientTrace;
 use crate::upgrade::{self, UpgradeRefusal};
 use crate::usage::ApiCalls;
 use crate::{audit, forward, framing, health, limits, strip, trace};
-
-/// The body of `/robots.txt` (`G/config/RootEndpointsFilter.java:34-66`).
-pub const ROBOTS: &str = "User-agent: *\nDisallow: /";
-
-/// The bound of each settings-layers call before the settings are loaded (the default of
-/// `edge.internal-call.timeout-ms`; `HttpLayers` takes a fixed bound).
-pub const SETTINGS_CALL_TIMEOUT: Duration = Duration::from_secs(2);
 
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
@@ -514,16 +507,26 @@ impl Edge {
             .identity_internal
             .as_ref()
             .ok_or_else(|| "kn-identity's internal address is not set".to_owned())?;
-        let layers = HttpLayers::new(
-            core_url.url(),
-            config.internal_token.clone(),
-            settings::PREFIXES.iter().map(|p| (*p).to_owned()).collect(),
-            SETTINGS_CALL_TIMEOUT,
-        )
-        .map_err(|e| e.to_string())?;
-        let settings = Settings::new(Arc::new(layers), settings::fallback_registry());
+        let layers = Arc::new(
+            HttpLayers::new(
+                core_url.url(),
+                config.internal_token.clone(),
+                settings::PREFIXES.iter().map(|p| (*p).to_owned()).collect(),
+                Duration::from_millis(
+                    settings::fallback_registry()
+                        .definition(INTERNAL_CALL_TIMEOUT)
+                        .and_then(|d| d.default.as_u64())
+                        .unwrap_or_default(),
+                ),
+            )
+            .map_err(|e| e.to_string())?,
+        );
+        let settings = Settings::new(layers.clone(), settings::fallback_registry());
         let reader = EdgeSettings::new(settings.clone(), &config.issuer);
-        let timeout = Live::from_fn(move || reader.platform().millis(INTERNAL_CALL_TIMEOUT));
+        let timeout = reader
+            .live_platform()
+            .map(|values| values.millis(INTERNAL_CALL_TIMEOUT));
+        layers.set_timeout(timeout.clone());
         Self::new(EdgeOptions {
             issuer: config.issuer.clone(),
             public_scheme: config.public_scheme,
@@ -966,7 +969,12 @@ impl Edge {
 
         // 13. The edge-local handler, or forward.
         let service = match route.target {
-            Target::Handler(Handler::Robots) => return self.finish(&answer, robots(method)),
+            Target::Handler(Handler::Robots) => {
+                return self.finish(
+                    &answer,
+                    robots(method, self.settings().platform().get::<String>(settings::ROBOTS_TXT)),
+                );
+            }
             Target::Handler(Handler::NotFound) => return self.refuse(&answer, &not_found),
             Target::Service(service) => service,
         };
@@ -1277,17 +1285,17 @@ impl Edge {
 }
 
 /// `/robots.txt`: `200 text/plain`; `HEAD` gets the headers only.
-fn robots(method: Method) -> Reply {
+fn robots(method: Method, body: String) -> Reply {
     let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("text/plain"));
-    headers.insert(CONTENT_LENGTH, HeaderValue::from(ROBOTS.len()));
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
     Reply {
         status: StatusCode::OK,
         headers,
         body: if method == Method::Head {
             Bytes::new()
         } else {
-            Bytes::from_static(ROBOTS.as_bytes())
+            Bytes::from(body)
         },
         close: false,
     }
@@ -1786,26 +1794,115 @@ mod tests {
         assert_eq!(reply.headers.get("vary").unwrap(), "Origin");
     }
 
+    #[tokio::test]
+    async fn robots_txt_answers_the_live_platform_setting() {
+        use kn_nats::config::ConfigChange;
+        use kn_nats::testing::config_delivery;
+        let builder = EdgeBuilder::new();
+        let layers = builder.layers.clone();
+        let edge = builder.build_loaded().await;
+        let body = "User-agent: test\nAllow: /public";
+        layers.set_platform_value(settings::ROBOTS_TXT, json!(body));
+        edge.settings()
+            .apply(&config_delivery(
+                "setting-platform-values",
+                None,
+                uuid::Uuid::now_v7(),
+                ConfigChange::Updated,
+            ))
+            .await
+            .unwrap();
+        let get = reply(
+            edge.decide(&testing::head("GET", "/robots.txt", &[]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(get.body, body.as_bytes());
+        let head = reply(
+            edge.decide(&testing::head("HEAD", "/robots.txt", &[]), Phase::Ready)
+                .await,
+        );
+        assert!(head.body.is_empty());
+        assert_eq!(head.headers.get(CONTENT_LENGTH).unwrap(), &body.len().to_string());
+    }
+
+    #[tokio::test]
+    async fn settings_client_follows_internal_call_timeout() {
+        use kn_nats::config::ConfigChange;
+        use kn_nats::testing::config_delivery;
+        use kn_settings::LayerSource as _;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        let layers = Arc::new(testing::FakeLayers::default());
+        layers.set_platform_value(INTERNAL_CALL_TIMEOUT, json!(100));
+        let delay = Arc::new(AtomicU64::new(0));
+        let source = layers.clone();
+        let wait = delay.clone();
+        let app = axum::Router::new().route(
+            kn_settings::LAYERS_PATH,
+            axum::routing::get(move || {
+                let source = source.clone();
+                let wait = wait.clone();
+                async move {
+                    tokio::time::sleep(Duration::from_millis(wait.load(Ordering::Relaxed))).await;
+                    axum::Json(source.platform().await.unwrap())
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let vars: std::collections::BTreeMap<String, String> = [
+            ("NATS_URL", "nats://127.0.0.1:4222".to_owned()),
+            ("KN_INTERNAL_TOKEN", testing::INTERNAL_TOKEN.to_owned()),
+            ("KELTA_AUTH_ISSUER_URI", "https://auth.example.test".to_owned()),
+            ("KN_CORE_URL", base.clone()),
+            ("KN_IDENTITY_URL", base.clone()),
+            ("KN_IDENTITY_INTERNAL_URL", base),
+            ("KN_EDGE_ASSERTION_SIGNING_KEY", testing::signing_key_pem()),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+        let config = EdgeConfig::from_vars(&vars, crate::bootstrap::Topology::Split).unwrap();
+        let edge = Edge::from_config(&config).unwrap();
+        edge.settings().settings().load().await.unwrap();
+        delay.store(500, Ordering::Relaxed);
+        let event = config_delivery(
+            "setting-platform-values",
+            None,
+            uuid::Uuid::now_v7(),
+            ConfigChange::Updated,
+        );
+        assert!(
+            edge.settings().apply(&event).await.is_err(),
+            "100ms live timeout must bound a500ms response"
+        );
+        server.abort();
+    }
+
     async fn reply_status(edge: &Edge, head: &RequestHead) -> u16 {
         reply(edge.decide(head, Phase::Ready).await).status.as_u16()
     }
 
     #[tokio::test]
     async fn robots_and_not_found_handlers() {
+        let robots_body = "User-agent: *\nDisallow: /";
         let edge = EdgeBuilder::new().build_loaded().await;
         let get = reply(
             edge.decide(&testing::head("GET", "/robots.txt", &[]), Phase::Ready)
                 .await,
         );
         assert_eq!(get.status, 200);
-        assert_eq!(get.body, ROBOTS.as_bytes());
-        assert_eq!(get.headers.get(CONTENT_TYPE).unwrap(), "text/plain");
+        assert_eq!(get.body, robots_body.as_bytes());
+        assert_eq!(get.headers.get(CONTENT_TYPE).unwrap(), "text/plain; charset=utf-8");
         let head = reply(
             edge.decide(&testing::head("HEAD", "/robots.txt", &[]), Phase::Ready)
                 .await,
         );
         assert!(head.body.is_empty());
-        assert_eq!(head.headers.get(CONTENT_LENGTH).unwrap(), &ROBOTS.len().to_string());
+        assert_eq!(
+            head.headers.get(CONTENT_LENGTH).unwrap(),
+            &robots_body.len().to_string()
+        );
         for path in ["/internal/tenants", "/actuator/env", "/api/users"] {
             assert_eq!(
                 reply_status(&edge, &testing::head("GET", path, &[])).await,

@@ -501,6 +501,7 @@
       "category": "edge",
       "schema": {
         "type": "array",
+        "x-kn-env": true,
         "items": {
           "type": "string",
           "pattern": "^https?://(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$",
@@ -740,6 +741,37 @@
         "maximum": 100000
       },
       "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.robots-txt",
+      "label": "Robots policy",
+      "description": "The robots.txt body returned by the edge on the next request.",
+      "category": "edge",
+      "schema": {
+        "type": "string",
+        "maxLength": 4096
+      },
+      "default": "User-agent: *\nDisallow: /",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.upstream.dns-ttl-seconds",
+      "label": "Upstream DNS cache lifetime",
+      "description": "How long a resolved upstream address is cached; zero resolves every new connection.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 300
+      },
+      "default": 10,
       "allowedScopes": [
         "platform"
       ],

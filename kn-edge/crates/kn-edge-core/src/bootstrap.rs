@@ -1,12 +1,9 @@
 //! The edge's bootstrap values (spec p1/10 → Bootstrap config).
 //!
 //! Every value is checked up front and every problem is reported together, one line per
-//! variable, never with the value (exit `78`). kn-sdk-rust's `kn_config::SCHEMA` does not list
-//! the edge's variables yet (`kn-config` is a security path of kn-sdk-rust), so this module
-//! follows kn-identity's pattern: [`NAMES`] lists every variable the edge reads that is not in
-//! `SCHEMA`, [`split_vars`] keeps them away from `kn_config`, and the split binary refuses a
-//! `KN_*` variable that is in neither list. The shared values (NATS, `KN_INTERNAL_TOKEN`,
-//! `SERVER_PORT`, telemetry) follow kn-config's rules.
+//! variable, never with the value (exit `78`). [`VARS`] declares the edge-specific names;
+//! kn-config's NATS-only reader checks unknown KN_* names without requiring database secrets.
+//! Shared values (NATS, KN_INTERNAL_TOKEN, SERVER_PORT and telemetry) retain kn-config's rules.
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -15,7 +12,7 @@ use std::process::ExitCode;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use kn_config::{ConfigError, ConfigErrors, EXIT_CONFIG, Nats, NatsBootstrap, SCHEMA, Secret, Telemetry};
+use kn_config::{ConfigError, ConfigErrors, EXIT_CONFIG, Nats, NatsBootstrap, Secret, ServiceVars, Telemetry, VarSpec};
 use url::Url;
 
 /// The issuer base: each tenant's issuer is `{issuer base}/{slug}` (spec p1/09a).
@@ -58,6 +55,97 @@ pub const NAMES: [&str; 12] = [
     SIGNING_KEY_FILE,
     SIGNING_KEY,
 ];
+
+/// The edge-specific bootstrap variables. Shared SCHEMA names are not redeclared.
+pub const VARS: ServiceVars = ServiceVars {
+    service: "kn-edge",
+    vars: &[
+        VarSpec {
+            name: ISSUER_URI,
+            required: true,
+            default: None,
+            secret: false,
+            format: "absolute https:// URL (http only loopback), no trailing slash/userinfo/query/fragment",
+        },
+        VarSpec {
+            name: CORE_URL,
+            required: true,
+            default: None,
+            secret: false,
+            format: "http:// upstream; required in split topology, supplied in-process by kn",
+        },
+        VarSpec {
+            name: IDENTITY_URL,
+            required: true,
+            default: None,
+            secret: false,
+            format: "http:// upstream; required in split topology, supplied in-process by kn",
+        },
+        VarSpec {
+            name: IDENTITY_INTERNAL_URL,
+            required: true,
+            default: None,
+            secret: false,
+            format: "http:// upstream; required in split topology, supplied in-process by kn",
+        },
+        VarSpec {
+            name: SHELL_URL,
+            required: false,
+            default: None,
+            secret: false,
+            format: "optional http:// upstream",
+        },
+        VarSpec {
+            name: HEALTH_PORT,
+            required: false,
+            default: None,
+            secret: false,
+            format: "integer 1-65535, different from SERVER_PORT",
+        },
+        VarSpec {
+            name: PROXY_PROTOCOL,
+            required: false,
+            default: Some("off"),
+            secret: false,
+            format: "off|required",
+        },
+        VarSpec {
+            name: PUBLIC_SCHEME,
+            required: false,
+            default: Some("http"),
+            secret: false,
+            format: "http|https; https required when PROXY protocol is required",
+        },
+        VarSpec {
+            name: THREADS,
+            required: false,
+            default: None,
+            secret: false,
+            format: "integer 1-256; unset uses CPUs available to the process",
+        },
+        VarSpec {
+            name: UPSTREAM_POOL_MAX,
+            required: false,
+            default: Some("2000"),
+            secret: false,
+            format: "integer 0-100000",
+        },
+        VarSpec {
+            name: SIGNING_KEY_FILE,
+            required: false,
+            default: None,
+            secret: true,
+            format: "readable PKCS#8 PEM path; exactly one of signing key file/value",
+        },
+        VarSpec {
+            name: SIGNING_KEY,
+            required: false,
+            default: None,
+            secret: true,
+            format: "PKCS#8 PEM P-256 private key; exactly one of signing key file/value",
+        },
+    ],
+};
 
 /// Which binary runs the edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,18 +376,6 @@ pub struct EdgeConfig {
     pub telemetry: Telemetry,
 }
 
-/// Splits `vars` into this crate's variables ([`NAMES`]) and the rest (for `kn_config`).
-pub fn split_vars<I, K, V>(vars: I) -> (BTreeMap<String, String>, BTreeMap<String, String>)
-where
-    I: IntoIterator<Item = (K, V)>,
-    K: Into<String>,
-    V: Into<String>,
-{
-    vars.into_iter()
-        .map(|(k, v)| (k.into(), v.into()))
-        .partition(|(k, _)| NAMES.contains(&k.as_str()))
-}
-
 /// The process environment as UTF-8 pairs; a variable that is not UTF-8 is dropped here and
 /// reported when it is one the edge reads.
 pub fn env_vars() -> Vec<(String, String)> {
@@ -374,12 +450,13 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn nats(&mut self) -> Option<Nats> {
-        let pairs: Vec<(String, String)> = ["NATS_URL", "NATS_CREDS_FILE"]
-            .into_iter()
-            .filter_map(|name| self.vars.get(name).map(|v| (name.to_owned(), v.clone())))
-            .collect();
-        match NatsBootstrap::from_vars(pairs) {
+    fn nats(&mut self, topology: Topology) -> Option<Nats> {
+        let parsed = if topology == Topology::Split {
+            NatsBootstrap::from_vars_with(self.vars.clone(), &[VARS])
+        } else {
+            NatsBootstrap::from_vars(self.vars.clone())
+        };
+        match parsed {
             Ok(bootstrap) => Some(bootstrap.nats),
             Err(errors) => {
                 self.errors.extend(errors.0);
@@ -438,23 +515,6 @@ impl<'a> Reader<'a> {
             shell: shell?,
         })
     }
-
-    /// One error per `KN_*` variable in neither `kn_config::SCHEMA` nor [`NAMES`].
-    fn unknown_kn_variables(&mut self) {
-        let unknown: Vec<String> = self
-            .vars
-            .keys()
-            .filter(|name| {
-                name.starts_with("KN_")
-                    && !SCHEMA.iter().any(|s| s.name == name.as_str())
-                    && !NAMES.contains(&name.as_str())
-            })
-            .cloned()
-            .collect();
-        for name in unknown {
-            self.error(&name, "is not a known KN_ variable (check the spelling)");
-        }
-    }
 }
 
 impl EdgeConfig {
@@ -466,7 +526,7 @@ impl EdgeConfig {
             vars,
             errors: Vec::new(),
         };
-        let nats = r.nats();
+        let nats = r.nats(topology);
         let internal_token = r.required("KN_INTERNAL_TOKEN", parse_internal_token);
         let issuer = r.required(ISSUER_URI, IssuerBase::parse);
         let server_port = r.with_default("SERVER_PORT", 8080, |v| parse_int::<u16>(v, 1, u16::MAX));
@@ -488,9 +548,6 @@ impl EdgeConfig {
             && health == server
         {
             r.error(HEALTH_PORT, "must differ from SERVER_PORT");
-        }
-        if topology == Topology::Split {
-            r.unknown_kn_variables();
         }
         let errors = std::mem::take(&mut r.errors);
         match (
@@ -882,10 +939,21 @@ mod tests {
     }
 
     #[test]
-    fn split_vars_takes_only_the_edge_names() {
-        let (ours, rest) = split_vars(split());
-        assert!(ours.contains_key(ISSUER_URI) && ours.contains_key(SIGNING_KEY));
-        assert!(rest.contains_key("NATS_URL") && rest.contains_key("KN_INTERNAL_TOKEN"));
-        assert!(!rest.contains_key(CORE_URL));
+    fn vars_declare_every_name_with_its_rule() {
+        assert!(kn_config::check_declared(&[VARS]).is_empty());
+        let mut declared: Vec<_> = VARS.vars.iter().map(|v| v.name).collect();
+        let mut names = NAMES.to_vec();
+        declared.sort();
+        names.sort();
+        assert_eq!(declared, names);
+        let proxy = VARS.vars.iter().find(|v| v.name == PROXY_PROTOCOL).unwrap();
+        assert_eq!(proxy.default, Some("off"));
+        assert_eq!(proxy.format, "off|required");
+        assert!(
+            VARS.vars
+                .iter()
+                .filter(|v| [SIGNING_KEY, SIGNING_KEY_FILE].contains(&v.name))
+                .all(|v| v.secret)
+        );
     }
 }

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arc_swap::ArcSwapOption;
+use kn_config::Live;
 use kn_db::TenantId;
 use kn_nats::config::ConfigDelivery;
 use kn_settings::{Definition, Registry, Settings, SettingsError, View};
@@ -40,6 +41,10 @@ pub const PREFIXES: [&str; 6] = [
     "events.subscribe.",
 ];
 
+/// `edge.robots-txt`.
+pub const ROBOTS_TXT: &str = "edge.robots-txt";
+/// `edge.upstream.dns-ttl-seconds`.
+pub const DNS_TTL: &str = "edge.upstream.dns-ttl-seconds";
 /// `edge.trusted-proxies`.
 pub const TRUSTED_PROXIES: &str = "edge.trusted-proxies";
 /// `edge.proxy-protocol.trusted-senders`.
@@ -283,6 +288,16 @@ impl EdgeSettings {
             view: self.settings.platform(),
             compiled: self.compiled.clone(),
         }
+    }
+
+    /// A weak platform reader for configuring the settings source's own timeout.
+    pub fn live_platform(&self) -> Live<Values> {
+        let view = self.settings.live_platform();
+        let compiled = self.compiled.clone();
+        view.map(move |view| Values {
+            view,
+            compiled: compiled.clone(),
+        })
     }
 
     /// `tenant`'s effective values (tenant, tier, platform, default). A miss loads the tenant's

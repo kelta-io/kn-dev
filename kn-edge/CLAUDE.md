@@ -16,7 +16,7 @@ minutes after creating it that auto-merge is still off.
 | `crates/kn-edge-core` | the whole request pipeline, the registries, their config handlers and the startup tasks. **No Pingora type, no Pingora dependency** (M10, checked in CI) | p1/10 |
 | `pipeline` | **the seam** (below): `RequestHead`, `Edge::decide` → `Decision`, `ForwardPlan`, `Reply`, `ResponseEdits`, `Edge::on_upstream_response`, `Edge::failure_reply`, `ListenerSettings`, `Edge::dispatcher` | Request pipeline |
 | `startup` | `register(service, &edge, &nats)`: startup tasks 1–8, the background tasks, the `nats` health check, the NATS drain | Startup, readiness and shutdown |
-| `bootstrap` | `EdgeConfig` (`NAMES`, `split_vars`, `Topology`): exit `78`, one line per variable, never a value; `IssuerBase`, `UpstreamUrl`, `Upstreams` | Bootstrap config |
+| `bootstrap` | `EdgeConfig` (`NAMES`, `VARS`, `Topology`): exit `78`, one line per variable, never a value; `IssuerBase`, `UpstreamUrl`, `Upstreams` | Bootstrap config |
 | `framing`, `health` | step 1's HTTP/1.1 framing check; which requests go to kn-service's health router | Limits → Framing; Listeners and trust |
 | `strip`, `client_ip`, `trace` | steps 3–4: the stripped headers, the client address and public scheme, a client `traceparent` as a link only | Forwarding → Stripped headers; Listeners and trust |
 | `routing`, `tenant`, `registry` | steps 5–7: path hygiene, `Host` normalization, the base, the slug; the tenant registry; the route table (`kn_routes` validator + the address check) | Route registry contract; Tenant resolution |
@@ -222,3 +222,18 @@ it by digest.
 docker build --ssh default -t kn-edge .
 GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-edge .
 ```
+
+
+## Phase 2 edge knobs
+
+The edge declares its bootstrap names in `kn_edge_core::bootstrap::VARS`; shared SCHEMA
+variables are not redeclared. The database-free split binary uses NatsBootstrap's declared-name
+validation and the same edge parser, without requiring DB/encryption credentials. kn's
+commands pass this declaration next to identity's. There is no split_vars/unknown-name copy.
+
+robots.txt reads `edge.robots-txt` on every request (HEAD retains the stored byte length).
+Upstream resolution reads `edge.upstream.dns-ttl-seconds` per connection; zero bypasses cached
+answers. The settings client's timeout follows `edge.internal-call.timeout-ms` through a weak
+live platform view. NATS drain receives only the remaining process shutdown budget. Route
+validation reads `kn_routes::ApiPrefixes::contract()`, shared with migrate and reserved names.
+The SDK dependency is one exact unreleased commit while Phase 2 tags/releases are held.

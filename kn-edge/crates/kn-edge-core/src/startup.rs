@@ -124,7 +124,6 @@ async fn wait_window(edge: &Edge, cancel: &CancellationToken, key: &str) {
 pub const CONFIG_CONSUMER: &str = "kn-edge-config";
 
 const NATS_CONNECT_WAIT: Duration = Duration::from_secs(5);
-const NATS_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Opens once task 2 subscribed; the config loads wait for it.
 #[derive(Clone, Debug)]
@@ -415,10 +414,13 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
     };
     let drain = {
         let nats = nats.clone();
-        ShutdownStep::new("nats", ShutdownPhase::Messaging, move || {
+        ShutdownStep::with_deadline("nats", ShutdownPhase::Messaging, move |deadline| {
             let nats = nats.clone();
             async move {
-                if let Err(error) = nats.drain(NATS_DRAIN_TIMEOUT).await {
+                if let Err(error) = nats
+                    .drain(deadline.saturating_duration_since(tokio::time::Instant::now()))
+                    .await
+                {
                     tracing::warn!(%error, "NATS drain failed");
                 }
             }
