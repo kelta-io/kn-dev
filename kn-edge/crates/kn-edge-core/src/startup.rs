@@ -74,8 +74,9 @@ pub const PAT_LAST_USED: &str = "pat last-used";
 /// The background task that reports the API calls the edge forwarded (kn-dev spec p2/06).
 pub const QUOTA_USAGE: &str = "quota usage";
 /// Every background task.
-pub const BACKGROUND_TASKS: [&str; 6] = [
-    CONFIG_EVENTS,
+pub const BEFORE_READY_TASKS: [&str; 1] = [CONFIG_EVENTS];
+/// Tasks started after readiness.
+pub const BACKGROUND_TASKS: [&str; 5] = [
     PRINCIPAL_INVALIDATIONS,
     JWKS_REFRESH_TASK,
     REVOCATION_FOLLOWER,
@@ -235,22 +236,38 @@ where
 /// Call it in `main()` before any listener serves.
 pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
     revocation::observe(edge.revocations());
+    edge.tenant_policies().bind_transport(nats.clone());
     let latch = Latch::new();
     let config_slot: Slot<ConfigSubscription> = Arc::new(Mutex::new(None));
     let inval_slot: Slot<Broadcast> = Arc::new(Mutex::new(None));
     let config_token = CancellationToken::new();
     let inval_token = CancellationToken::new();
+    let initial_dispatch = CancellationToken::new();
+    let initial_inputs = [
+        CancellationToken::new(),
+        CancellationToken::new(),
+        CancellationToken::new(),
+    ];
 
-    let settings_load = after_subscribe(SETTINGS_LOAD, &latch, edge, |edge| async move {
-        edge.settings().settings().load().await?;
-        push_telemetry(&edge);
-        Ok(())
-    });
+    let settings_load = {
+        let loaded = initial_inputs[0].clone();
+        after_subscribe(SETTINGS_LOAD, &latch, edge, move |edge| {
+            let loaded = loaded.clone();
+            async move {
+                edge.settings().settings().load().await?;
+                push_telemetry(&edge);
+                loaded.cancel();
+                Ok(())
+            }
+        })
+    };
     let subscriptions = {
         let (edge, nats, latch) = (edge.clone(), nats.clone(), latch.clone());
+        let initial_dispatch = initial_dispatch.clone();
         let (config_slot, inval_slot) = (config_slot.clone(), inval_slot.clone());
         let (config_token, inval_token) = (config_token.clone(), inval_token.clone());
         StartupTask::new(NATS_SUBSCRIPTIONS, move || {
+            let initial_dispatch = initial_dispatch.clone();
             let (edge, nats, latch) = (edge.clone(), nats.clone(), latch.clone());
             let (config_slot, inval_slot) = (config_slot.clone(), inval_slot.clone());
             let (config_token, inval_token) = (config_token.clone(), inval_token.clone());
@@ -262,27 +279,51 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
                         .dispatcher()
                         .subscribe(&nats, CONFIG_CONSUMER, broadcast(&edge), &config_token)
                         .await?;
-                    put(&config_slot, subscription.with_backstop(backstop(&edge)));
+                    let closed = edge.clone();
+                    put(
+                        &config_slot,
+                        subscription
+                            .with_backstop(backstop(&edge))
+                            .with_initial_reload()
+                            .with_resynchronized(Arc::new(move || initial_dispatch.cancel()))
+                            .with_invalidation(Arc::new(move || closed.invalidate_authorization())),
+                    );
                 }
                 if is_empty(&inval_slot) {
-                    put(
-                        &inval_slot,
-                        principal::subscribe(&nats, broadcast(&edge), &inval_token).await?,
-                    );
+                    put(&inval_slot, {
+                        let principals = edge.principals().clone();
+                        principal::subscribe(&nats, broadcast(&edge), &inval_token)
+                            .await?
+                            .with_invalidation(Arc::new(move || principals.drop_all()))
+                    });
                 }
                 latch.open();
                 Ok::<(), BoxError>(())
             }
         })
     };
-    let tenants = after_subscribe(TENANT_REGISTRY, &latch, edge, |edge| async move {
-        edge.tenants().load().await?;
-        Ok(())
-    });
-    let routes = after_subscribe(ROUTE_TABLE, &latch, edge, |edge| async move {
-        edge.routes().load().await?;
-        Ok(())
-    });
+    let tenants = {
+        let loaded = initial_inputs[1].clone();
+        after_subscribe(TENANT_REGISTRY, &latch, edge, move |edge| {
+            let loaded = loaded.clone();
+            async move {
+                edge.tenants().load().await?;
+                loaded.cancel();
+                Ok(())
+            }
+        })
+    };
+    let routes = {
+        let loaded = initial_inputs[2].clone();
+        after_subscribe(ROUTE_TABLE, &latch, edge, move |edge| {
+            let loaded = loaded.clone();
+            async move {
+                edge.routes().load().await?;
+                loaded.cancel();
+                Ok(())
+            }
+        })
+    };
     let jwks = {
         let edge = edge.clone();
         StartupTask::new(JWKS_LOAD, move || {
@@ -303,9 +344,12 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
             }
         })
     };
-    let policies = after_subscribe(ROUTE_POLICIES, &latch, edge, |edge| async move {
-        edge.policies().load().await?;
-        Ok(())
+    let policies = after_subscribe(ROUTE_POLICIES, &latch, edge, move |_edge| {
+        let initial_dispatch = initial_dispatch.clone();
+        async move {
+            initial_dispatch.cancelled().await;
+            Ok(())
+        }
     });
     let proxy = after_subscribe(PROXY_SETTINGS, &latch, edge, |edge| async move {
         if edge.proxy_protocol() != ProxyProtocol::Required {
@@ -322,8 +366,15 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
 
     let config_events = BackgroundTask::critical(CONFIG_EVENTS, move |cancel| {
         let (slot, token) = (config_slot.clone(), config_token.clone());
+        let initial_inputs = initial_inputs.clone();
         async move {
             let _stop = token.drop_guard();
+            for loaded in initial_inputs {
+                tokio::select! {
+                    () = loaded.cancelled() => {},
+                    () = cancel.cancelled() => return Ok(()),
+                }
+            }
             match take(&slot) {
                 Some(subscription) => {
                     subscription.run(cancel).await;
@@ -437,7 +488,7 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
         .startup_task(revocations)
         .startup_task(policies)
         .startup_task(proxy)
-        .background_task(config_events)
+        .before_ready_task(config_events)
         .background_task(invalidations)
         .background_task(jwks_refresh)
         .background_task(follower)
@@ -573,6 +624,7 @@ mod tests {
         let edge = builder.build();
         let service = register(Service::new("kn-edge", Routes::new()), &edge, &nats);
         assert_eq!(service.startup_task_names(), STARTUP_TASKS);
+        assert_eq!(service.before_ready_task_names(), BEFORE_READY_TASKS);
         assert_eq!(service.background_task_names(), BACKGROUND_TASKS);
         // Core is down at start: the listener serves, readiness is 503 until every task ran.
         builder.core.fail_calls(true);

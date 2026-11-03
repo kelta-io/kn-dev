@@ -408,6 +408,7 @@ struct Inner {
     tenants: Tenants,
     routes: RouteRegistry,
     policies: Policies,
+    tenant_policies: Arc<crate::tenant_policies::TenantPolicies>,
     jwks: Jwks,
     principals: Principals,
     pats: Pats,
@@ -479,6 +480,7 @@ impl Edge {
                 tenants: Tenants::new(options.core.clone()),
                 routes: RouteRegistry::new(options.core.clone(), options.upstreams.clone()),
                 policies: Policies::new(options.core.clone()),
+                tenant_policies: Arc::new(crate::tenant_policies::TenantPolicies::new(options.core.clone())),
                 pats: Pats::new(options.core.clone()),
                 api_calls: ApiCalls::new(options.core.clone()),
                 principals: Principals::new(options.core),
@@ -592,6 +594,20 @@ impl Edge {
         &self.inner.jwks
     }
 
+    /// Current immutable tenant policy snapshots, loaded only through lifecycle handlers.
+    pub fn tenant_policies(&self) -> &Arc<crate::tenant_policies::TenantPolicies> {
+        &self.inner.tenant_policies
+    }
+
+    /// Direct observed loss transition for all authorization state. Cache epochs reject any
+    /// principal RPC that started before this transition, including profile/admin facts.
+    pub fn invalidate_authorization(&self) {
+        self.inner.tenant_policies.follower_lost();
+        self.inner.policies.invalidate();
+        self.inner.principals.drop_all();
+        self.inner.pats.drop_all();
+    }
+
     /// The principal cache.
     pub fn principals(&self) -> &Principals {
         &self.inner.principals
@@ -616,7 +632,29 @@ impl Edge {
     /// A handler whose fetch fails returns the error; the dispatcher then redelivers `reloaded`.
     pub fn dispatcher(&self) -> ConfigDispatcher {
         let edge = self.clone();
-        let mut dispatcher = ConfigDispatcher::new()
+        let mut dispatcher = ConfigDispatcher::new();
+        for name in crate::tenant_policies::INPUT_NAMES {
+            let edge = edge.clone();
+            dispatcher = dispatcher.on(name, move |delivery| {
+                let observed = if !delivery.is_reloaded() {
+                    edge.inner.tenant_policies.observe(&delivery)
+                } else if name == crate::tenant_policies::AUTHZ_GENERATIONS {
+                    edge.invalidate_authorization();
+                    Ok(())
+                } else {
+                    Ok(())
+                };
+                async move { observed.map_err(Into::into) }
+            });
+        }
+        dispatcher = dispatcher.on(EDGE_ROUTE_POLICIES, {
+            let edge = edge.clone();
+            move |_| {
+                edge.invalidate_authorization();
+                async { Ok(()) }
+            }
+        });
+        dispatcher = dispatcher
             .on(TENANTS, {
                 let edge = edge.clone();
                 move |delivery| {
@@ -635,7 +673,11 @@ impl Edge {
                 let edge = edge.clone();
                 move |delivery| {
                     let edge = edge.clone();
-                    async move { edge.inner.policies.apply(&delivery).await.map_err(Into::into) }
+                    async move {
+                        edge.inner.policies.apply(&delivery).await?;
+                        edge.inner.tenant_policies.load_all().await?;
+                        Ok(())
+                    }
                 }
             });
         for name in [PROFILE_SYSTEM_PERMISSIONS, PLATFORM_ADMINS] {
@@ -657,6 +699,19 @@ impl Edge {
                         return Ok(());
                     }
                     edge.inner.settings.apply(&delivery).await.map_err(Into::into)
+                }
+            });
+        }
+        for name in crate::tenant_policies::INPUT_NAMES {
+            let edge = edge.clone();
+            dispatcher = dispatcher.on(name, move |delivery| {
+                let edge = edge.clone();
+                async move {
+                    // Platform policy handler owns the one full reload after every pre-close.
+                    if !delivery.is_reloaded() {
+                        edge.inner.tenant_policies.apply(&delivery).await?;
+                    }
+                    Ok(())
                 }
             });
         }
@@ -1171,7 +1226,9 @@ impl Edge {
                 if token.issued_at < principal.status_changed_at.as_second() {
                     return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
                 }
-                self.inner.policies.check(route, principal)
+                self.inner
+                    .tenant_policies
+                    .check(&self.inner.policies, route, principal, AMR_OIDC)
             })
             .await
             .map_err(|error| match error {
@@ -1225,7 +1282,9 @@ impl Edge {
         self.inner
             .principals
             .authorize(tenant.id, doc.user_id, platform, |principal| {
-                self.inner.policies.check_as(route, principal, AMR_PAT)
+                self.inner
+                    .tenant_policies
+                    .check(&self.inner.policies, route, principal, AMR_PAT)
             })
             .await
             .map_err(|error| match error {
@@ -1447,6 +1506,9 @@ mod tests {
             &[("authorization", &format!("Bearer {token}"))],
         );
         assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 401);
+        // The authorization follower reloads the changed profile grants. The request
+        // must consult this current document even if the principal cache remains warm.
+        edge.tenant_policies().load_all().await.unwrap();
         // 12: the active user without API_ACCESS is 403.
         let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
         assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 403);
@@ -2218,8 +2280,8 @@ mod tests {
         dispatcher
             .deliver(kn_nats::testing::config_delivery(
                 TENANTS,
-                Some(TenantId::from_uuid(builder.tenant).unwrap()),
-                Uuid::now_v7(),
+                None,
+                builder.tenant,
                 kn_nats::config::ConfigChange::Updated,
             ))
             .await
@@ -2270,5 +2332,119 @@ mod tests {
         assert_eq!(entry.amount, 2);
         assert_eq!(entry.key, crate::usage::API_CALLS_QUOTA);
         assert_eq!(entry.period_start, crate::usage::day_of(Timestamp::now()));
+    }
+
+    fn synthetic_route(builder: &EdgeBuilder) {
+        let mut feed = testing::route_feed(2);
+        let route = feed["routes"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|route| route["id"] == "core.api")
+            .unwrap();
+        route["permission"] = serde_json::json!("SYNTHETIC_ROUTE");
+        builder.core.set_routes(feed);
+        builder
+            .core
+            .set_principal_permissions(builder.user, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+    }
+
+    #[tokio::test]
+    async fn pipeline_uses_current_tenant_grants_with_a_warm_authenticated_principal() {
+        let builder = EdgeBuilder::new();
+        synthetic_route(&builder);
+        let edge = builder.build_loaded().await;
+        let principal = builder.core.principal(builder.tenant, builder.user).await.unwrap();
+        let profile = principal.profile_id.unwrap();
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        let calls = builder.core.principal_calls();
+        builder.core.set_tenant_policy_document(
+            builder.tenant,
+            crate::tenant_policies::test_document(
+                builder.tenant,
+                100,
+                std::collections::BTreeMap::from([(profile, ["API_ACCESS".to_owned()].into())]),
+            ),
+        );
+        edge.tenant_policies().invalidate(builder.tenant, 100).unwrap();
+        edge.tenant_policies().reload(builder.tenant).await.unwrap();
+        assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 403);
+        assert_eq!(
+            builder.core.principal_calls(),
+            calls,
+            "tenant refresh must not turn into a per-user request RPC"
+        );
+        builder.core.set_tenant_policy_document(
+            builder.tenant,
+            crate::tenant_policies::test_document(
+                builder.tenant,
+                101,
+                std::collections::BTreeMap::from([(profile, ["SYNTHETIC_ROUTE".to_owned()].into())]),
+            ),
+        );
+        edge.tenant_policies().invalidate(builder.tenant, 101).unwrap();
+        edge.tenant_policies().reload(builder.tenant).await.unwrap();
+        assert_eq!(
+            reply(edge.decide(&head, Phase::Ready).await).status,
+            403,
+            "object/route grants cannot bypass current API_ACCESS"
+        );
+        assert_eq!(builder.core.principal_calls(), calls);
+        edge.invalidate_authorization();
+        assert_eq!(
+            reply(edge.decide(&head, Phase::Ready).await).status,
+            403,
+            "observed loss closes otherwise warm admission"
+        );
+    }
+
+    #[tokio::test]
+    async fn pipeline_profile_move_rejects_pre_invalidation_rpc_answer_and_failed_refresh() {
+        for refresh_fails in [false, true] {
+            let builder = EdgeBuilder::new();
+            synthetic_route(&builder);
+            let edge = builder.build_loaded().await;
+            let principal = builder.core.principal(builder.tenant, builder.user).await.unwrap();
+            let old_profile = principal.profile_id.unwrap();
+            let new_profile = Uuid::now_v7();
+            builder.core.set_tenant_policy_document(
+                builder.tenant,
+                crate::tenant_policies::test_document(
+                    builder.tenant,
+                    100,
+                    std::collections::BTreeMap::from([
+                        (
+                            old_profile,
+                            ["API_ACCESS".to_owned(), "SYNTHETIC_ROUTE".to_owned()].into(),
+                        ),
+                        (new_profile, ["API_ACCESS".to_owned()].into()),
+                    ]),
+                ),
+            );
+            edge.tenant_policies().reload(builder.tenant).await.unwrap();
+            edge.principals().drop_user(builder.user);
+            let before = builder.core.principal_calls();
+            let (observed, release) = builder.core.pause_next_principal();
+            let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+            let deciding = edge.clone();
+            let request = tokio::spawn(async move { deciding.decide(&head, Phase::Ready).await });
+            observed.notified().await;
+            builder.core.set_principal_profile(builder.user, Some(new_profile));
+            edge.principals().drop_user(builder.user);
+            if refresh_fails {
+                builder.core.fail_calls(true);
+            }
+            release.notify_one();
+            assert_eq!(
+                reply(request.await.unwrap()).status,
+                if refresh_fails { 503 } else { 403 }
+            );
+            assert_eq!(
+                builder.core.principal_calls(),
+                before + 2,
+                "one bounded fresh binding read after the obsolete RPC"
+            );
+        }
     }
 }

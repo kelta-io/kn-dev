@@ -400,10 +400,18 @@ impl TenantPolicies {
 
     /// Config lifecycle only; requests never fetch a tenant document or user policy.
     pub async fn reload(&self, tenant: Uuid) -> Result<(), CallError> {
+        if !self.connected() {
+            self.follower_lost();
+            return Err(refused("tenant policy transport disconnected"));
+        }
         self.invalidate(tenant, 0)?;
         let ticket = self.begin(tenant)?;
         let doc = self.core.tenant_edge_route_policies(tenant, ticket.minimum).await?;
         let compiled = Compiled::compile(tenant, doc)?;
+        if !self.connected() {
+            self.follower_lost();
+            return Err(refused("tenant policy transport disconnected"));
+        }
         if !self.publish(ticket, compiled) {
             return Err(refused("obsolete or below-watermark tenant policy reply"));
         }
@@ -445,6 +453,9 @@ impl TenantPolicies {
     /// Both policy sets use the same bound entities and current profile grant names. The
     /// principal cache contributes identity/status and the separate trusted admin fact only.
     pub fn check(&self, platform: &Policies, route: &Route, principal: &Principal, amr: &str) -> Result<(), EdgeError> {
+        if !self.connected() {
+            return Err(EdgeError::AccessDenied);
+        }
         let state = self.state.read().map_err(|_| EdgeError::AccessDenied)?;
         let entry = state.tenants.get(&principal.tenant_id).ok_or(EdgeError::AccessDenied)?;
         let compiled = entry.compiled.as_ref().ok_or(EdgeError::AccessDenied)?;
@@ -484,8 +495,12 @@ fn target(delivery: &ConfigDelivery) -> Result<Option<(Uuid, u64)>, CallError> {
         return Ok(None);
     };
     if change.collection == "tenants" {
-        if !delivery.is_platform() || change.record_id.is_nil() {
-            return Err(refused("invalid tenant lifecycle envelope"));
+        if change.record_id.is_nil()
+            || delivery
+                .tenant()
+                .is_some_and(|bound| bound.as_uuid() != change.record_id)
+        {
+            return Err(refused("invalid tenant lifecycle binding"));
         }
         return Ok(Some((change.record_id, 0)));
     }
@@ -795,5 +810,26 @@ mod tests {
             Err(EdgeError::AccessDenied),
             "Cedar skips the overflowing forbid; its apparent allow must deny"
         );
+    }
+    #[test]
+    fn lifecycle_target_accepts_real_matching_tenant_envelope_and_rejects_foreign_identity() {
+        let tenant = kn_db::TenantId::generate();
+        let foreign = kn_db::TenantId::generate();
+        for envelope in [Some(tenant), None] {
+            let delivery = kn_nats::testing::config_delivery(
+                "tenants",
+                envelope,
+                tenant.as_uuid(),
+                kn_nats::config::ConfigChange::Updated,
+            );
+            assert_eq!(target(&delivery).unwrap(), Some((tenant.as_uuid(), 0)));
+        }
+        let mismatch = kn_nats::testing::config_delivery(
+            "tenants",
+            Some(tenant),
+            foreign.as_uuid(),
+            kn_nats::config::ConfigChange::Updated,
+        );
+        assert!(target(&mismatch).is_err());
     }
 }

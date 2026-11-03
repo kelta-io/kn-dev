@@ -3,15 +3,15 @@
 //! An in-process Cedar decision for every request with a principal. The platform policy set is
 //! data: core serves it on `GET /internal/edge-route-policies`, the edge compiles it with
 //! kn-routes' `policies::compile` (strict validation against the route-check schema) at startup
-//! and again only in the `edge-route-policies` config handler (rule 3). A set that fails keeps
-//! the last good one. Entities and the request are built against the schema; a construction
+//! and again only in the `edge-route-policies` config handler (rule 3). A failed or rebuilding set closes
+//! admission; its last document is diagnostic only. Entities and the request are built against the schema; a construction
 //! error, or a decision with any diagnostic error, answers `403 Access denied` and logs
 //! `authz.error`, whatever the decision says (finding 7: Cedar skips an erroring policy, so an
 //! erroring `forbid` would let a `permit` through).
 
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr as _;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use arc_swap::ArcSwapOption;
 use cedar_policy::{
@@ -73,6 +73,9 @@ pub enum PolicyError {
     /// The set was refused; the last good set stays.
     #[error("route policies refused: {0}")]
     Refused(PolicyRefused),
+    /// The response no longer meets the observed version/follower publication barrier.
+    #[error("obsolete or below-watermark platform route policies")]
+    Obsolete,
 }
 
 /// The outcome of one evaluation.
@@ -180,12 +183,20 @@ pub(crate) fn evaluate_request(set: &PolicySet, request: &Request, entities: &En
     }
 }
 
+#[derive(Debug, Default)]
+struct PolicyState {
+    epoch: u64,
+    minimum: i64,
+    usable: bool,
+}
+
 /// The route-policy registry and the route check.
 #[derive(Clone)]
 pub struct Policies {
     core: Arc<dyn CoreApi>,
     current: Arc<ArcSwapOption<CompiledPolicies>>,
     apply: Arc<tokio::sync::Mutex<()>>,
+    state: Arc<RwLock<PolicyState>>,
 }
 
 impl std::fmt::Debug for Policies {
@@ -203,12 +214,13 @@ impl Policies {
             core,
             current: Arc::new(ArcSwapOption::empty()),
             apply: Arc::new(tokio::sync::Mutex::new(())),
+            state: Arc::new(RwLock::new(PolicyState::default())),
         }
     }
 
     /// Whether the first load succeeded.
     pub fn is_loaded(&self) -> bool {
-        self.current.load().is_some()
+        self.state.read().is_ok_and(|state| state.usable) && self.current.load().is_some()
     }
 
     /// The current set.
@@ -222,49 +234,81 @@ impl Policies {
             tracing::error!(
                 version = doc.version,
                 diagnostics = %refused,
-                "route policies refused; the last good set is kept"
+                "route policies refused; retained last document is unusable"
             );
             metrics().route_policy_rejected();
             PolicyError::Refused(refused)
         })
     }
 
-    /// The startup load (startup task 7). It builds the set once; afterwards only
-    /// [`Policies::apply`] changes it.
-    pub async fn load(&self) -> Result<(), PolicyError> {
-        let _apply = self.apply.lock().await;
-        if self.current.load().is_some() {
-            return Ok(());
+    /// Direct observed invalidation closes platform admission before any async reload.
+    pub fn invalidate(&self) {
+        if let Ok(mut state) = self.state.write() {
+            state.epoch = state.epoch.saturating_add(1);
+            state.usable = false;
         }
+    }
+
+    async fn reload(&self, minimum: Option<i64>) -> Result<(), PolicyError> {
+        let ticket = {
+            let mut state = self.state.write().map_err(|_| PolicyError::Obsolete)?;
+            state.epoch = state.epoch.saturating_add(1);
+            state.usable = false;
+            if let Some(minimum) = minimum {
+                if minimum < 0 {
+                    return Err(PolicyError::Obsolete);
+                }
+                state.minimum = state.minimum.max(minimum);
+            }
+            if state.epoch == u64::MAX {
+                return Err(PolicyError::Obsolete);
+            }
+            state.epoch
+        };
+        // Capture the publication ticket before waiting: a newer invalidation cancels this
+        // work even while another config delivery holds the serial reload mutex.
+        let _apply = self.apply.lock().await;
         let compiled = self.fetch().await?;
-        tracing::info!(version = compiled.version(), "route policies loaded");
+        let mut state = self.state.write().map_err(|_| PolicyError::Obsolete)?;
+        if state.epoch != ticket
+            || compiled.version() < state.minimum
+            || self
+                .current
+                .load()
+                .as_ref()
+                .is_some_and(|old| compiled.version() < old.version())
+        {
+            return Err(PolicyError::Obsolete);
+        }
+        state.minimum = state.minimum.max(compiled.version());
         self.current.store(Some(Arc::new(compiled)));
+        state.usable = true;
         Ok(())
     }
 
-    /// The `edge-route-policies` handler (rule 3).
+    /// Startup load; after an invalidation even a retained diagnostic document must be fetched
+    /// and validated again before it becomes usable.
+    pub async fn load(&self) -> Result<(), PolicyError> {
+        if self.is_loaded() {
+            return Ok(());
+        }
+        self.reload(None).await
+    }
+
+    /// Configuration lifecycle only. Invalid or older replies retain a diagnostic reference,
+    /// never usable last-good admission.
     pub async fn apply(&self, delivery: &ConfigDelivery) -> Result<(), PolicyError> {
         if !delivery.is_reloaded() && delivery.collection() != Some(EDGE_ROUTE_POLICIES) {
             return Ok(());
         }
-        let _apply = self.apply.lock().await;
-        let Some(current) = self.current.load_full() else {
-            return Ok(());
-        };
-        let compiled = self.fetch().await?;
-        if compiled.version() < current.version() {
-            tracing::info!(
-                fetched = compiled.version(),
-                held = current.version(),
-                "older route policies ignored"
-            );
-            return Ok(());
-        }
-        self.current.store(Some(Arc::new(compiled)));
-        Ok(())
+        self.reload(delivery.changed().and_then(|change| change.version)).await
     }
 
     pub(crate) fn with_set<R>(&self, decide: impl FnOnce(&PolicySet) -> R) -> Option<R> {
+        let state = self.state.read().ok()?;
+        if !state.usable {
+            return None;
+        }
         let current = self.current.load_full()?;
         Some(decide(&current.set))
     }
@@ -277,18 +321,18 @@ impl Policies {
     /// The route check of `principal` on `route` (step 12), in the context `{amr}`: `oidc` for an
     /// access token, `pat` for a personal access token (kn-dev spec p2/01 → Route policy).
     pub fn check_as(&self, route: &Route, principal: &Principal, amr: &str) -> Result<(), EdgeError> {
-        let Some(policies) = self.current.load_full() else {
-            // Not reachable after readiness; deny.
-            audit::authz_error(&route.id, "no route policies loaded");
+        let user_id = principal.user_id.to_string();
+        let Some(verdict) = self.with_set(|set| {
+            evaluate(
+                set,
+                ("User", &user_id, user_attributes(principal)),
+                ("Route", &route.id, route_attributes(route)),
+                amr,
+            )
+        }) else {
+            audit::authz_error(&route.id, "no usable route policies");
             return Err(EdgeError::AccessDenied);
         };
-        let user_id = principal.user_id.to_string();
-        let verdict = evaluate(
-            &policies.set,
-            ("User", &user_id, user_attributes(principal)),
-            ("Route", &route.id, route_attributes(route)),
-            amr,
-        );
         verdict_result(route, verdict)
     }
 }
@@ -513,12 +557,16 @@ mod tests {
         assert_eq!(policies.current().unwrap().version(), 2);
         // `reloaded` refetches too; an older version is ignored.
         core.set_policies(1, SEEDED_POLICIES);
-        policies.apply(&reloaded_delivery()).await.unwrap();
+        assert!(matches!(
+            policies.apply(&reloaded_delivery()).await,
+            Err(PolicyError::Obsolete)
+        ));
         assert_eq!(policies.current().unwrap().version(), 2);
+        assert!(policies.check(&route, &user).is_err());
     }
 
     #[tokio::test]
-    async fn invalid_policy_set_keeps_the_last_good_set() {
+    async fn invalid_policy_set_retains_only_diagnostic_reference() {
         let core = Arc::new(FakeCore::default());
         core.set_policies(1, SEEDED_POLICIES);
         let policies = Policies::new(core.clone());
@@ -531,6 +579,9 @@ mod tests {
         assert!(matches!(result, Err(PolicyError::Refused(_))));
         assert_eq!(policies.current().unwrap().version(), 1);
         let route = testing::route("core.api", "/api/**");
-        assert_eq!(policies.check(&route, &principal(&["API_ACCESS"], "INTERNAL")), Ok(()));
+        assert_eq!(
+            policies.check(&route, &principal(&["API_ACCESS"], "INTERNAL")),
+            Err(EdgeError::AccessDenied)
+        );
     }
 }

@@ -1,0 +1,41 @@
+# Current tenant route authorization
+
+P2/14 makes both platform and tenant Cedar sets necessary for every authenticated request.
+Core generates the tenant document from its repeatable authorization/metadata snapshot. Edge
+fetches it only at startup and from config handlers using the maximum durable minGeneration.
+The authenticated principal contributes tenant/user/profile identity, user type, status and
+the separately verified platform-admin fact. Both sets receive permission names from the
+current Profile entity, including API_ACCESS and the matched route permission; cached
+principal permission bags cannot restore a revoked grant. Platform forbids and PAT context
+checks still apply. No per-request tenant-policy or per-user-policy RPC is added.
+
+Tenant documents must match the shared strict schema and bound tenant identity, safe revision,
+lowercase input hash, exact entity wire properties and typed profile/tenant references. Group
+or share ancestry grants nothing. Missing/null/foreign profiles, malformed snapshots and any
+Cedar diagnostic deny. Each request holds the tenant publication read gate through both
+policy decisions, inside the existing principal binding epoch guard.
+
+A relevant config delivery closes the affected tenant before async work. Local build tickets
+cancel responses that started before a newer standard input notification, even before its
+canonical revision notification arrives. Durable watermarks never decrease. A disconnect,
+gap or handler error immediately closes authorization and clears principal/PAT caches;
+in-flight principal RPCs cannot authorize after that cache epoch changes. Resynchronization
+requires the connected subscribed transport plus authoritative Core documents. Platform
+policies use the same fail-closed rule: an invalid/older/obsolete reply keeps its previous
+document only for diagnostics, never last-good admission.
+
+| Approved spec14 regression | Repository fixture/evidence |
+|---|---|
+| Current grants override cached permission names; R9/C7 | tenant_policies current-grant unit and full pipeline warm-cache synthetic-route/API_ACCESS revoke fixture. |
+| Out-of-order replies never lower watermark | Captured fake-Core lifecycle replies r/r+1 released in reverse order; below-watermark and obsolete follower epoch refuse publication. |
+| Profile move rejects pre-invalidation principal RPC | Edge18 merged principal-cache fixture; production pipeline fixture additionally checks both new profile denial and failed bounded refresh. |
+| Disconnect before revoke denies until resync | Tenant fixture observes transport loss before changing Core document, verifies no reload can reopen while disconnected, then current revoke remains denied after resync. Actual two-Core/two-edge outage fixture remains required. |
+| R6 tenant/profile isolation | Strict entity binding and null/unknown/foreign profile cases; actual same-ID cross-tenant and multi-replica distribution tests remain required. |
+| R10 apparent Allow with diagnostic | Overflowing forbid alongside permit must deny; malformed identity/hash/schema/entity/revision fixtures stay closed. |
+| R1–R8/C2–C6 record/read/write behavior | Core owns these decisions, compiler oracle, query ReadScope, transactional revisions, metadata barrier and record/nested/define/revert tests. See kn-core docs/authorization.md complete spec ledger. |
+| R11/R12 replica/realtime recovery | Core/edge joint revision/outbox, two-replica delayed-build and live subscription outage/revoke tests remain required. |
+
+The 14 public acceptance cases are executable specs, not claimed passing for the unfinished
+P2/14 distribution. Required current-head CI and final exact source-graph validation remain
+mandatory. No retry/settle budget, deadline or assertion is relaxed, and no Phase2 tag/release
+is created here.
