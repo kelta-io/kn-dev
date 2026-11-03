@@ -1,6 +1,6 @@
 // The shell's shared list (spec p2/09a → Shared singletons and the import map): the specifiers a
-// bundle takes from the shell, never bundling its own copy. Fixed in kn-shell's build; `@kn/formula`
-// and `@kn/view-runtime` join when slices 16 and 29 add them.
+// bundle takes from the shell, never bundling its own copy. Fixed in kn-shell's build;
+// `@kn/view-runtime` joins when slice 29 adds it. Formula transport stays lazy.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -16,6 +16,7 @@ export const SHARED_SPECIFIERS = [
   'zod',
   '@kn/ui',
   '@kn/blocks',
+  '@kn/formula',
   '@kn/sdk',
   '@kn/sdk/react',
   '@kn/shell-api',

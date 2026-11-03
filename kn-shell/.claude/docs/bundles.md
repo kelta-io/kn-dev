@@ -57,3 +57,9 @@ configuration remains in the generic config browser. Create sends `picklist` wit
 PATCH preserves it while changing labels or other field properties. Record controls and display
 labels come from the same SDK metadata contract. All three SDK source dependencies stay on one
 exact commit during the Phase 2 release hold.
+
+
+Formula integration adds `@kn/formula` to the shared host specifiers and the sibling-source
+preview alias. It has no React or WASM initialization at import: only explicit preview loads
+its transport and WASM asset. The four SDK subdirectory dependencies pin one source commit;
+this wiring prerequisite does not implement field setup or complete slice16 acceptance.

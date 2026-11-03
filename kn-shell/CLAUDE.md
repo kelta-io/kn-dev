@@ -98,9 +98,11 @@ The shared UI defaults to a compact enterprise workbench: 13px working text, 32p
 
 ## Phase 2 SDK entries
 
-The shared SDK subdirectory packages use exact source `8e85e264e0a59ce506bfbb2bd71e1709ca129eef`,
-matching the verified private Node candidate. This advances only source provenance from the
-prior `9b445c9` pin; the SDK runtime/package manifests are unchanged between those sources.
+The shared SDK subdirectory packages use exact source `372b9fb13bc34cb07d8652456565335183c6d443`,
+including the required formula peer and shared FormulaEditor. All four packages (ui, blocks,
+sdk and formula) use this one source. The prior private Node candidate remains an older
+cohort and must be rebuilt for final integration. This prerequisite does not yet add the editor
+to field setup.
 The frozen lock's importer, package and nested peer identities all use the same SDK commit.
 
 The main-only manual `source-candidate.yml` caller pins the shared publisher workflow and
@@ -113,7 +115,7 @@ separate milestones; no Git tag, release or version image alias is created.
 Import client/types/helpers from `@kn/sdk`; context/hooks and `recordKeys` from `@kn/sdk/react`.
 `useCollectionDefinition` replaces `useCollectionSchema`. Both SDK entries have host facades;
 the setup MFE takes the React entry from the import map so its context matches the host.
-During the release hold, all three SDK package dependencies use one exact source commit.
+During the release hold, all four SDK package dependencies use one exact source commit.
 The opt-in sibling SDK preview aliases both entries explicitly.
 
 React record hooks take structured `CollectionQuery` inputs and preserve generated record/write

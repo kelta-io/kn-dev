@@ -18,10 +18,11 @@
     "lint": "biome ci ."
   },
   "dependencies": {
-    "@kn/blocks": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#8e85e264e0a59ce506bfbb2bd71e1709ca129eef&path:/packages/blocks",
-    "@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#8e85e264e0a59ce506bfbb2bd71e1709ca129eef&path:/packages/sdk",
+    "@kn/blocks": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#372b9fb13bc34cb07d8652456565335183c6d443&path:/packages/blocks",
+    "@kn/formula": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#372b9fb13bc34cb07d8652456565335183c6d443&path:/packages/formula",
+    "@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#372b9fb13bc34cb07d8652456565335183c6d443&path:/packages/sdk",
     "@kn/shell-api": "workspace:*",
-    "@kn/ui": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#8e85e264e0a59ce506bfbb2bd71e1709ca129eef&path:/packages/ui",
+    "@kn/ui": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#372b9fb13bc34cb07d8652456565335183c6d443&path:/packages/ui",
     "@tanstack/react-query": "5.104.5",
     "oauth4webapi": "3.8.8",
     "react": "19.2.9",
