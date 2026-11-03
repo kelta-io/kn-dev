@@ -62,3 +62,17 @@ test('notification work carries only the message ID and rejects mail content', (
   assert.equal(definition.fields.find(field => field.name === 'variables').schema,
     'https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json')
 })
+
+
+test('internal template responses are limited to three bounded variants', () => {
+  const responseSchema = read('schemas/internal/message-template-variants.v1.schema.json')
+  const internalAjv = new Ajv({ strict: false }); addFormats(internalAjv)
+  internalAjv.addSchema(read('schemas/notify/message-template.v1.schema.json'))
+  const response = internalAjv.compile(responseSchema)
+  const example = structuredClone(responseSchema.examples[0])
+  assert.equal(response(example), true)
+  example.variants = Array.from({ length: 4 }, () => example.variants[0])
+  assert.equal(response(example), false)
+  assert.equal(responseSchema.properties.variants.maxItems, 3)
+  assert.match(templateSchema.properties.variables.description, /256 KiB/)
+})
