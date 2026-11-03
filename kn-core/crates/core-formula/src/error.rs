@@ -23,6 +23,8 @@ pub(crate) enum ErrorKind {
     Type,
     /// `x / 0`.
     DivisionByZero,
+    /// A requested computed field failed in its own evaluation.
+    DependencyError,
     /// A number outside the decimal range (about ±7.9e28, 28 fractional digits).
     Overflow,
     /// `REGEX` pattern that does not compile, or exceeds the size limit.
@@ -47,6 +49,7 @@ impl ErrorKind {
             ErrorKind::Arity => "arity",
             ErrorKind::Type => "type",
             ErrorKind::DivisionByZero => "division_by_zero",
+            ErrorKind::DependencyError => "dependency_error",
             ErrorKind::Overflow => "overflow",
             ErrorKind::InvalidRegex => "invalid_regex",
             ErrorKind::InvalidDate => "invalid_date",

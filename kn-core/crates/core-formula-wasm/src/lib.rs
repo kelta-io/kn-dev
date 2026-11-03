@@ -1,5 +1,8 @@
 //! Internal JSON transport for the one native/WASM formula engine.
 //! The SDK facade exposes opaque disposable handles; syntax trees and bytecode never cross.
+#[cfg(target_arch = "wasm32")]
+mod values;
+
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
@@ -131,6 +134,44 @@ impl FormulaRuntime {
                 .get(&handle)
                 .ok_or_else(|| invalid("Invalid or disposed formula handle"))?;
             self.engine.evaluate_boolean(compiled, &values, &environment, limits)
+        })())
+    }
+
+    /// Read only own data properties actually needed by the compiled program.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = evaluateObject)]
+    pub fn evaluate_object(&self, handle: u32, values: &JsValue, environment_json: &str, limits_json: &str) -> String {
+        response((|| {
+            let environment: Environment = parse(environment_json)?;
+            let limits: Limits = parse(limits_json)?;
+            let handles = self.handles.borrow();
+            let compiled = handles
+                .get(&handle)
+                .ok_or_else(|| invalid("Invalid or disposed formula handle"))?;
+            self.engine
+                .evaluate_context(compiled, &values::JsValues(values), &environment, limits)
+        })())
+    }
+
+    /// Require a boolean while preserving lazy own-data reads.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = evaluateBooleanObject)]
+    pub fn evaluate_boolean_object(
+        &self,
+        handle: u32,
+        values: &JsValue,
+        environment_json: &str,
+        limits_json: &str,
+    ) -> String {
+        response((|| {
+            let environment: Environment = parse(environment_json)?;
+            let limits: Limits = parse(limits_json)?;
+            let handles = self.handles.borrow();
+            let compiled = handles
+                .get(&handle)
+                .ok_or_else(|| invalid("Invalid or disposed formula handle"))?;
+            self.engine
+                .evaluate_boolean_context(compiled, &values::JsValues(values), &environment, limits)
         })())
     }
 

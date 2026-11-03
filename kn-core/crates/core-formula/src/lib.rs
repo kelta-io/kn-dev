@@ -4,12 +4,14 @@
 mod ast;
 mod builtins;
 mod coerce;
+mod context;
 mod decimal;
 mod engine;
 mod env;
 mod error;
 #[cfg(any(test, feature = "conformance"))]
 mod evaluator;
+mod json_number;
 mod limits;
 mod parser;
 mod program;
@@ -66,3 +68,5 @@ pub fn conformance_self_test() -> ConformanceReport {
 
 #[cfg(feature = "conformance")]
 pub use test_vectors::{ConformanceFile, ConformanceReport};
+
+pub use context::{FieldValues, ReadBudget};

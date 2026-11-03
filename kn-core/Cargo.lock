@@ -693,6 +693,7 @@ name = "core-formula-wasm"
 version = "0.26.0"
 dependencies = [
  "core-formula",
+ "js-sys",
  "serde",
  "serde_json",
  "wasm-bindgen",
