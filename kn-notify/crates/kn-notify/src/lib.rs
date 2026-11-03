@@ -5,4 +5,5 @@ pub mod core_client;
 pub mod delivery;
 pub mod locale;
 pub mod smtp;
+pub mod store;
 pub mod template;

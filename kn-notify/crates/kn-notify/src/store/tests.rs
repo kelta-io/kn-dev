@@ -1,0 +1,417 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::*;
+use kn_db::{
+    Db, DbOptions, SchemaName, TenantId, TenantScope,
+    testing::{TestDatabase, predicate_only_tx},
+};
+use kn_outbox::QueueSchema;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+struct Stack {
+    tdb: TestDatabase,
+    db: Db,
+    outbox: Outbox,
+    a: TenantScope,
+    b: TenantScope,
+}
+async fn setup(pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    kn_db::migrate::run(
+        &tdb.database(),
+        &[kn_core::schema::migrations(), migrations()],
+        &[],
+        &DbOptions::default(),
+    )
+    .await
+    .unwrap();
+    let db = tdb.db();
+    let a = TenantScope::new(TenantId::generate(), SchemaName::parse("data").unwrap());
+    let b = TenantScope::new(TenantId::generate(), SchemaName::parse("data").unwrap());
+    let mut admin = tdb.admin().await;
+    for (scope, slug) in [(&a, "alpha"), (&b, "beta")] {
+        sqlx::query("INSERT INTO public.tenant(id,slug,name,edition,status,updated_at) VALUES($1,$2,$2,'PROFESSIONAL','ACTIVE',now())")
+            .bind(scope.id().as_uuid()).bind(slug).execute(&mut admin).await.unwrap();
+    }
+    let outbox = Outbox::connect_in(
+        &db,
+        QueueSchema::named(&SchemaName::parse("notify").unwrap()),
+    )
+    .await
+    .unwrap();
+    let mut tx = db.begin_platform("notify-table-shape-test").await.unwrap();
+    kn_outbox::testing::check_queue_tables_in(&mut tx, outbox.schema())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    Stack {
+        tdb,
+        db,
+        outbox,
+        a,
+        b,
+    }
+}
+fn rendered() -> Rendered {
+    Rendered {
+        subject: Secret::new("Welcome".to_owned()),
+        html: Secret::new("<p>SECRET-TOKEN</p>".to_owned()),
+        text: Some(Secret::new("SECRET-TOKEN".to_owned())),
+    }
+}
+async fn add(stack: &Stack, scope: &TenantScope, source: &str, key: Option<&str>) -> Uuid {
+    let id = Uuid::now_v7();
+    let rendered = rendered();
+    let recipient = Secret::new("ada@example.com".to_owned());
+    let mut tx = stack.db.begin_tenant(scope).await.unwrap();
+    lock(&mut tx).await.unwrap();
+    let (_, pending) = enqueue(
+        &mut tx,
+        &stack.outbox,
+        New {
+            id,
+            recipient: &recipient,
+            template_key: "user.invite",
+            locale: "en-US",
+            version: 1,
+            rendered: &rendered,
+            source,
+            idempotency_key: key,
+            record: None,
+            sent_by: None,
+        },
+        &EventContext::default(),
+    )
+    .await
+    .unwrap();
+    stack.outbox.commit(tx, vec![pending]).await.unwrap();
+    id
+}
+#[sqlx::test(migrations = false)]
+async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = setup(pool, connect).await;
+    let id = add(&stack, &stack.a, "kn-identity", Some("intent-1")).await;
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    lock(&mut tx).await.unwrap();
+    let summary = replay(&mut tx, "kn-identity", "intent-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.id, id);
+    assert!(summary.replayed);
+    let raw: Vec<u8> = sqlx::query_scalar("SELECT payload FROM notify.outbox WHERE tenant_id=$1")
+        .bind(stack.a.id().as_uuid())
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    let text = String::from_utf8(raw.clone()).unwrap();
+    assert!(!text.contains("SECRET-TOKEN"));
+    assert!(!text.contains("ada@example.com"));
+    let event: PlatformEvent<Queued> = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(event.tenant_id, Some(stack.a.id().as_uuid()));
+    assert_eq!(event.payload.message_id, id);
+    assert!(rate_delay(&mut tx, 1).await.unwrap().is_none());
+    tx.commit().await.unwrap();
+    let mut other = stack.db.begin_tenant(&stack.b).await.unwrap();
+    assert!(
+        replay(&mut other, "kn-identity", "intent-1")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        claim(&mut other, id, Duration::from_secs(120), 5)
+            .await
+            .unwrap(),
+        Claim::Ack
+    ));
+    other.commit().await.unwrap();
+    let mut bypass = predicate_only_tx(&stack.db, &stack.b).await.unwrap();
+    assert!(
+        replay(&mut bypass, "kn-identity", "intent-1")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        claim(&mut bypass, id, Duration::from_secs(120), 5)
+            .await
+            .unwrap(),
+        Claim::Ack
+    ));
+    bypass.commit().await.unwrap();
+    // An aborted enqueue leaves neither its sensitive body nor a publishable work item.
+    let rolled_back = Uuid::now_v7();
+    let rendered = rendered();
+    let recipient = Secret::new("other@example.com".to_owned());
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    enqueue(
+        &mut tx,
+        &stack.outbox,
+        New {
+            id: rolled_back,
+            recipient: &recipient,
+            template_key: "user.invite",
+            locale: "en",
+            version: 1,
+            rendered: &rendered,
+            source: "api",
+            idempotency_key: None,
+            record: None,
+            sent_by: None,
+        },
+        &EventContext::default(),
+    )
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notify.email_message WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(stack.a.id().as_uuid())
+    .bind(rolled_back)
+    .fetch_one(tx.conn())
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.outbox WHERE tenant_id=$1")
+        .bind(stack.a.id().as_uuid())
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    tx.commit().await.unwrap();
+    add(&stack, &stack.a, "api", None).await;
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    lock(&mut tx).await.unwrap();
+    assert!(rate_delay(&mut tx, 1).await.unwrap().is_some());
+    assert_eq!(
+        rate_delay(&mut tx, 0).await.unwrap(),
+        Some(Duration::from_secs(3600))
+    );
+    tx.commit().await.unwrap();
+    stack.db.close().await;
+}
+#[sqlx::test(migrations = false)]
+async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = setup(pool, connect).await;
+    let id = add(&stack, &stack.a, "api", None).await;
+    let lease = Duration::from_secs(120);
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let Claim::Send(first) = claim(&mut tx, id, lease, 5).await.unwrap() else {
+        panic!("claim")
+    };
+    assert_eq!(first.fence, 1);
+    tx.commit().await.unwrap();
+    // A second delivery during the live lease must retain the broker work; the first process
+    // may crash before it records the relay outcome.
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    assert!(matches!(
+        claim(&mut tx, id, lease, 5).await.unwrap(),
+        Claim::Defer(_)
+    ));
+    tx.commit().await.unwrap();
+    let mut admin = stack.tdb.admin().await;
+    sqlx::query(
+        "UPDATE notify.email_message SET lease_until=now()-interval '1 second' WHERE id=$1",
+    )
+    .bind(id)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let Claim::Send(second) = claim(&mut tx, id, lease, 5).await.unwrap() else {
+        panic!("reclaim")
+    };
+    assert_eq!(second.fence, 2);
+    assert!(second.rendered.html.expose().contains("SECRET-TOKEN"));
+    tx.commit().await.unwrap();
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    assert!(
+        !sent(&mut tx, id, first.fence, "<stale@example.com>")
+            .await
+            .unwrap()
+    );
+    assert!(!renew(&mut tx, id, first.fence, lease).await.unwrap());
+    assert!(
+        failed(
+            &mut tx,
+            id,
+            first.fence,
+            Failure::Connection,
+            5,
+            Duration::from_secs(60)
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    assert!(renew(&mut tx, id, second.fence, lease).await.unwrap());
+    assert!(matches!(
+        failed(
+            &mut tx,
+            id,
+            second.fence,
+            Failure::Connection,
+            5,
+            Duration::from_secs(60)
+        )
+        .await
+        .unwrap(),
+        Some(AfterFailure::Retry(_))
+    ));
+    tx.commit().await.unwrap();
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    assert!(matches!(
+        claim(&mut tx, id, lease, 5).await.unwrap(),
+        Claim::Defer(_)
+    ));
+    tx.commit().await.unwrap();
+    sqlx::query(
+        "UPDATE notify.email_message SET next_attempt_at=now()-interval '1 second' WHERE id=$1",
+    )
+    .bind(id)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let Claim::Send(third) = claim(&mut tx, id, lease, 5).await.unwrap() else {
+        panic!("retry")
+    };
+    assert_eq!(third.fence, 3);
+    assert!(matches!(
+        failed(
+            &mut tx,
+            id,
+            third.fence,
+            Failure::RelayRejected(550),
+            5,
+            Duration::from_secs(60)
+        )
+        .await
+        .unwrap(),
+        Some(AfterFailure::Failed(_))
+    ));
+    tx.commit().await.unwrap();
+    let (status, html, text, error): (String, Option<Vec<u8>>, Option<Vec<u8>>, String) =
+        sqlx::query_as(
+            "SELECT status,body_html,body_text,last_error FROM notify.email_message WHERE id=$1",
+        )
+        .bind(id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(status, "FAILED");
+    assert!(html.is_none() && text.is_none());
+    assert_eq!(error, Failure::RelayRejected(550).diagnostic());
+    assert!(!error.contains("ada"));
+    assert!(!error.contains("SECRET"));
+    let accepted = add(&stack, &stack.a, "api", None).await;
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let Claim::Send(attempt) = claim(&mut tx, accepted, lease, 5).await.unwrap() else {
+        panic!("send")
+    };
+    assert!(
+        sent(&mut tx, accepted, attempt.fence, "<generated@example.com>")
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
+    let count:i64=sqlx::query_scalar("SELECT count(*) FROM notify.email_message WHERE id=$1 AND status='SENT' AND body_html IS NULL AND body_text IS NULL AND sent_at IS NOT NULL").bind(accepted).fetch_one(&mut admin).await.unwrap();
+    assert_eq!(count, 1);
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    assert!(matches!(
+        claim(&mut tx, id, lease, 5).await.unwrap(),
+        Claim::Ack
+    ));
+    assert!(matches!(
+        claim(&mut tx, accepted, lease, 5).await.unwrap(),
+        Claim::Ack
+    ));
+    tx.commit().await.unwrap();
+    let exhausted = add(&stack, &stack.a, "api", None).await;
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    assert!(matches!(
+        claim(&mut tx, exhausted, lease, 1).await.unwrap(),
+        Claim::Send(_)
+    ));
+    tx.commit().await.unwrap();
+    sqlx::query(
+        "UPDATE notify.email_message SET lease_until=now()-interval '1 second' WHERE id=$1",
+    )
+    .bind(exhausted)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    assert!(matches!(
+        claim(&mut tx, exhausted, lease, 1).await.unwrap(),
+        Claim::Ack
+    ));
+    tx.commit().await.unwrap();
+    let (attempts,error,html):(i32,String,Option<Vec<u8>>) = sqlx::query_as("SELECT attempts,last_error,body_html FROM notify.email_message WHERE id=$1 AND status='FAILED'")
+        .bind(exhausted).fetch_one(&mut admin).await.unwrap();
+    assert_eq!(attempts, 1);
+    assert_eq!(error, Failure::AttemptsExhausted.diagnostic());
+    assert!(html.is_none());
+    stack.db.close().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn concurrent_public_enqueues_cannot_exceed_rolling_cap(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = setup(pool, connect).await;
+    let sends = (0..8).map(|_| async {
+        let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+        lock(&mut tx).await.unwrap();
+        if rate_delay(&mut tx, 1).await.unwrap().is_some() {
+            tx.rollback().await.unwrap();
+            return false;
+        }
+        let rendered = rendered();
+        let recipient = Secret::new("ada@example.com".to_owned());
+        let (_, pending) = enqueue(
+            &mut tx,
+            &stack.outbox,
+            New {
+                id: Uuid::now_v7(),
+                recipient: &recipient,
+                template_key: "user.invite",
+                locale: "en",
+                version: 1,
+                rendered: &rendered,
+                source: "api",
+                idempotency_key: None,
+                record: None,
+                sent_by: None,
+            },
+            &EventContext::default(),
+        )
+        .await
+        .unwrap();
+        stack.outbox.commit(tx, vec![pending]).await.unwrap();
+        true
+    });
+    assert_eq!(
+        futures::future::join_all(sends)
+            .await
+            .into_iter()
+            .filter(|accepted| *accepted)
+            .count(),
+        1
+    );
+    let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.outbox WHERE tenant_id=$1")
+        .bind(stack.a.id().as_uuid())
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    tx.commit().await.unwrap();
+    stack.db.close().await;
+}
