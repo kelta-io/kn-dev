@@ -152,6 +152,7 @@ fn bind_authorization(
             reserved_segments: reserved_segments().into_iter().collect(),
         },
     );
+    let builder = core_metadata::formulas::bind(builder, settings);
     references.bind_validators(builder, registry)
 }
 

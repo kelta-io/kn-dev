@@ -9,6 +9,7 @@
     "db",
     "events",
     "flows",
+    "formula",
     "history",
     "jobs",
     "metadata",

@@ -266,6 +266,18 @@
     {
       "active": true,
       "aliases": [
+        "formula"
+      ],
+      "computed": true,
+      "description": "Read-only record-local expression; no stored output column.",
+      "displayName": "Formula",
+      "key": "FORMULA",
+      "renderer": "formula",
+      "search": "none"
+    },
+    {
+      "active": true,
+      "aliases": [
         "picklist"
       ],
       "displayName": "Picklist",

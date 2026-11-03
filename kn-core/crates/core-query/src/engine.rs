@@ -331,6 +331,34 @@ impl Engine {
         self
     }
 
+    /// Bridge a setup-permission metadata-only read to the same installed authorization
+    /// bundle and the durable revision visible in its tenant RR transaction. Framework
+    /// engines without an authorization source retain their existing trusted test seam.
+    pub async fn verify_setup_snapshot(
+        &self,
+        tx: &mut TenantTx<'_>,
+        evidence: Option<&dyn core_metadata::UserAuthorization>,
+    ) -> Result<(), EngineError> {
+        let Some(source) = &self.authorized_metadata else {
+            return Ok(());
+        };
+        let unavailable = || EngineError::Busy("authorization metadata snapshot unavailable".to_owned());
+        let snapshot = source.snapshot(tx.tenant()).ok_or_else(unavailable)?;
+        let evidence = evidence.ok_or_else(unavailable)?;
+        if evidence.tenant() != tx.tenant() || evidence.authorization_version() != snapshot.version {
+            return Err(unavailable());
+        }
+        let revision: Option<i64> = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
+            .bind(tx.tenant().as_uuid())
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(EngineError::internal)?;
+        if revision.and_then(|revision| u64::try_from(revision).ok()) != Some(snapshot.version.generation) {
+            return Err(unavailable());
+        }
+        Ok(())
+    }
+
     /// A request-local engine/pipeline clone with verified immutable user evidence.
     #[must_use]
     pub fn with_user_authorization(&self, evidence: Option<Arc<dyn core_metadata::UserAuthorization>>) -> Self {

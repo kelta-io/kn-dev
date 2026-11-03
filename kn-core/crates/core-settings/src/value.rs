@@ -37,10 +37,11 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 9] = [
+pub const CHECKS: [&str; 10] = [
     "tier-code",
     "map-image-url",
     "time-zone",
+    "formula-time-zone",
     "log-filter",
     "core-profile",
     "response-header-profiles",
@@ -300,6 +301,9 @@ fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) 
                     .is_err()
                     .then(|| Violation::new("", "format", format!("{zone} is not an IANA time zone")))
             }
+            "formula-time-zone" => core_formula::Environment::new("2000-01-01T00:00:00.000Z", value.as_str()?)
+                .is_err()
+                .then(|| Violation::new("", "format", "Not a valid formula time zone from the bundled database")),
             "map-image-url" => map_image_url(value.as_str()?),
             "core-profile" => {
                 let name = value.as_str()?;
@@ -455,6 +459,23 @@ mod tests {
         ] {
             assert_eq!(codes(&d, json!(bad), &v), ["format"], "{bad}");
         }
+    }
+
+    #[test]
+    fn formula_time_zone_uses_the_engine_bundle_and_validated_fixed_offsets() {
+        let timezone = definition(
+            "formula.time-zone",
+            json!({"type":"string","x-kn-check":"formula-time-zone"}),
+            json!("UTC"),
+        );
+        let values = view(vec![timezone.clone()], vec![]);
+        for valid in ["UTC", "America/New_York", "+01:59", "-23:59"] {
+            assert!(codes(&timezone, json!(valid), &values).is_empty(), "{valid}");
+        }
+        for invalid in ["Imaginary/Nowhere", "+24:00", "+01:90", "", ":"] {
+            assert_eq!(codes(&timezone, json!(invalid), &values), ["format"], "{invalid}");
+        }
+        assert_eq!(core_formula::tzdb_version(), "2026e");
     }
 
     #[test]

@@ -143,6 +143,17 @@ impl Program {
         limits: crate::limits::Limits,
     ) -> Result<Value> {
         let mut budget = crate::limits::Budget::new(limits)?;
+        self.run_budgeted(fields, env, _host, regexes, &mut budget)
+    }
+
+    pub(crate) fn run_budgeted(
+        &self,
+        fields: &dyn Fields,
+        env: &Env,
+        _host: &dyn Host,
+        regexes: &RegexCache,
+        budget: &mut crate::limits::Budget,
+    ) -> Result<Value> {
         let mut stack: Vec<Value> = Vec::with_capacity(16);
         let mut pc = 0usize;
         let code = &self.code;
@@ -150,7 +161,7 @@ impl Program {
             budget.work(1)?;
             match code[pc] {
                 Instr::Const(i) => stack.push(self.consts[i as usize].clone()),
-                Instr::Field(i) => stack.push(fields.get_bounded(&self.fields[i as usize], &mut budget)?),
+                Instr::Field(i) => stack.push(fields.get_bounded(&self.fields[i as usize], budget)?),
                 Instr::PushBool(b) => stack.push(Value::Bool(b)),
                 Instr::Neg => {
                     let v = pop(&mut stack);
@@ -168,7 +179,7 @@ impl Program {
                 Instr::Bin(op) => {
                     let r = pop(&mut stack);
                     let l = pop(&mut stack);
-                    stack.push(binary(op, &l, &r, env, &mut budget)?);
+                    stack.push(binary(op, &l, &r, env, budget)?);
                 }
                 Instr::JumpIfFalseKeep(t) => {
                     if matches!(stack.last(), Some(Value::Bool(false))) {
@@ -205,7 +216,7 @@ impl Program {
                 Instr::Call { func, argc } => {
                     let at = stack.len() - argc as usize;
                     let result = match &self.funcs[func as usize] {
-                        FnRef::Builtin(b) => b.call_bounded(&stack[at..], env, regexes, &mut budget)?,
+                        FnRef::Builtin(b) => b.call_bounded(&stack[at..], env, regexes, budget)?,
                         #[cfg(any(test, feature = "conformance"))]
                         FnRef::Host { name, .. } => _host.call(name, &stack[at..], env)?,
                     };
@@ -219,7 +230,7 @@ impl Program {
         match &value {
             Value::Text(text) => budget.output(text.len())?,
             Value::Json(_) => {
-                crate::text::to_text(&value, &mut budget)?;
+                crate::text::to_text(&value, budget)?;
             }
             _ => {}
         }

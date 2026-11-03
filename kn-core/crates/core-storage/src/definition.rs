@@ -29,7 +29,7 @@ pub struct FieldAttributes {
     pub default: Option<Value>,
     /// `constraints`: the validation rules and `enumValues`.
     pub constraints: Option<Map<String, Value>>,
-    /// Formula source in a prospective definition; persisted loading is wired by formula19.
+    /// Closed formula source configuration (p2/16), never a stored output.
     pub formula: Option<core_model::FormulaSpec>,
     /// Resolved picklist configuration (p2/15).
     pub picklist: Option<Value>,
@@ -97,7 +97,7 @@ impl UserField {
             )
         };
         Ok(FieldSpec {
-            column: Some(self.column.clone()),
+            column: a.formula.is_none().then(|| self.column.clone()),
             display_name: a.display_name.clone(),
             description: a.description.clone(),
             required: Some(self.required),
@@ -245,7 +245,7 @@ macro_rules! field_select {
                 CASE WHEN f.picklist ? 'global' THEN (f.picklist - 'global') || \
                   (SELECT jsonb_build_object('values', g.\"values\", 'restricted', coalesce(g.restricted,true)) \
                    FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
-                ELSE f.picklist END::text ",
+                ELSE f.picklist END::text, f.formula::text ",
             $from
         )
     };
@@ -300,7 +300,10 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
             relationship_name: row.try_get(17)?,
             inverse_name: row.try_get(18)?,
             picklist: json(row.try_get(19)?, "picklist")?,
-            formula: None,
+            formula: json(row.try_get(20)?, "formula")?
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field formula: {error}").into())))?,
         },
     };
     Ok((row.try_get(1)?, field))
@@ -351,7 +354,7 @@ pub const TENANT_TYPE_PREFIX: &str = "CUSTOM_";
 
 /// A `field_type` row as its entry JSON.
 const TENANT_TYPES: &str = "SELECT jsonb_strip_nulls(jsonb_build_object('key', key, 'displayName', display_name, \
-     'description', description, 'storageType', storage_type, 'storageConfig', storage_config, \
+     'description', description, 'computed', computed, 'storageType', storage_type, 'storageConfig', storage_config, \
      'validation', validation, 'companions', companions, 'unique', \"unique\", 'schema', schema, \
      'renderer', renderer, 'formatter', formatter, 'search', search, 'active', active))::text \
      FROM field_type WHERE tenant_id = $1 AND starts_with(key, 'CUSTOM_') ORDER BY key";

@@ -30,7 +30,12 @@ pub struct QueryField {
     pub type_name: String,
 }
 
-/// The fields a query on `collection` may name: `id` and every served field (C15).
+/// Whether a sparse projection may name this served logical field, including formulas.
+pub fn served_field(collection: &Collection, name: &str) -> bool {
+    name == "id" || collection.field(name).is_some_and(|field| !field.spec.server_only)
+}
+
+/// The physical fields a filter, sort or aggregate may name; computed output has no SQL column.
 pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
     if name == "id" {
         return Some(QueryField {
@@ -41,7 +46,9 @@ pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
             type_name: "ID".into(),
         });
     }
-    let field = collection.field(name).filter(|f| !f.spec.server_only)?;
+    let field = collection
+        .field(name)
+        .filter(|f| !f.spec.server_only && !f.entry.computed)?;
     Some(QueryField {
         name: field.name().to_owned(),
         column: field.column.clone(),
@@ -158,7 +165,7 @@ pub fn sparse_fields(
     let mut names = BTreeSet::new();
     for name in split_list(value) {
         // Spec p2/03: a fieldset may name a to-many relationship.
-        if query_field(collection, name).is_none() && collection.to_many(name).is_none() {
+        if !served_field(collection, name) && collection.to_many(name).is_none() {
             return Err(QueryError::new(
                 parameter,
                 format!("Requested field does not exist in collection '{}'", collection.name()),

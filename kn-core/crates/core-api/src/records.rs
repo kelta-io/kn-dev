@@ -167,6 +167,35 @@ pub trait Gate: Send + Sync + 'static {
     }
 }
 
+/// Nonpersisted setup checks share the record gate and bounded request deadline.
+pub async fn formula_check<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    bytes: Bytes,
+) -> Response {
+    let ctx = context(request_id, &head, &state.settings);
+    let seconds = state.settings.platform().u64_or(REQUEST_TIMEOUT_SECONDS, 25);
+    let work = crate::formula_checks::serve(
+        &*state.gate,
+        &state.engine,
+        &state.db,
+        &state.settings,
+        &ctx,
+        &head,
+        &bytes,
+    );
+    let mut response = match tokio::time::timeout(Duration::from_secs(seconds), work).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(error)) => ctx.error(error),
+        Err(_) => ctx.error(ApiError::from(core_query::EngineError::Timeout)),
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
 /// Counts of record-request attempts and stale-definition retries (C21).
 #[derive(Clone, Debug)]
 struct Metrics {
@@ -381,6 +410,7 @@ struct Call<'a, G: Gate> {
     head: &'a RequestHead,
     identity: &'a G::Identity,
     view: &'a View,
+    formula: &'a crate::formulas::FormulaContext,
     name: &'a str,
     op: &'a Op,
 }
@@ -567,6 +597,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         head: call.head,
         identity,
         view: call.view,
+        formula: call.formula,
         name: call.name,
         op,
     };
@@ -584,6 +615,42 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         }
         Done::Write(written) => written,
     };
+    // A successful write can belong to a caller with no read grant. Derive formula
+    // disclosure independently, including the read scope's row restrictions, before commit.
+    let formula_scope = if !matches!(op, Op::Delete(_)) && collection.fields.iter().any(|field| field.entry.computed) {
+        match state.gate.access(&caller, &mut tx, collection, Operation::Read).await {
+            Ok(read_scope) => {
+                let id = written
+                    .record
+                    .get("id")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| ApiError::internal(&"written record has no identity"))?;
+                match state.engine.get(&mut tx, collection, id, &read_scope).await {
+                    Ok(_) => Some(read_scope),
+                    Err(EngineError::RecordNotFound { .. }) => None,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Err(error) if error.status() == StatusCode::FORBIDDEN => None,
+            Err(error) => return Err(error.into()),
+        }
+    } else {
+        None
+    };
+    let data = if matches!(op, Op::Delete(_)) {
+        None
+    } else {
+        Some(
+            crate::formulas::Projection::new(collection, call.formula)?.resource_with_formula_scope(
+                &written.record,
+                None,
+                &scope,
+                formula_scope.as_ref(),
+                &ctx.links,
+            )?,
+        )
+    };
+    state.engine.check_definition(&mut tx, &resolved).await?;
     let receipts = state
         .engine
         .pipeline()
@@ -598,10 +665,9 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             tracing::warn!(%error, "local echo of a record write failed");
         }
     }
-    if let Op::Delete(_) = op {
+    let Some(data) = data else {
         return Ok(ctx.no_content());
-    }
-    let data = jsonapi::record(collection, &written.record, None, &ctx.links).map_err(document_error)?;
+    };
     let tag = etag::header_of(&written.record);
     if let Op::Revert(id, bytes) = op {
         // Spec p2/40 A14: the request created a `metadata-reverts` resource; the reverted record
@@ -609,10 +675,10 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         let new_version = written.version.unwrap_or_default();
         let mut included = data;
         if let (Some(tag), Value::Object(map)) = (&tag, &mut included) {
-            map.insert(
-                "meta".into(),
-                json!({ "etag": String::from_utf8_lossy(tag.as_bytes()) }),
-            );
+            let meta = map.entry("meta").or_insert_with(|| json!({}));
+            if let Value::Object(meta) = meta {
+                meta.insert("etag".into(), json!(String::from_utf8_lossy(tag.as_bytes())));
+            }
         }
         let revert = kn_jsonapi::Resource::new("metadata-reverts", format!("{id}:{new_version}"))
             .attribute("version", body::revert_version(bytes)?)
@@ -687,16 +753,13 @@ async fn perform<G: Gate>(
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
             // 10.
             let listed = state.engine.list(tx, collection, &query, &page).await?;
-            let mut document = jsonapi::list(
-                collection,
-                &listed.records,
-                listed.total,
-                &page,
-                query.fields.as_ref(),
-                &ctx.links,
-                &params,
-            )
-            .map_err(document_error)?;
+            let projection = crate::formulas::Projection::new(collection, call.formula)?;
+            let resources = listed
+                .records
+                .iter()
+                .map(|record| projection.resource(record, query.fields.as_ref(), scope, &ctx.links))
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut document = jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, &params);
             if let Some(included) = included {
                 included
                     .compound(call, tx, collection, &listed.records, &mut document)
@@ -708,7 +771,12 @@ async fn perform<G: Gate>(
             let fields = grammar::get_params(&params, collection).map_err(ApiError::from)?;
             let included = Includes::plan(call, tx, collection, caller, scope, &params).await?;
             let record = state.engine.get(tx, collection, id, scope).await?;
-            let data = jsonapi::record(collection, &record, fields.as_ref(), &ctx.links).map_err(document_error)?;
+            let data = crate::formulas::Projection::new(collection, call.formula)?.resource(
+                &record,
+                fields.as_ref(),
+                scope,
+                &ctx.links,
+            )?;
             let mut document = json!({ "data": data });
             if let Some(included) = included {
                 included
@@ -897,6 +965,7 @@ impl Includes {
         let found = call.state.engine.include(tx, &self.plan, collection, data, max).await?;
         let links = &call.ctx.links;
         let mut included = Vec::with_capacity(found.resources.len());
+        let mut projections = std::collections::BTreeMap::new();
         for (index, record) in &found.resources {
             let level = &self.plan.levels[*index];
             let target = &level.target;
@@ -908,7 +977,17 @@ impl Includes {
                     None => allowed.clone(),
                 });
             }
-            let mut value = jsonapi::record(target, record, fields.as_ref(), links).map_err(document_error)?;
+            let target_scope = level
+                .scope
+                .as_ref()
+                .ok_or_else(|| ApiError::internal(&"included row has no read scope"))?;
+            if !projections.contains_key(index) {
+                projections.insert(*index, crate::formulas::Projection::new(target, call.formula)?);
+            }
+            let projection = projections
+                .get(index)
+                .ok_or_else(|| ApiError::internal(&"included projection missing"))?;
+            let mut value = projection.resource(record, fields.as_ref(), target_scope, links)?;
             jsonapi::link_to_many(&mut value, &found.to_many);
             included.push(value);
         }
@@ -965,12 +1044,17 @@ async fn serve<G: Gate>(
         .tenant(tenant)
         .await
         .map_err(|e| ApiError::internal(&e))?;
+    let options = core_metadata::formulas::FormulaOptions::from_view(&view).map_err(ApiError::from)?;
+    let environment = core_formula::Environment::new(&jiff::Timestamp::now().to_string(), &options.time_zone)
+        .map_err(|_| ApiError::internal(&"invalid formula request environment"))?;
+    let formula = crate::formulas::FormulaContext { environment, options };
     let call = Call {
         state,
         ctx,
         head,
         identity: &identity,
         view: &view,
+        formula: &formula,
         name,
         op,
     };

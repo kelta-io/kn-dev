@@ -1367,6 +1367,92 @@
       ],
       "exposure": "admin",
       "protected": true
+    },
+    {
+      "key": "formula.max-expression-bytes",
+      "label": "Formula expression byte limit",
+      "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": false
+    },
+    {
+      "key": "formula.max-nesting",
+      "label": "Formula nesting limit",
+      "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 512
+      },
+      "default": 512,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": false
+    },
+    {
+      "key": "formula.max-evaluation-steps",
+      "label": "Formula evaluation work limit",
+      "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000000
+      },
+      "default": 1000000,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": false
+    },
+    {
+      "key": "formula.max-output-bytes",
+      "label": "Formula output byte limit",
+      "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16777216
+      },
+      "default": 1048576,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": false
+    },
+    {
+      "key": "formula.time-zone",
+      "label": "Formula time zone",
+      "description": "UTC, a fixed offset or an IANA name from the shared formula engine pinned timezone database.",
+      "category": "formula",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "x-kn-check": "formula-time-zone"
+      },
+      "default": "UTC",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": false
     }
   ]
 }

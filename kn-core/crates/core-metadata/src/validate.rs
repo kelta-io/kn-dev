@@ -58,6 +58,16 @@ pub async fn validate(
     for field in &collection.fields {
         let name = field.name();
         let present = body.contains_key(name);
+        if field.entry.computed {
+            if present {
+                errors.push(FieldError::new(
+                    name,
+                    "computed",
+                    "Computed formula attributes cannot be supplied",
+                ));
+            }
+            continue;
+        }
         if mode == Mode::Update && !present {
             continue;
         }
@@ -79,6 +89,16 @@ pub async fn validate(
 /// stops here (null or a type error), so unique and reference are skipped.
 pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -> bool {
     let name = field.name();
+    if field.entry.computed {
+        if !value.is_null() {
+            errors.push(FieldError::new(
+                name,
+                "computed",
+                "Computed formula attributes cannot be supplied",
+            ));
+        }
+        return false;
+    }
     if value.is_null() {
         if field.required {
             errors.push(FieldError::new(name, "nullable", render("nullable", &[])));

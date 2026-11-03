@@ -941,6 +941,7 @@ fn resolve(
                 ));
             }
             if field.required == Some(true)
+                || field.column.is_some()
                 || field.unique
                 || field.default.is_some()
                 || field.reference.is_some()

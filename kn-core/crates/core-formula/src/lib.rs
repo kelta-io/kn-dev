@@ -37,7 +37,9 @@ mod test_java_port;
 #[cfg(any(test, feature = "conformance"))]
 mod test_vectors;
 
-pub use engine::{CheckReport, CompiledFormula, Diagnostic, ENGINE_VERSION, Engine, Environment, tzdb_version};
+pub use engine::{
+    CheckReport, CompiledFormula, Diagnostic, ENGINE_VERSION, Engine, Environment, EvaluationBudget, tzdb_version,
+};
 pub use limits::Limits;
 pub use types::{FieldSchema, FieldType, ValueType};
 

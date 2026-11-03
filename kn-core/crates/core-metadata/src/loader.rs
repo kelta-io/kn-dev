@@ -241,7 +241,7 @@ fn desired(collection: &Collection, record: &Map<String, Value>) -> Record {
     collection
         .fields
         .iter()
-        .filter(|f| !f.audit && !is_tenant_column(f))
+        .filter(|f| !f.audit && !f.entry.computed && !is_tenant_column(f))
         .map(|f| {
             let value = record.get(f.name()).or(f.spec.default.as_ref()).unwrap_or(&Value::Null);
             (f.name().to_owned(), normalized(f, value))

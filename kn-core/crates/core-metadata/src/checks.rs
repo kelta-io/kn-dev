@@ -38,6 +38,16 @@ fn value_problems(collection: &Collection, field_name: &str, value: &Value) -> V
 fn record_problems(collection: &Collection, record: &Map<String, Value>) -> Vec<FieldError> {
     let mut errors = Vec::new();
     for field in collection.fields.iter().filter(|f| !f.audit) {
+        if field.entry.computed {
+            if record.contains_key(field.name()) {
+                errors.push(FieldError::new(
+                    field.name(),
+                    "computed",
+                    "Computed formula attributes cannot be supplied",
+                ));
+            }
+            continue;
+        }
         if field.column == "tenant_id" && field.target().is_some() {
             // The declared tenant column is the transaction's tenant, never a package value.
             continue;
@@ -68,6 +78,23 @@ pub fn package_problems(registry: &SystemCollectionRegistry) -> Vec<String> {
     let mut problems = Vec::new();
     let resources = registry.platform_resources().map(|(_, c)| c);
     for collection in registry.collections().iter().chain(resources) {
+        if collection.fields.iter().any(|field| field.entry.computed) {
+            let limits = core_formula::Limits {
+                max_expression_bytes: 1_048_576,
+                ..core_formula::Limits::default()
+            };
+            if let Err(errors) = crate::formulas::CollectionFormulas::compile(collection, limits) {
+                problems.extend(errors.into_iter().map(|error| {
+                    format!(
+                        "collection {}: field {}: formula {}: {}",
+                        collection.name(),
+                        error.field,
+                        error.diagnostic.code,
+                        error.diagnostic.message
+                    )
+                }));
+            }
+        }
         for field in &collection.fields {
             if let Some(default) = &field.spec.default {
                 for error in value_problems(collection, field.name(), default) {

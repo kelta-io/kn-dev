@@ -275,6 +275,22 @@ fn build(
                 .map(|op| json!({"name":op.as_str(),"operand":op.operand(entry.storage_config.as_ref().is_some_and(|c| c.many))})).collect();
             field.insert("operators".into(), json!(operators));
         }
+        if entry.is_some_and(|entry| entry.computed) {
+            field.insert("computed".into(), json!(true));
+            field.insert("readOnly".into(), json!(true));
+            if let Some(formula) = user
+                .and_then(|definition| definition.field(field_name))
+                .and_then(|field| field.attributes.formula.as_ref())
+            {
+                field.insert("returnType".into(), json!(formula.return_type));
+            } else if let Some(formula) = registry
+                .get(name)
+                .and_then(|collection| collection.field(field_name))
+                .and_then(|field| field.spec.formula.as_ref())
+            {
+                field.insert("returnType".into(), json!(formula.return_type));
+            }
+        }
         if let Some(picklist) = user
             .and_then(|u| u.field(field_name))
             .and_then(|f| f.attributes.picklist.as_ref())

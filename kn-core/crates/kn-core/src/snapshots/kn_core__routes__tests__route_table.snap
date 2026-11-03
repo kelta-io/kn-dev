@@ -74,6 +74,7 @@ GET /{slug}/api/admin/tenants/{id}/setting-values/{value}
 PATCH /{slug}/api/admin/tenants/{id}/setting-values/{value}
 DELETE /{slug}/api/admin/tenants/{id}/setting-values/{value}
 GET /{slug}/ws/realtime
+POST /{slug}/api/formula-checks
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}
 GET /{slug}/api/{collection}/_aggregate

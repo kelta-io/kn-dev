@@ -135,6 +135,7 @@ Immutable: `collectionId`, `columnName`.
 | `fieldOrder` | `INTEGER` | `field_order` |  | Ordinal position of the field within the collection. |
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
 | `picklist` | `JSON` | `picklist` |  | Field-owned options or a shared global source, with optional dependency. |
+| `formula` | `JSON` | `formula` |  | Nonblank formula source and immutable logical return type; never a stored output. |
 | `constraints` | `JSON` | `constraints` |  | JSON validation constraints for the field. |
 | `description` | `STRING` | `description` | ≤ 500 chars | One-line explanation of the field, surfaced by the schema endpoint. |
 | `fieldTypeConfig` | `JSON` | `field_type_config` |  | JSON type-specific settings (currency code, formula, rollup, masking). |
@@ -165,7 +166,8 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 | `key` | `STRING` | `key` | required, unique, ≤ 50 chars, pattern `^[A-Z][A-Z0-9_]*$` | The catalog key a field's type names. |
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | Label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the type is for. |
-| `storageType` | `STRING` | `storage_type` | required, one of string, text, integer, float, decimal, boolean, date, datetime, json, uuid, vector, bytes, reference | The storage type the field type is built on. |
+| `computed` | `BOOLEAN` | `computed` | required, default `false` | Logical computed type without physical storage. |
+| `storageType` | `STRING` | `storage_type` | one of string, text, integer, float, decimal, boolean, date, datetime, json, uuid, vector, bytes, reference | The storage type the field type is built on. |
 | `storageConfig` | `JSON` | `storage_config` |  | Storage parameters: maxLength, bits, precision, scale, dimension, many. |
 | `validation` | `JSON` | `validation` |  | Type rules every value meets, under the field's own: pattern, minLength, maxLength, minValue, maxValue. |
 | `companions` | `JSON` | `companions` |  | Extra columns a field of the type stores beside its value, each served as <field>_<suffix>. |

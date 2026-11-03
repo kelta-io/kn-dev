@@ -82,7 +82,7 @@ fn column_of(column: &str) -> Expr {
 pub fn served_columns(collection: &Collection) -> Vec<&str> {
     let mut columns = vec!["id"];
     for field in &collection.fields {
-        if !field.spec.server_only && !columns.contains(&field.column.as_str()) {
+        if !field.entry.computed && !field.spec.server_only && !columns.contains(&field.column.as_str()) {
             columns.push(&field.column);
         }
     }

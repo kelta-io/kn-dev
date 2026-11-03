@@ -138,6 +138,15 @@ fn kernel_matches_reference() {
                     .clone();
                 let at = fields.iter().position(|field| field["name"] == "active").unwrap() + 1;
                 fields.insert(at, picklist);
+                // Spec p2/16 adds closed formula source metadata beside picklist options.
+                let formula = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|field| field["name"] == "formula")
+                    .unwrap()
+                    .clone();
+                fields.insert(at + 1, formula);
                 // Spec p2/03: `inverseName` names a reference's to-many relationship on its
                 // target (after `relationshipName`).
                 let inverse = added["fields"]
@@ -261,4 +270,23 @@ fn seeds_match_q9() {
         expected.len(),
         "every kernel collection is listed"
     );
+}
+
+/// P2.16's additive kernel fields retain explicit independent type/storage assertions.
+#[test]
+fn formula_metadata_has_closed_source_and_no_catalog_storage_requirement() {
+    let registry = registry();
+    let fields = registry.get("fields").unwrap();
+    let formula = fields.field("formula").unwrap();
+    assert_eq!(formula.storage(), core_catalogs::StorageType::Json);
+    assert!(!formula.required);
+    assert_eq!(
+        formula.spec.schema.as_deref(),
+        Some("https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json")
+    );
+    let types = registry.get("field-types").unwrap();
+    let computed = types.field("computed").unwrap();
+    assert_eq!(computed.storage(), core_catalogs::StorageType::Boolean);
+    assert_eq!(computed.spec.default, Some(json!(false)));
+    assert!(!types.field("storageType").unwrap().required);
 }

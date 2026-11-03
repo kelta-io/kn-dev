@@ -25,6 +25,38 @@ pub struct CollectionFormulas {
 }
 
 impl CollectionFormulas {
+    /// Logical types of one already-resolved definition, including only the fields its
+    /// inactive-filtering builder retained. This performs no parsing or record-data reads.
+    pub fn logical_schema(collection: &Collection) -> FieldSchema {
+        collection
+            .fields
+            .iter()
+            .map(|field| {
+                let value_type = if field.config().many {
+                    ValueType::Json
+                } else {
+                    match field.storage() {
+                        StorageType::String | StorageType::Text | StorageType::Uuid | StorageType::Reference => {
+                            ValueType::Text
+                        }
+                        StorageType::Integer | StorageType::Float | StorageType::Decimal => ValueType::Number,
+                        StorageType::Boolean => ValueType::Boolean,
+                        StorageType::Date => ValueType::Date,
+                        StorageType::Datetime => ValueType::Datetime,
+                        StorageType::Json | StorageType::Bytes | StorageType::Vector => ValueType::Json,
+                    }
+                };
+                (
+                    field.name().to_owned(),
+                    FieldType {
+                        value_type,
+                        nullable: field.entry.computed || !field.required,
+                    },
+                )
+            })
+            .collect::<FieldSchema>()
+    }
+
     /// Resolve the actual prospective user definition through the storage definition builder,
     /// which removes inactive fields before constructing the compiler's logical schema.
     pub fn compile_user(
@@ -51,33 +83,7 @@ impl CollectionFormulas {
     /// Compile every formula and reject return mismatches and cycles atomically. The caller
     /// supplies one tenant-scoped prospective definition, including an edited draft field.
     pub fn compile(collection: &Collection, limits: Limits) -> Result<Self, Vec<FormulaProblem>> {
-        let schema = collection
-            .fields
-            .iter()
-            .map(|field| {
-                let value_type = if field.config().many {
-                    ValueType::Json
-                } else {
-                    match field.storage() {
-                        StorageType::String | StorageType::Text | StorageType::Uuid | StorageType::Reference => {
-                            ValueType::Text
-                        }
-                        StorageType::Integer | StorageType::Float | StorageType::Decimal => ValueType::Number,
-                        StorageType::Boolean => ValueType::Boolean,
-                        StorageType::Date => ValueType::Date,
-                        StorageType::Datetime => ValueType::Datetime,
-                        StorageType::Json | StorageType::Bytes | StorageType::Vector => ValueType::Json,
-                    }
-                };
-                (
-                    field.name().to_owned(),
-                    FieldType {
-                        value_type,
-                        nullable: field.entry.computed || !field.required,
-                    },
-                )
-            })
-            .collect::<FieldSchema>();
+        let schema = Self::logical_schema(collection);
         let schema = Arc::new(schema);
         let engine = Engine::default();
         let mut compiled = BTreeMap::new();
@@ -229,7 +235,15 @@ mod tests {
             SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
         let computed: FieldTypeEntry =
             serde_json::from_value(json!({"key":"FORMULA","displayName":"Formula","computed":true})).unwrap();
-        let catalog = FieldTypeCatalog::new(registry.catalog().entries().cloned().chain([computed])).unwrap();
+        let catalog = FieldTypeCatalog::new(
+            registry
+                .catalog()
+                .entries()
+                .filter(|entry| entry.key != "FORMULA")
+                .cloned()
+                .chain([computed]),
+        )
+        .unwrap();
         let spec: CollectionSpec = serde_json::from_value(
             json!({"name":"samples","displayName":"Samples","table":"samples","kind":"data","fields":fields}),
         )
@@ -377,5 +391,78 @@ mod tests {
         let compiled = CollectionFormulas::compile(&collection(json!(fields)), Limits::default()).unwrap();
         assert!(compiled.is_readable("F4095", |_| true));
         assert!(!compiled.is_readable("F4095", |field| field != "F0"));
+    }
+}
+
+/// Compiler-derived restrict-delete edges for a field's config item form. Invalid prospective
+/// source has no edges here: the formula validator reports its structured compile diagnostics
+/// before that source can be persisted. This never scans string contents with a regex.
+pub fn reference_edges(
+    from: &crate::graph::NodeId,
+    item: &serde_json::Map<String, serde_json::Value>,
+    separator: &str,
+) -> Vec<crate::graph::Edge> {
+    use crate::graph::{Edge, NodeId};
+    if from.kind != "fields" {
+        return Vec::new();
+    }
+    let Some(owner) = item.get("collectionId").and_then(serde_json::Value::as_str) else {
+        return Vec::new();
+    };
+    let Some(expression) = item
+        .get("formula")
+        .and_then(|formula| formula.get("expression"))
+        .and_then(serde_json::Value::as_str)
+    else {
+        return Vec::new();
+    };
+    let limits = Limits {
+        max_expression_bytes: 1_048_576,
+        ..Limits::default()
+    };
+    let Ok(refs) = Engine::default().extract_field_refs(expression, limits) else {
+        return Vec::new();
+    };
+    refs.into_iter()
+        .map(|field| Edge {
+            from: from.clone(),
+            to: NodeId::new("fields", &format!("{owner}{separator}{field}")),
+            platform: false,
+            path: "/formula/expression".to_owned(),
+            on_delete: core_model::OnDelete::Restrict,
+            // Source existence/cycles belong to the formula validator, with FORMULA_INVALID
+            // diagnostics. Generic graph guards still enforce restrict-delete and key references.
+            required: false,
+            missing: false,
+            by_key: true,
+        })
+        .collect()
+}
+
+mod options;
+mod rules;
+pub use options::FormulaOptions;
+pub use rules::bind;
+
+mod evaluate;
+pub use evaluate::FormulaResults;
+
+#[cfg(test)]
+mod reference_tests {
+    #![allow(clippy::expect_used)]
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn config_reference_edges_come_from_ast_not_literals_and_stay_in_the_owner() {
+        let from = crate::graph::NodeId::new("fields", "samples.Total");
+        let item = json!({"collectionId":"samples","formula":{"expression":"IF(true, Amount, Hidden, Amount) + LEN('NotAField')","returnType":"NUMBER"}});
+        let edges = reference_edges(&from, item.as_object().expect("fixture object"), ".");
+        assert_eq!(
+            edges.iter().map(|edge| edge.to.key.as_str()).collect::<Vec<_>>(),
+            ["samples.Amount", "samples.Hidden"]
+        );
+        assert!(edges.iter().all(|edge| edge.from == from
+            && edge.on_delete == core_model::OnDelete::Restrict
+            && edge.path == "/formula/expression"));
     }
 }

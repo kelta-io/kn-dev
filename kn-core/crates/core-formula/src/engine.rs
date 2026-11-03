@@ -158,6 +158,20 @@ pub struct CheckReport {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// Opaque cumulative VM/data/output capacity for one requested evaluation, including
+/// dependency work and retried prefixes. It exposes no instructions, source values or hosts.
+pub struct EvaluationBudget {
+    inner: crate::limits::Budget,
+}
+impl EvaluationBudget {
+    /// Start one portable budget. Reuse this same value across all dependency attempts.
+    pub fn new(limits: Limits) -> Result<Self, Diagnostic> {
+        crate::limits::Budget::new(limits)
+            .map(|inner| Self { inner })
+            .map_err(|error| Diagnostic::from_error(error, false))
+    }
+}
+
 /// Portable engine with bounded internal regular-expression compilation reuse.
 #[derive(Default)]
 pub struct Engine {
@@ -288,6 +302,26 @@ impl Engine {
             .map(|value| value.to_json())
     }
 
+    /// Evaluate using the same opaque cumulative budget across dependency attempts.
+    pub fn evaluate_context_in(
+        &self,
+        compiled: &CompiledFormula,
+        values: &dyn FieldValues,
+        environment: &Environment,
+        budget: &mut EvaluationBudget,
+    ) -> Result<Json, Diagnostic> {
+        let env = environment.internal()?;
+        let fields = TypedFields {
+            schema: compiled.schema.as_deref(),
+            values,
+        };
+        compiled
+            .program
+            .run_budgeted(&fields, &env, &NoHost, &self.regexes, &mut budget.inner)
+            .map(|value| value.to_json())
+            .map_err(|error| Diagnostic::from_error(error, true))
+    }
+
     /// Require a boolean while reading only the immutable fields actually needed.
     pub fn evaluate_boolean_context(
         &self,
@@ -408,6 +442,30 @@ impl Fields for TypedFields<'_> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
+    #[test]
+    fn an_opaque_budget_carries_real_work_across_evaluation_attempts() {
+        let engine = Engine::default();
+        let compiled = engine.compile("1", None, Limits::default()).unwrap();
+        let mut budget = EvaluationBudget::new(Limits {
+            max_evaluation_steps: 1,
+            ..Limits::default()
+        })
+        .unwrap();
+        assert_eq!(
+            engine
+                .evaluate_context_in(&compiled, &Map::new(), &environment(), &mut budget)
+                .unwrap(),
+            json!(1)
+        );
+        assert_eq!(
+            engine
+                .evaluate_context_in(&compiled, &Map::new(), &environment(), &mut budget)
+                .unwrap_err()
+                .code,
+            "LIMIT"
+        );
+    }
+
     #[test]
     fn collection_handles_share_one_immutable_schema() {
         let schema = Arc::new(FieldSchema::from([(
