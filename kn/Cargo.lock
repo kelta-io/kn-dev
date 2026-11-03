@@ -2733,7 +2733,7 @@ dependencies = [
 [[package]]
 name = "kn-notify"
 version = "0.1.0"
-source = "git+https://github.com/kelta-io/kn-notify?rev=96659509545bb49c39b4cb28814cf4bd9c66b694#96659509545bb49c39b4cb28814cf4bd9c66b694"
+source = "git+https://github.com/kelta-io/kn-notify?rev=c8682d238676062aa3fa3cf853ce44734fa03778#c8682d238676062aa3fa3cf853ce44734fa03778"
 dependencies = [
  "async-nats",
  "axum",
