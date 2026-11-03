@@ -90,6 +90,9 @@ struct Served {
 }
 impl Served {
     async fn start(api: Arc<Api>) -> Self {
+        Self::start_with_limit(api, None).await
+    }
+    async fn start_with_limit(api: Arc<Api>, limit: Option<u64>) -> Self {
         let unrelated = Routes::new()
             .get_api("/{slug}/api/accounts", &NONE, || async {
                 kn_jsonapi::render(
@@ -110,23 +113,13 @@ impl Served {
             .unwrap()
             .merge(unrelated)
             .unwrap();
-        let limited = api.clone();
         let service = kn_service::Service::new(AUDIENCE, routes)
-            .body_limit(api.body_limit())
-            .payload_too_large(
-                move |large: kn_service::PayloadTooLarge, id: RequestId, uri: axum::http::Uri| {
-                    let _keep = limited.clone();
-                    async move {
-                        let context = Context {
-                            request_id: id,
-                            path: uri.path().to_owned(),
-                            links: LinkBuilder::new(""),
-                            retry_after_secs: 1,
-                        };
-                        context.error(ApiError::payload_too_large(large.max_bytes))
-                    }
-                },
-            );
+            .body_limit(
+                limit
+                    .map(kn_service::BodyLimit::from)
+                    .unwrap_or_else(|| api.body_limit()),
+            )
+            .payload_too_large(payload_too_large);
         let process = kn_service::Process::new(kn_service::BuildInfo {
             name: AUDIENCE,
             version: "0.0.0",
@@ -692,5 +685,44 @@ async fn startup_gate_refuses_writes_and_internal_token_still_precedes_parsing(
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::CREATED);
+    stack.stop().await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn oversized_public_request_keeps_the_normal_jsonapi_resource_path(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let mut stack = Stack::new(pool, connect).await;
+    let limited = Served::start_with_limit(stack.api.clone(), Some(1024)).await;
+    let original = std::mem::replace(&mut stack.served, limited);
+    original.stop().await;
+    let response = stack
+        .request(
+            Method::POST,
+            "/alpha/api/notify/email-messages",
+            stack.core.a,
+            stack.core.user_a,
+            AUDIENCE,
+        )
+        .body(vec![b'x'; 2048])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "application/vnd.api+json"
+    );
+    let body = json_response(response).await;
+    assert_eq!(body["errors"][0]["code"], "PAYLOAD_TOO_LARGE");
+    assert_eq!(body["meta"]["path"], "/api/notify/email-messages");
+    assert!(
+        body["meta"]["requestId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    );
+    assert_eq!(stack.core.principal_reads.load(Ordering::Acquire), 0);
+    assert_eq!(stack.core.template_reads.load(Ordering::Acquire), 0);
     stack.stop().await;
 }

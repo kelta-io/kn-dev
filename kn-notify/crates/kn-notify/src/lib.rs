@@ -82,19 +82,7 @@ pub fn service(
     }
     let mut service = Service::new(SERVICE_NAME, routes)
         .body_limit(api.body_limit())
-        .payload_too_large(
-            |large: kn_service::PayloadTooLarge,
-             id: kn_service::RequestId,
-             uri: axum::http::Uri| async move {
-                core_api::Context {
-                    request_id: id,
-                    path: uri.path().to_owned(),
-                    links: kn_jsonapi::LinkBuilder::new(""),
-                    retry_after_secs: 1,
-                }
-                .error(core_api::ApiError::payload_too_large(large.max_bytes))
-            },
-        )
+        .payload_too_large(api::payload_too_large)
         .timings(wiring::timings(&settings))
         .before_ready_task(wiring::config_task(
             nats.clone(),
