@@ -2510,7 +2510,7 @@ dependencies = [
 [[package]]
 name = "kn-template"
 version = "0.18.0"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=8df38e5d879b6698ed789ca94fa6378d8bc89801#8df38e5d879b6698ed789ca94fa6378d8bc89801"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=add9b975b25d374346dbe9fd3a7587af504ff13c#add9b975b25d374346dbe9fd3a7587af504ff13c"
 dependencies = [
  "kn-config",
  "minijinja",
