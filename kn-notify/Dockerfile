@@ -39,8 +39,13 @@ RUN --mount=type=secret,id=github_token,required=false \
     fi; \
     find /src/crates -type f -exec touch {} +; \
     touch /src/Cargo.toml /src/Cargo.lock; \
-    cargo build --release --locked --bin kn-notify \
+    cargo metadata --locked --all-features --format-version 1 > /candidate-cargo-metadata.json \
+    && cargo build --release --locked --bin kn-notify \
     && cp target/release/kn-notify /kn-notify
+
+# Build-only exact-source dependency evidence; excluded from the runtime image.
+FROM scratch AS candidate-metadata
+COPY --from=build /candidate-cargo-metadata.json /cargo-metadata.json
 
 # busybox's static wget, run by a compose healthcheck: the image has no shell, and Kubernetes
 # probes need nothing inside it.
