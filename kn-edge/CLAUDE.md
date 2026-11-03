@@ -275,7 +275,8 @@ from an actual Cedar policy denial during real-process integration diagnosis.
 P2/14 startup ordering: before Edge creates its config consumer, its supervised startup task
 checks Core's existing usable tenant-policy exports. Production Core makes those usable only
 after draining its captured historical outbox prefix. The preflight closes admission, validates
-and discards documents, and never installs or reopens a snapshot. Edge then subscribes and
+and discards documents, retains only their maximum revision watermark, and never installs
+or reopens a snapshot. Edge then subscribes and
 performs the existing authoritative ALL load before Ready. Historical bootstrap messages
 therefore precede this subscription instead of replaying behind Ready; live changes after
 subscription still invalidate and reload through the existing handlers. No request fetch,
