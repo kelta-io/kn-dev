@@ -278,16 +278,20 @@ pub fn authorization_dispatcher(
     tenants: &TenantRegistry,
     collections: &UserCollections,
     authorization: &Arc<core_authz::runtime::TenantAuthorization>,
+    realtime: &crate::realtime::CoreRealtime,
 ) -> ConfigDispatcher {
     let mut dispatcher = ConfigDispatcher::new();
     for name in core_authz::runtime::TenantAuthorization::INPUT_NAMES {
         let authorization = authorization.clone();
+        let realtime = realtime.clone();
         dispatcher = dispatcher.on(name, move |delivery| {
             let authorization = authorization.clone();
+            let realtime = realtime.clone();
             async move {
                 // Only the first registered name handles a full reload (the dispatcher
                 // hands it to every name); its bundle owns the actually served metadata.
                 if !delivery.is_reloaded() || name == core_events::authz::AUTHZ_GENERATIONS {
+                    realtime.suspend_config(&delivery);
                     authorization.observe(&delivery)?;
                 }
                 Ok(())
@@ -357,6 +361,7 @@ pub struct AuthorizationStartup {
     pub authorization: Arc<core_authz::runtime::TenantAuthorization>,
     /// The ordinary relay whose captured historical prefix startup drains before subscribing.
     pub relay: Arc<Relay>,
+    pub realtime: crate::realtime::CoreRealtime,
 }
 
 /// The optional authorization controller is present in production. The caller registers the
@@ -420,8 +425,11 @@ pub fn tasks_with_authorization(
                     let subscription = subscription.with_resynchronized(Arc::new(move || initial.cancel()));
                     let subscription = match &authorization {
                         Some(authorization) => {
-                            let authorization = authorization.authorization.clone();
-                            subscription.with_invalidation(Arc::new(move || authorization.follower_lost()))
+                            let authorization = authorization.clone();
+                            subscription.with_invalidation(Arc::new(move || {
+                                authorization.authorization.follower_lost();
+                                authorization.realtime.suspend_all();
+                            }))
                         }
                         None => subscription,
                     };

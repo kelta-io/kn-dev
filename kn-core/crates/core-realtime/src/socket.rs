@@ -3,7 +3,7 @@
 //! intervals ends the socket) and the client message rate.
 
 use std::collections::VecDeque;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tokio::sync::Notify;
@@ -11,11 +11,41 @@ use tokio::time::Instant;
 
 use crate::protocol;
 
+/// A no-I/O notification admission check retained until the socket actually sends it.
+/// Production guards hold only a weak hub reference, so queued frames cannot retain sockets.
+#[derive(Clone)]
+pub struct NotificationGuard(Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl NotificationGuard {
+    /// Explicitly constructed by the realtime delivery path from its captured scope epoch.
+    pub fn new(current: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(current))
+    }
+    /// Rechecks admission without network/database work.
+    pub fn current(&self) -> bool {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for NotificationGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("NotificationGuard").finish()
+    }
+}
+impl PartialEq for NotificationGuard {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for NotificationGuard {}
+
 /// What the socket sends next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outgoing {
     /// A text frame.
     Text(String),
+    /// A record notification whose scope must still be current immediately before send.
+    GuardedText(String, NotificationGuard),
     /// A close frame with its code and reason; nothing is sent after it.
     Close(u16, String),
 }
@@ -33,7 +63,7 @@ pub enum Pushed {
 
 #[derive(Debug)]
 struct State {
-    messages: VecDeque<String>,
+    messages: VecDeque<(String, Option<NotificationGuard>)>,
     close: Option<(u16, String)>,
     capacity: usize,
 }
@@ -66,6 +96,15 @@ impl SendQueue {
     /// Queues `text`. When the queue is full it is cleared and one `resync` takes the place of
     /// everything in it (D6): the client refetches instead of being disconnected.
     pub fn push(&self, text: String) -> Pushed {
+        self.push_inner(text, None)
+    }
+
+    /// Records alone carry this guard; control/resync frames remain unconditional.
+    pub fn push_authorized(&self, text: String, guard: NotificationGuard) -> Pushed {
+        self.push_inner(text, Some(guard))
+    }
+
+    fn push_inner(&self, text: String, guard: Option<NotificationGuard>) -> Pushed {
         let pushed = {
             let mut state = self.lock();
             if state.close.is_some() {
@@ -74,15 +113,29 @@ impl SendQueue {
             if state.messages.len() >= state.capacity {
                 let dropped = state.messages.len();
                 state.messages.clear();
-                state.messages.push_back(protocol::resync());
+                state.messages.push_back((protocol::resync(), None));
                 Pushed::Overflowed(dropped)
             } else {
-                state.messages.push_back(text);
+                state.messages.push_back((text, guard));
                 Pushed::Queued
             }
         };
         self.notify.notify_one();
         pushed
+    }
+
+    /// Drops queued notifications at observed authorization invalidation and signals the
+    /// existing resync protocol. No authorization check is called while holding this lock.
+    pub fn invalidate(&self) {
+        {
+            let mut state = self.lock();
+            if state.close.is_some() {
+                return;
+            }
+            state.messages.clear();
+            state.messages.push_back((protocol::resync(), None));
+        }
+        self.notify.notify_one();
     }
 
     /// Asks the socket to close with `code` and `reason`; the first request wins.
@@ -108,7 +161,10 @@ impl SendQueue {
         if let Some((code, reason)) = &state.close {
             return Some(Outgoing::Close(*code, reason.clone()));
         }
-        state.messages.pop_front().map(Outgoing::Text)
+        state.messages.pop_front().map(|(text, guard)| match guard {
+            Some(guard) => Outgoing::GuardedText(text, guard),
+            None => Outgoing::Text(text),
+        })
     }
 
     /// The next thing to send; waits while there is none.
@@ -257,5 +313,31 @@ mod tests {
         tokio::task::yield_now().await;
         queue.push("hello".into());
         assert_eq!(waiter.await.unwrap(), Outgoing::Text("hello".into()));
+    }
+
+    #[tokio::test]
+    async fn queued_notification_keeps_its_guard_until_actual_send_and_invalidation_resyncs() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let current = Arc::new(AtomicBool::new(true));
+        let captured = current.clone();
+        let queue = SendQueue::new(4);
+        queue.push_authorized(
+            "record notification".into(),
+            NotificationGuard::new(move || captured.load(Ordering::SeqCst)),
+        );
+        let Outgoing::GuardedText(text, guard) = queue.next().await else {
+            panic!("notification lost its guard");
+        };
+        assert_eq!(text, "record notification");
+        assert!(guard.current());
+        // Even a frame already dequeued before the observed transition cannot pass its
+        // send-time guard after the transition.
+        current.store(false, Ordering::SeqCst);
+        assert!(!guard.current());
+        queue.push("queued old record".into());
+        queue.invalidate();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.next().await, Outgoing::Text(protocol::resync()));
+        assert!(queue.is_empty());
     }
 }

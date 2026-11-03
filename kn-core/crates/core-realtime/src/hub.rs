@@ -33,7 +33,7 @@ use crate::metrics::{Filtered, Metrics};
 use crate::protocol::{self, ClientMessage, ErrorMessage, SUBPROTOCOL, close};
 use crate::registry::{Held, Registry, SocketId, Subscription};
 use crate::settings as keys;
-use crate::socket::{Liveness, Outgoing, Pushed, Rate, SendQueue};
+use crate::socket::{Liveness, NotificationGuard, Outgoing, Pushed, Rate, SendQueue};
 
 /// The socket's route, after the tenant's slug (spec p2/02; core's `realtime.socket` route).
 pub const ROUTE_PATH: &str = "/{slug}/ws/realtime";
@@ -364,6 +364,11 @@ where
                             return Ended::Gone;
                         }
                     }
+                    Outgoing::GuardedText(text, guard) => {
+                        if guard.current() && sink.send(Message::Text(text.into())).await.is_err() {
+                            return Ended::Gone;
+                        }
+                    }
                     Outgoing::Close(code, reason) => {
                         let _ = sink.send(closing(code, &reason)).await;
                         return Ended::Closed(code);
@@ -435,6 +440,9 @@ where
     /// subscription is in the routing index before `subscribed` is queued.
     async fn subscribe(&self, id: SocketId, admission: &Admission<G::Identity>, queue: &SendQueue, name: String) {
         let inner = &self.inner;
+        let Some(epoch) = inner.registry.scope_epoch(id) else {
+            return;
+        };
         let names = [name.clone()];
         let decided = read_decisions(
             &inner.gate,
@@ -445,6 +453,9 @@ where
             API_ACCESS,
         )
         .await;
+        if !inner.registry.epoch_current(id, epoch) {
+            return;
+        }
         let decision = match decided {
             Ok(ReadDecisions { holds: false, .. }) => {
                 queue.close(close::REAUTHENTICATE, "access revoked");
@@ -468,17 +479,18 @@ where
                     collection: Arc::new(decision.collection),
                     scope: decision.scope,
                 };
-                match inner.registry.subscribe(id, &name, subscription, max) {
-                    Ok(()) => {
+                match inner.registry.subscribe_at(id, epoch, &name, subscription, max) {
+                    Some(Ok(())) => {
                         let after = inner.registry.collections(id).len();
                         inner
                             .metrics
                             .subscriptions(i64::try_from(after).unwrap_or(0) - i64::try_from(before).unwrap_or(0));
                         queue.push(protocol::subscribed(&name));
                     }
-                    Err(_) => {
+                    Some(Err(_)) => {
                         queue.push(protocol::subscription_limit(&name).text());
                     }
+                    None => {}
                 }
             }
             Some(Err(error)) => match refusal(&error, &name) {
@@ -576,7 +588,22 @@ where
             .total(jiff::Unit::Second)
             .unwrap_or_default();
         for target in deliver {
-            match target.queue.push(text.clone()) {
+            // A target/re-read may have been captured before a revoke or principal move.
+            // Retain the guard through queueing and check again at the actual socket send.
+            let weak = Arc::downgrade(&self.inner);
+            let identity = target.identity.clone();
+            let collection = target.subscription.collection.clone();
+            let (socket, epoch) = (target.socket, target.scope_epoch);
+            let guard = NotificationGuard::new(move || {
+                weak.upgrade().is_some_and(|inner| {
+                    inner.registry.delivery_current(socket, epoch) && inner.gate.current(&identity, &collection)
+                })
+            });
+            if !guard.current() {
+                inner.metrics.filtered(Filtered::NoAccess);
+                continue;
+            }
+            match target.queue.push_authorized(text.clone(), guard) {
                 Pushed::Queued => inner.metrics.delivered(latency),
                 Pushed::Overflowed(dropped) => inner.metrics.dropped(dropped),
                 Pushed::Closing => {}
@@ -629,15 +656,33 @@ where
     /// scopes, `reloaded` every scope; any delivery closes the sockets of tenants no longer
     /// routable (`4001`).
     pub async fn on_config(&self, delivery: ConfigDelivery) -> Result<(), BoxError> {
+        self.suspend_config(&delivery);
         self.close_unroutable();
         if delivery.is_reloaded() {
             self.recompute(|_| true).await;
         } else if let Some(tenant) = delivery.tenant() {
             self.recompute(|socket| socket.tenant == tenant).await;
         } else {
+            self.recompute(|_| true).await;
             keys::warn_on_ping_interval(&self.inner.settings.platform());
         }
         Ok(())
+    }
+
+    /// Synchronous pre-handler/loss transition: no SQL or async recompute can emit using old
+    /// scopes after this returns. Recovery only resumes matching recomputation epochs.
+    pub fn suspend_all(&self) {
+        self.inner.registry.suspend(|_| true);
+    }
+
+    /// Called before config handler SQL; platform/reload deliveries conservatively suspend
+    /// all sockets, tenant deliveries only that tenant.
+    pub fn suspend_config(&self, delivery: &ConfigDelivery) {
+        if let Some(tenant) = delivery.tenant() {
+            self.inner.registry.suspend(|socket| socket.tenant == tenant);
+        } else {
+            self.suspend_all();
+        }
     }
 
     fn close_unroutable(&self) {
@@ -649,6 +694,7 @@ where
 
     /// `kn.inval.principal.<userId>`: recompute that user's sockets.
     async fn on_principal(&self, user: Uuid) {
+        self.inner.registry.suspend(|socket| socket.user == user);
         self.recompute(|socket| socket.user == user).await;
     }
 
@@ -694,38 +740,58 @@ where
                 holds: true,
                 collections,
             }) => collections,
-            Ok(_) => return close_all(&sockets, "access revoked"),
-            Err(error) if error.status() == StatusCode::UNAUTHORIZED => return close_all(&sockets, "access revoked"),
+            Ok(_) => return self.close_current(&sockets, "access revoked"),
+            Err(error) if error.status() == StatusCode::UNAUTHORIZED => {
+                return self.close_current(&sockets, "access revoked");
+            }
             Err(error) => {
-                tracing::warn!(status = %error.status(), "realtime scope recompute failed; the scopes stay");
+                tracing::warn!(status = %error.status(), "realtime scope recompute failed; scopes remain suspended");
                 return;
             }
         };
         let by_name: HashMap<&str, &Result<core_api::ReadDecision, ApiError>> =
             names.iter().map(String::as_str).zip(decisions.iter()).collect();
         for socket in &sockets {
+            let mut complete = true;
             for name in &socket.collections {
                 match by_name.get(name.as_str()) {
-                    Some(Ok(decision)) => inner.registry.rescope(
-                        socket.socket,
-                        name,
-                        Subscription {
-                            collection: Arc::new(decision.collection.clone()),
-                            scope: decision.scope.clone(),
-                        },
-                    ),
+                    Some(Ok(decision)) => {
+                        inner.registry.rescope_at(
+                            socket.socket,
+                            socket.scope_epoch,
+                            name,
+                            Subscription {
+                                collection: Arc::new(decision.collection.clone()),
+                                scope: decision.scope.clone(),
+                            },
+                        );
+                    }
                     Some(Err(error)) => {
                         // The refusal ends a subscription the socket still holds, once: a
                         // subscription the client ended meanwhile gets no message.
-                        if let Some(message) = refusal(error, name)
-                            && inner.registry.unsubscribe(socket.socket, name)
-                        {
-                            inner.metrics.subscriptions(-1);
-                            socket.queue.push(message.text());
+                        match refusal(error, name) {
+                            Some(message) => {
+                                if inner.registry.unsubscribe_at(socket.socket, socket.scope_epoch, name) {
+                                    inner.metrics.subscriptions(-1);
+                                    socket.queue.push(message.text());
+                                }
+                            }
+                            None => complete = false,
                         }
                     }
-                    None => {}
+                    None => complete = false,
                 }
+            }
+            if complete {
+                inner.registry.resume(socket.socket, socket.scope_epoch);
+            }
+        }
+    }
+
+    fn close_current(&self, sockets: &[Held<G::Identity>], reason: &str) {
+        for socket in sockets {
+            if self.inner.registry.epoch_current(socket.socket, socket.scope_epoch) {
+                socket.queue.close(close::REAUTHENTICATE, reason);
             }
         }
     }
@@ -762,6 +828,7 @@ where
                             &never,
                         )
                         .await?;
+                        let suspended = Arc::downgrade(&rt.inner);
                         let principals = Broadcast::subscribe(
                             &nats,
                             KN_INVAL,
@@ -770,7 +837,12 @@ where
                             broadcast.clone(),
                             &never,
                         )
-                        .await?;
+                        .await?
+                        .with_invalidation(Arc::new(move || {
+                            if let Some(inner) = suspended.upgrade() {
+                                inner.registry.suspend(|_| true);
+                            }
+                        }));
                         let mut slots = rt.slots();
                         slots.records = Some(records);
                         slots.principals = Some(principals);
@@ -847,7 +919,7 @@ where
                             self.on_principal(user).await;
                         }
                     }
-                    Some(Delivery::Reloaded) => self.recompute(|_| true).await,
+                    Some(Delivery::Reloaded) => { self.suspend_all(); self.recompute(|_| true).await; },
                     None => break,
                 },
                 _ = sweep.tick() => self.sweep(),
@@ -864,12 +936,6 @@ where
         while self.inner.registry.sockets() > 0 && Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }
-}
-
-fn close_all<I>(sockets: &[Held<I>], reason: &str) {
-    for socket in sockets {
-        socket.queue.close(close::REAUTHENTICATE, reason);
     }
 }
 

@@ -67,11 +67,15 @@ pub struct Socket<I> {
     /// The socket's send queue.
     pub queue: Arc<SendQueue>,
     subscriptions: BTreeMap<String, Subscription>,
+    scope_epoch: u64,
+    suspended: bool,
 }
 
 /// A subscription the consumer delivers to.
 #[derive(Clone, Debug)]
 pub struct Target<I> {
+    /// Local scope invalidation epoch captured before async delivery work.
+    pub scope_epoch: u64,
     /// The socket.
     pub socket: SocketId,
     /// Its user.
@@ -87,6 +91,8 @@ pub struct Target<I> {
 /// A socket as a recompute or a sweep sees it.
 #[derive(Clone, Debug)]
 pub struct Held<I> {
+    /// Local scope invalidation epoch captured before async recomputation.
+    pub scope_epoch: u64,
     /// The socket.
     pub socket: SocketId,
     /// Its tenant.
@@ -173,6 +179,8 @@ impl<I> Registry<I> {
                 identity,
                 queue,
                 subscriptions: BTreeMap::new(),
+                scope_epoch: 0,
+                suspended: false,
             },
         );
         Ok(id)
@@ -188,22 +196,97 @@ impl<I> Registry<I> {
         subscription: Subscription,
         max: usize,
     ) -> Result<(), SubscriptionLimit> {
-        let mut inner = self.lock();
-        let Some(entry) = inner.sockets.get_mut(&socket) else {
+        let Some(epoch) = self.scope_epoch(socket) else {
             return Ok(());
         };
+        self.subscribe_at(socket, epoch, name, subscription, max)
+            .unwrap_or(Ok(()))
+    }
+
+    /// A subscribe decision cannot install after any later invalidation.
+    pub fn subscribe_at(
+        &self,
+        socket: SocketId,
+        epoch: u64,
+        name: &str,
+        subscription: Subscription,
+        max: usize,
+    ) -> Option<Result<(), SubscriptionLimit>> {
+        let mut inner = self.lock();
+        let entry = inner.sockets.get_mut(&socket)?;
+        if entry.scope_epoch != epoch || epoch == u64::MAX {
+            return None;
+        }
         if let Some(held) = entry.subscriptions.get_mut(name) {
             *held = subscription;
-            return Ok(());
+            return Some(Ok(()));
         }
         if entry.subscriptions.len() >= max {
-            return Err(SubscriptionLimit);
+            return Some(Err(SubscriptionLimit));
         }
         entry.subscriptions.insert(name.to_owned(), subscription);
         let tenant = entry.tenant;
         inner.index.entry((tenant, name.to_owned())).or_default().insert(socket);
         inner.subscriptions += 1;
-        Ok(())
+        Some(Ok(()))
+    }
+
+    /// The current local scope epoch; it is never a durable authorization revision.
+    pub fn scope_epoch(&self, socket: SocketId) -> Option<u64> {
+        self.lock().sockets.get(&socket).map(|entry| entry.scope_epoch)
+    }
+
+    /// Whether asynchronous work still belongs to the same socket scope epoch.
+    pub fn epoch_current(&self, socket: SocketId, epoch: u64) -> bool {
+        epoch != u64::MAX && self.scope_epoch(socket) == Some(epoch)
+    }
+
+    /// A notification must still be active at its captured epoch when it is sent.
+    pub fn delivery_current(&self, socket: SocketId, epoch: u64) -> bool {
+        self.lock()
+            .sockets
+            .get(&socket)
+            .is_some_and(|entry| !entry.suspended && entry.scope_epoch == epoch && epoch != u64::MAX)
+    }
+
+    /// Closes selected scopes before any async recompute/SQL. It clears queued notifications
+    /// and requests the existing resync protocol; an old recompute cannot resume this epoch.
+    pub fn suspend(&self, filter: impl Fn(&Socket<I>) -> bool) {
+        let mut inner = self.lock();
+        for entry in inner.sockets.values_mut().filter(|entry| filter(entry)) {
+            entry.scope_epoch = entry.scope_epoch.saturating_add(1);
+            entry.suspended = true;
+            entry.queue.invalidate();
+        }
+    }
+
+    /// Resumes only after the matching complete recomputation succeeded.
+    pub fn resume(&self, socket: SocketId, epoch: u64) -> bool {
+        let mut inner = self.lock();
+        let Some(entry) = inner.sockets.get_mut(&socket) else {
+            return false;
+        };
+        if entry.scope_epoch != epoch || epoch == u64::MAX {
+            return false;
+        }
+        entry.suspended = false;
+        true
+    }
+
+    /// Installs one recomputed scope without reopening notification admission yet.
+    pub fn rescope_at(&self, socket: SocketId, epoch: u64, name: &str, subscription: Subscription) -> bool {
+        let mut inner = self.lock();
+        let Some(entry) = inner.sockets.get_mut(&socket) else {
+            return false;
+        };
+        if entry.scope_epoch != epoch || epoch == u64::MAX {
+            return false;
+        }
+        let Some(held) = entry.subscriptions.get_mut(name) else {
+            return false;
+        };
+        *held = subscription;
+        true
     }
 
     /// Re-scopes a held subscription (a recompute); nothing when it is no longer held.
@@ -220,10 +303,22 @@ impl<I> Registry<I> {
 
     /// Ends the socket's subscription of `name`; `true` when it held one.
     pub fn unsubscribe(&self, socket: SocketId, name: &str) -> bool {
+        self.unsubscribe_inner(socket, None, name)
+    }
+
+    /// A denied old recompute cannot remove a newer subscription.
+    pub fn unsubscribe_at(&self, socket: SocketId, epoch: u64, name: &str) -> bool {
+        self.unsubscribe_inner(socket, Some(epoch), name)
+    }
+
+    fn unsubscribe_inner(&self, socket: SocketId, epoch: Option<u64>, name: &str) -> bool {
         let mut inner = self.lock();
         let Some(entry) = inner.sockets.get_mut(&socket) else {
             return false;
         };
+        if epoch.is_some_and(|epoch| epoch == u64::MAX || epoch != entry.scope_epoch) {
+            return false;
+        }
         if entry.subscriptions.remove(name).is_none() {
             return false;
         }
@@ -275,7 +370,11 @@ impl<I> Registry<I> {
         ids.iter()
             .filter_map(|id| {
                 let socket = inner.sockets.get(id)?;
+                if socket.suspended {
+                    return None;
+                }
                 Some(Target {
+                    scope_epoch: socket.scope_epoch,
                     socket: *id,
                     user: socket.user,
                     identity: socket.identity.clone(),
@@ -293,6 +392,7 @@ impl<I> Registry<I> {
             .iter()
             .filter(|(_, socket)| filter(socket))
             .map(|(id, socket)| Held {
+                scope_epoch: socket.scope_epoch,
                 socket: *id,
                 tenant: socket.tenant,
                 user: socket.user,
@@ -452,5 +552,65 @@ mod tests {
         assert!(r.has_subscribers(tenant(1), "orders"));
         assert!(!r.has_subscribers(tenant(2), "orders"));
         assert!(!r.has_subscribers(tenant(1), "invoices"));
+    }
+
+    #[tokio::test]
+    async fn suspension_drops_old_notifications_and_obsolete_recompute_cannot_resume() {
+        let registry = Registry::default();
+        let tenant = tenant(1);
+        let user = Uuid::from_u128(1);
+        let queue = queue();
+        let socket = registry
+            .admit(tenant, user, "j".into(), Arc::new(()), queue.clone(), LIMITS)
+            .unwrap();
+        registry.subscribe(socket, "users", subscription(), 10).unwrap();
+        let original = registry.targets(tenant, "users").pop().unwrap();
+        queue.push("old notification".into());
+        registry.suspend(|entry| entry.user == user);
+        assert!(registry.targets(tenant, "users").is_empty());
+        assert!(!registry.delivery_current(socket, original.scope_epoch));
+        assert_eq!(
+            queue.next().await,
+            crate::socket::Outgoing::Text(crate::protocol::resync())
+        );
+        let slow = registry.held(|_| true).pop().unwrap();
+        registry.suspend(|entry| entry.user == user);
+        assert!(!registry.rescope_at(socket, slow.scope_epoch, "users", subscription()));
+        assert!(!registry.unsubscribe_at(socket, slow.scope_epoch, "users"));
+        assert!(!registry.resume(socket, slow.scope_epoch));
+        assert!(
+            registry
+                .subscribe_at(socket, slow.scope_epoch, "new", subscription(), 10)
+                .is_none()
+        );
+        // A failed recompute does not call resume: retained diagnostic scopes cannot deliver.
+        assert!(registry.targets(tenant, "users").is_empty());
+        let current = registry.scope_epoch(socket).unwrap();
+        assert!(registry.rescope_at(socket, current, "users", subscription()));
+        assert!(
+            registry.targets(tenant, "users").is_empty(),
+            "rescope alone cannot reopen admission"
+        );
+        assert!(registry.resume(socket, current));
+        assert_eq!(registry.targets(tenant, "users").len(), 1);
+        assert!(registry.delivery_current(socket, current));
+        assert!(!registry.delivery_current(socket, original.scope_epoch));
+    }
+
+    #[test]
+    fn principal_suspension_isolated_from_other_users_and_tenants() {
+        let registry = Registry::default();
+        let first = admit(&registry, tenant(1), Uuid::from_u128(1), LIMITS).unwrap();
+        let second = admit(&registry, tenant(1), Uuid::from_u128(2), LIMITS).unwrap();
+        let foreign = admit(&registry, tenant(2), Uuid::from_u128(1), LIMITS).unwrap();
+        for socket in [first, second, foreign] {
+            registry.subscribe(socket, "users", subscription(), 10).unwrap();
+        }
+        registry.suspend(|entry| entry.tenant == tenant(1) && entry.user == Uuid::from_u128(1));
+        assert!(!registry.delivery_current(first, 0));
+        assert!(registry.delivery_current(second, 0));
+        assert!(registry.delivery_current(foreign, 0));
+        assert_eq!(registry.targets(tenant(1), "users").len(), 1);
+        assert_eq!(registry.targets(tenant(2), "users").len(), 1);
     }
 }
