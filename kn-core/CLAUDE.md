@@ -544,3 +544,10 @@ remain pending. See `docs/authorization.md`; this increment is not acceptance co
 P2/14 pins all ten SDK crates to the one preserved green SDK #33 source
 `cf29404a0101a82f5c0e72f8e27c48767fe10bdc` (strict tenant/profile route schema and observed
 follower loss/gap invalidation hook). This is an unreleased commit during the phase-wide hold.
+
+The main-only manual `source-candidate.yml` workflow calls the pinned shared publisher after
+verifying exact-source main ancestry and actual Rust CI checkouts. It uses this repository's
+package token and existing read-only dependency keys, emits a unique candidate transport tag
+and retains current-attempt Cargo/OCI/source evidence privately for 30 days. Select a source
+that includes the `candidate-metadata` Docker target. No version alias, Git tag or release is
+created. Actual hosted publication and full candidate-gate validation remain separate checks.
