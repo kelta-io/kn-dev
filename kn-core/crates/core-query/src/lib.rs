@@ -22,7 +22,10 @@ pub mod sql;
 #[cfg(test)]
 mod testing;
 
-pub use engine::{Definition, DeleteOptions, DiffTarget, Engine, Fresh, Listed, Resolved, etag, served};
+pub use engine::{
+    CollectionSnapshotSource, Definition, DeleteOptions, DiffTarget, Engine, Fresh, Listed, MetadataSnapshot, Resolved,
+    etag, served,
+};
 pub use error::{EngineError, QueryError};
 pub use grammar::{Condition, ListQuery, QueryField, SortKey, Typed};
 pub use operator::Operator;

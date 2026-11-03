@@ -48,6 +48,15 @@ pub struct BuildTicket {
     tenant: TenantId,
     epoch: u64,
     watermark: Generation,
+    build_epoch: u64,
+}
+
+impl BuildTicket {
+    /// The local follower epoch captured before asynchronous work. Metadata provenance and
+    /// realtime scopes retain it so recovery cannot reuse a pre-loss authorization lease.
+    pub fn follower_epoch(self) -> u64 {
+        self.epoch
+    }
 }
 
 #[derive(Debug)]
@@ -59,6 +68,7 @@ struct Installed<T> {
 #[derive(Debug)]
 struct TenantState<T> {
     watermark: Generation,
+    build_epoch: u64,
     usable: bool,
     installed: Option<Installed<T>>,
     served_metadata: Option<MetadataVersion>,
@@ -68,6 +78,7 @@ impl<T> Default for TenantState<T> {
     fn default() -> Self {
         Self {
             watermark: Generation::default(),
+            build_epoch: 0,
             usable: false,
             installed: None,
             served_metadata: None,
@@ -133,6 +144,7 @@ impl<T> Snapshots<T> {
         if let Ok(mut state) = self.state.write() {
             let tenant = state.tenants.entry(tenant).or_default();
             tenant.watermark = tenant.watermark.max(generation);
+            tenant.build_epoch = tenant.build_epoch.saturating_add(1);
             tenant.usable = false;
         }
     }
@@ -144,10 +156,15 @@ impl<T> Snapshots<T> {
         if !state.follower_ready {
             return None;
         }
+        let current = state.tenants.get(&tenant)?;
+        if current.build_epoch == u64::MAX {
+            return None;
+        }
         Some(BuildTicket {
             tenant,
             epoch: state.epoch,
-            watermark: state.tenants.get(&tenant)?.watermark,
+            watermark: current.watermark,
+            build_epoch: current.build_epoch,
         })
     }
 
@@ -166,6 +183,16 @@ impl<T> Snapshots<T> {
     /// Atomically publishes a complete schema/entities/policy value only when its snapshot
     /// revision meets every current barrier. Refusal leaves admission closed.
     pub fn publish(&self, ticket: BuildTicket, metadata: MetadataVersion, value: T) -> bool {
+        self.publish_inner(ticket, metadata, value, false)
+    }
+
+    /// Publishes metadata and policies together when the served registry is contained in the
+    /// value itself. An obsolete build cannot replace either half of a newer usable bundle.
+    pub fn publish_complete(&self, ticket: BuildTicket, metadata: MetadataVersion, value: T) -> bool {
+        self.publish_inner(ticket, metadata, value, true)
+    }
+
+    fn publish_inner(&self, ticket: BuildTicket, metadata: MetadataVersion, value: T, complete: bool) -> bool {
         let Ok(mut state) = self.state.write() else {
             return false;
         };
@@ -175,9 +202,10 @@ impl<T> Snapshots<T> {
         let Some(tenant) = state.tenants.get_mut(&ticket.tenant) else {
             return false;
         };
-        if metadata.generation < ticket.watermark
+        if ticket.build_epoch != tenant.build_epoch
+            || metadata.generation < ticket.watermark
             || metadata.generation < tenant.watermark
-            || tenant.served_metadata != Some(metadata)
+            || (!complete && tenant.served_metadata != Some(metadata))
             || tenant
                 .installed
                 .as_ref()
@@ -185,12 +213,34 @@ impl<T> Snapshots<T> {
         {
             return false;
         }
+        if complete {
+            tenant.served_metadata = Some(metadata);
+        }
         tenant.installed = Some(Installed {
             metadata,
             value: Arc::new(value),
         });
         tenant.usable = true;
         true
+    }
+
+    /// Reads a usable complete bundle without request-side filling. Intended to extract
+    /// immutable served metadata or reports; authorization itself still rechecks the resolved
+    /// bundle stamp through [`Self::with_current`]. No reference to the bundle can escape.
+    pub fn with_usable<R>(&self, tenant: TenantId, read: impl FnOnce(&T, MetadataVersion) -> R) -> Option<R> {
+        let state = self.state.read().ok()?;
+        if !state.follower_ready {
+            return None;
+        }
+        let tenant = state.tenants.get(&tenant)?;
+        let installed = tenant.installed.as_ref()?;
+        if !tenant.usable
+            || tenant.served_metadata != Some(installed.metadata)
+            || installed.metadata.generation < tenant.watermark
+        {
+            return None;
+        }
+        Some(read(&installed.value, installed.metadata))
     }
 
     /// Evaluates only while the follower and tenant remain usable and the resolved
@@ -270,6 +320,24 @@ mod tests {
     }
 
     #[test]
+    fn complete_bundle_publication_rejects_old_work_without_replacing_current_metadata() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        snapshots.invalidate(tenant, Generation::new(1).unwrap());
+        let old = snapshots.begin_build(tenant).unwrap();
+        assert!(snapshots.publish_complete(old, metadata(1, 1), true));
+        snapshots.invalidate(tenant, Generation::new(2).unwrap());
+        let new = snapshots.begin_build(tenant).unwrap();
+        assert!(snapshots.publish_complete(new, metadata(2, 2), false));
+        assert!(!snapshots.publish_complete(old, metadata(1, 1), true));
+        assert_eq!(snapshots.with_current(tenant, metadata(2, 2), |v| *v), Some(false));
+        snapshots.follower_lost();
+        assert!(!snapshots.publish_complete(new, metadata(2, 2), true));
+        assert_eq!(snapshots.with_current(tenant, metadata(2, 2), |v| *v), None);
+    }
+
+    #[test]
     fn matching_registry_is_required_before_publication_and_each_decision() {
         let snapshots = Snapshots::default();
         snapshots.follower_resynchronized();
@@ -336,5 +404,23 @@ mod tests {
         assert_eq!(snapshots.with_current(a, pair, |v| *v), None);
         assert_eq!(snapshots.with_current(b, pair, |v| *v), Some(false));
         assert_eq!(snapshots.with_current(tenant(), pair, |v| *v), None);
+    }
+
+    #[test]
+    fn a_standard_config_invalidation_cancels_work_before_durable_notification_arrives() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        let old = metadata(4, 1);
+        install(&snapshots, tenant, old, true);
+        let old_work = snapshots.begin_build(tenant).unwrap();
+        // A profiles/fields event has a metadata version, not the shared tenant revision.
+        // Invalidate immediately while the authoritative revision notification is in flight.
+        snapshots.invalidate(tenant, Generation::default());
+        assert!(!snapshots.publish(old_work, old, true));
+        assert_eq!(snapshots.with_current(tenant, old, |v| *v), None);
+        let current = metadata(5, 2);
+        install(&snapshots, tenant, current, false);
+        assert_eq!(snapshots.with_current(tenant, current, |v| *v), Some(false));
     }
 }

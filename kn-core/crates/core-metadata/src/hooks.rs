@@ -30,7 +30,7 @@ use core_outbox::Emitter;
 use futures::future::BoxFuture;
 use kn_outbox::PendingReceipt;
 
-use crate::actor::Actor;
+use crate::actor::{Actor, UserAuthorization};
 use crate::error::{FieldError, WriteError};
 use crate::pipeline::Pipeline;
 use crate::store::{Record, Tx};
@@ -42,6 +42,9 @@ pub struct HookContext<'a> {
     pub collection: &'a Collection,
     /// The caller.
     pub actor: &'a Actor,
+    /// Request-local verified user evidence. A user hook checks its identity against actor;
+    /// missing/mismatched evidence is never a reason to elevate or bypass metadata guards.
+    pub user_authorization: Option<&'a dyn UserAuthorization>,
     /// The request id, the events' `correlationId`.
     pub correlation_id: Option<&'a str>,
     /// The system collections, to read related rows.

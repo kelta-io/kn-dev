@@ -30,7 +30,9 @@ mod tests;
 
 pub use package::{Apply, Manifest, Package, PackageDocument, PlatformFile, RecordFile};
 pub use platform::{PlatformLookup, PlatformResource};
-pub use registry::{Collection, Field, Origin, Pattern, SystemCollectionRegistry, ToMany, UniqueKey, to_many_of};
+pub use registry::{
+    AuthorizationVersion, Collection, Field, Origin, Pattern, SystemCollectionRegistry, ToMany, UniqueKey, to_many_of,
+};
 pub use spec::{
     CollectionSpec, FieldSpec, Kind, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, SchemaFromSpec, Tenancy, Within,
 };
