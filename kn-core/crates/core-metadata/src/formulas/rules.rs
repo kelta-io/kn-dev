@@ -42,6 +42,25 @@ fn formula(record: &Record) -> Result<Option<FormulaSpec>, Box<FieldError>> {
         .map(|value| serde_json::from_value(value.clone()))
         .transpose()
         .map_err(|_| Box::new(structural("Formula requires only an expression and a valid returnType")))
+        .and_then(|formula: Option<FormulaSpec>| {
+            if let Some(formula) = &formula {
+                let diagnostic = if formula.expression.trim().is_empty() {
+                    Some(("SYNTAX", "Formula expression must be nonblank"))
+                } else if formula.expression.len() > 1_048_576 {
+                    Some(("LIMIT", "Formula expression exceeds the engine hard byte limit"))
+                } else {
+                    None
+                };
+                if let Some((code, message)) = diagnostic {
+                    return Err(Box::new(invalid(vec![Diagnostic {
+                        code: code.to_owned(),
+                        message: message.to_owned(),
+                        position: None,
+                    }])));
+                }
+            }
+            Ok(formula)
+        })
 }
 
 fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Result<UserField, WriteError> {

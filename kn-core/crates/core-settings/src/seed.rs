@@ -132,6 +132,12 @@ mod tests {
         // Spec p2/05 → Map settings: no provider until an operator picks one.
         ("ui.map.image-url", r#"null"#, "P N", "client", false),
         ("ui.map.style", r#"null"#, "P N", "client", false),
+        // Spec p2/16: tenant-only budgets and pinned formula timezone.
+        ("formula.max-expression-bytes", "65536", "N", "admin", false),
+        ("formula.max-nesting", "512", "N", "admin", false),
+        ("formula.max-evaluation-steps", "1000000", "N", "admin", false),
+        ("formula.max-output-bytes", "1048576", "N", "admin", false),
+        ("formula.time-zone", r#""UTC""#, "N", "admin", false),
         ("ui.map.access-token", r#"null"#, "P N", "client", false),
         ("ui.map.zoom", r#"null"#, "P N", "client", false),
         // Spec p2/02 → Settings.

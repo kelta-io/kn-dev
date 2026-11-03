@@ -50,7 +50,7 @@ async fn formula_projection_is_read_only_and_sparse(pool: PgPoolOptions, connect
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         let (_, current) = h.call(Method::GET, &path, None).await;
-        assert_eq!(current["data"]["attributes"]["amount"], json!(21));
+        assert_eq!(current["data"]["attributes"]["amount"], json!(21.0));
         assert_eq!(current["data"]["attributes"]["total"], json!(42));
     }
     let after: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox WHERE tenant_id = $1")
@@ -221,6 +221,7 @@ async fn formula_definition_edits_validate_the_prospective_graph_atomically(
     for formula in [
         json!({"expression":"total + 1","returnType":"NUMBER"}),
         json!({"expression":"missing + 1","returnType":"NUMBER"}),
+        json!({"expression":"   ","returnType":"NUMBER"}),
         json!({"expression":"'changed'","returnType":"TEXT"}),
     ] {
         let expected = if formula["returnType"] == "TEXT" {

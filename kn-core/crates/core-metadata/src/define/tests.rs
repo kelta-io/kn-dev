@@ -215,7 +215,9 @@ fn formula_creation_orders_sources_without_changing_declared_field_order() {
         .map(|field| field.as_object().unwrap().clone())
         .collect::<Vec<_>>();
     assert_eq!(formula_order(&list).unwrap(), vec![2, 3, 1, 0]);
-    assert_eq!(field_body(&json!("c1"), 0, &list[0])["fieldOrder"], json!(0));
+    // Four built-in audit fields precede the original declared ordering.
+    assert_eq!(field_body(&json!("c1"), 0, &list[0])["fieldOrder"], json!(4));
+    assert_eq!(field_body(&json!("c1"), 1, &list[1])["fieldOrder"], json!(5));
 }
 
 #[test]
