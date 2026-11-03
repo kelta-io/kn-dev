@@ -52,7 +52,7 @@ pub fn service(
     let db = Db::connect(&bootstrap.database, DbOptions::default())?;
     let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
     let layers = Arc::new(HttpLayers::new(
-        config.core_url.as_str(),
+        &config.core_url,
         bootstrap.internal_token.clone(),
         settings::PREFIXES.iter().map(|p| (*p).to_owned()).collect(),
         settings::Values::of_registry(settings::fallback_registry()).core_timeout(),
@@ -115,6 +115,7 @@ pub fn service(
             worker::Worker::new(db.clone(), nats.jetstream().clone(), settings.clone()).task(),
         )
         .health_check(wiring::health(nats.clone()))
+        .health_check(wiring::database_health(db.clone()))
         .info(wiring::info(settings, loaded));
     if let Some(port) = config.internal_port {
         service = service.intake(api::internal_listener(api, port));

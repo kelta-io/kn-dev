@@ -215,3 +215,22 @@ pub fn shutdown(db: Db, nats: Nats) -> [ShutdownStep; 2] {
         ),
     ]
 }
+
+/// A bounded process health probe also checks the database transaction pool.
+pub fn database_health(db: Db) -> HealthCheck {
+    HealthCheck::new("notify database", move || {
+        let db = db.clone();
+        async move {
+            match db.begin_platform("notify.health").await {
+                Ok(tx) => {
+                    if tx.commit().await.is_ok() {
+                        HealthStatus::Up
+                    } else {
+                        HealthStatus::OutOfService
+                    }
+                }
+                Err(_) => HealthStatus::OutOfService,
+            }
+        }
+    })
+}
