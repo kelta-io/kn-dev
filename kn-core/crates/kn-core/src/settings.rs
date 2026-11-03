@@ -353,7 +353,9 @@ pub fn tasks(
 /// Production startup resources for the supervised authorization follower.
 #[derive(Clone)]
 pub struct AuthorizationStartup {
+    /// The complete record/metadata authorization bundle controller.
     pub authorization: Arc<core_authz::runtime::TenantAuthorization>,
+    /// The ordinary relay whose captured historical prefix startup drains before subscribing.
     pub relay: Arc<Relay>,
 }
 
