@@ -3,6 +3,12 @@ name: Source candidate image
 on:
   workflow_dispatch:
     inputs:
+      runtime:
+        description: Required runtime CI and dependency evidence
+        type: choice
+        options: [rust, typescript, typescript-browser]
+        default: rust
+        required: true
       source_commit:
         description: Full main-history source commit with successful runtime CI
         type: string
@@ -24,6 +30,9 @@ on:
         required: true
   workflow_call:
     inputs:
+      runtime:
+        type: string
+        default: rust
       source_commit:
         type: string
         required: true
@@ -60,7 +69,7 @@ jobs:
         with:
           repository: ${{ github.repository }}
           commit: ${{ inputs.source_commit }}
-          runtime: rust
+          runtime: ${{ inputs.runtime }}
           workflow: ${{ inputs.source_workflow }}
       - uses: actions/checkout@v7
         timeout-minutes: 2
@@ -70,8 +79,9 @@ jobs:
       - name: Build and publish verified immutable candidate
         id: publish
         timeout-minutes: 105
-        uses: kelta-io/kn-dev/.github/actions/publish-candidate@da6cb1519f98f9a6d987e54c675a2a5ae94d8778
+        uses: kelta-io/kn-dev/.github/actions/publish-candidate@52918c2fe927ac3ac1609a12fa78e8406e5a96bc
         with:
+          runtime: ${{ inputs.runtime }}
           commit: ${{ inputs.source_commit }}
           image-name: ${{ inputs.image_name }}
           context: ${{ inputs.context }}

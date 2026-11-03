@@ -684,7 +684,8 @@ isolation and post-push OCI proof. Existing workflow callers pinned to older Rus
 commits are unchanged; advance the shared workflow pin/runtime input before enabling web calls.
 
 `source-candidate.yml` supplies a main-only manual image publisher for `kn` and a reusable
-workflow for Rust service repositories. Callers pin the reusable workflow to a reviewed commit,
+workflow for service repositories. `runtime` defaults to Rust; web callers explicitly select
+TypeScript (or TypeScript plus Browser CI). Callers pin the reusable workflow to a reviewed commit,
 pass exact source SHA/image name/context/CI workflow, and explicitly supply only their existing
 read-only dependency key pack. The repository's own token needs Contents-read, Actions-read
 and Packages-write. Publication creates a unique candidate transport tag plus a 30-day private
