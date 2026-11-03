@@ -496,6 +496,10 @@ EOF
       -e KN_GATE_PG_PASSWORD=postgres -e "KN_PHASE=$PHASE" -- \
       bash -c 'exec acceptance/gate/fixtures.sh > /out/fixtures.out 2> /out/fixtures.log'; then
     say "the fixtures failed (fixtures.log): no suite runs"
+    # Emit only a closed static classification, even if credential inventory is incomplete.
+    # Raw fixture output still cannot leave the runner without the normal secret scan.
+    in_runner "$(limit verdict)" -- node acceptance/gate/fixture-diagnostic.mjs \
+      >"$dir/fixture-diagnostic.json" || true
     failed=1
   fi
 
