@@ -41,6 +41,7 @@ pub mod profiles;
 pub mod read_scope;
 pub mod records;
 pub mod snapshot;
+pub mod tenant_edge;
 pub mod users;
 
 pub use api::{AuthzParts, AuthzState};

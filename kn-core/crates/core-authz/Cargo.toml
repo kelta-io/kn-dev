@@ -30,6 +30,7 @@ kn-db.workspace = true
 kn-jsonapi.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true
+kn-routes.workspace = true
 kn-service.workspace = true
 kn-settings.workspace = true
 serde.workspace = true
@@ -40,5 +41,6 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+core-catalogs.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }

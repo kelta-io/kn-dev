@@ -792,6 +792,7 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
         }
         fn authorization_version(&self) -> core_model::AuthorizationVersion {
             core_model::AuthorizationVersion {
+                follower_epoch: 1,
                 generation: 1,
                 input_hash: [1; 32],
             }

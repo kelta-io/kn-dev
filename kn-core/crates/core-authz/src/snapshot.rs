@@ -50,6 +50,14 @@ pub struct BuildTicket {
     watermark: Generation,
 }
 
+impl BuildTicket {
+    /// The local follower epoch captured before asynchronous work. Metadata provenance and
+    /// realtime scopes retain it so recovery cannot reuse a pre-loss authorization lease.
+    pub fn follower_epoch(self) -> u64 {
+        self.epoch
+    }
+}
+
 #[derive(Debug)]
 struct Installed<T> {
     metadata: MetadataVersion,
@@ -191,6 +199,25 @@ impl<T> Snapshots<T> {
         });
         tenant.usable = true;
         true
+    }
+
+    /// Reads a usable complete bundle without request-side filling. Intended to extract
+    /// immutable served metadata or reports; authorization itself still rechecks the resolved
+    /// bundle stamp through [`Self::with_current`]. No reference to the bundle can escape.
+    pub fn with_usable<R>(&self, tenant: TenantId, read: impl FnOnce(&T, MetadataVersion) -> R) -> Option<R> {
+        let state = self.state.read().ok()?;
+        if !state.follower_ready {
+            return None;
+        }
+        let tenant = state.tenants.get(&tenant)?;
+        let installed = tenant.installed.as_ref()?;
+        if !tenant.usable
+            || tenant.served_metadata != Some(installed.metadata)
+            || installed.metadata.generation < tenant.watermark
+        {
+            return None;
+        }
+        Some(read(&installed.value, installed.metadata))
     }
 
     /// Evaluates only while the follower and tenant remain usable and the resolved

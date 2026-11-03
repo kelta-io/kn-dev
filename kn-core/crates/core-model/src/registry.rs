@@ -216,6 +216,8 @@ impl Field {
 /// Internal only: never serialized as metadata or accepted from an API request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AuthorizationVersion {
+    /// Local follower epoch. A recovered identical durable revision cannot reuse an old scope.
+    pub follower_epoch: u64,
     /// Durable JSON-safe tenant revision.
     pub generation: u64,
     /// Complete deterministic compiler input fingerprint.
