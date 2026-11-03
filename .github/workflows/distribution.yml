@@ -28,6 +28,7 @@ on:
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
+      - scripts/test_gate_workflow.py
       - .github/actions/verify-candidate-source/**
       - .github/actions/publish-candidate/**
       - .github/workflows/distribution.yml
@@ -50,6 +51,7 @@ on:
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
+      - scripts/test_gate_workflow.py
       - .github/actions/verify-candidate-source/**
       - .github/actions/publish-candidate/**
       - .github/workflows/distribution.yml

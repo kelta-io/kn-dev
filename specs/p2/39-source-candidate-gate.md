@@ -1,6 +1,6 @@
 # P2.39 — Source candidates and the Phase 2 gate
 
-> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. Source graph #187, evidence binding #188, phase runner #189, cumulative parity #190, provenance #191/#193 and source CI/current-main ancestry #196/#197 merged. Candidate-mode integration, publication, complete cumulative fixtures and the gate remain pending. The updated CI reader passed SDK-Web exact-source verification in run 41587126149; other repositories still need verification.
+> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. Source graph, phase runner/evidence binding, cumulative parity, strict provenance, trusted publisher/artifact transport, and candidate-mode integration are merged (#187–#210). Edge candidate publication and its independent gate-credential image probe passed; Shell publisher run 41604893559 passed and its trusted artifact/lock match were verified. The Shell gate-credential registry probe is pending. Workflow phase/candidate selection is implemented in this change. Final coherent source candidates, complete cumulative fixtures/list, both twice-fresh topology pairs and final reports remain pending. No Phase 2 completion or release is claimed.
 > **Repos:** kn-dev; image workflow callers in kn-core, kn-identity, kn-edge, kn-shell and
 > kn-notify when available. kn-sdk-web supplies its existing private Node candidate artifact.
 > **Extractor session:** parallel edge_identity_knobs agent, 2026-11-02.
@@ -225,3 +225,10 @@ ROADMAP, inventory README and parity regeneration commands, per-service image/ca
 this spec's status and final evidence links. Keep source-merged, repo-CI-green, candidate-built,
 slice-accepted, full-gate-passed, released and deployed milestones separate. No inventory row is
 marked accepted merely because its implementation PR merged.
+
+### Workflow input regression coverage
+
+`scripts/test_gate_workflow.py` executes the workflow's actual preflight command in isolated
+Git fixtures: Phase 1 defaults, Phase 2 rejection until its list exists, tracked candidate
+selection, and rejection of untracked/missing/unsafe/symlink paths and invalid phases (R5/R16).
+This is tooling evidence only; no stack or complete Phase 2 gate is exercised by these tests.
