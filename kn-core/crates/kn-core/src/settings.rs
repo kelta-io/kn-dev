@@ -118,7 +118,7 @@ pub fn timings(settings: &Settings) -> Live<Timings> {
 pub const MAX_BODY_BYTES: &str = "edge.request.max-body-bytes";
 
 /// Core's body limit (spec p1/10 X13): the setting the edge enforces, so core never refuses a
-/// body the edge accepted and there is no second knob. A `/{slug}/api/…` request of a known
+/// body the edge accepted and there is no second knob. A `/{slug}/…` request of a known
 /// tenant reads that tenant's effective value (its tenant and tier values, as the edge does);
 /// any other request, or a tenant whose settings cannot be read, the platform's. The compiled
 /// default is the setting's seeded one.
@@ -126,7 +126,7 @@ pub fn body_limit(settings: &Settings, tenants: &TenantRegistry) -> BodyLimit {
     let settings = settings.clone();
     let tenants = tenants.clone();
     BodyLimit::per_request(move |parts: &Parts| {
-        let tenant = api_slug(parts.uri.path())
+        let tenant = tenant_slug(parts.uri.path())
             .and_then(|slug| tenants.by_slug(slug))
             .map(|tenant| tenant.id);
         let settings = settings.clone();
@@ -143,11 +143,12 @@ pub fn body_limit(settings: &Settings, tenants: &TenantRegistry) -> BodyLimit {
     })
 }
 
-/// The slug of a `/{slug}/api` or `/{slug}/api/…` path.
-fn api_slug(path: &str) -> Option<&str> {
-    let mut segments = path.strip_prefix('/')?.splitn(3, '/');
-    let slug = segments.next().filter(|s| !s.is_empty())?;
-    (segments.next() == Some("api")).then_some(slug)
+/// A leading tenant slug, including identity routes in the all-in-one process.
+fn tenant_slug(path: &str) -> Option<&str> {
+    path.strip_prefix('/')?
+        .split('/')
+        .next()
+        .filter(|slug| !slug.is_empty())
 }
 
 /// `api.request-timeout-seconds`, core's request deadline: a record request's (spec p1/08) and

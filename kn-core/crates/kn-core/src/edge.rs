@@ -253,7 +253,7 @@ pub async fn apply_routes(db: &Db, files: &[RoutesFile]) -> Result<RoutesOutcome
     }
     let declared: Vec<Route> = files.iter().cloned().flat_map(RoutesFile::into_routes).collect();
     table.extend(declared.iter().cloned());
-    if let Err(refused) = kn_routes::validate(&table, &ApiPrefixes::default()) {
+    if let Err(refused) = kn_routes::validate(&table, ApiPrefixes::contract()) {
         problems.extend(refused.to_string().lines().map(|l| format!("route table refused: {l}")));
     }
     if !problems.is_empty() {
@@ -547,7 +547,7 @@ mod tests {
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
-        kn_routes::validate(&routes, &ApiPrefixes::default()).unwrap();
+        kn_routes::validate(&routes, ApiPrefixes::contract()).unwrap();
         let core: Vec<&Route> = routes.iter().filter(|r| r.owner == CORE_OWNER).collect();
         let ids: Vec<&str> = core.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(

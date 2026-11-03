@@ -145,6 +145,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn reserved_names_come_from_the_contract_list() {
+        let reserved = reserved_segments();
+        let contract = kn_routes::ApiPrefixes::contract();
+        assert!(!contract.0.is_empty());
+        for segment in contract.0.keys() {
+            assert!(reserved.contains(segment), "{segment} must be reserved");
+        }
+        assert_eq!(
+            core_api::routes::contract_prefixes(),
+            contract.0.keys().cloned().collect()
+        );
+    }
+
     /// Spec p1/07 R6, C14: a collection may not take the first segment of a core `/api/` route
     /// that is not a collection route; the reserved names are read from the router.
     #[test]

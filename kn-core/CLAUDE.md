@@ -519,3 +519,8 @@ stacks run it; `distribution.yaml` pins it by digest.
 docker build --ssh default -t kn-core .
 GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-core .
 ```
+
+P2/13 uses `kn_routes::ApiPrefixes::contract()` for both route migration and reserved
+collection names; there is no separate Core prefix copy. `platform.public-base-url` defaults
+to blank. Edge/identity setting packages are copied from protocol #52; all SDK crates use
+one exact unreleased source commit during the Phase 2 tag/release hold.

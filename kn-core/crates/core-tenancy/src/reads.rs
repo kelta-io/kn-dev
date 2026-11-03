@@ -18,6 +18,7 @@ pub fn tenant_doc(tenant: &Tenant) -> Value {
     json!({
         "id": tenant.id.as_uuid(),
         "slug": tenant.slug,
+        "name": tenant.name,
         "status": tenant.status.as_str(),
         "edition": tenant.edition,
         "statusChangedAt": tenant.status_changed_at.to_string(),

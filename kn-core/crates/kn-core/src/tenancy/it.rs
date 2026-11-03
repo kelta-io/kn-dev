@@ -543,13 +543,22 @@ async fn tenant_read_is_current_before_the_registry_applies(pool: PgPoolOptions,
     let registry = TenantRegistry::new(f.db.clone());
     registry.load().await.unwrap();
     let before = registry.get(id).unwrap();
-    f.execute("UPDATE tenant SET status = 'SUSPENDED' WHERE id = $1", id.as_uuid())
-        .await;
+    f.execute(
+        "UPDATE tenant SET status = 'SUSPENDED', name = 'Renamed tenant' WHERE id = $1",
+        id.as_uuid(),
+    )
+    .await;
 
     let read = reads::tenant(&f.db, id).await.unwrap().unwrap();
     assert_eq!(read.status, TenantStatus::Suspended);
     assert!(read.status_changed_at > before.status_changed_at, "X17");
     assert_eq!(reads::tenant_doc(&read)["status"], "SUSPENDED");
+    assert_eq!(reads::tenant_doc(&read)["name"], "Renamed tenant");
+    assert_ne!(
+        registry.get(id).unwrap().name,
+        read.name,
+        "internal reads use committed display names"
+    );
     assert_eq!(
         registry.get(id).unwrap().status,
         TenantStatus::Active,

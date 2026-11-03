@@ -188,6 +188,22 @@
       "exposure": "platform"
     },
     {
+      "key": "edge.quota.usage-window-seconds",
+      "label": "Quota usage window",
+      "description": "How often the edge reports the API calls it forwarded per tenant and UTC day, in batched POST /internal/quota-usage calls (spec p2/06 → Usage). A changed value applies at once.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 3600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "edge.jwt.clock-skew-seconds",
       "label": "Access-token clock skew",
       "description": "Skew allowed on exp, nbf and iat. At most 60, inside the revocation markers' 120 s margin.",
@@ -485,6 +501,7 @@
       "category": "edge",
       "schema": {
         "type": "array",
+        "x-kn-env": true,
         "items": {
           "type": "string",
           "pattern": "^https?://(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?$",
@@ -582,7 +599,7 @@
     {
       "key": "edge.response-headers",
       "label": "Response-header profiles",
-      "description": "Profile name to header name to value. A route names its profile; the edge sets every header of it on every response, replacing the upstream's. A value may contain {issuerOrigin} (the issuer's origin), {scriptHashes} (the hashes the upstream sends in Kn-Script-Hashes) and {imageOrigins} (edge.image-origins, space-separated, spec p2/05; empty when it lists none). Set-Cookie, Content-Type, Content-Length, Transfer-Encoding, Location, Kn-* and Access-Control-* are refused.",
+      "description": "Profile name to header name to value. A route names its profile; the edge sets every header of it on every response, replacing the upstream's. A value may contain {issuerOrigin} (the issuer's origin), {scriptHashes} (the hashes of the inline scripts the upstream names in its Kn-Script-Hashes response header, spec p2/09a; empty when it names none) and {imageOrigins} (edge.image-origins, space-separated, spec p2/05; empty when it lists none). Set-Cookie, Content-Type, Content-Length, Transfer-Encoding, Location, Kn-* and Access-Control-* are refused.",
       "category": "edge",
       "schema": {
         "type": "object",
@@ -660,6 +677,101 @@
         "maximum": 3600
       },
       "default": 0,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.audit.coalesce-seconds",
+      "label": "Audit coalescing window",
+      "description": "How long the edge folds repeats of one access.denied event (same tenant, user or client address, route and permission) into the first one; the window's last event carries the count (spec p2/11 → Coalescing). A changed value applies to windows opened after it.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.audit.flush-ms",
+      "label": "Audit report interval",
+      "description": "How often the edge sends its buffered audit events to core in one POST /internal/audit-events (spec p2/11 → Edge reports). A changed value applies at once.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 200,
+        "maximum": 60000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.audit.batch-max",
+      "label": "Audit report batch size",
+      "description": "The most audit events in one report; a full batch is sent at once (spec p2/11 → Edge reports).",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.audit.buffer-max",
+      "label": "Audit report buffer",
+      "description": "The most audit events the edge holds while core does not answer; a denial that finds the buffer full is dropped and counted (kn_edge_audit_dropped_total, spec p2/11 → Edge reports).",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.robots-txt",
+      "label": "Robots policy",
+      "description": "The robots.txt body returned by the edge on the next request.",
+      "category": "edge",
+      "schema": {
+        "type": "string",
+        "maxLength": 4096
+      },
+      "default": "User-agent: *\nDisallow: /",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.upstream.dns-ttl-seconds",
+      "label": "Upstream DNS cache lifetime",
+      "description": "How long a resolved upstream address is cached; zero resolves every new connection.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 300
+      },
+      "default": 10,
       "allowedScopes": [
         "platform"
       ],

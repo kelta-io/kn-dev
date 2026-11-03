@@ -190,6 +190,29 @@ async fn a_refused_table_commits_nothing(pool: PgPoolOptions, connect: PgConnect
     assert_eq!(error.lines(), ["step edge-routes: broken.json: not JSON"]);
 }
 
+/// P2/13 R12: the migration uses the shared ownership list and refuses an unlisted target.
+#[sqlx::test(migrations = false)]
+async fn unlisted_api_prefix_fails_the_migration(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let before = stored(&tdb).await;
+    let unlisted = file(json!({
+        "formatVersion": 1, "owner": "kn-test", "routes": [
+            {"id": "test.unlisted", "base": "root", "tenant": true, "path": "/api/unlisted/**",
+             "target": {"service": "kn-identity"}, "auth": "required"}
+        ]
+    }));
+    let step = routes_step_with(Ok(vec![unlisted]), Arc::new(|_: &str| {}));
+    let error = run(&tdb, &[step]).await.unwrap_err();
+    assert!(
+        error
+            .lines()
+            .iter()
+            .any(|line| line.contains("/api/unlisted is not listed for kn-identity"))
+    );
+    assert_eq!(stored(&tdb).await, before);
+    assert_eq!(events(&tdb, ROUTES_RESOURCE).await.len(), 1);
+}
+
 /// Route check, finding 29: a policy set that fails strict validation fails the step and commits
 /// nothing; a changed set gets a new version and one event.
 #[sqlx::test(migrations = false)]
