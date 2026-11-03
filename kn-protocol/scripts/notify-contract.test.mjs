@@ -76,3 +76,27 @@ test('internal template responses are limited to three bounded variants', () => 
   assert.equal(responseSchema.properties.variants.maxItems, 3)
   assert.match(templateSchema.properties.variables.description, /256 KiB/)
 })
+
+test('GET projections allow exact sparse fields while POST guarantees the complete resource', () => {
+  const schema = read('schemas/notify/email-message.v1.schema.json')
+  ajv.addSchema(read('schemas/jsonapi/error-document.schema.json'))
+  ajv.addSchema(read('schemas/jsonapi/document.schema.json'))
+  ajv.addSchema(schema)
+  const sparse = ajv.getSchema(schema.$id)
+  const created = ajv.compile({ $ref: `${schema.$id}#/$defs/createdDocument` })
+  const id = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a00'
+  const resource = { type: 'email-messages', id, links: { self: `/acme/api/notify/email-messages/${id}` }, attributes: { status: 'QUEUED' } }
+  assert.equal(sparse(resource), true, JSON.stringify(sparse.errors))
+  assert.equal(created({ jsonapi: { version: '1.1' }, data: resource }), false)
+  const full = structuredClone(resource)
+  full.attributes = { to: 'ada@example.com', templateKey: 'user.invite', locale: 'en', subject: 'Hi', status: 'QUEUED', attempts: 0, lastError: null, source: 'api', createdAt: '2026-11-03T08:00:00Z', sentAt: null }
+  full.relationships = { record: { data: null }, sentBy: { data: null } }
+  assert.equal(created({ jsonapi: { version: '1.1' }, data: full }), true, JSON.stringify(created.errors))
+  delete resource.attributes
+  assert.equal(sparse(resource), true, JSON.stringify(sparse.errors))
+  resource.attributes = { body_html: 'SECRET' }
+  assert.equal(sparse(resource), false)
+  const record = ajv.compile({ $ref: `${schema.$id}#/$defs/recordIdentifier` })
+  assert.equal(record({ type: `a${'b'.repeat(99)}`, id }), true)
+  assert.equal(record({ type: 'invalid_collection', id }), false)
+})

@@ -2,16 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/notify/email-message.v1.schema.json",
   "title": "Email message v1 (the email-messages resource)",
-  "description": "One templated mail to one recipient, as kn-notify's `/api/notify/email-messages` answers it (kn-dev spec p2/07 → Public API). The resource is created `QUEUED` by a send and moves to `SENDING`, then `SENT` or `FAILED`; the same resources are the email log. Never served: the rendered parts, the variables, the idempotency key, the relay's Message-ID. `subject` is the rendered subject, which no secret variable can reach. `lastError` is a failure code (`RESERVED_RECIPIENT`, `RELAY_NOT_CONFIGURED`, `CREDENTIAL_UNAVAILABLE`, `RELAY_REJECTED`, `TOO_LARGE`, `ATTEMPTS_EXHAUSTED`, `TRANSIENT`) followed by `: ` and the relay's reply text, at most 500 characters, never an address or a secret. `source` is `api` for a public send, else the calling service. `record` is the linkage the sender gave, unverified; `sentBy` the user of an API send, null for a service. `$defs/create` is the send request, `$defs/document` a one-resource answer and `$defs/list` the log page.",
+  "description": "One templated mail to one recipient, as kn-notify's `/api/notify/email-messages` answers it (kn-dev spec p2/07 \u2192 Public API). The resource is created `QUEUED` by a send and moves to `SENDING`, then `SENT` or `FAILED`; the same resources are the email log. Never served: the rendered parts, the variables, the idempotency key, the relay's Message-ID. `subject` is the rendered subject, which no secret variable can reach. `lastError` is a failure code (`RESERVED_RECIPIENT`, `RELAY_NOT_CONFIGURED`, `CREDENTIAL_UNAVAILABLE`, `RELAY_REJECTED`, `TOO_LARGE`, `ATTEMPTS_EXHAUSTED`, `RELAY_TEMPORARY`, `CONNECTION_FAILED`, `TIMEOUT`, `TLS_FAILED`, `RELAY_PROTOCOL`) followed by `: ` and an allowlisted static explanation/numeric SMTP status; raw SMTP replies and transport error strings are never retained, at most 500 characters, never an address or a secret. `source` is `api` for a public send, else the calling service. `record` is the linkage the sender gave, unverified; `sentBy` the user of an API send, null for a service. `$defs/create` is the send request, `$defs/document` a one-resource answer and `$defs/list` the log page. GET sparse fieldsets may omit attributes and relationships; without fields, every documented member is returned. $defs/complete and $defs/createdDocument describe the full POST result.",
   "type": "object",
-  "required": ["type", "id", "attributes", "relationships", "links"],
+  "required": ["type", "id", "links"],
   "additionalProperties": false,
   "properties": {
     "type": { "const": "email-messages" },
     "id": { "type": "string", "format": "uuid" },
     "attributes": {
       "type": "object",
-      "required": ["to", "templateKey", "locale", "subject", "status", "attempts", "lastError", "source", "createdAt", "sentAt"],
       "additionalProperties": false,
       "properties": {
         "to": { "type": "string", "maxLength": 254 },
@@ -28,7 +27,6 @@
     },
     "relationships": {
       "type": "object",
-      "required": ["record", "sentBy"],
       "additionalProperties": false,
       "properties": {
         "record": {
@@ -71,7 +69,7 @@
       "required": ["type", "id"],
       "additionalProperties": false,
       "properties": {
-        "type": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,62}$" },
+        "type": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,99}$" },
         "id": { "type": "string", "format": "uuid" }
       }
     },
@@ -170,6 +168,75 @@
             "prev": { "type": ["string", "null"] },
             "next": { "type": ["string", "null"] }
           }
+        }
+      }
+    },
+    "complete": {
+      "description": "Full POST resource. GET may omit members through sparse fieldsets.",
+      "allOf": [
+        {
+          "$ref": "#"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "attributes",
+        "relationships",
+        "links"
+      ],
+      "properties": {
+        "attributes": {
+          "type": "object",
+          "required": [
+            "to",
+            "templateKey",
+            "locale",
+            "subject",
+            "status",
+            "attempts",
+            "lastError",
+            "source",
+            "createdAt",
+            "sentAt"
+          ]
+        },
+        "relationships": {
+          "type": "object",
+          "required": [
+            "record",
+            "sentBy"
+          ]
+        }
+      }
+    },
+    "createdDocument": {
+      "allOf": [
+        {
+          "$ref": "../jsonapi/document.schema.json#/$defs/resourceDocument"
+        }
+      ],
+      "type": "object",
+      "required": [
+        "jsonapi",
+        "data"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "jsonapi": {
+          "type": "object",
+          "required": [
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "const": "1.1"
+            }
+          }
+        },
+        "data": {
+          "$ref": "#/$defs/complete"
         }
       }
     }

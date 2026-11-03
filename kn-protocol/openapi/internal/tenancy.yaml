@@ -1,6 +1,6 @@
 # Internal tenancy API (spec p1/06 → Internal tenancy API; C11, C14, C20, Q5, Q9). Never routed by
 # the edge (it answers 404 for `/internal/**` and `/<slug>/internal/**`, slice p1/10). Each route
-# names its callers: kn-edge (slice p1/10) and kn-identity (slices p1/09a, p1/09b).
+# names its callers: kn-edge, kn-identity, and kn-notify (fresh tenant/principal reads, p2/07).
 openapi: 3.1.0
 info:
   title: Kelta Next internal tenancy
@@ -41,7 +41,9 @@ paths:
       summary: One tenant, any status.
       description: |
         Callers: kn-edge and kn-identity, refreshing one registry entry on a
-        `kn.config.tenants.changed.<id>` delivery.
+        `kn.config.tenants.changed.<id>` delivery. kn-notify reads this endpoint fresh for every
+        public/internal enqueue and public email-log request; it checks ACTIVE status and binds
+        the signed tenant id to the requested URL slug, without reading Core tables.
       parameters:
         - name: id
           in: path
@@ -67,8 +69,9 @@ paths:
       summary: The principal a request runs as.
       description: |
         Callers: kn-edge (slice p1/10: route check and principal cache) and kn-identity (status
-        check, Q5). The platform-admin grant is read from `platform_admin` by tenant id and user
-        id in a `PlatformTx`; `systemPermissions` never lists `MANAGE_TENANTS`, only
+        check, Q5), plus kn-notify's fresh active-user SEND_EMAIL/VIEW_EMAIL_LOG checks (p2/07).
+        kn-notify does not cache this principal. The platform-admin grant is read from
+        `platform_admin` by tenant id and user id in a `PlatformTx`; `systemPermissions` never lists `MANAGE_TENANTS`, only
         `platformAdmin` carries the grant.
 
         A caller that caches the answer drops the user's entry on `kn.inval.principal.<userId>`,

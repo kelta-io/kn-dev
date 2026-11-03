@@ -49,6 +49,7 @@ paths:
         - { name: 'filter[source]', in: query, required: false, schema: { type: string }, description: '`api` or a service name; one or a comma-separated list.' }
         - { name: 'filter[record]', in: query, required: false, schema: { type: string }, description: The id of the record the mail is about. }
         - { name: 'filter[recordType]', in: query, required: false, schema: { type: string }, description: 'The record''s collection name, with `filter[record]`.' }
+        - { name: 'fields[email-messages]', in: query, required: false, schema: { type: string }, description: 'Exactly the named log attributes/relationships; unknown names are INVALID_QUERY. An empty value selects none.' }
         - { name: sort, in: query, required: false, schema: { enum: [createdAt, -createdAt] }, description: 'Default `-createdAt`; ties by `id`.' }
         - { name: 'page[number]', in: query, required: false, schema: { type: integer, minimum: 1 } }
         - { name: 'page[size]', in: query, required: false, schema: { type: integer, minimum: 1 }, description: 'Default `query.page-size.default`, clamped to `query.page-size.max-http`.' }
@@ -78,7 +79,7 @@ paths:
             Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
           content:
             application/vnd.api+json:
-              schema: { $ref: '../../schemas/notify/email-message.v1.schema.json#/$defs/document' }
+              schema: { $ref: '../../schemas/notify/email-message.v1.schema.json#/$defs/createdDocument' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
@@ -105,6 +106,8 @@ paths:
       operationId: getEmailMessage
       summary: One message of the log.
       x-kn-caller: admin
+      parameters:
+        - { name: 'fields[email-messages]', in: query, required: false, schema: { type: string }, description: Exactly the named log attributes and relationships. }
       responses:
         '200':
           description: The message.
