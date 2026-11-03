@@ -100,7 +100,22 @@ impl Compiled {
         let mut profiles = BTreeMap::new();
         let mut tenant_entity = None;
         for row in rows {
+            let object = row
+                .as_object()
+                .ok_or_else(|| refused("tenant entity must be an object"))?;
+            if object.len() != 3 || !["uid", "attrs", "parents"].iter().all(|key| object.contains_key(*key)) {
+                return Err(refused("tenant entity has missing/unknown properties"));
+            }
+            if !row["attrs"].is_object() {
+                return Err(refused("tenant entity attributes must be an object"));
+            }
             let uid = &row["uid"];
+            if uid
+                .as_object()
+                .is_none_or(|uid| uid.len() != 2 || !uid.contains_key("type") || !uid.contains_key("id"))
+            {
+                return Err(refused("tenant entity uid has missing/unknown properties"));
+            }
             let kind = uid["type"]
                 .as_str()
                 .ok_or_else(|| refused("missing tenant entity type"))?;
@@ -757,6 +772,12 @@ mod tests {
         invalid.push(doc);
         let mut doc = fixture.doc(2, &["API_ACCESS"]);
         doc.input_hash = "A".repeat(64);
+        invalid.push(doc);
+        let mut doc = fixture.doc(2, &["API_ACCESS"]);
+        doc.entities[0]["tags"] = serde_json::json!({});
+        invalid.push(doc);
+        let mut doc = fixture.doc(2, &["API_ACCESS"]);
+        doc.entities[0]["uid"]["extra"] = serde_json::json!(true);
         invalid.push(doc);
         for doc in invalid {
             fixture.core.set_tenant_policy_document(fixture.tenant, doc);
