@@ -73,6 +73,12 @@ consumers when merging. The publisher verifies the checked-out SHA and uses the 
 Dockerfile build; it records source repository/revision OCI labels and the pushed digest.
 A full-SHA OCI transport tag is permitted by the release hold; digest-only publication is also
 permitted. Neither `latest` nor a version image alias nor a Git tag/release is created.
+CI evidence must attest the actual checked-out selected source commit. A green check attached
+to a pull-request head is not sufficient when that job checked out a synthetic merge ref with
+different contents. Accept a trusted main-push run for the exact source, or a trusted verification
+run that explicitly checks out and records that exact SHA; reject mismatched checkout evidence.
+Candidate publication records that verification run and the checked-out SHA alongside its digest.
+
 Publishing is a trusted main/manual workflow with repository-scoped package-write credentials,
 never untrusted pull-request execution with publishing secrets. Reusing an existing digest
 requires verified matching source labels; never overwrite evidence or guess provenance from
@@ -188,7 +194,7 @@ These are implementation obligations, not assertions that tests already exist or
 
 | Rules/change | Required test/evidence | Where |
 |---|---|---|
-| R1–R3, C1/C2 | Candidate fixtures: full-SHA happy path, missing service/library/image, branch/short ref, wrong tag/digest/OCI revision, dirty/untrusted source, recursive skew; released fixtures still pass and reject drift. | scripts/test_distribution.py + candidate publisher tests. |
+| R1–R3, C1/C2 | Candidate fixtures: full-SHA happy path, missing service/library/image, branch/short ref, wrong tag/digest/OCI revision, dirty/untrusted source, PR-head checks whose actual merge checkout differs, recursive skew; released fixtures still pass and reject drift. | scripts/test_distribution.py + candidate publisher tests. |
 | R2, C2 | Same commit mixed tag/rev and alternate rev spellings fail; all SDK crates and Core consumers one SourceID; lock/metadata mismatch and duplicate old/new sources fail; three npm subdirectory refs/lock resolutions mismatch fails. | distribution unit fixtures; actual locked metadata on candidate. |
 | R4 | Clean matching Node PROVENANCE accepted; dirty/wrong repo/commit/version-only archive rejected; actual installed NodeHTTP/PAT/ETag, strict NodeNext and CLI regression from SDK26. | SDK candidate regression + gate preflight evidence. |
 | R5/R6, C3 | Phase1 default and explicit Phase2 select consistent list/env/artifact paths; missing/invalid phase, unsafe path, KN_SLICES or omitted Phase2 suite refuses. | gate_test.sh, gate list/count tests and CI workflow checks. |
