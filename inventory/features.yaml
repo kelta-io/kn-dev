@@ -197,6 +197,7 @@
     - "kn-dev:acceptance/api/tests/field-type-records.spec.ts"
     - "kn-dev:acceptance/api/tests/field-types.spec.ts"
     - "kn-dev:acceptance/api/tests/picklists.spec.ts"
+    - "kn-dev:acceptance/api/tests/formulas.spec.ts"
   notes: |
     planned: slice p2/05
     Each entry's storage type and parameters are in spec p1/03 Appendix B. `CURRENCY` and `GEOLOCATION` need companion columns and `FORMULA` and `ROLLUP_SUMMARY` have no storage type (spec p1/03 Q3); `ENCRYPTED` stores `bytes`, `MULTI_PICKLIST` a `string` with `many`.
@@ -1094,6 +1095,7 @@
   docs: []
   tests:
     - "kn-acc:platform/tests/formulas.spec.ts › Formula fields › *"
+    - "kn-dev:acceptance/api/tests/formulas.spec.ts"
   notes: |
     finding: zero e2e coverage of formula fields (ROADMAP acceptance-oracle gap list).
     planned: platform/ — formula field values against the `@kelta/formula` vectors

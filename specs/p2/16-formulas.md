@@ -1,0 +1,239 @@
+# P2.16 — One formula engine and computed fields
+
+> **Status:** Spec approved by Craig, 2026-11-02 — ready to build; implementation and current native/WASM/stack validation remain.
+> **Repos:** kn-core, kn-sdk-web, kn-protocol · **Extractor session:** Phase 2 orchestration, 2026-11-02 · **Implementer session:** separate session required
+> **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`; spike d vectors record their original `ef881096` sources.
+
+## 1. Scope
+
+Inventory rows: `core.formula.formula-fields` and the FORMULA portion of
+`core.metadata.extended-field-types`. Depends on p2/05; uses built p2/08 graph/schema,
+p2/10 SDK and p2/14 access pipeline. One native Rust engine `core-formula`, the same engine
+built as `@kn/formula` WASM, computed field metadata/read values, and an editor check API.
+No stored computed column. Filtering/sorting/grouping/aggregation on formulas is refused
+until Phase 8's optional pgrx extension. Validation rules, flow consumers and rollups remain
+owned by p2/26, later flow slices and p2/27, but consume this engine rather than another parser.
+
+Reference prefixes: RC = `kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime`;
+W = `kelta-worker/src/main/java/io/kelta/worker`; WEB = `kelta-web/packages/formula/src`;
+DOC = `kelta-marketing/src/content/docs/data-model/formula-fields.md`.
+Spike paths are relative to `spikes/d-formula/`. The spike is conformance evidence and a possible
+implementation starting point, not an automatic approval of its entire public API.
+
+### Field definition and evaluation
+
+Seed field-types entry FORMULA, computed true, no storageType, alias/renderer `formula`, search
+none. A field gains `formula: {expression, returnType}` rather than generic fieldTypeConfig;
+returnType is TEXT, NUMBER or BOOLEAN, immutable after create. Expression must be nonblank.
+Defaults, required, unique/index, companions and user-provided record values are disallowed on
+formula fields. A submitted formula value fails 400 `computed` at its attribute pointer,
+even when equal to the computed value. Source writes and formula-definition edits do not
+materialize a column or rewrite existing records.
+
+Save-time checking compiles, resolves exact-case field names in this collection, infers result
+type, rejects unknown references, function/arity errors, impossible operand types and return
+mismatch, and rejects direct/transitive cycles. Nullable results are allowed for all return
+types. A formula referencing another formula reads that formula's computed value; dependency
+order is independent of fieldOrder. Changing a source field's type/name/deleting it must leave
+all dependants valid or fail atomically. Inactive source fields are invalid references.
+
+Use a single typed context builder: STRING/TEXT/picklist → text; integer/float/decimal and
+currency/percent → exact decimal from decimal text, not an intermediate f64; DATE → civil date;
+DATETIME → instant; BOOLEAN → bool; JSON/many values → opaque JSON; missing nullable value →
+null. Reference IDs are UUID text, never an implicit related-record fetch. No dotted navigation,
+network/database access, global variables, eval or user code. Formula field dependencies are
+record-local and published as p2/08 graph edges with restrict delete.
+
+Evaluate requested formulas and their dependency closure after row authorization and before
+sparse projection; omitted source attributes still contribute. Internal consumers can compute
+on final merged write values, but computed outputs never enter persisted attributes, history
+diffs or source record-change payloads. All top-level/included record reads and write responses
+use the same computation path. Evaluate only what the response needs. Source read denial
+suppresses the formula attribute and its diagnostics too, transitively; derived data must never
+reveal a source the caller cannot read. Row predicates still apply before evaluation. This is
+mandatory when p2/24 adds finer FLS, not an option for a formula creator to disable.
+
+Runtime data errors (division by zero, overflow, invalid regex/date) yield null for that
+formula and resource-level `meta.formulaErrors[field] = {code,message,position?}`; successful
+nullable results have no diagnostic. A dependant of an errored formula is null with code
+DEPENDENCY_ERROR. Other records/fields in the response remain readable. Diagnostics contain
+no source values. Blank/invalid definitions fail on save instead of becoming stored poison.
+No `#ERROR` sentinel in a typed numeric/boolean/text value. The API's data and errors top-level
+members are never mixed. Renderers show a clear computed-error state from resource meta.
+
+### Language, numbers and clock
+
+Adopt spike d RESULT.md §3 D-01–D-23 and all `vectors/*.vectors.json` as the language baseline,
+with the deliberate field/check boundaries below. The baseline is a Kelta Next decision, not a
+requirement for compatibility with either reference. These semantics run identically natively
+and in WASM:
+
+- Literals: decimal, single/double quoted strings, true/false/null; ASCII field identifiers.
+  Precedence: unary, multiply/divide, add/subtract, one nonassociative comparison, AND, OR.
+  Operators and aliases follow shared-parity vectors. String escaping takes the next character;
+  string length/positions/order use UTF-16 units. No implicit JavaScript inherited properties.
+- IF, AND, OR, BLANKVALUE, && and || evaluate lazily. Both branches are statically checked;
+  unevaluated branches produce no runtime errors. Builtin names are case insensitive, field
+  names case sensitive. Bool→number is a type error. VALUE accepts strict decimal strings with
+  surrounding ECMAScript whitespace; no hex, NaN, Infinity or Java numeric suffixes.
+- Decimal arithmetic uses rust_decimal's 96-bit coefficient, scale 0–28; division retains up to
+  28 fractional places with half-away-from-zero rounding when precision is exhausted. ROUND
+  uses half-away-from-zero. Overflow is an error, never infinity. Normalized text has no
+  exponent or trailing fractional zeros. Negative zero is zero. 0.1+0.2=0.3 is true.
+- Decimal JSON boundary matches p2/05: JSON number up to 15 significant digits, otherwise exact
+  normalized decimal string. Context schema identifies numeric strings as numeric; generic
+  strings remain text. Native and WASM expose the same value contract.
+- Preserve the explicit baseline null agreements: TEXT(null) and concatenation use `null`;
+  null arithmetic/comparison follows spike vectors (including null >= 0 true); ISBLANK and
+  BLANKVALUE are the explicit tools for blank logic. This is documented, tested behavior.
+- REGEX is full match with a linear-time Unicode engine, no backreferences/lookaround.
+  Invalid patterns are errors; all targets build the same feature profile. No regex provider
+  setting that changes the language on only one target.
+
+The engine takes explicit `{now,tz}`; there is no ambient clock/zone. Seed tenant-only runtime
+setting `formula.time-zone`, string, default UTC, accepting UTC, fixed ±HH:MM or a valid IANA
+zone. No user override for server business expressions. One request captures one instant,
+used by every record/formula; NOW returns it, TODAY is its date in tenant zone. Clients preview
+with the environment returned by the check API, not browser local time. Bundle the same tzdb
+revision in native/WASM; expose engineVersion and tzdbVersion in check/WASM metadata. A tzdb
+upgrade is a coordinated engine version change, tested on both targets.
+
+### Functions and type checking
+
+The 21 builtins are TODAY, NOW, ISBLANK, BLANKVALUE, IF, AND, OR, NOT, LEN, CONTAINS, UPPER,
+LOWER, TRIM, TEXT, VALUE, ROUND, ABS, MAX, MIN, REGEX, DATEDIFF. Baseline function coercions
+and minimum arity are vector-defined; extra arguments retain the baseline ignored behavior.
+Static analysis validates every supplied argument's references/syntax even when ignored.
+Numeric operators accept numeric or numeric-text values where baseline permits; dynamic text
+parsing is runtime checked. + yields text if either operand is text, otherwise numeric.
+IF and BLANKVALUE unify compatible branch types including null; incompatible known branches
+fail. TEXT permits any value; opaque JSON can convert to canonical JSON text, but cannot be
+ordered. Comparison returns boolean; ISBLANK accepts any type; Boolean operators use baseline
+truthiness, while evaluateBoolean requires an actual boolean result. Nullability propagates
+through the inferred type without silently claiming a nonnullable return.
+
+No public AST schema or serialized bytecode contract. @kn/formula exposes async initialization,
+compile(expression, fieldSchema?), check(...), extractFieldRefs(...), evaluate(compiled, values,
+environment), evaluateBoolean and evaluateMany; compiled handles are opaque, process-local,
+version-bound, disposable. Errors use {code,message,position?}, UTF-16 offset. Reads use own
+properties only. WASM batch evaluation preserves input order and returns independent value/error
+results per row. Node 24 and browser are supported; React is optional and separate. Host custom
+functions are deferred until a generic module extension can ship the same semantics to both
+targets; builtins cannot be overridden. Without fieldSchema, compile is the untyped expression-engine boundary used by generic
+consumers and conformance vectors: missing own keys evaluate as null per the baseline. With a
+schema, compile/check reject unknown fields and impossible types. Collection field saves and
+formula-checks always supply a schema; they cannot select permissive mode. Internal cache
+size and optimization flags are not a public compatibility contract.
+
+### Limits and check API
+
+Seed tenant runtime settings: formula.max-expression-bytes 65536 (1–1048576),
+formula.max-nesting 512 (1–512), formula.max-evaluation-steps 1000000 (1–10000000),
+formula.max-output-bytes 1048576 (1–16777216). Hard maxima are mechanism safety bounds;
+default budgets and stricter tenant choices are data. Check before allocation where possible;
+count VM steps and generated output, not just recursion. Engine uses supplied limits on both
+targets. Regex compiled size hard maximum 1 MiB. Limit exhaustion is a typed LIMIT error,
+never a panic or browser hang. Long flat chains do not recurse. No tenant-writable cache knobs.
+
+`POST /api/formula-checks` is a nonpersisted JSON:API resource creation; requires
+CUSTOMIZE_APPLICATION. Request type formula-checks, attributes expression, returnType,
+optional values (sample attributes); relationship collectionId → collections, optional fieldId → fields for an edit. The field must
+belong to the collection; the check substitutes this draft expression in its dependency graph
+without saving it (cycles can therefore be reported in the editor). Server loads
+only this tenant's collection definition; no record fetch. Response 201 with a fresh resource
+id, attributes valid, inferredType, nullable, fieldRefs (unique first-appearance order),
+diagnostics (ordered by position, then code), environment {now,tz} (now is RFC 3339 UTC with exactly millisecond precision), engineVersion, tzdbVersion,
+limits {maxExpressionBytes,maxNesting,maxEvaluationSteps,maxOutputBytes} and optional preview {value,error?}. Invalid expression/type produces valid:false and
+diagnostics, still 201; malformed envelope is 400, unauthorized 403, unknown/foreign collection
+404. No Location/GET/list/persistence/history for checks; Cache-Control:no-store. Diagnostics
+codes: SYNTAX, UNKNOWN_FIELD, UNKNOWN_FUNCTION, ARITY, TYPE, RETURN_TYPE, CYCLE, LIMIT;
+runtime codes DIVISION_BY_ZERO, OVERFLOW, INVALID_REGEX, INVALID_DATE, DEPENDENCY_ERROR.
+Saving a bad definition returns 400 FORMULA_INVALID at /data/attributes/formula, meta.diagnostics
+in this same shape. Change returnType returns 400 FORMULA_RETURN_TYPE_IMMUTABLE.
+
+Filter/sort/group/aggregate using formulas returns 400 INVALID_QUERY, source.parameter naming
+the offending query. Formula metadata advertises computed/readOnly, result schema and no
+query operators. A sparse read of only a formula still computes its hidden dependency closure.
+
+## 2. Behavior to keep
+
+| # | Rule | Reference |
+|---|---|---|
+| R1 | Computed formulas have no stored columns and always reflect current source values, including merged PATCH; caller cannot override computed output. | DOC Formula fields; W/listener/FormulaComputeHook.java:28-47,117-160 |
+| R2 | Arithmetic, text, logic, field references and all 21 functions obey the language baseline; native/WASM never diverge. | WEB/{parser,builtins,FormulaEvaluator}.ts; spike RESULT.md §2–3 and vectors |
+| R3 | Formula dependencies evaluate in topological order; cycle/invalid reference definitions fail atomically. | W/listener/FormulaComputeHook.java:35-40; dependency extraction at :140-160 |
+| R4 | TEXT/NUMBER/BOOLEAN return type stays immutable; formula filtering/sorting are unsupported. | DOC Formula fields; RC/query/DefaultQueryEngine.java:1053-1097 |
+| R5 | Runtime expression failures are visible per field without failing the whole record/list. | RC/query/DefaultQueryEngine.java:1073-1097; W/listener/FormulaComputeHook.java:43-47 |
+| R6 | The same engine supports validation/editor use, field extraction, boolean evaluation and batch evaluation. | WEB/index.ts; spike RESULT.md §1,5 |
+| R7 | Field metadata/options remain tenant-scoped and use generic write permission, outbox/ConfigChanged and config history; edits affect all replicas. | Existing p1/03, p1/07, p2/08 contracts; W/listener/FieldConfigEventPublisher.java |
+| R8 | Sparse fields, includes and write responses compute identically and preserve row authorization and denied-source confidentiality. | RC/query/DefaultQueryEngine.java:208,1053; p2/14 access pipeline; reference gap fixed C6 |
+
+## 3. Deliberate changes
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | One engine compiled native/WASM; adopt spike D-01–D-23 (decimal, lazy guards, explicit zone, linear regex, typed errors, bounded nesting, own-key context). | yes | Server/preview agree; reference differences and bugs are recorded in spike RESULT §3. |
+| C2 | Save-time schema type/reference/cycle checks and immutable returnType, nonblank expression; invalid draft checked via formula-checks. | yes | Editors find mistakes before production reads fail. |
+| C3 | Runtime null plus resource meta.formulaErrors replaces #ERROR sentinel and inconsistent numeric fallback. | yes | Preserve typed values and distinguish legitimate null from failure. |
+| C4 | Formula config has a closed schema, graph dependencies and explicit readOnly/computed metadata; no recompute jobs or materialized outputs. | yes | Generic metadata tools see one truthful dependency graph. |
+| C5 | Decimal output preserves exact values across JSON/WASM; tenant zone/environment and data-driven budgets supplied explicitly. | yes | No browser rounding or local-zone drift; bounded execution. |
+| C6 | Derived field suppression follows denied source dependencies transitively; diagnostics never leak source values. | yes | Formulas cannot bypass field access. |
+| C7 | Opaque compiled handles replace public reference AST/custom-function override APIs; formula-checks is JSON:API 1.1. | yes | Stable small API without duplicating evaluator implementation or Java DTOs. |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| FormulaToSqlTranslator and expression filters/sorts | Dead reference translation; Phase 8 pgrx, not approximated SQL | spike RESULT.md §7 item 17; DOC filter/sort restriction |
+| FormulaRecomputeService's discarded results | Nothing persisted; current-read computation suffices | spike RESULT.md §5; W/service/FormulaRecomputeService.java |
+| Separate TS evaluator, #ERROR value sentinel, arbitrary built-in overrides | Replaced C1/C3/C7 | WEB/FormulaEvaluator.ts; spike RESULT.md §3 |
+| Extra date/format/CASE functions, remote lookup expressions | Additive future language/version work, no current supported job removed | spike RESULT.md §7 item 16 |
+
+## 5. Open questions
+
+Craig review recommendations: adopt spike's exact-decimal/lazy/Unicode regex baseline and
+explicit tenant zone; preserve its tested null conventions; use null plus structured per-field
+errors rather than #ERROR; reject invalid/cyclic definitions at save; defer custom host
+functions/public AST. These recommendations make the design concrete. The most visible product
+choice is the error representation: recommend structured meta so numeric fields stay numeric.
+No Java shape or implementation library decision needs product approval.
+
+## 6. Test map
+
+All new HTTP cases are acceptance/api/tests/formulas.spec.ts, forSlice('p2/16'). Engine vectors
+must also run natively and in the shipped WASM package in implementation CI; merely testing the
+old spike does not pass this slice. Vector harnesses supply explicit budgets where a vector
+intentionally exceeds tenant defaults (the long-chain probe), and separately assert default
+budgets reject oversized input. Field-specific save/check rules are tested at their typed
+boundary rather than rewriting generic language-vector expectations.
+
+| Rule/change | Test / required implementation check | Where |
+|---|---|---|
+| R1, R3, C4 | computed values and dependency order survive source PATCH; caller cannot inject computed values | black-box |
+| R2, C1, C5 | lazy guards and decimal values; full four vector files plus Java ports | black-box; core-formula native and @kn/formula Node/browser CI |
+| R3, C2 | invalid references/types/cycles fail before mutation | black-box |
+| R4 | immutable return type and rejected formula queries | black-box |
+| R5, C3 | runtime error is typed null with per-resource diagnostics | black-box |
+| R6, C7 | editor checks return diagnostics and preview without storing records | black-box; WASM batch/opaque-handle/disposal unit tests |
+| R7 | metadata edits affect existing records; isolation and permission checks | black-box; outbox rollback/ConfigChanged internal tests |
+| R8, C6 | sparse formula reads resolve dependencies; denied-source transitive suppression | black-box sparse; kn-core access-pipeline unit tests, FLS suite when p2/24 lands |
+| C5 | deterministic tenant-zone preview and exact decimal string | black-box; native/WASM timezone/DST/precision/budget vectors |
+| C2, C4 | item schema and graph edges, reference/type-change guards | metadata-contract generic schema suite; kn-core graph validator unit tests |
+
+## 7. Contracts touched
+
+kn-protocol first: formula.v1.schema.json (field config), formula-diagnostic.v1.schema.json,
+formula-checks JSON:API request/response OpenAPI, field-types entry schema (computed:true forbids storageType; physical entries require storageType), generated
+result/readonly/operator metadata and resource meta.formulaErrors. Expression dependencies
+are derived by the shared compiler into exact fields graph edges (not regex-scanned names).
+Settings definitions enter core's formula namespace ownership; environment metadata is one
+schema consumed by native/WASM. No new event type; config changes use existing ConfigChanged.
+Typed SDK consumes generated schemas and resource meta. No handwritten admin/formula endpoint
+client beyond generic records transport; @kn/formula is the compute package, not an HTTP client.
+
+## 8. Docs to update
+
+Implementer updates core metadata/query/formula docs, protocol schemas/OpenAPI, SDK/WASM build
+and editor docs, native/WASM conformance CI, inventory completion after deployed checks, suite
+README and this status. Native tests must not be called WASM proof. No tags/releases until
+Phase 2 completes. Craig reviews this spec before a different session implements it.

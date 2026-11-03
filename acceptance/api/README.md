@@ -70,6 +70,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 
 | Test | Inventory rows |
 |---|---|
+| `tests/formulas.spec.ts` | `core.formula.formula-fields`, `core.metadata.extended-field-types` |
 | `tests/picklists.spec.ts` | `core.metadata.picklists`, `core.metadata.extended-field-types` |
 | `tests/tenants.spec.ts` | `core.tenancy.tenants` |
 | `tests/users.spec.ts` | `core.identity-data.users` |
@@ -690,3 +691,10 @@ KN_PHASE=2 npx playwright test tests/jsonapi-conformance.spec.ts                
 `tests/picklists.spec.ts` adds nine black-box cases gated with `forSlice('p2/15')`.
 Typecheck/list validation only; not run against an implemented stack. Member/isolation case
 requires MEMBER_TOKEN and TENANT_B credentials. Craig approved the spec on 2026-11-02; implementation is pending.
+
+### Slice p2/16 (draft)
+
+Ten HTTP cases in `tests/formulas.spec.ts` use `forSlice('p2/16')`. Typecheck and test
+discovery are extraction checks; no deployed implementation pass is claimed. The permission
+case needs MEMBER_TOKEN and TENANT_B credentials. Native and shipped WASM conformance
+vectors remain implementation checks, not satisfied by the historical spike.
