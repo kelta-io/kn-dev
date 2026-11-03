@@ -266,8 +266,26 @@ prerequisite [SDK #31](https://github.com/kelta-io/kn-sdk-web/pull/31) merged as
 `16161f9a016c239bd3da98e658762ec98694584c` after clean applicable CI.
 
 Runtime read/write projection and the check endpoint remain in draft
-[Core #87](https://github.com/kelta-io/kn-core/pull/87), with CI pending. The shared editor
-is local work, including passing local unit and targeted browser checks; it is not a merged
-shell feature. Field setup integration and deployed slice acceptance remain outstanding. The cumulative Phase 2
+[Core #87](https://github.com/kelta-io/kn-core/pull/87), with native CI repairs pending after the first complete run exposed nine failures. It is
+not eligible to merge while required checks fail or remain pending.
+
+The shared controlled editor [SDK #32](https://github.com/kelta-io/kn-sdk-web/pull/32)
+merged as `372b9fb13bc34cb07d8652456565335183c6d443` after
+[CI 41639823143](https://github.com/kelta-io/kn-sdk-web/actions/runs/41639823143):
+459 unit tests and 24 browser tests passed, plus types, lint, builds and the required aggregate.
+Checks use the generated API contract. Explicit preview loads exact WASM under CSP/Trusted
+Types, compares local results/diagnostics to Core, and refuses mismatched or missing authority.
+Independent review findings on computed classification, disabled Retry and malformed responses
+were fixed and re-reviewed before merge. These browser tests use a fixture API and actual WASM;
+they do not prove the deployed Core endpoint or shell flow.
+
+The dependency prerequisite [shell #30](https://github.com/kelta-io/kn-shell/pull/30)
+merged as `bb4444a6843d3baf5369ca31c0d61cb2b1eb1a86`, pinning all four SDK packages to
+that same source. Its TypeScript/image/aggregate CI passed. Local verification passed339 unit
+tests,17 bundle/catalog checks, startup tests, frozen install and production builds; the checked
+end-user graph is733295/750000 bytes. This adds shared wiring/catalog, not field setup.
+
+Field setup integration, computed-value display/diagnostics and deployed slice acceptance
+remain outstanding. The cumulative Phase 2
 gate has not run. Final source candidates must be verified again at their selected commits;
 this evidence does not authorize tags or releases.
