@@ -87,6 +87,16 @@ jobs:
         env:
           KN_UPDATE_DOCS: "1"
         run: cargo test --locked -p kn-core --test metadata_docs
+      - name: Generate wiring snapshot
+        timeout-minutes: 10
+        env:
+          INSTA_UPDATE: always
+        run: cargo test --locked -p kn-core --lib wiring::tests::bindings
+      - name: Generate router snapshot
+        timeout-minutes: 10
+        env:
+          INSTA_UPDATE: always
+        run: cargo test --locked -p kn-core --lib routes::tests::route_table
       - name: Collect reviewable patch
         if: always()
         run: |
