@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/message-template-variants.v1.schema.json",
   "title": "Message template variants v1 (GET /internal/message-templates/{tenantId}/{key})",
-  "description": "Core returns only the 1\u20133 requested locale candidates of a template key, compared case-insensitively, in the tenant transaction. Authored locale spelling is retained. No unfiltered reads. Each html/text source is at most 512KiB, variables schema at most 256KiB compact JSON; the caller caps streamed response bytes at 24MiB before JSON decoding. version is the committed metadata history version. 404 when no candidate exists.",
+  "description": "Core returns only the 1\u20133 requested locale candidates of a template key, compared case-insensitively, in the tenant transaction. Authored locale spelling is retained. No unfiltered reads. Each html/text source is at most 512KiB, variables schema at most 256KiB compact JSON; the caller caps streamed response bytes at 24MiB before JSON decoding. version is the committed metadata history version. 404 when no candidate exists. Core revalidates stored variants against compiled packaged secret classifications before returning them; an unsafe stored override answers 503 SERVICE_UNAVAILABLE without source content.",
   "type": "object",
   "required": [
     "key",

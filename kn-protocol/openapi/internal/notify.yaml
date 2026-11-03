@@ -84,6 +84,11 @@ paths:
           description: A missing or wrong internal token.
         '404':
           description: No matching variant among the candidates, or no such tenant.
+        '503':
+          description: Template configuration is unavailable, including an unsafe existing override. No template source or variable values appear in the error.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
 components:
   securitySchemes:
     internalToken:
