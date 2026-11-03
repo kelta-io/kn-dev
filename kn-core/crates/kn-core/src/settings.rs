@@ -409,6 +409,11 @@ pub fn tasks_with_authorization(
                         .subscribe(&nats, CONFIG_CONSUMER, broadcast(&settings), &subscribed)
                         .await?;
                     let subscription = subscription.with_backstop(backstop(&settings));
+                    let subscription = if authorization.is_some() {
+                        subscription.with_initial_reload()
+                    } else {
+                        subscription
+                    };
                     let initial = initial_dispatch.clone();
                     let subscription = subscription.with_resynchronized(Arc::new(move || initial.cancel()));
                     let subscription = match &authorization {
