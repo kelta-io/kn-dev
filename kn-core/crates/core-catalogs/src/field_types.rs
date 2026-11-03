@@ -172,6 +172,18 @@ pub enum SearchMode {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schemars(title = "A field-types record (spec p1/03 → Kernel contract, Field-type catalog contract)")]
+#[schemars(extend(
+    "if" = serde_json::json!({"required":["computed"],"properties":{"computed":{"const":true}}}),
+    "then" = serde_json::json!({
+        "not":{"required":["storageType"]},
+        "properties":{
+            "storageConfig":{"type":"null"}, "validation":{"type":"null"}, "schema":{"type":"null"},
+            "companions":{"type":["array","null"],"maxItems":0}, "relationship":{"type":"null"},
+            "unique":{"enum":[false,null]}, "search":{"enum":["none",null]}
+        }
+    }),
+    "else" = serde_json::json!({"required":["storageType"]})
+))]
 pub struct FieldTypeEntry {
     /// The catalog key, today's `FieldType` name; the natural key.
     #[schemars(regex(pattern = r"^[A-Z][A-Z0-9_]*$"), length(max = 50))]
@@ -183,8 +195,13 @@ pub struct FieldTypeEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 500))]
     pub description: Option<String>,
-    /// The storage type it is built on.
-    pub storage_type: StorageType,
+    /// A computed logical entry has no physical storage type.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub computed: bool,
+    /// The physical storage type; absent only for a computed entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "StorageType")]
+    pub storage_type: Option<StorageType>,
     /// The storage parameters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_config: Option<StorageConfig>,
@@ -258,14 +275,47 @@ impl FieldTypeEntry {
     /// only on a `json` entry and compiling against the subset, and the same for each companion.
     pub fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
-        for p in config_problems(self.storage_type, self.storage_config.as_ref()) {
+        if self.computed {
+            if self.storage_type.is_some() {
+                problems.push("computed entries have no storageType".to_owned());
+            }
+            if self.storage_config.is_some() {
+                problems.push("computed entries have no storageConfig".to_owned());
+            }
+            if !self.companions().is_empty() {
+                problems.push("computed entries have no companions".to_owned());
+            }
+            if self.relationship.is_some() {
+                problems.push("computed entries have no relationship".to_owned());
+            }
+            if self.is_unique() {
+                problems.push("computed entries cannot be unique".to_owned());
+            }
+            if self.search.is_some_and(|mode| mode != SearchMode::None) {
+                problems.push("computed entries cannot be searched".to_owned());
+            }
+            if self.validation.is_some() || self.schema.is_some() {
+                problems.push("computed entries have no storage validation or schema".to_owned());
+            }
+        } else if self.storage_type.is_none() {
+            problems.push("stored entries require storageType".to_owned());
+        }
+        for p in self
+            .storage_type
+            .into_iter()
+            .flat_map(|storage| config_problems(storage, self.storage_config.as_ref()))
+        {
             problems.push(format!("storageConfig: {p}"));
         }
-        for p in self.type_rules().problems(self.storage_type) {
+        for p in self
+            .storage_type
+            .into_iter()
+            .flat_map(|storage| self.type_rules().problems(storage))
+        {
             problems.push(format!("validation: {p}"));
         }
         if let Some(schema) = &self.schema {
-            if self.storage_type == StorageType::Json {
+            if self.storage_type == Some(StorageType::Json) {
                 for p in json_schema::check_schema(schema, CHECK_BACKTRACK_LIMIT) {
                     problems.push(p);
                 }
@@ -363,8 +413,8 @@ fn config_problems(storage: StorageType, config: Option<&StorageConfig>) -> Vec<
 
 impl FieldTypeEntry {
     /// The Postgres column type of a field of this type.
-    pub fn column_type(&self) -> String {
-        self.storage_type.column_type(&self.config())
+    pub fn column_type(&self) -> Option<String> {
+        self.storage_type.map(|storage| storage.column_type(&self.config()))
     }
 }
 
@@ -387,13 +437,13 @@ impl FieldTypeCatalog {
                 problems.push(format!("field type {}: {p}", entry.key));
             }
             match (entry.storage_type, entry.relationship) {
-                (StorageType::Reference, None) => {
+                (Some(StorageType::Reference), None) => {
                     problems.push(format!(
                         "field type {}: a reference entry needs a relationship",
                         entry.key
                     ));
                 }
-                (t, Some(_)) if t != StorageType::Reference => {
+                (t, Some(_)) if t != Some(StorageType::Reference) => {
                     problems.push(format!(
                         "field type {}: only a reference entry has a relationship",
                         entry.key
@@ -462,3 +512,7 @@ impl FieldTypeCatalog {
 
 #[cfg(test)]
 mod tests;
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}

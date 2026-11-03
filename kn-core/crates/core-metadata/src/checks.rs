@@ -342,7 +342,9 @@ pub async fn schema_problems(
             continue;
         };
         for field in &collection.fields {
-            let expected = field.column_type();
+            let Some(expected) = field.column_type() else {
+                continue;
+            };
             match columns.get(&field.column) {
                 None => problems.push(format!(
                     "collection {}: field {}: column {}.{} does not exist",

@@ -149,9 +149,16 @@ impl Field {
         &self.spec.name
     }
 
-    /// The entry's storage type.
+    /// The logical validation representation. Computed fields have no physical storage type.
     pub fn storage(&self) -> StorageType {
-        self.entry.storage_type
+        self.entry
+            .storage_type
+            .unwrap_or_else(|| match self.spec.formula.as_ref().map(|formula| formula.return_type) {
+                Some(crate::spec::FormulaReturnType::Text) => StorageType::Text,
+                Some(crate::spec::FormulaReturnType::Number) => StorageType::Decimal,
+                Some(crate::spec::FormulaReturnType::Boolean) => StorageType::Boolean,
+                None => StorageType::Json,
+            })
     }
 
     /// The entry's storage parameters.
@@ -193,7 +200,7 @@ impl Field {
     }
 
     /// The Postgres column type.
-    pub fn column_type(&self) -> String {
+    pub fn column_type(&self) -> Option<String> {
         self.entry.column_type()
     }
 
@@ -922,6 +929,33 @@ fn resolve(
             ));
             continue;
         };
+        if entry.computed != field.formula.is_some() {
+            report(format!(
+                "field {fname}: formula configuration is required only on computed entries"
+            ));
+        }
+        if let Some(formula) = &field.formula {
+            if formula.expression.trim().is_empty() || formula.expression.len() > 1_048_576 {
+                report(format!(
+                    "field {fname}: formula expression must be nonblank and at most 1048576 bytes"
+                ));
+            }
+            if field.required == Some(true)
+                || field.unique
+                || field.default.is_some()
+                || field.reference.is_some()
+                || field.validation.is_some()
+                || field.enum_values.is_some()
+                || field.picklist.is_some()
+                || field.schema.is_some()
+                || field.schema_from.is_some()
+                || field.type_config.is_some()
+            {
+                report(format!(
+                    "field {fname}: computed fields cannot have stored-value constraints, defaults or references"
+                ));
+            }
+        }
         if matches!(field.type_key.as_str(), "PICKLIST" | "MULTI_PICKLIST") != field.picklist.is_some() {
             report(format!(
                 "field {fname}: picklist configuration is required only on PICKLIST and MULTI_PICKLIST"
@@ -953,7 +987,7 @@ fn resolve(
             // Spec p2/08: a STRING field may reference an item by natural key, or a platform
             // row; P11 (core-metadata) checks its target.
             (None, Some(reference)) => {
-                if entry.storage_type != StorageType::String {
+                if entry.storage_type != Some(StorageType::String) {
                     report(format!(
                         "field {fname}: only a reference field or a STRING field has a reference"
                     ));
@@ -1019,7 +1053,8 @@ fn resolve(
                         key: format!("{}.{}", entry.key, companion.suffix),
                         display_name: companion.display_name.clone(),
                         description: None,
-                        storage_type: companion.storage_type,
+                        computed: false,
+                        storage_type: Some(companion.storage_type),
                         storage_config: companion.storage_config.clone(),
                         validation: companion.validation.clone(),
                         companions: None,

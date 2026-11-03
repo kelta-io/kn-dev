@@ -34,7 +34,8 @@ pub use registry::{
     AuthorizationVersion, Collection, Field, Origin, Pattern, SystemCollectionRegistry, ToMany, UniqueKey, to_many_of,
 };
 pub use spec::{
-    CollectionSpec, FieldSpec, Kind, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, SchemaFromSpec, Tenancy, Within,
+    CollectionSpec, FieldSpec, FormulaReturnType, FormulaSpec, Kind, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec,
+    SchemaFromSpec, Tenancy, Within,
 };
 
 /// Picklist configuration and validation (p2/15).

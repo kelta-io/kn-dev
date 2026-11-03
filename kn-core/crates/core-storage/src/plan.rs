@@ -48,7 +48,7 @@ pub enum PlanError {
 
 /// The column type of a field of `entry`, if Phase 1 stores it.
 pub fn column_type(entry: &FieldTypeEntry) -> Option<ColumnType> {
-    ColumnType::from_catalog(&entry.column_type())
+    entry.column_type().and_then(|name| ColumnType::from_catalog(&name))
 }
 
 /// The table a reference to collection `target` points at: a system collection's table in
@@ -86,6 +86,9 @@ pub fn column_plans(
     let entry = catalog
         .get(&field.type_key)
         .ok_or_else(|| PlanError::UnknownType(field.type_key.clone()))?;
+    if entry.computed {
+        return Ok(Vec::new());
+    }
     let column_type = column_type(entry).ok_or_else(|| PlanError::UnknownType(field.type_key.clone()))?;
     let reference = match entry.relationship {
         None => None,
@@ -123,6 +126,9 @@ pub fn companion_column(column: &str, suffix: &str) -> String {
 
 /// The columns a field of `entry` stores in, its own first.
 pub fn columns_of(entry: &FieldTypeEntry, column: &str) -> Vec<String> {
+    if entry.computed {
+        return Vec::new();
+    }
     std::iter::once(column.to_owned())
         .chain(entry.companions().iter().map(|c| companion_column(column, &c.suffix)))
         .collect()
