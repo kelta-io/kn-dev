@@ -198,7 +198,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let dispatcher = realtime::follow(
         settings::follow_authorization(
             settings::follow_quotas(
-                settings::authorization_dispatcher(&settings, &tenants, &collections, &authorization),
+                settings::authorization_dispatcher(&settings, &tenants, &collections, &authorization, &realtime),
                 &quotas,
             ),
             &authorization,
@@ -259,6 +259,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         Some(settings::AuthorizationStartup {
             authorization,
             relay: relay.clone(),
+            realtime: realtime.clone(),
         }),
     );
     let (realtime_startup, realtime_background) = realtime.tasks(nats.clone(), settings::broadcast(&settings));

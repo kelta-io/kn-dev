@@ -210,6 +210,35 @@ impl TenantAuthorization {
 
     /// A decision is covered by the invalidation read lock and checks the immutable stamp
     /// carried by the resolved collection, including the local follower epoch.
+    pub fn decision(
+        &self,
+        principal: &Principal,
+        stamp: AuthorizationVersion,
+        collection: &core_model::Collection,
+        action: Action,
+    ) -> Option<bool> {
+        let Some(generation) = i64::try_from(stamp.generation).ok().and_then(Generation::new) else {
+            return Some(false);
+        };
+        let metadata = MetadataVersion {
+            generation,
+            input_hash: crate::snapshot::InputHash(stamp.input_hash),
+        };
+        self.snapshots.with_current(principal.tenant_id, metadata, |bundle| {
+            bundle.metadata.version == stamp
+                && bundle.served.get(collection.name()).is_some_and(|(id, expected)| {
+                    same_metadata(expected, collection)
+                        && if matches!(action, Action::Read) {
+                            bundle.compiled.read_allowed(principal, *id).unwrap_or(false)
+                        } else {
+                            bundle.compiled.allowed(principal, *id, action).unwrap_or(false)
+                        }
+                })
+        })
+    }
+
+    /// A fail-closed write/metadata predicate; read scopes use decision to preserve temporary
+    /// unavailability separately from a stable deny during realtime recomputation.
     pub fn allowed(
         &self,
         principal: &Principal,
@@ -217,6 +246,15 @@ impl TenantAuthorization {
         collection: &core_model::Collection,
         action: Action,
     ) -> bool {
+        self.decision(principal, stamp, collection, action).unwrap_or(false)
+    }
+
+    /// A realtime read scope was already admitted at this immutable bundle. Invalidation,
+    /// loss, a new fingerprint or a changed field definition ends that admission lease.
+    pub fn current(&self, tenant: TenantId, collection: &core_model::Collection) -> bool {
+        let Some(stamp) = collection.authorization_version else {
+            return false;
+        };
         let Some(generation) = i64::try_from(stamp.generation).ok().and_then(Generation::new) else {
             return false;
         };
@@ -225,16 +263,12 @@ impl TenantAuthorization {
             input_hash: crate::snapshot::InputHash(stamp.input_hash),
         };
         self.snapshots
-            .with_current(principal.tenant_id, metadata, |bundle| {
+            .with_current(tenant, metadata, |bundle| {
                 bundle.metadata.version == stamp
-                    && bundle.served.get(collection.name()).is_some_and(|(id, expected)| {
-                        same_metadata(expected, collection)
-                            && if matches!(action, Action::Read) {
-                                bundle.compiled.read_allowed(principal, *id).unwrap_or(false)
-                            } else {
-                                bundle.compiled.allowed(principal, *id, action).unwrap_or(false)
-                            }
-                    })
+                    && bundle
+                        .served
+                        .get(collection.name())
+                        .is_some_and(|(_, expected)| same_metadata(expected, collection))
             })
             .unwrap_or(false)
     }

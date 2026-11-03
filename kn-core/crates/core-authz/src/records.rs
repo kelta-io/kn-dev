@@ -168,7 +168,11 @@ impl Gate for RecordGate {
     ) -> BoxFuture<'a, Result<RecordCaller, ApiError>> {
         Box::pin(async move {
             let Some(user) = identity.user else {
-                return Ok(RecordCaller::Anonymous);
+                return if self.authorization.is_some() {
+                    Err(ApiError::unauthorized())
+                } else {
+                    Ok(RecordCaller::Anonymous)
+                };
             };
             let read = principal::read(tx, user.id, user.platform_admin)
                 .await
@@ -198,9 +202,13 @@ impl Gate for RecordGate {
     }
 
     fn holds(&self, caller: &RecordCaller, permission: &str) -> bool {
+        self.permission_result(caller, permission).unwrap_or(false)
+    }
+
+    fn permission_result(&self, caller: &RecordCaller, permission: &str) -> Result<bool, ApiError> {
         if let Some(authorization) = &self.authorization {
             let RecordCaller::User(principal) = caller else {
-                return false;
+                return Ok(false);
             };
             return authorization
                 .with_input(principal.tenant_id, |input| {
@@ -215,9 +223,9 @@ impl Gate for RecordGate {
                             }
                         })
                 })
-                .unwrap_or(false);
+                .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"));
         }
-        matches!(caller, RecordCaller::User(principal) if principal.has(permission))
+        Ok(matches!(caller, RecordCaller::User(principal) if principal.has(permission)))
     }
 
     fn subject(&self, identity: &Identity) -> Option<Uuid> {
@@ -226,6 +234,24 @@ impl Gate for RecordGate {
 
     fn credential(&self, identity: &Identity) -> Option<Credential> {
         identity.credential.clone()
+    }
+
+    fn refresh_identity<'a>(&'a self, identity: &'a Identity) -> BoxFuture<'a, Result<Option<Identity>, ApiError>> {
+        Box::pin(async move {
+            let mut refreshed = identity.clone();
+            if let Some(user) = &mut refreshed.user {
+                user.platform_admin = principal::grant_held(&self.db, refreshed.tenant.id, user.id)
+                    .await
+                    .map_err(|error| ApiError::busy(&error.to_string()))?;
+            }
+            Ok(Some(refreshed))
+        })
+    }
+
+    fn current(&self, identity: &Identity, collection: &Collection) -> bool {
+        self.authorization.as_ref().is_none_or(|authorization| {
+            identity.user.is_some() && authorization.current(identity.tenant.id, collection)
+        })
     }
 
     fn authorization(&self, caller: &RecordCaller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {

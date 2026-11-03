@@ -129,6 +129,11 @@ pub trait Gate: Send + Sync + 'static {
     /// `API_ACCESS` re-check, spec p2/02 → Scope changes).
     fn holds(&self, caller: &Self::Caller, permission: &str) -> bool;
 
+    /// Keeps temporary authorization unavailability distinct from a current permission deny.
+    fn permission_result(&self, caller: &Self::Caller, permission: &str) -> Result<bool, ApiError> {
+        Ok(self.holds(caller, permission))
+    }
+
     /// The verified identity's user; `None` for an anonymous caller.
     fn subject(&self, identity: &Self::Identity) -> Option<Uuid>;
 
@@ -139,6 +144,21 @@ pub trait Gate: Send + Sync + 'static {
     /// The actor the caller's writes stamp; `None` for a caller who may not write at all (an
     /// anonymous caller an access hook admitted for a read), which answers `401`.
     fn actor(&self, caller: &Self::Caller) -> Option<Actor>;
+
+    /// Refreshes independently verified identity facts before opening a read transaction
+    /// (realtime recomputation must not retain a revoked platform-admin fact).
+    fn refresh_identity<'a>(
+        &'a self,
+        _identity: &'a Self::Identity,
+    ) -> BoxFuture<'a, Result<Option<Self::Identity>, ApiError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Whether a previously admitted immutable read scope still belongs to a usable bundle.
+    /// Called again before realtime notification delivery; it performs no I/O/cache fill.
+    fn current(&self, _identity: &Self::Identity, _collection: &Collection) -> bool {
+        true
+    }
 
     /// Immutable evidence constructed by the verified authentication gate for this caller.
     /// Framework gates without a user authorization stage return none.
@@ -457,13 +477,15 @@ pub async fn read_decisions<G: Gate>(
     names: &[String],
     permission: &str,
 ) -> Result<ReadDecisions, ApiError> {
+    let refreshed = gate.refresh_identity(identity).await?;
+    let identity = refreshed.as_ref().unwrap_or(identity);
     let scope = gate.scope(identity);
     let mut answers: Vec<Option<Result<ReadDecision, ApiError>>> = names.iter().map(|_| None).collect();
     let mut holds = false;
     for fresh in [Fresh::Registry, Fresh::Database { lock: false }] {
         let mut tx = db.begin_tenant_read(&scope).await.map_err(db_error)?;
         let caller = gate.caller(identity, &mut tx).await?;
-        holds = gate.holds(&caller, permission);
+        holds = gate.permission_result(&caller, permission)?;
         for (name, answer) in names.iter().zip(answers.iter_mut()) {
             if answer.is_some() {
                 continue;

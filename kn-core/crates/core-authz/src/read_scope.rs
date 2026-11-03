@@ -74,7 +74,10 @@ pub fn cedar_access(
         Operation::Update => crate::access::Action::Edit,
         Operation::Delete => crate::access::Action::Delete,
     };
-    if !authorization.allowed(principal, stamp, collection, action) {
+    let allowed = authorization
+        .decision(principal, stamp, collection, action)
+        .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))?;
+    if !allowed {
         return Err(denied());
     }
     Ok(ReadScope::from_access_stage(None, None))
