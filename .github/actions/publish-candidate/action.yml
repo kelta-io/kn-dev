@@ -76,8 +76,8 @@ runs:
         local_image="kn-candidate-$suffix"
         agent_pid=
         cleanup() {
-          docker image rm "$local_image" > /dev/null 2>&1 || true
-          if [[ -n "${remote_image:-}" ]]; then docker image rm "$remote_image" > /dev/null 2>&1 || true; fi
+          timeout 30 docker image rm "$local_image" > /dev/null 2>&1 || true
+          if [[ -n "${remote_image:-}" ]]; then timeout 30 docker image rm "$remote_image" > /dev/null 2>&1 || true; fi
           if [[ -n "$agent_pid" ]]; then kill "$agent_pid" 2>/dev/null || true; fi
           rm -rf "$scratch"
         }
@@ -94,7 +94,7 @@ runs:
           agent_pid=$SSH_AGENT_PID
           for key in "$scratch/keys"/*; do
             chmod 600 "$key"
-            ssh-add -q "$key"
+            timeout 30 ssh-add -q "$key"
             ssh_args+=(--ssh "${key##*/}=$key")
           done
           ssh_args+=(--ssh default)
@@ -116,7 +116,7 @@ runs:
         if problems: raise SystemExit('; '.join(problems))
         PY
         cp "$SOURCE_PROOF" "$evidence/source-ci-proof.json"
-        docker inspect "$local_image" > "$evidence/local-image.json"
+        timeout 30 docker inspect "$local_image" > "$evidence/local-image.json"
         "$VERIFY_PYTHON" - <<'PY'
         import json, os
         from pathlib import Path
@@ -131,10 +131,10 @@ runs:
         remote_image="$image:$SOURCE_COMMIT-candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$suffix"
         export DOCKER_CONFIG="$scratch/docker"
         mkdir -m 700 "$DOCKER_CONFIG"
-        printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-        docker tag "$local_image" "$remote_image"
-        docker push "$remote_image"
-        docker inspect "$remote_image" > "$evidence/local-image.json"
+        printf '%s' "$GHCR_TOKEN" | timeout 120 docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        timeout 30 docker tag "$local_image" "$remote_image"
+        timeout 600 docker push "$remote_image"
+        timeout 30 docker inspect "$remote_image" > "$evidence/local-image.json"
         export CANDIDATE_IMAGE="$image"
         "$VERIFY_PYTHON" - <<'PY'
         import json, os
