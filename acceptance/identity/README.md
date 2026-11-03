@@ -414,7 +414,7 @@ Run each once per topology: split and all-in-one (`kn`).
 ## Draft P2.17 invitations and administrator reset
 
 `tests/invitation-commands.spec.ts`, `tests/invitation-delivery.spec.ts` and
-`tests/admin-reset-delivery.spec.ts` are extractor cases
+`tests/admin-reset-delivery.spec.ts` plus `tests/invitation-permissions.spec.ts` are extractor cases
 for the unapproved draft `specs/p2/17-invites-admin-reset.md`. They are tagged p2/17; typecheck
 and discovery pass, but no deployed run or implementation is claimed. Do not treat this
 partial suite as complete slice acceptance or run it against an ordinary deployment.
@@ -428,7 +428,7 @@ with Node fetch rather than retaining credential-bearing mail bodies in Playwrig
 Never attach the returned links or message bodies to logs, traces or test reports. The full
 retained-evidence secret scan remains required, including browser/redemption artifacts.
 
-Nine draft cases cover anonymous/missing-target boundaries, automatic first-password email
-and single-use sign-in, explicit resend invalidation, and recommended mailed reset with two-session/refresh revocation, forced change and stale-ticket refusal. Automatic-invite off and cross-tenant emailed-token redemption are also covered. Remaining
-permission/grant-holder command cases, provisioning/bootstrap, status
+Twelve draft cases cover anonymous/missing-target boundaries, automatic first-password email
+and single-use sign-in, explicit resend invalidation, and recommended mailed reset with two-session/refresh revocation, forced change and stale-ticket refusal. Automatic-invite off and cross-tenant emailed-token redemption are also covered. Cross-tenant commands and actual low-permission member refusals are covered. Remaining
+current-permission-change/grant-holder command cases, provisioning/bootstrap, status
 changes, concurrent/fault delivery and setup actions remain to be extracted and reviewed.
