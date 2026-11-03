@@ -258,3 +258,10 @@ compiling. The `candidate-metadata` scratch target exports only `cargo-metadata.
 Candidate tooling must compare all Git SourceIDs to the exact source Cargo.lock, alongside
 main ancestry, exact-source CI and OCI provenance. This export alone is not a gate verdict.
 New tags/releases remain held until all Phase 2 work and its full gate are complete.
+
+The main-only manual `source-candidate.yml` workflow calls the pinned shared publisher after
+verifying exact-source main ancestry and actual Rust CI checkouts. It uses this repository's
+package token and existing read-only dependency keys, emits a unique candidate transport tag
+and retains current-attempt Cargo/OCI/source evidence privately for 30 days. Select a source
+that includes the `candidate-metadata` Docker target. No version alias, Git tag or release is
+created. Actual hosted publication and full candidate-gate validation remain separate checks.
