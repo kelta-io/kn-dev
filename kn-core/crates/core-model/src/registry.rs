@@ -864,17 +864,16 @@ fn resolve(
                     if let Some(error) = config.config_error() {
                         report(format!("field {fname}: {error}"));
                     }
-                    if config.global.is_none() {
-                        if let Some(default) = &field.default {
-                            if let Some(error) = config.selection_error(
-                                default,
-                                None,
-                                entry.storage_config.as_ref().is_some_and(|c| c.many),
-                                field.required.unwrap_or(false),
-                            ) {
-                                report(format!("field {fname}: invalid default: {error}"));
-                            }
-                        }
+                    if config.global.is_none()
+                        && let Some(default) = &field.default
+                        && let Some(error) = config.selection_error(
+                            default,
+                            None,
+                            entry.storage_config.as_ref().is_some_and(|c| c.many),
+                            field.required.unwrap_or(false),
+                        )
+                    {
+                        report(format!("field {fname}: invalid default: {error}"));
                     }
                 }
                 Err(error) => report(format!("field {fname}: invalid picklist configuration: {error}")),

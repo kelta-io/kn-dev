@@ -33,14 +33,14 @@ impl DefaultsHook for Rules {
         record: &'a mut Record,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         async move {
-            if let Some(name) = record.get("name").filter(|v| v.is_string()) {
-                if !store::find_by(tx, context.collection, "name", name).await?.is_empty() {
-                    return Err(WriteError::Conflict {
-                        code: "UNIQUE_VIOLATION",
-                        detail: "A global picklist with this name already exists".into(),
-                        meta: serde_json::Map::new(),
-                    });
-                }
+            if let Some(name) = record.get("name").filter(|v| v.is_string())
+                && !store::find_by(tx, context.collection, "name", name).await?.is_empty()
+            {
+                return Err(WriteError::Conflict {
+                    code: "UNIQUE_VIOLATION",
+                    detail: "A global picklist with this name already exists".into(),
+                    meta: serde_json::Map::new(),
+                });
             }
             if !record.contains_key("displayName") {
                 record.insert("displayName".into(), record.get("name").cloned().unwrap_or(Value::Null));
@@ -86,15 +86,15 @@ fn collection_error(fields: &[Record], globals: &BTreeMap<String, Record>) -> Re
             continue;
         };
         let config = resolve(parse(config)?, globals)?;
-        if let Some(default) = field.get("defaultValue").filter(|v| !v.is_null()) {
-            if let Some(error) = config.selection_error(
+        if let Some(default) = field.get("defaultValue").filter(|v| !v.is_null())
+            && let Some(error) = config.selection_error(
                 default,
                 None,
                 key == "MULTI_PICKLIST",
                 field.get("required").and_then(Value::as_bool).unwrap_or(false),
-            ) {
-                return Err(format!("Invalid picklist default: {error}"));
-            }
+            )
+        {
+            return Err(format!("Invalid picklist default: {error}"));
         }
         configs.insert(text(field, "name").unwrap_or_default().to_owned(), config);
     }
@@ -232,16 +232,16 @@ pub fn validate_record(collection: &Collection, body: &Record, before: Option<&R
         };
         let name = field.name();
         let value = after.get(name).unwrap_or(&Value::Null);
-        if before.is_none() || body.contains_key(name) {
-            // Types have already been checked by the generic validator.
-            if let Some(error) = config.selection_error(
+        // Types have already been checked by the generic validator.
+        if (before.is_none() || body.contains_key(name))
+            && let Some(error) = config.selection_error(
                 value,
                 before.and_then(|r| r.get(name)),
                 field.config().many,
                 field.required,
-            ) {
-                errors.push(FieldError::new(name, "picklist", error));
-            }
+            )
+        {
+            errors.push(FieldError::new(name, "picklist", error));
         }
         if let Some(dependency) = &config.dependency {
             let changed = before.is_none()

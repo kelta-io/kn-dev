@@ -518,15 +518,41 @@ mod tests {
     }
 }
 
-/// Embedded reference annotations are checked just like top-level reference definitions.
+/// Embedded reference annotations are checked along reachable schema paths. Unused `$defs`
+/// (such as a picklist dependency schema beside the global options fragment) are not owners.
 fn check_attribute_scopes(
     schema: &serde_json::Value,
     owner: &Collection,
     registry: &SystemCollectionRegistry,
     problems: &mut Vec<String>,
 ) {
+    let resources = core_catalogs::document_schema::Resources::new([schema]);
+    let base = schema
+        .get("$id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let mut seen = std::collections::BTreeSet::new();
+    check_scope_node(schema, base, &resources, &mut seen, owner, registry, problems);
+}
+
+fn check_scope_node(
+    schema: &serde_json::Value,
+    base: &str,
+    resources: &core_catalogs::document_schema::Resources,
+    seen: &mut std::collections::BTreeSet<String>,
+    owner: &Collection,
+    registry: &SystemCollectionRegistry,
+    problems: &mut Vec<String>,
+) {
     match schema {
         serde_json::Value::Object(map) => {
+            let base = map.get("$id").and_then(serde_json::Value::as_str).unwrap_or(base);
+            if let Some(reference) = map.get("$ref").and_then(serde_json::Value::as_str)
+                && seen.insert(format!("{base}|{reference}"))
+                && let Some((resolved_base, node)) = resources.resolve(base, reference)
+            {
+                check_scope_node(node, &resolved_base, resources, seen, owner, registry, problems);
+            }
             if let Some(reference) = map.get("x-kn-ref")
                 && let Some(attribute) = reference
                     .get("within")
@@ -553,13 +579,18 @@ fn check_attribute_scopes(
                     problems.push(format!("collection {}: within attribute {attribute} must reference the first part of the target's two-part natural key, by key in tenant scope", owner.name()));
                 }
             }
-            for value in map.values() {
-                check_attribute_scopes(value, owner, registry, problems);
+            for (key, value) in map {
+                if key != "$defs"
+                    && !key.starts_with("x-kn-")
+                    && !matches!(key.as_str(), "enum" | "const" | "default" | "examples")
+                {
+                    check_scope_node(value, base, resources, seen, owner, registry, problems);
+                }
             }
         }
         serde_json::Value::Array(values) => {
             for value in values {
-                check_attribute_scopes(value, owner, registry, problems);
+                check_scope_node(value, base, resources, seen, owner, registry, problems);
             }
         }
         _ => {}

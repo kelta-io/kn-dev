@@ -40,7 +40,7 @@ pub const COLLECTION_KEYS: [&str; 7] = [
 ];
 
 /// The field keys a tenant may set.
-pub const FIELD_KEYS: [&str; 13] = [
+pub const FIELD_KEYS: [&str; 14] = [
     "name",
     "type",
     "displayName",

@@ -89,10 +89,10 @@ impl Picklist {
         if self.global.is_some() && self.restricted.is_some() {
             return Some("Global picklists do not allow local overrides".into());
         }
-        if let Some(options) = &self.values {
-            if let Some(error) = options_error(options) {
-                return Some(error);
-            }
+        if let Some(options) = &self.values
+            && let Some(error) = options_error(options)
+        {
+            return Some(error);
         }
         if let Some(dependency) = &self.dependency {
             for values in dependency.mapping.values() {
