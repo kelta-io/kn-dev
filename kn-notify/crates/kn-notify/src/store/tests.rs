@@ -144,7 +144,7 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
     let rendered = rendered();
     let recipient = Secret::new("other@example.com".to_owned());
     let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
-    enqueue(
+    let (_, rolled_back_receipt) = enqueue(
         &mut tx,
         &stack.outbox,
         New {
@@ -164,6 +164,7 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
     .await
     .unwrap();
     tx.rollback().await.unwrap();
+    drop(rolled_back_receipt);
     let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM notify.email_message WHERE tenant_id=$1 AND id=$2",
