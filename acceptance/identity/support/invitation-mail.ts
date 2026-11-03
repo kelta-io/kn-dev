@@ -25,29 +25,36 @@ export async function invitationMailIds(email: string): Promise<string[]> {
 }
 export async function nextInvitationLink(email: string, previous: readonly string[], issuer: string): Promise<string> {
   const deadline = Date.now() + 60_000;
-  let ids: string[] = [];
+  const matches = new Map<string, string>();
+  const seen = new Set(previous);
   while (Date.now() < deadline) {
-    ids = (await invitationMailIds(email)).filter(id => !previous.includes(id));
-    if (ids.length) break;
+    for (const id of await invitationMailIds(email)) {
+      if (seen.has(id)) continue;
+      const message = await json(`/api/v1/message/${encodeURIComponent(id)}`);
+      seen.add(id);
+      const recipients = Array.isArray(message.To) ? message.To.filter(object) : [];
+      assert.equal(recipients.length, 1, 'identity notification has one recipient');
+      assert.ok(recipients[0].Address === email, 'notification goes to the stored target email');
+      const body = `${String(message.Text ?? '')}\n${String(message.HTML ?? '')}`;
+      const candidates = [...body.matchAll(/https?:\/\/[^\s<>"']+/g)].map(match => match[0]);
+      const links = candidates.filter(candidate => {
+        try {
+          const url = new URL(candidate);
+          return `${url.origin}${url.pathname}` === `${issuer}/claim` && url.search === '' && /^#[A-Za-z0-9_-]{43}$/.test(url.hash);
+        } catch { return false; }
+      });
+      const unique = [...new Set(links)];
+      // Password-changed/lock notices may arrive in the same recipient's mailbox. Only
+      // messages with the actual credential link satisfy this delivery assertion.
+      if (unique.length === 0) continue;
+      assert.equal(unique.length, 1, 'message has one distinct issuer-bound fragment claim link');
+      const token = new URL(unique[0]).hash.slice(1);
+      assert.ok(!String(message.Subject ?? '').includes(token), 'secret action token must not appear in subject');
+      matches.set(id, unique[0]);
+    }
+    if (matches.size > 0) break;
     await new Promise(resolve => setTimeout(resolve, 250));
   }
-  assert.equal(ids.length, 1, 'one new invitation must reach the disposable sink');
-  const message = await json(`/api/v1/message/${encodeURIComponent(ids[0])}`);
-  const recipients = Array.isArray(message.To) ? message.To.filter(object) : [];
-  assert.equal(recipients.length, 1, 'invite has one recipient');
-  assert.ok(recipients[0].Address === email, 'invite goes to the stored target email');
-  const text = String(message.Text ?? '');
-  const html = String(message.HTML ?? '');
-  const candidates = [...`${text}\n${html}`.matchAll(/https?:\/\/[^\s<>"']+/g)].map(match => match[0]);
-  const links = candidates.filter(candidate => {
-    try {
-      const url = new URL(candidate);
-      return `${url.origin}${url.pathname}` === `${issuer}/claim` && url.search === '' && /^#[A-Za-z0-9_-]{43}$/.test(url.hash);
-    } catch { return false; }
-  });
-  const unique = [...new Set(links)];
-  assert.equal(unique.length, 1, 'message contains exactly one distinct issuer-bound fragment claim link');
-  const token = new URL(unique[0]).hash.slice(1);
-  assert.ok(!String(message.Subject ?? '').includes(token), 'secret action token must not appear in subject');
-  return unique[0];
+  assert.equal(matches.size, 1, 'one new credential-link email must reach the disposable sink');
+  return [...matches.values()][0];
 }
