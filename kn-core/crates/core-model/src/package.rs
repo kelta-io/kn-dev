@@ -245,6 +245,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "records/components.json",
         include_str!("../../../metadata/system/records/components.json"),
     ),
+    (
+        "collections/global-picklists.json",
+        include_str!("../../../metadata/system/collections/global-picklists.json"),
+    ),
     ("package.json", include_str!("../../../metadata/system/package.json")),
     (
         "collections/setting-values.json",

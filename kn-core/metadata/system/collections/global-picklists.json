@@ -1,0 +1,53 @@
+{
+  "name": "global-picklists",
+  "displayName": "Global picklists",
+  "description": "Shared ordered picklist options, resolved by tenant natural key.",
+  "table": "global_picklist",
+  "displayField": "displayName",
+  "naturalKey": [
+    "name"
+  ],
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      }
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 255
+      }
+    },
+    {
+      "name": "description",
+      "type": "TEXT"
+    },
+    {
+      "name": "values",
+      "type": "JSON",
+      "required": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json#/$defs/values"
+    },
+    {
+      "name": "restricted",
+      "type": "BOOLEAN",
+      "default": true
+    }
+  ]
+}

@@ -114,10 +114,22 @@ impl OnDelete {
 
 /// `reference.within`: the value is the last part of the target's natural key (spec p2/08 →
 /// `x-kn-ref`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum Within {
     /// The referencing item is the rest of the target's key.
+    SelfItem(SelfItemScope),
+    /// Resolve an owning reference attribute to the target key's first part (p2/15).
+    Attribute {
+        /// The reference attribute on the owning item.
+        attribute: String,
+    },
+}
+
+/// The scalar spelling of the existing item-relative scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum SelfItemScope {
+    /// The owning item's natural key is the target's first part.
     #[serde(rename = "self")]
     SelfItem,
 }
@@ -217,6 +229,9 @@ pub struct FieldSpec {
     /// The allowed values.
     #[serde(default, rename = "enum", skip_serializing_if = "Option::is_none")]
     pub enum_values: Option<Vec<String>>,
+    /// Picklist source and optional controller whitelist (spec p2/15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picklist: Option<Value>,
     /// Validation rules over the field type's defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub validation: Option<ValidationRules>,
@@ -273,6 +288,7 @@ impl FieldSpec {
             unique: false,
             default: None,
             enum_values: None,
+            picklist: None,
             validation: None,
             reference: None,
             immutable: false,

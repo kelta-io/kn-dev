@@ -142,8 +142,15 @@ pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> 
                             // collection, the value).
                             if reference.within.is_some() {
                                 let key = t.natural_key();
-                                let led_by_this =
-                                    key.len() == 2 && t.field(&key[0]).and_then(|f| f.target()) == Some(name);
+                                let owner = match &reference.within {
+                                    Some(core_model::Within::Attribute { attribute }) => collection
+                                        .field(attribute)
+                                        .and_then(|f| f.target().or_else(|| f.key_reference().map(|r| r.target()))),
+                                    _ => Some(name),
+                                };
+                                let led_by_this = key.len() == 2
+                                    && owner.is_some()
+                                    && t.field(&key[0]).and_then(|f| f.target()) == owner;
                                 if !led_by_this {
                                     report(
                                         fname,
@@ -214,6 +221,7 @@ pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> 
             && let Some(meta) = meta
         {
             let schema = crate::schema::config_type_schema(collection, crate::config::CORE_PACKAGE);
+            check_attribute_scopes(&schema, collection, registry, &mut problems);
             let resources = crate::schema::json::Resources::new([&meta.document]);
             for failure in crate::schema::json::validate(&resources, &meta.id, &meta.document, &schema) {
                 problems.push(format!(
@@ -507,5 +515,53 @@ mod tests {
             Err(problems) => panic!("{problems:?}"),
         };
         insta::assert_snapshot!(package_problems(&registry).join("\n"));
+    }
+}
+
+/// Embedded reference annotations are checked just like top-level reference definitions.
+fn check_attribute_scopes(
+    schema: &serde_json::Value,
+    owner: &Collection,
+    registry: &SystemCollectionRegistry,
+    problems: &mut Vec<String>,
+) {
+    match schema {
+        serde_json::Value::Object(map) => {
+            if let Some(reference) = map.get("x-kn-ref")
+                && let Some(attribute) = reference
+                    .get("within")
+                    .and_then(|w| w.get("attribute"))
+                    .and_then(serde_json::Value::as_str)
+            {
+                let target = reference
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|t| registry.get(t));
+                let target_key = target.map(Collection::natural_key).unwrap_or_default();
+                let owner_target = owner
+                    .field(attribute)
+                    .and_then(|f| f.target().or_else(|| f.key_reference().map(|r| r.target())));
+                let first_target = target
+                    .and_then(|t| target_key.first().and_then(|key| t.field(key)))
+                    .and_then(|f| f.target());
+                if reference.get("by").and_then(serde_json::Value::as_str) != Some("key")
+                    || reference.get("scope").and_then(serde_json::Value::as_str) != Some("tenant")
+                    || target_key.len() != 2
+                    || owner_target.is_none()
+                    || owner_target != first_target
+                {
+                    problems.push(format!("collection {}: within attribute {attribute} must reference the first part of the target's two-part natural key, by key in tenant scope", owner.name()));
+                }
+            }
+            for value in map.values() {
+                check_attribute_scopes(value, owner, registry, problems);
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for value in values {
+                check_attribute_scopes(value, owner, registry, problems);
+            }
+        }
+        _ => {}
     }
 }

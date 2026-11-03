@@ -265,6 +265,22 @@ fn build(
         if let Some(default) = row.get("defaultValue").filter(|v| !v.is_null()) {
             field.insert("default".into(), default.clone());
         }
+        let entry = row
+            .get("fieldType")
+            .and_then(Value::as_str)
+            .and_then(|key| catalog.get(key));
+        if let Some(entry) = entry {
+            let operators: Vec<Value> = core_catalogs::filter::Operator::ALL.into_iter()
+                .filter(|op| op.applies_to_column(entry.storage_type, entry.storage_config.as_ref().is_some_and(|c| c.many)))
+                .map(|op| json!({"name":op.as_str(),"operand":op.operand(entry.storage_config.as_ref().is_some_and(|c| c.many))})).collect();
+            field.insert("operators".into(), json!(operators));
+        }
+        if let Some(picklist) = user
+            .and_then(|u| u.field(field_name))
+            .and_then(|f| f.attributes.picklist.as_ref())
+        {
+            field.insert("picklist".into(), picklist.clone());
+        }
         let constraints = row.get("constraints").and_then(Value::as_object);
         if let Some(values) = constraints.and_then(|c| c.get("enumValues")).filter(|v| !v.is_null()) {
             field.insert("enum".into(), values.clone());

@@ -29,6 +29,8 @@ pub struct FieldAttributes {
     pub default: Option<Value>,
     /// `constraints`: the validation rules and `enumValues`.
     pub constraints: Option<Map<String, Value>>,
+    /// Resolved picklist configuration (p2/15).
+    pub picklist: Option<Value>,
     /// `fieldTypeConfig`.
     pub type_config: Option<Map<String, Value>>,
     /// `immutable`.
@@ -100,6 +102,7 @@ impl UserField {
             unique: self.unique,
             default: a.default.clone().filter(|v| !v.is_null()),
             enum_values,
+            picklist: a.picklist.clone(),
             validation,
             reference: self.reference_target.as_ref().map(|target| ReferenceSpec {
                 relationship_name: a.relationship_name.clone(),
@@ -235,7 +238,11 @@ macro_rules! field_select {
                 coalesce(f.unique_constraint, false), coalesce(f.active, true), coalesce(f.required, false), \
                 f.field_order, f.reference_target, f.display_name, f.description, f.default_value::text, \
                 f.constraints::text, f.field_type_config::text, coalesce(f.immutable, false), \
-                coalesce(f.system_maintained, false), f.relationship_name, f.inverse_name ",
+                coalesce(f.system_maintained, false), f.relationship_name, f.inverse_name, \
+                CASE WHEN f.picklist ? 'global' THEN (f.picklist - 'global') || \
+                  (SELECT jsonb_build_object('values', g.\"values\", 'restricted', coalesce(g.restricted,true)) \
+                   FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
+                ELSE f.picklist END::text ",
             $from
         )
     };
@@ -289,6 +296,7 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
             system_maintained: row.try_get(16)?,
             relationship_name: row.try_get(17)?,
             inverse_name: row.try_get(18)?,
+            picklist: json(row.try_get(19)?, "picklist")?,
         },
     };
     Ok((row.try_get(1)?, field))

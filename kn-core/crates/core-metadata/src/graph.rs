@@ -81,6 +81,16 @@ impl Edge {
 /// target type's separator and the value). Edges are sorted by path; `missing` is `false` until
 /// [`Graph::new`] sets it.
 pub fn edges_of(from: &NodeId, found: &[Found], separator: &dyn Fn(&str) -> String) -> Vec<Edge> {
+    edges_of_item(from, found, separator, &serde_json::Map::new())
+}
+
+/// References scoped through an owning item attribute use its natural-key form.
+pub fn edges_of_item(
+    from: &NodeId,
+    found: &[Found],
+    separator: &dyn Fn(&str) -> String,
+    item: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<Edge> {
     let mut edges: Vec<Edge> = found
         .iter()
         .filter_map(|f| match &f.annotation {
@@ -91,6 +101,9 @@ pub fn edges_of(from: &NodeId, found: &[Found], separator: &dyn Fn(&str) -> Stri
             } => {
                 let key = if reference.within_self {
                     format!("{}{}{value}", from.key, separator(&reference.target))
+                } else if let Some(attribute) = &reference.within_attribute {
+                    let owner = item.get(attribute)?.as_str()?;
+                    format!("{owner}{}{value}", separator(&reference.target))
                 } else {
                     value.clone()
                 };

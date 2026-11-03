@@ -80,3 +80,25 @@ P10–P15 and the package checks.
 INVALID_QUERY` with `source.parameter`. A caller who is not a platform admin does not see
 values of `platform`-exposure settings, nor their nodes and edges. An item's `links.self` is the
 items list filtered to its key (there is no single-item route).
+
+## Picklists (p2/15)
+
+`fields.picklist` contains ordered local values or a tenant natural-key `global` source.
+`global-picklists` uses the generic config pipeline, permissions, history, outbox and graph;
+its deletion is restricted while a field refers to it. Options validate exact unique machine
+values, Unicode scalar lengths and presentation colors. Defaults are `fields.defaultValue`
+(`default` in collection definitions), validated against active options. Config edits validate
+controllers, acyclic chains and all mapping references without scanning tenant records.
+
+Controller references use `within: {attribute: "collectionId"}`. Graph traversal composes the
+resolved owning collection key with the controller field name, never splitting keys. Global
+ConfigChanged deliveries reload the tenant's immutable user-definition snapshot, including
+resolved options. Every record write sees one source snapshot; metadata never mutates that
+registry outside ConfigChanged handlers.
+
+The pipeline validates exact membership and retirement against the locked record. Updates
+may retain their own inactive selections. Dependencies check the final merged pair when either
+value changes, so a controller-only invalid change fails before storage/history/outbox. Unrelated
+PATCH leaves historical invalid pairs alone. Multi values use native text arrays and preserve
+order; no JSON/semicolon serialization. Query operators share `core_catalogs::filter` with
+generated field metadata and support exact element, any/all membership and ordered equality.

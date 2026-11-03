@@ -34,3 +34,6 @@ pub use registry::{Collection, Field, Origin, Pattern, SystemCollectionRegistry,
 pub use spec::{
     CollectionSpec, FieldSpec, Kind, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, SchemaFromSpec, Tenancy, Within,
 };
+
+/// Picklist configuration and validation (p2/15).
+pub mod picklists;

@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::config::{self, ConfigTypes, KeyCache, PlatformRows, Snapshot};
 use crate::definitions::DEFINITIONS;
 use crate::error::{FieldError, WriteError};
-use crate::graph::{Edge, Graph, NodeId, edges_of};
+use crate::graph::{Edge, Graph, NodeId};
 use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, ValidatorHook};
 use crate::pipeline::Request;
 use crate::schema::{Annotation, Found, SchemaFrom};
@@ -279,6 +279,22 @@ impl ReferenceGuard {
                     Some(own) => format!("{own}{}{value}", types.separator(&reference.target)),
                     None => continue,
                 }
+            } else if let Some(attribute) = &reference.within_attribute {
+                let Some(owner_field) = collection.field(attribute) else {
+                    continue;
+                };
+                let Some(owner_value) = after.get(attribute).and_then(Value::as_str) else {
+                    continue;
+                };
+                let owner = if let Some(target) = owner_field.target() {
+                    cache.key_of(tx, registry, target, owner_value).await?
+                } else {
+                    Some(owner_value.to_owned())
+                };
+                let Some(owner) = owner else {
+                    continue;
+                };
+                format!("{owner}{}{value}", types.separator(&reference.target))
             } else {
                 value.clone()
             };
@@ -369,7 +385,10 @@ impl ReferenceGuard {
                     f
                 })
                 .collect();
-            let own = edges_of(&node, &keyed, &|t| types.separator(t));
+            let form = config::item_form(collection, after, &mut |target, id| {
+                snapshot.key_of(target, id).map(str::to_owned)
+            });
+            let own = crate::graph::edges_of_item(&node, &keyed, &|t| types.separator(t), &form);
             let mut nodes: BTreeSet<NodeId> = snapshot.graph.nodes().filter(|n| **n != old).cloned().collect();
             nodes.insert(node.clone());
             let mut edges: Vec<Edge> = snapshot

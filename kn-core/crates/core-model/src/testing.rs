@@ -70,6 +70,7 @@ pub(crate) fn reference_shape(collection: &Collection) -> Value {
                     "relationshipName": r.relationship_name,
                 })),
                 "fieldTypeConfig": f.spec.type_config,
+                "picklist": f.spec.picklist,
                 "trackHistory": false,
                 "description": f.spec.description,
                 "serverOnly": f.spec.server_only,

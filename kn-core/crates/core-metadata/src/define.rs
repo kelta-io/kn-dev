@@ -54,6 +54,7 @@ pub const FIELD_KEYS: [&str; 13] = [
     "immutable",
     "systemMaintained",
     "typeConfig",
+    "picklist",
 ];
 
 /// The keys of a field's `reference`.
@@ -282,6 +283,7 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("immutable", "immutable"),
         ("systemMaintained", "systemMaintained"),
         ("typeConfig", "fieldTypeConfig"),
+        ("picklist", "picklist"),
     ] {
         if let Some(value) = field.get(key) {
             body.insert(attribute.into(), value.clone());

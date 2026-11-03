@@ -86,6 +86,15 @@ pub enum Condition {
         /// The value.
         value: Typed,
     },
+    /// Native many-string comparison; values remain ordered for equality.
+    Array {
+        /// The field.
+        field: QueryField,
+        /// One of the many-string operators.
+        op: Operator,
+        /// Exact string operands.
+        values: Vec<String>,
+    },
     /// `field IN (values)`; never empty.
     In {
         /// The field.
@@ -189,6 +198,9 @@ fn sort_keys(params: &[(String, String)], collection: &Collection) -> Result<Vec
             )
             .at(name)
         })?;
+        if field.config.many {
+            return Err(QueryError::new("sort", "A many-valued field cannot be sorted").at(name));
+        }
         keys.push(SortKey { field, descending });
     }
     Ok(keys)
@@ -295,7 +307,7 @@ fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Resul
     })?;
     let op = group.op;
     // A many-valued column (`TEXT[]`) has no Phase 1 field type and no array operators (C25).
-    if !op.applies_to(field.storage) || (field.config.many && op != Operator::IsNull) {
+    if !op.applies_to_column(field.storage, field.config.many) {
         return Err(QueryError::new(
             parameter,
             format!(
@@ -310,6 +322,15 @@ fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Resul
     let is_id = matches!(field.storage, StorageType::Uuid | StorageType::Reference);
     // Every operator but `in` keeps the last value of a repeated parameter (R15).
     let last = group.values.last().copied().unwrap_or_default();
+    if field.config.many && op != Operator::IsNull {
+        let values = if op == Operator::Contains {
+            vec![last.to_owned()]
+        } else {
+            serde_json::from_str::<Vec<String>>(last)
+                .map_err(|_| QueryError::new(parameter, "Expected a JSON string array").at(&field.name))?
+        };
+        return Ok(Condition::Array { field, op, values });
+    }
     match op {
         Operator::IsNull => {
             let null = isnull_value(last)

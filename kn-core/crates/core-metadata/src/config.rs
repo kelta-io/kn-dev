@@ -22,7 +22,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::error::WriteError;
-use crate::graph::{Graph, NodeId, edges_of};
+use crate::graph::{Graph, NodeId};
 use crate::hooks::{Hooks, Rows};
 use crate::natural_key::natural_key;
 use crate::schema::{self, Found, Ref, SchemaSource};
@@ -434,7 +434,12 @@ pub fn build(
     let mut edges = Vec::new();
     for (node, (id, record, content)) in &forms {
         let found = walk(types, &node.kind, content, &source);
-        edges.extend(edges_of(node, &found, &|t| types.separator(t)));
+        edges.extend(crate::graph::edges_of_item(
+            node,
+            &found,
+            &|t| types.separator(t),
+            content,
+        ));
         let collection = types.collection(&node.kind);
         let (provenance, modified) = match provenance.get(&(node.kind.clone(), *id)) {
             Some((package, recorded)) => {

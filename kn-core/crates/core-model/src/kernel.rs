@@ -438,6 +438,13 @@ fn fields() -> CollectionSpec {
                     .describe("Name of the collection a relationship field points at."),
                 field("fieldOrder", "INTEGER").describe("Ordinal position of the field within the collection."),
                 field("active", "BOOLEAN").default_value(json!(true)).describe(ACTIVE),
+                FieldSpec {
+                    schema: Some(
+                        "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json".into(),
+                    ),
+                    ..field("picklist", "JSON")
+                        .describe("Field-owned options or a shared global source, with optional dependency.")
+                },
                 field("constraints", "JSON").describe("JSON validation constraints for the field."),
                 field("description", "STRING")
                     .max(500)

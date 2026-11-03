@@ -9,3 +9,6 @@ pub mod storage;
 
 pub use field_types::{Companion, FieldTypeCatalog, FieldTypeEntry, Relationship, SearchMode, ValidationRules};
 pub use storage::{StorageConfig, StorageType};
+
+/// Shared query operator matrix and wire operand forms.
+pub mod filter;
