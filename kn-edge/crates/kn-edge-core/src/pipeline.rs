@@ -1164,20 +1164,20 @@ impl Edge {
         if token.issued_at < doc.status_changed_at.as_second() {
             return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
         }
-        let principal = self
-            .inner
+        self.inner
             .principals
-            .get(doc.id, token.user, platform)
+            .authorize(doc.id, token.user, platform, |principal| {
+                // Status freshness and route admission use the same authenticated binding epoch.
+                if token.issued_at < principal.status_changed_at.as_second() {
+                    return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
+                }
+                self.inner.policies.check(route, principal)
+            })
             .await
             .map_err(|error| match error {
                 EdgeError::UserNotActive => refused("user-not-active", error),
                 other => other,
             })?;
-        // X19: a token issued before the principal's status changed.
-        if token.issued_at < principal.status_changed_at.as_second() {
-            return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
-        }
-        self.inner.policies.check(route, &principal)?;
         Ok(Some(Verified {
             user: token.user,
             expires_at: token.expires_at,
@@ -1222,10 +1222,11 @@ impl Edge {
         if doc.expires_at <= Timestamp::now() {
             return Err(refused(pat::Refusal::Expired, EdgeError::TokenExpired));
         }
-        let principal = self
-            .inner
+        self.inner
             .principals
-            .get(tenant.id, doc.user_id, platform)
+            .authorize(tenant.id, doc.user_id, platform, |principal| {
+                self.inner.policies.check_as(route, principal, AMR_PAT)
+            })
             .await
             .map_err(|error| match error {
                 EdgeError::UserNotActive => {
@@ -1235,7 +1236,6 @@ impl Edge {
                 }
                 other => other,
             })?;
-        self.inner.policies.check_as(route, &principal, AMR_PAT)?;
         self.inner.pats.record_use(tenant.id, &sha256);
         Ok(Verified {
             user: doc.user_id,

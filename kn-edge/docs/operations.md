@@ -228,3 +228,11 @@ HTTP requests use `edge.internal-call.timeout-ms`, including after a live change
 NATS drain is bounded by the process's remaining deadline. `bootstrap::VARS` is the source of
 edge-specific environment declarations for both split edge and kn; unknown KN_* names fail.
 API-prefix ownership validation uses kn-routes' embedded contract in both topologies.
+
+P2/14 principal invalidation also protects an RPC reply already in flight: a pre-invalidation
+binding cannot authorize merely because its stale answer was refused insertion into the cache.
+JWT/PAT route admission and status freshness hold the current cache epoch through the
+synchronous policy decision. One bounded refresh may obtain the current profile; failure or
+another raced invalidation refuses the request. Authenticated `profileId` comes only from
+Core's principal feed. Tenant policy installation/current-grant enforcement remains a separate
+pending increment; object grants do not bypass existing platform or PAT route checks.

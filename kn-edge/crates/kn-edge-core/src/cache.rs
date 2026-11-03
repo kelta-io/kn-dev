@@ -85,11 +85,22 @@ where
         F: FnOnce() -> BoxFuture<'static, Result<V, E>>,
         T: Fn(&Result<V, E>) -> Option<Duration>,
     {
+        let (answer, hit, _) = self.get_or_fetch_with_epoch(key, max, ttl, fetch).await;
+        (answer, hit)
+    }
+
+    /// Fetches with the invalidation epoch that owns the answer. Authorization consumers
+    /// must hold [`Self::with_epoch`] over their synchronous decision, not just insertion.
+    pub async fn get_or_fetch_with_epoch<F, T>(&self, key: K, max: usize, ttl: T, fetch: F) -> (Result<V, E>, bool, u64)
+    where
+        F: FnOnce() -> BoxFuture<'static, Result<V, E>>,
+        T: Fn(&Result<V, E>) -> Option<Duration>,
+    {
         let (flight, epoch) = {
             let mut inner = self.lock();
             let now = Instant::now();
             match inner.entries.get(&key) {
-                Some(entry) if entry.until > now => return (entry.value.clone(), true),
+                Some(entry) if entry.until > now => return (entry.value.clone(), true, inner.epoch),
                 Some(_) => {
                     inner.entries.remove(&key);
                 }
@@ -128,7 +139,18 @@ where
             inner.order.push_back((key, seq));
             Self::evict(&mut inner, max);
         }
-        (value, false)
+        (value, false, epoch)
+    }
+
+    /// Executes only while this answer's epoch is current. The lock covers the whole
+    /// decision; an invalidation cannot race between an epoch check and policy evaluation.
+    /// Epoch exhaustion fails closed and can never wrap an old binding back into admission.
+    pub fn with_epoch<R>(&self, epoch: u64, decide: impl FnOnce() -> R) -> Option<R> {
+        let inner = self.lock();
+        if inner.epoch != epoch || epoch == u64::MAX {
+            return None;
+        }
+        Some(decide())
     }
 
     fn evict(inner: &mut Inner<K, V, E>, max: usize) {
@@ -157,7 +179,7 @@ where
     pub fn remove_where(&self, predicate: impl Fn(&K) -> bool) {
         let mut inner = self.lock();
         inner.entries.retain(|key, _| !predicate(key));
-        inner.epoch += 1;
+        inner.epoch = inner.epoch.saturating_add(1);
         inner.flights.clear();
     }
 
@@ -166,7 +188,7 @@ where
         let mut inner = self.lock();
         inner.entries.clear();
         inner.order.clear();
-        inner.epoch += 1;
+        inner.epoch = inner.epoch.saturating_add(1);
         inner.flights.clear();
     }
 
@@ -254,6 +276,21 @@ mod tests {
         assert!(
             cache.is_empty(),
             "a fetch that started before the clear must not insert"
+        );
+    }
+
+    #[tokio::test]
+    async fn decision_epoch_guard_rejects_an_answer_after_invalidation() {
+        let cache = Cache::new();
+        let (_, _, epoch) = cache
+            .get_or_fetch_with_epoch(1, 10, always, || Box::pin(async { Ok(7) }))
+            .await;
+        assert_eq!(cache.with_epoch(epoch, || 7), Some(7));
+        cache.clear();
+        assert!(
+            cache
+                .with_epoch(epoch, || panic!("old epoch must not decide"))
+                .is_none()
         );
     }
 }

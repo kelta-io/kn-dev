@@ -320,6 +320,7 @@ mod tests {
             user_type: user_type.to_owned(),
             status: "ACTIVE".to_owned(),
             status_changed_at: Timestamp::UNIX_EPOCH,
+            profile_id: Some(Uuid::now_v7()),
             system_permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
             platform_admin: false,
         }

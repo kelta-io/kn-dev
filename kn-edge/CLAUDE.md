@@ -237,3 +237,12 @@ answers. The settings client's timeout follows `edge.internal-call.timeout-ms` t
 live platform view. NATS drain receives only the remaining process shutdown budget. Route
 validation reads `kn_routes::ApiPrefixes::contract()`, shared with migrate and reserved names.
 The SDK dependency is one exact unreleased commit while Phase 2 tags/releases are held.
+
+## P2/14 principal binding prerequisite
+
+Edge Principal consumes authenticated Core `profileId`. JWT and PAT route decisions run
+inside the existing principal-cache invalidation epoch, covering policy evaluation and JWT
+status freshness rather than cache insertion alone. A raced RPC reply is discarded and one
+bounded refresh obtains the current binding; another race or refresh failure denies. Tenant
+policy/current-grant compilation remains pending; this increment does not claim P2/14 or
+acceptance completion. No Phase2 tags/releases.
