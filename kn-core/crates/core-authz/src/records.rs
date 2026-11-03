@@ -273,6 +273,10 @@ struct VerifiedUser {
     version: core_model::AuthorizationVersion,
 }
 
+fn trusted_evidence(evidence: &dyn core_metadata::UserAuthorization) -> Option<&VerifiedUser> {
+    (evidence as &dyn std::any::Any).downcast_ref::<VerifiedUser>()
+}
+
 impl core_metadata::UserAuthorization for VerifiedUser {
     fn tenant(&self) -> kn_db::TenantId {
         self.tenant
@@ -359,11 +363,16 @@ impl AccessHook for CedarPermission {
             };
             let operation = operation(access);
             let denied = || WriteError::Forbidden(forbidden_detail(operation.action(), context.collection.name()));
-            let evidence = context.user_authorization.ok_or_else(denied)?;
-            if evidence.tenant() != *tenant_id || evidence.user() != *user_id || tx.tenant() != Some(*tenant_id) {
+            // The public propagation trait is not itself a trusted constructor. Only the
+            // gate's private concrete evidence may carry the verified admin fact.
+            let evidence = context
+                .user_authorization
+                .and_then(trusted_evidence)
+                .ok_or_else(denied)?;
+            if evidence.tenant != *tenant_id || evidence.user != *user_id || tx.tenant() != Some(*tenant_id) {
                 return Err(denied());
             }
-            let stamp = evidence.authorization_version();
+            let stamp = evidence.version;
             if context
                 .collection
                 .authorization_version
@@ -374,7 +383,7 @@ impl AccessHook for CedarPermission {
             let Tx::Tenant(tx) = tx else {
                 return Err(denied());
             };
-            let principal = principal::read(tx, *user_id, evidence.platform_admin())
+            let principal = principal::read(tx, *user_id, evidence.platform_admin)
                 .await
                 .map_err(WriteError::Database)?
                 .ok_or_else(denied)?;
