@@ -429,9 +429,9 @@ with Node fetch rather than retaining credential-bearing mail bodies in Playwrig
 Never attach the returned links or message bodies to logs, traces or test reports. The full
 retained-evidence secret scan remains required, including browser/redemption artifacts.
 
-Twenty draft cases cover anonymous/missing-target boundaries, automatic first-password email
+Twenty-one draft cases cover anonymous/missing-target boundaries, automatic first-password email
 and single-use sign-in, explicit resend invalidation, and recommended mailed reset with two-session/refresh revocation, forced change and stale-ticket refusal. Automatic-invite off and cross-tenant emailed-token redemption are also covered. Cross-tenant commands and actual low-permission member refusals are covered. Remaining
-current-permission-change/grant-holder command cases, provisioning/bootstrap, fault delivery
+current-permission-change cases, provisioning/bootstrap, fault delivery
 and setup actions remain to be extracted and reviewed. Eligibility cases cover inactive/PORTAL
 targets, missing reset credentials and existing invitation credentials. Concurrent emailed-link
 redemption requires exactly one winner and verifies the stored winning password from a fresh jar.
@@ -444,3 +444,6 @@ preserves approved01; reset does not implicitly revoke PATs or invent new token 
 Dynamic passwords, action tokens, PATs and OIDC token responses register in the runner's private
 secret inventory. Compressed ZIP/gzip scanning merged in Dev219. These local/tooling checks
 do not establish deployed safety or complete slice acceptance; production fault proofs remain.
+
+A fresh owned platform-admin grant also proves tenant management authority cannot invoke either
+credential command for a grant holder; the operator revokes that exact grant before cleanup.

@@ -2,7 +2,7 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import {
-  adminForMutation, Browser, call, identityOf, isRecord, issuerOf, newUser, reach,
+  adminForMutation, Browser, call, createUser, identityOf, isRecord, issuerOf, newUser, platform, reach,
   setUserStatus, signIn, type ApiClient,
 } from '../support/sessions';
 import { withAutoInvite } from '../support/invitation-fixtures';
@@ -104,6 +104,50 @@ test.describe('P2.17 explicit management permission and tenant boundary', forSli
       if (id) expect((await call(request, admin, 'DELETE', `/api/me/tokens/${id}`)).status,
         'revoke owned PAT fixture').toBe(204);
     }
+  });
+
+  test('tenant management authority cannot issue credentials for a current platform grant holder', async ({ request }) => {
+    const admin = adminForMutation();
+    if (!admin.token || !platform?.token) throw new Error('P2/17 grant-holder case requires tenant manager and platform operator fixtures');
+    const operator = platform;
+    const own = await identityOf(request, admin.token);
+    if (!own.tenantId) throw new Error('tenant manager fixture must have a tenant');
+    expect(own.attributes.platformAdmin, 'caller is a tenant manager without the stronger platform grant').toBe(false);
+    const tenantId = own.tenantId;
+    await withAutoInvite(request, admin, false, async () => {
+      const user = await createUser(request, admin);
+      let grantId: string | undefined;
+      try {
+        const granted = await call(request, operator, 'POST', '/api/admin/platform-admins', {
+          data: { type: 'platform-admins', attributes: { granteeTenantId: tenantId, granteeUserId: user.id } },
+        });
+        const data = isRecord(granted.body.data) ? granted.body.data : {};
+        if (typeof data.id === 'string') grantId = data.id;
+        expect(granted.status, 'operator creates the owned target protection fixture').toBe(201);
+        expect(typeof grantId, 'committed grant has a stable cleanup identity').toBe('string');
+        for (const name of commands) {
+          const denied = await invoke(request, admin, name, { userId: user.id });
+          expect(denied.status(), 'stronger target protection precedes missing-credential or invitation handling').toBe(403);
+          const body: unknown = await denied.json();
+          expect(isRecord(body) && body.data === undefined, 'refusal must not queue or expose an intent').toBe(true);
+        }
+      } finally {
+        // The list is unpaged by the existing platform-admin contract. Recover our unique
+        // target grant even if a malformed/ambiguous create response omitted the id.
+        if (!grantId) {
+          const listed = await call(request, operator, 'GET', '/api/admin/platform-admins');
+          expect(listed.status, 'recover only the owned target grant').toBe(200);
+          const rows = Array.isArray(listed.body.data) ? listed.body.data.filter(isRecord) : [];
+          const owned = rows.filter(row => isRecord(row.attributes) &&
+            row.attributes.granteeTenantId === tenantId && row.attributes.granteeUserId === user.id);
+          expect(owned.length, 'at most one active grant for the unique owned user').toBeLessThanOrEqual(1);
+          if (owned[0] && typeof owned[0].id === 'string') grantId = owned[0].id;
+        }
+        if (grantId) expect((await call(request, operator, 'DELETE', `/api/admin/platform-admins/${grantId}`)).status,
+          'revoke the owned elevated grant before ordinary user cleanup').toBe(204);
+        expect((await setUserStatus(request, admin, user.id, 'INACTIVE')).status).toBe(200);
+      }
+    });
   });
 
 });
