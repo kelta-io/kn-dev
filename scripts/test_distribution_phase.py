@@ -1,5 +1,8 @@
 """Phase-selected actual compose services retain strict legacy and candidate validation."""
 from pathlib import Path
+import contextlib
+import io
+from unittest.mock import patch
 import tempfile
 import unittest
 
@@ -85,3 +88,18 @@ class ComposePhaseTest(unittest.TestCase):
         self.assertEqual(d.get({}, 'phase'), 1)
         self.assertEqual(d.get({'mode': 'source-candidate'}, 'phase'), 2)
         self.assertEqual(d.get({'phase': 3}, 'phase'), 3)
+
+    def test_offline_stack_cli_binds_the_distribution_and_requested_phase(self):
+        path = self.root / 'candidate.yaml'
+        path.write_text('phase: 1\n')
+        output, errors = io.StringIO(), io.StringIO()
+        with patch.object(d, 'ROOT', self.root), contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            result = d.main(['--file', str(path), 'stack-files', 'split', '--phase', '2'])
+        self.assertEqual(result, 1)
+        self.assertEqual(output.getvalue(), '')
+        self.assertIn('differs', errors.getvalue())
+        path.write_text('phase: 2\n')
+        with patch.object(d, 'ROOT', self.root), contextlib.redirect_stdout(output):
+            result = d.main(['--file', str(path), 'stack-files', 'split', '--phase', '2'])
+        self.assertEqual(result, 0)
+        self.assertEqual(output.getvalue().splitlines(), d.gate_stack_files(self.root, 'split', 2))
