@@ -14,7 +14,8 @@ info:
     Core answers tenant data from the `tenant` table in a `PlatformTx` labelled
     `internal-tenants`, never from its registry, so a core pod that has not yet applied an event
     still answers the committed state. User data comes from a `TenantTx` of the named tenant.
-    A routable tenant is one whose status is `ACTIVE`.
+    A routable tenant is one whose status is `ACTIVE`. Its `name` is the display name used
+    as escaped text on identity pages (p2/13, Craig 2026-11-02).
 paths:
   /internal/tenants:
     get:
