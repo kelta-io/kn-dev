@@ -372,3 +372,10 @@ Core `create_collection_then_record`, `failed_ddl_rolls_back_the_definition`, an
 The selected Notify cases require Mailpit and include actual numeric rendering/comparisons plus
 create/list/get JSON:API negotiation and error envelopes. The new picklist UI cases use real
 controls. Local typecheck, discovery and helper canaries do not establish deployed acceptance.
+
+## Separate milestone evidence
+
+[Completed-source milestones](../milestones/README.md) reuse evaluator/runner primitives
+under an explicit allowlisted host opt-in, with closed wrappers and distinct result kinds.
+They do not satisfy this complete phase gate. Unset mode still requires its checked p<n> list;
+the official verdict tool rejects milestone manifests, resolved cases and run/aggregate kinds.

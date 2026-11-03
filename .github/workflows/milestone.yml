@@ -1,0 +1,231 @@
+name: Completed source milestone integration
+
+# Explicitly partial, manually dispatched main-only evidence. Never emits gate.json.
+on:
+  workflow_dispatch:
+    inputs:
+      distribution:
+        description: Tracked phase2 source-candidate YAML under candidates/
+        type: string
+        required: true
+
+concurrency:
+  group: kn-completed-source-milestone
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  # uv 0.13.1 (astral-sh/uv release asset), by checksum: Python 3.12 and the hashed requirements
+  # of scripts/distribution.py, as in distribution.yml.
+  KN_GATE_PHASE: "2"
+  KN_GATE_MILESTONE: formula-picklist-notify
+  KN_GATE_DISTRIBUTION: ${{ inputs.distribution }}
+  UV_VERSION: 0.13.1
+  UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
+
+jobs:
+  topology:
+    name: ${{ matrix.topology }}
+    runs-on: kn-runner
+    # Spec p1/12 → Steps and timeouts: the job, preflight and two runs.
+    timeout-minutes: 420
+    strategy:
+      fail-fast: false
+      matrix:
+        topology: [all-in-one, split]
+    steps:
+      - name: Main-only first-attempt boundary
+        id: boundary
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ -z "${KN_SLICES+set}" && -z "${KN_GATE_LOCAL_IMAGES+set}" ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 5
+        with:
+          # `distribution.py check` reads kn's commit and origin/main's history from this checkout
+          # (no deploy key reads kn-dev itself), as in distribution.yml.
+          fetch-depth: 0
+      - name: Validate tracked milestone and candidate paths
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import os, subprocess
+          from pathlib import Path
+          root = Path.cwd().resolve()
+          path = Path(os.environ['KN_GATE_DISTRIBUTION'])
+          if path.is_absolute() or '..' in path.parts or path.is_symlink() or path.parent != Path('candidates') or path.suffix != '.yaml':
+              raise SystemExit('a tracked candidate path is required')
+          if not path.is_file() or not path.resolve().is_relative_to(root):
+              raise SystemExit('candidate must exist inside the checkout')
+          for selected in (path, Path('acceptance/milestones/formula-picklist-notify.yaml'), Path('acceptance/milestones/formula-picklist-notify.cases.json')):
+              if selected.is_symlink() or not selected.is_file():
+                  raise SystemExit('missing tracked milestone input')
+              subprocess.run(['git', 'ls-files', '--error-unmatch', '--', str(selected)], check=True)
+          PYTHON
+      - name: Candidate metadata Rust toolchain
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          "$HOME/.cargo/bin/rustup" toolchain install 1.99.1 --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo 'RUSTUP_TOOLCHAIN=1.99.1' >> "$GITHUB_ENV"
+      - name: Private repo access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+          KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
+          KN_NOTIFY_DEPLOY_KEY: ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          # One read-only key per repo; git reaches each repo through its own SSH host alias.
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          { printf '%s\n%s\n' "${KN_DEPLOY_KEYS:-}" "${KN_GATE_DEPLOY_KEYS:-}";
+            if [[ -n "${KN_NOTIFY_DEPLOY_KEY:-}" ]]; then printf 'kn-notify\n%s\n' "$KN_NOTIFY_DEPLOY_KEY"; fi; } | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            [ -e "$key" ] || continue
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
+          done
+      - name: Python 3.12 and the requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Registry login
+        timeout-minutes: 2
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - name: Strict source-candidate and milestone preflight
+        timeout-minutes: 5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN || github.token }}
+        run: scripts/gate.sh preflight
+      - name: Pull verified application digests and prepare the test runner
+        timeout-minutes: 40
+        run: scripts/gate.sh prepare
+      - name: Run 1
+        timeout-minutes: 185
+        env:
+          TOPOLOGY: ${{ matrix.topology }}
+        run: scripts/gate.sh run "$TOPOLOGY" 1
+      - name: Run 2 when the frozen milestone requires a pair
+        timeout-minutes: 185
+        env:
+          TOPOLOGY: ${{ matrix.topology }}
+        run: |
+          set -euo pipefail
+          runs=$(python3 -c 'import yaml; print(yaml.safe_load(open("acceptance/milestones/formula-picklist-notify.yaml"))["milestone"]["runsPerTopology"])')
+          if [[ "$runs" == 2 ]]; then scripts/gate.sh run "$TOPOLOGY" 2; fi
+      - name: Upload explicit milestone run evidence
+        if: always() && steps.boundary.outcome == 'success'
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: milestone-formula-picklist-notify-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}
+          path: out/milestones/formula-picklist-notify/${{ matrix.topology }}/
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Registry logout
+        if: always()
+        timeout-minutes: 2
+        run: docker logout ghcr.io > /dev/null 2>&1 || true
+
+  report:
+    needs: topology
+    if: always()
+    runs-on: kn-runner
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # download-artifact lists this run's artifacts of every attempt through the REST API.
+      actions: read
+    steps:
+      - name: Main-only first-attempt boundary
+        id: boundary
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ -z "${KN_SLICES+set}" && -z "${KN_GATE_LOCAL_IMAGES+set}" ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        timeout-minutes: 5
+      - name: Python 3.12 and the requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Download this first attempt's milestone runs
+        timeout-minutes: 10
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: milestone-formula-picklist-notify-${{ github.run_id }}-*
+          path: runs/
+          # With a token, the REST listing of the run: every attempt's artifacts, so a rerun of one
+          # topology still sees the other's runs (D7). Without one, only this attempt's.
+          run-id: ${{ github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Merge the verdicts
+        id: merge
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          files=$(find runs -name milestone-run.json -type f | sort)
+          [[ -n "$files" ]] || { echo '::error::no milestone runs'; exit 1; }
+          mapfile -t inputs <<< "$files"
+          if ((${#inputs[@]} == 0)); then
+            echo "::error::no run wrote a verdict"
+            exit 1
+          fi
+          rc=0
+          scripts/gate.sh merge report/milestone.json "${inputs[@]}" || rc=$?
+          {
+            echo "## Completed source milestone (not a phase gate)"
+            echo
+            jq -r '"Passed: \(.passed)", (.reasons[]? | "- \(.)")' report/milestone.json 2>/dev/null || echo "No milestone.json (merge exit $rc)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: Upload the milestone report
+        if: always() && steps.boundary.outcome == 'success'
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: milestone-formula-picklist-notify-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            report/
+            runs/
+          if-no-files-found: ignore
+          retention-days: 90

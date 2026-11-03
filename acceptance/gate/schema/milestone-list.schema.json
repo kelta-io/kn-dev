@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kelta-io/kn-dev/acceptance/gate/schema/milestone-list.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["milestone", "selection"],
+  "properties": {
+    "milestone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "slices",
+        "notCovered",
+        "discovery",
+        "runsPerTopology"
+      ],
+      "properties": {
+        "name": { "const": "formula-picklist-notify" },
+        "slices": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "items": { "enum": ["p2-04", "p2-07", "p2-14", "p2-15", "p2-16"] }
+        },
+        "notCovered": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "runsPerTopology": { "enum": [1, 2] },
+        "discovery": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "sha256"],
+          "properties": {
+            "file": { "const": "formula-picklist-notify.cases.json" },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        }
+      }
+    },
+    "selection": {
+      "$ref": "https://github.com/kelta-io/kn-dev/acceptance/gate/schema/gate-list.schema.json"
+    }
+  }
+}

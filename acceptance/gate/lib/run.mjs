@@ -114,7 +114,7 @@ function tagHint(description) {
  * that skips at list time, or a malformed slice tag is recorded as a problem: the verdict fails
  * the run on it, after every suite ran.
  */
-export function resolve(loaded, runDir) {
+export function resolve(loaded, runDir, { persist = true } = {}) {
   const { list } = loaded;
   const meta = readMeta(runDir);
   const problems = [];
@@ -168,7 +168,7 @@ export function resolve(loaded, runDir) {
     problems,
     suites,
   };
-  writeFileSync(path.join(runDir, "cases.json"), `${JSON.stringify(resolved, null, 2)}\n`);
+  if (persist) writeFileSync(path.join(runDir, "cases.json"), `${JSON.stringify(resolved, null, 2)}\n`);
   return resolved;
 }
 
@@ -184,10 +184,10 @@ function readText(file) {
  * Judges a run from <run dir>: cases.json, each Playwright suite's results.json, each probe's
  * <script>.out and <script>.rc, meta.json and images.json. Writes verdict.json and summary.md.
  */
-export function verdict(loaded, runDir, now = new Date()) {
+export function evaluateRun(loaded, runDir, now = new Date(), resolvedInput) {
   const { list } = loaded;
   const meta = readMeta(runDir);
-  const resolved = readJson(path.join(runDir, "cases.json"), "the run's cases.json");
+  const resolved = resolvedInput ?? readJson(path.join(runDir, "cases.json"), "the run's cases.json");
   if (resolved.kind !== "cases" || resolved.topology !== meta.topology || resolved.run !== meta.run) {
     throw new InputError(`${runDir}/cases.json is not this run's (${meta.topology} run ${meta.run})`);
   }
@@ -327,6 +327,12 @@ export function verdict(loaded, runDir, now = new Date()) {
   };
   const schemaProblems = validateRun(result);
   if (schemaProblems.length > 0) throw new Error(`internal: the verdict breaks its schema: ${schemaProblems.join("; ")}`);
+  return result;
+}
+
+/** Official writer: unchanged output kind/schema; milestone callers use evaluateRun only. */
+export function verdict(loaded, runDir, now = new Date()) {
+  const result = evaluateRun(loaded, runDir, now);
   writeFileSync(path.join(runDir, "verdict.json"), `${JSON.stringify(result, null, 2)}\n`);
   writeFileSync(path.join(runDir, "summary.md"), summaryOf(result));
   return result;
