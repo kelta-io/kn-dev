@@ -587,6 +587,15 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
 
 ## `distribution.yaml`
 
+Source-candidate graph foundation (spec p2/39): `distribution.discover(...,
+source_candidate=True)` uses `scripts/candidate_sources.py` to discover full-commit library
+refs recursively and compare Cargo manifests/locks by repository URL, ref kind/ref and locked
+commit. `metadata_problems` compares all Git sources from a locked all-features Cargo metadata
+result with that consumer's lock, without a crate-name allowlist. Its regressions run alongside
+the released-distribution tests. This foundation does not enable a candidate CLI, prove image
+provenance or pass the Phase 2 gate; npm lock, publisher, phase/list/report and registry checks
+still need integration. The default released path remains tag-only.
+
 `distribution.yaml` is one releasable platform (spec p1/12, ROADMAP → Repos): every service by
 tag, commit and image digest (`kn` by commit: kn-dev's `kn/` at a `main` commit with a
 `ghcr.io/kelta-io/kn:<commit>` image), the kelta-io libraries they build with (discovered, never

@@ -23,6 +23,8 @@ on:
       - acceptance/*/package-lock.json
       - scripts/distribution.py
       - scripts/test_distribution.py
+      - scripts/candidate_sources.py
+      - scripts/test_candidate_sources.py
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
@@ -41,6 +43,8 @@ on:
       - acceptance/*/package-lock.json
       - scripts/distribution.py
       - scripts/test_distribution.py
+      - scripts/candidate_sources.py
+      - scripts/test_candidate_sources.py
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
