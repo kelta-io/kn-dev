@@ -2100,8 +2100,8 @@ impl Harness {
     }
 }
 
-/// C1, R17: the catalog holds core's 16 entries, `MANAGE_TENANTS` the only platform-only one,
-/// and the API cannot write it. C2: built-in profiles hold rows only for what they hold (29).
+/// C1, R17: the catalog holds 18 core/module entries, `MANAGE_TENANTS` the only platform-only one,
+/// and the API cannot write it. C2: built-in profiles hold rows only for what they hold (31).
 #[sqlx::test(migrations = false)]
 async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -2110,7 +2110,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries = body["data"].as_array().unwrap();
-    assert_eq!(entries.len(), 16);
+    assert_eq!(entries.len(), 18);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2132,7 +2132,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
             &h.b
         )
         .await,
-        29
+        31
     );
 }
 
@@ -2353,7 +2353,7 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let (status, body) = h.get(&me(&h.b, "permissions"), &h.b, member).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
-    assert_eq!(system.len(), 16, "15 grantable entries and MANAGE_TENANTS: {system:?}");
+    assert_eq!(system.len(), 18, "17 grantable entries and MANAGE_TENANTS: {system:?}");
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));
     assert_eq!(system["MANAGE_USERS"], json!(false));
     let read = json!({"canCreate": false, "canRead": true, "canEdit": false, "canDelete": false});

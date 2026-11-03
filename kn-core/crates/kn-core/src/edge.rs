@@ -571,7 +571,10 @@ mod tests {
             assert_eq!(route.auth, if anonymous { Auth::Optional } else { Auth::Required });
         }
         let owners: BTreeSet<&str> = routes.iter().map(|r| r.owner.as_str()).collect();
-        assert_eq!(owners, BTreeSet::from(["core", "kn-edge", "kn-identity", "kn-shell"]));
+        assert_eq!(
+            owners,
+            BTreeSet::from(["core", "kn-edge", "kn-identity", "kn-notify", "kn-shell"])
+        );
         // Spec p1/11 → Serving: the shell's routes, public, with the `shell` headers (spec p2/09a
         // adds `shell.setup`, the setup bundle); its tenant catch-all `/{slug}/**` sits next to
         // core's `/{slug}/api/**`.
@@ -673,7 +676,7 @@ mod tests {
             api_prefixes(&routes),
             BTreeSet::from(["gone", "pages", "shop"].map(str::to_owned))
         );
-        assert!(module_api_prefixes().is_empty(), "{:?}", module_api_prefixes());
+        assert_eq!(module_api_prefixes(), BTreeSet::from(["notify".to_owned()]));
     }
 
     /// The declared policy set compiles strictly against the route-check schema.

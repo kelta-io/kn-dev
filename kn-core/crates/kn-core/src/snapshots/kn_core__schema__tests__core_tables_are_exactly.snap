@@ -12,6 +12,7 @@ edge_route_version
 field
 field_type
 global_picklist
+message_template
 outbox
 outbox_dead
 outbox_partition

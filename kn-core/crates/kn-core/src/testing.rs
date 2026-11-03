@@ -68,12 +68,13 @@ pub(crate) async fn bare_nats() -> (NatsServer, Nats) {
     (server, nats)
 }
 
-/// The embedded core package's hash.
+/// The checked compiled package graph's readiness hash, including module tenant content.
 pub(crate) fn core_hash() -> String {
-    match core_model::package::core() {
-        Ok(package) => package.hash,
-        Err(problems) => panic!("the core package: {problems:?}"),
-    }
+    crate::wiring::registry()
+        .unwrap_or_else(|problems| panic!("the system registry: {problems:?}"))
+        .package()
+        .hash
+        .clone()
 }
 
 /// The SQLSTATE of a database error, or "" for any other error.
