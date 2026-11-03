@@ -617,6 +617,14 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   client-visible §3 changes). The `parity` workflow regenerates it and fails on a hand edit, on
   a gate that did not pass, or on a red or untested row.
 
+Candidate dependency references (p2/39): `scripts/candidate_sources.py` accepts a full Git
+revision or an already-existing exact upstream tag, peeled with `Sources.peel` to the selected
+full commit. Cargo tag/rev/URL identities must stay uniform through every consumer and actual
+metadata result. For pnpm, only the declared importer specifier may retain the exact tag;
+resolved versions, package keys/resolutions and all nested peer/snapshot refs require the peeled
+full SHA and declared package subdirectory. Released-mode validation is unchanged. See
+[`candidate upstream-tag validation`](specs/p2/milestones/candidate-upstream-tag-validation.md).
+
 ## `distribution.yaml`
 
 Candidate provenance helpers (p2/39): `scripts/candidate_images.py` verifies the content-addressed

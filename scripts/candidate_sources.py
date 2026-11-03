@@ -23,14 +23,15 @@ def npm_ref(value: str):
     return NPM_GIT.search(value.replace("github:kelta-io/", "github.com/kelta-io/"))
 
 
-def npm_lock_problems(manifests: dict[str, str], lock: str) -> list[str]:
+def npm_lock_problems(manifests: dict[str, str], lock: str, sources: d.Sources | None = None) -> list[str]:
     """Verify pnpm importer refs, resolved commits and subdirectories against manifests.
 
     Inspect nested peer/snapshot references too: checking only importer specifiers would
     miss a stale SDK source inside a UI or blocks peer graph.
     """
     problems = []
-    expected: dict[tuple[str, str], tuple[str, str, str]] = {}
+    expected: dict[tuple[str, str], tuple[str, str, str, str]] = {}
+    declared_refs: dict[str, set[str]] = {}
     for path, text in manifests.items():
         doc = json.loads(text)
         importer = path.removesuffix("/package.json") if "/" in path else "."
@@ -38,27 +39,36 @@ def npm_lock_problems(manifests: dict[str, str], lock: str) -> list[str]:
             for name, spec in (doc.get(section) or {}).items():
                 match = npm_ref(spec) if isinstance(spec, str) else None
                 if match:
-                    repo, commit, subdir = match.groups()
-                    if not d.SHA.fullmatch(commit):
-                        problems.append(f"{path}: {name} requires a full Git commit")
-                    expected[(importer, name)] = (repo, commit, subdir or "")
+                    repo, ref, subdir = match.groups()
+                    commit = ref if d.SHA.fullmatch(ref) else (
+                        sources.peel(repo, ref) if sources is not None and not ref.startswith("semver:") else None)
+                    if not commit or not d.SHA.fullmatch(commit):
+                        problems.append(f"{path}: {name} requires a full Git commit or an existing exact Git tag")
+                        commit = ""
+                    declared_refs.setdefault(repo, set()).add(ref)
+                    expected[(importer, name)] = (repo, ref, subdir or "", commit)
     if not expected and not lock:
         return problems
     data = yaml.safe_load(lock) or {}
     if not isinstance(data, dict) or str(data.get("lockfileVersion")) != "9.0":
         return problems + ["pnpm-lock.yaml: expected a pnpm v9 lock with Git provenance"]
     commits: dict[str, set[str]] = {}
-    wanted = set(expected.values())
+    wanted = {(repo, commit, subdir) for repo, _, subdir, commit in expected.values()}
+    specifier_paths = {}
     for repo, commit, _ in wanted:
         commits.setdefault(repo, set()).add(commit)
-    for (importer, name), identity in expected.items():
+    for (importer, name), (repo, ref, subdir, commit) in expected.items():
         dependencies = (data.get("importers") or {}).get(importer, {})
         entry = next((dependencies.get(section, {}).get(name) for section in
                       ("dependencies", "devDependencies", "optionalDependencies")
                       if name in dependencies.get(section, {})), {})
+        for section in ("dependencies", "devDependencies", "optionalDependencies"):
+            if name in dependencies.get(section, {}):
+                specifier_paths[("importers", importer, section, name, "specifier")] = (repo, ref, subdir)
         for key in ("specifier", "version"):
             match = npm_ref(str(entry.get(key, "")))
             actual = (match[1], match[2], match[3] or "") if match else None
+            identity = (repo, ref if key == "specifier" else commit, subdir)
             if actual != identity:
                 problems.append(f"pnpm-lock.yaml: {importer}/{name} {key} differs from its manifest")
     resolved = set()
@@ -76,20 +86,28 @@ def npm_lock_problems(manifests: dict[str, str], lock: str) -> list[str]:
     for identity in sorted(wanted - resolved):
         problems.append(f"pnpm-lock.yaml: missing Git package resolution {identity}")
 
-    def scan(value):
+    def scan(value, path=()):
         if isinstance(value, dict):
             for key, item in value.items():
                 scan(key)
-                scan(item)
+                scan(item, path + (key,))
         elif isinstance(value, list):
-            for item in value:
-                scan(item)
+            for index, item in enumerate(value):
+                scan(item, path + (index,))
         elif isinstance(value, str):
-            for match in NPM_GIT.finditer(value):
-                if match[2] not in commits.get(match[1], set()):
+            for index, match in enumerate(NPM_GIT.finditer(value.replace("github:kelta-io/", "github.com/kelta-io/"))):
+                identity = (match[1], match[2], match[3] or "")
+                # Only a declared importer's first specifier ref may retain the exact tag.
+                # Every resolved version/package/snapshot/nested peer remains full-SHA.
+                if index == 0 and identity == specifier_paths.get(path):
+                    continue
+                if identity not in wanted or not d.SHA.fullmatch(match[2]):
                     problems.append(f"pnpm-lock.yaml: stale nested Git ref for {match[1]}: {match[2]}")
 
     scan(data)
+    for repo, refs in declared_refs.items():
+        if len(refs) != 1:
+            problems.append(f"pnpm manifests: mixed Git references for {repo}: {sorted(refs)}")
     for repo, refs in commits.items():
         if len(refs) != 1:
             problems.append(f"pnpm manifests: mixed Git commits for {repo}: {sorted(refs)}")
@@ -171,8 +189,8 @@ class Graph:
 def inspect(services: dict[str, dict], sources: d.Sources) -> Graph:
     """Discover every Git library recursively and inspect every Cargo lock in that closure.
 
-    kn-* dependencies require full revs. The external fork may use a real release tag,
-    resolved through Sources.peel, but still has one ref identity throughout the graph.
+    Dependencies require full revs or existing exact Git tags resolved through Sources.peel,
+    with one ref identity throughout the graph (a tag and rev remain different SourceIDs).
     Services and kn-* libraries require their own locks. An external library may
     omit its development lock only when consuming locks pin its exact source and
     contain its declared kelta-io Git dependency closure. Every present lock is inspected.
@@ -203,13 +221,12 @@ def inspect(services: dict[str, dict], sources: d.Sources) -> Graph:
             declared.setdefault(dep.repo, set()).add((dep.kind, dep.ref))
             if dep.url:
                 urls.setdefault(dep.repo, set()).add(dep.url.removesuffix(".git"))
-            first_party = dep.repo.split("/")[1].startswith("kn-")
             if dep.kind == "rev" and d.SHA.fullmatch(dep.ref):
                 resolved = dep.ref
-            elif not first_party and dep.kind == "tag":
+            elif dep.kind == "tag":
                 resolved = sources.peel(dep.repo, dep.ref)
             else:
-                graph.problems.append(f"{dep.where}: {dep.repo} requires a full commit rev")
+                graph.problems.append(f"{dep.where}: {dep.repo} requires a full commit rev or existing exact Git tag")
                 continue
             if not resolved or not d.SHA.fullmatch(resolved):
                 graph.problems.append(f"{dep.where}: cannot resolve {dep.repo} {dep.ref}")
@@ -231,7 +248,7 @@ def inspect(services: dict[str, dict], sources: d.Sources) -> Graph:
             for path in paths if path.endswith("package.json")
         }
         lock_path = (prefix.rstrip("/") + "/" if prefix else "") + "pnpm-lock.yaml"
-        for problem in npm_lock_problems(npm_manifests, sources.read(repo, commit, lock_path) or ""):
+        for problem in npm_lock_problems(npm_manifests, sources.read(repo, commit, lock_path) or "", sources):
             graph.problems.append(f"{repo}@{commit}: {problem}")
 
         cargo_paths = [path for path in paths if path.endswith("Cargo.toml")]
