@@ -141,6 +141,20 @@ async fn formula_check_is_nonpersistent_and_setup_only(pool: PgPoolOptions, conn
     assert_eq!(checked["data"]["attributes"]["valid"], true);
     assert_eq!(checked["data"]["attributes"]["preview"]["value"], json!(42));
     assert!(checked["data"]["attributes"]["environment"].is_object());
+    for (expression, error) in [("amount", None), ("1 / 0", Some("DIVISION_BY_ZERO"))] {
+        let mut sample = request(expression);
+        sample["data"]["attributes"]["values"] = json!({});
+        let (status, body) = h.call(Method::POST, "formula-checks", Some(sample)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let attributes = &body["data"]["attributes"];
+        assert_eq!(attributes["valid"], true, "{body}");
+        assert_eq!(attributes["preview"]["value"], Value::Null, "{body}");
+        assert_eq!(attributes["preview"]["error"]["code"].as_str(), error, "{body}");
+        assert!(
+            attributes["preview"].is_object(),
+            "empty values still request an authoritative preview: {body}"
+        );
+    }
     let (status, invalid) = h
         .call(Method::POST, "formula-checks", Some(request("unknown + 1")))
         .await;
