@@ -675,6 +675,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-formula"
+version = "0.26.0"
+dependencies = [
+ "jiff",
+ "jiff-tzdb",
+ "num-bigint",
+ "regex",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
