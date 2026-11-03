@@ -271,6 +271,26 @@ impl TenantPolicies {
         }
     }
 
+    /// Initial lifecycle prerequisite: Core exports a usable tenant document only after
+    /// its historical outbox drain and that tenant's complete bundle initialization. Check before
+    /// subscribing so already-incorporated bootstrap events cannot queue behind our first
+    /// reload and close admission after Ready. These documents never install or authorize;
+    /// the subsequent subscribed full reload still owns all publication.
+    pub async fn core_initialized(&self) -> Result<(), CallError> {
+        self.follower_lost();
+        for tenant in self
+            .core
+            .tenants()
+            .await?
+            .into_iter()
+            .filter(|tenant| tenant.is_routable())
+        {
+            let document = self.core.tenant_edge_route_policies(tenant.id, 0).await?;
+            Compiled::compile(tenant.id, document)?;
+        }
+        Ok(())
+    }
+
     /// Explicit production wiring. Rebinding closes all existing admission first.
     pub fn bind_transport(&self, nats: Nats) {
         self.follower_lost();
@@ -615,6 +635,45 @@ mod tests {
             assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
         });
         assert!(logs.contains("tenant policy transport disconnected"));
+    }
+
+    #[tokio::test]
+    async fn empty_core_preflight_never_admits_a_future_tenant_before_its_lifecycle_load() {
+        let core = Arc::new(FakeCore::default());
+        let policies = TenantPolicies::new(core.clone());
+        policies.set_test_connected(true);
+        policies.core_initialized().await.unwrap();
+        policies.load_all().await.unwrap();
+        let tenant = core.add_tenant("future", "ACTIVE");
+        let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let principal = core.principal(tenant, user).await.unwrap();
+        let platform = Policies::new(core);
+        platform.load().await.unwrap();
+        let route = testing::route("core.api", "/api/**");
+        assert!(policies.check(&platform, &route, &principal, "oidc").is_err());
+        policies
+            .apply(&kn_nats::testing::config_delivery(
+                "tenants",
+                None,
+                tenant,
+                kn_nats::config::ConfigChange::Created,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(policies.check(&platform, &route, &principal, "oidc"), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn refused_core_preflight_keeps_prior_documents_unusable() {
+        let fixture = Fixture::new().await;
+        let mut refused = fixture.doc(2, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+        refused.input_hash = "invalid".into();
+        fixture.core.set_tenant_policy_document(fixture.tenant, refused);
+        assert!(fixture.policies.core_initialized().await.is_err());
+        assert!(
+            fixture.check().is_err(),
+            "preflight cannot reopen the retained old snapshot"
+        );
     }
 
     struct Fixture {

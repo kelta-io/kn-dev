@@ -271,3 +271,12 @@ with a static stage. Snapshot unavailability records only ready/usable, installe
 revision and local/follower epoch integers; it excludes principal IDs, grants, policy text and
 credentials. Public denial behavior is unchanged. This distinguishes observed invalidation
 from an actual Cedar policy denial during real-process integration diagnosis.
+
+P2/14 startup ordering: before Edge creates its config consumer, its supervised startup task
+checks Core's existing usable tenant-policy exports. Production Core makes those usable only
+after draining its captured historical outbox prefix. The preflight closes admission, validates
+and discards documents, and never installs or reopens a snapshot. Edge then subscribes and
+performs the existing authoritative ALL load before Ready. Historical bootstrap messages
+therefore precede this subscription instead of replaying behind Ready; live changes after
+subscription still invalidate and reload through the existing handlers. No request fetch,
+notification suppression, new endpoint, grace period or last-good fallback exists.
