@@ -32,6 +32,7 @@ pub struct TenantAuthorization {
     nats: kn_nats::Nats,
     registry: SystemCollectionRegistry,
     snapshots: Snapshots<Bundle>,
+    deliveries: kn_nats::ConfigRegistry<()>,
 }
 
 fn refused(error: impl std::fmt::Display) -> Refused {
@@ -46,6 +47,7 @@ impl TenantAuthorization {
             nats,
             registry,
             snapshots: Snapshots::default(),
+            deliveries: kn_nats::ConfigRegistry::new(()),
         }
     }
 
@@ -83,7 +85,11 @@ impl TenantAuthorization {
             return Ok(());
         }
         match target(delivery) {
-            Ok(Some((tenant, minimum))) => self.invalidate(tenant, minimum),
+            Ok(Some((tenant, minimum))) => {
+                if !self.deliveries.has_applied_or_pending(delivery) {
+                    self.invalidate(tenant, minimum);
+                }
+            }
             Ok(None) => {}
             Err(error) => {
                 self.follower_lost();
@@ -127,6 +133,15 @@ impl TenantAuthorization {
     /// Config lifecycle rebuild after other handlers. Independently validates notifications,
     /// since the dispatcher continues calling handlers after an earlier handler fails.
     pub async fn apply(&self, delivery: &core_events::ConfigDelivery) -> Result<(), Refused> {
+        // Validate before the duplicate check: malformed notifications always fail closed.
+        target(delivery).inspect_err(|_| self.follower_lost())?;
+        self.deliveries
+            .apply(delivery, |_, _| async { self.apply_delivery(delivery).await })
+            .await?;
+        Ok(())
+    }
+
+    async fn apply_delivery(&self, delivery: &core_events::ConfigDelivery) -> Result<(), Refused> {
         if delivery.is_reloaded() {
             return self.load_all().await;
         }
