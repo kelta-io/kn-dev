@@ -2,7 +2,7 @@
 // the display name, each step's client checks, the display-field choice, the one `collection-definitions` body
 // (spec 07 C20) and where a refused definition's errors go.
 import type { ApiError } from '@kn/sdk';
-import { type FieldDraft, type FieldTypes, isReferenceType, isTextType } from '../fields.ts';
+import { type FieldDraft, type FieldTypes, isReferenceType, isTextType, picklistOf } from '../fields.ts';
 
 export interface Basics {
   readonly displayName: string;
@@ -86,6 +86,7 @@ export function defineBody(
           name: field.name,
           displayName: field.displayName.trim(),
           type: field.type,
+          ...(picklistOf(field, types) === undefined ? {} : { picklist: picklistOf(field, types) }),
           required: field.required,
           ...(isReferenceType(types, field.type) ? { reference: { collection: field.referenceTarget } } : {}),
         })),

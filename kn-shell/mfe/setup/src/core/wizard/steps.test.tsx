@@ -310,3 +310,31 @@ describe('collection wizard', () => {
     ]);
   });
 });
+
+it('collection definition writes preserve ordered options and advanced dependency mappings', () => {
+  const types = new Map(TYPE_MAP).set('MULTI_PICKLIST', {
+    key: 'MULTI_PICKLIST',
+    displayName: 'Multi-picklist',
+    renderer: 'multi_picklist',
+    active: true,
+    formatter: null,
+    companions: [],
+  });
+  const picklist = {
+    values: [
+      { value: 'DE', label: 'Germany' },
+      { value: 'old', active: false },
+    ],
+    restricted: false,
+    dependency: { field: 'region', mapping: { EU: ['DE', 'old'] } },
+  };
+  const body = defineBody(
+    { ...EMPTY_BASICS, name: 'tickets', displayName: 'Tickets' },
+    [{ ...field('countries', 'MULTI_PICKLIST'), picklist }],
+    '',
+    types,
+  );
+  expect(body).toMatchObject({
+    data: { attributes: { fields: [{ name: 'countries', type: 'MULTI_PICKLIST', picklist }] } },
+  });
+});

@@ -13,8 +13,11 @@ import {
   type FieldDraftErrors,
   type FieldDraftKey,
   type FieldTypes,
+  isPicklistType,
   isReferenceType,
+  picklistOf,
 } from './fields.ts';
+import { PicklistEditor } from './PicklistEditor.tsx';
 
 export interface FieldDialogProps {
   readonly open: boolean;
@@ -130,6 +133,19 @@ export function FieldDialog({
             </NativeSelect>
           )}
         </Field>
+        {isPicklistType(types, draft.type) ? (
+          <>
+            <PicklistEditor
+              value={picklistOf(draft, types) ?? { values: [] }}
+              onChange={(value) => set('picklist', value)}
+            />
+            {errorOf('picklist') === undefined ? null : (
+              <p role="alert" className="text-danger text-xs">
+                {errorOf('picklist')}
+              </p>
+            )}
+          </>
+        ) : null}
         {reference ? (
           <Field
             id="field-dialog-target"

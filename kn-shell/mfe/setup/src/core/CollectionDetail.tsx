@@ -23,7 +23,7 @@ import { type ReactNode, useState } from 'react';
 import { SETUP_MESSAGES } from '../messages.ts';
 import { Misconfigured, text } from '../parts.tsx';
 import { FieldDialog } from './FieldDialog.tsx';
-import { EMPTY_FIELD, type FieldDraft, type FieldDraftKey, toDraft, typeLabel } from './fields.ts';
+import { EMPTY_FIELD, type FieldDraft, type FieldDraftKey, picklistOf, toDraft, typeLabel } from './fields.ts';
 
 const LIST_ROUTE = 'core.collections';
 const EDIT_ROUTE = 'core.collections.edit';
@@ -34,6 +34,7 @@ const DRAFT_KEYS: Readonly<Record<string, FieldDraftKey>> = {
   fieldType: 'type',
   required: 'required',
   referenceTarget: 'referenceTarget',
+  picklist: 'picklist',
 };
 
 interface FieldEditor {
@@ -114,6 +115,7 @@ function Fields({
               displayName: draft.displayName.trim(),
               fieldType: draft.type,
               required: draft.required,
+              ...(picklistOf(draft, types.data) === undefined ? {} : { picklist: picklistOf(draft, types.data) }),
               ...(draft.referenceTarget === '' ? {} : { referenceTarget: draft.referenceTarget }),
             },
             // The field's collection is a reference: a relationship (spec p2/40 D6).
@@ -125,7 +127,13 @@ function Fields({
           recordPath('fields', editor.field.id),
           resourceBody(
             'fields',
-            { attributes: { displayName: draft.displayName.trim(), required: draft.required } },
+            {
+              attributes: {
+                displayName: draft.displayName.trim(),
+                required: draft.required,
+                ...(picklistOf(draft, types.data) === undefined ? {} : { picklist: picklistOf(draft, types.data) }),
+              },
+            },
             editor.field.id,
           ),
         );

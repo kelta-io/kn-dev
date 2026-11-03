@@ -172,3 +172,87 @@ describe('collection detail', () => {
     expect(await screen.findByTestId('not-found-page')).toHaveTextContent('Collection not found');
   });
 });
+
+it('preserves picklist dependencies and inactive options in a field PATCH', async () => {
+  const config = {
+    values: [
+      { value: 'DE', label: 'Germany' },
+      { value: 'old', label: 'Historical', active: false, color: '#808080' },
+    ],
+    restricted: false,
+    dependency: { field: 'region', mapping: { EU: ['DE', 'old'] } },
+  };
+  let saved: unknown;
+  const { user } = renderShell(`/collections/${ID}`, {
+    api: api({
+      'GET /api/field-types': () =>
+        list([
+          {
+            type: 'field-types',
+            id: 'PICKLIST',
+            attributes: { key: 'PICKLIST', displayName: 'Picklist', renderer: 'picklist' },
+          },
+        ]),
+      'GET /api/fields': () => list([fieldRow('f2', 'state', 'PICKLIST', { picklist: config })]),
+      'PATCH /api/fields/f2': (request) => {
+        saved = request.body;
+        return jsonApi(200, { data: fieldRow('f2', 'state', 'PICKLIST', { picklist: config }) });
+      },
+    }),
+  });
+  await user.click(await screen.findByTestId('edit-field-button-0'));
+  const dialog = screen.getByRole('dialog');
+  const display = within(dialog).getByLabelText('Display name');
+  await user.clear(display);
+  await user.type(display, 'Status');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(saved).toEqual({
+      data: { type: 'fields', id: 'f2', attributes: { displayName: 'Status', required: false, picklist: config } },
+    }),
+  );
+});
+
+it('creates a shared-source picklist through the normal field save flow', async () => {
+  let saved: unknown;
+  const { user } = renderShell(`/collections/${ID}`, {
+    api: api({
+      'GET /api/field-types': () =>
+        list([
+          {
+            type: 'field-types',
+            id: 'PICKLIST',
+            attributes: { key: 'PICKLIST', displayName: 'Picklist', renderer: 'picklist' },
+          },
+        ]),
+      'POST /api/fields': (request) => {
+        saved = request.body;
+        return jsonApi(201, { data: fieldRow('f3', 'state', 'PICKLIST') });
+      },
+    }),
+  });
+  await user.click(await screen.findByTestId('add-field-button'));
+  const dialog = screen.getByRole('dialog');
+  await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'state');
+  await user.type(within(dialog).getByLabelText('Display name'), 'State');
+  await within(dialog).findByRole('option', { name: 'Picklist' });
+  await user.selectOptions(within(dialog).getByLabelText('Type'), 'PICKLIST');
+  await user.selectOptions(within(dialog).getByLabelText('Options source'), 'global');
+  await user.type(within(dialog).getByLabelText('Shared list name'), 'ticket_status');
+  await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+  await waitFor(() =>
+    expect(saved).toEqual({
+      data: {
+        type: 'fields',
+        attributes: {
+          name: 'state',
+          displayName: 'State',
+          fieldType: 'PICKLIST',
+          required: false,
+          picklist: { global: 'ticket_status' },
+        },
+        relationships: { collectionId: { data: { type: 'collections', id: ID } } },
+      },
+    }),
+  );
+});
