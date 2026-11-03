@@ -636,6 +636,14 @@ extracting/executing it, rejecting duplicate/unsafe paths and links. The existin
 regressions still run in SDK CI; archive inspection does not replace them. Tests run in
 distribution CI.
 
+Candidate publishers can use `.github/actions/verify-candidate-source`, pinned to a reviewed
+kn-dev commit. It accepts repository/commit/runtime/workflow, defaults to the caller's token
+(Actions-read and Contents-read required), and outputs a retained-proof file path only after
+verification. It rejects callers outside a main push/manual dispatch. It neither checks out
+nor builds the candidate; the publisher must subsequently verify its exact clean checkout
+and publish using its own repository-scoped package credential. The main-only source diagnostic
+uses the same action with the cross-repository gate reader.
+
 `scripts/candidate_metadata.py --checkout <clean-source> --commit <full-sha>` runs actual
 `cargo metadata --locked --all-features` and checks every first-party Git SourceID against
 the workspace lock. Use `--manifest kn/Cargo.toml` for the all-in-one workspace. It refuses
