@@ -853,6 +853,33 @@ fn resolve(
             ));
             continue;
         };
+        if matches!(field.type_key.as_str(), "PICKLIST" | "MULTI_PICKLIST") != field.picklist.is_some() {
+            report(format!(
+                "field {fname}: picklist configuration is required only on PICKLIST and MULTI_PICKLIST"
+            ));
+        }
+        if let Some(config) = &field.picklist {
+            match serde_json::from_value::<crate::picklists::Picklist>(config.clone()) {
+                Ok(config) => {
+                    if let Some(error) = config.config_error() {
+                        report(format!("field {fname}: {error}"));
+                    }
+                    if config.global.is_none() {
+                        if let Some(default) = &field.default {
+                            if let Some(error) = config.selection_error(
+                                default,
+                                None,
+                                entry.storage_config.as_ref().is_some_and(|c| c.many),
+                                field.required.unwrap_or(false),
+                            ) {
+                                report(format!("field {fname}: invalid default: {error}"));
+                            }
+                        }
+                    }
+                }
+                Err(error) => report(format!("field {fname}: invalid picklist configuration: {error}")),
+            }
+        }
         match (entry.relationship, &field.reference) {
             (Some(_), None) => report(format!("field {fname}: a {} field needs a reference", field.type_key)),
             // Spec p2/08: a STRING field may reference an item by natural key, or a platform

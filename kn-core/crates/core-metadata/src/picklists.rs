@@ -28,11 +28,20 @@ struct Rules;
 impl DefaultsHook for Rules {
     fn fill<'a>(
         &'a self,
-        _context: HookContext<'a>,
-        _tx: &'a mut Tx<'_, '_>,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
         record: &'a mut Record,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         async move {
+            if let Some(name) = record.get("name").filter(|v| v.is_string()) {
+                if !store::find_by(tx, context.collection, "name", name).await?.is_empty() {
+                    return Err(WriteError::Conflict {
+                        code: "UNIQUE_VIOLATION",
+                        detail: "A global picklist with this name already exists".into(),
+                        meta: serde_json::Map::new(),
+                    });
+                }
+            }
             if !record.contains_key("displayName") {
                 record.insert("displayName".into(), record.get("name").cloned().unwrap_or(Value::Null));
             }
