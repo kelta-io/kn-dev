@@ -1,0 +1,76 @@
+"""Run the publisher's actual guard/preflight before any Docker or package mutation."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+
+class PublishTest(unittest.TestCase):
+    def setUp(self):
+        action = Path(__file__).resolve().parents[1] / '.github/actions/publish-candidate/action.yml'
+        self.script = yaml.safe_load(action.read_text())['runs']['steps'][0]['run']
+        self.preflight = self.script.split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.source = self.root / 'source'
+        self.source.mkdir()
+        (self.source / 'Cargo.lock').write_text('version=4\n')
+        self.git('init', '-q')
+        self.git('add', '.')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
+        self.commit = self.git('rev-parse', 'HEAD').strip()
+        self.proof = self.root / 'proof.json'
+        self.data = {'repository': 'kelta-io/kn-fixture', 'commit': self.commit,
+                     'main_history': {'merge_base': self.commit, 'status': 'identical'},
+                     'jobs': [{'name': 'ci / Rust', 'checkoutCommit': self.commit}]}
+        self.env = {**os.environ, 'SOURCE_COMMIT': self.commit, 'SOURCE_REPOSITORY': 'kelta-io/kn-fixture',
+                    'IMAGE_NAME': 'kn-fixture', 'BUILD_CONTEXT': '.', 'SOURCE_PROOF': str(self.proof)}
+
+    def git(self, *args):
+        return subprocess.check_output(['git', *args], cwd=self.source, text=True, stderr=subprocess.DEVNULL)
+
+    def execute(self):
+        self.proof.write_text(json.dumps(self.data))
+        return subprocess.run([sys.executable, '-c', self.preflight], cwd=self.source,
+                              env=self.env, capture_output=True, timeout=10)
+
+    def test_clean_source_and_matching_verified_proof_pass_preflight(self):
+        result = self.execute()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_wrong_source_or_missing_ancestry_and_jobs_cannot_build(self):
+        for key, value in [('commit', 'a' * 40), ('repository', 'kelta-io/kn-other'),
+                           ('main_history', {}), ('jobs', [])]:
+            with self.subTest(key=key):
+                old = self.data[key]
+                self.data[key] = value
+                self.assertNotEqual(self.execute().returncode, 0)
+                self.data[key] = old
+
+    def test_dirty_source_and_escaped_context_cannot_build(self):
+        (self.source / 'untracked').write_text('dirty')
+        self.assertNotEqual(self.execute().returncode, 0)
+        (self.source / 'untracked').unlink()
+        self.env['BUILD_CONTEXT'] = '..'
+        self.assertNotEqual(self.execute().returncode, 0)
+
+    def test_untrusted_callers_exit_before_python_or_docker(self):
+        for ref, event in [('refs/heads/feature', 'workflow_dispatch'),
+                           ('refs/heads/main', 'pull_request_target'),
+                           ('refs/pull/1/merge', 'pull_request'), ('refs/tags/v1', 'push')]:
+            with self.subTest(ref=ref, event=event):
+                result = subprocess.run(['bash', '-c', self.script], cwd=self.source,
+                                        env={'PATH': '', 'CALLER_REF': ref, 'CALLER_EVENT': event},
+                                        executable='/bin/bash', capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

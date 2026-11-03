@@ -17,6 +17,9 @@ inputs:
     description: Actions-read and Contents-read token for the source repository
     default: ${{ github.token }}
 outputs:
+  python:
+    description: Python environment with the pinned verification dependencies (same job only)
+    value: ${{ steps.verify.outputs.python }}
   proof:
     description: Absolute path to verified source-CI JSON proof
     value: ${{ steps.verify.outputs.proof }}
@@ -65,3 +68,4 @@ runs:
           --runtime "$SOURCE_RUNTIME" --workflow "$SOURCE_WORKFLOW" > "$dir/source-ci-proof.json"
         cat "$dir/source-ci-proof.json"
         echo "proof=$dir/source-ci-proof.json" >> "$GITHUB_OUTPUT"
+        echo "python=$dir/venv/bin/python" >> "$GITHUB_OUTPUT"

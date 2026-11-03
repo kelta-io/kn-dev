@@ -644,6 +644,18 @@ nor builds the candidate; the publisher must subsequently verify its exact clean
 and publish using its own repository-scoped package credential. The main-only source diagnostic
 uses the same action with the cross-repository gate reader.
 
+`.github/actions/publish-candidate` is the Rust publisher mechanism. Pin both actions to a
+reviewed commit that includes the verifier's `python` output, and pass its `proof` and `python`
+outputs in the same job. After checking the exact clean source and tracked context lock, it
+builds Linux/amd64, exports the Dockerfile's `candidate-metadata` target and compares all Git
+SourceIDs to the source lock before pushing. It publishes only a unique full-SHA-prefixed
+candidate transport tag, then verifies the pushed digest's complete OCI/config label chain.
+Retain its evidence directory with the caller's artifact uploader. The caller must use a
+trusted main/manual workflow with `packages: write` on its own repository and read-only
+dependency deploy keys. Docker credentials live in an ephemeral private directory; cleanup
+removes only this action's image references and SSH agent. This action has not yet been
+exercised by a hosted publisher caller; no candidate/full-gate pass is established by unit CI.
+
 `scripts/candidate_metadata.py --checkout <clean-source> --commit <full-sha>` runs actual
 `cargo metadata --locked --all-features` and checks every first-party Git SourceID against
 the workspace lock. Use `--manifest kn/Cargo.toml` for the all-in-one workspace. It refuses

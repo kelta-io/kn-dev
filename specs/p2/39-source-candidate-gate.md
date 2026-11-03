@@ -73,6 +73,9 @@ consumers when merging. The publisher verifies the checked-out SHA and uses the 
 Dockerfile build; it records source repository/revision OCI labels and the pushed digest.
 A full-SHA OCI transport tag is permitted by the release hold; digest-only publication is also
 permitted. Neither `latest` nor a version image alias nor a Git tag/release is created.
+The transport tag may append a workflow run/attempt and unique execution suffix to the full
+SHA so publication never replaces another candidate's tag. Evidence and distribution pins
+always use the verified digest, never the transport alias as proof of source.
 CI evidence must attest the actual checked-out selected source commit. A green check attached
 to a pull-request head is not sufficient when that job checked out a synthetic merge ref with
 different contents. Accept a trusted main-push run for the exact source, or a trusted verification
