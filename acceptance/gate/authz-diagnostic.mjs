@@ -11,8 +11,17 @@ const REASONS = [
   'authorization revision has no tenant', 'authorization input has no tenant',
   'authorization revision tenant mismatch', 'obsolete or below-watermark tenant policy reply',
 ];
+const CORE_REASONS = [
+  'active system metadata is not served by this registry', 'unknown system-grant profile',
+  'unknown object-grant profile', 'missing user collection definition',
+  'invalid durable authorization revision', 'authorization input missing tenant binding',
+  'authorization revision missing tenant binding', 'authorization follower unavailable',
+  'authorization transport disconnected', 'authorization publication invalidated during resynchronization',
+];
 export function classifyAuthorizationLogs(text) {
   const reasons = REASONS.filter(reason => text.includes(reason));
+  const coreReasons = CORE_REASONS.filter(reason => text.includes(reason));
+  const corePolicyStatuses = [...text.matchAll(/\/internal\/tenants\/[0-9a-f-]{36}\/edge-route-policies(?:\?minGeneration=\d+)? answered ([45]\d{2})/g)].slice(-20).map(match => Number(match[1]));
   const states = [];
   const pattern = /tenant policy snapshot unusable: ready=(true|false), usable=(true|false), installed=(\d+), minimum=(\d+), tenant_epoch=(\d+), follower_epoch=(\d+)/g;
   for (const match of text.matchAll(pattern)) {
@@ -21,7 +30,8 @@ export function classifyAuthorizationLogs(text) {
     states.push({ ready: match[1] === 'true', usable: match[2] === 'true', installed: numbers[0], minimum: numbers[1], tenantEpoch: numbers[2], followerEpoch: numbers[3] });
     if (states.length > 20) states.shift();
   }
-  return { kind: 'authorization-failure-diagnostic', reasons, states,
+  return { kind: 'authorization-failure-diagnostic', reasons, states, coreReasons, corePolicyStatuses,
+    reloadFailures: [...text.matchAll(/broadcast handler failed; it reloads next/g)].length,
     deniedEvents: [...text.matchAll(/authz\.denied/g)].length,
     errorEvents: [...text.matchAll(/authz\.error/g)].length };
 }
