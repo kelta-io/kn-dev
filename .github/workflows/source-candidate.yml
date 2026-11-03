@@ -1,0 +1,88 @@
+name: Source candidate image
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Full main-history source commit with successful runtime CI
+        type: string
+        required: true
+      image_name:
+        description: GHCR package name (no registry or tag)
+        type: string
+        default: kn
+        required: true
+      context:
+        description: Repository-relative Docker build context
+        type: string
+        default: kn
+        required: true
+      source_workflow:
+        description: Exact-source runtime CI workflow
+        type: string
+        default: .github/workflows/kn.yml
+        required: true
+  workflow_call:
+    inputs:
+      source_commit:
+        type: string
+        required: true
+      image_name:
+        type: string
+        required: true
+      context:
+        type: string
+        default: .
+      source_workflow:
+        type: string
+        default: .github/workflows/ci.yml
+    secrets:
+      KN_DEPLOY_KEYS:
+        description: Existing read-only dependency deploy-key pack
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+  packages: write
+
+jobs:
+  candidate:
+    name: candidate
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+    runs-on: kn-runner
+    timeout-minutes: 120
+    steps:
+      - name: Verify actual source CI and main ancestry
+        id: source
+        timeout-minutes: 8
+        uses: kelta-io/kn-dev/.github/actions/verify-candidate-source@da6cb1519f98f9a6d987e54c675a2a5ae94d8778
+        with:
+          repository: ${{ github.repository }}
+          commit: ${{ inputs.source_commit }}
+          runtime: rust
+          workflow: ${{ inputs.source_workflow }}
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+        with:
+          ref: ${{ inputs.source_commit }}
+          persist-credentials: false
+      - name: Build and publish verified immutable candidate
+        id: publish
+        timeout-minutes: 105
+        uses: kelta-io/kn-dev/.github/actions/publish-candidate@da6cb1519f98f9a6d987e54c675a2a5ae94d8778
+        with:
+          commit: ${{ inputs.source_commit }}
+          image-name: ${{ inputs.image_name }}
+          context: ${{ inputs.context }}
+          source-proof: ${{ steps.source.outputs.proof }}
+          python: ${{ steps.source.outputs.python }}
+          deploy-keys: ${{ secrets.KN_DEPLOY_KEYS }}
+      - name: Retain candidate evidence
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: image-candidate-${{ inputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.publish.outputs.evidence }}
+          if-no-files-found: error
+          retention-days: 30

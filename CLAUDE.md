@@ -656,6 +656,15 @@ dependency deploy keys. Docker credentials live in an ephemeral private director
 removes only this action's image references and SSH agent. This action has not yet been
 exercised by a hosted publisher caller; no candidate/full-gate pass is established by unit CI.
 
+`source-candidate.yml` supplies a main-only manual image publisher for `kn` and a reusable
+workflow for Rust service repositories. Callers pin the reusable workflow to a reviewed commit,
+pass exact source SHA/image name/context/CI workflow, and explicitly supply only their existing
+read-only dependency key pack. The repository's own token needs Contents-read, Actions-read
+and Packages-write. Publication creates a unique candidate transport tag plus a 30-day private
+evidence artifact; it creates no release alias or Git tag. Run it only after exact source main
+runtime CI is green. A successful hosted publication and artifact-reader/OCI verification are
+still required; merely adding this workflow does not complete the candidate gate.
+
 `scripts/candidate_metadata.py --checkout <clean-source> --commit <full-sha>` runs actual
 `cargo metadata --locked --all-features` and checks every first-party Git SourceID against
 the workspace lock. Use `--manifest kn/Cargo.toml` for the all-in-one workspace. It refuses
