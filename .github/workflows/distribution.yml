@@ -23,12 +23,14 @@ on:
       - acceptance/*/package-lock.json
       - scripts/distribution.py
       - scripts/test_distribution.py
+      - scripts/test_distribution_phase.py
       - scripts/candidate_*.py
       - scripts/test_candidate_*.py
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
       - scripts/test_gate_workflow.py
+      - scripts/test_gate_producers.py
       - scripts/test_rust_ci.py
       - .github/workflows/rust-ci.yml
       - .github/actions/verify-candidate-source/**
@@ -48,12 +50,14 @@ on:
       - acceptance/*/package-lock.json
       - scripts/distribution.py
       - scripts/test_distribution.py
+      - scripts/test_distribution_phase.py
       - scripts/candidate_*.py
       - scripts/test_candidate_*.py
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
       - scripts/test_gate_workflow.py
+      - scripts/test_gate_producers.py
       - scripts/test_rust_ci.py
       - .github/workflows/rust-ci.yml
       - .github/actions/verify-candidate-source/**
