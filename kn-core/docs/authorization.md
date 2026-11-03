@@ -138,3 +138,17 @@ initialization still performs no writes.
 P1 anonymous/realtime control fixtures now create explicit custom profile/object grants
 through production API transactions. Built-in profiles remain fixed; absence of an object
 grant is never treated as read/create access merely to make an unrelated fixture pass.
+
+The combined-runtime follow-up preserves anonymous unknown-collection404 ordering while
+access to an existing protected collection still requires a caller. Tenant lifecycle input
+accepts the production pipeline's matching tenant-bound resource identity, as well as explicit
+platform delivery, and rejects a foreign tenant/record mismatch. This keeps a different
+tenant's lifecycle transition from spuriously closing the whole follower.
+
+Realtime queue entries now distinguish protocol controls from record notifications by type.
+Known input/principal suspension closes the same epoch immediately and drops queued records;
+resync is requested when a record was discarded, arrives while suspended, or fails its final
+send guard. Actual loss/gap always requests resync. Required403/404 controls are retained,
+including in a capacity-one queue where resync waits for the next free slot. Existing exact
+realtime error/event assertions remain unchanged, with added bounded-queue and missed-event
+regressions. Latest prior full run:666 passed,4 failed,1 existing skip; current CI pending.

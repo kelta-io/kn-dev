@@ -252,11 +252,25 @@ impl<I> Registry<I> {
     /// Closes selected scopes before any async recompute/SQL. It clears queued notifications
     /// and requests the existing resync protocol; an old recompute cannot resume this epoch.
     pub fn suspend(&self, filter: impl Fn(&Socket<I>) -> bool) {
+        self.suspend_inner(filter, true);
+    }
+
+    /// A known config/principal change closes scopes immediately. Preserve control replies;
+    /// resync is needed when queued or subsequently arriving records were discarded.
+    pub fn suspend_input(&self, filter: impl Fn(&Socket<I>) -> bool) {
+        self.suspend_inner(filter, false);
+    }
+
+    fn suspend_inner(&self, filter: impl Fn(&Socket<I>) -> bool, loss: bool) {
         let mut inner = self.lock();
         for entry in inner.sockets.values_mut().filter(|entry| filter(entry)) {
             entry.scope_epoch = entry.scope_epoch.saturating_add(1);
             entry.suspended = true;
-            entry.queue.invalidate();
+            if loss {
+                entry.queue.invalidate();
+            } else {
+                entry.queue.invalidate_input();
+            }
         }
     }
 
@@ -371,6 +385,9 @@ impl<I> Registry<I> {
             .filter_map(|id| {
                 let socket = inner.sockets.get(id)?;
                 if socket.suspended {
+                    // This subscribed record was missed while closed; never silently lose
+                    // an invalidation for scopes that remain authorized after recompute.
+                    socket.queue.invalidate();
                     return None;
                 }
                 Some(Target {
@@ -612,5 +629,30 @@ mod tests {
         assert!(registry.delivery_current(foreign, 0));
         assert_eq!(registry.targets(tenant(1), "users").len(), 1);
         assert_eq!(registry.targets(tenant(2), "users").len(), 1);
+    }
+    #[tokio::test]
+    async fn record_arriving_during_known_input_suspension_requires_resync_but_cannot_deliver() {
+        let registry = Registry::default();
+        let tenant = tenant(1);
+        let queue = queue();
+        let socket = registry
+            .admit(
+                tenant,
+                Uuid::from_u128(1),
+                "j".into(),
+                Arc::new(()),
+                queue.clone(),
+                LIMITS,
+            )
+            .unwrap();
+        registry.subscribe(socket, "users", subscription(), 10).unwrap();
+        registry.suspend_input(|_| true);
+        assert!(queue.is_empty());
+        assert!(registry.targets(tenant, "users").is_empty());
+        assert_eq!(
+            queue.next().await,
+            crate::socket::Outgoing::Text(crate::protocol::resync())
+        );
+        assert!(!registry.delivery_current(socket, registry.scope_epoch(socket).unwrap()));
     }
 }

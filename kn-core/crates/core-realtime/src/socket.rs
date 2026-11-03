@@ -62,8 +62,26 @@ pub enum Pushed {
 }
 
 #[derive(Debug)]
+struct Queued {
+    text: String,
+    guard: Option<NotificationGuard>,
+    control: bool,
+}
+
+impl Queued {
+    fn resync() -> Self {
+        Self {
+            text: protocol::resync(),
+            guard: None,
+            control: true,
+        }
+    }
+}
+
+#[derive(Debug)]
 struct State {
-    messages: VecDeque<(String, Option<NotificationGuard>)>,
+    messages: VecDeque<Queued>,
+    resync_pending: bool,
     close: Option<(u16, String)>,
     capacity: usize,
 }
@@ -82,6 +100,7 @@ impl SendQueue {
         Self {
             state: Mutex::new(State {
                 messages: VecDeque::new(),
+                resync_pending: false,
                 close: None,
                 capacity: capacity.max(1),
             }),
@@ -96,15 +115,20 @@ impl SendQueue {
     /// Queues `text`. When the queue is full it is cleared and one `resync` takes the place of
     /// everything in it (D6): the client refetches instead of being disconnected.
     pub fn push(&self, text: String) -> Pushed {
-        self.push_inner(text, None)
+        self.push_inner(text, None, false)
+    }
+
+    /// Queues an explicit protocol control reply. Authorization invalidation preserves it.
+    pub fn push_control(&self, text: String) -> Pushed {
+        self.push_inner(text, None, true)
     }
 
     /// Records alone carry this guard; control/resync frames remain unconditional.
     pub fn push_authorized(&self, text: String, guard: NotificationGuard) -> Pushed {
-        self.push_inner(text, Some(guard))
+        self.push_inner(text, Some(guard), false)
     }
 
-    fn push_inner(&self, text: String, guard: Option<NotificationGuard>) -> Pushed {
+    fn push_inner(&self, text: String, guard: Option<NotificationGuard>, control: bool) -> Pushed {
         let pushed = {
             let mut state = self.lock();
             if state.close.is_some() {
@@ -113,10 +137,11 @@ impl SendQueue {
             if state.messages.len() >= state.capacity {
                 let dropped = state.messages.len();
                 state.messages.clear();
-                state.messages.push_back((protocol::resync(), None));
+                state.messages.push_back(Queued::resync());
+                state.resync_pending = false;
                 Pushed::Overflowed(dropped)
             } else {
-                state.messages.push_back((text, guard));
+                state.messages.push_back(Queued { text, guard, control });
                 Pushed::Queued
             }
         };
@@ -124,16 +149,34 @@ impl SendQueue {
         pushed
     }
 
-    /// Drops queued notifications at observed authorization invalidation and signals the
-    /// existing resync protocol. No authorization check is called while holding this lock.
+    /// Loss/gap invalidation always requests resync while preserving explicit control replies.
+    /// Queued records are discarded; a previously dequeued record still has its send guard.
     pub fn invalidate(&self) {
+        self.invalidate_inner(true);
+    }
+
+    /// A known input change needs resync only when notifications were discarded. Records
+    /// arriving while the scope is suspended independently request resync in the registry.
+    pub fn invalidate_input(&self) {
+        self.invalidate_inner(false);
+    }
+
+    fn invalidate_inner(&self, force: bool) {
         {
             let mut state = self.lock();
             if state.close.is_some() {
                 return;
             }
-            state.messages.clear();
-            state.messages.push_back((protocol::resync(), None));
+            let before = state.messages.len();
+            state.messages.retain(|message| message.control);
+            let dropped = before != state.messages.len();
+            if (force || dropped) && !state.messages.iter().any(|message| message.text == protocol::resync()) {
+                if state.messages.len() < state.capacity {
+                    state.messages.push_back(Queued::resync());
+                } else {
+                    state.resync_pending = true;
+                }
+            }
         }
         self.notify.notify_one();
     }
@@ -161,9 +204,14 @@ impl SendQueue {
         if let Some((code, reason)) = &state.close {
             return Some(Outgoing::Close(*code, reason.clone()));
         }
-        state.messages.pop_front().map(|(text, guard)| match guard {
-            Some(guard) => Outgoing::GuardedText(text, guard),
-            None => Outgoing::Text(text),
+        let next = state.messages.pop_front()?;
+        if state.resync_pending {
+            state.messages.push_back(Queued::resync());
+            state.resync_pending = false;
+        }
+        Some(match next.guard {
+            Some(guard) => Outgoing::GuardedText(next.text, guard),
+            None => Outgoing::Text(next.text),
         })
     }
 
@@ -337,6 +385,39 @@ mod tests {
         queue.push("queued old record".into());
         queue.invalidate();
         assert_eq!(queue.len(), 1);
+        assert_eq!(queue.next().await, Outgoing::Text(protocol::resync()));
+        assert!(queue.is_empty());
+    }
+    #[tokio::test]
+    async fn input_invalidation_preserves_controls_and_only_resyncs_discarded_records() {
+        let queue = SendQueue::new(4);
+        queue.invalidate_input();
+        assert!(
+            queue.is_empty(),
+            "known change with no missed record needs no unsolicited resync"
+        );
+        let error = "required forbidden control".to_owned();
+        queue.push_control(error.clone());
+        queue.push_authorized("old private record".into(), NotificationGuard::new(|| true));
+        queue.invalidate_input();
+        queue.invalidate_input();
+        assert_eq!(queue.next().await, Outgoing::Text(error));
+        assert_eq!(queue.next().await, Outgoing::Text(protocol::resync()));
+        assert!(
+            queue.is_empty(),
+            "discarded records never survive and resync is deduplicated"
+        );
+    }
+
+    #[tokio::test]
+    async fn forced_resync_preserves_a_full_control_queue_without_exceeding_capacity() {
+        let queue = SendQueue::new(1);
+        queue.push_control("required not-found control".into());
+        queue.invalidate();
+        queue.invalidate();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.next().await, Outgoing::Text("required not-found control".into()));
+        assert_eq!(queue.len(), 1, "one deferred resync takes the newly freed slot");
         assert_eq!(queue.next().await, Outgoing::Text(protocol::resync()));
         assert!(queue.is_empty());
     }

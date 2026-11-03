@@ -398,10 +398,10 @@ fn target(delivery: &core_events::ConfigDelivery) -> Result<Option<(TenantId, Ge
         return Ok(None);
     };
     if changed.collection == core_tenancy::TENANTS {
-        if !delivery.is_platform() {
-            return Err(refused("tenant lifecycle notification has tenant envelope"));
-        }
         let tenant = TenantId::from_uuid(changed.record_id).map_err(refused)?;
+        if delivery.tenant().is_some_and(|bound| bound != tenant) {
+            return Err(refused("tenant lifecycle notification binding mismatch"));
+        }
         return Ok(Some((tenant, Generation::default())));
     }
     if changed.collection == core_events::authz::AUTHZ_GENERATIONS {
@@ -424,4 +424,35 @@ fn target(delivery: &core_events::ConfigDelivery) -> Result<Option<(TenantId, Ge
         return Ok(Some((tenant, Generation::default())));
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod notification_tests {
+    use super::*;
+    use kn_nats::config::ConfigChange;
+
+    #[test]
+    fn tenant_lifecycle_requires_matching_explicit_binding() {
+        let tenant = TenantId::generate();
+        let foreign = TenantId::generate();
+        for envelope in [Some(tenant), None] {
+            let delivery = kn_nats::testing::config_delivery(
+                core_tenancy::TENANTS,
+                envelope,
+                tenant.as_uuid(),
+                ConfigChange::Updated,
+            );
+            assert_eq!(target(&delivery).unwrap(), Some((tenant, Generation::default())));
+        }
+        let mismatched = kn_nats::testing::config_delivery(
+            core_tenancy::TENANTS,
+            Some(tenant),
+            foreign.as_uuid(),
+            ConfigChange::Updated,
+        );
+        assert!(
+            target(&mismatched).is_err(),
+            "foreign record identity cannot invalidate or restore a tenant"
+        );
+    }
 }

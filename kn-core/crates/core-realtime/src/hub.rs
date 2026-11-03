@@ -365,8 +365,12 @@ where
                         }
                     }
                     Outgoing::GuardedText(text, guard) => {
-                        if guard.current() && sink.send(Message::Text(text.into())).await.is_err() {
-                            return Ended::Gone;
+                        if guard.current() {
+                            if sink.send(Message::Text(text.into())).await.is_err() { return Ended::Gone; }
+                        } else {
+                            // The frame was already dequeued when its scope closed. Signal
+                            // the missed notification without exposing it or losing controls.
+                            queue.invalidate();
                         }
                     }
                     Outgoing::Close(code, reason) => {
@@ -424,13 +428,13 @@ where
     async fn on_message(&self, id: SocketId, admission: &Admission<G::Identity>, queue: &SendQueue, text: &str) {
         match protocol::parse(text) {
             Err(error) => {
-                queue.push(error.text());
+                queue.push_control(error.text());
             }
             Ok(ClientMessage::Unsubscribe(name)) => {
                 if self.inner.registry.unsubscribe(id, &name) {
                     self.inner.metrics.subscriptions(-1);
                 }
-                queue.push(protocol::unsubscribed(&name));
+                queue.push_control(protocol::unsubscribed(&name));
             }
             Ok(ClientMessage::Subscribe(name)) => self.subscribe(id, admission, queue, name).await,
         }
@@ -485,17 +489,17 @@ where
                         inner
                             .metrics
                             .subscriptions(i64::try_from(after).unwrap_or(0) - i64::try_from(before).unwrap_or(0));
-                        queue.push(protocol::subscribed(&name));
+                        queue.push_control(protocol::subscribed(&name));
                     }
                     Some(Err(_)) => {
-                        queue.push(protocol::subscription_limit(&name).text());
+                        queue.push_control(protocol::subscription_limit(&name).text());
                     }
                     None => {}
                 }
             }
             Some(Err(error)) => match refusal(&error, &name) {
                 Some(message) => {
-                    queue.push(message.text());
+                    queue.push_control(message.text());
                 }
                 None => {
                     tracing::warn!(socket = id, collection = %name, status = %error.status(), "realtime subscribe failed");
@@ -600,6 +604,7 @@ where
                 })
             });
             if !guard.current() {
+                target.queue.invalidate();
                 inner.metrics.filtered(Filtered::NoAccess);
                 continue;
             }
@@ -642,7 +647,7 @@ where
     fn resync_all(&self) {
         let held = self.inner.registry.held(|_| true);
         for socket in &held {
-            if let Pushed::Overflowed(dropped) = socket.queue.push(protocol::resync()) {
+            if let Pushed::Overflowed(dropped) = socket.queue.push_control(protocol::resync()) {
                 self.inner.metrics.dropped(dropped);
             }
         }
@@ -678,10 +683,12 @@ where
     /// Called before config handler SQL; platform/reload deliveries conservatively suspend
     /// all sockets, tenant deliveries only that tenant.
     pub fn suspend_config(&self, delivery: &ConfigDelivery) {
-        if let Some(tenant) = delivery.tenant() {
-            self.inner.registry.suspend(|socket| socket.tenant == tenant);
-        } else {
+        if delivery.is_reloaded() {
             self.suspend_all();
+        } else if let Some(tenant) = delivery.tenant() {
+            self.inner.registry.suspend_input(|socket| socket.tenant == tenant);
+        } else {
+            self.inner.registry.suspend_input(|_| true);
         }
     }
 
@@ -694,7 +701,7 @@ where
 
     /// `kn.inval.principal.<userId>`: recompute that user's sockets.
     async fn on_principal(&self, user: Uuid) {
-        self.inner.registry.suspend(|socket| socket.user == user);
+        self.inner.registry.suspend_input(|socket| socket.user == user);
         self.recompute(|socket| socket.user == user).await;
     }
 
@@ -773,7 +780,7 @@ where
                             Some(message) => {
                                 if inner.registry.unsubscribe_at(socket.socket, socket.scope_epoch, name) {
                                     inner.metrics.subscriptions(-1);
-                                    socket.queue.push(message.text());
+                                    socket.queue.push_control(message.text());
                                 }
                             }
                             None => complete = false,

@@ -168,11 +168,7 @@ impl Gate for RecordGate {
     ) -> BoxFuture<'a, Result<RecordCaller, ApiError>> {
         Box::pin(async move {
             let Some(user) = identity.user else {
-                return if self.authorization.is_some() {
-                    Err(ApiError::unauthorized())
-                } else {
-                    Ok(RecordCaller::Anonymous)
-                };
+                return Ok(RecordCaller::Anonymous);
             };
             let read = principal::read(tx, user.id, user.platform_admin)
                 .await
