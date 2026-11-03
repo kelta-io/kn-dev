@@ -1,0 +1,411 @@
+//! Fresh, authenticated Core reads with bounded streaming decode. No response body enters errors.
+use std::time::Duration;
+
+use futures::StreamExt as _;
+use kn_config::Secret;
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::Value;
+use url::Url;
+use uuid::Uuid;
+
+/// Contract ceiling for three JSON-escaped source variants, before decoding.
+pub const TEMPLATE_RESPONSE_MAX: usize = 24 * 1024 * 1024;
+const IDENTITY_RESPONSE_MAX: usize = 1024 * 1024;
+
+/// Categorized upstream refusal without token, URL, response content, or transport details.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    /// Bootstrap base URL/client configuration was invalid.
+    #[error("Invalid Core client configuration")]
+    Configuration,
+    /// The lookup arguments do not match the bounded contract.
+    #[error("Invalid Core lookup arguments")]
+    Arguments,
+    /// The call exceeded the configured wall-clock timeout.
+    #[error("Core call timed out")]
+    Timeout,
+    /// DNS, TLS, connection, or streamed body failed.
+    #[error("Core transport unavailable")]
+    Transport,
+    /// Core returned a non-success status other than the defined not-found result.
+    #[error("Core call refused")]
+    Status,
+    /// The streamed body exceeded the contract limit.
+    #[error("Core response exceeds byte limit")]
+    TooLarge,
+    /// The bounded response did not match its expected shape.
+    #[error("Core response is invalid")]
+    Response,
+}
+
+/// Fresh tenant context. No local tenant-table lookup is permitted.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tenant {
+    /// Tenant identity.
+    pub id: Uuid,
+    /// Committed routing slug.
+    pub slug: String,
+    /// Committed display name.
+    pub name: String,
+    /// Only ACTIVE tenants may enqueue mail.
+    pub status: String,
+}
+
+/// Fresh user authorization used by the public API.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Principal {
+    /// User identity, checked against the assertion.
+    pub user_id: Uuid,
+    /// Tenant identity, checked against the request.
+    pub tenant_id: Uuid,
+    /// Current user status.
+    pub status: String,
+    /// Current system permissions.
+    pub system_permissions: Vec<String>,
+}
+
+/// A template source variant. Deliberately has no Debug/Serialize implementation.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Variant {
+    /// Authored locale spelling.
+    pub locale: String,
+    /// Subject source, revalidated by Core against immutable secret classifications.
+    pub subject: String,
+    /// HTML source.
+    pub html: String,
+    /// Optional plain-text source.
+    pub text: Option<String>,
+    /// Variable schema.
+    pub variables: Value,
+    /// History version captured by the send.
+    pub version: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Templates {
+    key: String,
+    variants: Vec<Variant>,
+}
+
+struct SchemaBytes(usize);
+impl std::io::Write for SchemaBytes {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > (256 * 1024_usize).saturating_sub(self.0) {
+            return Err(std::io::Error::other("schema byte limit"));
+        }
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A reusable transport; every method performs a fresh Core request, with no result cache.
+#[derive(Clone)]
+pub struct Client {
+    base: Url,
+    token: Secret<String>,
+    http: reqwest::Client,
+}
+impl Client {
+    /// Builds a redirect-refusing client. The caller supplies the live per-call deadline.
+    pub fn new(base: Url, token: Secret<String>) -> Result<Self, Error> {
+        if !matches!(base.scheme(), "http" | "https")
+            || base.host_str().is_none()
+            || !base.username().is_empty()
+            || base.password().is_some()
+            || base.query().is_some()
+            || base.fragment().is_some()
+        {
+            return Err(Error::Configuration);
+        }
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| Error::Configuration)?;
+        Ok(Self { base, token, http })
+    }
+    fn url(&self, segments: &[&str]) -> Result<Url, Error> {
+        let mut url = self.base.clone();
+        url.path_segments_mut()
+            .map_err(|()| Error::Configuration)?
+            .clear()
+            .extend(segments);
+        Ok(url)
+    }
+    async fn get<T: DeserializeOwned>(
+        &self,
+        url: Url,
+        timeout: Duration,
+        max: usize,
+    ) -> Result<Option<T>, Error> {
+        if timeout.is_zero() {
+            return Err(Error::Arguments);
+        }
+        tokio::time::timeout(timeout, async {
+            let response = self
+                .http
+                .get(url)
+                .bearer_auth(self.token.expose())
+                .send()
+                .await
+                .map_err(|_| Error::Transport)?;
+            if response.status() == reqwest::StatusCode::NOT_FOUND {
+                return Ok(None);
+            }
+            if !response.status().is_success() {
+                return Err(Error::Status);
+            }
+            if response
+                .content_length()
+                .is_some_and(|size| size > max as u64)
+            {
+                return Err(Error::TooLarge);
+            }
+            let mut bytes = Vec::new();
+            let mut stream = response.bytes_stream();
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|_| Error::Transport)?;
+                if chunk.len() > max.saturating_sub(bytes.len()) {
+                    return Err(Error::TooLarge);
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|_| Error::Response)
+        })
+        .await
+        .map_err(|_| Error::Timeout)?
+    }
+    /// Reads current routability and display context.
+    pub async fn tenant(&self, tenant: Uuid, timeout: Duration) -> Result<Option<Tenant>, Error> {
+        let value: Option<Tenant> = self
+            .get(
+                self.url(&["internal", "tenants", &tenant.to_string()])?,
+                timeout,
+                IDENTITY_RESPONSE_MAX,
+            )
+            .await?;
+        if value.as_ref().is_some_and(|value| value.id != tenant) {
+            return Err(Error::Response);
+        }
+        Ok(value)
+    }
+    /// Reads current permissions after verifying the signed assertion.
+    pub async fn principal(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        timeout: Duration,
+    ) -> Result<Option<Principal>, Error> {
+        let value: Option<Principal> = self
+            .get(
+                self.url(&[
+                    "internal",
+                    "principals",
+                    &tenant.to_string(),
+                    &user.to_string(),
+                ])?,
+                timeout,
+                IDENTITY_RESPONSE_MAX,
+            )
+            .await?;
+        if value
+            .as_ref()
+            .is_some_and(|value| value.tenant_id != tenant || value.user_id != user)
+        {
+            return Err(Error::Response);
+        }
+        Ok(value)
+    }
+    /// Reads only the bounded locale candidates. No unfiltered template request exists.
+    pub async fn templates(
+        &self,
+        tenant: Uuid,
+        key: &str,
+        candidates: &[String],
+        timeout: Duration,
+    ) -> Result<Option<Vec<Variant>>, Error> {
+        if key.is_empty()
+            || key.len() > 100
+            || !key.bytes().all(|byte| {
+                byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || matches!(byte, b'.' | b'_' | b'-')
+            })
+            || candidates.is_empty()
+            || candidates.len() > 3
+            || candidates
+                .iter()
+                .any(|tag| crate::locale::normalize(tag).as_ref() != Some(tag))
+            || candidates
+                .iter()
+                .enumerate()
+                .any(|(index, tag)| candidates[..index].contains(tag))
+        {
+            return Err(Error::Arguments);
+        }
+        let mut url = self.url(&["internal", "message-templates", &tenant.to_string(), key])?;
+        url.query_pairs_mut()
+            .append_pair("locales", &candidates.join(","));
+        let value: Option<Templates> = self.get(url, timeout, TEMPLATE_RESPONSE_MAX).await?;
+        let Some(value) = value else { return Ok(None) };
+        if value.key != key
+            || value.variants.len() > 3
+            || value.variants.iter().any(|variant| {
+                variant.version < 1
+                    || serde_json::to_writer(SchemaBytes(0), &variant.variables).is_err()
+                    || variant.subject.len() > 512 * 1024
+                    || variant.html.len() > 512 * 1024
+                    || variant
+                        .text
+                        .as_ref()
+                        .is_some_and(|text| text.len() > 512 * 1024)
+                    || crate::locale::normalize(&variant.locale)
+                        .is_none_or(|tag| !candidates.contains(&tag))
+            })
+        {
+            return Err(Error::Response);
+        }
+        Ok(Some(value.variants))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        net::TcpListener,
+    };
+
+    async fn server(
+        response: &'static str,
+        delay: Duration,
+    ) -> (Client, tokio::task::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let task = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            let mut chunk = [0; 1024];
+            while !bytes.windows(4).any(|value| value == b"\r\n\r\n") {
+                let count = socket.read(&mut chunk).await.unwrap();
+                if count == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk[..count]);
+            }
+            tokio::time::sleep(delay).await;
+            let _ = socket.write_all(response.as_bytes()).await;
+            String::from_utf8(bytes).unwrap()
+        });
+        (
+            Client::new(base, Secret::new("test-token".to_owned())).unwrap(),
+            task,
+        )
+    }
+
+    #[tokio::test]
+    async fn chunked_oversize_refuses_before_json_decode() {
+        let (client, request) = server("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n8\r\nnot-json\r\n8\r\nSECRET!!\r\n0\r\n\r\n",Duration::ZERO).await;
+        let result: Result<Option<Value>, _> = client
+            .get(
+                client.url(&["internal", "test"]).unwrap(),
+                Duration::from_secs(2),
+                10,
+            )
+            .await;
+        assert_eq!(result, Err(Error::TooLarge));
+        assert!(
+            request
+                .await
+                .unwrap()
+                .contains("authorization: Bearer test-token")
+        );
+    }
+
+    #[tokio::test]
+    async fn declared_size_and_error_bodies_are_not_decoded() {
+        let (client, task) = server(
+            "HTTP/1.1 200 OK\r\nContent-Length: 999999\r\nConnection: close\r\n\r\n",
+            Duration::ZERO,
+        )
+        .await;
+        let result: Result<Option<Value>, _> = client
+            .get(client.url(&["test"]).unwrap(), Duration::from_secs(2), 10)
+            .await;
+        assert_eq!(result, Err(Error::TooLarge));
+        task.await.unwrap();
+        let (client, task) = server(
+            "HTTP/1.1 503 Unavailable\r\nContent-Length: 6\r\nConnection: close\r\n\r\nSECRET",
+            Duration::ZERO,
+        )
+        .await;
+        let result: Result<Option<Value>, _> = client
+            .get(client.url(&["test"]).unwrap(), Duration::from_secs(2), 10)
+            .await;
+        assert_eq!(result, Err(Error::Status));
+        assert!(!format!("{result:?}").contains("SECRET"));
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn timeout_covers_waiting_for_response_headers() {
+        let (client, task) = server(
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+            Duration::from_millis(100),
+        )
+        .await;
+        let result: Result<Option<Value>, _> = client
+            .get(
+                client.url(&["test"]).unwrap(),
+                Duration::from_millis(10),
+                10,
+            )
+            .await;
+        assert_eq!(result, Err(Error::Timeout));
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn template_request_is_filtered_and_preserves_authored_locale() {
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"key\":\"user.invite\",\"variants\":[{\"locale\":\"en-US\",\"subject\":\"Hi\",\"html\":\"Hi\",\"text\":null,\"variables\":{\"type\":\"object\"},\"version\":2}]}",Duration::ZERO).await;
+        let variants = client
+            .templates(
+                Uuid::nil(),
+                "user.invite",
+                &["en-us".to_owned(), "en".to_owned()],
+                Duration::from_secs(2),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(variants[0].locale, "en-US");
+        let request = task.await.unwrap();
+        assert!(request.starts_with("GET /internal/message-templates/00000000-0000-0000-0000-000000000000/user.invite?locales=en-us%2Cen HTTP/1.1"));
+    }
+
+    #[tokio::test]
+    async fn out_of_candidate_response_is_refused() {
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"key\":\"user.invite\",\"variants\":[{\"locale\":\"fr\",\"subject\":\"Hi\",\"html\":\"Hi\",\"text\":null,\"variables\":{},\"version\":1}]}",Duration::ZERO).await;
+        assert!(matches!(
+            client
+                .templates(
+                    Uuid::nil(),
+                    "user.invite",
+                    &["en".to_owned()],
+                    Duration::from_secs(2)
+                )
+                .await,
+            Err(Error::Response)
+        ));
+        task.await.unwrap();
+    }
+}
