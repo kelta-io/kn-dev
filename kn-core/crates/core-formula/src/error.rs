@@ -34,7 +34,7 @@ pub(crate) enum ErrorKind {
     /// Nesting depth or another hard limit exceeded.
     Limit,
     /// Registering a function whose name is reserved (a built-in).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     Registration,
 }
 
@@ -52,7 +52,7 @@ impl ErrorKind {
             ErrorKind::InvalidDate => "invalid_date",
             ErrorKind::NotBoolean => "not_boolean",
             ErrorKind::Limit => "limit",
-            #[cfg(test)]
+            #[cfg(any(test, feature = "conformance"))]
             ErrorKind::Registration => "registration",
         }
     }

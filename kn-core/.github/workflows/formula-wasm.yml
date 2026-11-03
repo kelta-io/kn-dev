@@ -1,0 +1,93 @@
+name: Formula WASM
+
+on:
+  pull_request:
+    paths: ["crates/core-formula/**", "crates/core-formula-wasm/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/formula-wasm-proof.mjs", ".github/workflows/formula-wasm.yml"]
+  push:
+    branches: [main]
+    paths: ["crates/core-formula/**", "crates/core-formula-wasm/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/formula-wasm-proof.mjs", ".github/workflows/formula-wasm.yml"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+
+jobs:
+  wasm:
+    name: Exact WASM conformance
+    runs-on: kn-runner
+    timeout-minutes: 30
+    env:
+      SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Prove source commit before credentials or build
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [ "$(git rev-parse HEAD)" = "$SOURCE_COMMIT" ]
+      - name: Private crate access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          [ -n "${KN_DEPLOY_KEYS:-}" ] || { echo "No deploy keys; only public dependencies resolve."; exit 0; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
+            echo "Deploy key configured for kelta-io/${repo}"
+          done
+      - name: Install pinned Rust and WASM target
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+          "$HOME/.cargo/bin/rustup" target add wasm32-unknown-unknown
+          "$HOME/.cargo/bin/rustc" --version
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version: "24"
+      - name: Install exact wasm-bindgen CLI
+        timeout-minutes: 10
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: Build locked WASM transport
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p core-formula-wasm --target wasm32-unknown-unknown
+          mkdir -p artifacts/formula-wasm
+          wasm-bindgen target/wasm32-unknown-unknown/release/core_formula_wasm.wasm \
+            --target web --out-dir artifacts/formula-wasm --out-name core_formula_wasm
+          printf '{"type":"module","private":true}\n' > artifacts/formula-wasm/package.json
+      - name: Verify and hash the exact retained artifact
+        timeout-minutes: 5
+        run: node scripts/formula-wasm-proof.mjs artifacts/formula-wasm "$SOURCE_COMMIT"
+      - uses: actions/upload-artifact@v7
+        timeout-minutes: 3
+        with:
+          name: formula-wasm-${{ env.SOURCE_COMMIT }}
+          path: artifacts/formula-wasm/
+          retention-days: 14

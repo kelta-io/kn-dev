@@ -3,18 +3,11 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-
 use crate::ast::Ast;
 use crate::coerce::{to_bool, to_number};
 use crate::value::decimal_to_json;
 use crate::{Env, FormulaError, FormulaEvaluator, NativeHost, NoHost, Value};
 use serde_json::{Map, Value as Json, json};
-
-fn vectors_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vectors")
-}
 
 /// Typed context markers (`{"$t": "BigDecimal", "v": "10.50"}`) exist for the Java oracle; every
 /// JSON-wire engine (TS, WASM, native here) sees what a JSON:API response would carry.
@@ -401,73 +394,90 @@ fn run_case(c: &Json, expect: &Json, spec: &Json) -> Result<(), String> {
     }
 }
 
-#[derive(Default, Debug)]
-struct Tally {
-    verbatim: usize,
-    by_decision: BTreeMap<String, usize>,
-    failed: Vec<String>,
+/// Bounded diagnostic count for one immutable embedded vector file.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConformanceFile {
+    /// Embedded fixture file name.
+    pub file: &'static str,
+    /// Every case in this file, without skipped cases.
+    pub total: usize,
+    /// Cases satisfying the approved expectation.
+    pub passed: usize,
 }
 
-/// The production parser/compiler use heap frames; no enlarged test stack is necessary.
-#[test]
-fn all_vectors_pass_natively() {
-    run_all_vectors();
+/// Fixed-fixture diagnostics. No caller data, expressions or mutable handles are accepted.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConformanceReport {
+    /// Whether every embedded case passed.
+    pub passed: bool,
+    /// All four immutable file totals.
+    pub files: Vec<ConformanceFile>,
+    /// Number of failed cases, including diagnostics beyond the bounded displayed list.
+    pub failure_count: usize,
+    /// At most 32 case diagnostics, each truncated to 512 Unicode characters.
+    pub diagnostics: Vec<String>,
 }
 
-fn run_all_vectors() {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(vectors_dir())
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.to_string_lossy().ends_with(".vectors.json"))
-        .collect();
-    files.sort();
-    assert_eq!(files.len(), 4, "all four approved vector files must run");
-    let mut any_fail = false;
-    let mut summary = Map::new();
-    for f in files {
-        let doc: Json = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
-        let mut t = Tally::default();
-        for c in doc["cases"].as_array().unwrap() {
-            let (spec, decision) = match c.get("rust") {
-                Some(r) => (r.clone(), r.get("decision").and_then(Json::as_str).map(str::to_string)),
-                None => (c.clone(), None),
-            };
+const VECTORS: [(&str, &str); 4] = [
+    (
+        "java-unit.vectors.json",
+        include_str!("../vectors/java-unit.vectors.json"),
+    ),
+    ("probes.vectors.json", include_str!("../vectors/probes.vectors.json")),
+    (
+        "shared-parity.vectors.json",
+        include_str!("../vectors/shared-parity.vectors.json"),
+    ),
+    ("ts-unit.vectors.json", include_str!("../vectors/ts-unit.vectors.json")),
+];
+
+pub(crate) fn self_test() -> ConformanceReport {
+    let mut report = ConformanceReport {
+        passed: true,
+        files: Vec::new(),
+        failure_count: 0,
+        diagnostics: Vec::new(),
+    };
+    for (file, source) in VECTORS {
+        let document: Json = serde_json::from_str(source).expect("immutable embedded vector JSON");
+        let cases = document["cases"].as_array().expect("immutable embedded vector cases");
+        let mut passed = 0;
+        for case in cases {
+            let spec = case.get("rust").unwrap_or(case);
             let expect = spec
                 .get("expect")
+                .or_else(|| case.get("expect"))
                 .cloned()
-                .unwrap_or_else(|| c.get("expect").cloned().unwrap_or(Json::Null));
-            match run_case(c, &expect, &spec) {
-                Ok(()) => match decision {
-                    Some(d) => *t.by_decision.entry(d).or_default() += 1,
-                    None => t.verbatim += 1,
-                },
-                Err(e) => t.failed.push(format!("{}: {e}", c["id"].as_str().unwrap_or("?"))),
+                .unwrap_or(Json::Null);
+            match run_case(case, &expect, spec) {
+                Ok(()) => passed += 1,
+                Err(error) => {
+                    report.passed = false;
+                    report.failure_count += 1;
+                    if report.diagnostics.len() < 32 {
+                        let id = case["id"].as_str().unwrap_or("unknown-case");
+                        report
+                            .diagnostics
+                            .push(format!("{id}: {error}").chars().take(512).collect());
+                    }
+                }
             }
         }
-        let name = f.file_name().unwrap().to_string_lossy().to_string();
-        let total = t.verbatim + t.by_decision.values().sum::<usize>() + t.failed.len();
-        println!(
-            "{name}: {total} vectors, {} pass verbatim, {} pass under a decision {:?}, {} FAIL",
-            t.verbatim,
-            t.by_decision.values().sum::<usize>(),
-            t.by_decision,
-            t.failed.len()
-        );
-        for e in &t.failed {
-            println!("  FAIL {e}");
-        }
-        any_fail |= !t.failed.is_empty();
-        summary.insert(
-            name,
-            json!({"total": total, "verbatim": t.verbatim, "byDecision": t.by_decision, "failed": t.failed}),
-        );
+        report.files.push(ConformanceFile {
+            file,
+            total: cases.len(),
+            passed,
+        });
     }
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out");
-    std::fs::create_dir_all(&out).unwrap();
-    std::fs::write(
-        out.join("native-vectors.json"),
-        serde_json::to_string_pretty(&summary).unwrap(),
-    )
-    .unwrap();
-    assert!(!any_fail, "vector failures");
+    report
+}
+
+/// Normal thread stack; the production parser/compiler do not recurse over expressions.
+#[test]
+fn all_vectors_pass_natively() {
+    let report = self_test();
+    assert_eq!(report.files.len(), 4);
+    assert!(report.passed, "{report:#?}");
 }

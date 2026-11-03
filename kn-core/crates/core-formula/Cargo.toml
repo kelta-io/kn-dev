@@ -7,6 +7,10 @@ publish.workspace = true
 license = "MIT"
 description = "One bounded formula language engine for native Core and WASM"
 
+[features]
+# Callable fixed-fixture diagnostics only; no AST/host extension input surface.
+conformance = []
+
 [dependencies]
 rust_decimal.workspace = true
 jiff = { version = "=0.2.38", default-features = false, features = ["std"] }

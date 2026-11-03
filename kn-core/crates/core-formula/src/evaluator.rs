@@ -95,6 +95,7 @@ impl FormulaEvaluator {
     }
 
     /// Syntax, function names and arities. (The references checked syntax only.)
+    #[cfg(test)]
     pub(crate) fn validate(&self, expression: &str) -> Result<()> {
         self.compile(expression).map(|_| ())
     }
@@ -132,6 +133,7 @@ impl FormulaEvaluator {
         p.run(fields, env, host, &self.regexes)
     }
 
+    #[cfg(test)]
     pub(crate) fn evaluate_boolean(
         &self,
         expression: &str,
