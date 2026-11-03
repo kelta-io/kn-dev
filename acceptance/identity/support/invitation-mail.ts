@@ -23,9 +23,10 @@ export async function invitationMailIds(email: string): Promise<string[]> {
   assert.ok(Array.isArray(body.messages), 'Mailpit search must return its messages list');
   return body.messages.filter(object).map(message => String(message.ID));
 }
-export async function nextInvitationLink(email: string, previous: readonly string[], issuer: string): Promise<string> {
+export async function nextInvitationLink(email: string, previous: readonly string[], issuer: string, previousLinks: readonly string[] = []): Promise<string> {
   const deadline = Date.now() + 60_000;
-  const matches = new Map<string, string>();
+  const matches = new Set<string>();
+  const excludedLinks = new Set(previousLinks);
   const seen = new Set(previous);
   while (Date.now() < deadline) {
     for (const id of await invitationMailIds(email)) {
@@ -50,11 +51,13 @@ export async function nextInvitationLink(email: string, previous: readonly strin
       assert.equal(unique.length, 1, 'message has one distinct issuer-bound fragment claim link');
       const token = new URL(unique[0]).hash.slice(1);
       assert.ok(!String(message.Subject ?? '').includes(token), 'secret action token must not appear in subject');
-      matches.set(id, unique[0]);
+      // SMTP delivery is at least once: a retry of an old intent can arrive after
+      // resend. Exclude its credential, and deduplicate copies of the new intent.
+      if (!excludedLinks.has(unique[0])) matches.add(unique[0]);
     }
     if (matches.size > 0) break;
     await new Promise(resolve => setTimeout(resolve, 250));
   }
-  assert.equal(matches.size, 1, 'one new credential-link email must reach the disposable sink');
-  return [...matches.values()][0];
+  assert.equal(matches.size, 1, 'one distinct new credential link must reach the disposable sink');
+  return [...matches][0];
 }
