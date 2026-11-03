@@ -7,8 +7,7 @@ use async_nats::jetstream::{
 };
 use kn_db::TenantId;
 use kn_nats::{
-    PlatformEvent,
-    consumer::{Owner, Verdict, check_tenant},
+    Owner, PlatformEvent, Verdict, check_tenant,
     streams::{MIN_DUPLICATE_WINDOW, StreamDecl, Tenancy},
 };
 use std::time::Duration;
