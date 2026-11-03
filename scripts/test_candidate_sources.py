@@ -163,6 +163,11 @@ class NpmLockTest(unittest.TestCase):
         self.lock["packages"] = {}
         self.assertTrue(any("missing Git package resolution" in p for p in self.check()))
 
+    def test_undeclared_git_repo_in_lock_fails(self):
+        extra = self.ref.replace("kn-sdk-web", "kn-unexpected")
+        self.lock["packages"]["extra@" + extra] = {"resolution": {"type": "git", "repo": "git@github.com:kelta-io/kn-unexpected.git", "commit": A, "path": "/packages/sdk"}}
+        self.assertTrue(any("unexpected Git package resolution" in p for p in self.check()))
+
     def test_workspace_importer_and_github_shorthand(self):
         self.manifests = {"packages/setup/package.json": json.dumps({"dependencies": {"@kn/sdk": f"github:kelta-io/kn-sdk-web#{A}&path:/packages/sdk"}})}
         self.lock["importers"] = {"packages/setup": self.lock["importers"]["."]}

@@ -65,10 +65,10 @@ def npm_lock_problems(manifests: dict[str, str], lock: str) -> list[str]:
     for key, package in (data.get("packages") or {}).items():
         resolution = package.get("resolution") or {}
         repo = d._repo_of(str(resolution.get("repo", "")))
-        if repo in commits:
+        if repo is not None:
             identity = (repo, str(resolution.get("commit", "")), resolution.get("path", ""))
             resolved.add(identity)
-            if identity not in wanted:
+            if identity not in wanted or resolution.get("type") != "git":
                 problems.append(f"pnpm-lock.yaml: unexpected Git package resolution {identity}")
             match = NPM_GIT.search(key)
             if not match or (match[1], match[2], match[3] or "") != identity:
@@ -86,7 +86,7 @@ def npm_lock_problems(manifests: dict[str, str], lock: str) -> list[str]:
                 scan(item)
         elif isinstance(value, str):
             for match in NPM_GIT.finditer(value):
-                if match[1] in commits and match[2] not in commits[match[1]]:
+                if match[2] not in commits.get(match[1], set()):
                     problems.append(f"pnpm-lock.yaml: stale nested Git ref for {match[1]}: {match[2]}")
 
     scan(data)
