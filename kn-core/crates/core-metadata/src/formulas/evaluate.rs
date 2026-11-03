@@ -65,6 +65,20 @@ impl CollectionFormulas {
         environment: &Environment,
         limits: Limits,
     ) -> FormulaResults {
+        self.evaluate_checked(record, requested, can_read, environment, limits, &BTreeMap::new())
+    }
+
+    /// Live compiler-limit failures remain lazy dependencies: an unused source failure is
+    /// neither evaluated nor surfaced. Trusted metadata plans retain their complete AST refs.
+    pub fn evaluate_checked(
+        &self,
+        record: &Map<String, Value>,
+        requested: Option<&BTreeSet<String>>,
+        can_read: impl Fn(&str) -> bool,
+        environment: &Environment,
+        limits: Limits,
+        compiler_failures: &BTreeMap<String, Diagnostic>,
+    ) -> FormulaResults {
         let engine = Engine::default();
         let mut results = FormulaResults::default();
         for root in self.compiled.keys() {
@@ -82,6 +96,11 @@ impl CollectionFormulas {
             let mut cache = BTreeMap::new();
             let mut stack = vec![root.as_str()];
             while let Some(name) = stack.last().copied() {
+                if let Some(error) = compiler_failures.get(name) {
+                    cache.insert(name.to_owned(), Err(error.clone()));
+                    stack.pop();
+                    continue;
+                }
                 let snapshot = Snapshot {
                     record,
                     formulas: self,

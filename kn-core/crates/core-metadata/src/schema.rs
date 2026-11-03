@@ -154,6 +154,34 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     if let Some(description) = &spec.description {
         p.insert("description".into(), json!(description));
     }
+    if let Some(formula) = &spec.formula {
+        match formula.return_type {
+            core_model::FormulaReturnType::Text => {
+                p.insert("type".into(), json!(["string", "null"]));
+            }
+            core_model::FormulaReturnType::Boolean => {
+                p.insert("type".into(), json!(["boolean", "null"]));
+            }
+            core_model::FormulaReturnType::Number => {
+                p.insert(
+                    "anyOf".into(),
+                    json!([
+                        {"type":"number"},
+                        {"type":"string","pattern":r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?$"},
+                        {"type":"null"}
+                    ]),
+                );
+                p.insert("x-kn-numeric-string".into(), json!(true));
+            }
+        }
+        p.insert("readOnly".into(), json!(true));
+        p.insert("x-kn-computed".into(), json!(true));
+        p.insert("x-kn-formula-return-type".into(), json!(formula.return_type));
+        p.insert("x-kn-operators".into(), json!([]));
+        p.insert("x-kn-order".into(), json!(order));
+        p.insert("x-kn-field-type".into(), json!(spec.type_key));
+        return Value::Object(p);
+    }
     match field.storage() {
         StorageType::String | StorageType::Text if field.config().many => {
             p.insert("type".into(), json!("array"));

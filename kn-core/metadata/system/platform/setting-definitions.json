@@ -1380,8 +1380,6 @@
       },
       "default": 65536,
       "allowedScopes": [
-        "platform",
-        "tier",
         "tenant"
       ],
       "exposure": "admin",
@@ -1399,8 +1397,6 @@
       },
       "default": 512,
       "allowedScopes": [
-        "platform",
-        "tier",
         "tenant"
       ],
       "exposure": "admin",
@@ -1418,8 +1414,6 @@
       },
       "default": 1000000,
       "allowedScopes": [
-        "platform",
-        "tier",
         "tenant"
       ],
       "exposure": "admin",
@@ -1437,8 +1431,6 @@
       },
       "default": 1048576,
       "allowedScopes": [
-        "platform",
-        "tier",
         "tenant"
       ],
       "exposure": "admin",
@@ -1457,8 +1449,6 @@
       },
       "default": "UTC",
       "allowedScopes": [
-        "platform",
-        "tier",
         "tenant"
       ],
       "exposure": "admin",

@@ -16,14 +16,29 @@ use crate::store::Record;
 
 /// `record` of `collection` as a resource object, or the member rule its stored values break.
 pub fn resource(collection: &Collection, record: &Record, links: &LinkBuilder) -> Result<Value, DocumentError> {
-    let id = match record.get("id") {
-        Some(Value::String(id)) => id.clone(),
+    resource_with(collection, links, |_| true, |name| record.get(name).cloned())
+}
+
+/// Construct a projected resource without cloning fields that projection omits. Computed
+/// callers supply evaluated values separately; the immutable stored snapshot remains untouched.
+pub fn resource_with(
+    collection: &Collection,
+    links: &LinkBuilder,
+    keep: impl Fn(&str) -> bool,
+    mut value_of: impl FnMut(&str) -> Option<Value>,
+) -> Result<Value, DocumentError> {
+    let id = match value_of("id") {
+        Some(Value::String(id)) => id,
         Some(other) => other.to_string(),
         None => String::new(),
     };
     let mut resource = Resource::new(collection.name(), id.clone()).self_link(links.resource(collection.name(), &id));
-    for field in collection.fields.iter().filter(|f| !f.spec.server_only) {
-        let value = record.get(field.name()).cloned().unwrap_or(Value::Null);
+    for field in collection
+        .fields
+        .iter()
+        .filter(|f| !f.spec.server_only && keep(f.name()))
+    {
+        let value = value_of(field.name()).unwrap_or(Value::Null);
         match field.target() {
             Some(target) => {
                 let data = match &value {
@@ -36,7 +51,11 @@ pub fn resource(collection: &Collection, record: &Record, links: &LinkBuilder) -
             None => resource = resource.attribute(field.name(), value),
         }
     }
-    for to_many in &collection.to_many {
+    for to_many in collection
+        .to_many
+        .iter()
+        .filter(|relationship| keep(&relationship.name))
+    {
         let related = LinkBuilder::with_query(
             &links.path(&[to_many.child.as_str()]),
             &[(format!("filter[{}][eq]", to_many.field), id.as_str())],

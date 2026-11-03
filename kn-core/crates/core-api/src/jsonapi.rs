@@ -186,13 +186,25 @@ pub fn list(
         .iter()
         .map(|r| record(collection, r, fields, links))
         .collect::<Result<Vec<_>, _>>()?;
+    Ok(list_resources(collection, data, total, page, links, params))
+}
+
+/// List envelope over resources already authorized/computed/projected by one request context.
+pub fn list_resources(
+    collection: &Collection,
+    data: Vec<Value>,
+    total: u64,
+    page: &Page,
+    links: &LinkBuilder,
+    params: &[(String, String)],
+) -> Value {
     let pages = page.total_pages(total);
     let path = links.path(&[collection.name()]);
-    Ok(json!({
+    json!({
         "data": data,
         "meta": { "page": page_meta(page.number, page.size, total, pages, page.requested) },
         "links": LinkBuilder::page_links(&path, params, page.number, page.size, pages),
-    }))
+    })
 }
 
 #[cfg(test)]

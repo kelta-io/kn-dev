@@ -14,12 +14,14 @@ workspace = true
 axum.workspace = true
 base64.workspace = true
 core-events.workspace = true
+core-formula.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
 core-query.workspace = true
 core-settings.workspace = true
 futures.workspace = true
 http.workspace = true
+jiff.workspace = true
 kn-db.workspace = true
 kn-jsonapi.workspace = true
 kn-outbox.workspace = true
@@ -34,6 +36,7 @@ url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+core-query = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
 insta = { workspace = true, features = ["json"] }
 jiff.workspace = true

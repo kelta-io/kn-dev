@@ -1,0 +1,272 @@
+//! The common post-row-authorization formula projection for primary, included and write rows.
+use crate::error::ApiError;
+use core_formula::Environment;
+use core_metadata::formulas::{CollectionFormulas, FormulaOptions};
+use core_metadata::store::Record;
+use core_model::Collection;
+use core_query::ReadScope;
+use kn_jsonapi::LinkBuilder;
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+/// Request-scoped explicit environment/options; one instant is retained across C21 retries.
+pub struct FormulaContext {
+    /// One captured request instant with the tenant's validated zone.
+    pub environment: Environment,
+    /// Effective portable tenant limits.
+    pub options: FormulaOptions,
+}
+
+/// One immutable collection plan, shared by every row of a list.
+pub struct Projection<'a> {
+    collection: &'a Collection,
+    context: &'a FormulaContext,
+    plan: Option<CollectionFormulas>,
+    compiler_failures: BTreeMap<String, core_formula::Diagnostic>,
+}
+impl<'a> Projection<'a> {
+    /// Compile metadata once before rendering rows, after the access stage admitted the read.
+    pub fn new(collection: &'a Collection, context: &'a FormulaContext) -> Result<Self, ApiError> {
+        let mut compiler_failures = BTreeMap::new();
+        let plan = if collection.fields.iter().any(|field| field.entry.computed) {
+            // Stored definitions are trusted metadata bounded by portable hard caps. Keep
+            // their full static graph even when an administrator lowers a live tenant limit.
+            let hard = core_formula::Limits {
+                max_expression_bytes: 1_048_576,
+                max_nesting: 512,
+                ..context.options.limits
+            };
+            let plan = CollectionFormulas::compile(collection, hard)
+                .map_err(|_| ApiError::internal(&"invalid served formula definition"))?;
+            let schema = Arc::new(plan.schema().clone());
+            let engine = core_formula::Engine::default();
+            for field in &collection.fields {
+                if let Some(formula) = &field.spec.formula
+                    && let Err(error) =
+                        engine.compile_shared(&formula.expression, Some(schema.clone()), context.options.limits)
+                {
+                    if error.code != "LIMIT" {
+                        return Err(ApiError::internal(&"invalid served formula definition"));
+                    }
+                    compiler_failures.insert(field.name().to_owned(), error);
+                }
+            }
+            Some(plan)
+        } else {
+            None
+        };
+        Ok(Self {
+            collection,
+            context,
+            plan,
+            compiler_failures,
+        })
+    }
+
+    /// Compute from the full immutable snapshot, then apply sparse/authorized field projection.
+    pub fn resource(
+        &self,
+        record: &Record,
+        fields: Option<&BTreeSet<String>>,
+        scope: &ReadScope,
+        links: &LinkBuilder,
+    ) -> Result<Value, ApiError> {
+        let allowed = |name: &str| {
+            scope.admits_field(name) && self.collection.field(name).is_none_or(|field| !field.spec.server_only)
+        };
+        let fields = match (fields, scope.fields()) {
+            (None, None) => None,
+            (Some(fields), None) | (None, Some(fields)) => Some(fields.clone()),
+            (Some(fields), Some(allowed)) => Some(fields.intersection(allowed).cloned().collect()),
+        };
+        let mut results = self
+            .plan
+            .as_ref()
+            .map(|plan| {
+                plan.evaluate_checked(
+                    record,
+                    fields.as_ref(),
+                    allowed,
+                    &self.context.environment,
+                    self.context.options.limits,
+                    &self.compiler_failures,
+                )
+            })
+            .unwrap_or_default();
+        let computed = results.values.keys().cloned().collect::<BTreeSet<_>>();
+        let keep = |name: &str| {
+            allowed(name)
+                && core_query::engine::keep(fields.as_ref(), name)
+                && (!self.collection.field(name).is_some_and(|field| field.entry.computed) || computed.contains(name))
+        };
+        let mut resource = core_metadata::resource::resource_with(self.collection, links, keep, |name| {
+            results.values.remove(name).or_else(|| record.get(name).cloned())
+        })
+        .map_err(|_| ApiError::internal(&"formula resource construction failed"))?;
+        if !results.errors.is_empty()
+            && let Value::Object(object) = &mut resource
+        {
+            object.insert(
+                "meta".to_owned(),
+                Value::Object(Map::from_iter([("formulaErrors".to_owned(), json!(results.errors))])),
+            );
+        }
+        Ok(resource)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use core_model::{FieldSpec, FormulaReturnType, FormulaSpec};
+    use serde_json::json;
+    fn collection(expressions: &[(&str, &str)]) -> Collection {
+        let mut collection = crate::testing::gadgets();
+        let template = collection.field("size").unwrap().clone();
+        for (name, expression) in expressions {
+            let mut field = template.clone();
+            field.spec = FieldSpec::new(name, "FORMULA");
+            field.spec.formula = Some(FormulaSpec {
+                expression: (*expression).to_owned(),
+                return_type: FormulaReturnType::Number,
+            });
+            field.column = format!("computed_{name}");
+            field.entry.key = "FORMULA".to_owned();
+            field.entry.computed = true;
+            field.entry.storage_type = None;
+            field.entry.storage_config = None;
+            field.required = false;
+            collection.fields.push(field);
+        }
+        collection
+    }
+    fn context() -> FormulaContext {
+        FormulaContext {
+            environment: Environment::new("2026-11-03T00:30:00.123Z", "America/New_York").unwrap(),
+            options: FormulaOptions {
+                limits: core_formula::Limits::default(),
+                time_zone: "America/New_York".to_owned(),
+            },
+        }
+    }
+    fn record() -> Record {
+        serde_json::from_value(
+            json!({"id":"0190a0b0-0000-7000-8000-000000000001","name":"Sample","size":3,"token":"private"}),
+        )
+        .unwrap()
+    }
+    #[test]
+    fn sparse_formula_computes_before_projection_without_mutating_the_snapshot() {
+        let collection = collection(&[("Total", "size + 1")]);
+        let context = context();
+        let stored = record();
+        let original = stored.clone();
+        let fields = BTreeSet::from(["Total".to_owned()]);
+        let value = Projection::new(&collection, &context)
+            .unwrap()
+            .resource(
+                &stored,
+                Some(&fields),
+                &ReadScope::testing_all(),
+                &LinkBuilder::new("acme"),
+            )
+            .unwrap();
+        assert_eq!(value["attributes"], json!({"Total":4}));
+        assert_eq!(stored, original);
+        assert!(value.get("meta").is_none());
+    }
+    #[test]
+    fn a_denied_transitive_source_removes_result_and_error_on_primary_projection() {
+        let collection = collection(&[("Hidden", "10 / size"), ("Total", "Hidden + 1")]);
+        let context = context();
+        let scope = ReadScope::testing_all().testing_fields(&["Total", "Hidden"]);
+        let value = Projection::new(&collection, &context)
+            .unwrap()
+            .resource(&record(), None, &scope, &LinkBuilder::new("acme"))
+            .unwrap();
+        assert!(value.get("attributes").is_none());
+        assert!(value.get("meta").is_none());
+        assert!(!value.to_string().contains("private"));
+    }
+    #[test]
+    fn live_limit_reduction_is_a_typed_resource_error_and_remains_field_private() {
+        let collection = collection(&[("Total", "size + 1")]);
+        let mut context = context();
+        context.options.limits.max_expression_bytes = 1;
+        let projection = Projection::new(&collection, &context).unwrap();
+        let value = projection
+            .resource(
+                &record(),
+                Some(&BTreeSet::from(["Total".to_owned()])),
+                &ReadScope::testing_all(),
+                &LinkBuilder::new("acme"),
+            )
+            .unwrap();
+        assert_eq!(value["attributes"], json!({"Total":null}));
+        assert_eq!(value["meta"]["formulaErrors"]["Total"]["code"], json!("LIMIT"));
+        let denied = projection
+            .resource(
+                &record(),
+                None,
+                &ReadScope::testing_all().testing_fields(&["Total"]),
+                &LinkBuilder::new("acme"),
+            )
+            .unwrap();
+        assert!(denied.get("attributes").is_none());
+        assert!(denied.get("meta").is_none());
+    }
+
+    #[test]
+    fn formula_is_a_sparse_field_but_never_a_physical_query_operand() {
+        let collection = collection(&[("Total", "size + 1")]);
+        let query = core_query::grammar::parse(&[("fields[gadgets]".to_owned(), "Total".to_owned())], &collection, 200)
+            .unwrap();
+        assert!(query.fields.unwrap().contains("Total"));
+        assert!(!core_query::sql::served_columns(&collection).contains(&"computed_Total"));
+        for (parameter, value) in [("sort", "Total"), ("filter[Total][eq]", "1")] {
+            let error =
+                core_query::grammar::parse(&[(parameter.to_owned(), value.to_owned())], &collection, 200).unwrap_err();
+            assert_eq!(error.parameter, parameter);
+        }
+        for parameter in ["groupBy", "sumOf", "avgOf", "minOf", "maxOf"] {
+            let error = core_query::aggregate::parse(
+                &[(parameter.to_owned(), "Total".to_owned())],
+                &collection,
+                &ReadScope::testing_all(),
+                core_query::aggregate::Limits {
+                    in_max: 200,
+                    max_group_by: 3,
+                },
+            )
+            .unwrap_err();
+            assert_eq!(error.parameter, parameter);
+        }
+    }
+
+    #[test]
+    fn runtime_failure_is_null_with_only_its_requested_resource_diagnostic() {
+        let collection = collection(&[("Hidden", "10 / size"), ("Total", "Hidden + 1")]);
+        let context = context();
+        let mut stored = record();
+        stored.insert("size".to_owned(), json!(0));
+        let fields = BTreeSet::from(["Total".to_owned()]);
+        let value = Projection::new(&collection, &context)
+            .unwrap()
+            .resource(
+                &stored,
+                Some(&fields),
+                &ReadScope::testing_all(),
+                &LinkBuilder::new("acme"),
+            )
+            .unwrap();
+        assert_eq!(value["attributes"], json!({"Total":null}));
+        assert_eq!(
+            value["meta"]["formulaErrors"]["Total"]["code"],
+            json!("DEPENDENCY_ERROR")
+        );
+        assert!(value["meta"]["formulaErrors"].get("Hidden").is_none());
+        assert!(value.get("errors").is_none());
+    }
+}

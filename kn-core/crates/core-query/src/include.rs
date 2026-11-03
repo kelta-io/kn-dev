@@ -21,7 +21,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::error::{EngineError, QueryError};
-use crate::grammar::query_field;
+use crate::grammar::served_field;
 use crate::scope::ReadScope;
 
 /// `query.include.max-depth`.
@@ -270,7 +270,7 @@ pub fn fieldsets(
         let collection = &level.target;
         let mut names = BTreeSet::new();
         for name in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-            if query_field(collection, name).is_none() && collection.to_many(name).is_none() {
+            if !served_field(collection, name) && collection.to_many(name).is_none() {
                 return Err(QueryError::new(
                     key,
                     format!("Requested field does not exist in collection '{}'", collection.name()),
