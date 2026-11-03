@@ -265,8 +265,38 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
             };
             json!({"status":status,"attempts":attempts,"error":error,"due":due,"leased":leased,"outbox":outbox,"dead":dead})
         });
+        let stored: Option<(bool, bool, bool, bool)> = tokio::time::timeout(Duration::from_secs(3), async {
+            sqlx::query_as("SELECT COALESCE(bool_or(key='notify.smtp.host' AND value='\"127.0.0.1\"'::jsonb),false),COALESCE(bool_or(key='notify.smtp.port' AND value=to_jsonb($1::int)),false),COALESCE(bool_or(key='notify.smtp.tls' AND value='\"none\"'::jsonb),false),COALESCE(bool_or(key='notify.from.address' AND value='\"sender@example.com\"'::jsonb),false) FROM setting_platform_value WHERE scope='platform'")
+                .bind(i32::from(sink.port)).fetch_one(&mut tdb.admin().await).await
+        }).await.ok().and_then(Result::ok);
+        let layers = tokio::time::timeout(Duration::from_secs(3), async {
+            http.get(format!("http://{loopback}/internal/settings/layers?prefix=notify."))
+                .bearer_auth(common::INTERNAL_TOKEN)
+                .send()
+                .await?
+                .error_for_status()?
+                .json::<Value>()
+                .await
+        })
+        .await
+        .ok()
+        .and_then(Result::ok);
+        let effective = layers.as_ref().map(|layers| {
+            let value = |key: &str| {
+                layers["values"].as_array().and_then(|values| values.iter().find(|v| v["scope"] == "platform" && v["key"] == key)).and_then(|v| v.get("value")).cloned()
+                    .or_else(|| layers["definitions"].as_array().and_then(|definitions| definitions.iter().find(|v| v["key"] == key)).and_then(|v| v.get("default")).cloned())
+            };
+            json!({
+                "host_expected":value("notify.smtp.host").is_some_and(|v|v==json!("127.0.0.1")),
+                "port_expected":value("notify.smtp.port").is_some_and(|v|v.as_u64()==Some(u64::from(sink.port))),
+                "tls_none":value("notify.smtp.tls").is_some_and(|v|v==json!("none")),
+                "sender_expected":value("notify.from.address").is_some_and(|v|v==json!("sender@example.com")),
+                "timeout_positive":value("notify.smtp.timeout-ms").is_some_and(|v|v.as_u64().is_some_and(|n|n>0)),
+                "message_limit_positive":value("notify.message.max-bytes").is_some_and(|v|v.as_u64().is_some_and(|n|n>0))
+            })
+        });
         panic!(
-            "SMTP delivery deadline/receiver failed; state={bounded:?}; connections={}; progress_bits={}; messages={}; sink_finished={}",
+            "SMTP delivery deadline/receiver failed; state={bounded:?}; stored_expected={stored:?}; effective_flags={effective:?}; connections={}; progress_bits={}; messages={}; sink_finished={}",
             sink.connections.load(Ordering::SeqCst),
             sink.progress.load(Ordering::SeqCst),
             sink.messages.load(Ordering::SeqCst),
