@@ -83,20 +83,26 @@ pub fn config_task(
             .seconds_or(kn_settings::BACKSTOP_KEY, kn_settings::BACKSTOP_DEFAULT)
     });
     BackgroundTask::restartable("notify settings events", move |cancel| {
-        let (nats, dispatcher, broadcast, backstop, loaded) = (
+        let (nats, dispatcher, broadcast, backstop, loaded, settings) = (
             nats.clone(),
             dispatcher.clone(),
             broadcast.clone(),
             backstop.clone(),
             loaded.clone(),
+            settings.clone(),
         );
         async move {
+            loaded.store(false, Ordering::Release);
             let subscription = dispatcher
                 .subscribe(&nats, "kn-notify-config", broadcast, &cancel)
                 .await?
                 .with_initial_reload()
                 .with_backstop(backstop)
                 .with_resynchronized(Arc::new(move || loaded.store(true, Ordering::Release)));
+            // Subscribe first so changes racing the initial HTTP load remain queued.
+            // Settings.apply(reloaded) deliberately cannot initialize an unloaded registry.
+            settings.settings().load().await?;
+            telemetry(&settings);
             subscription.run(cancel).await;
             Ok(())
         }
@@ -126,7 +132,7 @@ pub fn checks(
             async move {
                 kn_db::migrate::check_schema(&db, &crate::migrate::migrations(), command).await?;
                 outbox.load(&db).await?;
-                if !loaded.load(Ordering::Acquire) {
+                if !initial_settings_ready(&settings, &loaded) {
                     return Err(BoxError::from(
                         "Notification initial configuration reload is pending",
                     ));
@@ -187,11 +193,15 @@ pub fn health(nats: Nats) -> HealthCheck {
         }
     })
 }
+fn initial_settings_ready(settings: &NotifySettings, synchronized: &AtomicBool) -> bool {
+    settings.settings().is_loaded() && synchronized.load(Ordering::Acquire)
+}
+
 /// Safe process information omits recipient, SMTP configuration, content and credentials.
 pub fn info(settings: NotifySettings, loaded: Arc<AtomicBool>) -> InfoEntry {
     InfoEntry::new(
         "notify",
-        move || serde_json::json!({"settingsLoaded":loaded.load(Ordering::Acquire),"deliveryConcurrency":settings.platform().concurrency()}),
+        move || serde_json::json!({"settingsLoaded":initial_settings_ready(&settings, &loaded),"deliveryConcurrency":settings.platform().concurrency()}),
     )
 }
 /// Drain messaging before closing the database, within the common process deadline.
@@ -234,3 +244,6 @@ pub fn database_health(db: Db) -> HealthCheck {
         }
     })
 }
+
+#[cfg(test)]
+mod tests;

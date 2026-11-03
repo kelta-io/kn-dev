@@ -33,3 +33,12 @@ in the existing authenticated, locked-cache build step. The scratch `candidate-m
 target exports only `cargo-metadata.json`; the final distroless runtime excludes this proof
 and all temporary Git/SSH configuration. The publisher verifies the exported source graph
 against this exact commit's lock before retaining immutable image evidence.
+
+## Initial settings lifecycle
+
+The Notify config task subscribes before loading `Settings`, then runs its authoritative initial
+reload. `Settings::apply(reloaded)` does not initialize an unloaded registry. Startup admission
+and `settingsLoaded` require both the actual initialized registry and completed synchronization;
+a failed initial HTTP load remains unready and the supervised task retries. The real Process,
+HTTP-layers and JetStream regression in `wiring/tests.rs` covers initial failure, recovery with
+configured relay values, and a later configuration event without a manual test-side load.
