@@ -57,8 +57,27 @@ class CompressedScan(unittest.TestCase):
         for value in (gzip.compress(SECRET), zipped(zipped(SECRET)), zipped(gzip.compress(SECRET))):
             self.assertEqual(self.scan({'opaque-resource': value})[0], 1)
 
+    def test_zip_probe_that_leaves_eof_cannot_bypass_gzip_scan(self):
+        original = scanner.zipfile.is_zipfile
+
+        def destructive_probe(stream):
+            answer = original(stream)
+            stream.seek(0, 2)
+            return answer
+
+        with patch.object(scanner.zipfile, 'is_zipfile', destructive_probe):
+            self.assertEqual(self.scan({'gzip': gzip.compress(SECRET)})[0], 1)
+            self.assertEqual(self.scan({'bad-gzip': b'\x1f\x8btruncated'})[0], 2)
+
     def test_archive_names_are_also_secret_bearing(self):
         self.assertEqual(self.scan({'trace.zip': zipped(b'clean', SECRET.decode())})[0], 1)
+
+    def test_encrypted_flag_refuses_content_instead_of_skipping_it(self):
+        value = bytearray(zipped(b'clean'))
+        value[6] |= 1
+        central = value.index(b'PK\x01\x02')
+        value[central + 8] |= 1
+        self.assertEqual(self.scan({'encrypted': bytes(value)})[0], 2)
 
     def test_truncation_or_crc_corruption_fails_closed(self):
         value = zipped(b'x' * 1000)

@@ -44,6 +44,8 @@ class Scanner:
         stream = io.BytesIO(data)
         # Detect by bytes, not extension: Playwright trace.zip members are deflated.
         is_zip = zipfile.is_zipfile(stream)
+        # is_zipfile need not preserve a file object's position across Python versions.
+        stream.seek(0)
         if data.startswith((b'PK\x03\x04', b'PK\x05\x06', b'PK\x07\x08')) and not is_zip:
             raise Incomplete()
         if is_zip:
