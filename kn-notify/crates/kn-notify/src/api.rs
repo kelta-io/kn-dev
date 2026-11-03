@@ -724,7 +724,8 @@ pub fn internal_listener(api: Arc<Api>, port: u16) -> kn_service::Intake {
                 },
             ))
             .merge(ctx.health);
-        let listener = tokio::net::TcpListener::bind(([0, 0, 0, 0], port)).await?;
+        let listener =
+            tokio::net::TcpListener::bind(std::net::SocketAddr::from(([0, 0, 0, 0], port))).await?;
         axum::serve(listener, router)
             .with_graceful_shutdown(ctx.stop.cancelled_owned())
             .await
