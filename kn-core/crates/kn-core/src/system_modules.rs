@@ -288,6 +288,13 @@ mod tests {
         let packages = packages(&registry).unwrap();
         let ids: Vec<&str> = packages.iter().map(Package::key).collect();
         assert_eq!(ids, ["kn-edge", "kn-identity", "kn-notify", "kn-shell"]);
+        let mut altered = packages[2].clone();
+        altered.hash.push('a');
+        assert!(
+            core_metadata::checks::platform_package_problems(&registry, &altered)
+                .iter()
+                .any(|problem| problem.contains("checked compiled registry package"))
+        );
         assert!(packages[3].manifest.setting_namespaces.is_empty());
         assert!(core_settings::definitions::of_package(&packages[3]).is_empty());
         for (package, namespace) in packages.iter().zip(["edge", "identity", "notify"]) {

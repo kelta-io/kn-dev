@@ -10,6 +10,7 @@ GET /internal/settings/layers
 POST /internal/quota-usage
 GET /internal/tenants
 GET /internal/tenants/{id}
+GET /internal/message-templates/{tenantId}/{key}
 GET /internal/principals/{tenantId}/{userId}
 POST /internal/users/lookup
 POST /internal/users/{userId}/logins

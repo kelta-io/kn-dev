@@ -11,7 +11,7 @@
 //!   the meta-schema, type-level cycles of required references).
 //!
 //! All report every problem, one line each. [`platform_package_problems`] runs checks 9 and 7 on a
-//! system module's package (spec p1/04 Q5), which carries platform content only.
+//! system module's platform files; compiled module tenant content is validated by the registry.
 
 use std::collections::BTreeMap;
 
@@ -289,17 +289,22 @@ fn platform_record_problems(registry: &SystemCollectionRegistry, package: &Packa
 }
 
 /// Every problem of a system module's package (spec p1/04 Q5) before `migrate` applies it
-/// against `registry`'s declared platform resources: it carries platform content only (no
-/// collection, no record file), its key is not `core`, and checks 9 and 7 pass on its platform
-/// files ([`SystemCollectionRegistry::platform_problems`]).
+/// against `registry`'s declared platform resources. Tenant content is allowed only when the
+/// identical package was already checked in the compiled registry's content graph; this loader
+/// applies its platform files only. Its key is not `core`, and checks 9 and 7 pass on its
+/// platform files ([`SystemCollectionRegistry::platform_problems`]).
 pub fn platform_package_problems(registry: &SystemCollectionRegistry, package: &Package) -> Vec<String> {
     let mut problems = Vec::new();
     if package.key() == core_model::package::CORE {
         problems.push("package.json: the id core is the core package's".to_owned());
     }
-    if !package.collections.is_empty() || !package.records.is_empty() {
-        problems
-            .push("a system module's package carries platform content only (no collections/, no records/)".to_owned());
+    if (!package.collections.is_empty() || !package.records.is_empty())
+        && !registry
+            .content_packages()
+            .iter()
+            .any(|compiled| compiled.key() == package.key() && compiled.hash == package.hash)
+    {
+        problems.push("system module tenant content must match a checked compiled registry package".to_owned());
     }
     problems.extend(registry.platform_problems(package));
     platform_record_problems(registry, package, &mut problems);
