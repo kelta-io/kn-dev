@@ -12,7 +12,7 @@ for (const stage of ['missing fixtures', 'SDK exception', 'browser dependency'])
     const directory = mkdtempSync(path.join(tmpdir(), 'kn-node-redaction-'));
     try {
       copyFileSync(path.join(root, 'sdk-node/probe.mjs'), path.join(directory, 'probe.mjs'));
-      copyFileSync(path.join(root, 'identity/support/run-secrets.ts'), path.join(directory, 'run-secrets.ts'));
+      copyFileSync(path.join(root, 'support/run-secrets.mjs'), path.join(directory, 'run-secrets.ts'));
       writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
       const sdk = path.join(directory, 'node_modules/@kn/sdk');
       mkdirSync(sdk, { recursive: true });
