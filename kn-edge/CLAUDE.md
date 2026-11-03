@@ -4,10 +4,9 @@ Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelt
 Read it first. This file adds what is specific to this repo. The slice spec is
 [`kn-dev/specs/p1/10-edge.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/10-edge.md).
 
-**Security repo** (rule 10). Every path needs Craig's review (`.github/CODEOWNERS`) and no PR is
-ever auto-merged. Every PR body starts with
-`**Security path (rule 10): needs Craig's review; do not auto-merge.**` Check each PR ~10
-minutes after creating it that auto-merge is still off.
+**Security repo** (shared rule 10). CODEOWNERS applies to every path. Craig's temporary Phase 2
+exception permits merging after every required check is green; the PR body identifies security
+paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2 gate passes.
 
 ## Package map
 
@@ -194,6 +193,10 @@ cargo nextest run -p kn-edge --test smoke --test shutdown_it   # the binary (Doc
 ```
 
 ## Image and releases
+
+The image build holds an exclusive target-cache mount through source-input refresh, Cargo
+build and binary copy. All context files except cached target artifacts get fresh mtimes, so
+another branch's newer fingerprints cannot select stale local code (kn-dev p2/39).
 
 `Dockerfile` builds the `kn-edge` image (kn-dev spec p1/12, D4): the split binary `kn-edge` (`serve`
 by default) as a static musl binary on distroless, plus busybox's `wget` for a compose healthcheck;

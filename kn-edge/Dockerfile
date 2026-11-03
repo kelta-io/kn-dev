@@ -33,7 +33,7 @@ RUN --mount=type=secret,id=github_token,required=false \
     --mount=type=tmpfs,target=/run/kn-git \
     --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,id=kn-edge-target,target=/src/target \
+    --mount=type=cache,id=kn-edge-target,target=/src/target,sharing=locked \
     set -eu; \
     export GIT_CONFIG_GLOBAL=/run/kn-git/config GIT_SSH_COMMAND="ssh -F /run/kn-git/ssh_config"; \
     : > /run/kn-git/ssh_config; \
@@ -50,6 +50,7 @@ RUN --mount=type=secret,id=github_token,required=false \
     elif [ -S "${SSH_AUTH_SOCK:-}" ]; then \
       git config --global url.git@github.com:.insteadOf https://github.com/; \
     fi; \
+    find . -path './target' -prune -o -type f -exec touch {} +; \
     cargo build --release --locked --bin kn-edge \
     && cp target/release/kn-edge /kn-edge
 
