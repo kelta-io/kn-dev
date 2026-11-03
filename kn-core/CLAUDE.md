@@ -503,6 +503,14 @@ by default; `migrate`, `outbox`, `streams`) as a static musl binary on distroles
 `wget` for a compose healthcheck; it exposes 8080. A split install and kn-dev's split and gate
 stacks run it; `distribution.yaml` pins it by digest.
 
+For source-candidate verification (p2/39), the authenticated build also captures actual
+`cargo metadata --locked --all-features --format-version 1`. Export it with the Dockerfile's
+`candidate-metadata` target (`--output type=local,dest=<private-evidence-dir>`); it contains
+`cargo-metadata.json` and is excluded from the runtime image. Candidate tooling must compare
+every Git SourceID against the exact source's Cargo.lock. This artifact alone does not prove
+main ancestry, source CI, OCI provenance or a passing integrated gate. Hold all new tags and
+releases until Phase 2 completion.
+
 - **CI** (kn-dev `rust-ci.yml` with `image: true`): the `Image` job builds it on every run that
   changes the Rust paths and, on a `v*` tag, pushes `ghcr.io/kelta-io/kn-core:<version>` (the tag
   without its `v`: `v1.2.3` pushes `:1.2.3`) and `:<commit sha>` (the full sha); the job summary
@@ -545,3 +553,10 @@ remain pending. See `docs/authorization.md`; this increment is not acceptance co
 P2/14 pins all ten SDK crates to the one preserved green SDK #33 source
 `cf29404a0101a82f5c0e72f8e27c48767fe10bdc` (strict tenant/profile route schema and observed
 follower loss/gap invalidation hook). This is an unreleased commit during the phase-wide hold.
+
+The main-only manual `source-candidate.yml` workflow calls the pinned shared publisher after
+verifying exact-source main ancestry and actual Rust CI checkouts. It uses this repository's
+package token and existing read-only dependency keys, emits a unique candidate transport tag
+and retains current-attempt Cargo/OCI/source evidence privately for 30 days. Select a source
+that includes the `candidate-metadata` Docker target. No version alias, Git tag or release is
+created. Actual hosted publication and full candidate-gate validation remain separate checks.

@@ -368,10 +368,58 @@ pub struct SystemCollectionRegistry {
     platform: Vec<(PlatformResource, Collection)>,
     catalog: FieldTypeCatalog,
     package: Package,
+    content_packages: Vec<Package>,
     backtrack_limit: Live<usize>,
 }
 
 impl SystemCollectionRegistry {
+    /// Resolves Core and explicitly ordered system modules as one checked collection graph.
+    ///
+    /// The aggregate package is a validation/read view; original packages remain available
+    /// through [`Self::content_packages`] so installs preserve their own provenance keys.
+    /// Any module content change changes the graph hash checked by migrate/provision.
+    pub fn build_with_modules(
+        core: Package,
+        modules: Vec<Package>,
+        platform: Vec<PlatformResource>,
+        reserved_segments: &[String],
+        backtrack_limit: impl Into<Live<usize>>,
+    ) -> Result<Self, Vec<String>> {
+        if modules.is_empty() {
+            return Self::build(core, platform, reserved_segments, backtrack_limit);
+        }
+        let mut content_packages = vec![core.clone()];
+        let mut view = core;
+        let mut ids = BTreeSet::from([view.key().to_owned()]);
+        for module in modules {
+            if !ids.insert(module.key().to_owned()) {
+                return Err(vec![format!("package {} is declared twice", module.key())]);
+            }
+            view.collections.extend(module.collections.iter().cloned());
+            for file in &module.records {
+                if let Some(merged) = view
+                    .records
+                    .iter_mut()
+                    .find(|merged| merged.collection == file.collection)
+                {
+                    merged.records.extend(file.records.iter().cloned());
+                } else {
+                    view.records.push(file.clone());
+                }
+            }
+            content_packages.push(module);
+        }
+        view.hash = crate::canonical::content_hash(&serde_json::json!(
+            content_packages
+                .iter()
+                .map(|package| (package.key(), &package.hash))
+                .collect::<Vec<_>>()
+        ));
+        let mut registry = Self::build(view, platform, reserved_segments, backtrack_limit)?;
+        registry.content_packages = content_packages;
+        Ok(registry)
+    }
+
     /// Resolves the kernel and `package`. `platform` are the declared platform resources;
     /// `reserved_segments` the first path segments under `/api/` of the core routes that are
     /// not collection routes (package check 2). Patterns check with `backtrack_limit`, read at
@@ -546,6 +594,7 @@ impl SystemCollectionRegistry {
                 index,
                 platform: resolved_platform,
                 catalog,
+                content_packages: vec![package.clone()],
                 package,
                 backtrack_limit,
             })
@@ -628,6 +677,11 @@ impl SystemCollectionRegistry {
     /// The package.
     pub fn package(&self) -> &Package {
         &self.package
+    }
+
+    /// Original Core/module packages in declared order, retaining their install identities.
+    pub fn content_packages(&self) -> &[Package] {
+        &self.content_packages
     }
 
     /// The package's record files in install order: a file after every file whose records its

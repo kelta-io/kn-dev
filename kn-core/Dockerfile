@@ -53,8 +53,14 @@ RUN --mount=type=secret,id=github_token,required=false \
     fi; \
     touch Cargo.toml Cargo.lock; \
     find crates metadata schemas -type f -exec touch {} +; \
-    cargo build --release --locked --bin kn-core \
+    cargo metadata --locked --all-features --format-version 1 > /candidate-cargo-metadata.json \
+    && cargo build --release --locked --bin kn-core \
     && cp target/release/kn-core /kn-core
+
+# Export the actual locked graph from the same authenticated build. Candidate tooling
+# compares every Git SourceID with this source's Cargo.lock; the runtime image excludes it.
+FROM scratch AS candidate-metadata
+COPY --from=build /candidate-cargo-metadata.json /cargo-metadata.json
 
 # busybox's static wget, run by a compose healthcheck: the image has no shell, and Kubernetes
 # probes need nothing inside it.

@@ -166,3 +166,19 @@ of the transaction's tenant is stamped in `createdBy`/`updatedBy`; every other a
 `NULL` and `changeSource` `SYSTEM` (`IMPORT` for the converter). Body `id` and audit values are
 ignored, not refused. Hooks bind by collection name in `kn_core::wiring::bind`; startup refuses
 a binding whose name is neither a collection nor a declared platform resource.
+
+## System module tenant content
+
+`SystemCollectionRegistry::build_with_modules` resolves Core and an explicitly ordered list of
+trusted system-module packages into one checked collection/record graph. Collection/table names
+and record natural keys cannot collide across packages. References and install ordering are
+checked against the combined record view, including Core records a module references.
+
+The registry retains each original package for installation. The loader writes definition rows
+once, then installs each collection's records in dependency order with the original package key
+in `package_resource`; tenant edits and deletions therefore keep the existing provenance rule.
+Each module gets its own `package_install` row. Core's package/install hash identifies the whole
+content graph, so a module change makes migrate revisit existing tenants and provision refuses
+a stale deployment. With no modules the original single-package hash and behavior are retained.
+The registry reads only embedded files at startup. Platform setting namespaces/content remain
+owned and installed by each module's separate platform-content step.
