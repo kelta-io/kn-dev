@@ -99,7 +99,7 @@ API path `/api/message-templates`, natural key `key` and `locale` (separator `:`
 | Field | Type, rule |
 |---|---|
 | `key` | STRING, required, `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`, ≤ 100. Package keys are `user.*`; a tenant's own keys any other name (D4) |
-| `locale` | STRING, required, BCP 47 language tag `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`, ≤ 35, stored lower-case language with the rest as sent |
+| `locale` | STRING, required, BCP 47 language tag `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`, ≤ 35, stored lower-case language with the rest as sent; variants of one key are unique ignoring locale case |
 | `name` | STRING, required, ≤ 200: the label in the editor |
 | `description` | TEXT, optional, ≤ 2000 |
 | `subject` | STRING, required, ≤ 500: a template, no secret variable (below) |
@@ -166,13 +166,19 @@ broadcast (D5).
 
 One small crate over minijinja, the syntax kn-identity's pages already use:
 
-- **Syntax**: `{{ name }}`, `{{ tenant.name }}`, filters, `{% if %}` and `{% for %}`. No loader,
+- **Syntax**: `{{ name }}`, `{{ tenant.name }}`, `{% if %}` / `elif` / `else`, and `{% for %}` over caller-bounded context arrays. Filters are `default`, `length`, `upper`, `lower`, `trim`; tests are `defined`, `undefined`, `none`. No callable globals (including `debug` and `range`), arithmetic/concatenation, recursive loops, captures, macros or escape overrides. No loader,
   so no `include`, `import` or `extends`. Strict undefined: a name not passed is an error, never
   an empty string or the raw `${name}` today leaves in the mail (`W/service/email/DefaultEmailService.java:177-191`).
 - **Escaping**: `html` renders with HTML auto-escaping; `subject` and `text` without. A rendered
   subject with a CR or LF is an error (no header injection).
-- **Limits**: minijinja's fuel bounds the work per render (`notify.render.fuel`), so a loop in a
-  template cannot stall a worker; a rendered message over `notify.message.max-bytes` is an error.
+- **Limits**: fuel bounds VM instructions per render (`notify.render.fuel`), and a streaming
+  writer bounds UTF-8 output while it is produced (`notify.message.max-bytes`). Fuel alone does
+  not bound native filter/global allocations: the engine's lexer enforces the subset above,
+  refusing `range|list`, padding/repetition and captured intermediate output before evaluation.
+  Source is at most 512 KiB; serialized context is at most the 256 KiB variables ceiling plus
+  2 KiB of reserved tenant/recipient context. Retained native filters are bounded by those
+  inputs. MiniJinja is patch-pinned because the lexer API is unstable. Errors/Debug output do
+  not retain render context or rendered secrets.
 - `parse(source)` (the validator), `undeclared(source)` (validator rule 3), `render(source,
   values, Escape)`.
 
@@ -197,7 +203,7 @@ contract), every access in a `TenantTx`:
 | `body_html`, `body_text` | the rendered parts, `bytea` read as `Secret<…>`; set to `NULL` in the transaction that marks the message `SENT` or `FAILED` |
 | `status` | `QUEUED`, `SENDING`, `SENT`, `FAILED` |
 | `attempts`, `next_attempt_at`, `lease_until` | delivery state |
-| `last_error` | the last failure, ≤ 500 characters, no address and no secret: a code and the relay's reply text |
+| `last_error` | the last failure, ≤ 500 characters, no address and no secret: a code and sanitized diagnostic text. SMTP replies and transport errors are untrusted and may contain recipients or credentials; retain only an allowlisted category/status code and static explanation, never a raw reply or error string |
 | `source` | `api`, or the calling service (`kn-identity`, …) |
 | `idempotency_key` | `notify.send`'s, unique per (`tenant_id`, `source`, `idempotency_key`) |
 | `record_type`, `record_id` | the record the mail is about, if any |
@@ -221,8 +227,12 @@ has in `identity` (spec p1/09b C18): `kn outbox dead list|replay|discard` covers
   `ack_wait` = `notify.delivery.lease-seconds` + 30 s, at most `notify.delivery.concurrency`
   messages in flight per process. Per message, in the event's tenant:
   1. Claim: `UPDATE … SET status = 'SENDING', lease_until = now() + lease, attempts = attempts + 1
-     WHERE id = $1 AND (status = 'QUEUED' OR (status = 'SENDING' AND lease_until < now()))`. No
-     row: ack and stop (already delivered, or another worker holds the lease).
+     WHERE id = $1 AND ((status = 'QUEUED' AND next_attempt_at <= now())
+     OR (status = 'SENDING' AND lease_until <= now()))`. No
+     row: inspect the current state. A missing or terminal (`SENT`/`FAILED`) row may be acked.
+     A live `SENDING` lease must defer/NAK redelivery until its expiry, not ack it: the
+     current worker may crash before committing a terminal state. A queued row whose
+     `next_attempt_at` is in the future is likewise deferred until due.
   2. Checks before the relay, each a permanent failure: a recipient under `.invalid`
      (`RESERVED_RECIPIENT`; RFC 6761: SERVICE users have such addresses,
      `W/service/email/DefaultEmailService.java:392-420`); `notify.smtp.host` or
