@@ -269,7 +269,7 @@ test.describe('forced change', () => {
       // R14: the right password of a flagged credential gives the change form, no code
       expect(started.callback).toBeNull();
       expect(started.last.status, started.last.text.slice(0, 300)).toBe(200);
-      expect(started.last.title).toBe('Change Password — Kelta Platform');
+      expect(started.last.text).toContain('<h1>Change Password</h1>');
       expect(started.last.text).toContain('You must change your password before continuing.');
       // (review 2026-11-01, finding 15) form-action allows the client's origin, so the redirect
       // that ends a successful change is not blocked
@@ -292,7 +292,7 @@ test.describe('forced change', () => {
       // C16: the ticket is bound to this browser; another one gets the error page, nothing checked
       const foreign = await submit({ currentPassword: current, newPassword: next, confirmPassword: next }, stranger);
       expect(foreign.status, foreign.text.slice(0, 300)).toBe(400);
-      expect(foreign.title).toBe('Sign-in error');
+      expect(foreign.text).toContain('<h1>Sign-in error</h1>');
       // R14: the form's own errors
       expectRerender(await submit({ currentPassword: current, newPassword: next, confirmPassword: `${next}x` }), 'New passwords do not match.');
       expectRerender(await submit({ currentPassword: `${current}-wrong`, newPassword: next, confirmPassword: next }), 'Current password is incorrect.');
@@ -340,7 +340,7 @@ test.describe('forced change', () => {
       const { document } = await getDiscovery(browser.request, forcedIssuer);
       const params = defaultParams(newVerifier(), { clientId: env.clientId, redirectUri: callbackUri });
       const started = await runAuthorize(browser, authorizeUrl(document, params), callbackUri, credentials);
-      expect(started.last.title).toBe('Change Password — Kelta Platform');
+      expect(started.last.text).toContain('<h1>Change Password</h1>');
       let form = formWith(started.last, 'newPassword');
       expect(form, 'the change form').not.toBeNull();
       const next = newPassword();
@@ -364,7 +364,7 @@ test.describe('forced change', () => {
         const again = defaultParams(newVerifier(), { clientId: env.clientId, redirectUri: callbackUri });
         const result = await runAuthorize(fresh, authorizeUrl(document, again), callbackUri, credentials);
         expect(result.callback).toBeNull();
-        expect(result.last.title).not.toBe('Change Password — Kelta Platform');
+        expect(formWith(result.last, 'newPassword')).toBeNull();
       } finally {
         await fresh.dispose();
       }

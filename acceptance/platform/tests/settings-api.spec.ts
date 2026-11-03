@@ -628,7 +628,6 @@ test.describe('P2.13 edge and identity settings', forSlice('p2/13'), () => {
     { key: 'identity.sweep.principal-reads-in-flight', value: 8, owner: 'module:kn-identity', exposure: 'platform' },
     { key: 'identity.sweep.retry-delay-ms', value: 1000, owner: 'module:kn-identity', exposure: 'platform' },
     { key: 'platform.public-base-url', value: '', owner: 'core', exposure: 'platform' },
-    { key: 'platform.product-name', value: 'Kelta Platform', owner: 'core', exposure: 'client' },
   ];
 
   test('each new setting has its definition and default', async ({ request }) => {
@@ -664,7 +663,6 @@ test.describe('P2.13 edge and identity settings', forSlice('p2/13'), () => {
       { key: 'identity.sweep.principal-reads-in-flight', value: 0, constraint: 'minValue' },
       { key: 'platform.public-base-url', value: 'https://example.com/?q=1', constraint: 'pattern' },
       { key: 'platform.public-base-url', value: 'https://user@example.com', constraint: 'pattern' },
-      { key: 'platform.product-name', value: '', constraint: 'minLength' },
       { key: 'edge.robots-txt', value: 'x'.repeat(4097), constraint: 'maxLength' },
     ];
     for (const item of cases) {

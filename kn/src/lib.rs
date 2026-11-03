@@ -11,7 +11,7 @@ pub mod serve;
 
 use std::process::ExitCode;
 
-use kn_config::{ServiceVars, VarSpec};
+use kn_config::ServiceVars;
 use kn_core::tenancy::CoreSegments;
 use kn_db::migrate::{Migrations, Step};
 use kn_service::BuildInfo;
@@ -32,43 +32,10 @@ pub const MIGRATE_COMMAND: &str = "kn migrate";
 /// the binary.
 pub const EDGE_SERVICE_NAMES: &[&str] = &[kn_edge::BUILD.name];
 
-/// kn-edge's variables as a declaration: kn-edge `v0.1.5` names them
-/// ([`kn_edge_core::bootstrap::NAMES`]) but declares no [`ServiceVars`], so `kn` declares them
-/// until it does; a test keeps this list equal to `NAMES`.
-pub const EDGE_VARS: ServiceVars = {
-    use kn_edge_core::bootstrap as edge;
-    const fn var(name: &'static str, secret: bool, format: &'static str) -> VarSpec {
-        VarSpec {
-            name,
-            required: false,
-            default: None,
-            secret,
-            format,
-        }
-    }
-    ServiceVars {
-        service: kn_edge::BUILD.name,
-        vars: &[
-            var(edge::ISSUER_URI, false, "absolute URL"),
-            var(edge::CORE_URL, false, "http:// URL (not read by kn serve)"),
-            var(edge::IDENTITY_URL, false, "http:// URL (refused by kn serve)"),
-            var(edge::IDENTITY_INTERNAL_URL, false, "http:// URL (refused by kn serve)"),
-            var(edge::SHELL_URL, false, "http:// URL"),
-            var(edge::HEALTH_PORT, false, "port"),
-            var(edge::PROXY_PROTOCOL, false, "off|optional|required"),
-            var(edge::PUBLIC_SCHEME, false, "http|https"),
-            var(edge::THREADS, false, "integer"),
-            var(edge::UPSTREAM_POOL_MAX, false, "integer"),
-            var(edge::SIGNING_KEY_FILE, false, "path to a PKCS#8 PEM file"),
-            var(edge::SIGNING_KEY, true, "PKCS#8 PEM"),
-        ],
-    }
-};
-
 /// The `KN_*` names `kn`'s commands accept besides kn-sdk-rust's own: kn-identity's and
 /// kn-edge's, so `serve`, `migrate`, `outbox` and `streams` all run with the `kn` container's
 /// environment. Any other unknown `KN_*` name still exits `78`.
-pub const DECLARED_VARS: &[ServiceVars] = &[kn_identity::config::VARS, EDGE_VARS];
+pub const DECLARED_VARS: &[ServiceVars] = &[kn_identity::config::VARS, kn_edge_core::bootstrap::VARS];
 
 /// Every split binary and the services it runs. `kn` runs their union ([`services`]).
 pub const SPLIT_BINARIES: &[(&str, &[&str])] = &[
@@ -135,10 +102,14 @@ mod tests {
 
     #[test]
     fn the_edge_declaration_lists_every_edge_variable() {
-        let declared: BTreeSet<&str> = EDGE_VARS.vars.iter().map(|v| v.name).collect();
+        let declared: BTreeSet<&str> = kn_edge_core::bootstrap::VARS.vars.iter().map(|v| v.name).collect();
         let named: BTreeSet<&str> = kn_edge_core::bootstrap::NAMES.into_iter().collect();
         assert_eq!(declared, named);
-        assert_eq!(declared.len(), EDGE_VARS.vars.len(), "a name is declared twice");
+        assert_eq!(
+            declared.len(),
+            kn_edge_core::bootstrap::VARS.vars.len(),
+            "a name is declared twice"
+        );
         assert_eq!(kn_config::check_declared(DECLARED_VARS), Vec::<String>::new());
     }
 

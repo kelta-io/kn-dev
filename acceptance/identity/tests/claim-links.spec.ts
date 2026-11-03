@@ -44,7 +44,7 @@ import {
 } from '../support/identity';
 
 const SET_TEXT = 'Your password is set. Sign in with it.';
-const EXPIRED_TITLE = 'Link expired';
+const EXPIRED_HEADING = '<h1>Link expired</h1>';
 
 const created: string[] = [];
 
@@ -78,9 +78,9 @@ async function redeem(playwright: Parameters<typeof Browser.open>[0], url: strin
   }
 }
 
-function expectExpired(page: { status: number; title: string | null }, label: string): void {
+function expectExpired(page: { status: number; text: string }, label: string): void {
   expect(page.status, label).toBe(400);
-  expect(page.title, label).toBe(EXPIRED_TITLE);
+  expect(page.text, label).toContain(EXPIRED_HEADING);
 }
 
 async function ownTenantId(request: APIRequestContext, api: ApiClient): Promise<string> {

@@ -186,7 +186,7 @@ test.describe('authorization endpoint', () => {
       const page = await browser.get(authorizeUrl(document, defaultParams(newVerifier(), { redirectUri: other })));
       expect(page.status).toBe(400);
       expect(page.location).toBeNull();
-      expect(page.title).toBe('Sign-in error');
+      expect(page.text).toContain('<h1>Sign-in error</h1>');
     } finally {
       await browser.dispose();
     }
@@ -202,7 +202,7 @@ test.describe('authorization endpoint', () => {
       const page = await browser.get(url.toString());
       expect(page.status).toBe(400);
       expect(page.location).toBeNull();
-      expect(page.title).toBe('Sign-in error');
+      expect(page.text).toContain('<h1>Sign-in error</h1>');
     } finally {
       await browser.dispose();
     }
@@ -225,7 +225,7 @@ test.describe('authorization endpoint', () => {
           const page = await browser.get(authorizeUrl(document, defaultParams(newVerifier(), override)));
           expect(page.status, `${label}, ${name}: ${page.text.slice(0, 200)}`).toBe(400);
           expect(page.location, `${label}, ${name}`).toBeNull();
-          expect(page.title, `${label}, ${name}`).toBe('Sign-in error');
+          expect(page.text, `${label}, ${name}`).toContain('<h1>Sign-in error</h1>');
           expect(decodeEntities(page.text), `${label}, ${name}: the page does not link the redirect URI`).not.toContain(unregistered);
         }
       };
