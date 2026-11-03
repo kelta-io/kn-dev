@@ -131,21 +131,31 @@ limit() {
 # Exports one KN_*_IMAGE per service of distribution.yaml (scripts/distribution.py env), unless a
 # local run keeps its own.
 export_images() {
-  local line name
+  local line name image selected_images
   IMAGE_ENV=()
+  selected_images="$(dist env)" || die "cannot export pinned platform images" 2
+  [[ -n "$selected_images" ]] || die "distribution exports no platform images" 2
   while IFS= read -r line; do
-    name="${line#export }"
-    name="${name%%=*}"
+    if [[ "$line" =~ ^export\ (KN(_[A-Z0-9]+)*_IMAGE)=([a-z0-9][a-z0-9._/:@-]*@sha256:[0-9a-f]{64})$ ]]; then
+      name="${BASH_REMATCH[1]}"
+      image="${BASH_REMATCH[3]}"
+    else
+      die "distribution exports an invalid platform image" 2
+    fi
     IMAGE_ENV+=(-e "$name")
     if [[ "$LOCAL" == 1 && -n "${!name:-}" ]]; then
       continue
     fi
-    eval "$line"
-  done < <(dist env)
+    printf -v "$name" '%s' "$image"
+    export "${name?}"
+  done <<<"$selected_images"
 }
 
 pinned_images() {
-  dist env | sed -n "s/^export [A-Z0-9_]*=//p" | tr -d "'\""
+  local selected_images
+  selected_images="$(dist env)" || return 1
+  [[ -n "$selected_images" ]] || return 1
+  printf '%s\n' "$selected_images" | sed -n "s/^export [A-Z0-9_]*=//p" | tr -d "'\""
   "$PY" - "$DIST" <<'EOF'
 import sys, yaml
 with open(sys.argv[1]) as f:
@@ -194,14 +204,16 @@ cmd_preflight() {
 cmd_prepare() {
   acceptance
   phase_matches
-  local image
+  local image images
   if [[ "$LOCAL" == 1 ]]; then
     say "local images: no pull"
   else
+    images="$(pinned_images)" || die "cannot resolve the complete pinned image list" 2
+    [[ -n "$images" ]] || die "distribution pins no images" 2
     while IFS= read -r image; do
       say "pull $image"
       timeout -k 30 "$(limit pull)" docker pull -q "$image" >/dev/null
-    done < <(pinned_images)
+    done <<<"$images"
   fi
   image="$(runner_image)"
   if [[ -n "${KN_GATE_RUNNER_IMAGE:-}" ]]; then
@@ -271,9 +283,14 @@ check_digests() {
   local config="$1" out="$2" seconds cid container name service ref id expected digest repository problems=0
   local entries=()
   seconds="$(limit digests)"
+  local containers
+  containers="$(timeout -k 30 "$seconds" docker compose "${COMPOSE[@]}" ps -a -q)" \
+    || { say "cannot list every container in the project"; return 1; }
+  [[ -n "$containers" ]] || { say "no container in the project"; return 1; }
   while IFS= read -r cid; do
     [[ -n "$cid" ]] || continue
-    container="$(timeout -k 30 "$seconds" docker inspect "$cid")"
+    container="$(timeout -k 30 "$seconds" docker inspect "$cid")" \
+      || { say "cannot inspect a project container"; return 1; }
     name="$(jq -r '.[0].Name | ltrimstr("/")' <<<"$container")"
     service="$(jq -r '.[0].Config.Labels["com.docker.compose.service"]' <<<"$container")"
     ref="$(jq -r '.[0].Config.Image' <<<"$container")"
@@ -295,7 +312,7 @@ check_digests() {
     fi
     entries+=("$(jq -n --arg c "$name" --arg s "$service" --arg i "$ref" --arg d "$digest" \
       '{container: $c, service: $s, image: $i, digest: $d}')")
-  done < <(timeout -k 30 "$seconds" docker compose "${COMPOSE[@]}" ps -a -q)
+  done <<<"$containers"
   ((${#entries[@]} > 0)) || { say "no container in the project"; return 1; }
   printf '%s\n' "${entries[@]}" | jq -s 'sort_by(.container)' > "$out"
   return "$problems"
@@ -365,13 +382,14 @@ cmd_run() {
   cp "$stage/images.json" "$dir/images.json"
 
   say "$topology run $run: runner container"
-  local network edge
+  local network edge phase_env=(-e "KN_PHASE=$PHASE")
+  if ((PHASE >= 2)); then phase_env+=(-e MAILPIT_URL=http://mailpit:8025); fi
   network="$(jq -r '.networks.default.name' "$stage/config.json")"
   edge="$(edge_service "$topology")"
   timeout -k 30 "$(limit up)" docker run -d --name "$RUNNER" --network "$network" \
     --add-host app.localhost:127.0.0.1 --add-host auth.app.localhost:127.0.0.1 \
     --tmpfs /run/kn-gate:mode=0700 -v "$SOCKET:/var/run/docker.sock" \
-    "${IMAGE_ENV[@]}" \
+    "${IMAGE_ENV[@]}" "${phase_env[@]}" \
     -e KN_GATE_POSTGRES_INIT -e KN_GATE_EDGE_SIGNING_KEY \
     "$(runner_image)" node acceptance/gate/loopback.mjs --target "$edge:8080" >/dev/null
   # The stack files, copied: on kn-runner the daemon cannot see this checkout.

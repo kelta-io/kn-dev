@@ -838,3 +838,10 @@ The source-candidate reusable workflow also accepts an optional dedicated read-o
 deploy-key pack for the all-in-one dependency; absent secrets add no empty key entry. This
 does not replace or rotate `KN_DEPLOY_KEYS`, distribute the key to other repositories, or
 create credentials. Key/secret provisioning is a separate explicit access decision.
+
+Gate image export/pull/container discovery must propagate producer failures before using
+any output. The runner parses only closed immutable image assignments without eval and
+forwards every pinned variable. Partial or failed container enumeration/inspection cannot
+write a provenance receipt. `test_gate_producers.py` executes the actual functions with
+failing/partial producers and inherited-pin canaries. Phase2 runners also receive KN_PHASE
+and the disposable MAILPIT_URL; selected mail cases must never rely on missing-fixture skips.

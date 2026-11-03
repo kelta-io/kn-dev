@@ -295,6 +295,7 @@ check "  shared phase overlay is selected" has "-f $phase_root/compose.p2.yaml"
 check "  split phase overlay is selected" has "-f $phase_root/compose.split.p2.yaml"
 check "  phase gate overlay is last" has "-f $phase_root/compose.p2.gate.yaml"
 check "  new platform images reach the runner without a hardcoded allowlist" has "-e KN_NOTIFY_IMAGE"
+check "  phase two mail suites receive the disposable sink endpoint" has "-e MAILPIT_URL=http://mailpit:8025"
 cp "$T/distribution.p1.yaml" "$T/distribution.yaml"
 EXTRA='KN_GATE_PHASE=2' gate preflight
 check "a phase one distribution cannot pass phase two preflight" code_is 2

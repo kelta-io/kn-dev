@@ -326,3 +326,8 @@ removes development-only host ports. All Phase2 overlays require `x-kn-phase: 2`
 files fail rather than running a Phase1 stack. Discovery includes every selected platform
 image and infrastructure image, and the runner receives every exported image variable.
 A Phase2 candidate/list is still unavailable until all required services and suites are ready.
+
+Before pulling or starting a stack, the runner requires successful, nonempty image-pin
+production. It never substitutes inherited images on exporter failure or pulls a partial
+list. Failed container enumeration/inspection prevents a provenance receipt. Phase2 runners
+receive `MAILPIT_URL=http://mailpit:8025` alongside their exact pinned image environment.
