@@ -502,6 +502,14 @@ by default; `migrate`, `outbox`, `streams`) as a static musl binary on distroles
 `wget` for a compose healthcheck; it exposes 8080. A split install and kn-dev's split and gate
 stacks run it; `distribution.yaml` pins it by digest.
 
+For source-candidate verification (p2/39), the authenticated build also captures actual
+`cargo metadata --locked --all-features --format-version 1`. Export it with the Dockerfile's
+`candidate-metadata` target (`--output type=local,dest=<private-evidence-dir>`); it contains
+`cargo-metadata.json` and is excluded from the runtime image. Candidate tooling must compare
+every Git SourceID against the exact source's Cargo.lock. This artifact alone does not prove
+main ancestry, source CI, OCI provenance or a passing integrated gate. Hold all new tags and
+releases until Phase 2 completion.
+
 - **CI** (kn-dev `rust-ci.yml` with `image: true`): the `Image` job builds it on every run that
   changes the Rust paths and, on a `v*` tag, pushes `ghcr.io/kelta-io/kn-core:<version>` (the tag
   without its `v`: `v1.2.3` pushes `:1.2.3`) and `:<commit sha>` (the full sha); the job summary
