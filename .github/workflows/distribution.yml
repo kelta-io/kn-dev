@@ -43,6 +43,9 @@ on:
       - .github/actions/publish-candidate/**
       - .github/workflows/distribution.yml
       - .github/workflows/gate.yml
+      - .github/workflows/milestone.yml
+      - scripts/test_milestone_host_authority.py
+      - scripts/test_early_workflow_paths.py
   push:
     branches: [main]
     paths:
@@ -70,6 +73,9 @@ on:
       - .github/actions/publish-candidate/**
       - .github/workflows/distribution.yml
       - .github/workflows/gate.yml
+      - .github/workflows/milestone.yml
+      - scripts/test_milestone_host_authority.py
+      - scripts/test_early_workflow_paths.py
 
 permissions:
   contents: read

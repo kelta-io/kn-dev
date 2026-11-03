@@ -135,11 +135,15 @@ jobs:
         timeout-minutes: 185
         env:
           TOPOLOGY: ${{ matrix.topology }}
+          # Host-only Node artifact verification; gate.sh never forwards this to the runner.
+          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN || github.token }}
         run: scripts/gate.sh run "$TOPOLOGY" 1
       - name: Run 2 when the frozen milestone requires a pair
         timeout-minutes: 185
         env:
           TOPOLOGY: ${{ matrix.topology }}
+          # Host-only Node artifact verification; gate.sh never forwards this to the runner.
+          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN || github.token }}
         run: |
           set -euo pipefail
           runs=$(python3 -c 'import yaml; print(yaml.safe_load(open("acceptance/milestones/implemented-platform-cohort.yaml"))["milestone"]["runsPerTopology"])')
