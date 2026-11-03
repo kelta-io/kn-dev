@@ -107,8 +107,8 @@ field is unknown (C15). Every list sorts by `id` last, so pages are stable (C9).
 | `contains`, `starts`, `ends` | `starts_with`, `ends_with` | string, text, JSON (as text) | `LIKE` with `%` and `_` escaped (C10) |
 | `icontains`, `istarts`, `iends`, `ieq` | | as `contains` | `LOWER(col) LIKE LOWER($n)` (C11) |
 
-An operator that does not fit the field's type is `400` (R14a); `id` is a UUID. A many-valued
-column takes only `isnull`. A value is coerced to the field's type before the query (`400` with
+An operator that does not fit the field's type is `400` (R14a); `id` is a UUID. Native many-string
+columns use the p2/15 matrix below. A value is coerced to the field's type before the query (`400` with
 the expected form otherwise, C12); a non-UUID value for `id` or a reference matches nothing
 (C17). Every value is a bound parameter: no request byte reaches the SQL string (C19a; the
 `clippy.toml` `disallowed-methods` entry for `Expr::cust*` keeps it so).
@@ -285,3 +285,25 @@ lookups (each a `record.updated` stamped with the caller), deletes the children 
 (each a `record.deleted`), and deletes the record, all in the request's transaction. System
 tables that reference a user record keep their own delete guards; a foreign key that still
 refuses is `409 REFERENCED_RECORD`.
+
+## Native many-string filters (p2/15)
+
+`MULTI_PICKLIST` stores ordered `text[]`, and is never sortable. Its generated field
+`operators` metadata (also `schema.properties.<field>.x-kn-operators`) comes from the same
+`core_catalogs::filter` matrix as the grammar. `PICKLIST` retains scalar string operators and
+lexical sorting over machine values.
+
+| Operator | Operand | Behavior |
+|---|---|---|
+| `isnull` | boolean grammar | Null/non-null |
+| `contains` | one exact string | Exact element membership |
+| `containsAny` | JSON string array | Array overlap; `[]` matches none |
+| `containsAll` | JSON string array | Every operand is present; `[]` matches every non-null array |
+| `eq`, `neq` | JSON string array | Ordered array equality/inequality |
+
+Null matches no comparison, including `neq`. Membership operands may repeat with no extra
+effect. No CSV splitting occurs in these operands, so machine values containing commas remain
+exact strings. Invalid JSON/nonstring items, other operators and explicit array sort return
+`400 INVALID_QUERY` with the request's `source.parameter`. SQL binds native arrays; memory
+evaluation uses the same order/null semantics. The PostgreSQL integration matrix checks both
+empty operands and null, as well as ordered equality and exact invalid-operand pointers.

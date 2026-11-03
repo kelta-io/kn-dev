@@ -47,7 +47,8 @@
     {
       "name": "restricted",
       "type": "BOOLEAN",
-      "default": true
+      "default": true,
+      "required": true
     }
   ]
 }

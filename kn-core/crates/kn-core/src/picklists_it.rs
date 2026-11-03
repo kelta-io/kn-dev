@@ -106,3 +106,66 @@ async fn global_options_change_only_on_committed_config_delivery(pool: PgPoolOpt
     );
     read.rollback().await.unwrap();
 }
+
+#[sqlx::test(migrations = false)]
+async fn native_array_filters_match_order_and_null_matrix(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define(
+        "selections",
+        None,
+        json!([{ "name":"tags","type":"MULTI_PICKLIST","picklist":{"values":[],"restricted":false} }]),
+        true,
+    )
+    .await;
+    let mut ids = Vec::new();
+    for tags in [json!(["a", "b"]), json!(["b", "a"]), json!([]), Value::Null] {
+        let resource = h.create("selections", json!({"tags":tags})).await;
+        ids.push(resource["id"].as_str().unwrap().to_owned());
+    }
+    for (operator, operand, expected) in [
+        ("contains", "a", vec![0, 1]),
+        ("containsAny", "[]", vec![]),
+        ("containsAll", "[]", vec![0, 1, 2]),
+        ("containsAny", "[\"a\",\"x\"]", vec![0, 1]),
+        ("containsAll", "[\"a\",\"a\"]", vec![0, 1]),
+        ("eq", "[\"a\",\"b\"]", vec![0]),
+        ("eq", "[]", vec![2]),
+        ("neq", "[\"a\",\"b\"]", vec![1, 2]),
+        ("isnull", "true", vec![3]),
+        ("isnull", "false", vec![0, 1, 2]),
+    ] {
+        let parameter = format!("filter[tags][{operator}]");
+        let mut url = reqwest::Url::parse("http://fixture.example/").unwrap();
+        url.query_pairs_mut().append_pair(&parameter, operand);
+        let (status, body) = h
+            .call(Method::GET, &format!("selections?{}", url.query().unwrap()), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{operator}={operand}: {body}");
+        let mut actual: Vec<String> = body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_owned())
+            .collect();
+        actual.sort();
+        let mut expected: Vec<String> = expected.into_iter().map(|index| ids[index].clone()).collect();
+        expected.sort();
+        assert_eq!(actual, expected, "{operator}={operand}");
+    }
+    for (parameter, operand) in [
+        ("filter[tags][eq]", "not-json"),
+        ("filter[tags][eq]", "[1]"),
+        ("filter[tags][containsAll]", "null"),
+        ("filter[tags][starts]", "a"),
+        ("sort", "tags"),
+    ] {
+        let mut url = reqwest::Url::parse("http://fixture.example/").unwrap();
+        url.query_pairs_mut().append_pair(parameter, operand);
+        let (status, body) = h
+            .call(Method::GET, &format!("selections?{}", url.query().unwrap()), None)
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["errors"][0]["code"], "INVALID_QUERY");
+        assert_eq!(body["errors"][0]["source"]["parameter"], parameter);
+    }
+}

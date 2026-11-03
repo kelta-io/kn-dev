@@ -27,6 +27,7 @@ fn built_from_embedded_package_without_db() {
             "fields",
             "field-types",
             "components",
+            "global-picklists",
             "setting-values",
             "permissions",
             "profile-system-permissions",
@@ -39,7 +40,7 @@ fn built_from_embedded_package_without_db() {
     assert_eq!(registry.package().key(), "core");
     assert_eq!(registry.package().hash.len(), 64);
     let keys: Vec<&str> = registry.catalog().entries().map(|e| e.key.as_str()).collect();
-    assert_eq!(keys.len(), 20);
+    assert_eq!(keys.len(), 22);
     for collection in registry.collections() {
         let audit: Vec<&str> = collection.fields.iter().take(4).map(Field::name).collect();
         assert_eq!(
