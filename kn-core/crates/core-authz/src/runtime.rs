@@ -222,6 +222,55 @@ impl TenantAuthorization {
         self.snapshots.with_usable(tenant, |bundle, _| read(&bundle.input))
     }
 
+    /// Current system/object maps are decisions from this same usable compiled bundle.
+    /// Field grant reporting retains p2/04's display contract until the separate FLS slice.
+    pub fn permissions(
+        &self,
+        principal: &Principal,
+        fields: serde_json::Map<String, serde_json::Value>,
+    ) -> Option<serde_json::Value> {
+        self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
+            let mut current = principal.clone();
+            current.system_permissions = principal
+                .profile_id
+                .and_then(|id| bundle.input.profiles.get(&id))
+                .map(|profile| profile.permissions.iter().map(|name| (name.clone(), true)).collect())
+                .unwrap_or_default();
+            let mut objects = serde_json::Map::new();
+            let mut fields = fields;
+            for collection in &bundle.input.collections {
+                let allowed = |action| {
+                    bundle
+                        .compiled
+                        .allowed(&current, collection.id, action)
+                        .unwrap_or(false)
+                };
+                let read = bundle.compiled.read_allowed(&current, collection.id).unwrap_or(false);
+                objects.insert(
+                    collection.access.name.clone(),
+                    crate::access::Crud {
+                        create: allowed(Action::Create),
+                        read,
+                        edit: allowed(Action::Edit),
+                        delete: allowed(Action::Delete),
+                    }
+                    .to_json(),
+                );
+                if !read {
+                    fields.remove(&collection.access.name);
+                }
+            }
+            let grantable: Vec<_> = bundle
+                .input
+                .catalog
+                .iter()
+                .filter(|entry| !entry.platform_only)
+                .map(|entry| entry.name.as_str())
+                .collect();
+            core_identity_data::me::permissions(&current, &grantable, objects, fields)
+        })
+    }
+
     /// The internal lifecycle RPC checks the authoritative revision head, rather than using
     /// an old complete cache after another replica has observed a committed revocation.
     /// This performs no compilation or request-side cache fill.

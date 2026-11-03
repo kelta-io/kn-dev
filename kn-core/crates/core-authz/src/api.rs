@@ -84,6 +84,7 @@ type TenantRow = (Uuid, String, String, String, String, Option<Uuid>, i64, i64);
 #[derive(Clone)]
 pub struct AuthzState {
     pub(crate) auth: Authenticator,
+    pub(crate) authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
     grants: Grants,
     provisioner: Provisioner,
     pub(crate) pipeline: Pipeline,
@@ -128,6 +129,24 @@ impl std::fmt::Debug for AuthzParts {
 }
 
 impl AuthzState {
+    /// Wires the complete production authorization bundle for reports and metadata writes.
+    pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
+        self.authorization = Some(authorization);
+        self
+    }
+
+    /// A request-local pipeline clone bound to the already verified caller. Never retained
+    /// in application state or shared with another request.
+    pub(crate) fn for_caller(&self, caller: &Caller) -> Result<Self, ApiError> {
+        let mut state = self.clone();
+        if let Some(authorization) = &self.authorization {
+            let evidence = crate::records::verified_evidence(authorization, &caller.principal)
+                .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
+            state.pipeline = self.pipeline.with_user_authorization(Some(evidence));
+        }
+        Ok(state)
+    }
+
     /// The state of [`add`]'s routes.
     pub fn new(parts: AuthzParts) -> Self {
         let AuthzParts {
@@ -142,6 +161,7 @@ impl AuthzState {
         } = parts;
         Self {
             auth,
+            authorization: None,
             grants,
             provisioner,
             pipeline,
@@ -338,7 +358,20 @@ async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkB
         .await
         .map_err(|e| ApiError::internal(&e))?;
     tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
-    let Value::Object(maps) = crate::access::permissions(&caller.principal, &inputs, registry) else {
+    let legacy = crate::access::permissions(&caller.principal, &inputs, registry);
+    let permissions = if let Some(authorization) = &state.authorization {
+        let fields = legacy
+            .get("fieldPermissions")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        authorization
+            .permissions(&caller.principal, fields)
+            .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?
+    } else {
+        legacy
+    };
+    let Value::Object(maps) = permissions else {
         return Err(ApiError::internal(&"the permissions document is not an object"));
     };
     Resource::new("principal-permissions", caller.principal.user_id.to_string())

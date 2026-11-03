@@ -229,17 +229,10 @@ impl Gate for RecordGate {
     }
 
     fn authorization(&self, caller: &RecordCaller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
-        use core_query::CollectionSnapshotSource as _;
         let RecordCaller::User(principal) = caller else {
             return None;
         };
-        let snapshot = self.authorization.as_ref()?.snapshot(principal.tenant_id)?;
-        Some(Arc::new(VerifiedUser {
-            tenant: principal.tenant_id,
-            user: principal.user_id,
-            platform_admin: principal.platform_admin,
-            version: snapshot.version,
-        }))
+        verified_evidence(self.authorization.as_ref()?, principal)
     }
 
     fn actor(&self, caller: &RecordCaller) -> Option<Actor> {
@@ -251,6 +244,25 @@ impl Gate for RecordGate {
             RecordCaller::Anonymous => None,
         }
     }
+}
+
+/// Only trusted gate code calls this after verifying the signed-in caller. No HTTP body or
+/// token permission boolean is an input to this nonserialized evidence constructor.
+pub(crate) fn verified_evidence(
+    authorization: &crate::runtime::TenantAuthorization,
+    principal: &Principal,
+) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
+    use core_query::CollectionSnapshotSource as _;
+    if principal.status != ACTIVE {
+        return None;
+    }
+    let snapshot = authorization.snapshot(principal.tenant_id)?;
+    Some(Arc::new(VerifiedUser {
+        tenant: principal.tenant_id,
+        user: principal.user_id,
+        platform_admin: principal.platform_admin,
+        version: snapshot.version,
+    }))
 }
 
 #[derive(Debug)]
