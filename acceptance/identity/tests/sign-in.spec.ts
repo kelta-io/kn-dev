@@ -29,12 +29,12 @@ import {
   gateOnIdentitySlices,
   gateOnSlices,
   getDiscovery,
-  getSetting,
   isRedirectTo,
   need,
   newVerifier,
   optional,
-  platformForMutation,
+  platform,
+  call,
   putSetting,
   stored,
   inChromium,
@@ -453,39 +453,23 @@ test.describe('the pending request', () => {
   });
 });
 
-/**
- * P2.13 — the product name on kn-identity's pages is the platform setting `platform.product-name`
- * (spec: kn-dev/specs/p2/13-edge-identity-knobs.md, R7). Writes a platform value, so it needs
- * PLATFORM_BASE_URL, PLATFORM_TOKEN and ALLOW_MUTATION=1, and puts back what was there.
- */
-test.describe('P2.13 product name', forSlice('p2/13'), () => {
-  test('the sign-in page title ends with platform.product-name', async ({ playwright, request }) => {
-    const api = platformForMutation(...API_SLICES.settings);
-    const before = await getSetting(request, api, 'platform.product-name');
-    const name = `Acc <P2.13> ${randomToken(4)}`;
+/** P2.13: known-tenant titles use only the committed tenant display name (R7). */
+test.describe('P2.13 tenant display name', forSlice('p2/13'), () => {
+  test('the sign-in page title is the tenant display name', async ({ playwright, request }) => {
+    const api = need(platform, WAITS.platform);
+    const slug = new URL(env.issuer).pathname.split('/').filter(Boolean).at(-1);
+    const result = await call(request, api, 'GET', `/api/admin/tenants?filter[slug]=${encodeURIComponent(slug ?? '')}`);
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    const tenants = result.body.data as Array<{ attributes: { slug: string; name: string } }>;
+    const tenant = tenants.find((entry) => entry.attributes.slug === slug);
+    expect(tenant).toBeDefined();
+    const name = tenant!.attributes.name;
+    const escaped = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const browser = await Browser.open(playwright);
     try {
-      expect(stored(await putSetting(request, api, 'platform.product-name', 'platform', name))).toBe(true);
-      const browser = await Browser.open(playwright);
-      try {
-        // The title is HTML-escaped; the Page parser returns the raw text between the tags.
-        const escaped = `Sign In — ${name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`;
-        let title: string | null = null;
-        for (let attempt = 0; attempt < 20 && title !== escaped; attempt += 1) {
-          title = (await openForm(browser)).page.title;
-          if (title !== escaped) {
-            await new Promise((resolve) => setTimeout(resolve, 100));
-          }
-        }
-        expect(title).toBe(escaped);
-      } finally {
-        await browser.dispose();
-      }
+      expect((await openForm(browser)).page.title).toBe(escaped);
     } finally {
-      if (before === 'Kelta Platform') {
-        await deleteSetting(request, api, 'platform.product-name', 'platform');
-      } else {
-        await putSetting(request, api, 'platform.product-name', 'platform', before);
-      }
+      await browser.dispose();
     }
   });
 });

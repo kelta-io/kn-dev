@@ -11,7 +11,7 @@ pub mod serve;
 
 use std::process::ExitCode;
 
-use kn_config::{ServiceVars, VarSpec};
+use kn_config::ServiceVars;
 use kn_core::tenancy::CoreSegments;
 use kn_db::migrate::{Migrations, Step};
 use kn_service::BuildInfo;
@@ -32,38 +32,8 @@ pub const MIGRATE_COMMAND: &str = "kn migrate";
 /// the binary.
 pub const EDGE_SERVICE_NAMES: &[&str] = &[kn_edge::BUILD.name];
 
-/// kn-edge's variables as a declaration: kn-edge `v0.1.5` names them
-/// ([`kn_edge_core::bootstrap::NAMES`]) but declares no [`ServiceVars`], so `kn` declares them
-/// until it does; a test keeps this list equal to `NAMES`.
-pub const EDGE_VARS: ServiceVars = {
-    use kn_edge_core::bootstrap as edge;
-    const fn var(name: &'static str, secret: bool, format: &'static str) -> VarSpec {
-        VarSpec {
-            name,
-            required: false,
-            default: None,
-            secret,
-            format,
-        }
-    }
-    ServiceVars {
-        service: kn_edge::BUILD.name,
-        vars: &[
-            var(edge::ISSUER_URI, false, "absolute URL"),
-            var(edge::CORE_URL, false, "http:// URL (not read by kn serve)"),
-            var(edge::IDENTITY_URL, false, "http:// URL (refused by kn serve)"),
-            var(edge::IDENTITY_INTERNAL_URL, false, "http:// URL (refused by kn serve)"),
-            var(edge::SHELL_URL, false, "http:// URL"),
-            var(edge::HEALTH_PORT, false, "port"),
-            var(edge::PROXY_PROTOCOL, false, "off|optional|required"),
-            var(edge::PUBLIC_SCHEME, false, "http|https"),
-            var(edge::THREADS, false, "integer"),
-            var(edge::UPSTREAM_POOL_MAX, false, "integer"),
-            var(edge::SIGNING_KEY_FILE, false, "path to a PKCS#8 PEM file"),
-            var(edge::SIGNING_KEY, true, "PKCS#8 PEM"),
-        ],
-    }
-};
+/// kn-edge's bootstrap declaration, shared with its split binary.
+pub const EDGE_VARS: ServiceVars = kn_edge_core::bootstrap::VARS;
 
 /// The `KN_*` names `kn`'s commands accept besides kn-sdk-rust's own: kn-identity's and
 /// kn-edge's, so `serve`, `migrate`, `outbox` and `streams` all run with the `kn` container's

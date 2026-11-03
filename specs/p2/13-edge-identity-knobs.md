@@ -1,6 +1,6 @@
 # P2.13 — Edge and identity knobs (security): settings, declared variables, API prefixes, identity's `413`, tokio
 
-> **Status:** Spec ✍️ — ready to build
+> **Status:** Implementation in progress; contract increment kn-protocol#52 is merged, shared SDK prefix increment kn-sdk-rust#31 is under CI. No tags/releases until Phase 2 completion.
 > Security slice (README → Security slices; agent guide rule 10). The security paths are kn-edge
 > (its settings reads, bootstrap and route-table validation), kn-identity (its settings reads, body
 > limit and pages), kn-sdk-rust `kn-routes` (the validator both the edge and `migrate` run), and
@@ -31,8 +31,8 @@ follow-ups. This slice:
 1. reviews every hardcoded value and every bootstrap variable of kn-edge and kn-identity against
    rule 1 and rule 6, and makes each flagged one a setting, or points it at an existing setting
    (→ The knob review);
-2. adds the two `platform.*` settings Phase 2 owes (`platform.public-base-url`, p1/04 A;
-   `platform.product-name`, found by the review) and narrows
+2. adds `platform.public-base-url` (p1/04 A), uses the tenant display name on identity pages
+   (Craig, 2026-11-02), and narrows
    `identity.authorize.max-request-bytes` (spec p1/10 §9 follow-up 3);
 3. lets each service declare its own variables (spec p1/10 follow-up 4): kn-edge publishes its
    `ServiceVars`, `kn` drops `EDGE_VARS`, the split edge drops `split_vars`, and
@@ -69,7 +69,6 @@ invalidation; the `ConfigChanged` handler, rule 3).
 | `identity.sweep.principal-reads-in-flight` | kn-identity | integer 1–64 | 8 | platform | `ki/sweeps.rs` `PRINCIPAL_READS_IN_FLIGHT` | the next gap sweep |
 | `identity.sweep.retry-delay-ms` | kn-identity | integer 100–60000 | 1000 | platform | `ki/sweeps.rs` `NAK_DELAY` | the next failed tenant or principal event (its JetStream `NAK` delay) |
 | `platform.public-base-url` | core | string, `maxLength` 2048, the pattern of `platform.ui-base-url` (`^$` or an `http`/`https` URL without userinfo, query or fragment; a trailing slash is ignored) | blank | platform | p1/04 A (`kelta.external-base-url`, core · P2) | readers below |
-| `platform.product-name` | core | string 1–60, no control characters (`^[^\u0000-\u001f\u007f]{1,60}$`) | `Kelta Platform` | client | `ki/pages.rs` and `ki/templates/*.html` page-title suffix | the next page kn-identity renders |
 
 - **`platform.public-base-url`** is the platform's public origin and base path for links a
   service builds (p1/04 A names its later readers: campaigns, SCIM, OAuth redirects, the module
@@ -79,10 +78,10 @@ invalidation; the `ConfigChanged` handler, rule 3).
   Its default is blank, not today's `http://localhost:8080` (design call D3).
   `scripts/stack-origin.sh` sets it to the stack's origin, as it already adds that origin to the
   SPA client and `identity.cors.allowed-origins`.
-- **`platform.product-name`** is the product's name on kn-identity's pages: the sign-in, claim,
-  forced-change and sign-out page titles read `<page> — <product name>` (today
-  `Sign In — Kelta Platform`), HTML-escaped. A tenant's own branding on these pages is slice 23's
-  (themes); this setting is the install's name (Q1).
+- **Identity page titles:** use the tenant display name only (Craig, 2026-11-02), HTML-escaped,
+  on sign-in, claim, forced-change and sign-out pages. A tenantless page keeps its generic page
+  title without a tenant suffix. No `platform.product-name` setting is added: there is no reader
+  for it. Tenant logo/theme controls remain slice 23.
 
 #### Changed setting
 
@@ -152,14 +151,14 @@ kn-sdk-rust's `kn-config` refuses an unknown `KN_*` variable unless a `ServiceVa
   `KN_EDGE_UPSTREAM_POOL_MAX` default `2000`; the two signing-key variables "one of the two"
   (each `required: false`, the format says so); the key value and the internal token `secret`.
   (Today `kn::EDGE_VARS` marks every name optional and documents `off|optional|required`.)
-- **The split edge reads through it.** `kn-edge serve` calls `Bootstrap::from_env_with(&[VARS])`
+- **The split edge reads through it.** `kn-edge serve` calls `NatsBootstrap::from_env_with(&[VARS])`
   and parses its own variables from the same environment; `bootstrap::split_vars` and
   `unknown_kn_variables` go, since `kn-config` now refuses an unknown `KN_*` name itself. Exit
   `78` with one line per problem, never a value, as today.
 - **`kn` uses the services' declarations.** `kn::DECLARED_VARS` is
   `[kn_identity::config::VARS, kn_edge_core::bootstrap::VARS]`; `kn::EDGE_VARS` goes.
 - **kn-identity-admin takes the caller's declarations.** `kn_identity_admin::bootstrap::run` and
-  `clients::run` take `declared: &[ServiceVars]` and read the environment with
+  `clients::main_with` take `declared: &[ServiceVars]` at the environment boundary and read with
   `from_vars_with(…, declared)` (they pass `&[identity::config::VARS]` today). `kn bootstrap` and
   `kn identity-client-secret` (`kn/src/identity_commands.rs`) pass `kn::DECLARED_VARS`, so both
   run in the `kn` container, whose environment holds the edge's variables:
@@ -223,13 +222,13 @@ A `kn` test fails when `kn/Cargo.lock` holds a tokio below 1.54.
 ### Build order
 
 1. kn-sdk-rust: `kn-routes` (`ApiPrefixes` by owner name, the vendored list,
-   `ApiPrefixes::contract()`); release.
+   `ApiPrefixes::contract()`); merge the source candidate.
 2. kn-protocol: the `kn-edge` and `kn-identity` packages' new and changed definitions (→ §7).
-3. kn-core: the two `platform.*` definitions, the vendored packages, `migrate`'s prefixes and
-   reserved names from `kn-routes`; release.
+3. kn-core: the `platform.public-base-url` definition, the vendored packages, `migrate`'s prefixes and
+   reserved names from `kn-routes`; merge the source candidate.
 4. kn-edge and kn-identity (in either order): their settings, `VARS`, body limit and `413`, tokio;
-   releases.
-5. kn-dev: `kn` on the new tags, `DECLARED_VARS`, `identity_commands.rs`, the tokio check,
+   merge source candidates.
+5. kn-dev: `kn` on exact source commits, `DECLARED_VARS`, `identity_commands.rs`, the tokio check,
    `scripts/stack-origin.sh` setting `platform.public-base-url`, `CLAUDE.md`.
 
 ## 2. Behavior to keep
@@ -242,7 +241,7 @@ A `kn` test fails when `kn/Cargo.lock` holds a tokio below 1.54.
 | R4 | `identity.password.hash-workers` bounds the hashes running at once (0 = half the CPUs, at least 1); a lower value lets running hashes finish. | New settings |
 | R5 | The gap sweep keeps at most `identity.sweep.principal-reads-in-flight` principal reads in flight; a failed event is redelivered after `identity.sweep.retry-delay-ms`. | New settings |
 | R6 | The claim page's sign-in link is `platform.ui-base-url/<slug>`, else `platform.public-base-url/<slug>`, else absent. `platform.public-base-url` refuses userinfo, a query or a fragment. | New settings; spec p1/09a X4e |
-| R7 | kn-identity's page titles end with ` — <platform.product-name>`, HTML-escaped; an empty or over-long name is refused by the settings API. | New settings |
+| R7 | Tenant identity page titles use the tenant display name only, HTML-escaped; tenantless pages use a generic page title without a fabricated tenant. | New settings |
 | R8 | `identity.authorize.max-request-bytes` is 2048–4096, default 4096; a write above 4096 answers `400` `maxValue`; a stored value outside the bounds reads as the default. | Changed setting |
 | R9 | The edge's and kn-identity's settings clients time out after `edge.internal-call.timeout-ms` and `identity.core-call.timeout-ms`; their NATS drain at shutdown ends by `service.shutdown.deadline-ms`. | Knobs that follow an existing setting |
 | R10 | kn-edge declares its variables (`VARS`) with their real rules; the split edge and `kn` refuse an undeclared `KN_*` name (`78`) and accept every declared one. | Declared variables |
@@ -256,7 +255,7 @@ A `kn` test fails when `kn/Cargo.lock` holds a tokio below 1.54.
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C1 | Seven new settings (New settings). | Operators: yes (settings API) | rule 1 |
+| C1 | Six new settings (New settings). | Operators: yes (settings API) | rule 1 |
 | C2 | `identity.authorize.max-request-bytes` narrows to 2048–4096, default 4096 (was 8192). | Yes: a `POST` authorization request of 4097–8192 bytes now gets the sign-in error page | spec p1/10 §9 difference 5 |
 | C3 | kn-identity's body limit follows `edge.request.max-body-bytes` (was a fixed 10 MiB) and its `413` is a JSON:API error document (was kn-service's bare `413`). | Yes, only when kn-identity is reached directly | follow-up 15; spec p2/40 |
 | C4 | kn-identity's first settings load times out after 2 s (was 5 s). | No | one timeout per service for calls to core |
@@ -276,11 +275,10 @@ A `kn` test fails when `kn/Cargo.lock` holds a tokio below 1.54.
 
 ### Questions for Craig
 
-- **Q1. Product name on the sign-in pages.** kn-identity's page titles hardcode "Kelta Platform".
-  *Recommendation:* the platform setting `platform.product-name` (default `Kelta Platform`), so an
-  install can carry its own name without a build; a tenant's own name or logo on these pages
-  comes with slice 23's themes, not here. Alternative: the tenant's display name alone, with no
-  product name.
+- **Q1 resolved (Craig, 2026-11-02): tenant display name only.** Identity pages use the tenant's
+  display name, HTML-escaped. Do not add the recommended platform.product-name setting;
+  tenantless pages keep a generic page title. This explicit user decision overrides the original
+  platform product-name recommendation.
 
 ### Design calls (recommended; the reviewer may overturn)
 
@@ -309,13 +307,13 @@ A `kn` test fails when `kn/Cargo.lock` holds a tokio below 1.54.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1, R6 (schema), R7 (schema), R8 | `acceptance/platform/tests/settings-api.spec.ts › P2.13 edge and identity settings › each new setting has its definition and default`, `› max-request-bytes is 2048–4096, default 4096`, `› the new settings refuse values outside their schema` | Kelta Next suite (black-box) |
+| R1, R6 (schema), R8 | `acceptance/platform/tests/settings-api.spec.ts › P2.13 edge and identity settings › each new setting has its definition and default`, `› max-request-bytes is 2048–4096, default 4096`, `› the new settings refuse values outside their schema` | Kelta Next suite (black-box) |
 | R2 | `acceptance/edge/tests/routing.spec.ts › P2.13 robots.txt › robots.txt answers edge.robots-txt` | Kelta Next suite (black-box) |
 | R3 | kn-edge `proxy::tests::upstream_is_resolved_again_after_the_ttl`, `::ttl_zero_resolves_every_connection` | kn-edge unit |
 | R4 | kn-identity `password::tests::hash_workers_bound_concurrent_hashes`, `::lowering_workers_lets_running_hashes_finish`, `::zero_is_half_the_cpus` | kn-identity unit |
 | R5 | kn-identity `sweeps::it::principal_reads_follow_the_setting`, `::failed_event_is_redelivered_after_the_setting` | kn-identity integration |
 | R6 | kn-identity `claim::tests::sign_in_link_falls_back_to_public_base_url`, `::no_link_when_both_are_blank` | kn-identity unit |
-| R7 | `acceptance/identity/tests/sign-in.spec.ts › P2.13 product name › the sign-in page title ends with platform.product-name`; kn-identity `pages::tests::product_name_is_escaped` | Kelta Next suite; kn-identity unit |
+| R7 | `acceptance/identity/tests/sign-in.spec.ts › P2.13 tenant page titles › the sign-in page title uses the tenant display name`; kn-identity `pages::tests::tenant_name_is_escaped`, `::tenantless_page_has_generic_title` | Kelta Next suite; kn-identity unit |
 | R8 | kn-identity `settings::tests::out_of_bounds_max_request_bytes_reads_as_default`; kn-core `core_settings::tests::vendored_identity_package_matches` (the vendored copy) | unit |
 | R9 | kn-edge `pipeline::tests::settings_client_follows_internal_call_timeout`; kn-identity `wiring::tests::settings_client_follows_core_call_timeout`; kn-edge `shutdown_it::nats_drain_ends_by_the_deadline` | unit; kn-edge integration |
 | R10 | kn-edge `bootstrap::tests::vars_declare_every_name_with_its_rule`, `::split_edge_refuses_an_undeclared_kn_variable`; kn-dev `kn` `tests::declared_vars_are_the_services_own` (`check_declared` clean, no `EDGE_VARS`) | unit |
@@ -341,7 +339,7 @@ that reads it, and the services compile byte-identical copies.
 - `public-api/api-prefixes.yaml`: read, not changed.
 
 kn-core's own package (`metadata/system/platform/setting-definitions.json`):
-`platform.public-base-url`, `platform.product-name`.
+`platform.public-base-url`.
 
 ## 8. Docs to update
 
@@ -354,3 +352,12 @@ kn-core's own package (`metadata/system/platform/setting-definitions.json`):
   `specs/p1/09a-identity-core.md` (`identity.authorize.max-request-bytes`, the claim link's
   fallback); `specs/p1/04-settings.md` Appendix A (`kelta.external-base-url` row: default blank).
 - The suites' READMEs (done with this spec); this status line; README's slice row.
+
+### Implementation clarifications
+
+The split edge uses the additive DB-free `NatsBootstrap` declared readers; the full Bootstrap
+requires database/encryption configuration and is unsuitable for the edge. Shared SCHEMA names
+remain declared once in the SDK. Admin `run` functions already consume parsed Config; declarations
+are accepted by `main_with` and Config readers at the environment boundary instead.
+The all-in-one Core body policy recognizes every known tenant path, including composed Identity
+routes after edge issuer-prefix removal, so tenant body limits agree in both topologies.

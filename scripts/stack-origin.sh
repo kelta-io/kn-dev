@@ -212,6 +212,14 @@ else
   say "added $STACK_ORIGIN to identity.cors.allowed-origins"
 fi
 
+# Public links (claim invitations) use the stack origin when ui.base-url is blank.
+read_setting platform.public-base-url "$WORK/public-base"
+if ! jq -e --arg origin "$STACK_ORIGIN" '.data.attributes.value == $origin' "$WORK/public-base" >/dev/null; then
+  jq -n --arg origin "$STACK_ORIGIN" '$origin' >"$WORK/public-base.next"
+  write_setting platform.public-base-url "$WORK/public-base.next"
+  say "set platform.public-base-url to $STACK_ORIGIN"
+fi
+
 # 4. kn-identity has the redirect once its authorize endpoint redirects instead of the 400 page.
 probe="$ISSUER/oauth2/authorize?$(authorize_query "$SPA_CLIENT_ID" "$spa_callback")"
 deadline=$((SECONDS + SETTLE_SECONDS))
