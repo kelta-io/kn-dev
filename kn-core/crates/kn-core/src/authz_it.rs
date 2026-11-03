@@ -66,7 +66,8 @@ struct Harness {
     b: T,
     running: Running,
     http: reqwest::Client,
-    _server: NatsServer,
+    nats: kn_nats::Nats,
+    _server: Arc<NatsServer>,
 }
 
 fn record(value: Value) -> Record {
@@ -119,7 +120,7 @@ impl Harness {
         let granted = grant_platform_admin(&emitter, &mut tx, a.id, a.admin).await.unwrap();
         emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
         let (server, nats) = nats().await;
-        let running = Running::start(db.clone(), nats).await;
+        let running = Running::start(db.clone(), nats.clone()).await;
         running.wait_ready().await;
         Self {
             tdb,
@@ -132,7 +133,8 @@ impl Harness {
             b,
             running,
             http: reqwest::Client::new(),
-            _server: server,
+            nats,
+            _server: Arc::new(server),
         }
     }
 
@@ -2608,3 +2610,4 @@ mod revisions;
 mod tenant_documents;
 
 mod request_evidence;
+mod runtime_faults;
