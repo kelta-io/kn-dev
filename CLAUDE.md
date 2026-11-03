@@ -816,3 +816,9 @@ compiling. The `candidate-metadata` scratch target exports only `cargo-metadata.
 Candidate tooling must compare all Git SourceIDs to the exact source Cargo.lock, alongside
 main ancestry, exact-source CI and OCI provenance. This export alone is not a gate verdict.
 New tags/releases remain held until all Phase 2 work and its full gate are complete.
+
+The source-candidate reusable workflow also accepts an optional dedicated read-only
+`KN_NOTIFY_DEPLOY_KEY`. When supplied it appends a `kn-notify` entry to the existing opaque
+deploy-key pack for the all-in-one dependency; absent secrets add no empty key entry. This
+does not replace or rotate `KN_DEPLOY_KEYS`, distribute the key to other repositories, or
+create credentials. Key/secret provisioning is a separate explicit access decision.
