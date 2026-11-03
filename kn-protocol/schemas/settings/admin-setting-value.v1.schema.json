@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/setting-value.v1.schema.json",
-  "title": "Setting value v1",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/settings/admin-setting-value.v1.schema.json",
+  "title": "Admin setting value v1",
   "description": "The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `tier` with its `tier` code, `platform`); tenant values live in the tenant table `setting_value`, tier and platform values in platform tables. The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.",
   "type": "object",
   "required": [

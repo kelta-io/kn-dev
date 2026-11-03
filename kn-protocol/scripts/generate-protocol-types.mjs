@@ -15,22 +15,33 @@
 // if/then) are left to the validators. Every root in TYPES below becomes an exported type, and so
 // does every `$defs` entry of a root that is a schema file (`<Root><Def>`). A $ref to a named
 // target uses its name; any other $ref inside the listed documents is inlined; a $ref to a file
-// that is not listed is typed `unknown`.
+// that is not listed (except generated record projections) is typed `unknown`.
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
+import { recordAttributes } from './record-projections.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = join(root, 'packages/protocol/src/index.ts')
 const NAMES_OUT = join(root, 'generated/type-names.json')
 
+// Keep wire projections generated from the same config schemas the SDK consumes.
+for (const name of ['ui-routes', 'ui-setup-categories']) {
+  const source = JSON.parse(readFileSync(join(root, `schemas/config/types/${name}.v1.schema.json`), 'utf8'))
+  const file = `schemas/ui/generated/${name}-attributes.v1.schema.json`
+  const text = JSON.stringify(recordAttributes(source, `https://schemas.kelta.io/kn-protocol/${file}`), null, 2) + '\n'
+  if (process.argv.includes('--check')) {
+    if (readFileSync(join(root, file), 'utf8') !== text) {
+      throw new Error(`${file} is stale; run npm run generate`)
+    }
+  } else writeFileSync(join(root, file), text)
+}
+
 /** Exported types: name, source file, JSON pointer into it ('' = the whole file). */
 const TYPES = [
-  ['UiRoute', 'schemas/ui/ui-route.v1.schema.json', ''],
   ['UiRouteTarget', 'schemas/ui/ui-route-target.v1.schema.json', ''],
-  ['UiSetupCategory', 'schemas/ui/ui-setup-category.v1.schema.json', ''],
   ['ShellConfig', 'schemas/ui/shell-config.v1.schema.json', ''],
   ['UiManifest', 'schemas/ui/ui-manifest.v1.schema.json', ''],
   ['UiBundleManifest', 'schemas/ui/ui-bundle-manifest.v1.schema.json', ''],
@@ -49,7 +60,7 @@ const TYPES = [
   ['QuotaUsage', 'schemas/settings/quota-usage.v1.schema.json', ''],
   ['Tier', 'schemas/settings/tier.v1.schema.json', ''],
   ['EffectiveSettingList', 'openapi/core/settings.yaml', '/components/schemas/EffectiveSettingList'],
-  ['SettingValue', 'schemas/settings/setting-value.v1.schema.json', ''],
+  ['AdminSettingValue', 'schemas/settings/admin-setting-value.v1.schema.json', ''],
   ['RecordResource', 'openapi/core/records.yaml', '/components/schemas/resource'],
   ['RecordRelationship', 'openapi/core/records.yaml', '/components/schemas/relationship'],
   ['RecordIdentifier', 'openapi/core/records.yaml', '/components/schemas/resource-identifier'],
@@ -123,7 +134,10 @@ function comment(text, indent) {
 /** The target of a $ref met in `file`: [file, pointer]. */
 function target(file, ref) {
   const [path, fragment = ''] = ref.split('#')
-  const targetFile = path === '' ? file : relative(root, resolve(dirname(join(root, file)), path))
+  const prefix = 'https://schemas.kelta.io/kn-protocol/'
+  const targetFile = path.startsWith(prefix) ? path.slice(prefix.length)
+    : /^https?:/.test(path) ? path
+    : path === '' ? file : relative(root, resolve(dirname(join(root, file)), path))
   return [targetFile, fragment]
 }
 
@@ -140,7 +154,7 @@ function convert(schema, file, indent) {
     const [targetFile, pointer] = target(file, schema.$ref)
     const name = names.get(keyOf(targetFile, pointer))
     if (name !== undefined) return name
-    if (!isListed(targetFile)) return 'unknown'
+    if (!isListed(targetFile) && !targetFile.startsWith('schemas/config/types/') && !targetFile.startsWith('schemas/ui/generated/')) return 'unknown'
     return convert(resolvePointer(load(targetFile), pointer), targetFile, indent)
   }
   const parts = []

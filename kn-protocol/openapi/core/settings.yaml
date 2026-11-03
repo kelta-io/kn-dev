@@ -139,7 +139,7 @@ paths:
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
-              schema: { $ref: '../../schemas/settings/setting-value.v1.schema.json#/$defs/list' }
+              schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/list' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
@@ -155,7 +155,7 @@ paths:
         required: true
         content:
           application/vnd.api+json:
-            schema: { $ref: '../../schemas/settings/setting-value.v1.schema.json#/$defs/create' }
+            schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/create' }
       responses:
         '201':
           description: The stored value.
@@ -164,7 +164,7 @@ paths:
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
-              schema: { $ref: '../../schemas/settings/setting-value.v1.schema.json#/$defs/document' }
+              schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/document' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
@@ -186,7 +186,7 @@ paths:
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
-              schema: { $ref: '../../schemas/settings/setting-value.v1.schema.json#/$defs/document' }
+              schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/document' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
@@ -200,7 +200,7 @@ paths:
         required: true
         content:
           application/vnd.api+json:
-            schema: { $ref: '../../schemas/settings/setting-value.v1.schema.json#/$defs/update' }
+            schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/update' }
       responses:
         '200':
           description: The value as stored.
@@ -208,7 +208,7 @@ paths:
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:
-              schema: { $ref: '../../schemas/settings/setting-value.v1.schema.json#/$defs/document' }
+              schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/document' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
@@ -259,7 +259,7 @@ components:
             data: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
             included:
               type: array
-              items: { $ref: '../../schemas/settings/setting-value.v1.schema.json#/$defs/resource' }
+              items: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/resource' }
     EffectiveSettingList:
       allOf:
         - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
@@ -269,4 +269,4 @@ components:
               items: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
             included:
               type: array
-              items: { $ref: '../../schemas/settings/setting-value.v1.schema.json#/$defs/resource' }
+              items: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/resource' }

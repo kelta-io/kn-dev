@@ -213,7 +213,7 @@ components:
       properties:
         type: { const: setting-values }
         id: { type: string, format: uuid }
-        attributes: { $ref: '../../schemas/settings/setting-value.v1.schema.json' }
+        attributes: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json' }
         relationships:
           type: object
           description: '`tenant`: `{"data": {"type": "tenants", "id": "<tenantId>"}}`.'

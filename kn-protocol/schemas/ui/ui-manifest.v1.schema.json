@@ -90,7 +90,7 @@
         "id": { "type": "string", "format": "uuid" },
         "attributes": {
           "allOf": [
-            { "$ref": "ui-route.v1.schema.json" },
+            { "$ref": "generated/ui-routes-attributes.v1.schema.json" },
             { "not": { "anyOf": [{ "required": ["enabled"] }, { "required": ["id"] }] } }
           ]
         },
@@ -104,7 +104,7 @@
       "properties": {
         "type": { "const": "ui-setup-categories" },
         "id": { "type": "string", "format": "uuid" },
-        "attributes": { "$ref": "ui-setup-category.v1.schema.json" },
+        "attributes": { "$ref": "generated/ui-setup-categories-attributes.v1.schema.json" },
         "links": { "$ref": "#/$defs/links" }
       }
     }
