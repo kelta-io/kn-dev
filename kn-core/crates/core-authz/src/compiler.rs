@@ -423,11 +423,25 @@ impl Compiled {
             Default::default(),
         )
         .map_err(refuse)?;
-        let entities = self
-            .entities
-            .clone()
-            .add_entities([user], Some(&self.schema))
-            .map_err(refuse)?;
+        // Constant policies reference only this authenticated profile, tenant and resource.
+        // Grant sets contain collection identities as strings, so unrelated tenant entities
+        // are unnecessary. Every copied entity was strictly validated at compilation.
+        let required = |kind: &str, id: String| -> Result<Entity, Refused> {
+            self.entities
+                .get(&uid(kind, id)?)
+                .cloned()
+                .ok_or_else(|| refuse("missing bound request entity"))
+        };
+        let entities = Entities::from_entities(
+            [
+                required("Tenant", self.tenant.to_string())?,
+                required("Profile", profile.to_string())?,
+                required(kind, collection.to_string())?,
+                user,
+            ],
+            Some(&self.schema),
+        )
+        .map_err(refuse)?;
         let request = Request::new(
             user_uid,
             uid("Action", action.word())?,
@@ -734,5 +748,19 @@ mod tests {
             Authorizer::new().is_authorized_partial(&request, &compiled.policies, &Entities::empty().partial());
         assert!(residual.nontrivial_residuals().next().is_some());
         assert!(residual.concretize().diagnostics().errors().next().is_some());
+    }
+
+    #[test]
+    fn missing_bound_entities_deny_instead_of_using_an_incomplete_snapshot() {
+        let input = basic();
+        let mut compiled = Compiled::compile(&input).unwrap();
+        let principal = principal(input.tenant, Some(*input.profiles.keys().next().unwrap()));
+        compiled.entities = Entities::empty();
+        assert!(
+            compiled
+                .allowed(&principal, input.collections[0].id, Action::Read)
+                .is_err()
+        );
+        assert!(compiled.read_allowed(&principal, input.collections[0].id).is_err());
     }
 }
