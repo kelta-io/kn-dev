@@ -1,0 +1,799 @@
+//! Core-owned tenant route policy documents. Only startup/config lifecycle fetches them;
+//! requests evaluate both platform and current tenant policies under the publication gate.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, RwLock};
+
+use cedar_policy::{Context, Entities, Entity, PolicySet, Request, RestrictedExpression};
+use kn_nats::Nats;
+use kn_nats::config::ConfigDelivery;
+use kn_routes::Route;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::authz::{self, Policies};
+use crate::clients::{CallError, CoreApi};
+use crate::errors::EdgeError;
+use crate::principal::Principal;
+
+/// The durable authorization invalidation resource.
+pub const AUTHZ_GENERATIONS: &str = "authz-generations";
+/// JSON's exact integer revision bound.
+pub const MAX_GENERATION: u64 = 9_007_199_254_740_991;
+/// Every compiler input followed by the edge, with tenant lifecycle changes.
+pub const INPUT_NAMES: [&str; 10] = [
+    AUTHZ_GENERATIONS,
+    "tenants",
+    "profiles",
+    "profile-system-permissions",
+    "profile-object-permissions",
+    "permissions",
+    "collections",
+    "fields",
+    "field-types",
+    "global-picklists",
+];
+
+/// The internal-only immutable document served by Core.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TenantPolicyDoc {
+    /// Bound tenant identity.
+    pub tenant_id: Uuid,
+    /// Durable committed tenant revision.
+    pub generation: u64,
+    /// Complete input/served-metadata fingerprint.
+    pub input_hash: String,
+    /// The shared strictly validated route schema.
+    pub schema: String,
+    /// Generated Cedar policies.
+    pub policies: String,
+    /// Tenant/profile entities, without credentials or record values.
+    pub entities: Value,
+}
+
+fn refused(message: impl std::fmt::Display) -> CallError {
+    CallError::Unavailable(message.to_string().chars().take(1024).collect())
+}
+
+#[derive(Debug)]
+struct Profile {
+    permissions: BTreeSet<String>,
+    entity: Entity,
+}
+
+#[derive(Debug)]
+struct Compiled {
+    tenant: Uuid,
+    generation: u64,
+    input_hash: String,
+    policies: PolicySet,
+    tenant_entity: Entity,
+    profiles: BTreeMap<Uuid, Profile>,
+}
+
+impl Compiled {
+    fn compile(expected: Uuid, doc: TenantPolicyDoc) -> Result<Self, CallError> {
+        if doc.tenant_id != expected || expected.is_nil() || doc.generation > MAX_GENERATION {
+            return Err(refused("tenant policy identity/revision mismatch"));
+        }
+        if doc.input_hash.len() != 64
+            || !doc
+                .input_hash
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(refused("invalid tenant policy input hash"));
+        }
+        if doc.schema != kn_routes::policies::SCHEMA_TEXT || doc.policies.len() > 1_048_576 {
+            return Err(refused("tenant policy schema/size mismatch"));
+        }
+        let rows = doc
+            .entities
+            .as_array()
+            .filter(|rows| rows.len() <= 100_000)
+            .ok_or_else(|| refused("invalid tenant policy entity array"))?;
+        let policies = kn_routes::policies::compile(&doc.policies).map_err(refused)?;
+        let entities =
+            Entities::from_json_value(doc.entities.clone(), Some(kn_routes::policies::schema())).map_err(refused)?;
+        let mut profiles = BTreeMap::new();
+        let mut tenant_entity = None;
+        for row in rows {
+            let object = row
+                .as_object()
+                .ok_or_else(|| refused("tenant entity must be an object"))?;
+            if object.len() != 3 || !["uid", "attrs", "parents"].iter().all(|key| object.contains_key(*key)) {
+                return Err(refused("tenant entity has missing/unknown properties"));
+            }
+            if !row["attrs"].is_object() {
+                return Err(refused("tenant entity attributes must be an object"));
+            }
+            let uid = &row["uid"];
+            if uid
+                .as_object()
+                .is_none_or(|uid| uid.len() != 2 || !uid.contains_key("type") || !uid.contains_key("id"))
+            {
+                return Err(refused("tenant entity uid has missing/unknown properties"));
+            }
+            let kind = uid["type"]
+                .as_str()
+                .ok_or_else(|| refused("missing tenant entity type"))?;
+            let id = uid["id"]
+                .as_str()
+                .filter(|id| !id.is_empty() && id.len() <= 256)
+                .ok_or_else(|| refused("invalid tenant entity id"))?;
+            if row["parents"].as_array().is_none_or(|parents| !parents.is_empty()) {
+                return Err(refused("tenant policy entities must not grant group/share ancestry"));
+            }
+            let entity = entities
+                .get(&authz::uid(kind, id).map_err(refused)?)
+                .cloned()
+                .ok_or_else(|| refused("missing validated tenant entity"))?;
+            match kind {
+                "Tenant" if id == expected.to_string() && tenant_entity.is_none() => tenant_entity = Some(entity),
+                "Profile" => {
+                    let profile: Uuid = id.parse().map_err(refused)?;
+                    if profile.is_nil() {
+                        return Err(refused("nil tenant profile"));
+                    }
+                    let attrs = &row["attrs"];
+                    let tenant = &attrs["tenant"]["__entity"];
+                    if tenant["type"] != "Tenant" || tenant["id"] != expected.to_string() {
+                        return Err(refused("foreign tenant profile binding"));
+                    }
+                    let names = attrs["permissions"]
+                        .as_array()
+                        .ok_or_else(|| refused("invalid profile permissions"))?;
+                    let permissions: BTreeSet<String> = names
+                        .iter()
+                        .map(|name| {
+                            let name = name
+                                .as_str()
+                                .filter(|name| !name.is_empty())
+                                .ok_or_else(|| refused("invalid profile permission name"))?;
+                            if name == "MANAGE_TENANTS" {
+                                return Err(refused("platform-admin fact cannot be a profile permission"));
+                            }
+                            Ok(name.to_owned())
+                        })
+                        .collect::<Result<_, CallError>>()?;
+                    if profiles.insert(profile, Profile { permissions, entity }).is_some() {
+                        return Err(refused("duplicate tenant profile"));
+                    }
+                }
+                "Action" if id == "route" => {}
+                _ => return Err(refused("unexpected or foreign tenant policy entity")),
+            }
+        }
+        Ok(Self {
+            tenant: expected,
+            generation: doc.generation,
+            input_hash: doc.input_hash,
+            policies,
+            tenant_entity: tenant_entity.ok_or_else(|| refused("missing bound tenant entity"))?,
+            profiles,
+        })
+    }
+
+    fn request(&self, principal: &Principal, route: &Route, amr: &str) -> Result<(Request, Entities), CallError> {
+        let profile_id = principal
+            .profile_id
+            .ok_or_else(|| refused("principal has no profile"))?;
+        let profile = self
+            .profiles
+            .get(&profile_id)
+            .ok_or_else(|| refused("principal profile missing from current snapshot"))?;
+        let mut current = principal.clone();
+        current.system_permissions = profile.permissions.iter().cloned().collect();
+        if principal.platform_admin {
+            current.system_permissions.push("MANAGE_TENANTS".into());
+        }
+        let mut attributes = authz::user_attributes(&current);
+        attributes.insert(
+            "tenant".into(),
+            RestrictedExpression::new_entity_uid(authz::uid("Tenant", &self.tenant.to_string()).map_err(refused)?),
+        );
+        attributes.insert(
+            "profile".into(),
+            RestrictedExpression::new_entity_uid(authz::uid("Profile", &profile_id.to_string()).map_err(refused)?),
+        );
+        let user_uid = authz::uid("User", &principal.user_id.to_string()).map_err(refused)?;
+        let route_uid = authz::uid("Route", &route.id).map_err(refused)?;
+        let user = Entity::new(user_uid.clone(), attributes, Default::default()).map_err(refused)?;
+        let resource =
+            Entity::new(route_uid.clone(), authz::route_attributes(route), Default::default()).map_err(refused)?;
+        let entities = Entities::from_entities(
+            [self.tenant_entity.clone(), profile.entity.clone(), user, resource],
+            Some(kn_routes::policies::schema()),
+        )
+        .map_err(refused)?;
+        let request = Request::new(
+            user_uid,
+            authz::uid("Action", "route").map_err(refused)?,
+            route_uid,
+            Context::from_pairs([("amr".into(), RestrictedExpression::new_string(amr.to_owned()))]).map_err(refused)?,
+            Some(kn_routes::policies::schema()),
+        )
+        .map_err(refused)?;
+        Ok((request, entities))
+    }
+}
+
+#[derive(Debug, Default)]
+struct Entry {
+    minimum: u64,
+    epoch: u64,
+    usable: bool,
+    compiled: Option<Compiled>,
+}
+
+#[derive(Debug, Default)]
+struct State {
+    epoch: u64,
+    ready: bool,
+    tenants: BTreeMap<Uuid, Entry>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Ticket {
+    tenant: Uuid,
+    follower: u64,
+    local: u64,
+    minimum: u64,
+}
+
+/// Tenant policy lifecycle and request gate. Retained last documents are diagnostic only.
+pub struct TenantPolicies {
+    core: Arc<dyn CoreApi>,
+    state: RwLock<State>,
+    transport: RwLock<Option<Nats>>,
+    #[cfg(any(test, feature = "testing"))]
+    test_connected: std::sync::atomic::AtomicBool,
+}
+
+impl std::fmt::Debug for TenantPolicies {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TenantPolicies").finish_non_exhaustive()
+    }
+}
+
+impl TenantPolicies {
+    /// Starts closed; service startup must bind its subscribed transport before loading.
+    pub fn new(core: Arc<dyn CoreApi>) -> Self {
+        Self {
+            core,
+            state: RwLock::new(State::default()),
+            transport: RwLock::new(None),
+            #[cfg(any(test, feature = "testing"))]
+            test_connected: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// Explicit production wiring. Rebinding closes all existing admission first.
+    pub fn bind_transport(&self, nats: Nats) {
+        self.follower_lost();
+        if let Ok(mut transport) = self.transport.write() {
+            *transport = Some(nats);
+        }
+    }
+
+    /// Repository fixture transport control; no production endpoint or runtime switch exists.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_test_connected(&self, connected: bool) {
+        self.test_connected
+            .store(connected, std::sync::atomic::Ordering::SeqCst);
+        if !connected {
+            self.follower_lost();
+        }
+    }
+
+    fn connected(&self) -> bool {
+        let Ok(transport) = self.transport.read() else {
+            return false;
+        };
+        if let Some(nats) = &*transport {
+            return nats.is_connected();
+        }
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.test_connected.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        #[cfg(not(any(test, feature = "testing")))]
+        {
+            false
+        }
+    }
+
+    /// Direct observed disconnect/gap/error transition, before any reload or retry await.
+    pub fn follower_lost(&self) {
+        if let Ok(mut state) = self.state.write() {
+            state.ready = false;
+            state.epoch = state.epoch.saturating_add(1);
+            for entry in state.tenants.values_mut() {
+                entry.usable = false;
+            }
+        }
+    }
+
+    /// Raises the durable watermark and cancels work even when a standard config event does
+    /// not yet carry the authz-generations revision. It never lowers a known minimum.
+    pub fn invalidate(&self, tenant: Uuid, minimum: u64) -> Result<(), CallError> {
+        if tenant.is_nil() || minimum > MAX_GENERATION {
+            self.follower_lost();
+            return Err(refused("invalid authorization invalidation"));
+        }
+        let mut state = self.state.write().map_err(refused)?;
+        let entry = state.tenants.entry(tenant).or_default();
+        entry.minimum = entry.minimum.max(minimum);
+        entry.epoch = entry.epoch.saturating_add(1);
+        entry.usable = false;
+        Ok(())
+    }
+
+    fn begin(&self, tenant: Uuid) -> Result<Ticket, CallError> {
+        let state = self.state.read().map_err(refused)?;
+        let entry = state
+            .tenants
+            .get(&tenant)
+            .ok_or_else(|| refused("tenant policy not invalidated"))?;
+        if !state.ready || state.epoch == u64::MAX || entry.epoch == u64::MAX {
+            return Err(refused("tenant policy follower unavailable"));
+        }
+        Ok(Ticket {
+            tenant,
+            follower: state.epoch,
+            local: entry.epoch,
+            minimum: entry.minimum,
+        })
+    }
+
+    fn publish(&self, ticket: Ticket, compiled: Compiled) -> bool {
+        let Ok(mut state) = self.state.write() else {
+            return false;
+        };
+        if !state.ready || state.epoch != ticket.follower {
+            return false;
+        }
+        let Some(entry) = state.tenants.get_mut(&ticket.tenant) else {
+            return false;
+        };
+        if entry.epoch != ticket.local
+            || compiled.tenant != ticket.tenant
+            || compiled.generation < ticket.minimum.max(entry.minimum)
+            || entry
+                .compiled
+                .as_ref()
+                .is_some_and(|old| compiled.generation < old.generation)
+        {
+            return false;
+        }
+        entry.compiled = Some(compiled);
+        entry.usable = true;
+        true
+    }
+
+    /// Startup/reload only. Checks connected transport on both sides of the authoritative
+    /// tenant-list read; a loss during the await makes the recovery ticket obsolete.
+    pub async fn load_all(&self) -> Result<(), CallError> {
+        self.follower_lost();
+        let epoch = self.state.read().map_err(refused)?.epoch;
+        if !self.connected() || epoch == u64::MAX {
+            return Err(refused("tenant policy transport disconnected"));
+        }
+        let tenants = self.core.tenants().await?;
+        if !self.connected() {
+            return Err(refused("tenant policy transport disconnected"));
+        }
+        {
+            let mut state = self.state.write().map_err(refused)?;
+            if state.epoch != epoch {
+                return Err(refused("obsolete tenant policy recovery"));
+            }
+            state.ready = true;
+        }
+        for tenant in tenants.into_iter().filter(|tenant| tenant.is_routable()) {
+            self.reload(tenant.id).await?;
+        }
+        Ok(())
+    }
+
+    /// Config lifecycle only; requests never fetch a tenant document or user policy.
+    pub async fn reload(&self, tenant: Uuid) -> Result<(), CallError> {
+        self.invalidate(tenant, 0)?;
+        let ticket = self.begin(tenant)?;
+        let doc = self.core.tenant_edge_route_policies(tenant, ticket.minimum).await?;
+        let compiled = Compiled::compile(tenant, doc)?;
+        if !self.publish(ticket, compiled) {
+            return Err(refused("obsolete or below-watermark tenant policy reply"));
+        }
+        Ok(())
+    }
+
+    /// Synchronous pre-handler invalidation. Malformed notifications close all admission.
+    pub fn observe(&self, delivery: &ConfigDelivery) -> Result<(), CallError> {
+        if delivery.is_reloaded() {
+            self.follower_lost();
+            return Ok(());
+        }
+        match target(delivery) {
+            Ok(Some((tenant, minimum))) => self.invalidate(tenant, minimum),
+            Ok(None) => Ok(()),
+            Err(error) => {
+                self.follower_lost();
+                Err(error)
+            }
+        }
+    }
+
+    /// Revalidates the event independently because the shared dispatcher continues after a
+    /// failed earlier handler. Unknown/deleted/inactive tenants stay closed.
+    pub async fn apply(&self, delivery: &ConfigDelivery) -> Result<(), CallError> {
+        if delivery.is_reloaded() {
+            return self.load_all().await;
+        }
+        let Some((tenant, _)) = target(delivery).inspect_err(|_| self.follower_lost())? else {
+            return Ok(());
+        };
+        match self.core.tenant(tenant).await {
+            Ok(tenant) if tenant.is_routable() => self.reload(tenant.id).await,
+            Ok(_) | Err(CallError::NotFound) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Both policy sets use the same bound entities and current profile grant names. The
+    /// principal cache contributes identity/status and the separate trusted admin fact only.
+    pub fn check(&self, platform: &Policies, route: &Route, principal: &Principal, amr: &str) -> Result<(), EdgeError> {
+        let state = self.state.read().map_err(|_| EdgeError::AccessDenied)?;
+        let entry = state.tenants.get(&principal.tenant_id).ok_or(EdgeError::AccessDenied)?;
+        let compiled = entry.compiled.as_ref().ok_or(EdgeError::AccessDenied)?;
+        if !state.ready || !entry.usable || compiled.generation < entry.minimum || principal.status != "ACTIVE" {
+            return Err(EdgeError::AccessDenied);
+        }
+        let profile = principal
+            .profile_id
+            .and_then(|id| compiled.profiles.get(&id))
+            .ok_or(EdgeError::AccessDenied)?;
+        if !profile.permissions.contains("API_ACCESS") {
+            return Err(EdgeError::InsufficientPermissions("API_ACCESS".into()));
+        }
+        let (request, entities) = compiled
+            .request(principal, route, amr)
+            .map_err(|_| EdgeError::AccessDenied)?;
+        let platform_result = platform
+            .with_set(|set| authz::evaluate_request(set, &request, &entities))
+            .ok_or(EdgeError::AccessDenied)?;
+        authz::verdict_result(route, platform_result)?;
+        authz::verdict_result(route, authz::evaluate_request(&compiled.policies, &request, &entities))
+    }
+
+    /// Diagnostic generation/fingerprint; it cannot authorize or expose a policy handle.
+    pub fn version(&self, tenant: Uuid) -> Option<(u64, String)> {
+        let state = self.state.read().ok()?;
+        let entry = state.tenants.get(&tenant)?;
+        entry
+            .compiled
+            .as_ref()
+            .map(|compiled| (compiled.generation, compiled.input_hash.clone()))
+    }
+}
+
+fn target(delivery: &ConfigDelivery) -> Result<Option<(Uuid, u64)>, CallError> {
+    let Some(change) = delivery.changed() else {
+        return Ok(None);
+    };
+    if change.collection == "tenants" {
+        if !delivery.is_platform() || change.record_id.is_nil() {
+            return Err(refused("invalid tenant lifecycle envelope"));
+        }
+        return Ok(Some((change.record_id, 0)));
+    }
+    if change.collection == AUTHZ_GENERATIONS {
+        let tenant = delivery
+            .tenant()
+            .ok_or_else(|| refused("authorization revision has no tenant"))?
+            .as_uuid();
+        let minimum = change
+            .version
+            .and_then(|version| u64::try_from(version).ok())
+            .filter(|version| *version <= MAX_GENERATION)
+            .ok_or_else(|| refused("authorization revision missing/out of bounds"))?;
+        if tenant != change.record_id {
+            return Err(refused("authorization revision tenant mismatch"));
+        }
+        return Ok(Some((tenant, minimum)));
+    }
+    if INPUT_NAMES.contains(&change.collection.as_str()) {
+        return Ok(Some((
+            delivery
+                .tenant()
+                .ok_or_else(|| refused("authorization input has no tenant"))?
+                .as_uuid(),
+            0,
+        )));
+    }
+    Ok(None)
+}
+
+/// Repository-only Core document fixture. Production documents are generated solely by Core.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn test_document(
+    tenant: Uuid,
+    generation: u64,
+    profiles: BTreeMap<Uuid, BTreeSet<String>>,
+) -> TenantPolicyDoc {
+    let policies = format!(
+        r#"permit(principal, action == Action::"route", resource) when {{
+        principal has tenant && principal.tenant == Tenant::"{tenant}" && principal has profile &&
+        principal.profile.tenant == principal.tenant && principal.profile.permissions.contains("API_ACCESS") &&
+        (if resource has permission then (if resource.permission == "MANAGE_TENANTS" then principal.platformAdmin else principal.profile.permissions.contains(resource.permission)) else true)
+    }};"#
+    );
+    let mut entities = vec![serde_json::json!({"uid":{"type":"Tenant","id":tenant},"attrs":{},"parents":[]})];
+    entities.extend(profiles.into_iter().map(|(id, permissions)| serde_json::json!({
+        "uid":{"type":"Profile","id":id},"attrs":{"tenant":{"__entity":{"type":"Tenant","id":tenant}},"permissions":permissions},"parents":[]
+    })));
+    TenantPolicyDoc {
+        tenant_id: tenant,
+        generation,
+        input_hash: format!("{generation:064x}"),
+        schema: kn_routes::policies::SCHEMA_TEXT.into(),
+        policies,
+        entities: Value::Array(entities),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crate::testing::{self, FakeCore};
+
+    struct Fixture {
+        core: Arc<FakeCore>,
+        tenant: Uuid,
+        profile: Uuid,
+        principal: Principal,
+        platform: Policies,
+        policies: Arc<TenantPolicies>,
+        route: Route,
+    }
+
+    impl Fixture {
+        async fn new() -> Self {
+            let core = Arc::new(FakeCore::default());
+            let tenant = core.add_tenant("acme", "ACTIVE");
+            let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+            let principal = core.principal(tenant, user).await.unwrap();
+            let profile = principal.profile_id.unwrap();
+            let platform = Policies::new(core.clone());
+            platform.load().await.unwrap();
+            let policies = Arc::new(TenantPolicies::new(core.clone()));
+            policies.set_test_connected(true);
+            policies.load_all().await.unwrap();
+            let mut route = testing::route("synthetic.permission", "/api/**");
+            route.permission = Some("SYNTHETIC_ROUTE".into());
+            Self {
+                core,
+                tenant,
+                profile,
+                principal,
+                platform,
+                policies,
+                route,
+            }
+        }
+        fn doc(&self, generation: u64, names: &[&str]) -> TenantPolicyDoc {
+            test_document(
+                self.tenant,
+                generation,
+                BTreeMap::from([(self.profile, names.iter().map(|name| (*name).into()).collect())]),
+            )
+        }
+        fn check(&self) -> Result<(), EdgeError> {
+            self.policies
+                .check(&self.platform, &self.route, &self.principal, "oidc")
+        }
+    }
+
+    #[tokio::test]
+    async fn current_grants_override_cached_permission_names_and_bind_profile_tenant() {
+        let fixture = Fixture::new().await;
+        assert_eq!(fixture.check(), Ok(()));
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(2, &["API_ACCESS"]));
+        fixture.policies.invalidate(fixture.tenant, 2).unwrap();
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert!(
+            fixture
+                .principal
+                .system_permissions
+                .iter()
+                .any(|name| name == "SYNTHETIC_ROUTE")
+        );
+        assert!(
+            fixture.check().is_err(),
+            "cached synthetic route grant cannot survive current snapshot revoke"
+        );
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(3, &["SYNTHETIC_ROUTE"]));
+        fixture.policies.invalidate(fixture.tenant, 3).unwrap();
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert_eq!(
+            fixture.check(),
+            Err(EdgeError::InsufficientPermissions("API_ACCESS".into()))
+        );
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(4, &["API_ACCESS", "SYNTHETIC_ROUTE"]));
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        for profile in [None, Some(Uuid::now_v7())] {
+            let mut principal = fixture.principal.clone();
+            principal.profile_id = profile;
+            principal.platform_admin = true;
+            assert!(
+                fixture
+                    .policies
+                    .check(&fixture.platform, &fixture.route, &principal, "oidc")
+                    .is_err()
+            );
+        }
+        let mut principal = fixture.principal.clone();
+        principal.tenant_id = Uuid::now_v7();
+        assert!(
+            fixture
+                .policies
+                .check(&fixture.platform, &fixture.route, &principal, "oidc")
+                .is_err()
+        );
+        let mut admin_route = fixture.route.clone();
+        admin_route.permission = Some("MANAGE_TENANTS".into());
+        principal = fixture.principal.clone();
+        principal.platform_admin = true;
+        assert_eq!(
+            fixture
+                .policies
+                .check(&fixture.platform, &admin_route, &principal, "oidc"),
+            Ok(())
+        );
+        principal.platform_admin = false;
+        assert!(
+            fixture
+                .policies
+                .check(&fixture.platform, &admin_route, &principal, "oidc")
+                .is_err()
+        );
+        let mut credentials = fixture.route.clone();
+        credentials.tags.push("credential-issuance".into());
+        assert_eq!(
+            fixture
+                .policies
+                .check(&fixture.platform, &credentials, &fixture.principal, "pat"),
+            Err(EdgeError::AccessDenied)
+        );
+    }
+
+    #[tokio::test]
+    async fn out_of_order_snapshot_replies_never_lower_watermark_or_reopen() {
+        let fixture = Fixture::new().await;
+        let (observed, release) = fixture.core.pause_next_tenant_policy();
+        let old_policies = fixture.policies.clone();
+        let tenant = fixture.tenant;
+        let old = tokio::spawn(async move { old_policies.reload(tenant).await });
+        observed.notified().await;
+        fixture.policies.invalidate(tenant, 2).unwrap();
+        assert!(fixture.check().is_err());
+        fixture
+            .core
+            .set_tenant_policy_document(tenant, fixture.doc(2, &["API_ACCESS"]));
+        fixture.policies.reload(tenant).await.unwrap();
+        release.notify_one();
+        assert!(old.await.unwrap().is_err());
+        assert_eq!(fixture.policies.version(tenant).unwrap().0, 2);
+        assert!(fixture.check().is_err());
+        fixture
+            .core
+            .set_tenant_policy_document(tenant, fixture.doc(1, &["API_ACCESS", "SYNTHETIC_ROUTE"]));
+        assert!(fixture.policies.reload(tenant).await.is_err());
+        assert_eq!(
+            fixture.policies.version(tenant).unwrap().0,
+            2,
+            "last document is diagnostic only"
+        );
+        assert!(
+            fixture.check().is_err(),
+            "a duplicate/old reply cannot reopen an invalidated tenant"
+        );
+        fixture
+            .core
+            .set_tenant_policy_document(tenant, fixture.doc(2, &["API_ACCESS"]));
+        fixture.policies.reload(tenant).await.unwrap();
+        let (observed, release) = fixture.core.pause_next_tenant_policy();
+        let old_policies = fixture.policies.clone();
+        let old = tokio::spawn(async move { old_policies.reload(tenant).await });
+        observed.notified().await;
+        fixture.policies.follower_lost();
+        release.notify_one();
+        assert!(
+            old.await.unwrap().is_err(),
+            "obsolete follower epoch reply must not install"
+        );
+        assert!(fixture.check().is_err());
+    }
+
+    #[tokio::test]
+    async fn disconnect_before_revoke_denies_until_current_resynchronization() {
+        let fixture = Fixture::new().await;
+        assert_eq!(fixture.check(), Ok(()));
+        fixture.policies.set_test_connected(false);
+        assert!(
+            fixture.check().is_err(),
+            "observed disconnect closes a warm allow before revoke"
+        );
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(2, &["API_ACCESS"]));
+        assert!(
+            fixture.policies.load_all().await.is_err(),
+            "reachable Core cannot reopen disconnected config follower"
+        );
+        assert!(fixture.check().is_err());
+        fixture.policies.set_test_connected(true);
+        fixture.policies.load_all().await.unwrap();
+        assert_eq!(fixture.policies.version(fixture.tenant).unwrap().0, 2);
+        assert!(fixture.check().is_err(), "revoked route stays denied after recovery");
+        let api = testing::route("core.api", "/api/**");
+        assert_eq!(
+            fixture
+                .policies
+                .check(&fixture.platform, &api, &fixture.principal, "oidc"),
+            Ok(())
+        );
+    }
+
+    #[tokio::test]
+    async fn malformed_or_apparently_allowed_diagnostic_document_stays_closed() {
+        let fixture = Fixture::new().await;
+        let mut invalid = Vec::new();
+        let mut doc = fixture.doc(2, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+        doc.tenant_id = Uuid::now_v7();
+        invalid.push(doc);
+        let mut doc = fixture.doc(MAX_GENERATION + 1, &["API_ACCESS"]);
+        doc.input_hash = "a".repeat(64);
+        invalid.push(doc);
+        let mut doc = fixture.doc(2, &["API_ACCESS"]);
+        doc.schema.push_str("entity Injected;");
+        invalid.push(doc);
+        let mut doc = fixture.doc(2, &["API_ACCESS"]);
+        doc.entities[1]["attrs"]["tenant"]["__entity"]["id"] = serde_json::json!(Uuid::now_v7());
+        invalid.push(doc);
+        let mut doc = fixture.doc(2, &["API_ACCESS"]);
+        doc.input_hash = "A".repeat(64);
+        invalid.push(doc);
+        let mut doc = fixture.doc(2, &["API_ACCESS"]);
+        doc.entities[0]["tags"] = serde_json::json!({});
+        invalid.push(doc);
+        let mut doc = fixture.doc(2, &["API_ACCESS"]);
+        doc.entities[0]["uid"]["extra"] = serde_json::json!(true);
+        invalid.push(doc);
+        for doc in invalid {
+            fixture.core.set_tenant_policy_document(fixture.tenant, doc);
+            assert!(fixture.policies.reload(fixture.tenant).await.is_err());
+            assert!(fixture.check().is_err());
+        }
+        let mut doc = fixture.doc(2, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+        doc.policies.push_str(
+            "\nforbid(principal, action == Action::\"route\", resource) when { 9223372036854775807 + 1 > 0 };",
+        );
+        fixture.core.set_tenant_policy_document(fixture.tenant, doc);
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert_eq!(
+            fixture.check(),
+            Err(EdgeError::AccessDenied),
+            "Cedar skips the overflowing forbid; its apparent allow must deny"
+        );
+    }
+}

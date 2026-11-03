@@ -68,6 +68,7 @@ pub mod settings;
 pub mod startup;
 pub mod strip;
 pub mod tenant;
+pub mod tenant_policies;
 pub mod trace;
 pub mod upgrade;
 pub mod usage;

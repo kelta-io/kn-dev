@@ -88,7 +88,7 @@ pub enum Verdict {
     Error(String),
 }
 
-fn uid(type_name: &str, id: &str) -> Result<EntityUid, String> {
+pub(crate) fn uid(type_name: &str, id: &str) -> Result<EntityUid, String> {
     let name = EntityTypeName::from_str(type_name).map_err(|e| e.to_string())?;
     Ok(EntityUid::from_type_name_and_id(name, EntityId::new(id)))
 }
@@ -158,7 +158,12 @@ pub fn evaluate(
         Ok(built) => built,
         Err(problem) => return Verdict::Error(problem),
     };
-    let response = Authorizer::new().is_authorized(&request, set, &entities);
+    evaluate_request(set, &request, &entities)
+}
+
+/// Shared diagnostic-sensitive evaluation for platform and tenant sets with identical bindings.
+pub(crate) fn evaluate_request(set: &PolicySet, request: &Request, entities: &Entities) -> Verdict {
+    let response = Authorizer::new().is_authorized(request, set, entities);
     let errors: Vec<String> = response.diagnostics().errors().map(ToString::to_string).collect();
     if !errors.is_empty() {
         return Verdict::Error(errors.join("; "));
@@ -259,6 +264,11 @@ impl Policies {
         Ok(())
     }
 
+    pub(crate) fn with_set<R>(&self, decide: impl FnOnce(&PolicySet) -> R) -> Option<R> {
+        let current = self.current.load_full()?;
+        Some(decide(&current.set))
+    }
+
     /// The route check of `principal` on `route` (step 12) for an access token (`amr` `oidc`).
     pub fn check(&self, route: &Route, principal: &Principal) -> Result<(), EdgeError> {
         self.check_as(route, principal, crate::assertion::AMR_OIDC)
@@ -279,23 +289,27 @@ impl Policies {
             ("Route", &route.id, route_attributes(route)),
             amr,
         );
-        match verdict {
-            Verdict::Allow => Ok(()),
-            Verdict::Forbid => {
-                audit::authz_denied(&route.id, route.permission.as_deref(), true);
-                Err(EdgeError::AccessDenied)
-            }
-            Verdict::DefaultDeny => {
-                audit::authz_denied(&route.id, route.permission.as_deref(), false);
-                Err(match &route.permission {
-                    Some(permission) => EdgeError::InsufficientPermissions(permission.clone()),
-                    None => EdgeError::AccessDenied,
-                })
-            }
-            Verdict::Error(diagnostics) => {
-                audit::authz_error(&route.id, &diagnostics);
-                Err(EdgeError::AccessDenied)
-            }
+        verdict_result(route, verdict)
+    }
+}
+
+pub(crate) fn verdict_result(route: &Route, verdict: Verdict) -> Result<(), EdgeError> {
+    match verdict {
+        Verdict::Allow => Ok(()),
+        Verdict::Forbid => {
+            audit::authz_denied(&route.id, route.permission.as_deref(), true);
+            Err(EdgeError::AccessDenied)
+        }
+        Verdict::DefaultDeny => {
+            audit::authz_denied(&route.id, route.permission.as_deref(), false);
+            Err(match &route.permission {
+                Some(permission) => EdgeError::InsufficientPermissions(permission.clone()),
+                None => EdgeError::AccessDenied,
+            })
+        }
+        Verdict::Error(diagnostics) => {
+            audit::authz_error(&route.id, &diagnostics);
+            Err(EdgeError::AccessDenied)
         }
     }
 }

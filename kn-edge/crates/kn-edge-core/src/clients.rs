@@ -30,6 +30,18 @@ pub trait CoreApi: Send + Sync {
     fn edge_routes(&self) -> BoxFuture<'_, Result<serde_json::Value, CallError>>;
     /// `GET /internal/edge-route-policies`.
     fn edge_route_policies(&self) -> BoxFuture<'_, Result<PolicyDoc, CallError>>;
+    /// Lifecycle-only current tenant policy document, at least the caller's durable watermark.
+    fn tenant_edge_route_policies(
+        &self,
+        _tenant: Uuid,
+        _minimum: u64,
+    ) -> BoxFuture<'_, Result<crate::tenant_policies::TenantPolicyDoc, CallError>> {
+        Box::pin(async {
+            Err(CallError::Unavailable(
+                "tenant policies not implemented by Core client".into(),
+            ))
+        })
+    }
     /// `GET /internal/principals/{tenantId}/{userId}`.
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>>;
     /// `GET /internal/pats/{tenantId}/{sha256}`: the live token of that hash in that tenant.
@@ -197,6 +209,20 @@ impl CoreApi for CoreClient {
 
     fn edge_route_policies(&self) -> BoxFuture<'_, Result<PolicyDoc, CallError>> {
         Box::pin(async move { self.0.get_json("/internal/edge-route-policies").await })
+    }
+
+    fn tenant_edge_route_policies(
+        &self,
+        tenant: Uuid,
+        minimum: u64,
+    ) -> BoxFuture<'_, Result<crate::tenant_policies::TenantPolicyDoc, CallError>> {
+        Box::pin(async move {
+            self.0
+                .get_json(&format!(
+                    "/internal/tenants/{tenant}/edge-route-policies?minGeneration={minimum}"
+                ))
+                .await
+        })
     }
 
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>> {
