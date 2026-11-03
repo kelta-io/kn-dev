@@ -2,28 +2,63 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/message-template-variants.v1.schema.json",
   "title": "Message template variants v1 (GET /internal/message-templates/{tenantId}/{key})",
-  "description": "Core's answer to kn-notify's template read (kn-dev spec p2/07 → Core's template read): every `message-templates` row of the tenant with that key, one per locale, read in the tenant's own `TenantTx`. kn-notify picks the locale and keeps no copy. `version` is the row's metadata history version, recorded on the message. `404` when the tenant has no row with the key.",
+  "description": "Core returns only the 1\u20133 requested locale candidates of a template key, compared case-insensitively, in the tenant transaction. Authored locale spelling is retained. No unfiltered reads. Each html/text source is at most 512KiB, variables schema at most 256KiB compact JSON; the caller caps streamed response bytes at 24MiB before JSON decoding. version is the committed metadata history version. 404 when no candidate exists.",
   "type": "object",
-  "required": ["key", "variants"],
+  "required": [
+    "key",
+    "variants"
+  ],
   "additionalProperties": false,
   "properties": {
-    "key": { "$ref": "../notify/message-template.v1.schema.json#/$defs/key" },
+    "key": {
+      "$ref": "../notify/message-template.v1.schema.json#/$defs/key"
+    },
     "variants": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["locale", "subject", "html", "text", "variables", "version"],
+        "required": [
+          "locale",
+          "subject",
+          "html",
+          "text",
+          "variables",
+          "version"
+        ],
         "additionalProperties": false,
         "properties": {
-          "locale": { "$ref": "../notify/message-template.v1.schema.json#/$defs/locale" },
-          "subject": { "type": "string" },
-          "html": { "type": "string" },
-          "text": { "type": ["string", "null"] },
-          "variables": { "type": "object" },
-          "version": { "type": "integer", "minimum": 1 }
+          "locale": {
+            "$ref": "../notify/message-template.v1.schema.json#/$defs/locale"
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "html": {
+            "type": "string",
+            "maxLength": 524288,
+            "x-kn-max-bytes": 524288
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 524288,
+            "x-kn-max-bytes": 524288
+          },
+          "variables": {
+            "type": "object",
+            "x-kn-max-bytes": 262144
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
         }
-      }
+      },
+      "maxItems": 3
     }
   },
   "examples": [
@@ -35,7 +70,20 @@
           "subject": "Your {{ tenant.name }} password was changed",
           "html": "<p>Hi {{ firstName|default('there') }}, your password was changed at {{ changedAt }}.</p>",
           "text": null,
-          "variables": { "type": "object", "required": ["changedAt"], "properties": { "firstName": { "type": "string" }, "changedAt": { "type": "string" } } },
+          "variables": {
+            "type": "object",
+            "required": [
+              "changedAt"
+            ],
+            "properties": {
+              "firstName": {
+                "type": "string"
+              },
+              "changedAt": {
+                "type": "string"
+              }
+            }
+          },
           "version": 1
         }
       ]
