@@ -1,0 +1,152 @@
+name: Publish verified Rust candidate
+description: Build a clean exact source, check Cargo metadata, and retain verified immutable OCI evidence
+inputs:
+  commit:
+    required: true
+    description: Verified full source commit
+  image-name:
+    required: true
+    description: GHCR package name under the caller repository owner
+  context:
+    default: .
+    description: Repository-relative Docker context containing Cargo.lock
+  source-proof:
+    required: true
+    description: Proof output of verify-candidate-source in this job
+  python:
+    required: true
+    description: Python output of verify-candidate-source in this job
+  deploy-keys:
+    description: Existing read-only dependency deploy-key pack
+  token:
+    default: ${{ github.token }}
+    description: Caller repository-scoped package-write token
+outputs:
+  evidence:
+    description: Directory containing source, Cargo and verified OCI evidence
+    value: ${{ steps.publish.outputs.evidence }}
+runs:
+  using: composite
+  steps:
+    - name: Build and verify immutable candidate
+      id: publish
+      shell: bash
+      env:
+        ACTION_DIR: ${{ github.action_path }}
+        SOURCE_COMMIT: ${{ inputs.commit }}
+        IMAGE_NAME: ${{ inputs.image-name }}
+        BUILD_CONTEXT: ${{ inputs.context }}
+        SOURCE_PROOF: ${{ inputs.source-proof }}
+        VERIFY_PYTHON: ${{ inputs.python }}
+        KN_DEPLOY_KEYS: ${{ inputs.deploy-keys }}
+        GHCR_TOKEN: ${{ inputs.token }}
+        CALLER_REF: ${{ github.ref }}
+        CALLER_EVENT: ${{ github.event_name }}
+        SOURCE_REPOSITORY: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        if [[ "$CALLER_REF" != refs/heads/main ]]; then exit 1; fi
+        if [[ "$CALLER_EVENT" != workflow_dispatch && "$CALLER_EVENT" != push ]]; then exit 1; fi
+        export PYTHONPATH
+        PYTHONPATH=$(realpath "$ACTION_DIR/../../../scripts")
+        "$VERIFY_PYTHON" - <<'PY'
+        import json, os, re, subprocess
+        from pathlib import Path
+        root = Path.cwd().resolve()
+        commit = os.environ['SOURCE_COMMIT']
+        if not re.fullmatch('[0-9a-f]{40}', commit): raise SystemExit('full commit required')
+        if not re.fullmatch('kelta-io/kn-[a-z0-9-]+', os.environ['SOURCE_REPOSITORY']): raise SystemExit('first-party repository required')
+        if not re.fullmatch('[a-z0-9][a-z0-9-]*', os.environ['IMAGE_NAME']): raise SystemExit('invalid image name')
+        relative = Path(os.environ['BUILD_CONTEXT'])
+        if relative.is_absolute() or '..' in relative.parts: raise SystemExit('relative context required')
+        context = (root / relative).resolve()
+        if not context.is_relative_to(root) or not (context / 'Cargo.lock').is_file(): raise SystemExit('invalid Rust context')
+        subprocess.run(['git','ls-files','--error-unmatch','--', (context / 'Cargo.lock').relative_to(root).as_posix()], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip() != commit: raise SystemExit('wrong source checkout')
+        if subprocess.check_output(['git','status','--porcelain','--untracked-files=all'], text=True).strip(): raise SystemExit('dirty source checkout')
+        proof = json.loads(Path(os.environ['SOURCE_PROOF']).read_text())
+        if proof.get('repository') != os.environ['SOURCE_REPOSITORY'] or proof.get('commit') != commit: raise SystemExit('wrong source CI proof')
+        history = proof.get('main_history', {})
+        if history.get('merge_base') != commit or history.get('status') not in ('ahead','identical'): raise SystemExit('missing main ancestry')
+        if not proof.get('jobs'): raise SystemExit('missing runtime CI proof')
+        PY
+        evidence=$(mktemp -d "$RUNNER_TEMP/kn-image-candidate.XXXXXXXX")
+        scratch=$(mktemp -d "$RUNNER_TEMP/kn-image-private.XXXXXXXX")
+        suffix=$(printf '%s' "${scratch##*.}" | tr '[:upper:]' '[:lower:]')
+        local_image="kn-candidate-$suffix"
+        agent_pid=
+        cleanup() {
+          timeout 30 docker image rm "$local_image" > /dev/null 2>&1 || true
+          if [[ -n "${remote_image:-}" ]]; then timeout 30 docker image rm "$remote_image" > /dev/null 2>&1 || true; fi
+          if [[ -n "$agent_pid" ]]; then kill "$agent_pid" 2>/dev/null || true; fi
+          rm -rf "$scratch"
+        }
+        trap cleanup EXIT
+        ssh_args=()
+        if [[ -n "$KN_DEPLOY_KEYS" ]]; then
+          mkdir -m 700 "$scratch/keys"
+          printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$scratch/keys" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF { repo = $1; if (repo !~ /^[a-z0-9][a-z0-9-]*$/) exit 1; file = dir "/" repo; printf "" > file; next }
+            in_key { print >> file }
+            /^-----END / { in_key = 0; close(file) }'
+          eval "$(ssh-agent -s)" > /dev/null
+          agent_pid=$SSH_AGENT_PID
+          for key in "$scratch/keys"/*; do
+            chmod 600 "$key"
+            timeout 30 ssh-add -q "$key"
+            ssh_args+=(--ssh "${key##*/}=$key")
+          done
+          ssh_args+=(--ssh default)
+        fi
+        export DOCKER_BUILDKIT=1
+        timeout 3000 docker build "${ssh_args[@]}" --platform linux/amd64 --pull \
+          --label "org.opencontainers.image.source=https://github.com/$SOURCE_REPOSITORY" \
+          --label "org.opencontainers.image.revision=$SOURCE_COMMIT" \
+          -t "$local_image" "$BUILD_CONTEXT"
+        timeout 3000 docker build "${ssh_args[@]}" --platform linux/amd64 --target candidate-metadata \
+          --output "type=local,dest=$evidence/metadata" "$BUILD_CONTEXT"
+        export CANDIDATE_EVIDENCE="$evidence"
+        "$VERIFY_PYTHON" - <<'PY'
+        import os
+        from pathlib import Path
+        from candidate_sources import metadata_problems
+        output = Path(os.environ['CANDIDATE_EVIDENCE'])
+        problems = metadata_problems((Path(os.environ['BUILD_CONTEXT']) / 'Cargo.lock').read_text(), (output / 'metadata/cargo-metadata.json').read_text())
+        if problems: raise SystemExit('; '.join(problems))
+        PY
+        cp "$SOURCE_PROOF" "$evidence/source-ci-proof.json"
+        timeout 30 docker inspect "$local_image" > "$evidence/local-image.json"
+        "$VERIFY_PYTHON" - <<'PY'
+        import json, os
+        from pathlib import Path
+        inspected = json.loads((Path(os.environ['CANDIDATE_EVIDENCE']) / 'local-image.json').read_text())[0]
+        labels = inspected.get('Config', {}).get('Labels', {})
+        if labels.get('org.opencontainers.image.source') != 'https://github.com/' + os.environ['SOURCE_REPOSITORY']: raise SystemExit('wrong built source label')
+        if labels.get('org.opencontainers.image.revision') != os.environ['SOURCE_COMMIT']: raise SystemExit('wrong built revision label')
+        if inspected.get('Os') != 'linux' or inspected.get('Architecture') != 'amd64': raise SystemExit('wrong built platform')
+        PY
+        image="ghcr.io/${SOURCE_REPOSITORY%%/*}/$IMAGE_NAME"
+        # Unique per execution: never overwrite a release alias or another candidate's tag.
+        remote_image="$image:$SOURCE_COMMIT-candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$suffix"
+        export DOCKER_CONFIG="$scratch/docker"
+        mkdir -m 700 "$DOCKER_CONFIG"
+        printf '%s' "$GHCR_TOKEN" | timeout 120 docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        timeout 30 docker tag "$local_image" "$remote_image"
+        timeout 600 docker push "$remote_image"
+        timeout 30 docker inspect "$remote_image" > "$evidence/local-image.json"
+        export CANDIDATE_IMAGE="$image"
+        "$VERIFY_PYTHON" - <<'PY'
+        import json, os
+        from pathlib import Path
+        from distribution import LiveSources
+        evidence = Path(os.environ['CANDIDATE_EVIDENCE'])
+        image = os.environ['CANDIDATE_IMAGE']
+        inspected = json.loads((evidence / 'local-image.json').read_text())
+        refs = [ref for ref in inspected[0].get('RepoDigests', []) if ref.startswith(image + '@sha256:')]
+        if len(set(refs)) != 1: raise SystemExit('missing unique pushed digest')
+        proof = LiveSources(evidence / 'cache').image_provenance(refs[0], os.environ['SOURCE_REPOSITORY'], os.environ['SOURCE_COMMIT'], 'linux/amd64')
+        (evidence / 'image-proof.json').write_text(json.dumps(proof, indent=2) + '\n')
+        PY
+        rm "$evidence/local-image.json"
+        echo "evidence=$evidence" >> "$GITHUB_OUTPUT"
