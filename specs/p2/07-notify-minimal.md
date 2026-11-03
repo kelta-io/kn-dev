@@ -1,6 +1,6 @@
 # P2.07 — kn-notify minimal: templated email over SMTP, the `notify.send` port, the email log
 
-> **Status:** ⚪ Draft — spec written, waiting for Craig's answers (§5, Q1 blocks the edge routes)
+> **Status:** Spec approved by Craig, 2026-11-02; implementation and integrated acceptance remain pending.
 > **Repos:** kn-notify (new: the service, its schema `notify`, its outbox and delivery worker);
 > kn-sdk-rust (new crate `kn-template`); kn-core (the `message-templates` collection, its
 > validator, the template read route, the vendored kn-notify package); kn-edge (the `kn-notify`
@@ -471,7 +471,10 @@ the variables or the parts (PII and secrets; today the worker logs the recipient
 
 ## 5. Open questions
 
-### Product decisions for Craig
+### Product decisions approved by Craig (2026-11-02)
+
+Craig approved all three recommendations below. These are implementation decisions, not
+evidence that the service or its routes have been built.
 
 - **Q1. The `/api/` segment `notify`.** kn-notify's API needs a first segment under `/api/` that
   kn-core does not own; adding one to `public-api/api-prefixes.yaml` is a contract change only
@@ -479,8 +482,8 @@ the variables or the parts (PII and secrets; today the worker logs the recipient
   API (email now; SMS, push and in-app later), so `/api/notify/email-messages`. The alternative,
   `email-messages` as its own segment, needs a new segment per resource. Phase 4 decides how a
   platform module's routes look under protocol v2; until then this is the edge's ordinary
-  prefix rule. Blocks: the edge routes and the public API; kn-notify's internal port and delivery
-  do not wait.
+  prefix rule. Approval unblocks the contract prefix change and public routes; implementation
+  must still land the prefix before wiring those routes.
 - **Q2. Three grants instead of one.** `SEND_EMAIL`, `VIEW_EMAIL_LOG`, and template admin by the
   collection's permissions, where today one `MANAGE_EMAIL_TEMPLATES` does all three (C6).
   *Recommendation:* yes; System Administrator gets both new permissions from the package, so no
