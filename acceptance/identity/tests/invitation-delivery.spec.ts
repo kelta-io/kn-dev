@@ -107,4 +107,32 @@ test.describe('P2.17 actual invitation email', forSlice('p2/17'), () => {
     });
   });
 
+  test('concurrent redemption of one emailed link commits only one password', async ({ request, playwright }) => {
+    const api = adminForMutation();
+    await withAutoInvite(request, api, true, async () => {
+      const user = await createUser(request, api);
+      try {
+        const issuer = issuerOf(api);
+        const link = await nextInvitationLink(user.email, [], issuer);
+        const left = await Browser.open(playwright, issuer);
+        let right: Browser | undefined;
+        try {
+          right = await Browser.open(playwright, issuer);
+          const passwords = [newPassword(), newPassword()];
+          const attempts = await Promise.all([
+            redeemClaimLink(left, link, passwords[0]),
+            redeemClaimLink(right, link, passwords[1]),
+          ]);
+          expect(attempts.map(attempt => attempt.page.status).sort(), 'one transition wins and the other is consumed').toEqual([200, 400]);
+          const winner = attempts[0].page.status === 200 ? 0 : 1;
+          // Use a fresh jar: an old session must not conceal which password was stored.
+          const fresh = await Browser.open(playwright, issuer);
+          try { await signIn(fresh, {}, { username: user.email, password: passwords[winner] }); }
+          finally { await fresh.dispose(); }
+          expect((await redeemClaimLink(left, link, newPassword())).page.status, 'the losing attempt cannot reopen the consumed link').toBe(400);
+        } finally { await Promise.all([left.dispose(), right?.dispose()]); }
+      } finally { expect((await setUserStatus(request, api, user.id, 'INACTIVE')).status).toBe(200); }
+    });
+  });
+
 });
