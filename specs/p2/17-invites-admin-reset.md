@@ -237,6 +237,53 @@ or promotion to PlatformFor. The final API implementation remains a different se
 
 ### Required retained-evidence and delivery-barrier work
 
+The Next-only delivery review confirms there is no existing end-to-end queue-progress API.
+Outbox commit receipts, relay startup drain, queue depth, broker sequence/ack floors or a
+later unrelated marker do not prove that this creation reached Identity and Notify. Recommend
+a real operator-facing causal work resource rather than a privileged test drain endpoint.
+Core's committed creation response exposes an opaque server-created `meta.identityWork.id`
+from its same-transaction ID-only trigger. Offline bootstrap remains explicitly excluded.
+Emit that creation trigger even when auto-invite may be false, so Identity can commit a
+durable no-send decision; Core never writes Identity tables. First-admin and ordinary-create
+triggers share one authoritative creation identity/security generation.
+
+Propose authorized read-only `GET I/user-delivery-work/{operationId}` with no-store and a
+closed secret-free projection: authorized user/tenant identity, expected/decided generation,
+monotonic revision, decision/reason, optional intentId and confirmed Notify messageId.
+Unknown/not-yet-materialized work is404 within a bounded poll; GET never creates work. Caller
+permission precedes lookup and foreign IDs cannot change tenant scope. Decisions distinguish
+PENDING, SUPPRESSED_AUTO_DISABLED, SUPPRESSED_INELIGIBLE, SUPERSEDED and INTENT_COMMITTED;
+delivery acceptance/retry/cancel/expiry are separate states, not fabricated suppression.
+Final enums and JSON:API schemas require protocol review before approval.
+
+Identity deduplicates both `(tenant,operationId)` and the canonical creation-generation/purpose
+before minting, including first-admin/create overlap. Under the final metadata/user locks it
+commits either a terminal suppressed decision with no link/intent/delivery outbox, or exactly
+one link/intent/outbox plus its committed decision. Only then acknowledge the source event.
+The effective auto-invite policy observation must be coherent and versioned; record the
+evaluated source/version so a fixture can reject a stale cache decision. Define that policy
+admission point explicitly relative to trigger/target decisions; a cached false GET or timed
+sleep is insufficient. A later true setting never replays a committed suppressed creation.
+
+An intent uses stable Notify source `kn-identity`, key=intentUUID and the same sealed request
+on every retry. Link its message to the opaque intent resource using07's record linkage.
+An independently authorized VIEW_EMAIL_LOG query for that exact linkage, with pagination
+exhausted, must find one durable message id matching the recorded acceptance. Acceptance
+means Notify enqueue, not SMTP delivery; positive tests wait that id to SENT and then observe
+actual Mailpit mail. Multiple SMTP copies are allowed but must carry the same credential;
+redemption succeeds once, and resend creates a different credential while superseding old
+ones. A canceled intent with no recorded message id does not prove an ambiguous remote send
+never committed. Notify calls occur outside Identity locks/transactions, including pool1.
+
+Required causal-barrier tests hold the false override until this exact creation receipt
+commits SUPPRESSED_AUTO_DISABLED, then corroborate no intent/log/mail. Explicit invite remains
+independent. Pausing the real Core relay or Identity decision before commit cannot produce a
+terminal receipt; duplicate/reordered events, sequence gaps and unrelated markers cannot
+satisfy it. Add rollback, duplicate-creation, lost-Notify-response and post-SMTP crash tests.
+Keep one unchanged bounded deadline over a fixed set of work IDs. No SQL-inserted terminal
+rows, arbitrary publish, force-send, ACK-all or fixture-only progress endpoint is acceptable.
+The current auto-off browser case still needs conversion to this contract before review.
+
 Node Mailpit fetch alone is insufficient secret protection: redemption requests/reports may contain newly generated credentials. The draft now registers generated passwords, emailed action tokens, command-test PATs, authorization codes and token-endpoint access/ID/refresh values in the runner's private `.minted` inventory. Its writer rejects symlinks, hard links and unsafe ownership/modes; the file is never copied into artifacts. Local file-safety canaries and identity typecheck passed. Retained ZIP/gzip inspection with ten compressed-content canaries merged separately in [Dev #219](https://github.com/kelta-io/kn-dev/pull/219) after clean CI, including all136 Linux gate-tooling tests; its merge is991cfae87b595550799bb1012aaac2e9f608acf5. HTML reports/traces are currently excluded from retained output; enabling HTML with embedded compressed/base64 payloads would require additional inspection first. These local checks are not a deployed gate result.
 
 Mail retrieval now deduplicates the same credential across SMTP copies and excludes a previous credential when waiting for resend, allowing07's at-least-once delivery. First-message polling and the two-second auto-off observation still do not prove a durable consumer barrier or eventual logical uniqueness. Add logical-intent/Notify acceptance evidence plus a real queue/consumer progress barrier and bounded final mailbox observation. These remain known test gaps, not proof of R7/R12/R16.
