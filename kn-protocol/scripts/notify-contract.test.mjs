@@ -47,3 +47,18 @@ test('four English defaults validate with optional firstName and secret action l
     }
   }
 })
+
+
+test('notification work carries only the message ID and rejects mail content', () => {
+  const queued = ajv.compile(read('schemas/events/notify-email-queued.v1.schema.json'))
+  const message = { messageId: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c3003' }
+  assert.equal(queued(message), true)
+  for (const field of ['to', 'subject', 'html', 'text', 'variables', 'tenantId']) {
+    assert.equal(queued({ ...message, [field]: 'private' }), false)
+  }
+  assert.equal(queued({}), false)
+  assert.equal(queued({ messageId: 'not-a-uuid' }), false)
+  const definition = read(`${root}/collections/message-templates.json`)
+  assert.equal(definition.fields.find(field => field.name === 'variables').schema,
+    'https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json')
+})

@@ -131,7 +131,21 @@ channels:
     messages:
       auditEvent:
         $ref: '#/components/messages/auditEvent'
+  notifyEmailQueued:
+    address: kn.notify.email.queued.{tenantId}
+    description: Private work queue KN_NOTIFY (file storage, work-queue retention). The delivery worker claims the DB row under a lease; active leases defer redelivery, terminal/missing rows may ACK. The stream is provisioned by kn-notify migrate, never serve. Its max bytes are notify.stream.max-bytes.
+    parameters:
+      tenantId:
+        description: The queued message's tenant.
+    messages:
+      notifyEmailQueued:
+        $ref: '#/components/messages/notifyEmailQueued'
 operations:
+  publishNotifyEmailQueued:
+    action: send
+    channel:
+      $ref: '#/channels/notifyEmailQueued'
+    description: kn-notify's transactional outbox relay only; partitioned by tenant/message ID. Durable consumer kn-notify-delivery uses explicit ACK, lease+30s ack_wait, and the live delivery concurrency bound. SMTP is at-least-once across a crash after acceptance but before the terminal DB commit.
   publishRecordChanged:
     action: send
     channel:
@@ -205,6 +219,17 @@ components:
           tracestate:
             type: string
   messages:
+    notifyEmailQueued:
+      name: notifyEmailQueued
+      title: kn.notify.email.queued
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/notify-email-queued.v1.schema.json'
     recordChanged:
       name: recordChanged
       title: record.created, record.updated, record.deleted

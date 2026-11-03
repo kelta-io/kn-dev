@@ -361,3 +361,15 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["granteeTenantId"], "properties": {"granteeTenantId": {"type": "string", "format": "uuid"}}}
     since: p2/11
     examples: [examples/audit.platform-admin.revoked.json]
+  - eventType: kn.notify.email.queued
+    displayName: "Email queued"
+    description: "Private delivery work atomically committed with a notification message; IDs only, no outward mail event."
+    category: notify
+    payload: notify-email-queued.v1.schema.json
+    subject: kn.notify.email.queued.<tenantId>
+    stream: KN_NOTIFY
+    scope: tenant
+    producers: ["kn-notify"]
+    audit: false
+    since: p2/07
+    examples: [examples/notify-email-queued.json]
