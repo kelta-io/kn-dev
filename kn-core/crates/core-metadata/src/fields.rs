@@ -86,7 +86,7 @@ pub fn name_error(value: Option<&Value>, field: &str, reserved: bool) -> Option<
 pub fn resolve_type<'c>(catalog: &'c FieldTypeCatalog, input: &str) -> Option<&'c FieldTypeEntry> {
     catalog
         .resolve(input)
-        .filter(|e| e.is_active() && plan::column_type(e).is_some())
+        .filter(|e| e.is_active() && (e.computed || plan::column_type(e).is_some()))
 }
 
 /// [`resolve_type`], or the error on `field`: an inactive entry takes no new field (spec p2/05 →
@@ -428,13 +428,6 @@ impl DefaultsHook for FieldRules {
             let name = text(record, "name").unwrap_or_default().to_owned();
             let audit = !api && AUDIT_FIELDS.contains(&name.as_str());
             let mut errors = Vec::new();
-            // C6, C8.
-            match column_of(&name, "name") {
-                Ok(column) => {
-                    record.insert("columnName".into(), json!(column));
-                }
-                Err(error) => errors.push(*error),
-            }
             // R11, R12; spec p2/05: a tenant's own types too.
             let catalog = tenant_catalog(context.registry, tx).await?;
             let entry = match record.get("fieldType") {
@@ -450,6 +443,17 @@ impl DefaultsHook for FieldRules {
                 },
                 _ => None,
             };
+            // Computed output has no physical column or physical identifier-length limit.
+            if entry.is_some_and(|entry| entry.computed) {
+                record.insert("columnName".into(), Value::Null);
+            } else {
+                match column_of(&name, "name") {
+                    Ok(column) => {
+                        record.insert("columnName".into(), json!(column));
+                    }
+                    Err(error) => errors.push(*error),
+                }
+            }
             // C17.
             if let Some(entry) = entry {
                 let relationship = entry.relationship;

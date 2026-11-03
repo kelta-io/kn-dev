@@ -440,6 +440,11 @@ pub fn build(
             &|t| types.separator(t),
             content,
         ));
+        edges.extend(crate::formulas::reference_edges(
+            node,
+            content,
+            &types.separator("fields"),
+        ));
         let collection = types.collection(&node.kind);
         let (provenance, modified) = match provenance.get(&(node.kind.clone(), *id)) {
             Some((package, recorded)) => {

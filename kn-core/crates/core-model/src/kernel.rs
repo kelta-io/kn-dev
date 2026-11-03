@@ -445,6 +445,11 @@ fn fields() -> CollectionSpec {
                     ..field("picklist", "JSON")
                         .describe("Field-owned options or a shared global source, with optional dependency.")
                 },
+                FieldSpec {
+                    schema: Some("https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json".into()),
+                    ..field("formula", "JSON")
+                        .describe("Nonblank formula source and immutable logical return type; never a stored output.")
+                },
                 field("constraints", "JSON").describe("JSON validation constraints for the field."),
                 field("description", "STRING")
                     .max(500)
@@ -527,8 +532,10 @@ fn field_types() -> CollectionSpec {
                 field("description", "STRING")
                     .max(500)
                     .describe("What the type is for."),
+                field("computed", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Logical computed type without physical storage."),
                 field("storageType", "STRING")
-                    .required()
                     .one_of(&storage_types)
                     .describe("The storage type the field type is built on."),
                 field("storageConfig", "JSON")

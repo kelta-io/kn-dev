@@ -319,6 +319,14 @@ impl Pipeline {
         stored: Option<&Record>,
     ) -> Result<Record, WriteError> {
         let api = request.actor.is_api_caller();
+        let computed: Vec<FieldError> = body
+            .keys()
+            .filter(|name| collection.field(name).is_some_and(|field| field.entry.computed))
+            .map(|name| FieldError::new(name, "computed", "Computed formula attributes cannot be supplied"))
+            .collect();
+        if !computed.is_empty() {
+            return Err(WriteError::Validation(computed));
+        }
         // 1.
         if api && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));

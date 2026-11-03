@@ -40,7 +40,7 @@ pub const COLLECTION_KEYS: [&str; 7] = [
 ];
 
 /// The field keys a tenant may set.
-pub const FIELD_KEYS: [&str; 14] = [
+pub const FIELD_KEYS: [&str; 15] = [
     "name",
     "type",
     "displayName",
@@ -55,6 +55,7 @@ pub const FIELD_KEYS: [&str; 14] = [
     "systemMaintained",
     "typeConfig",
     "picklist",
+    "formula",
 ];
 
 /// The keys of a field's `reference`.
@@ -284,6 +285,7 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("systemMaintained", "systemMaintained"),
         ("typeConfig", "fieldTypeConfig"),
         ("picklist", "picklist"),
+        ("formula", "formula"),
     ] {
         if let Some(value) = field.get(key) {
             body.insert(attribute.into(), value.clone());

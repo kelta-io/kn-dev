@@ -103,7 +103,13 @@ pub(crate) fn table_of(tx: &Tx<'_, '_>, collection: &Collection) -> Result<Strin
 /// so a value a double cannot hold reads back exact (spec p2/05 D9).
 fn row_json(collection: &Collection) -> String {
     let mut columns = vec!["id".to_owned()];
-    columns.extend(collection.fields.iter().map(|f| f.column.clone()));
+    columns.extend(
+        collection
+            .fields
+            .iter()
+            .filter(|field| !field.entry.computed)
+            .map(|f| f.column.clone()),
+    );
     columns.dedup();
     let groups: Vec<String> = columns
         .chunks(50)
@@ -259,7 +265,7 @@ pub fn to_record(collection: &Collection, row: &str) -> Result<Record, WriteErro
         serde_json::from_str(row).map_err(|e| WriteError::Internal(format!("row of {}: {e}", collection.table())))?;
     let mut record = Record::new();
     record.insert("id".into(), row.get("id").cloned().unwrap_or(Value::Null));
-    for field in &collection.fields {
+    for field in collection.fields.iter().filter(|field| !field.entry.computed) {
         let value = row.get(&field.column).cloned().unwrap_or(Value::Null);
         let value = if value.is_null() {
             value
@@ -278,7 +284,7 @@ fn stored_fields(collection: &Collection) -> impl Iterator<Item = &Field> {
     collection
         .fields
         .iter()
-        .filter(move |f| Some(f.column.as_str()) != tenant)
+        .filter(move |f| !f.entry.computed && Some(f.column.as_str()) != tenant)
 }
 
 /// The record `id` of `collection`, `FOR UPDATE` when `lock`.

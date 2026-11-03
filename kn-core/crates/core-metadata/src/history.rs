@@ -75,7 +75,7 @@ pub fn tracked_fields(collection: &Collection) -> impl Iterator<Item = &str> {
     collection
         .fields
         .iter()
-        .filter(|f| !f.audit && !f.spec.server_only)
+        .filter(|f| !f.audit && !f.spec.server_only && !f.entry.computed)
         .map(|f| f.name())
 }
 
@@ -84,7 +84,7 @@ pub fn snapshot(collection: &Collection, record: &Record) -> Record {
     let server_only = collection.server_only();
     record
         .iter()
-        .filter(|(k, _)| !server_only.contains(k))
+        .filter(|(k, _)| !server_only.contains(k) && !collection.field(k).is_some_and(|field| field.entry.computed))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
 }

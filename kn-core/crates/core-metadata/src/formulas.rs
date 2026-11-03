@@ -379,3 +379,76 @@ mod tests {
         assert!(!compiled.is_readable("F4095", |field| field != "F0"));
     }
 }
+
+/// Compiler-derived restrict-delete edges for a field's config item form. Invalid prospective
+/// source has no edges here: the formula validator reports its structured compile diagnostics
+/// before that source can be persisted. This never scans string contents with a regex.
+pub fn reference_edges(
+    from: &crate::graph::NodeId,
+    item: &serde_json::Map<String, serde_json::Value>,
+    separator: &str,
+) -> Vec<crate::graph::Edge> {
+    use crate::graph::{Edge, NodeId};
+    if from.kind != "fields" {
+        return Vec::new();
+    }
+    let Some(owner) = item.get("collectionId").and_then(serde_json::Value::as_str) else {
+        return Vec::new();
+    };
+    let Some(expression) = item
+        .get("formula")
+        .and_then(|formula| formula.get("expression"))
+        .and_then(serde_json::Value::as_str)
+    else {
+        return Vec::new();
+    };
+    let limits = Limits {
+        max_expression_bytes: 1_048_576,
+        ..Limits::default()
+    };
+    let Ok(refs) = Engine::default().extract_field_refs(expression, limits) else {
+        return Vec::new();
+    };
+    refs.into_iter()
+        .map(|field| Edge {
+            from: from.clone(),
+            to: NodeId::new("fields", &format!("{owner}{separator}{field}")),
+            platform: false,
+            path: "/formula/expression".to_owned(),
+            on_delete: core_model::OnDelete::Restrict,
+            // Source existence/cycles belong to the formula validator, with FORMULA_INVALID
+            // diagnostics. Generic graph guards still enforce restrict-delete and key references.
+            required: false,
+            missing: false,
+            by_key: true,
+        })
+        .collect()
+}
+
+mod options;
+mod rules;
+pub use options::FormulaOptions;
+pub use rules::bind;
+
+mod evaluate;
+pub use evaluate::FormulaResults;
+
+#[cfg(test)]
+mod reference_tests {
+    #![allow(clippy::expect_used)]
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn config_reference_edges_come_from_ast_not_literals_and_stay_in_the_owner() {
+        let from = crate::graph::NodeId::new("fields", "samples.Total");
+        let item = json!({"collectionId":"samples","formula":{"expression":"IF(true, Amount, Hidden, Amount) + LEN('NotAField')","returnType":"NUMBER"}});
+        let edges = reference_edges(&from, item.as_object().expect("fixture object"), ".");
+        assert_eq!(
+            edges.iter().map(|edge| edge.to.key.as_str()).collect::<Vec<_>>(),
+            ["samples.Amount", "samples.Hidden"]
+        );
+        assert!(edges.iter().all(|edge| edge.from == from
+            && edge.on_delete == core_model::OnDelete::Restrict
+            && edge.path == "/formula/expression"));
+    }
+}

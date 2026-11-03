@@ -40,7 +40,14 @@ const NOT_ON_TENANT: [&str; 3] = ["relationship", "aliases", "masking"];
 const SERVER_ONLY_STORAGE: [StorageType; 3] = [StorageType::Reference, StorageType::Bytes, StorageType::Vector];
 
 /// Defined by their keys, columns and indexes: fixed after create (item 4).
-const STORAGE_ATTRIBUTES: [&str; 5] = ["key", "storageType", "storageConfig", "companions", "unique"];
+const STORAGE_ATTRIBUTES: [&str; 6] = [
+    "computed",
+    "key",
+    "storageType",
+    "storageConfig",
+    "companions",
+    "unique",
+];
 
 /// The `field-types` rules.
 #[derive(Clone, Copy, Debug, Default)]
@@ -104,6 +111,9 @@ fn tenant_row_errors(before: Option<&Record>, after: &Record) -> Vec<FieldError>
     if before.is_none() && !is_tenant_key(key) {
         errors.push(invalid("key", "A tenant field type's key starts with CUSTOM_"));
     }
+    if after.get("computed").and_then(Value::as_bool) == Some(true) {
+        errors.push(invalid("computed", "Computed field types are supplied by the platform"));
+    }
     for attribute in NOT_ON_TENANT {
         if !value(after, attribute).is_null() {
             errors.push(invalid(
@@ -159,10 +169,11 @@ fn tenant_row_errors(before: Option<&Record>, after: &Record) -> Vec<FieldError>
 }
 
 /// The attributes of a `field-types` row that are entry attributes (not the audit fields).
-const ENTRY_ATTRIBUTES: [&str; 16] = [
+const ENTRY_ATTRIBUTES: [&str; 17] = [
     "key",
     "displayName",
     "description",
+    "computed",
     "storageType",
     "storageConfig",
     "validation",
