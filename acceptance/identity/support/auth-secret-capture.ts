@@ -1,5 +1,24 @@
 /** Private runner instrumentation only. No Playwright runtime import across suite installs. */
-import type { BrowserContext, Request, Response } from '@playwright/test';
+// Structural event surfaces keep each suite independently installable. Even a type-only
+// import from another suite would require that suite's node_modules during typechecking.
+interface CapturedRequest {
+  url(): string;
+  headers(): Record<string, string>;
+  postData(): string | null;
+}
+interface CapturedResponse {
+  url(): string;
+  headersArray(): Promise<Array<{ name: string; value: string }>>;
+  body(): Promise<Buffer>;
+}
+interface CapturedContext {
+  on(event: 'request', listener: (request: CapturedRequest) => void): unknown;
+  on(event: 'response', listener: (response: CapturedResponse) => void): unknown;
+  off(event: 'request', listener: (request: CapturedRequest) => void): unknown;
+  off(event: 'response', listener: (response: CapturedResponse) => void): unknown;
+  cookies(): Promise<Array<{ name: string; value: string }>>;
+  close(): Promise<void>;
+}
 import { beginRunSecretCapture, markRunSecretCaptureIncomplete, registerRunSecret } from './run-secrets';
 
 const BODY_LIMIT = 64 * 1024, PENDING_LIMIT = 64, VALUE_LIMIT = 4096;
@@ -33,7 +52,7 @@ export function captureCookies(header: string, save: (value: string) => void): v
   for (const match of header.matchAll(/(?:^|;\s*)(?:__Secure-)?kn_rt=([^;\r\n]*)/g)) if (match[1]) save(match[1]);
 }
 
-export function captureAuthSecrets(context: BrowserContext): AuthSecretCapture {
+export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture {
   if (!process.env.KN_GATE_SECRETS) return { finish: async () => {} };
   const complete = beginRunSecretCapture();
   const pending = new Set<Promise<void>>(), seen = new Set<string>();
@@ -56,7 +75,7 @@ export function captureAuthSecrets(context: BrowserContext): AuthSecretCapture {
     pending.add(task);
     void task.then(() => pending.delete(task));
   };
-  const request = (req: Request): void => {
+  const request = (req: CapturedRequest): void => {
     try {
       const rawUrl = req.url(); bounded(rawUrl);
       const url = new URL(rawUrl);
@@ -81,7 +100,7 @@ export function captureAuthSecrets(context: BrowserContext): AuthSecretCapture {
       }
     } catch { fail(); }
   };
-  const response = (res: Response): void => {
+  const response = (res: CapturedResponse): void => {
     let relevant = false;
     try { relevant = endpoint.test(new URL(res.url()).pathname); } catch { fail(); return; }
     if (!relevant) return;

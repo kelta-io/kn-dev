@@ -274,8 +274,8 @@ runner. Tests use actual deflated credential canaries, nested archives, corrupti
 
 UI setup sign-in, automatic page contexts and manual contexts also register dynamic OAuth
 request codes/verifiers/refresh tokens/client secrets, JSON token responses and rotated
-`kn_rt` cookies in the private inventory. The shared observer imports Playwright types only;
-it never loads another suite's Playwright runtime. It drains in-flight captures at teardown
+`kn_rt` cookies in the private inventory. The shared observer uses framework-independent structural interfaces;
+it requires neither the types nor the runtime of another suite's Playwright installation. It drains in-flight captures at teardown
 under a5s total bound. Failed/incomplete capture leaves a private `.minted.incomplete` or
 pending `.capture-*` marker: the scanner exits2 before any hit report and releases no output.
 The inventory is read with O_NOFOLLOW and verified0600/owned/single-link, bounded32MiB;

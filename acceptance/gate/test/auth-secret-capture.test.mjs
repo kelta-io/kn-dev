@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
-// Only resolve the helper's framework-free sibling. Playwright type imports disappear at
-// runtime; importing another suite's Playwright install here must never become necessary.
+// Only resolve the helper's framework-free sibling. Neither Playwright types nor its
+// runtime may depend on another suite's installation.
 const hooks = registerHooks({ resolve(specifier, context, next) {
   if (specifier === './run-secrets' && context.parentURL?.endsWith('/auth-secret-capture.ts'))
     return next('./run-secrets.ts', context);
