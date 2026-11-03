@@ -124,6 +124,9 @@ pub async fn payload_too_large(
         .headers_mut()
         .insert(header::CONNECTION, HeaderValue::from_static("close"));
     response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// `405 METHOD_NOT_ALLOWED` (R3, C3): the routes' method fallback.
