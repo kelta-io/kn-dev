@@ -107,7 +107,7 @@ def main():
             raise d.Problem('candidate preparation requires a first-attempt main dispatch')
         request = parse(os.environ.get('KN_CANDIDATE_REQUEST', ''), service_set(d.ROOT, 2))
         # The existing CLI checks all source graphs, native/browser CI, actual checkouts,
-        # artifacts, Cargo metadata, Node/WASM bytes and actual immutable OCI metadata.
+        # artifacts, Cargo metadata, installed Node bytes and actual immutable OCI metadata.
         if d.main(arguments(request, d.ROOT)) != 0:
             raise d.Problem('authoritative candidate construction failed')
         path = d.ROOT / OUTPUT

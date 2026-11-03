@@ -3,7 +3,7 @@
 A source candidate is an exact, unreleased composition, not an integration verdict or release.
 The existing `scripts/distribution.py candidate` command verifies the complete source graph,
 successful main-source CI and actual checkouts, current publisher artifacts, actual OCI
-manifest/config labels and digests, exported dependency metadata, and Node/Formula evidence.
+manifest/config labels and digests, exported dependency metadata, and installed Node evidence.
 Its registry verification never substitutes a push log for immutable registry metadata.
 
 When a local credential cannot read private GHCR metadata, manually dispatch the main-branch
@@ -29,4 +29,6 @@ compare the retained request to the intended exact source graph, and check the r
 Commit it under `candidates/` through normal reviewed, clean-CI changes. The separate milestone
 workflow then verifies the candidate again before starting either topology. Preparation is
 not deployed acceptance: integration, secret scanning, cleanup seals and the approved release
-order remain required before tags/releases.
+order remain required before tags/releases. Formula native/WASM producer and exact SDK-asset
+proofs are verified separately with `scripts/candidate_formula.py` and must be bound to the
+same selected Core/Web SDK commits in milestone evidence; this wrapper does not replace them.
