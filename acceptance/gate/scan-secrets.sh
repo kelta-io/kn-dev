@@ -43,12 +43,4 @@ trap 'rm -f "$patterns"' EXIT
 if [[ -f "$file.minted" ]]; then grep -v '^$' "$file.minted" >>"$patterns" || true; fi
 [[ -s "$patterns" ]] || die "$file holds no password or token"
 
-hits=0
-while IFS= read -r -d '' hit; do
-  printf 'secret-scan: a secret is in %s\n' "$hit"
-  hits=$((hits + 1))
-done < <(grep -rlFZ --binary-files=text -f "$patterns" -- "$@" || true)
-if ((hits > 0)); then
-  printf 'secret-scan: %s file(s) hold a secret of this run\n' "$hits" >&2
-  exit 1
-fi
+python3 "$(dirname "${BASH_SOURCE[0]}")/scan-output.py" "$patterns" "$@"

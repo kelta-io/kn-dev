@@ -145,7 +145,7 @@ exclusion until the probe format has a tag.
 | `fixtures.out`, `fixtures.log` | gate.sh | `fixtures.sh`'s stdout (empty) and its steps on stderr |
 | `<suite>/list.json`, `<suite>/list.err` | gate.sh | `playwright test --list --reporter=json` with the plan's arguments, before the suites run |
 | `cases.json` | `verdict.mjs resolve` | before the suites run (R4): every listed case, gate, later-phase or excluded, and the problems found already |
-| `<suite>/results.json`, `<suite>/run.log` | gate.sh | the suite's Playwright JSON report (`PLAYWRIGHT_JSON_OUTPUT_NAME`) and its `line` reporter output (`--reporter=json,line`), with the plan's arguments, `--retries=0` among them. No HTML report or trace: they are compressed, so the secret scan could not read them |
+| `<suite>/results.json`, `<suite>/run.log` | gate.sh | the suite's Playwright JSON report (`PLAYWRIGHT_JSON_OUTPUT_NAME`) and its `line` reporter output (`--reporter=json,line`), with the plan's arguments, `--retries=0` among them. HTML reports and traces are not copied into the retained run directory. |
 | `<suite>/<script>.out`, `.err`, `.rc` | gate.sh | a probe's stdout, its stderr and its exit code |
 | `verdict.json`, `summary.md` | `verdict.mjs verdict` | after the last suite: the run's verdict and its Markdown summary (failed cases first) |
 | `logs/<container>.log` | gate.sh | after the verdict: every container of the stack's project, with timestamps |
@@ -263,7 +263,14 @@ tokens and for every token `env.sh` minted (it appends them to `KN_GATE_SECRETS.
 `GATE_PG_PASSWORD` is not searched for: it is the stack's public dev value (`postgres`, also the
 name of the database service, its image and its containers), not a secret of the run.
 It prints `secret-scan: a secret is in <file>` for each hit, never the secret, and exits `1` on
-a hit, `0` on none, `2` on a usage error or an unsafe fixtures file.
+a hit, `0` on none, `2` on a usage error or an incomplete scan. `scan-output.py` also inspects
+ZIP and gzip contents by signature, including nested compressed members, without extracting
+them. A hit reports the outer file only. This does not enable retaining additional reports.
+Encrypted, corrupt or unreadable archives, output symlinks and secret-bearing output paths
+fail closed: no output leaves the runner. Inspection is bounded to 128 MiB per file/member,
+512 MiB total bytes read/expanded, 10,000 archive entries and four compression layers;
+exceeding a bound fails the run rather than skipping content. Python 3 is installed in the
+runner. Tests use actual deflated credential canaries, nested archives, corruption and limits.
 
 ## The runner image
 

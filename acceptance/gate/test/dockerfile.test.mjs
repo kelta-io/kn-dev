@@ -23,7 +23,7 @@ describe("the runner Dockerfile", () => {
 
   test("installs the tools the probe scripts need", () => {
     const apt = code.match(/apt-get install -y --no-install-recommends ([^\\\n]+)/)[1].trim().split(/\s+/);
-    for (const tool of ["postgresql-client", "jq", "curl", "openssl", "apache2-utils"]) assert.ok(apt.includes(tool), `${tool} is installed`);
+    for (const tool of ["postgresql-client", "jq", "curl", "openssl", "apache2-utils", "python3"]) assert.ok(apt.includes(tool), `${tool} is installed`);
     assert.match(code, /^COPY --from=docker-cli \/usr\/local\/bin\/docker /m);
     assert.match(code, /^COPY --from=compose \/docker-compose \/usr\/local\/lib\/docker\/cli-plugins\/docker-compose$/m);
   });

@@ -19,7 +19,7 @@ FROM ${PLAYWRIGHT_IMAGE}
 # 16), jq, curl, openssl, htpasswd (apache2-utils); script, tar and GNU coreutils and sed are in
 # the base image.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends postgresql-client jq curl openssl apache2-utils \
+  && apt-get install -y --no-install-recommends postgresql-client jq curl openssl apache2-utils python3 \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=compose /docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
