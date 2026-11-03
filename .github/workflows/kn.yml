@@ -33,5 +33,5 @@ jobs:
     secrets:
       KN_DEPLOY_KEYS: |
         ${{ secrets.KN_DEPLOY_KEYS }}
-        kn-notify
+        ${{ secrets.KN_NOTIFY_DEPLOY_KEY != '' && 'kn-notify' || '' }}
         ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
