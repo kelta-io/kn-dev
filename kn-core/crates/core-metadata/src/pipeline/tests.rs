@@ -289,6 +289,7 @@ async fn system_definition_rows_refuse_api_writes(pool: PgPoolOptions, connect: 
 #[sqlx::test(migrations = false)]
 async fn data_and_log_kinds_write_no_version_or_config_event(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
+    let revision = count(&f.tdb, "SELECT revision FROM authz_revision").await;
     for name in ["gadgets", "entries"] {
         let a = f.create(&f.user(), name, json!({"name": "a"})).await.unwrap();
         assert_eq!(a.version, None);
@@ -297,6 +298,11 @@ async fn data_and_log_kinds_write_no_version_or_config_event(pool: PgPoolOptions
     }
     assert_eq!(count(&f.tdb, "SELECT count(*) FROM record_version").await, 0);
     assert!(config_events(&events(&f.tdb).await).is_empty());
+    assert_eq!(
+        count(&f.tdb, "SELECT revision FROM authz_revision").await,
+        revision,
+        "data/log writes never advance configuration authorization"
+    );
 }
 
 /// C11: every kind emits the record-change event.

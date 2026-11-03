@@ -48,6 +48,7 @@ pub struct BuildTicket {
     tenant: TenantId,
     epoch: u64,
     watermark: Generation,
+    build_epoch: u64,
 }
 
 impl BuildTicket {
@@ -67,6 +68,7 @@ struct Installed<T> {
 #[derive(Debug)]
 struct TenantState<T> {
     watermark: Generation,
+    build_epoch: u64,
     usable: bool,
     installed: Option<Installed<T>>,
     served_metadata: Option<MetadataVersion>,
@@ -76,6 +78,7 @@ impl<T> Default for TenantState<T> {
     fn default() -> Self {
         Self {
             watermark: Generation::default(),
+            build_epoch: 0,
             usable: false,
             installed: None,
             served_metadata: None,
@@ -141,6 +144,7 @@ impl<T> Snapshots<T> {
         if let Ok(mut state) = self.state.write() {
             let tenant = state.tenants.entry(tenant).or_default();
             tenant.watermark = tenant.watermark.max(generation);
+            tenant.build_epoch = tenant.build_epoch.saturating_add(1);
             tenant.usable = false;
         }
     }
@@ -152,10 +156,15 @@ impl<T> Snapshots<T> {
         if !state.follower_ready {
             return None;
         }
+        let current = state.tenants.get(&tenant)?;
+        if current.build_epoch == u64::MAX {
+            return None;
+        }
         Some(BuildTicket {
             tenant,
             epoch: state.epoch,
-            watermark: state.tenants.get(&tenant)?.watermark,
+            watermark: current.watermark,
+            build_epoch: current.build_epoch,
         })
     }
 
@@ -183,7 +192,8 @@ impl<T> Snapshots<T> {
         let Some(tenant) = state.tenants.get_mut(&ticket.tenant) else {
             return false;
         };
-        if metadata.generation < ticket.watermark
+        if ticket.build_epoch != tenant.build_epoch
+            || metadata.generation < ticket.watermark
             || metadata.generation < tenant.watermark
             || tenant.served_metadata != Some(metadata)
             || tenant
@@ -363,5 +373,23 @@ mod tests {
         assert_eq!(snapshots.with_current(a, pair, |v| *v), None);
         assert_eq!(snapshots.with_current(b, pair, |v| *v), Some(false));
         assert_eq!(snapshots.with_current(tenant(), pair, |v| *v), None);
+    }
+
+    #[test]
+    fn a_standard_config_invalidation_cancels_work_before_durable_notification_arrives() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        let old = metadata(4, 1);
+        install(&snapshots, tenant, old, true);
+        let old_work = snapshots.begin_build(tenant).unwrap();
+        // A profiles/fields event has a metadata version, not the shared tenant revision.
+        // Invalidate immediately while the authoritative revision notification is in flight.
+        snapshots.invalidate(tenant, Generation::default());
+        assert!(!snapshots.publish(old_work, old, true));
+        assert_eq!(snapshots.with_current(tenant, old, |v| *v), None);
+        let current = metadata(5, 2);
+        install(&snapshots, tenant, current, false);
+        assert_eq!(snapshots.with_current(tenant, current, |v| *v), Some(false));
     }
 }
