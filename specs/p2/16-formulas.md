@@ -320,11 +320,13 @@ return types and explicit samples with recursive numeric precision-loss rejectio
 Remaining: validate/merge [SDK #34](https://github.com/kelta-io/kn-sdk-web/pull/34)'s actual
 generated consumer, typed resource metadata and decimal currency-control fixes (CI pending).
 Its catalog is unchanged from SDK33; its older verified WASM remains explicitly intermediate.
-[Protocol #72](https://github.com/kelta-io/kn-protocol/pull/72) prepares the actual merged
-Shell32 component snapshot, followed by Core's installed catalog. After that source alignment,
+[Protocol #72](https://github.com/kelta-io/kn-protocol/pull/72) merged the actual Shell32
+component snapshot as `e3511a1eb69566307b9c6b769b6b923a4109d0bf`; its installed Core
+consumer [#89](https://github.com/kelta-io/kn-core/pull/89) is awaiting clean native CI. After that source alignment,
 refresh the six WASM files from the selected coherent Core main source with successful native
 and exact-WASM runs and independent byte/provenance proof. Align the remaining consumers and
-run real deployed API/UI acceptance. [Dev #225](https://github.com/kelta-io/kn-dev/pull/225) prepares three real UI cases,
+run real deployed API/UI acceptance. [Dev #225](https://github.com/kelta-io/kn-dev/pull/225) merged three real UI cases as
+`90fbb89ba344504e88298734f20e75bf2183a8a9` after clean type/discovery CI,
 including currency-companion precision preservation; typechecks/discovery do not prove runtime.
  The cumulative Phase 2
 gate has not run. Final source candidates must be verified again at their selected commits;
