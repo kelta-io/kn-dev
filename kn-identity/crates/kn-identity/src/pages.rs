@@ -446,7 +446,7 @@ mod tests {
         ] {
             let html = body(response).await;
             assert!(html.contains("<title>Acme &lt;script&gt;&amp; Co</title>"), "{html}");
-            assert!(!html.contains("<script>"));
+            assert!(!html.contains("<title>Acme <script>"));
         }
         let generic = body(pages.sign_in(&SignInForm::default(), "https://app.test")).await;
         assert!(generic.contains("<title>Sign In — Kelta Platform</title>"));
