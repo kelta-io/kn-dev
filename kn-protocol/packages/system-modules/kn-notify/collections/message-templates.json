@@ -1,0 +1,81 @@
+{
+  "name": "message-templates",
+  "displayName": "Message templates",
+  "description": "Tenant email templates; packaged defaults may be overridden with version history.",
+  "table": "message_template",
+  "naturalKey": [
+    "key",
+    "locale"
+  ],
+  "displayField": "name",
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "fields": [
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+      }
+    },
+    {
+      "name": "locale",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 35,
+        "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+      }
+    },
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 200
+      }
+    },
+    {
+      "name": "description",
+      "type": "TEXT",
+      "validation": {
+        "maxLength": 2000
+      }
+    },
+    {
+      "name": "subject",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 500
+      }
+    },
+    {
+      "name": "html",
+      "type": "TEXT",
+      "required": true,
+      "validation": {
+        "maxLength": 524288
+      }
+    },
+    {
+      "name": "text",
+      "type": "TEXT",
+      "validation": {
+        "maxLength": 524288
+      }
+    },
+    {
+      "name": "variables",
+      "type": "JSON",
+      "required": true,
+      "description": "Object JSON Schema; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots."
+    }
+  ]
+}

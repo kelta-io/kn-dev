@@ -45,8 +45,8 @@
       "name": "Password changed",
       "description": "Sent after a user's password changes.",
       "subject": "Your {{ tenant.name }} password was changed",
-      "html": "<!doctype html><html><body><h2>Password changed</h2><p>Hi {{ firstName }},</p><p>The password for your {{ tenant.name }} account was just changed.</p><p>If this wasn't you, contact your administrator immediately.</p><p>When: {{ changedAt }}</p></body></html>",
-      "text": "Password changed\n\nHi {{ firstName }},\n\nThe password for your {{ tenant.name }} account was just changed.\n\nIf this wasn't you, contact your administrator immediately.\n\nWhen: {{ changedAt }}",
+      "html": "<!doctype html><html><body><h2>Password changed</h2><p>Hi {{ firstName|default('there') }},</p><p>The password for your {{ tenant.name }} account was just changed.</p><p>If this wasn't you, contact your administrator immediately.</p><p>When: {{ changedAt }}</p></body></html>",
+      "text": "Password changed\n\nHi {{ firstName|default('there') }},\n\nThe password for your {{ tenant.name }} account was just changed.\n\nIf this wasn't you, contact your administrator immediately.\n\nWhen: {{ changedAt }}",
       "variables": {
         "type": "object",
         "required": ["changedAt"],
@@ -58,8 +58,8 @@
       "locale": "en",
       "name": "User invite",
       "subject": "You're invited to {{ tenant.name }}",
-      "html": "<!doctype html><html><body><h2>Welcome to {{ tenant.name }}</h2><p>Hi {{ firstName }},</p><p><a href=\"{{ actionUrl }}\">Accept invite</a></p><p>This invitation expires at {{ expiresAt }}.</p></body></html>",
-      "text": "Welcome to {{ tenant.name }}\n\nHi {{ firstName }},\n\n{{ actionUrl }}\n\nThis invitation expires at {{ expiresAt }}.",
+      "html": "<!doctype html><html><body><h2>Welcome to {{ tenant.name }}</h2><p>Hi {{ firstName|default('there') }},</p><p><a href=\"{{ actionUrl }}\">Accept invite</a></p><p>This invitation expires at {{ expiresAt }}.</p></body></html>",
+      "text": "Welcome to {{ tenant.name }}\n\nHi {{ firstName|default('there') }},\n\n{{ actionUrl }}\n\nThis invitation expires at {{ expiresAt }}.",
       "variables": {
         "type": "object",
         "required": ["actionUrl", "expiresAt"],
