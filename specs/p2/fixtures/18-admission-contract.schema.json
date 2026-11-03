@@ -1,0 +1,480 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:kn:draft:p2:18:admission",
+  "title": "Draft internal contract shapes, NOT published API",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/preauth"
+    },
+    {
+      "$ref": "#/$defs/postauth"
+    },
+    {
+      "$ref": "#/$defs/contextCreate"
+    },
+    {
+      "$ref": "#/$defs/contextRenew"
+    },
+    {
+      "$ref": "#/$defs/context"
+    },
+    {
+      "$ref": "#/$defs/closeThrough"
+    },
+    {
+      "$ref": "#/$defs/decision"
+    },
+    {
+      "$ref": "#/$defs/recoveryEvidence"
+    }
+  ],
+  "$defs": {
+    "preauth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contextId",
+        "sequence",
+        "closedThrough",
+        "policyRevision",
+        "timeoutMs",
+        "method",
+        "surface",
+        "path",
+        "kind",
+        "clientIp",
+        "loginGet"
+      ],
+      "properties": {
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "closedThrough": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "policyRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 5000
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "OPTIONS"
+          ]
+        },
+        "surface": {
+          "enum": [
+            "app",
+            "issuer",
+            "global"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/"
+        },
+        "kind": {
+          "const": "preauth"
+        },
+        "clientIp": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 45
+        },
+        "loginGet": {
+          "type": "boolean"
+        }
+      }
+    },
+    "postauth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contextId",
+        "sequence",
+        "closedThrough",
+        "policyRevision",
+        "timeoutMs",
+        "method",
+        "surface",
+        "path",
+        "kind",
+        "tenantId",
+        "userId"
+      ],
+      "properties": {
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "closedThrough": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "policyRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 5000
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "OPTIONS"
+          ]
+        },
+        "surface": {
+          "enum": [
+            "app",
+            "issuer",
+            "global"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/"
+        },
+        "kind": {
+          "const": "postauth"
+        },
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "userId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "contextCreate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "incarnationId"
+      ],
+      "properties": {
+        "kind": {
+          "const": "context-create"
+        },
+        "incarnationId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "contextRenew": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "contextId"
+      ],
+      "properties": {
+        "kind": {
+          "const": "context-renew"
+        },
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "contextId",
+        "clockEpoch",
+        "lifetimeMs",
+        "window",
+        "renewAfterMs"
+      ],
+      "properties": {
+        "kind": {
+          "const": "context"
+        },
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "clockEpoch": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "lifetimeMs": {
+          "const": 60000
+        },
+        "window": {
+          "const": 4096
+        },
+        "renewAfterMs": {
+          "const": 20000
+        }
+      }
+    },
+    "closeThrough": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "contextId",
+        "realm",
+        "closedThrough"
+      ],
+      "properties": {
+        "kind": {
+          "const": "close-through"
+        },
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "realm": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "ip"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "tenantId"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "tenant"
+                },
+                "tenantId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          ]
+        },
+        "closedThrough": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "contextId",
+        "sequence",
+        "policyRevision",
+        "decision",
+        "limitingKey",
+        "burst",
+        "remaining",
+        "retryAfterMs"
+      ],
+      "properties": {
+        "kind": {
+          "const": "decision"
+        },
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "policyRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "decision": {
+          "enum": [
+            "allow",
+            "deny"
+          ]
+        },
+        "limitingKey": {
+          "enum": [
+            "none",
+            "generic-ip",
+            "login-ip",
+            "tenant",
+            "user"
+          ]
+        },
+        "burst": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "remaining": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "retryAfterMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "recoveryEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "generation",
+        "stage",
+        "reason",
+        "clockEpoch",
+        "ledgerGeneration",
+        "headsScanned",
+        "scanComplete",
+        "maxDebtNs",
+        "conservativeElapsedNs",
+        "oldDispatchesFenced"
+      ],
+      "properties": {
+        "kind": {
+          "const": "recovery-evidence"
+        },
+        "generation": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "stage": {
+          "enum": [
+            "closed",
+            "fenced",
+            "anchored",
+            "scanned",
+            "draining",
+            "active"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "unknown-clock-continuity"
+          ]
+        },
+        "clockEpoch": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "ledgerGeneration": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "headsScanned": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "scanComplete": {
+          "type": "boolean"
+        },
+        "maxDebtNs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,127})$"
+            },
+            "denominator": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,127}$"
+            }
+          }
+        },
+        "conservativeElapsedNs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,127})$"
+            },
+            "denominator": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,127}$"
+            }
+          }
+        },
+        "oldDispatchesFenced": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

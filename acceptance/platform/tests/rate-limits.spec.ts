@@ -230,8 +230,7 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
       E,
       P,
       L,
-      "edge.rate-limit.sync-interval-ms",
-      "edge.rate-limit.member-ttl-ms",
+      "edge.rate-limit.admission-timeout-ms",
       "edge.rate-limit.max-active-keys",
       "edge.rate-limit.idle-seconds",
     ]) {

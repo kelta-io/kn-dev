@@ -30,5 +30,15 @@ reporting remains advisory until a separately reviewed contract says otherwise.
 
 Next: complete the synchronous spec/contracts and acceptance/fault map, obtain independent
 security review, then request the remaining concrete product decisions and full implementation
-approval. Implementation must use a session distinct from the reference extractor. Tags and
-releases remain held until the complete Phase2 gate passes twice fresh on both topologies.
+approval. Implementation must use a session distinct from the reference extractor. Per Craig’s subsequent 2026-11-03 decision, larger coherent milestones may be tagged and
+released after their integration tests pass. This draft alone is not a release milestone.
+
+## Clock-recovery availability decision — 2026-11-03
+
+Craig explicitly approved temporary admission denial when clock continuity is unknown,
+preservation of existing debt, and resumption only when recovery is provably safe. Reduced
+availability during that exceptional recovery window is accepted. The technical closure
+specifies a fenced frozen-ledger maximum-debt drain and exact exit/accounting conditions.
+Only this window's lower-throughput obligation is amended; overspend/security and original
+normal-operation/cardinality/fault oracles remain. This does not decide D1–D3 or approve the
+entire security spec, technical implementation or unrun tests.
