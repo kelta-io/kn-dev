@@ -716,9 +716,12 @@ async fn oversized_public_request_keeps_the_normal_jsonapi_resource_path(
     );
     let body = json_response(response).await;
     assert_eq!(body["errors"][0]["code"], "PAYLOAD_TOO_LARGE");
-    assert_eq!(body["meta"]["path"], "/api/notify/email-messages");
+    assert_eq!(
+        body["errors"][0]["meta"]["path"],
+        "/api/notify/email-messages"
+    );
     assert!(
-        body["meta"]["requestId"]
+        body["errors"][0]["meta"]["requestId"]
             .as_str()
             .is_some_and(|id| !id.is_empty())
     );
