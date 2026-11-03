@@ -272,6 +272,20 @@ fail closed: no output leaves the runner. Inspection is bounded to 128 MiB per f
 exceeding a bound fails the run rather than skipping content. Python 3 is installed in the
 runner. Tests use actual deflated credential canaries, nested archives, corruption and limits.
 
+UI setup sign-in, automatic page contexts and manual contexts also register dynamic OAuth
+request codes/verifiers/refresh tokens/client secrets, JSON token responses and rotated
+`kn_rt` cookies in the private inventory. The shared observer uses framework-independent structural interfaces;
+it requires neither the types nor the runtime of another suite's Playwright installation. It drains in-flight captures at teardown
+under a5s total bound. Failed/incomplete capture leaves a private `.minted.incomplete` or
+pending `.capture-*` marker: the scanner exits2 before any hit report and releases no output.
+The inventory is read with O_NOFOLLOW and verified0600/owned/single-link, bounded32MiB;
+responses are decoded only up to64KiB, with64 pending reads, bounded object traversal and
+4096 distinct values per context. Playwright owns transport buffering and has no portable
+streaming response API; these bounds apply to collector decoding, not a claim of network-
+buffer enforcement. Portable canaries exercise delayed responses, rotation, capture failure,
+timeout, encoded credentials and private-inventory alias rejection. A portable coverage check prevents UI tests from bypassing the captured fixture or manual-context factory. This tooling does not establish deployed acceptance.
+
+
 ## The runner image
 
 Built by `gate.sh prepare` from the kn-dev root (the context `Dockerfile.dockerignore` narrows
@@ -338,3 +352,10 @@ Before pulling or starting a stack, the runner requires successful, nonempty ima
 production. It never substitutes inherited images on exporter failure or pulls a partial
 list. Failed container enumeration/inspection prevents a provenance receipt. Phase2 runners
 receive `MAILPIT_URL=http://mailpit:8025` alongside their exact pinned image environment.
+
+## Separate milestone evidence
+
+[Completed-source milestones](../milestones/README.md) reuse evaluator/runner primitives
+under an explicit allowlisted host opt-in, with closed wrappers and distinct result kinds.
+They do not satisfy this complete phase gate. Unset mode still requires its checked p<n> list;
+the official verdict tool rejects milestone manifests, resolved cases and run/aggregate kinds.

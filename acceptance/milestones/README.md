@@ -1,0 +1,44 @@
+# Completed-source milestone integration
+
+This namespace produces partial integration evidence, never an official phase gate.
+The `Completed source milestone integration` workflow is manual, main-only and rejects
+workflow retries. It requires a tracked phase2 **source-candidate** distribution with verified
+publisher/source/dependency evidence and digest-only images. It builds no applications.
+The pinned existing runner machinery provides fixtures, Mailpit, isolation, digest checks,
+secret scanning and cleanup. Official `p1.yaml` and future complete `p2.yaml` remain separate.
+
+The only approved selection name is `formula-picklist-notify`. Its closed wrapper is
+`{milestone, selection}`; `selection` uses the existing gate-list shape. Shared optional
+`files`, `config` and `fixture` selectors stay inside the suite directory and the existing
+fixture mappings. `milestone` declares its exact allowed slices, untested work, one or two
+fresh runs per topology, and the SHA256 of a checked frozen discovery file. Every declared slice must have at least
+one eligible frozen and recorded case on each topology; exclusions cannot erase its coverage. Both topology
+reports must have one source/test/distribution/selection cohort. A pair requires the existing
+strict two-consecutive-run merge. Retrying a selected test or hiding a selected skip fails.
+
+Preparation intentionally requires reviewed, real discovery. A complete checked manifest
+and snapshot are not generated from guessed counts. Once every selected fixture/test lands:
+
+1. Record the actual selected counts in the wrapper with KN_PHASE2 and KN_SLICES unset.
+2. Run `node acceptance/gate/milestone.mjs freeze --list acceptance/milestones/formula-picklist-notify.yaml --out acceptance/milestones/formula-picklist-notify.cases.json`.
+3. Review every case ID/tag, record the file SHA256 in the wrapper, commit both, and run
+   `milestone.mjs counts --list acceptance/milestones/formula-picklist-notify.yaml`.
+4. Dispatch the milestone workflow with the real committed candidate path. Missing selected
+   fixtures, tests, manifests, provenance or discovery are failures, never skipped evidence.
+
+The host opt-in is `KN_GATE_PHASE=2 KN_GATE_MILESTONE=formula-picklist-notify` with
+`KN_GATE_DISTRIBUTION=candidates/<actual-file>.yaml`. Unset mode still requires the complete
+phase list. Milestone mode refuses local images and uncommitted acceptance inputs. Outputs
+live under `out/milestones/formula-picklist-notify/`; each result is `kind: milestone-run`,
+and the aggregate is `kind: milestone`. Evaluation first writes passed:false; only a strict
+host receipt after actual secret scan and bounded cleanup can seal it. That receipt binds
+manifest/discovery, run/topology, cohort and the exact evaluation hash. A missing private fixture inventory is an incomplete scan, never a successful seal.
+The official verdict CLI rejects both result kinds,
+the wrapper, and milestone resolved cases. No intermediate `kind: run` result is retained.
+
+The generic runner is prepared first. Final checked selection/discovery is held until the
+picklist UI and Notify conformance/fixture producers are complete. No integration has run
+and no pass or release is claimed by the tooling change.
+
+The [official execution-ordering follow-up](../../specs/p2/milestones/official-gate-execution-seal-followup.md)
+remains required for Phase39/full-phase acceptance; milestone sealing does not fix it silently.

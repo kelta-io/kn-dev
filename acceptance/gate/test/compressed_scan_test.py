@@ -2,6 +2,7 @@ import contextlib
 import gzip
 import importlib.util
 import io
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -117,6 +118,50 @@ class CompressedScan(unittest.TestCase):
         code, output, _ = self.scan({'a-secret': SECRET, 'z-broken': b'PK\x03\x04bad'})
         self.assertEqual(code, 2)
         self.assertEqual(output, '')
+
+    def test_dynamic_capture_failure_or_unfinished_observer_blocks_all_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixtures = root / 'fixtures.env'
+            patterns = root / 'patterns'
+            patterns.write_bytes(SECRET + b'\n')
+            output = root / 'out'
+            output.mkdir()
+            (output / 'trace').write_bytes(SECRET)
+            for suffix in ('.minted.incomplete', '.capture-canary'):
+                marker = Path(str(fixtures) + suffix)
+                marker.write_text('capture incomplete')
+                with patch.dict(os.environ, {'KN_GATE_SECRETS': str(fixtures)}):
+                    code, stdout, stderr = self.invoke(patterns, output)
+                self.assertEqual(code, 2)
+                self.assertEqual(stdout, '')
+                self.assertNotIn('capture-canary', stderr)
+                marker.unlink()
+            patterns.write_bytes(SECRET + b'\nKN_GATE_SECRET_CAPTURE_INCOMPLETE\n')
+            self.assertEqual(self.invoke(patterns, output)[0], 2)
+
+    def test_dynamic_inventory_is_scanned_and_unsafe_aliases_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixtures = root / 'fixtures.env'
+            minted = Path(str(fixtures) + '.minted')
+            patterns = root / 'patterns'
+            patterns.write_bytes(b'base-fixture-canary\n')
+            minted.write_bytes(SECRET + b'\n')
+            minted.chmod(0o600)
+            output = root / 'out'
+            output.mkdir()
+            (output / 'trace.zip').write_bytes(zipped(SECRET))
+            with patch.dict(os.environ, {'KN_GATE_SECRETS': str(fixtures)}):
+                self.assertEqual(self.invoke(patterns, output)[0], 1)
+                minted.chmod(0o644)
+                self.assertEqual(self.invoke(patterns, output)[0], 2)
+                minted.unlink()
+                minted.symlink_to(patterns)
+                self.assertEqual(self.invoke(patterns, output)[0], 2)
+                minted.unlink()
+                os.link(patterns, minted)
+                self.assertEqual(self.invoke(patterns, output)[0], 2)
 
 
 if __name__ == '__main__':

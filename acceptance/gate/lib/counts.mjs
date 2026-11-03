@@ -12,11 +12,11 @@ import { testsOf } from "./run.mjs";
  * Runs `npx playwright test --list --reporter=json` for one entry in <root>/<dir> and returns the
  * report. Nothing runs: --list only loads the test files. A load error is an InputError.
  */
-export function listWithPlaywright(root, suite, env) {
+export function listWithPlaywright(root, suite, env, extraArgs = []) {
   const childEnv = { ...process.env, ...env };
   delete childEnv.KN_SLICES;
   delete childEnv.PLAYWRIGHT_JSON_OUTPUT_NAME;
-  const args = ["playwright", "test", "--list", "--reporter=json", ...selectionOf(suite)];
+  const args = ["playwright", "test", "--list", "--reporter=json", ...selectionOf(suite), ...extraArgs];
   const run = spawnSync("npx", args, { cwd: path.join(root, suite.dir), env: childEnv, encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 });
   const tail = (text) => String(text ?? "").trim().split("\n").slice(-20).join("\n");
   if (run.error) throw new InputError(`suite ${suite.id}: cannot run npx playwright in ${suite.dir}: ${run.error.message}`);
