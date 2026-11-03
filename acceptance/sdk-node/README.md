@@ -56,3 +56,24 @@ from preflight and transport it privately into the runner, then recheck its boun
 checksum/provenance before execution. This change does not distribute Actions
 credentials to the runner or alter the official phase list. That transport and the
 final reviewed artifact/cohort remain required before milestone execution.
+
+For a named milestone, the trusted host now prepares private custody before starting suites:
+
+```sh
+python3 scripts/node_sdk_bundle.py --distribution candidates/<reviewed>.yaml --output <new-private-directory>
+```
+
+The host still performs authenticated exact-main-CI, publisher/current-attempt and artifact
+membership checks. Its closed receipt retains the complete canonical candidate hash, selected
+SDK commit and Node run/artifact IDs, actual runtime checkout/main-history proofs, publisher
+Node proof and archive provenance. This receipt is a trusted-host custody record, **not a
+signature or a replacement for authoritative host verification**. The host directly copies the
+owned700 directory/600 files into the runner's private tmpfs and retains the nonsecret receipt.
+
+The runner uses `--prepared <private-directory>` alongside its separately selected distribution.
+It rejects missing/mixed/tampered/unsafe files, revalidates exact identities, proof fields and
+archive bytes, then installs a private verified byte copy offline. It never creates an Actions
+client or receives a GitHub/deploy/npm credential. The SDK tool Python modules and their hashed
+requirements are runner tooling; the runner image builds no SDK/application package. Those tool
+inputs now participate in the runner image cache key. A missing bundle fails the selected probe;
+no real manifest, count freeze or live pass is supplied by this transport change.

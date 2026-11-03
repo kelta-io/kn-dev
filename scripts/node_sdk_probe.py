@@ -27,14 +27,14 @@ class ProbeFailure(Problem):
 CHECKS = {'Node HTTP/PAT/ETag', 'CLI generation/check', 'strict NodeNext without DOM or React'}
 
 
-def verified_archive(data, sources, directory):
+def verified_archive(data, sources, directory, evidence=None):
     """No npm/Node/package execution is permitted in this verification stage."""
     if schema_problems(data) or data.get('mode') != 'source-candidate' or data.get('phase') != 2:
         raise Problem('installed Node probe requires a valid phase2 source candidate')
     sdk = data['libraries'].get('kn-sdk-web')
     if not sdk or sdk['repo'] != 'kelta-io/kn-sdk-web':
         raise Problem('installed Node probe requires the selected SDK source')
-    sources.candidate_ci(sdk['repo'], sdk['commit'], 'typescript-browser')
+    source_ci = sources.candidate_ci(sdk['repo'], sdk['commit'], 'typescript-browser')
     ref = data['candidate']['nodeSdk']
     files = sources.candidate_artifact('node', sdk['repo'], sdk['commit'], ref['runId'], ref['artifactId'])
     proof = object_of(files, 'node-proof.json')
@@ -47,7 +47,10 @@ def verified_archive(data, sources, directory):
         raise Problem('installed Node artifact proof differs from candidate source or checks')
     archive = directory / 'sdk-node.tgz'
     archive.write_bytes(files['sdk-node.tgz'])
-    verify_archive(archive, sdk['commit'], proof.get('checksum', ''))
+    metadata = verify_archive(archive, sdk['commit'], proof.get('checksum', ''))
+    if evidence is not None:
+        evidence.update(sourceCi=source_ci, nodeProof=proof,
+                        artifactSourceCi=object_of(files, 'source-ci-proof.json'), archive=metadata)
     return archive
 
 
@@ -86,11 +89,16 @@ def command(args, *, cwd, env, timeout):
     return completed.stdout
 
 
-def run(data, sources, root=ROOT, environment=None, execute=command):
+def run(data, sources, root=ROOT, environment=None, execute=command, prepared=None):
     environment = os.environ if environment is None else environment
     with tempfile.TemporaryDirectory(prefix='kn-installed-sdk-') as temporary:
         directory = Path(temporary)
-        archive = verified_archive(data, sources, directory)
+        if prepared is None:
+            archive = verified_archive(data, sources, directory)
+        else:
+            from node_sdk_bundle import verify_prepared
+            archive = directory / 'sdk-node.tgz'
+            archive.write_bytes(verify_prepared(data, prepared))
         env = consumer_environment(environment, directory)
         env['KN_SDK_NODE_COMMIT'] = data['libraries']['kn-sdk-web']['commit']
         compiler = root / 'acceptance/metadata-contract/node_modules/typescript/bin/tsc'
@@ -118,13 +126,17 @@ def run(data, sources, root=ROOT, environment=None, execute=command):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--distribution', required=True, type=Path)
+    parser.add_argument('--prepared', type=Path, help='private trusted-host bundle; runner performs no Actions calls')
     args = parser.parse_args()
     try:
         data = load_file(args.distribution)
         # Existing strict Actions transport validates main history, exact CI checkout,
         # publisher/current attempt and artifact membership before archive execution.
-        with tempfile.TemporaryDirectory(prefix='kn-node-source-') as cache:
-            print(run(data, LiveSources(Path(cache))), end='')
+        if args.prepared is not None:
+            print(run(data, None, prepared=args.prepared), end='')
+        else:
+            with tempfile.TemporaryDirectory(prefix='kn-node-source-') as cache:
+                print(run(data, LiveSources(Path(cache))), end='')
         return 0
     except ProbeFailure as error:
         print('FAIL installed Node SDK real Core probe (stage: ' + error.stage + ')', file=sys.stderr)
