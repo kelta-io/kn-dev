@@ -137,6 +137,52 @@ old credential, which is a safe partial effect to document/test. Never claim Pos
 and SMTP commit atomically. Independent security review must approve this new narrowing
 boundary and its test map before the spec is presented as technically ready.
 
+Independent Next-only review identified the following required refinements. These are part of
+the proposed design, not passing implementation evidence:
+
+- LAST_PLATFORM_ADMIN validation covers the complete prospective write set, including earlier
+  writes, cascades, user/tenant status changes and grant changes. Two removals cannot each
+  reuse the same initial count. Compute the exact final effective-admin predicate under the
+  global guard before narrowing, or reject an uncomputable plan. Every effective-admin-changing
+  writer participates. Test two-of-two removal in one batch and mixed user-disable/revoke.
+- A narrowed TenantTx has one immutable target scope; it cannot be rebound for another item.
+  Cross-tenant work loops separate tenant transactions under rule4, without claiming atomic
+  multi-tenant completion. Existing legitimate platform operations remain labelled PlatformTx
+  operations; sorted guards do not create a general multi-tenant tenant-DML capability.
+- The SDK's reviewed TenantTx DDL session can ordinarily elevate for closed DDL operations,
+  and the underlying app session remains a NOINHERIT member of the platform role. Narrowing
+  is a Rust capability/role-reset boundary, not revocation of SQL-role membership or protection
+  from arbitrary malicious service SQL. Narrowed security-write transactions must explicitly
+  refuse DDL. Do not remove ordinary DDL support globally. Any workflow genuinely needing
+  both prepared security DML and DDL needs a separately reviewed typed write plan before
+  being declared supported; it must not silently bypass this restriction or split an atomic
+  request. Preserve the physical TxId rather than calling a constructor that allocates a new
+  one. Test cancellation at every reset/binding await and actual advisory-lock retention.
+- Trusted CallerAdmission replaces *all* late caller platform-grant reads, including Core
+  GrantHolders hooks. It binds actor tenant/user, action, target tenant, request/write-plan
+  identity and deadline while preserving Actor::User. Equal user UUIDs in different tenants
+  are different subjects. No second pool acquisition or caller refresh occurs under the
+  target guard. Retry can reuse admission only for that same bounded request/action; a new
+  command requires fresh admission. Test caller revocation on both sides of A.
+- The coordination version includes a nonreusable incarnation as well as its monotonic
+  generation; it cannot be tenant-edited, imported or reverted as configuration. Missing rows,
+  generation overflow and mismatched incarnations fail closed. Disaster restore/recreation
+  requires quiescence, a new incarnation and invalidation of restored outstanding credential
+  capabilities before readiness; an old backup cannot silently become a current bridge.
+- Use an audited, reserved two-int advisory-lock class distinct from existing bigint user,
+  global and DDL locks; a prefix/hash in the same full bigint space is not a disjoint namespace.
+  Hash collisions within the metadata class only serialize unrelated tenants. Proofs retain
+  the real tenant identity, and tests cover collisions and lock-domain independence.
+- Existing Identity now() intentionally uses transaction-start time. Add a distinct fresh DB
+  clock helper for expiry after metadata/user lock waits; never change existing now() users
+  silently. Bind the admitted password-policy snapshot to the target tenant and request
+  deadline, including tightening during hashing. Missing/malformed policy or clock cannot
+  relax enforcement. Test both lock-wait expiry and target-policy isolation.
+
+Still required before approval: verify the restricted DDL/write-plan envelope against actual
+Core workflows, finish the queue/delivery barrier, complete the executable test map and obtain
+the required independent security/spec review. No same-session Rust implementation is allowed.
+
 ### Required retained-evidence and delivery-barrier work
 
 Node Mailpit fetch alone is insufficient secret protection: redemption requests/reports may contain newly generated credentials. The draft now registers generated passwords, emailed action tokens, command-test PATs, authorization codes and token-endpoint access/ID/refresh values in the runner's private `.minted` inventory. Its writer rejects symlinks, hard links and unsafe ownership/modes; the file is never copied into artifacts. Local file-safety canaries and identity typecheck passed. Retained ZIP/gzip inspection with ten compressed-content canaries merged separately in [Dev #219](https://github.com/kelta-io/kn-dev/pull/219) after clean CI, including all136 Linux gate-tooling tests; its merge is991cfae87b595550799bb1012aaac2e9f608acf5. HTML reports/traces are currently excluded from retained output; enabling HTML with embedded compressed/base64 payloads would require additional inspection first. These local checks are not a deployed gate result.
