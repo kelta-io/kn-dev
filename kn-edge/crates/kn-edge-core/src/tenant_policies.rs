@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::audit;
 use crate::authz::{self, Policies};
 use crate::clients::{CallError, CoreApi};
 use crate::errors::EdgeError;
@@ -453,28 +454,47 @@ impl TenantPolicies {
     /// Both policy sets use the same bound entities and current profile grant names. The
     /// principal cache contributes identity/status and the separate trusted admin fact only.
     pub fn check(&self, platform: &Policies, route: &Route, principal: &Principal, amr: &str) -> Result<(), EdgeError> {
+        let refused = |reason: &str| {
+            audit::authz_error(&route.id, reason);
+            EdgeError::AccessDenied
+        };
         if !self.connected() {
-            return Err(EdgeError::AccessDenied);
+            return Err(refused("tenant policy transport disconnected"));
         }
-        let state = self.state.read().map_err(|_| EdgeError::AccessDenied)?;
-        let entry = state.tenants.get(&principal.tenant_id).ok_or(EdgeError::AccessDenied)?;
-        let compiled = entry.compiled.as_ref().ok_or(EdgeError::AccessDenied)?;
-        if !state.ready || !entry.usable || compiled.generation < entry.minimum || principal.status != "ACTIVE" {
-            return Err(EdgeError::AccessDenied);
+        let state = self
+            .state
+            .read()
+            .map_err(|_| refused("tenant policy state lock unavailable"))?;
+        let entry = state
+            .tenants
+            .get(&principal.tenant_id)
+            .ok_or_else(|| refused("tenant policy entry missing"))?;
+        let compiled = entry
+            .compiled
+            .as_ref()
+            .ok_or_else(|| refused("tenant policy snapshot missing"))?;
+        if !state.ready || !entry.usable || compiled.generation < entry.minimum {
+            return Err(refused(&format!(
+                "tenant policy snapshot unusable: ready={}, usable={}, installed={}, minimum={}, tenant_epoch={}, follower_epoch={}",
+                state.ready, entry.usable, compiled.generation, entry.minimum, entry.epoch, state.epoch
+            )));
+        }
+        if principal.status != "ACTIVE" {
+            return Err(refused("tenant policy principal inactive"));
         }
         let profile = principal
             .profile_id
             .and_then(|id| compiled.profiles.get(&id))
-            .ok_or(EdgeError::AccessDenied)?;
+            .ok_or_else(|| refused("tenant policy current principal profile missing"))?;
         if !profile.permissions.contains("API_ACCESS") {
             return Err(EdgeError::InsufficientPermissions("API_ACCESS".into()));
         }
         let (request, entities) = compiled
             .request(principal, route, amr)
-            .map_err(|_| EdgeError::AccessDenied)?;
+            .map_err(|_| refused("tenant policy request binding refused"))?;
         let platform_result = platform
             .with_set(|set| authz::evaluate_request(set, &request, &entities))
-            .ok_or(EdgeError::AccessDenied)?;
+            .ok_or_else(|| refused("platform route policy snapshot unavailable"))?;
         authz::verdict_result(route, platform_result)?;
         authz::verdict_result(route, authz::evaluate_request(&compiled.policies, &request, &entities))
     }
@@ -564,6 +584,38 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::testing::{self, FakeCore};
+
+    #[tokio::test]
+    async fn closed_admission_logs_bounded_state_without_principal_or_policy_contents() {
+        let fixture = Fixture::new().await;
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(5, &["API_ACCESS", "SYNTHETIC_ROUTE"]));
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert_eq!(fixture.policies.version(fixture.tenant).unwrap().0, 5);
+        assert_eq!(fixture.check(), Ok(()));
+        fixture.policies.invalidate(fixture.tenant, 6).unwrap();
+        let logs = testing::capture_logs(|| {
+            assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+        });
+        assert!(logs.contains("authz.error"));
+        assert!(logs.contains("tenant policy snapshot unusable"));
+        assert!(logs.contains("installed=5, minimum=6"));
+        for excluded in [
+            fixture.tenant.to_string(),
+            fixture.profile.to_string(),
+            fixture.principal.user_id.to_string(),
+            "SYNTHETIC_ROUTE".into(),
+            "permit(".into(),
+        ] {
+            assert!(!logs.contains(&excluded));
+        }
+        fixture.policies.set_test_connected(false);
+        let logs = testing::capture_logs(|| {
+            assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+        });
+        assert!(logs.contains("tenant policy transport disconnected"));
+    }
 
     struct Fixture {
         core: Arc<FakeCore>,
