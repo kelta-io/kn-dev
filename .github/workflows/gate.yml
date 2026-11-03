@@ -93,8 +93,10 @@ jobs:
               raise SystemExit('distribution must exist inside this checkout')
           subprocess.run(['git', 'ls-files', '--error-unmatch', '--', str(path)], check=True)
           phase = os.environ['KN_GATE_PHASE']
-          if not (root / 'acceptance' / 'gate' / f'p{phase}.yaml').is_file():
+          gate_list = Path('acceptance/gate') / f'p{phase}.yaml'
+          if gate_list.is_symlink() or not gate_list.is_file():
               raise SystemExit('complete checked gate list is not available')
+          subprocess.run(['git', 'ls-files', '--error-unmatch', '--', str(gate_list)], check=True)
           PYTHON
       - name: Candidate metadata Rust toolchain
         if: inputs.phase == '2' || startsWith(inputs.distribution, 'candidates/')

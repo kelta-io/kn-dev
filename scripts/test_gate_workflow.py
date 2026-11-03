@@ -43,6 +43,8 @@ class GateSelectionTest(unittest.TestCase):
         result = self.select('2', 'candidates/phase-2.yaml')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('complete checked gate list', result.stderr)
+        (self.root / 'acceptance/gate/p2.yaml').write_text('untracked fixture\n')
+        self.assertNotEqual(self.select('2', 'candidates/phase-2.yaml').returncode, 0)
         self.track('acceptance/gate/p2.yaml')
         self.assertEqual(self.select('2', 'candidates/phase-2.yaml').returncode, 0)
 
