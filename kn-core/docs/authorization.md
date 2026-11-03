@@ -107,3 +107,14 @@ Public cases remain the 14 executable specs in kn-dev acceptance/authz; none is 
 for P2/14 yet. No settle budget, deadline, route/body/tenant assertion or denied case is relaxed.
 No production fault/debug API is added. Final source-graph exact-commit CI and the joint04+14
 distribution gate remain mandatory; no Phase2 release/tag is created here.
+
+The integration candidate explicitly wires the production Core record Engine, access stage,
+common user-write hook, collection definition API, settings API evidence bridge, permission
+reports and internal tenant edge-document feed to one controller. The existing settings
+subscription starts as a supervised before-ready follower after its own initial-load latch;
+it invalidates synchronously on observed loss and before relevant config handlers. Recovery
+captures the local loss epoch before checking the connected transport and authoritative SQL,
+so a later disconnect cannot be undone by an old reload completion. The tenant policy feed
+checks internal-token authentication before parsing/querying and requires an unambiguous,
+bounded minGeneration plus the authoritative revision head. This candidate still needs full
+CI and the edge/realtime/two-replica integration rows above; it is not an acceptance result.

@@ -159,10 +159,16 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         internal_token,
         segments,
     } = wiring;
+    let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(
+        db.clone(),
+        (*registry).clone(),
+        nats.clone(),
+    ));
     let outbox = Outbox::new();
     let emitter = settings::emitter(outbox.clone(), &nats, &settings);
     let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
-    let hooks = wiring::hooks(&registry, &settings, &grants).map_err(|problems| problems.join("; "))?;
+    let hooks = wiring::hooks_with_authorization(&registry, &settings, &grants, &authorization)
+        .map_err(|problems| problems.join("; "))?;
     // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
     let quotas = Quotas::new(db.clone(), settings.clone());
     let pipeline =
@@ -180,17 +186,23 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         settings::relay(&settings),
     ));
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
-    let auth = Authenticator::new(verifier, tenants.clone(), db.clone());
-    let engine = Engine::new(pipeline.clone(), collections.clone());
+    let auth = Authenticator::new(verifier, tenants.clone(), db.clone()).with_authorization(authorization.clone());
+    let engine = Engine::new(pipeline.clone(), collections.clone()).with_metadata_source(authorization.clone());
     let realtime = realtime::service(
-        RecordGate::new(auth.clone(), db.clone()),
+        RecordGate::new(auth.clone(), db.clone()).with_authorization(authorization.clone()),
         engine.clone(),
         db.clone(),
         settings.clone(),
         tenants.clone(),
     );
     let dispatcher = realtime::follow(
-        settings::follow_quotas(settings::dispatcher(&settings, &tenants, &collections), &quotas),
+        settings::follow_authorization(
+            settings::follow_quotas(
+                settings::authorization_dispatcher(&settings, &tenants, &collections, &authorization),
+                &quotas,
+            ),
+            &authorization,
+        ),
         &registry,
         &realtime,
     );
@@ -222,11 +234,12 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             tenants: tenants.clone(),
             settings: settings.clone(),
             dispatcher: dispatcher.clone(),
-        }),
+        })
+        .with_authorization(authorization.clone()),
         InternalState::new(db.clone(), internal_token.clone()),
-        edge::internal::EdgeState::new(db.clone(), internal_token),
+        edge::internal::EdgeState::new(db.clone(), internal_token).with_authorization(authorization.clone()),
         RecordsState::new(
-            RecordGate::new(auth.clone(), db.clone()),
+            RecordGate::new(auth.clone(), db.clone()).with_authorization(authorization.clone()),
             engine,
             db.clone(),
             settings.clone(),
@@ -236,8 +249,15 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
-    let (settings_load, settings_events) =
-        settings::tasks(nats.clone(), settings.clone(), tenants, collections, quotas, dispatcher);
+    let (settings_load, settings_events) = settings::tasks_with_authorization(
+        nats.clone(),
+        settings.clone(),
+        tenants,
+        collections,
+        quotas,
+        dispatcher,
+        Some(authorization),
+    );
     let (realtime_startup, realtime_background) = realtime.tasks(nats.clone(), settings::broadcast(&settings));
     let fallback_settings = settings.clone();
     let too_large_settings = settings.clone();
@@ -269,7 +289,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             let relay = relay.clone();
             async move { relay.run(cancel).await.map_err(BoxError::from) }
         }))
-        .background_task(settings_events)
+        .before_ready_task(settings_events)
         .health_check(lifecycle::nats_health(nats.clone()));
     for task in realtime_startup {
         service = service.startup_task(task);

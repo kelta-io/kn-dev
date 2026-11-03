@@ -83,12 +83,25 @@ pub fn bind(
     settings: &Settings,
     grants: &Grants,
 ) -> HooksBuilder {
+    bind_authorization(builder, registry, settings, grants, None)
+}
+
+fn bind_authorization(
+    builder: HooksBuilder,
+    registry: &SystemCollectionRegistry,
+    settings: &Settings,
+    grants: &Grants,
+    authorization: Option<&Arc<core_authz::runtime::TenantAuthorization>>,
+) -> HooksBuilder {
     let references = ReferenceGuard::new(Arc::new(core_settings::definitions::DefinitionRows::new(
         settings.clone(),
     )));
     let builder = builder.access_every(
         core_authz::records::COLLECTION_PERMISSION,
-        Arc::new(core_authz::CollectionPermission),
+        match authorization {
+            Some(authorization) => Arc::new(core_authz::records::CedarPermission(authorization.clone())),
+            None => Arc::new(core_authz::CollectionPermission),
+        },
     );
     let builder = references.bind_delete_guards(SystemDefinitionGuard::bind(builder), registry);
     let builder = core_settings::hooks::bind(builder, settings);
@@ -109,6 +122,17 @@ pub fn bind(
 /// declared platform resource (C21).
 pub fn hooks(registry: &SystemCollectionRegistry, settings: &Settings, grants: &Grants) -> Result<Hooks, Vec<String>> {
     bind(Hooks::builder(), registry, settings, grants).build(&|name| is_bindable(registry, name))
+}
+
+/// Production hooks require the lifecycle-owned Cedar bundle for every ordinary user write.
+pub fn hooks_with_authorization(
+    registry: &SystemCollectionRegistry,
+    settings: &Settings,
+    grants: &Grants,
+    authorization: &Arc<core_authz::runtime::TenantAuthorization>,
+) -> Result<Hooks, Vec<String>> {
+    bind_authorization(Hooks::builder(), registry, settings, grants, Some(authorization))
+        .build(&|name| is_bindable(registry, name))
 }
 
 #[cfg(test)]

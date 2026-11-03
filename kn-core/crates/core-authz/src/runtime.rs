@@ -111,6 +111,10 @@ impl TenantAuthorization {
             return Err(refused("authorization transport changed during resynchronization"));
         }
         for tenant in tenants {
+            if !tenant.is_routable() {
+                self.invalidate(tenant.id, Generation::default());
+                continue;
+            }
             if !self.rebuild(&tenant.scope()).await? && tenant.is_routable() {
                 return Err(refused(
                     "authorization publication invalidated during resynchronization",
@@ -131,6 +135,10 @@ impl TenantAuthorization {
         };
         let current = core_tenancy::reads::tenant(&self.db, tenant).await.map_err(refused)?;
         if let Some(tenant) = current {
+            if !tenant.is_routable() {
+                self.invalidate(tenant.id, Generation::default());
+                return Ok(());
+            }
             if !self.rebuild(&tenant.scope()).await? && tenant.is_routable() {
                 return Err(refused("authorization publication invalidated during reload"));
             }
