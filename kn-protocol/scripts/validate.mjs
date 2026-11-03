@@ -30,6 +30,7 @@
 //      collection type schema, and the collection meta-schema's examples compile alone.
 
 import { catalogProblems } from './component-catalog.mjs'
+import { compileStandalone } from './standalone-schema.mjs'
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -450,7 +451,7 @@ for (const [where, schema, file] of configTypeSchemas) {
       const alone = new Ajv2020({ strict: true, strictTypes: false, strictRequired: false })
       addFormats(alone)
       alone.addVocabulary(KN_VOCABULARY)
-      alone.compile(schema)
+      compileStandalone(alone, schema)
     } catch (e) {
       fail(where, `does not compile: ${e.message}`)
     }

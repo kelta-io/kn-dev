@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import Ajv from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
+import { compileStandalone } from './standalone-schema.mjs'
 const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))
 const ajv = new Ajv({ strict: false })
 addFormats(ajv)
@@ -100,4 +101,25 @@ test('GET projections allow exact sparse fields while POST guarantees the comple
   const record = ajv.compile({ $ref: `${schema.$id}#/$defs/recordIdentifier` })
   assert.equal(record({ type: `a${'b'.repeat(99)}`, id }), true)
   assert.equal(record({ type: 'invalid_collection', id }), false)
+})
+
+
+test('published template schema resolves its embedded recursive resource and rejects nested invalid schemas', () => {
+  const schema = read('schemas/config/types/message-templates.v1.schema.json')
+  const validator = new Ajv({ strict: false, allErrors: true })
+  addFormats(validator)
+  const check = compileStandalone(validator, schema)
+  const row = { key: 'sample', locale: 'en', name: 'Sample', subject: 'Hello', html: '<p>Hello</p>', variables: {
+    type: 'object', properties: { owner: { type: 'object', properties: { name: { type: 'string' } } } },
+  } }
+  assert.equal(check(row), true, JSON.stringify(check.errors))
+  const invalidType = structuredClone(row)
+  invalidType.variables.properties.owner.properties.name.type = 'arbitrary'
+  assert.equal(check(invalidType), false)
+  const forbiddenReference = structuredClone(row)
+  forbiddenReference.variables.properties.owner.properties.name.$ref = 'https://example.invalid/schema'
+  assert.equal(check(forbiddenReference), false)
+  const incomplete = structuredClone(schema)
+  delete incomplete.$defs
+  assert.throws(() => compileStandalone(new Ajv({ strict: false }), incomplete), /resolve reference/)
 })

@@ -182,6 +182,9 @@ Location or event, and returns Cache-Control:no-store. Generated types and the J
 operation inventory include this contract. Native/WASM/stack validation remains implementation
 work; publishing these contracts is not an execution pass.
 
-The package and field-type metadata schemas are the exact Core85 generator output. Generated
-config type copies for the new kernel attributes will follow the actual runtime Core producer;
-they are not edited by hand in this contract increment.
+The package and field-type metadata schemas and published kernel config types are exact Core87
+generator output from Core merge `82cd5ed9ab372cb87059d272d0b7a53455bce36c`. Fields expose the typed formula configuration; field types expose computed
+storage semantics. Generated schema copies are consumed from the actual producer rather than
+edited by hand. Standalone validation registers only each compound document's embedded `$id`
+resources before compiling, so recursive setting schemas retain their full validation without
+recursive resolver expansion or external schema fetches.

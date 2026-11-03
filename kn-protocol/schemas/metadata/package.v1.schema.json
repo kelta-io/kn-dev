@@ -5279,6 +5279,7 @@
         "db",
         "events",
         "flows",
+        "formula",
         "history",
         "jobs",
         "metadata",
@@ -5354,6 +5355,18 @@
     {
       "collection": "field-types",
       "records": [
+        {
+          "active": true,
+          "aliases": [
+            "formula"
+          ],
+          "computed": true,
+          "description": "Read-only record-local expression; no stored output column.",
+          "displayName": "Formula",
+          "key": "FORMULA",
+          "renderer": "formula",
+          "search": "none"
+        },
         {
           "active": true,
           "aliases": [
@@ -8578,6 +8591,92 @@
             "maximum": 10000,
             "minimum": 1,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "formula",
+          "default": 65536,
+          "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+          "exposure": "admin",
+          "key": "formula.max-expression-bytes",
+          "label": "Formula expression byte limit",
+          "protected": false,
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "formula",
+          "default": 512,
+          "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+          "exposure": "admin",
+          "key": "formula.max-nesting",
+          "label": "Formula nesting limit",
+          "protected": false,
+          "schema": {
+            "maximum": 512,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "formula",
+          "default": 1000000,
+          "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+          "exposure": "admin",
+          "key": "formula.max-evaluation-steps",
+          "label": "Formula evaluation work limit",
+          "protected": false,
+          "schema": {
+            "maximum": 10000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "formula",
+          "default": 1048576,
+          "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+          "exposure": "admin",
+          "key": "formula.max-output-bytes",
+          "label": "Formula output byte limit",
+          "protected": false,
+          "schema": {
+            "maximum": 16777216,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "formula",
+          "default": "UTC",
+          "description": "UTC, a fixed offset or an IANA name from the shared formula engine pinned timezone database.",
+          "exposure": "admin",
+          "key": "formula.time-zone",
+          "label": "Formula time zone",
+          "protected": false,
+          "schema": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string",
+            "x-kn-check": "formula-time-zone"
           }
         }
       ],
