@@ -5,6 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+// Global natural keys accept both tenant underscores and system hyphens (protocol typeName).
+fn source_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(),Some(c) if c.is_ascii_lowercase())
+        && name.len() <= 100
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-'))
+}
+
 fn yes() -> bool {
     true
 }
@@ -86,6 +94,9 @@ impl Picklist {
         if self.values.is_some() == self.global.is_some() {
             return Some("Picklist requires exactly one of values or global".into());
         }
+        if self.global.as_deref().is_some_and(|name| !source_name(name)) {
+            return Some("Global picklist name must use the collection-name grammar".into());
+        }
         if self.global.is_some() && self.restricted.is_some() {
             return Some("Global picklists do not allow local overrides".into());
         }
@@ -95,6 +106,9 @@ impl Picklist {
             return Some(error);
         }
         if let Some(dependency) = &self.dependency {
+            if !crate::registry::is_field_name(&dependency.field) {
+                return Some("Controller must use the field-name grammar".into());
+            }
             for values in dependency.mapping.values() {
                 let mut seen = BTreeSet::new();
                 if values.iter().any(|v| !seen.insert(v)) {
@@ -227,6 +241,8 @@ mod tests {
         for value in [
             json!({"values":[],"global":"x"}),
             json!({"global":"x","restricted":true}),
+            json!({"global":""}),
+            json!({"values":[],"dependency":{"field":"bad.field","mapping":{}}}),
             json!({"values":[{"value":"same"},{"value":"same"}]}),
             json!({"values":[{"value":"x","color":"red"}]}),
         ] {
