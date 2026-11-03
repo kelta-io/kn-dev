@@ -53,8 +53,13 @@ RUN --mount=type=secret,id=github_token,required=false \
       git config --global url.git@github.com:.insteadOf https://github.com/; \
     fi; \
     find . -path './target' -prune -o -type f -exec touch {} +; \
-    cargo build --release --locked --bin kn \
+    cargo metadata --locked --all-features --format-version 1 > /candidate-cargo-metadata.json \
+    && cargo build --release --locked --bin kn \
     && cp target/release/kn /kn
+
+# Build-only source-candidate graph; excluded from the final runtime image.
+FROM scratch AS candidate-metadata
+COPY --from=build /candidate-cargo-metadata.json /cargo-metadata.json
 
 # busybox's static wget, run by the compose healthcheck: the image has no shell, and Kubernetes
 # probes need nothing inside it.
