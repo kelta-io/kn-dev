@@ -16,6 +16,8 @@ CONTRACTS = {
              {'sdk-node.tgz', 'node-proof.json', 'source-ci-proof.json'}),
     'rust': ('.github/workflows/source-candidate.yml', 'image-candidate',
              {'image-proof.json', 'source-ci-proof.json', 'metadata/cargo-metadata.json'}),
+    'web': ('.github/workflows/source-candidate.yml', 'image-candidate',
+            {'image-proof.json', 'source-ci-proof.json', 'metadata/pnpm-lock.yaml'}),
 }
 
 
@@ -83,7 +85,7 @@ class Artifacts:
         jobs = self.actions.pages(f'actions/runs/{run_id}/jobs', 'jobs')
         if any(job.get('status') != 'completed' or job.get('conclusion') not in ('success', 'skipped') for job in jobs):
             raise Problem('candidate publisher has unfinished or unsuccessful jobs')
-        job_name = 'candidate / candidate' if kind == 'rust' and repo != 'kelta-io/kn-dev' else 'candidate'
+        job_name = 'candidate / candidate' if kind in ('rust', 'web') and repo != 'kelta-io/kn-dev' else 'candidate'
         selected = [job for job in jobs if job.get('name') == job_name]
         if len(selected) != 1 or selected[0].get('conclusion') != 'success':
             raise Problem('candidate artifact requires the successful candidate job')
