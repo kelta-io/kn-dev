@@ -287,6 +287,16 @@
             "string",
             "null"
           ]
+        },
+        "picklist": {
+          "anyOf": [
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -601,12 +611,25 @@
       "type": "object"
     },
     "Within": {
-      "description": "`reference.within`: the value is the last part of the target's natural key (spec p2/08 →\n`x-kn-ref`).",
       "oneOf": [
         {
-          "const": "self",
-          "description": "The referencing item is the rest of the target's key.",
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "self"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "attribute"
+          ],
+          "properties": {
+            "attribute": {
+              "type": "string",
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
+            }
+          }
         }
       ]
     }

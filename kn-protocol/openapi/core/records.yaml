@@ -455,8 +455,17 @@ components:
         | Storage type | Operators |
         |---|---|
         | every type | `eq`, `neq`, `in`, `isnull` |
-        | `string`, `text` (picklists included), `json` | and `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq` |
+        | `string`, `text` (scalar picklists included), `json` | and `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq` |
         | `integer`, `float`, `decimal`, `date`, `datetime`, `string`, `text` | and `gt`, `gte`, `lt`, `lte` |
+
+        `MULTI_PICKLIST` is native many-string storage and overrides this matrix: only
+        `isnull`, `contains` (one exact string element), `containsAny`, `containsAll`, `eq`
+        and `neq` apply. `containsAny`, `containsAll`, `eq` and `neq` take a JSON string-array
+        operand. Equality preserves array order. Duplicates in operands have no extra meaning.
+        `containsAll=[]` matches every non-null array; `containsAny=[]` matches none. Null
+        matches none (including `neq`). Invalid JSON, nonstring elements, text/order operators
+        and sorting a multi-picklist answer `400 INVALID_QUERY` with `source.parameter`.
+        Collection field metadata publishes supported operators and operand shapes.
 
         So `boolean`, `uuid` (`id`) and `reference` fields take only the four operators of every
         type, and `json` takes no ordering operator.
@@ -776,7 +785,7 @@ components:
             relationships: { $ref: '#/components/schemas/write-relationships' }
     filter-operator:
       description: The operators of `filter[{field}][{op}]` (R13, R14).
-      enum: [eq, neq, gt, gte, lt, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in]
+      enum: [eq, neq, gt, gte, lt, lte, isnull, contains, containsAny, containsAll, starts, ends, icontains, istarts, iends, ieq, in]
     filter-operator-alias:
       description: Long-form aliases, matched in any case, each for the operator it names.
       type: string

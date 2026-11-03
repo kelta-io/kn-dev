@@ -490,7 +490,7 @@ export type RecordListLinks = {
  *
  * Source: `openapi/core/records.yaml#/components/schemas/filter-operator`.
  */
-export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "contains" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "in";
+export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "contains" | "containsAny" | "containsAll" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "in";
 
 /**
  * Realtime client message v1
@@ -809,6 +809,13 @@ export type CollectionSchemaField = {
     relationshipType: "LOOKUP" | "MASTER_DETAIL";
     relationshipName: string | null;
   };
+  /** Resolved source options (global source included) for record users without setup-list permission. */
+  picklist?: unknown;
+  /** Generated supported filter operators and operands, from the server operator matrix. */
+  operators?: ({
+    name: string;
+    operand: "value" | "boolean" | "string" | "string-array" | "values";
+  })[];
 };
 
 /** Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/resource`. */

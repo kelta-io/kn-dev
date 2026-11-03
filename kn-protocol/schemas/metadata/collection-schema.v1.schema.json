@@ -185,6 +185,36 @@
               ]
             }
           }
+        },
+        "picklist": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json",
+          "description": "Resolved source options (global source included) for record users without setup-list permission."
+        },
+        "operators": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "operand"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "operand": {
+                "enum": [
+                  "value",
+                  "boolean",
+                  "string",
+                  "string-array",
+                  "values"
+                ]
+              }
+            }
+          },
+          "description": "Generated supported filter operators and operands, from the server operator matrix."
         }
       }
     },
