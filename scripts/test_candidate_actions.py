@@ -38,6 +38,26 @@ class Opener:
 
 
 class ActionsTest(unittest.TestCase):
+    def test_main_history_requires_candidate_as_current_main_merge_base(self):
+        class Comparison:
+            def __init__(self, status="ahead", base=COMMIT, merge_base=COMMIT):
+                self.doc = {"status": status, "base_commit": {"sha": base},
+                            "merge_base_commit": {"sha": merge_base}}
+
+            def open(self, request, timeout):
+                self_url = f"https://api.github.com/repos/{REPO}/compare/{COMMIT}...main"
+                if request.full_url != self_url:
+                    raise AssertionError(request.full_url)
+                return io.BytesIO(json.dumps(self.doc).encode())
+
+        for status in ("ahead", "identical"):
+            proof = c.Actions(REPO, "test-token", opener=Comparison(status)).main_history(COMMIT)
+            self.assertEqual(proof["merge_base"], COMMIT)
+        for opener in (Comparison("behind"), Comparison("diverged"),
+                       Comparison(base="c" * 40), Comparison(merge_base="c" * 40)):
+            with self.assertRaisesRegex(Problem, "not reachable"):
+                c.Actions(REPO, "test-token", opener=opener).main_history(COMMIT)
+
     def test_authoritative_run_jobs_and_actual_checkouts_produce_proof(self):
         opener = Opener()
         proof = c.Actions(REPO, "test-token", opener=opener).verify(COMMIT, {"ci / TypeScript", "ci / Browser"})

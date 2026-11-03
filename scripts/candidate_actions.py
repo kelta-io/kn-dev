@@ -27,8 +27,9 @@ class Actions:
         self.opener = opener or urllib.request.build_opener(SafeRedirect())
 
     def get(self, path: str, *, raw=False):
-        if not path.startswith("actions/") or ".." in path:
-            raise Problem("source CI transport reads Actions metadata only")
+        comparison = re.fullmatch(r"compare/[0-9a-f]{40}\.\.\.main", path)
+        if not comparison and (not path.startswith("actions/") or ".." in path):
+            raise Problem("source CI transport reads Actions metadata and exact main ancestry only")
         request = urllib.request.Request(f"https://api.github.com/repos/{self.repo}/{path}", headers={
             "Authorization": "Bearer " + self.token,
             "Accept": "application/vnd.github+json",
@@ -89,6 +90,24 @@ class Actions:
         detail = "; ".join(failures) if failures else "no successful exact-commit main-push run"
         raise Problem(f"{self.repo}@{commit}: {detail}")
 
+    def main_history(self, commit: str):
+        """Prove the exact source remains an ancestor of trusted main, not just an old push.
+
+        A formerly green main commit can disappear after a force push. Bind the proof
+        to the actual comparison response rather than the historical run alone.
+        """
+        if not SHA.fullmatch(commit):
+            raise Problem("main history requires a full commit")
+        doc = self.get(f"compare/{commit}...main")
+        base = (doc.get("base_commit") or {}).get("sha")
+        merge_base = (doc.get("merge_base_commit") or {}).get("sha")
+        status = doc.get("status")
+        # GitHub compares base (candidate) to head (main): main must be ahead or identical.
+        if base != commit or merge_base != commit or status not in ("ahead", "identical"):
+            raise Problem(f"{self.repo}@{commit}: source is not reachable from current main")
+        return {"repository": self.repo, "commit": commit, "ref": "refs/heads/main",
+                "status": status, "merge_base": merge_base}
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -102,7 +121,10 @@ def main():
     if args.runtime == "typescript-browser":
         jobs.add("ci / Browser")
     try:
-        proof = Actions(args.repo, token).verify(args.commit, jobs, args.workflow)
+        client = Actions(args.repo, token)
+        history = client.main_history(args.commit)
+        proof = client.verify(args.commit, jobs, args.workflow)
+        proof["main_history"] = history
     except Problem as error:
         print(f"source-ci: {error}", file=sys.stderr)
         return 1
