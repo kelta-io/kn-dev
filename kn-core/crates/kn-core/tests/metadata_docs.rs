@@ -67,14 +67,25 @@ fn field_line(field: &core_model::Field) -> String {
     )
 }
 
-fn collection_section(collection: &Collection) -> String {
+fn origin(registry: &SystemCollectionRegistry, collection: &Collection) -> String {
+    match collection.origin {
+        Origin::Kernel => "kernel".to_owned(),
+        Origin::Package => registry
+            .content_packages()
+            .iter()
+            .find(|package| package.collections.iter().any(|spec| spec.name == collection.name()))
+            .map_or_else(
+                || "system package".to_owned(),
+                |package| format!("{} package", package.key()),
+            ),
+        Origin::Platform => "platform resource".to_owned(),
+        Origin::User => "user collection".to_owned(),
+    }
+}
+
+fn collection_section(registry: &SystemCollectionRegistry, collection: &Collection) -> String {
     let spec = &collection.spec;
-    let origin = match collection.origin {
-        Origin::Kernel => "kernel",
-        Origin::Package => "core package",
-        Origin::Platform => "platform resource",
-        Origin::User => "user collection",
-    };
+    let origin = origin(registry, collection);
     let mut out = format!("## `{}`\n\n", spec.name);
     if let Some(description) = &spec.description {
         out.push_str(&format!("{description}\n\n"));
@@ -117,11 +128,7 @@ fn system_collections(registry: &SystemCollectionRegistry) -> String {
     );
     out.push_str("| Collection | Table | Origin | Kind |\n|---|---|---|---|\n");
     for c in registry.collections() {
-        let origin = if c.origin == Origin::Kernel {
-            "kernel"
-        } else {
-            "core package"
-        };
+        let origin = origin(registry, c);
         out.push_str(&format!(
             "| [`{0}`](#{0}) | `{1}` | {origin} | `{2}` |\n",
             c.name(),
@@ -131,13 +138,13 @@ fn system_collections(registry: &SystemCollectionRegistry) -> String {
     }
     out.push('\n');
     for c in registry.collections() {
-        out.push_str(&collection_section(c));
+        out.push_str(&collection_section(registry, c));
     }
     let mut resources = registry.platform_resources().peekable();
     if resources.peek().is_some() {
         out.push_str("# Platform resources\n\n");
         for (_, collection) in resources {
-            out.push_str(&collection_section(collection));
+            out.push_str(&collection_section(registry, collection));
         }
     }
     out.trim_end().to_owned() + "\n"
