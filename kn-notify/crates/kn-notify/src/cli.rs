@@ -121,3 +121,77 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod wiring_tests {
+    use super::*;
+    #[tokio::test]
+    async fn split_and_all_in_one_share_module_without_serve_provisioning() {
+        let signer = kn_service::assertion::testing::TestSigner::new();
+        let vars = std::collections::BTreeMap::from([
+            (
+                "DATABASE_URL".to_owned(),
+                "postgres://kelta@127.0.0.1:1/kelta".to_owned(),
+            ),
+            ("NATS_URL".to_owned(), "nats://127.0.0.1:1".to_owned()),
+            (
+                "KELTA_ENCRYPTION_KEY".to_owned(),
+                "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".to_owned(),
+            ),
+            (
+                "KN_INTERNAL_TOKEN".to_owned(),
+                "internal-test-token".to_owned(),
+            ),
+            (
+                "KN_ASSERTION_PUBLIC_KEYS".to_owned(),
+                signer.public_key_pem(),
+            ),
+            ("KN_CORE_URL".to_owned(), "http://127.0.0.1:1".to_owned()),
+            ("KN_NOTIFY_INTERNAL_PORT".to_owned(), "8081".to_owned()),
+        ]);
+        let bootstrap = Bootstrap::from_vars_with(vars.clone(), &[VARS]).unwrap();
+        for topology in [Topology::Split, Topology::AllInOne] {
+            let mut vars = vars.clone();
+            if topology == Topology::AllInOne {
+                vars.remove("KN_NOTIFY_INTERNAL_PORT");
+            }
+            let config = Config::from_vars(&vars, topology, bootstrap.server_port, None).unwrap();
+            let service = crate::service(
+                &bootstrap,
+                &config,
+                topology,
+                crate::BUILD.name,
+                crate::migrate::MIGRATE_COMMAND,
+            )
+            .unwrap();
+            assert_eq!(service.name(), crate::SERVICE_NAME);
+            assert_eq!(
+                service.before_ready_task_names(),
+                ["notify settings events"]
+            );
+            assert_eq!(
+                service.background_task_names(),
+                ["notify outbox relay", "notify email delivery"]
+            );
+            assert_eq!(
+                service.startup_task_names(),
+                ["notify schema, settings, outbox and stream checks"]
+            );
+            let has_internal = service
+                .routes()
+                .table()
+                .iter()
+                .any(|route| route.path == crate::api::INTERNAL_PATH);
+            assert_eq!(has_internal, topology == Topology::AllInOne);
+            for name in service
+                .startup_task_names()
+                .into_iter()
+                .chain(service.before_ready_task_names())
+                .chain(service.background_task_names())
+            {
+                assert!(!name.contains("provision") && !name.contains("migrat"));
+            }
+        }
+    }
+}
