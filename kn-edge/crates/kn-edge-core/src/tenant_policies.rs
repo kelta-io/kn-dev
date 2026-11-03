@@ -400,10 +400,18 @@ impl TenantPolicies {
 
     /// Config lifecycle only; requests never fetch a tenant document or user policy.
     pub async fn reload(&self, tenant: Uuid) -> Result<(), CallError> {
+        if !self.connected() {
+            self.follower_lost();
+            return Err(refused("tenant policy transport disconnected"));
+        }
         self.invalidate(tenant, 0)?;
         let ticket = self.begin(tenant)?;
         let doc = self.core.tenant_edge_route_policies(tenant, ticket.minimum).await?;
         let compiled = Compiled::compile(tenant, doc)?;
+        if !self.connected() {
+            self.follower_lost();
+            return Err(refused("tenant policy transport disconnected"));
+        }
         if !self.publish(ticket, compiled) {
             return Err(refused("obsolete or below-watermark tenant policy reply"));
         }
@@ -445,6 +453,9 @@ impl TenantPolicies {
     /// Both policy sets use the same bound entities and current profile grant names. The
     /// principal cache contributes identity/status and the separate trusted admin fact only.
     pub fn check(&self, platform: &Policies, route: &Route, principal: &Principal, amr: &str) -> Result<(), EdgeError> {
+        if !self.connected() {
+            return Err(EdgeError::AccessDenied);
+        }
         let state = self.state.read().map_err(|_| EdgeError::AccessDenied)?;
         let entry = state.tenants.get(&principal.tenant_id).ok_or(EdgeError::AccessDenied)?;
         let compiled = entry.compiled.as_ref().ok_or(EdgeError::AccessDenied)?;

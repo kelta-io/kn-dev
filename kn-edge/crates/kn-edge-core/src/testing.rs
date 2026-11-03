@@ -999,6 +999,8 @@ impl EdgeBuilder {
         edge.tenants().load().await.unwrap();
         edge.routes().load().await.unwrap();
         edge.policies().load().await.unwrap();
+        edge.tenant_policies().set_test_connected(true);
+        edge.tenant_policies().load_all().await.unwrap();
         edge.jwks().refresh().await.unwrap();
         edge
     }
@@ -1142,6 +1144,25 @@ impl EdgeBuilder {
                 get(|State(stub): State<Stub>, Path(id): Path<Uuid>| async move {
                     stub_answer(stub.core.tenant(id).await.map(|t| tenant_json(&t)))
                 }),
+            )
+            .route(
+                "/internal/tenants/{id}/edge-route-policies",
+                get(
+                    |State(stub): State<Stub>,
+                     Path(id): Path<Uuid>,
+                     axum::extract::RawQuery(query): axum::extract::RawQuery| async move {
+                        let minimum = url::form_urlencoded::parse(query.as_deref().unwrap_or_default().as_bytes())
+                            .find(|(name, _)| name == "minGeneration")
+                            .and_then(|(_, value)| value.parse().ok())
+                            .unwrap_or(0);
+                        stub_answer(
+                            stub.core
+                                .tenant_edge_route_policies(id, minimum)
+                                .await
+                                .map(|doc| serde_json::to_value(doc).unwrap()),
+                        )
+                    },
+                ),
             )
             .route(
                 "/internal/edge-routes",

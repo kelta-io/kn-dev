@@ -235,6 +235,7 @@ where
 /// Call it in `main()` before any listener serves.
 pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
     revocation::observe(edge.revocations());
+    edge.tenant_policies().bind_transport(nats.clone());
     let latch = Latch::new();
     let config_slot: Slot<ConfigSubscription> = Arc::new(Mutex::new(None));
     let inval_slot: Slot<Broadcast> = Arc::new(Mutex::new(None));
@@ -262,13 +263,21 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
                         .dispatcher()
                         .subscribe(&nats, CONFIG_CONSUMER, broadcast(&edge), &config_token)
                         .await?;
-                    put(&config_slot, subscription.with_backstop(backstop(&edge)));
+                    let closed = edge.clone();
+                    put(
+                        &config_slot,
+                        subscription
+                            .with_backstop(backstop(&edge))
+                            .with_invalidation(Arc::new(move || closed.invalidate_authorization())),
+                    );
                 }
                 if is_empty(&inval_slot) {
-                    put(
-                        &inval_slot,
-                        principal::subscribe(&nats, broadcast(&edge), &inval_token).await?,
-                    );
+                    put(&inval_slot, {
+                        let principals = edge.principals().clone();
+                        principal::subscribe(&nats, broadcast(&edge), &inval_token)
+                            .await?
+                            .with_invalidation(Arc::new(move || principals.drop_all()))
+                    });
                 }
                 latch.open();
                 Ok::<(), BoxError>(())
@@ -305,6 +314,7 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
     };
     let policies = after_subscribe(ROUTE_POLICIES, &latch, edge, |edge| async move {
         edge.policies().load().await?;
+        edge.tenant_policies().load_all().await?;
         Ok(())
     });
     let proxy = after_subscribe(PROXY_SETTINGS, &latch, edge, |edge| async move {

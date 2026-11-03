@@ -408,6 +408,7 @@ struct Inner {
     tenants: Tenants,
     routes: RouteRegistry,
     policies: Policies,
+    tenant_policies: Arc<crate::tenant_policies::TenantPolicies>,
     jwks: Jwks,
     principals: Principals,
     pats: Pats,
@@ -479,6 +480,7 @@ impl Edge {
                 tenants: Tenants::new(options.core.clone()),
                 routes: RouteRegistry::new(options.core.clone(), options.upstreams.clone()),
                 policies: Policies::new(options.core.clone()),
+                tenant_policies: Arc::new(crate::tenant_policies::TenantPolicies::new(options.core.clone())),
                 pats: Pats::new(options.core.clone()),
                 api_calls: ApiCalls::new(options.core.clone()),
                 principals: Principals::new(options.core),
@@ -592,6 +594,20 @@ impl Edge {
         &self.inner.jwks
     }
 
+    /// Current immutable tenant policy snapshots, loaded only through lifecycle handlers.
+    pub fn tenant_policies(&self) -> &Arc<crate::tenant_policies::TenantPolicies> {
+        &self.inner.tenant_policies
+    }
+
+    /// Direct observed loss transition for all authorization state. Cache epochs reject any
+    /// principal RPC that started before this transition, including profile/admin facts.
+    pub fn invalidate_authorization(&self) {
+        self.inner.tenant_policies.follower_lost();
+        self.inner.policies.invalidate();
+        self.inner.principals.drop_all();
+        self.inner.pats.drop_all();
+    }
+
     /// The principal cache.
     pub fn principals(&self) -> &Principals {
         &self.inner.principals
@@ -616,7 +632,29 @@ impl Edge {
     /// A handler whose fetch fails returns the error; the dispatcher then redelivers `reloaded`.
     pub fn dispatcher(&self) -> ConfigDispatcher {
         let edge = self.clone();
-        let mut dispatcher = ConfigDispatcher::new()
+        let mut dispatcher = ConfigDispatcher::new();
+        for name in crate::tenant_policies::INPUT_NAMES {
+            let edge = edge.clone();
+            dispatcher = dispatcher.on(name, move |delivery| {
+                let observed = if !delivery.is_reloaded() {
+                    edge.inner.tenant_policies.observe(&delivery)
+                } else if name == crate::tenant_policies::AUTHZ_GENERATIONS {
+                    edge.invalidate_authorization();
+                    Ok(())
+                } else {
+                    Ok(())
+                };
+                async move { observed.map_err(Into::into) }
+            });
+        }
+        dispatcher = dispatcher.on(EDGE_ROUTE_POLICIES, {
+            let edge = edge.clone();
+            move |_| {
+                edge.invalidate_authorization();
+                async { Ok(()) }
+            }
+        });
+        dispatcher = dispatcher
             .on(TENANTS, {
                 let edge = edge.clone();
                 move |delivery| {
@@ -635,7 +673,11 @@ impl Edge {
                 let edge = edge.clone();
                 move |delivery| {
                     let edge = edge.clone();
-                    async move { edge.inner.policies.apply(&delivery).await.map_err(Into::into) }
+                    async move {
+                        edge.inner.policies.apply(&delivery).await?;
+                        edge.inner.tenant_policies.load_all().await?;
+                        Ok(())
+                    }
                 }
             });
         for name in [PROFILE_SYSTEM_PERMISSIONS, PLATFORM_ADMINS] {
@@ -657,6 +699,19 @@ impl Edge {
                         return Ok(());
                     }
                     edge.inner.settings.apply(&delivery).await.map_err(Into::into)
+                }
+            });
+        }
+        for name in crate::tenant_policies::INPUT_NAMES {
+            let edge = edge.clone();
+            dispatcher = dispatcher.on(name, move |delivery| {
+                let edge = edge.clone();
+                async move {
+                    // Platform policy handler owns the one full reload after every pre-close.
+                    if !delivery.is_reloaded() {
+                        edge.inner.tenant_policies.apply(&delivery).await?;
+                    }
+                    Ok(())
                 }
             });
         }
@@ -1171,7 +1226,9 @@ impl Edge {
                 if token.issued_at < principal.status_changed_at.as_second() {
                     return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
                 }
-                self.inner.policies.check(route, principal)
+                self.inner
+                    .tenant_policies
+                    .check(&self.inner.policies, route, principal, AMR_OIDC)
             })
             .await
             .map_err(|error| match error {
@@ -1225,7 +1282,9 @@ impl Edge {
         self.inner
             .principals
             .authorize(tenant.id, doc.user_id, platform, |principal| {
-                self.inner.policies.check_as(route, principal, AMR_PAT)
+                self.inner
+                    .tenant_policies
+                    .check(&self.inner.policies, route, principal, AMR_PAT)
             })
             .await
             .map_err(|error| match error {
