@@ -21,7 +21,10 @@ export function classifyFixtureFailure(text) {
       if (line.startsWith('fixtures: ' + prefix)) stage = value;
     }
   }
-  let category = /no .* container: start the test stack/.test(text) ? 'bootstrap-container'
+  let category = /(?:error while interpolating|required variable|variable .* is not set)/i.test(text) ? 'compose-environment'
+    : /(?:Cannot connect to the Docker daemon|permission denied.*docker.sock)/i.test(text) ? 'docker-transport'
+    : /(?:Could not resolve host|Failed to connect)/i.test(text) ? 'network'
+    : /no .* container: start the test stack/.test(text) ? 'bootstrap-container'
     : /kn bootstrap .* failed/.test(text) ? 'bootstrap-run'
     : /(?:no claim link|holds no claim link)/.test(text) ? 'claim-link'
     : /(?:claim page)/.test(text) ? 'claim-page'
@@ -39,7 +42,7 @@ export function classifyFixtureFailure(text) {
     if (!line.startsWith('fixtures-cause: ')) continue;
     try {
       const cause = JSON.parse(line.slice('fixtures-cause: '.length));
-      const categories = ['bootstrap-container', 'bootstrap-run', 'claim-link', 'claim-page', 'claim-redemption', 'missing-tool-or-file', 'sign-in', 'first-access', 'private-storage'];
+      const categories = ['compose-environment', 'docker-transport', 'network', 'bootstrap-container', 'bootstrap-run', 'claim-link', 'claim-page', 'claim-redemption', 'missing-tool-or-file', 'sign-in', 'first-access', 'private-storage'];
       if (cause.kind === 'fixture-failure' && categories.includes(cause.category)) category = cause.category;
       if (Number.isInteger(cause.httpStatus) && cause.httpStatus >= 400 && cause.httpStatus <= 599) httpStatus = cause.httpStatus;
     } catch { /* Untrusted text never becomes diagnostics. */ }
