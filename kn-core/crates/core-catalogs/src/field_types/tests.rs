@@ -24,14 +24,14 @@ fn accepted(key: &str, value: Value) -> bool {
     let catalog = catalog();
     let entry = catalog.get(key).unwrap();
     let config = entry.config();
-    let value = entry.storage_type.coerce(&config, value);
-    entry.storage_type.accepts(&config, &value)
+    let value = entry.storage_type.unwrap().coerce(&config, value);
+    entry.storage_type.unwrap().accepts(&config, &value)
 }
 
 fn coerced(key: &str, value: Value) -> Value {
     let catalog = catalog();
     let entry = catalog.get(key).unwrap();
-    entry.storage_type.coerce(&entry.config(), value)
+    entry.storage_type.unwrap().coerce(&entry.config(), value)
 }
 
 /// Q5 and spec p2/05 §1: the basic types and the plain Phase 2 entries, exactly (no
@@ -68,10 +68,13 @@ fn phase_2_entries_build_a_catalog() {
         ]
     );
     let currency = catalog.get("CURRENCY").unwrap();
-    assert_eq!(currency.column_type(), "numeric(18,2)");
+    assert_eq!(currency.column_type().as_deref(), Some("numeric(18,2)"));
     assert_eq!(currency.companions().len(), 1);
     assert_eq!(currency.companions()[0].suffix, "currency_code");
-    assert_eq!(catalog.get("PERCENT").unwrap().column_type(), "numeric(8,4)");
+    assert_eq!(
+        catalog.get("PERCENT").unwrap().column_type().as_deref(),
+        Some("numeric(8,4)")
+    );
     assert!(catalog.get("EXTERNAL_ID").unwrap().is_unique());
     assert!(
         catalog
@@ -343,4 +346,34 @@ proptest! {
         prop_assert!(!accepted("STRING", json!(i)));
         prop_assert_eq!(accepted("INTEGER", json!(i.to_string())), fits, "numeric strings coerce");
     }
+}
+
+#[test]
+fn computed_entries_have_no_physical_storage_or_search() {
+    let valid = json!({"key":"FORMULA","displayName":"Formula","computed":true,"renderer":"formula","search":"none"});
+    let entry: FieldTypeEntry = serde_json::from_value(valid.clone()).unwrap();
+    assert!(entry.storage_type.is_none());
+    assert!(entry.column_type().is_none());
+    assert!(entry.problems().is_empty());
+    assert!(FieldTypeCatalog::new([entry]).is_ok());
+    for (key, value) in [
+        ("storageType", json!("string")),
+        ("storageConfig", json!({})),
+        ("unique", json!(true)),
+        ("search", json!("exact")),
+        ("relationship", json!("LOOKUP")),
+        ("validation", json!({})),
+        ("schema", json!({})),
+        (
+            "companions",
+            json!([{"suffix":"code","displayName":"Code","storageType":"string"}]),
+        ),
+    ] {
+        let mut invalid = valid.clone();
+        invalid[key] = value;
+        let entry: FieldTypeEntry = serde_json::from_value(invalid).unwrap();
+        assert!(!entry.problems().is_empty(), "computed entry accepted {key}");
+    }
+    let stored: FieldTypeEntry = serde_json::from_value(json!({"key":"BROKEN","displayName":"Broken"})).unwrap();
+    assert_eq!(stored.problems(), ["stored entries require storageType"]);
 }

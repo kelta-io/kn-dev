@@ -196,6 +196,29 @@ pub struct SchemaFromSpec {
     pub pointer: String,
 }
 
+/// A formula's immutable logical result type, independent of physical storage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FormulaReturnType {
+    /// Text result.
+    Text,
+    /// Exact decimal result (long numeric results use normalized strings on the wire).
+    Number,
+    /// Boolean result.
+    Boolean,
+}
+
+/// Closed formula source configuration (spec p2/16). Save-time compilation checks semantics.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FormulaSpec {
+    /// Nonblank source, bounded further by the live tenant expression limit.
+    #[schemars(length(min = 1, max = 1048576), regex(pattern = r"\S"))]
+    pub expression: String,
+    /// Immutable logical result type.
+    pub return_type: FormulaReturnType,
+}
+
 /// One field of a collection document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -229,6 +252,9 @@ pub struct FieldSpec {
     /// The allowed values.
     #[serde(default, rename = "enum", skip_serializing_if = "Option::is_none")]
     pub enum_values: Option<Vec<String>>,
+    /// Formula source and immutable logical result type (spec p2/16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<FormulaSpec>,
     /// Picklist source and optional controller whitelist (spec p2/15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "picklist_schema")]
@@ -298,6 +324,7 @@ impl FieldSpec {
             default: None,
             enum_values: None,
             picklist: None,
+            formula: None,
             validation: None,
             reference: None,
             immutable: false,

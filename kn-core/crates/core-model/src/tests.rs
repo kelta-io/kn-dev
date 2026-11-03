@@ -37,3 +37,18 @@ fn every_collection_is_served_at_api_name() {
         }
     }
 }
+
+#[test]
+fn formula_source_configuration_is_closed_and_return_type_is_logical() {
+    let source = serde_json::json!({"expression":"Amount + 1","returnType":"NUMBER"});
+    let formula: crate::FormulaSpec = serde_json::from_value(source.clone()).unwrap();
+    assert_eq!(formula.return_type, crate::FormulaReturnType::Number);
+    assert_eq!(serde_json::to_value(formula).unwrap(), source);
+    for invalid in [
+        serde_json::json!({"expression":"1","returnType":"DOUBLE"}),
+        serde_json::json!({"expression":"1","returnType":"NUMBER","hostFunction":"unapproved"}),
+        serde_json::json!({"expression":"1"}),
+    ] {
+        assert!(serde_json::from_value::<crate::FormulaSpec>(invalid).is_err());
+    }
+}

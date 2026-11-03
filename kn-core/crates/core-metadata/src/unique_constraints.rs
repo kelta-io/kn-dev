@@ -88,7 +88,7 @@ async fn fields_of(
     collection: Option<Uuid>,
 ) -> Result<HashMap<String, Named>, WriteError> {
     let mut named = HashMap::new();
-    let storage = |type_key: &str| catalog.get(type_key).map(|e| e.storage_type);
+    let storage = |type_key: &str| catalog.get(type_key).and_then(|e| e.storage_type);
     if let Some((id, tenant)) = collection.zip(tx.tenant()) {
         let query = sqlx::query_as::<_, (String, String, Option<String>)>(
             "SELECT name, type, column_name FROM field WHERE tenant_id = $1 AND collection_id = $2",

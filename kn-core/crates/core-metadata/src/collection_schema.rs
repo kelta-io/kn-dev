@@ -271,7 +271,7 @@ fn build(
             .and_then(|key| catalog.get(key));
         if let Some(entry) = entry {
             let operators: Vec<Value> = core_catalogs::filter::Operator::ALL.into_iter()
-                .filter(|op| op.applies_to_column(entry.storage_type, entry.storage_config.as_ref().is_some_and(|c| c.many)))
+                .filter(|op| entry.storage_type.is_some_and(|storage| op.applies_to_column(storage, entry.storage_config.as_ref().is_some_and(|c| c.many))))
                 .map(|op| json!({"name":op.as_str(),"operand":op.operand(entry.storage_config.as_ref().is_some_and(|c| c.many))})).collect();
             field.insert("operators".into(), json!(operators));
         }

@@ -167,7 +167,7 @@ fn field_types(registry: &SystemCollectionRegistry) -> String {
             "| `{}` | {} | `{}` | {} | {} | {} | {} | {} |\n",
             entry.key,
             cell(&entry.display_name),
-            entry.storage_type.as_str(),
+            entry.storage_type.map_or("—", |storage| storage.as_str()),
             json(entry.storage_config.as_ref().map(|c| serde_json::to_value(c).unwrap())),
             json(entry.validation.as_ref().map(|r| serde_json::to_value(r).unwrap())),
             entry.aliases.as_ref().map(|a| a.join(", ")).unwrap_or_default(),

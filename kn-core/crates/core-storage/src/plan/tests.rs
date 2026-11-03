@@ -187,3 +187,20 @@ fn table_ops() {
         }
     );
 }
+
+#[test]
+fn computed_logical_entries_never_allocate_a_column_or_index() {
+    let registry = registry();
+    let entry: core_catalogs::FieldTypeEntry = serde_json::from_value(serde_json::json!({
+        "key":"FORMULA", "displayName":"Formula", "computed":true, "search":"none"
+    }))
+    .unwrap();
+    let catalog = core_catalogs::FieldTypeCatalog::new([entry.clone()]).unwrap();
+    assert!(column_type(&entry).is_none());
+    assert!(columns_of(&entry, "total").is_empty());
+    assert!(
+        column_plans(&registry, &catalog, &field("total", "FORMULA", None, false))
+            .unwrap()
+            .is_empty()
+    );
+}
