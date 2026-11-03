@@ -11,6 +11,7 @@ pub mod template;
 
 pub mod admission;
 pub mod config;
+pub mod email_log;
 pub mod metrics;
 pub mod queue;
 pub mod worker;
