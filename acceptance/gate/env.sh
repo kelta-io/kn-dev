@@ -64,7 +64,7 @@ fi
 
 # The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
 case "$suite" in
-  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime)
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract)
     [[ -z "$script" ]] || usage ;;
   kn-probes)
     case "$script" in
@@ -199,6 +199,9 @@ case "$suite" in
   kn-api)
     export API_BASE_URL="$A_BASE" EDGE_URL="$ORIGIN" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; member; minimum; platform; tenant_b ;;
+  kn-metadata-contract)
+    export API_BASE_URL="$A_BASE" ALLOW_MUTATION=1
+    admin_a; member ;;
   kn-authz | kn-authz-runtime)
     export API_BASE_URL="$A_BASE" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; platform; tenant_b

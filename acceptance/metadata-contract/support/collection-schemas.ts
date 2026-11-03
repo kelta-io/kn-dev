@@ -17,6 +17,8 @@ import { expect, type APIRequestContext } from '@playwright/test';
 import type { ValidateFunction } from 'ajv/dist/2020.js';
 import { call, isRecord, resourceOf, show, uniqueName, type ApiResult } from './api';
 import { newAjv, sha256Hex, type JsonObject } from './config';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from './slices';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -283,16 +285,42 @@ export const SUBJECT_FIELDS: readonly FieldSpec[] = [
   { name: 'details', type: 'JSON' },
 ];
 
+const fixtureGrants = new Map<string, string>();
+const settleGrant = async (description: string, check: () => Promise<boolean>): Promise<void> => {
+  const deadline = Date.now() + 20_000;
+  do {
+    if (await check()) return;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  } while (Date.now() < deadline);
+  throw new Error(`metadata fixture did not settle: ${description}`);
+};
+
 export async function createFixture(request: APIRequestContext): Promise<Fixture> {
   const target = await createCollection(request);
   await createField(request, target.id, { name: 'name', type: 'STRING' });
   const subject = await createCollection(request);
   for (const field of SUBJECT_FIELDS) await createField(request, subject.id, field);
   await createField(request, subject.id, { name: 'account', type: 'LOOKUP', required: true, reference: target.id });
+  // These two positive P2/10 jobs explicitly create and read records. Metadata-only
+  // builders and negative authorization cases receive no implicit object grants.
+  for (const collection of [target, subject]) {
+    const grant = await grantOwnedRecordAccess(
+      (method, path, body) => call(request, method, path, body), settleGrant,
+      sliceBuilt('p2/14'), collection, {canRead: true, canCreate: true},
+    );
+    if (grant) fixtureGrants.set(collection.id, grant);
+  }
   return { target, subject };
 }
 
 export async function dropFixture(request: APIRequestContext, fixture: Fixture): Promise<void> {
+  for (const collection of [fixture.subject, fixture.target]) {
+    const grant = fixtureGrants.get(collection.id);
+    if (grant) {
+      await releaseOwnedRecordAccess((method, path, body) => call(request, method, path, body), settleGrant, grant);
+      fixtureGrants.delete(collection.id);
+    }
+  }
   await dropCollection(request, fixture.subject.id);
   await dropCollection(request, fixture.target.id);
 }

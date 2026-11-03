@@ -144,6 +144,16 @@ describe("env.sh", () => {
     assert.equal(statSync(`${split}.minted`).mode & 0o777, 0o600);
   });
 
+  test("metadata contract fixtures receive ordinary admin/member credentials without SQL controls", async () => {
+    const {code, vars} = await envOf(split, ["kn-metadata-contract"]);
+    assert.equal(code, 0);
+    assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.ok(vars.API_TOKEN);
+    assert.ok(vars.MEMBER_TOKEN);
+    assert.equal("PGPASSWORD" in vars, false);
+    assert.equal("GATE_A_PASSWORD" in vars, false);
+  });
+
   test("kn-authz maps normal credentials; runtime list discovery receives trusted SQL controls without starting the fixture", async () => {
     const ordinary = await envOf(split, ["kn-authz"]);
     assert.equal(ordinary.code, 0, ordinary.stderr);
