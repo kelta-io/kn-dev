@@ -1143,7 +1143,10 @@ async fn upstream_kn_headers_never_reach_the_client() {
         assert_eq!(response.header("etag"), Some("\"1\""), "{profile}");
         let csp = response.header("content-security-policy").unwrap();
         if profile == "shell" {
-            assert!(csp.contains(&format!("script-src 'self' {hash}; style-src")), "{csp}");
+            assert!(
+                csp.contains(&format!("script-src 'self' 'wasm-unsafe-eval' {hash}; style-src")),
+                "{csp}"
+            );
         } else {
             assert_eq!(csp, "default-src 'none'; frame-ancestors 'none'");
         }

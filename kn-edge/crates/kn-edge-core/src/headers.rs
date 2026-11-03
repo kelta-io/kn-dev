@@ -472,7 +472,11 @@ mod tests {
         let templates = profiles.script_hash_templates("shell");
         assert_eq!(templates.len(), 1);
         assert_eq!(templates[0].0, "content-security-policy");
-        assert!(templates[0].1.contains("script-src 'self' {scriptHashes};"));
+        assert!(
+            templates[0]
+                .1
+                .contains("script-src 'self' 'wasm-unsafe-eval' {scriptHashes};")
+        );
         assert!(templates[0].1.contains("connect-src 'self' https://auth.example.test;"));
         // The edge's own replies get no hash, and no stray space.
         let csp = profiles
@@ -482,9 +486,20 @@ mod tests {
             .map(|(_, v)| v.to_str().unwrap())
             .unwrap();
         assert!(
-            csp.contains("default-src 'self'; script-src 'self'; style-src"),
+            csp.contains("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src"),
             "{csp}"
         );
+        let script = csp
+            .split(';')
+            .find(|directive| directive.trim().starts_with("script-src "))
+            .unwrap();
+        assert_eq!(
+            script.split_whitespace().collect::<Vec<_>>(),
+            ["script-src", "'self'", "'wasm-unsafe-eval'"]
+        );
+        assert!(!csp.contains("'unsafe-eval'"));
+        assert!(csp.contains("require-trusted-types-for 'script'"));
+        assert!(csp.contains("trusted-types default"));
         assert!(profiles.script_hash_templates("api").is_empty());
         assert!(profiles.script_hash_templates("unknown").is_empty());
     }
@@ -601,7 +616,10 @@ mod tests {
             assert_eq!(response["etag"], "\"1\"");
             let csp = response["content-security-policy"].to_str().unwrap();
             if profile == "shell" {
-                assert!(csp.contains(&format!("script-src 'self' {};", hash('a'))), "{csp}");
+                assert!(
+                    csp.contains(&format!("script-src 'self' 'wasm-unsafe-eval' {};", hash('a'))),
+                    "{csp}"
+                );
             } else {
                 assert_eq!(csp, "default-src 'none'; frame-ancestors 'none'");
             }
