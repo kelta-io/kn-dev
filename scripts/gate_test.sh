@@ -214,13 +214,17 @@ workflow_check() {
 import sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
 upload = [s for s in jobs["topology"]["steps"] if "upload-artifact" in str(s.get("uses", ""))][0]["with"]
-assert upload["name"] == "p1-gate-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}", upload
+phase = "${{ inputs.phase || '1' }}"
+assert upload["name"] == "p" + phase + "-gate-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}", upload
+assert upload["path"] == "${{ inputs.phase == '2' && 'out/p2' || 'out' }}/${{ matrix.topology }}/", upload
 report = jobs["report"]
 assert report.get("permissions", {}).get("actions") == "read", report.get("permissions")
 download = [s for s in report["steps"] if "download-artifact" in str(s.get("uses", ""))][0]["with"]
 assert download.get("run-id") == "${{ github.run_id }}", download
 assert download.get("github-token") == "${{ github.token }}", download
-assert download.get("pattern") == "p1-gate-${{ github.run_id }}-*", download
+assert download.get("pattern") == "p" + phase + "-gate-${{ github.run_id }}-*", download
+final = [s for s in report["steps"] if "upload-artifact" in str(s.get("uses", ""))][0]["with"]
+assert final["name"] == "p" + phase + "-gate-${{ github.run_id }}-${{ github.run_attempt }}", final
 PY
 }
 check "gate.yml: report reads every attempt's runs (run-id, job token, actions: read; D7)" workflow_check
