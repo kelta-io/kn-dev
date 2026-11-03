@@ -1,6 +1,6 @@
 # P2.39 — Source candidates and the Phase 2 gate
 
-> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. Source graph, phase runner/evidence binding, cumulative parity, strict provenance, trusted publisher/artifact transport, and candidate-mode integration are merged (#187–#210). Edge candidate publication and its independent gate-credential image probe passed; Shell publisher run 41604893559 passed and its trusted artifact/lock match were verified. The independent Shell gate-credential registry probe also passed in run 41605235439. Workflow phase/candidate selection #212, optional Notify-key transport #214 and bounded CI budget #215 are merged. Phase-aware compose discovery and gate runner #216 are in review. Notify candidate publication failed on a missing metadata-export target; Notify #14 is the fix under CI. Final coherent source candidates, complete cumulative fixtures/list, both twice-fresh topology pairs and final reports remain pending. No Phase 2 completion or release is claimed.
+> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. Source graph, phase runner/evidence binding, cumulative parity, strict provenance, trusted publisher/artifact transport, and candidate-mode integration are merged (#187–#210). Edge candidate publication and its independent gate-credential image probe passed; Shell publisher run 41604893559 passed and its trusted artifact/lock match were verified. The independent Shell gate-credential registry probe also passed in run 41605235439. Workflow phase/candidate selection #212, optional Notify-key transport #214 and bounded CI budget #215 are merged. Phase-aware compose discovery and gate runner #216 are merged. Notify #14 fixed metadata export; exact-source publisher 41616848259 passed, while independent Dev image read 41618092553 returned HTTP404. Package read configuration and the final coherent cohort remain pending. Final coherent source candidates, complete cumulative fixtures/list, both twice-fresh topology pairs and final reports remain pending. No Phase 2 completion or release is claimed.
 > **Repos:** kn-dev; image workflow callers in kn-core, kn-identity, kn-edge, kn-shell and
 > kn-notify when available. kn-sdk-web supplies its existing private Node candidate artifact.
 > **Extractor session:** parallel edge_identity_knobs agent, 2026-11-02.
@@ -244,3 +244,15 @@ preflight, prepare, runs and report; new runner image variables come from the pi
 set. These are tooling checks; the complete Phase2 suite and deployed gate remain unrun.
 Regression tests: `scripts/test_distribution_phase.py` exercises historical validation,
 mandatory Phase2 service/infrastructure pins, later-phase isolation and malformed markers.
+
+### Formula artifact and SDK freshness
+
+`candidate_formula.py` binds the fixed365-vector WASM artifact to the successful Core
+main job/attempt and native source CI, then compares its four generated code/type files
+and two proof reports byte-for-byte with a clean committed SDK source. The seven-file Core
+ZIP additionally requires its private ESM wrapper. SDK producer access stays external: Dev
+or the local reviewer uses existing read credentials, rather than granting SDK CI new
+private-Core access. Tests cover PR/wrong-source/failed/old attempts, timestamps, hashes,
+corpus completeness, duplicate JSON keys, altered SDK proofs, dirty/wrong Git sources and
+symlink assets. A successful local fixture is not actual source freshness; the final Core
+main artifact and final SDK commit must pass the live comparison before facade merge.
