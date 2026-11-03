@@ -98,8 +98,8 @@ The shared UI defaults to a compact enterprise workbench: 13px working text, 32p
 
 ## Phase 2 SDK entries
 
-The shared SDK subdirectory packages use exact source `372b9fb13bc34cb07d8652456565335183c6d443`,
-including the required formula peer and shared FormulaEditor. All four packages (ui, blocks,
+The shared SDK subdirectory packages use exact source `87fcedca6204835629a93376805e1a70b2578e0c`,
+including the required formula peer, shared draft-capable FormulaEditor and computed-value display/readonly/diagnostics. All four packages (ui, blocks,
 sdk and formula) use this one source. The prior private Node candidate remains an older
 cohort and must be rebuilt for final integration. This prerequisite does not yet add the editor
 to field setup.
