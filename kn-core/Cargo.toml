@@ -34,6 +34,7 @@ kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d
 kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
 
 core-api = { path = "crates/core-api" }
+core-formula = { path = "crates/core-formula" }
 core-catalogs = { path = "crates/core-catalogs" }
 core-events = { path = "crates/core-events" }
 core-metadata = { path = "crates/core-metadata" }

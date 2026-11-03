@@ -1,0 +1,104 @@
+//! The one error type of the formula language.
+//!
+//! Every failure — syntax, unknown function, arity, type coercion, division by zero, overflow,
+//! bad regex, bad date, nesting limit — is a [`FormulaError`]. The Java reference leaked
+//! `ClassCastException`, `DateTimeParseException`, `PatternSyntaxException` and
+//! `StackOverflowError`; the TS reference leaked `SyntaxError` and `RangeError`. Here nothing
+//! else escapes, and nothing panics.
+
+use std::fmt;
+
+/// What went wrong. Stable, machine-readable; `as_str` is the wire form (`kind` in WASM).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum ErrorKind {
+    /// The expression does not parse.
+    Syntax,
+    /// A function name that is not registered.
+    UnknownFunction,
+    /// A name absent from the active field schema.
+    UnknownField,
+    /// Too few arguments for a function.
+    Arity,
+    /// A value could not be coerced (e.g. `'abc' * 2`, `true + 1`, comparing a date with a number).
+    Type,
+    /// `x / 0`.
+    DivisionByZero,
+    /// A number outside the decimal range (about ±7.9e28, 28 fractional digits).
+    Overflow,
+    /// `REGEX` pattern that does not compile, or exceeds the size limit.
+    InvalidRegex,
+    /// A value that cannot be read as a date / timestamp.
+    InvalidDate,
+    /// `evaluateBoolean` on an expression whose result is not a boolean.
+    NotBoolean,
+    /// Nesting depth or another hard limit exceeded.
+    Limit,
+    /// Registering a function whose name is reserved (a built-in).
+    #[cfg(test)]
+    Registration,
+}
+
+impl ErrorKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            ErrorKind::Syntax => "syntax",
+            ErrorKind::UnknownFunction => "unknown_function",
+            ErrorKind::UnknownField => "unknown_field",
+            ErrorKind::Arity => "arity",
+            ErrorKind::Type => "type",
+            ErrorKind::DivisionByZero => "division_by_zero",
+            ErrorKind::Overflow => "overflow",
+            ErrorKind::InvalidRegex => "invalid_regex",
+            ErrorKind::InvalidDate => "invalid_date",
+            ErrorKind::NotBoolean => "not_boolean",
+            ErrorKind::Limit => "limit",
+            #[cfg(test)]
+            ErrorKind::Registration => "registration",
+        }
+    }
+}
+
+/// A formula failure. `position` is a UTF-16 code-unit offset into the original expression
+/// (what a browser editor needs to place a squiggle), present for syntax errors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FormulaError {
+    pub(crate) kind: ErrorKind,
+    pub(crate) message: String,
+    pub(crate) position: Option<u32>,
+}
+
+impl FormulaError {
+    pub(crate) fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        FormulaError {
+            kind,
+            message: message.into(),
+            position: None,
+        }
+    }
+
+    pub(crate) fn at(kind: ErrorKind, message: impl Into<String>, position: u32) -> Self {
+        FormulaError {
+            kind,
+            message: message.into(),
+            position: Some(position),
+        }
+    }
+
+    pub(crate) fn type_err(message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Type, message)
+    }
+
+    pub(crate) fn overflow() -> Self {
+        Self::new(ErrorKind::Overflow, "Numeric overflow")
+    }
+}
+
+impl fmt::Display for FormulaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for FormulaError {}
+
+pub(crate) type Result<T> = std::result::Result<T, FormulaError>;

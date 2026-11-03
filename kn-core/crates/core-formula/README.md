@@ -1,0 +1,33 @@
+# Formula engine foundation
+
+This crate implements the approved P2.16 formula language for native Core and the WASM
+consumer. It is a pure engine: collection metadata, formula-check routing and record response
+integration are separate increments. Adding this crate does not expose FORMULA fields yet.
+
+The public API exposes `Engine`, opaque `CompiledFormula` handles, `FieldSchema`, `Limits`
+and explicit `Environment` values. ASTs, instructions and host function registration are not
+public. Missing untyped own fields become null. With a schema, fields are resolved by exact
+name and numeric strings use the declared numeric type. All supplied arguments participate
+in static validation and dependency extraction, including lazy and ignored arguments.
+
+Numbers use a 96-bit coefficient and at most 28 decimal places. Division and ROUND resolve
+midpoint ties away from zero. Results with more than fifteen significant digits cross the
+JSON boundary as normalized decimal strings. The engine reads named zones directly from the
+pinned `jiff-tzdb` bundle, never from the operating system. One explicit environment is shared
+across batch evaluations, with its instant normalized to milliseconds before evaluation.
+
+The parser, compiler and VM use explicit heap frames rather than recursive expression
+traversal. Effective tenant limits bound source bytes, nesting, evaluation work and generated
+text. Runtime diagnostics never interpolate record values.
+
+The four original spike vector files remain unchanged in `vectors/`. Native conformance
+runs every file, plus the existing Rust port of the Java test cases. The runner records the
+approved P2.16 override of `ROUND(-2.5, 0)` from -2 to -3 explicitly, asserting the original
+vector identity/expression/expectation first. The approved decimal JSON boundary is applied
+to numeric result expectations. Test-only legacy operations cover frozen AST/cache/host
+vectors without exposing those operations from this crate. Additional tests exercise the
+public typed boundary, precision, privacy, actual VM budgets and 512-level parser/compiler
+nesting on the normal test thread stack.
+
+WASM package conformance and browser CSP checks must validate the shipped artifact in their
+own consumer increment; native results alone do not establish that evidence.
