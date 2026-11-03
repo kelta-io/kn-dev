@@ -22,7 +22,7 @@ expect_used = "warn"
 dbg_macro = "warn"
 print_stdout = "warn"
 
-# Exact Phase 2 candidate source commits; tags/releases wait for completion.
+# Exact candidate source commits; coherent milestone releases require actual integration PASS.
 [dependencies]
 # The health-only listener of KN_EDGE_HEALTH_PORT (kn-service's health router).
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
@@ -41,6 +41,7 @@ kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b
 # The Pingora fork carries the tokio 1.54 fix; Identity no longer caps Tokio.
 tokio = { version = "1.48", features = ["net"] }
 url = "2.5"
+tracing = "0.1"
 
 [dev-dependencies]
 # tests/process.rs: the access token's claims (its `jti`) in the OIDC requests through `kn serve`.

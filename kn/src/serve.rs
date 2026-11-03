@@ -324,6 +324,7 @@ pub fn serve(config: &ServeConfig) -> ExitCode {
     };
     kn_service::serve_with(BUILD, &config.bootstrap.telemetry, options, |addresses| {
         let loopback = *addresses.first().ok_or("the loopback listener is not bound")?;
+        tracing::info!(loopback_address = %loopback, "all-in-one loopback listener bound");
         services(config, Listeners::bind(config, loopback)?)
     })
 }
