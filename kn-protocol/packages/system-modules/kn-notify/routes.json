@@ -29,8 +29,7 @@
         "service": "kn-notify"
       },
       "auth": "required",
-      "permission": "SEND_EMAIL",
-      "maxBodyBytes": 262144
+      "permission": "SEND_EMAIL"
     },
     {
       "id": "notify.email-messages.get",

@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import Ajv from 'ajv/dist/2020.js'
+import addFormats from 'ajv-formats'
+const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))
+const ajv = new Ajv({ strict: false })
+addFormats(ajv)
+const templateSchema = read('schemas/notify/message-template.v1.schema.json')
+const template = ajv.compile(templateSchema)
+const collectionSchema = read('schemas/metadata/package.v1.schema.json')
+ajv.addSchema(read('schemas/metadata/picklist-options.v1.schema.json'))
+ajv.addSchema(collectionSchema, 'package')
+const collection = ajv.compile({ $ref: 'package#/$defs/CollectionSpec' })
+const root = 'packages/system-modules/kn-notify'
+
+test('notify templates use the shared collection definition and separate permissions', () => {
+  const definition = read(`${root}/collections/message-templates.json`)
+  assert.equal(collection(definition), true, JSON.stringify(collection.errors))
+  assert.deepEqual(definition.naturalKey, ['key', 'locale'])
+  assert.deepEqual(definition.readPermission, ['VIEW_SETUP'])
+  assert.deepEqual(definition.writePermission, ['CUSTOMIZE_APPLICATION'])
+  const permissions = read(`${root}/records/permissions.json`)
+  assert.deepEqual(permissions.records.map(record => record.name), ['SEND_EMAIL', 'VIEW_EMAIL_LOG'])
+  assert.ok(permissions.records.every(record => !record.platformOnly && record.dataActions.length === 0))
+})
+
+test('four English defaults validate with optional firstName and secret action links', () => {
+  const seeds = read(`${root}/records/message-templates.json`)
+  assert.equal(seeds.collection, 'message-templates')
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked'])
+  for (const row of seeds.records) {
+    assert.equal(template(row), true, JSON.stringify(template.errors))
+    assert.equal(row.locale, 'en')
+    assert.ok(!row.variables.required.includes('firstName'))
+    assert.match(row.html, /firstName\|default\('there'\)/)
+    assert.match(row.text, /firstName\|default\('there'\)/)
+    const validateVariables = ajv.compile(row.variables)
+    const variables = Object.fromEntries(row.variables.required.map(name => [name, name === 'actionUrl' ? 'https://example.com/claim#secret' : '2030-01-01T00:00:00Z']))
+    assert.equal(validateVariables(variables), true, JSON.stringify(validateVariables.errors))
+    assert.equal(validateVariables({}), false)
+    if ('actionUrl' in row.variables.properties) {
+      assert.equal(row.variables.properties.actionUrl['x-kn-secret'], true)
+      assert.ok(!row.subject.includes('actionUrl'))
+    }
+  }
+})
