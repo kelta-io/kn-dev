@@ -19,10 +19,14 @@ use crate::snapshot::Generation;
 /// The lifecycle must install/compare this metadata before publishing its compiled policies.
 #[derive(Debug)]
 pub struct Loaded {
+    /// Tenant lifecycle status read in the same snapshot as the durable revision.
+    pub status: kn_service::TenantStatus,
     /// Pure immutable compiler input.
     pub input: Input,
     /// The matching user definitions, including inactive definitions retained by the registry.
     pub user_collections: Vec<UserCollection>,
+    /// Resolved active metadata used by the compiler and fingerprint.
+    pub served: BTreeMap<Uuid, core_model::Collection>,
 }
 
 fn refused(error: impl std::fmt::Display) -> Refused {
@@ -71,6 +75,12 @@ where
         .await
         .map_err(refused)?;
     let generation = Generation::new(generation).ok_or_else(|| refused("invalid durable authorization revision"))?;
+    let status: String = sqlx::query_scalar("SELECT status FROM tenant WHERE id = $1")
+        .bind(id)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(refused)?;
+    let status = status.parse().map_err(refused)?;
     after_revision().await;
     let profile_ids: Vec<Uuid> = sqlx::query_scalar(PROFILES)
         .bind(id)
@@ -186,6 +196,8 @@ where
     }
     tx.rollback().await.map_err(refused)?;
     Ok(Loaded {
+        served,
+        status,
         input: Input {
             tenant,
             generation,

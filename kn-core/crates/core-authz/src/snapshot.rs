@@ -183,6 +183,16 @@ impl<T> Snapshots<T> {
     /// Atomically publishes a complete schema/entities/policy value only when its snapshot
     /// revision meets every current barrier. Refusal leaves admission closed.
     pub fn publish(&self, ticket: BuildTicket, metadata: MetadataVersion, value: T) -> bool {
+        self.publish_inner(ticket, metadata, value, false)
+    }
+
+    /// Publishes metadata and policies together when the served registry is contained in the
+    /// value itself. An obsolete build cannot replace either half of a newer usable bundle.
+    pub fn publish_complete(&self, ticket: BuildTicket, metadata: MetadataVersion, value: T) -> bool {
+        self.publish_inner(ticket, metadata, value, true)
+    }
+
+    fn publish_inner(&self, ticket: BuildTicket, metadata: MetadataVersion, value: T, complete: bool) -> bool {
         let Ok(mut state) = self.state.write() else {
             return false;
         };
@@ -195,13 +205,16 @@ impl<T> Snapshots<T> {
         if ticket.build_epoch != tenant.build_epoch
             || metadata.generation < ticket.watermark
             || metadata.generation < tenant.watermark
-            || tenant.served_metadata != Some(metadata)
+            || (!complete && tenant.served_metadata != Some(metadata))
             || tenant
                 .installed
                 .as_ref()
                 .is_some_and(|old| metadata.generation < old.metadata.generation)
         {
             return false;
+        }
+        if complete {
+            tenant.served_metadata = Some(metadata);
         }
         tenant.installed = Some(Installed {
             metadata,
@@ -304,6 +317,24 @@ mod tests {
         install(&snapshots, tenant, current, false);
         assert!(!snapshots.publish(slow, old, true));
         assert_eq!(snapshots.with_current(tenant, current, |v| *v), Some(false));
+    }
+
+    #[test]
+    fn complete_bundle_publication_rejects_old_work_without_replacing_current_metadata() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        snapshots.invalidate(tenant, Generation::new(1).unwrap());
+        let old = snapshots.begin_build(tenant).unwrap();
+        assert!(snapshots.publish_complete(old, metadata(1, 1), true));
+        snapshots.invalidate(tenant, Generation::new(2).unwrap());
+        let new = snapshots.begin_build(tenant).unwrap();
+        assert!(snapshots.publish_complete(new, metadata(2, 2), false));
+        assert!(!snapshots.publish_complete(old, metadata(1, 1), true));
+        assert_eq!(snapshots.with_current(tenant, metadata(2, 2), |v| *v), Some(false));
+        snapshots.follower_lost();
+        assert!(!snapshots.publish_complete(new, metadata(2, 2), true));
+        assert_eq!(snapshots.with_current(tenant, metadata(2, 2), |v| *v), None);
     }
 
     #[test]
