@@ -36,7 +36,7 @@ import { forSlice, sliceBuilt } from '../support/slices';
 import { admin, member, needIssuerBase, platform, relatedId, resourceOf, call, eventually, isRecord, WAITS, type Client } from '../support/tenancy';
 import { createRecord, createRecordFixture, deleteRecordFixture, type RecordFixture } from '../support/records';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
-import { registerRunSecret, markRunSecretCaptureIncomplete } from '../../identity/support/run-secrets';
+import { registerRunSecret, markRunSecretCaptureIncomplete } from '../../support/run-secrets.mjs';
 
 // This file mints a real self-PAT; never retain its response in browser traces.
 test.use({trace: 'off'});

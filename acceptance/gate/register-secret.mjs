@@ -6,7 +6,7 @@ import {
   beginRunSecretCapture,
   markRunSecretCaptureIncomplete,
   registerRunSecret,
-} from "../identity/support/run-secrets.ts";
+} from "../support/run-secrets.mjs";
 const mode = process.argv[2];
 let complete;
 const fail = () => {

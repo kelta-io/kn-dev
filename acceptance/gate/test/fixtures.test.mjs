@@ -4,7 +4,7 @@
 // env file, never to stdout or stderr; the file is written on a tmpfs or not at all.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -187,9 +187,13 @@ describe("fixtures.sh", { skip: skipReason }, () => {
     assert.match(result.stderr, /fixtures: done$/m);
   });
 
-  test("writes the file 0600 and leaves nothing else next to it", () => {
+  test("writes private fixture and dynamic inventories with no pending capture or work files", () => {
     assert.equal(statSync(path.join(fake.dir, "gate.env")).mode & 0o777, 0o600);
-    assert.deepEqual(readdirSync(fake.dir, { withFileTypes: false }).sort(), ["gate.env", "stub.log"]);
+    assert.equal(statSync(path.join(fake.dir, "gate.env.minted")).mode & 0o777, 0o600);
+    assert.deepEqual(readdirSync(fake.dir, { withFileTypes: false }).sort(), ["gate.env", "gate.env.minted", "stub.log"]);
+    const captured = readFileSync(path.join(fake.dir, "gate.env.minted"), "utf8").split("\n");
+    for (const name of ["GATE_A_PASSWORD", "GATE_B_PASSWORD", "GATE_MEMBER_PASSWORD", "GATE_MINIMUM_PASSWORD", "GATE_SECOND_PASSWORD"])
+      assert(captured.includes(values[name]), `${name} must enter private inventory before use`);
   });
 
   test("never prints a password or a token (R24)", () => {

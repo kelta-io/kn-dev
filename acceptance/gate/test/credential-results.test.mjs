@@ -306,3 +306,18 @@ test(
     await assert.rejects(credentialText(reply(body)), /inventory incomplete/);
   }),
 );
+
+test("canonical framework-free inventory exports work identically from CommonJS and ESM", async () => {
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const source = new URL("../../support/run-secrets.mjs", import.meta.url);
+  const esm = await import(source.href);
+  const cjs = require(fileURLToPath(source));
+  for (const name of [
+    "registerRunSecret",
+    "markRunSecretCaptureIncomplete",
+    "beginRunSecretCapture",
+    "CAPTURE_INCOMPLETE",
+  ])
+    assert.equal(cjs[name], esm[name]);
+});

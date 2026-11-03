@@ -5,7 +5,7 @@ import {
   beginRunSecretCapture,
   markRunSecretCaptureIncomplete,
   registerRunSecret,
-} from "../identity/support/run-secrets";
+} from "./run-secrets.mjs";
 const LIMIT = 64 * 1024;
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);

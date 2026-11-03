@@ -55,7 +55,7 @@ shopt -s inherit_errexit
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLATFORM_DIR="${KN_GATE_PLATFORM_DIR:-$HERE/../platform}"
-source "$PLATFORM_DIR/secret-inventory.sh"
+source "$HERE/../platform/secret-inventory.sh"
 HTTP_TIMEOUT="${HTTP_TIMEOUT:-30}"
 SETTLE_SECONDS="${KN_GATE_SETTLE_SECONDS:-30}"
 

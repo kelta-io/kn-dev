@@ -95,12 +95,14 @@ http() {
     # Every minted response value, including an intermediate cookie rotated later. Read
     # headers directly: the token exchange need not write curl's browser cookie jar.
     awk 'tolower($0) ~ /^set-cookie:/ {
-      sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); split($0, parts, ";");
-      cookie=parts[1]; name=cookie; sub(/=.*/, "", name);
-      if (name == "kn_rt" || name == "__Secure-kn_rt" || name ~ /^(__Host-)?[A-Za-z0-9_]{1,40}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/) {
-        sub(/^[^=]*=/, "", cookie); if (length(cookie)) print cookie;
-      }
-    }' "$out.h" | while IFS= read -r cookie; do capture_secret kn_rt "$cookie"; done
+      sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); split($0, parts, ";"); print parts[1];
+    }' "$out.h" | while IFS= read -r pair; do
+      local name="${pair%%=*}" value="${pair#*=}"
+      local session_re='^(__Host-)?[A-Za-z0-9_]{1,40}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      if [[ -n "$value" && ( "$name" == kn_rt || "$name" == __Secure-kn_rt || "$name" =~ $session_re ) ]]; then
+        capture_secret kn_rt "$value"
+      fi
+    done
   fi
   printf '%s' "$status"
 }

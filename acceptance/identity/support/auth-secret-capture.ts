@@ -20,7 +20,7 @@ interface CapturedContext {
   cookies(): Promise<Array<{ name: string; value: string }>>;
   close(): Promise<void>;
 }
-import { beginRunSecretCapture, markRunSecretCaptureIncomplete, registerRunSecret } from './run-secrets';
+import { beginRunSecretCapture, markRunSecretCaptureIncomplete, registerRunSecret } from '../../support/run-secrets.mjs';
 
 const BODY_LIMIT = 64 * 1024, PENDING_LIMIT = 64, VALUE_LIMIT = 4096;
 const fields = new Set(['code', 'code_verifier', 'refresh_token', 'client_secret', 'access_token', 'id_token', 'id_token_hint', 'password', 'currentPassword', 'newPassword', 'confirmPassword', 'token']);

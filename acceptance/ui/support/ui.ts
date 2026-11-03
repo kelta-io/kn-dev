@@ -32,7 +32,7 @@
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { captureAuthSecrets, type AuthSecretCapture } from '../../identity/support/auth-secret-capture';
-import { registerRunSecret } from '../../identity/support/run-secrets';
+import { registerRunSecret } from '../../support/run-secrets.mjs';
 import type { Browser, BrowserContext } from '@playwright/test';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess, awaitFixtureMetadata, type RecordAccess } from '../../support/owned-record-access';
 import { sliceBuilt } from './slices';
