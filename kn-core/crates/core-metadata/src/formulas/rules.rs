@@ -123,18 +123,29 @@ impl ValidatorHook for Rules {
             {
                 return Ok(Vec::new());
             }
-            let mut field = prospective(after, parsed)?;
-            // Editing an inactive formula still checks its submitted source; only this draft
-            // is activated in memory. Ordinary inactive dependencies stay excluded.
-            if field.attributes.formula.is_some() {
-                field.active = true;
-            }
+            let field = prospective(after, parsed)?;
+            let check_inactive = field.attributes.formula.is_some() && !field.active;
+            let edited = field.id;
             user.fields.retain(|old| old.id != field.id);
             user.fields.push(field);
             let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
             user.field_types = catalog.entries().cloned().collect();
             let options = FormulaOptions::resolve(&self.0, tx.tenant()).await?;
-            match CollectionFormulas::compile_user(&user, context.registry, options.limits) {
+            // Validate the actual prospective active graph first: deactivating a computed
+            // source must not leave an active dependant referring to an absent field.
+            let checked = CollectionFormulas::compile_user(&user, context.registry, options.limits).and_then(|plan| {
+                if check_inactive {
+                    // Also validate an inactive formula's submitted source without changing
+                    // the persisted active graph or making any other inactive source visible.
+                    if let Some(field) = user.fields.iter_mut().find(|field| field.id == edited) {
+                        field.active = true;
+                    }
+                    CollectionFormulas::compile_user(&user, context.registry, options.limits)
+                } else {
+                    Ok(plan)
+                }
+            });
+            match checked {
                 Ok(_) => Ok(Vec::new()),
                 Err(problems) => Ok(vec![invalid(
                     problems.into_iter().map(|problem| problem.diagnostic).collect(),

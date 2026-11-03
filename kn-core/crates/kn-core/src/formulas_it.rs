@@ -148,7 +148,8 @@ async fn formula_definition_edits_validate_the_prospective_graph_atomically(
             None,
             json!([
                 {"name":"amount","type":"DOUBLE"},
-                {"name":"total","type":"FORMULA","formula":{"expression":"amount * 2","returnType":"NUMBER"}}
+                {"name":"total","type":"FORMULA","formula":{"expression":"amount * 2","returnType":"NUMBER"}},
+                {"name":"grand","type":"FORMULA","formula":{"expression":"total + 1","returnType":"NUMBER"}}
             ]),
             true,
         )
@@ -179,6 +180,11 @@ async fn formula_definition_edits_validate_the_prospective_graph_atomically(
         json!({"expression":"missing + 1","returnType":"NUMBER"}),
         json!({"expression":"'changed'","returnType":"TEXT"}),
     ] {
+        let expected = if formula["returnType"] == "TEXT" {
+            "FORMULA_RETURN_TYPE_IMMUTABLE"
+        } else {
+            "FORMULA_INVALID"
+        };
         let (status, body) = h
             .call(
                 Method::PATCH,
@@ -187,8 +193,17 @@ async fn formula_definition_edits_validate_the_prospective_graph_atomically(
             )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-        assert_eq!(code(&body), "FORMULA_INVALID", "{body}");
+        assert_eq!(code(&body), expected, "{body}");
     }
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("fields/{total}"),
+            Some(document(json!({"active":false}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(code(&body), "FORMULA_INVALID", "{body}");
     let (status, body) = h
         .call(
             Method::PATCH,
