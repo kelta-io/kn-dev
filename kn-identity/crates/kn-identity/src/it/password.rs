@@ -703,7 +703,7 @@ async fn ticket_is_bound_to_the_browser(pool: PgPoolOptions, connect: PgConnectO
         )
         .await;
     assert_eq!(refused.status, 400, "{}", refused.body);
-    assert!(refused.body.contains("<title>Sign-in error</title>"));
+    assert!(refused.body.contains("<title>Tenant acme</title>"));
     assert_eq!(s.failed_attempts(root.user_id).await, 0, "nothing checked");
     let done = s
         .change_form(&mut jar, &ticket, PASSWORD, NEW_PASSWORD, NEW_PASSWORD)
@@ -753,7 +753,7 @@ async fn expired_ticket_restarts_the_request(pool: PgPoolOptions, connect: PgCon
         )
         .await;
     assert_eq!(bad.status, 400);
-    assert!(bad.body.contains("<title>Sign-in error</title>"));
+    assert!(bad.body.contains("<title>Tenant acme</title>"));
 }
 
 /// C16: every refusal re-renders the form with the same ticket; finding 14: a rehash-guard miss

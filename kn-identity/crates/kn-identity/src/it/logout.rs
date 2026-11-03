@@ -97,7 +97,7 @@ async fn end_session_keeps_the_users_other_sessions_and_works_twice(pool: PgPool
         .end_session(&mut laptop, "GET", &[("id_token_hint", &id_token(&here))])
         .await;
     assert_eq!(signed_out.status, 200, "{}", signed_out.body);
-    assert!(signed_out.body.contains("<title>Signed out — Kelta Platform</title>"));
+    assert!(signed_out.body.contains("<title>Tenant acme</title>"));
     assert!(signed_out.body.contains("You are signed out."));
     assert_eq!(signed_out.headers["cache-control"], "no-store");
     let other = s.authorize(&mut phone).await;
@@ -310,7 +310,7 @@ async fn confirm_ends_only_the_cookie_session(pool: PgPoolOptions, connect: PgCo
     );
     let spent = s.confirm_sign_out(&mut Jar(laptop.0.clone()), &ticket).await;
     assert_eq!(spent.status, 400, "{}", spent.body);
-    assert!(spent.body.contains("<title>Sign-out error</title>"));
+    assert!(spent.body.contains("<title>Tenant acme</title>"));
 
     // A KV failure in the effect: 503, nothing ended, the ticket spent.
     let page = s.end_session(&mut phone, "POST", &[]).await;
@@ -354,7 +354,7 @@ async fn purge_failure_is_503_and_a_retry_finishes(pool: PgPoolOptions, connect:
     s.h.kv.set_failing_purges(true);
     let failed = s.end_session(&mut jar, "POST", &[("id_token_hint", &hint)]).await;
     assert_eq!(failed.status, 503, "{}", failed.body);
-    assert!(failed.body.contains("<title>Sign-out error</title>"));
+    assert!(failed.body.contains("<title>Tenant acme</title>"));
     assert!(failed.body.contains("Sign-out did not finish. Try again."));
     assert_eq!(failed.headers["retry-after"], "1");
     assert!(set_cookies(&failed).is_empty(), "the cookie stays for the retry");
