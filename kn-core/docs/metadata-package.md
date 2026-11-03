@@ -23,8 +23,10 @@ leaves them out, and `kn_core::edge` reads them (see the `edge-routes` step in
 
 **System modules' packages** (spec p1/04 Q5): `metadata/system-modules/<id>/` holds copies of
 kn-protocol's `packages/system-modules/<id>/` (`scripts/vendor-system-modules.sh` refreshes
-them). A module's metadata package carries platform content only (`package.json`,
-`platform/*.json`); the `load-system-module-packages` step checks it against core's platform
+them). A module may carry tenant collections/records and platform content. Core builds its
+checked registry from every compiled module, and its metadata loader installs tenant content
+with the original package identity. The `load-system-module-packages` step checks platform
+content against core's platform
 resources (`core_metadata::checks::platform_package_problems`) and applies it with
 `Loader::apply_package_platform_content` (provenance `package_key` = the module id, owner
 `module:<id>`). Its edge files feed the `edge-routes` and `edge-route-policies` steps.
@@ -182,3 +184,31 @@ content graph, so a module change makes migrate revisit existing tenants and pro
 a stale deployment. With no modules the original single-package hash and behavior are retained.
 The registry reads only embedded files at startup. Platform setting namespaces/content remain
 owned and installed by each module's separate platform-content step.
+
+
+## Notification templates
+
+The `kn-notify` package owns `message-templates` and four English account-mail defaults. Core
+stores this config collection in `message_template` (migration 0018), with generic CRUD, history,
+provenance and config-item/natural-key reads. `VIEW_SETUP` reads and `CUSTOMIZE_APPLICATION`
+writes. The package also grants SEND_EMAIL/VIEW_EMAIL_LOG to System Administrator.
+
+A shared `kn-template` validator checks the bounded email syntax, declared variable roots,
+reserved tenant/recipient context and secret-variable exclusion from subjects. Variables use
+the embedded setting-definition JSON Schema subset, must declare an object, and are capped at
+256 KiB compact JSON before schema/regex compilation. Template sources remain at most 512 KiB
+per HTML/text part; the transport returns at most three candidates and clients cap streamed
+response bytes at 24 MiB before decode. A nested secret
+marks its root variable secret for subject validation. Compiled package schemas define an
+immutable secret-root floor across all locales: tenant schemas may add secrecy but cannot
+downgrade/remove it. Fresh runtime reads revalidate existing overrides and fail closed with 503
+without returning unsafe sources. The key namespace `user.*` is reserved
+for packaged keys; tenants can add locale variants to those keys or use their own other keys.
+
+Locales preserve authored spelling and are unique ignoring case per tenant/key. The unique
+expression index keeps the normal composite-key name so concurrent create/update collisions map
+to the generic locale uniqueness error. Config natural keys retain the authored locale. Storage
+contract checks and reconcile keep the expression index. Core's internal authenticated
+`GET /internal/message-templates/{tenantId}/{key}?locales=<1–3 candidates>` reads only matching
+variants and committed metadata versions in the tenant transaction; missing/wrong tokens, malformed input and missing templates
+have the contract's empty error responses. The edge never proxies `/internal`.

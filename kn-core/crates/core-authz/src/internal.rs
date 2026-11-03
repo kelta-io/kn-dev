@@ -10,7 +10,7 @@
 //! `TenantTx` per tenant (rule 4).
 
 use axum::body::Bytes;
-use axum::extract::{FromRef, Path, State};
+use axum::extract::{FromRef, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use core_identity_data::{pats, signin};
@@ -20,6 +20,7 @@ use kn_db::{Db, TenantId};
 use kn_service::{Routes, is_internal_caller};
 use serde::Deserialize;
 use serde_json::json;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::error::{ApiError, json};
@@ -30,6 +31,7 @@ use crate::principal;
 pub struct InternalState {
     db: Db,
     token: Secret<String>,
+    template_registry: Option<Arc<core_model::SystemCollectionRegistry>>,
 }
 
 impl std::fmt::Debug for InternalState {
@@ -41,7 +43,16 @@ impl std::fmt::Debug for InternalState {
 impl InternalState {
     /// Reads `db` for callers that present `token`.
     pub fn new(db: Db, token: Secret<String>) -> Self {
-        Self { db, token }
+        Self {
+            db,
+            token,
+            template_registry: None,
+        }
+    }
+    /// Supplies compiled template classifications for the authenticated template read.
+    pub fn with_templates(mut self, registry: Arc<core_model::SystemCollectionRegistry>) -> Self {
+        self.template_registry = Some(registry);
+        self
     }
 }
 
@@ -54,6 +65,7 @@ where
     routes
         .get("/internal/tenants", list_tenants)
         .get("/internal/tenants/{id}", get_tenant)
+        .get("/internal/message-templates/{tenantId}/{key}", get_message_templates)
         .get("/internal/principals/{tenantId}/{userId}", get_principal)
         .post("/internal/users/lookup", lookup)
         .post("/internal/users/{userId}/logins", record_login)
@@ -102,6 +114,58 @@ async fn get_tenant(
     match reads::tenant(&state.db, id).await? {
         Some(tenant) => Ok(json(StatusCode::OK, reads::tenant_doc(&tenant))),
         None => Err(ApiError::not_found(format!("Tenant '{}' not found", id.as_uuid()))),
+    }
+}
+
+async fn get_message_templates(
+    State(state): State<InternalState>,
+    headers: HeaderMap,
+    Path((tenant, key)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    if !is_internal_caller(&headers, &state.token) {
+        return Ok(StatusCode::UNAUTHORIZED.into_response());
+    }
+    let Ok(tenant) = uuid(&tenant, "tenantId").and_then(tenant_id) else {
+        return Ok(StatusCode::BAD_REQUEST.into_response());
+    };
+    let valid_key = key.len() <= 100
+        && key.split('.').all(|part| {
+            part.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        });
+    if !valid_key {
+        return Ok(StatusCode::BAD_REQUEST.into_response());
+    }
+    let query = query.unwrap_or_default();
+    if query.len() > 512 {
+        return Ok(StatusCode::BAD_REQUEST.into_response());
+    }
+    let pairs: Vec<_> = url::form_urlencoded::parse(query.as_bytes()).collect();
+    if pairs.len() != 1 || pairs[0].0 != "locales" {
+        return Ok(StatusCode::BAD_REQUEST.into_response());
+    }
+    let Some(locales) = core_metadata::message_templates::candidates(&pairs[0].1) else {
+        return Ok(StatusCode::BAD_REQUEST.into_response());
+    };
+    let Some(found) = routable(&state, tenant).await? else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    };
+    let registry = state.template_registry.as_ref().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "SERVICE_UNAVAILABLE",
+            "Template configuration is unavailable",
+        )
+    })?;
+    let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    let variants = core_metadata::message_templates::read(&mut tx, &key, &locales, registry).await?;
+    tx.commit().await?;
+    match variants {
+        Some(variants) => Ok(json(StatusCode::OK, variants)),
+        None => Ok(StatusCode::NOT_FOUND.into_response()),
     }
 }
 

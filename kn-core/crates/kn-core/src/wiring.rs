@@ -57,10 +57,46 @@ pub fn registry() -> Result<SystemCollectionRegistry, Vec<String>> {
 /// (`metadata.validation.regex-backtrack-limit`, spec p1/04).
 pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCollectionRegistry, Vec<String>> {
     let package = core_model::package::core()?;
-    let registry =
-        SystemCollectionRegistry::build(package, platform_resources(), &reserved_segments(), backtrack_limit)?;
+    let modules = crate::system_modules::MODULES
+        .iter()
+        .filter_map(|module| module.package())
+        .collect::<Result<Vec<_>, _>>()?;
+    let registry = SystemCollectionRegistry::build_with_modules(
+        package,
+        modules,
+        platform_resources(),
+        &reserved_segments(),
+        backtrack_limit,
+    )?;
     let mut problems = core_metadata::checks::package_problems(&registry);
     problems.extend(core_metadata::checks::config_type_problems(&registry));
+    problems.extend(core_metadata::message_templates::locale_problems(&registry));
+    let template_limit = registry
+        .get(core_metadata::message_templates::COLLECTION)
+        .and_then(|collection| collection.field("key"))
+        .map_or(DEFAULT_REGEX_BACKTRACK_LIMIT, |field| field.backtrack_limit());
+    let packaged_keys = core_metadata::message_templates::packaged_keys(&registry);
+    if let Some(file) = registry
+        .package()
+        .records_of(core_metadata::message_templates::COLLECTION)
+    {
+        for record in &file.records {
+            for error in core_metadata::message_templates::errors(
+                record,
+                &packaged_keys,
+                &core_metadata::message_templates::packaged_secrets(
+                    &registry,
+                    record
+                        .get("key")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default(),
+                ),
+                template_limit,
+            ) {
+                problems.push(format!("message-templates package: {}", error.message));
+            }
+        }
+    }
     if problems.is_empty() {
         Ok(registry)
     } else {
@@ -108,6 +144,7 @@ fn bind_authorization(
     let builder = core_authz::users::bind(builder, grants);
     let builder = core_identity_data::users::bind(builder);
     let builder = core_authz::profiles::bind(builder);
+    let builder = core_metadata::message_templates::Rules::bind(builder);
     let builder = core_metadata::definitions::bind(
         builder,
         core_metadata::definitions::Config {
@@ -265,7 +302,19 @@ mod tests {
         let package = core_model::package::core().unwrap();
         let mut resources = platform_resources();
         resources.push(resource);
-        let registry = SystemCollectionRegistry::build(package, resources, &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
+        let modules = crate::system_modules::MODULES
+            .iter()
+            .filter_map(|module| module.package())
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let registry = SystemCollectionRegistry::build_with_modules(
+            package,
+            modules,
+            resources,
+            &[],
+            DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
         bind(Hooks::builder(), &registry, &settings(), &crate::testing::lazy_grants())
             .validator("test-tiers", "tiers", Arc::new(Nothing))
             .build(&|name| is_bindable(&registry, name))

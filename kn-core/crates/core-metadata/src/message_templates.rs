@@ -1,0 +1,456 @@
+//! The shared email-template save validator (p2/07), bound explicitly until modules can ship validators.
+
+use crate::{
+    FieldError, Record, Tx, WriteError,
+    hooks::{HookContext, HooksBuilder, ValidatorHook},
+};
+use core_catalogs::json_schema;
+use futures::{FutureExt as _, future::BoxFuture};
+use serde_json::{Map, Value};
+use std::{collections::BTreeSet, sync::Arc};
+
+/// The notification module's config collection.
+pub const COLLECTION: &str = "message-templates";
+/// Maximum compact JSON bytes in the variables schema (before regex/schema compilation).
+pub const MAX_VARIABLE_SCHEMA_BYTES: usize = 262_144;
+/// Maximum variants in one internal response.
+pub const MAX_VARIANTS: usize = 3;
+
+struct ByteCounter {
+    size: usize,
+    max: usize,
+}
+impl std::io::Write for ByteCounter {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > self.max.saturating_sub(self.size) {
+            return Err(std::io::Error::other("template schema byte limit"));
+        }
+        self.size += bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+fn schema_size_ok(schema: &Value) -> bool {
+    serde_json::to_writer(
+        ByteCounter {
+            size: 0,
+            max: MAX_VARIABLE_SCHEMA_BYTES,
+        },
+        schema,
+    )
+    .is_ok()
+}
+
+/// Parses the required 1–3 distinct BCP 47 lookup candidates without rewriting stored locales.
+pub fn candidates(raw: &str) -> Option<Vec<String>> {
+    if raw.len() > 107 {
+        return None;
+    }
+    let mut result = Vec::new();
+    for tag in raw.split(',') {
+        let mut parts = tag.split('-');
+        let language = parts.next()?;
+        if tag.len() > 35
+            || !(2..=3).contains(&language.len())
+            || !language.bytes().all(|byte| byte.is_ascii_lowercase())
+            || !parts.all(|part| (2..=8).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        {
+            return None;
+        }
+        let tag = tag.to_ascii_lowercase();
+        if result.contains(&tag) {
+            return None;
+        }
+        result.push(tag);
+        if result.len() > MAX_VARIANTS {
+            return None;
+        }
+    }
+    Some(result)
+}
+
+/// The validator binding name.
+pub const NAME: &str = "message-template";
+
+/// Template syntax/schema rules shared by API writes and package validation.
+#[derive(Clone, Copy, Debug)]
+pub struct Rules;
+impl Rules {
+    /// Binds the notification template validator explicitly.
+    pub fn bind(builder: HooksBuilder) -> HooksBuilder {
+        builder.validator(COLLECTION, NAME, Arc::new(Self))
+    }
+}
+
+fn secret(schema: &Value) -> bool {
+    schema.get("x-kn-secret") == Some(&Value::Bool(true))
+        || schema
+            .get("properties")
+            .and_then(Value::as_object)
+            .is_some_and(|properties| properties.values().any(secret))
+        || schema.get("items").is_some_and(secret)
+}
+
+/// Checks one fully coerced template without rendering or retaining caller variables.
+/// `packaged_keys` permits additional locale variants of a packaged key, while reserving other
+/// `user.*` keys for future platform account mail.
+pub fn errors(
+    record: &Record,
+    packaged_keys: &BTreeSet<String>,
+    required_secrets: &BTreeSet<String>,
+    backtrack_limit: usize,
+) -> Vec<FieldError> {
+    let mut errors = Vec::new();
+    if let Some(key) = record.get("key").and_then(Value::as_str)
+        && key.starts_with("user.")
+        && !packaged_keys.contains(key)
+    {
+        errors.push(FieldError::new(
+            "key",
+            "reserved",
+            "The user.* namespace is reserved for packaged account templates",
+        ));
+    }
+    let Some(schema) = record.get("variables") else {
+        return errors;
+    };
+    if !schema_size_ok(schema) {
+        errors.push(FieldError::new(
+            "variables",
+            "maxBytes",
+            "Variables schema exceeds 256 KiB compact JSON",
+        ));
+        return errors;
+    }
+    for problem in json_schema::check_schema(schema, backtrack_limit) {
+        errors.push(FieldError::new("variables", "schema", problem));
+    }
+    if schema.get("type") != Some(&Value::String("object".into())) {
+        errors.push(FieldError::new(
+            "variables",
+            "type",
+            "Template variables must declare type object",
+        ));
+    }
+    let empty = Map::new();
+    let properties = schema.get("properties").and_then(Value::as_object).unwrap_or(&empty);
+    for name in ["tenant", "recipient"] {
+        if properties.contains_key(name)
+            || schema
+                .get("required")
+                .and_then(Value::as_array)
+                .is_some_and(|names| names.iter().any(|value| value.as_str() == Some(name)))
+        {
+            errors.push(FieldError::new(
+                "variables",
+                "reserved",
+                format!("{name} is supplied by the notification service"),
+            ));
+        }
+    }
+    let declared: BTreeSet<&str> = properties.keys().map(String::as_str).collect();
+    for root in required_secrets {
+        if !properties.get(root).is_some_and(secret) {
+            errors.push(FieldError::new(
+                "variables",
+                "secretVariable",
+                "Packaged secret variable classifications cannot be removed",
+            ));
+        }
+    }
+    let mut secrets: BTreeSet<&str> = properties
+        .iter()
+        .filter(|(_, schema)| secret(schema))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    secrets.extend(required_secrets.iter().map(String::as_str));
+    for part in ["subject", "html", "text"] {
+        let Some(source) = record.get(part).and_then(Value::as_str) else {
+            continue;
+        };
+        if part != "subject" && source.len() > 524_288 {
+            errors.push(FieldError::new(part, "maxBytes", "Template part exceeds 512 KiB"));
+            continue;
+        }
+        match kn_template::undeclared_variables(source) {
+            Err(kn_template::Error::Syntax { line, message }) => {
+                let mut meta = Map::new();
+                meta.insert("line".into(), Value::from(line));
+                errors.push(FieldError::new(part, "templateSyntax", message).with_meta(meta));
+            }
+            Err(_) => errors.push(FieldError::new(
+                part,
+                "templateSyntax",
+                "Template cannot be compiled within the email template limits",
+            )),
+            Ok(names) => {
+                for name in names {
+                    if !declared.contains(name.as_str()) && !matches!(name.as_str(), "tenant" | "recipient") {
+                        errors.push(FieldError::new(
+                            part,
+                            "undeclaredVariable",
+                            format!("{name} is not declared in variables"),
+                        ));
+                    } else if part == "subject" && secrets.contains(name.as_str()) {
+                        errors.push(FieldError::new(
+                            part,
+                            "secretVariable",
+                            "A subject cannot use a secret variable",
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    errors
+}
+
+/// The packaged template keys, derived from the checked package graph.
+pub fn packaged_keys(registry: &core_model::SystemCollectionRegistry) -> BTreeSet<String> {
+    registry
+        .package()
+        .records_of(COLLECTION)
+        .into_iter()
+        .flat_map(|file| &file.records)
+        .filter_map(|record| record.get("key").and_then(Value::as_str).map(str::to_owned))
+        .collect()
+}
+
+/// Immutable secrecy lower bound for a packaged key, unioned across every packaged locale.
+/// This reads only compiled package content, never tenant-overridden schemas.
+pub fn packaged_secrets(registry: &core_model::SystemCollectionRegistry, key: &str) -> BTreeSet<String> {
+    let mut result = BTreeSet::new();
+    if let Some(file) = registry.package().records_of(COLLECTION) {
+        for row in file
+            .records
+            .iter()
+            .filter(|row| row.get("key").and_then(Value::as_str) == Some(key))
+        {
+            if let Some(properties) = row
+                .get("variables")
+                .and_then(|schema| schema.get("properties"))
+                .and_then(Value::as_object)
+            {
+                result.extend(
+                    properties
+                        .iter()
+                        .filter(|(_, schema)| secret(schema))
+                        .map(|(name, _)| name.clone()),
+                );
+            }
+        }
+    }
+    result
+}
+
+/// Checks case-insensitive variant identity in the embedded package graph.
+pub fn locale_problems(registry: &core_model::SystemCollectionRegistry) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut problems = Vec::new();
+    if let Some(file) = registry.package().records_of(COLLECTION) {
+        for record in &file.records {
+            let (Some(key), Some(locale)) = (
+                record.get("key").and_then(Value::as_str),
+                record.get("locale").and_then(Value::as_str),
+            ) else {
+                continue;
+            };
+            if !seen.insert((key, locale.to_ascii_lowercase())) {
+                problems.push(format!(
+                    "message-templates {key}: locale {locale} is duplicated ignoring case"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// Reads fresh template variants and their committed metadata version in the caller's tenant.
+/// The explicit predicates are required even when RLS is disabled in repository tests.
+pub async fn read(
+    tx: &mut kn_db::TenantTx<'_>,
+    key: &str,
+    locales: &[String],
+    registry: &core_model::SystemCollectionRegistry,
+) -> Result<Option<Value>, WriteError> {
+    let locales = candidates(&locales.join(",")).ok_or_else(|| {
+        WriteError::Internal("Template lookup requires one to three distinct locale candidates".into())
+    })?;
+    type Row = (String, String, String, Option<String>, String, Option<i64>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT m.locale, m.subject, m.html, m.text, m.variables::text, \
+          (SELECT max(v.version_number)::bigint FROM record_version v \
+           JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
+           WHERE v.tenant_id = $1 AND v.record_id = m.id AND c.name = 'message-templates') \
+         FROM message_template m WHERE m.tenant_id = $1 AND m.key = $2 AND lower(m.locale) = ANY($3::text[]) \
+         ORDER BY lower(m.locale), m.locale, m.id LIMIT 4",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(key)
+    .bind(locales)
+    .fetch_all(tx.conn())
+    .await?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    if rows.len() > MAX_VARIANTS {
+        return Err(WriteError::Internal("Ambiguous template locale candidates".into()));
+    }
+    let keys = packaged_keys(registry);
+    let required_secrets = packaged_secrets(registry, key);
+    let limit = registry
+        .get(COLLECTION)
+        .and_then(|collection| collection.field("key"))
+        .map_or(core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT, |field| {
+            field.backtrack_limit()
+        });
+    let mut variants = Vec::with_capacity(rows.len());
+    for (locale, subject, html, text, variables, version) in rows {
+        let version = version
+            .filter(|version| *version >= 1)
+            .ok_or_else(|| WriteError::Internal("Message template has no committed metadata version".into()))?;
+        if html.len() > 524_288
+            || text.as_ref().is_some_and(|text| text.len() > 524_288)
+            || variables.len() > MAX_VARIABLE_SCHEMA_BYTES * 2
+        {
+            return Err(WriteError::Internal("Template source exceeds transport bounds".into()));
+        }
+        let variables: Value = serde_json::from_str(&variables)
+            .map_err(|_| WriteError::Internal("Message template variables are corrupt".into()))?;
+        if !schema_size_ok(&variables) {
+            return Err(WriteError::Internal("Template schema exceeds transport bounds".into()));
+        }
+        let record: Record =
+            serde_json::json!({"key":key,"variables":variables,"subject":subject,"html":html,"text":text})
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
+        if !errors(&record, &keys, &required_secrets, limit).is_empty() {
+            return Err(WriteError::Unavailable {
+                code: "SERVICE_UNAVAILABLE",
+                detail: "Template configuration is unavailable".into(),
+                retry_after_secs: 1,
+            });
+        }
+        variants.push(serde_json::json!({"locale":locale,"subject":subject,"html":html,"text":text,"variables":variables,"version":version}));
+    }
+    Ok(Some(serde_json::json!({"key":key,"variants":variants})))
+}
+
+impl ValidatorHook for Rules {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let limit = context
+                .collection
+                .field("key")
+                .map_or(core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT, |field| {
+                    field.backtrack_limit()
+                });
+            let key = after.get("key").and_then(Value::as_str).unwrap_or_default();
+            Ok(errors(
+                after,
+                &packaged_keys(context.registry),
+                &packaged_secrets(context.registry, key),
+                limit,
+            ))
+        }
+        .boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use serde_json::json;
+    fn template() -> Record {
+        json!({"key":"invoice.ready", "subject":"{{ tenant.name }} invoice", "html":"<p>Hello {{ firstName|default('there') }}</p>{{ actionUrl }}", "variables":{"type":"object","properties":{"firstName":{"type":"string"},"actionUrl":{"type":"string","x-kn-secret":true}},"required":["actionUrl"]}}).as_object().unwrap().clone()
+    }
+    fn codes(record: &Record) -> Vec<(Option<String>, Option<String>)> {
+        errors(
+            record,
+            &BTreeSet::from(["user.invite".into()]),
+            &BTreeSet::new(),
+            1_000_000,
+        )
+        .into_iter()
+        .map(|error| (error.field, error.code))
+        .collect()
+    }
+    #[test]
+    fn candidate_lookup_is_required_deduplicated_and_bounded() {
+        assert_eq!(
+            candidates("en-US,en,de"),
+            Some(vec!["en-us".into(), "en".into(), "de".into()])
+        );
+        for invalid in ["", "en,en", "en-US,en-us", "en,de,fr,es", "en-x", "EN-us", "en_US"] {
+            assert!(candidates(invalid).is_none());
+        }
+        let mut row = template();
+        row.get_mut("variables").unwrap()["description"] = json!("x".repeat(MAX_VARIABLE_SCHEMA_BYTES));
+        assert_eq!(codes(&row), vec![(Some("variables".into()), Some("maxBytes".into()))]);
+    }
+
+    #[test]
+    fn packaged_secret_floor_survives_schema_downgrade_and_subject_edits() {
+        let mut row = template();
+        row.get_mut("variables").unwrap()["properties"]["actionUrl"]["x-kn-secret"] = json!(false);
+        row.insert("subject".into(), json!("{{ actionUrl }}"));
+        let errors = errors(&row, &BTreeSet::new(), &BTreeSet::from(["actionUrl".into()]), 1_000_000);
+        assert!(errors.iter().any(
+            |error| error.field.as_deref() == Some("variables") && error.code.as_deref() == Some("secretVariable")
+        ));
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.field.as_deref() == Some("subject")
+                    && error.code.as_deref() == Some("secretVariable"))
+        );
+    }
+
+    #[test]
+    fn optional_names_and_reserved_context_compile_without_rendering() {
+        assert!(codes(&template()).is_empty());
+        let mut row = template();
+        row.insert("key".into(), json!("user.invite"));
+        assert!(codes(&row).is_empty());
+        row.insert("key".into(), json!("user.custom"));
+        assert_eq!(codes(&row), vec![(Some("key".into()), Some("reserved".into()))]);
+    }
+    #[test]
+    fn parser_errors_and_undeclared_names_are_part_specific() {
+        let mut row = template();
+        row.insert("text".into(), json!("{{ missing }}"));
+        assert_eq!(
+            codes(&row),
+            vec![(Some("text".into()), Some("undeclaredVariable".into()))]
+        );
+        row.insert("text".into(), json!("{% if %}"));
+        assert_eq!(codes(&row), vec![(Some("text".into()), Some("templateSyntax".into()))]);
+    }
+    #[test]
+    fn secret_subjects_and_reserved_variable_declarations_are_refused() {
+        let mut row = template();
+        row.insert("subject".into(), json!("{{ actionUrl }}"));
+        assert_eq!(
+            codes(&row),
+            vec![(Some("subject".into()), Some("secretVariable".into()))]
+        );
+        let mut row = template();
+        row.get_mut("variables").unwrap()["properties"]["recipient"] = json!({"type":"object"});
+        assert!(codes(&row).contains(&(Some("variables".into()), Some("reserved".into()))));
+        let mut row = template();
+        row.get_mut("variables").unwrap()["properties"]["nested"] =
+            json!({"type":"object","properties":{"token":{"type":"string","x-kn-secret":true}}});
+        row.insert("subject".into(), json!("{{ nested.token }}"));
+        assert!(codes(&row).contains(&(Some("subject".into()), Some("secretVariable".into()))));
+    }
+}

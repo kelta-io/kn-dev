@@ -2613,3 +2613,4 @@ mod request_evidence;
 mod runtime_faults;
 
 mod lifecycle_builds;
+mod message_templates;

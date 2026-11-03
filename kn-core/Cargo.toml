@@ -32,6 +32,7 @@ kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b2
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
+kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 
 core-api = { path = "crates/core-api" }
 core-formula = { path = "crates/core-formula" }

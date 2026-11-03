@@ -18,6 +18,7 @@ pub mod guards;
 pub mod history;
 pub mod hooks;
 pub mod loader;
+pub mod message_templates;
 pub mod messages;
 pub mod natural_key;
 pub mod pipeline;

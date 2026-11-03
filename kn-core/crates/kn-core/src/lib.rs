@@ -236,7 +236,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             dispatcher: dispatcher.clone(),
         })
         .with_authorization(authorization.clone()),
-        InternalState::new(db.clone(), internal_token.clone()),
+        InternalState::new(db.clone(), internal_token.clone()).with_templates(registry.clone()),
         edge::internal::EdgeState::new(db.clone(), internal_token).with_authorization(authorization.clone()),
         RecordsState::new(
             RecordGate::new(auth.clone(), db.clone()).with_authorization(authorization.clone()),
