@@ -645,7 +645,7 @@ mod tests {
             "the final subscribed inputs have not loaded yet"
         );
         let tenant = kn_db::TenantId::from_uuid(builder.tenant).unwrap();
-        let publish = |collection: &str, record_id, version| {
+        let publish = |collection: &str, record_id, version, outbox_seq: u64| {
             let event = PlatformEvent::new(
                 event_types::CONFIG_CHANGED,
                 Some(builder.tenant),
@@ -660,14 +660,27 @@ mod tests {
                 },
             );
             let subject = kn_nats::config::subject(collection, Some(tenant));
-            let bytes = serde_json::to_vec(&event).unwrap();
+            let bytes = event.to_bytes().unwrap();
+            let tenant_header = tenant.to_string();
+            assert!(matches!(
+                kn_nats::config::check_config_message(&subject, Some(&tenant_header), &bytes),
+                kn_nats::Verdict::Accept(_)
+            ));
+            let mut headers = async_nats::HeaderMap::new();
+            headers.insert(kn_nats::headers::TENANT_ID, tenant_header.as_str());
+            headers.insert(kn_nats::headers::MSG_ID, event.event_id.to_string().as_str());
+            headers.insert(kn_nats::headers::OUTBOX_SEQ, outbox_seq.to_string().as_str());
             let js = nats.jetstream();
             async move {
-                js.publish(subject, bytes.into()).await.unwrap().await.unwrap();
+                js.publish_with_headers(subject, headers, bytes.into())
+                    .await
+                    .unwrap()
+                    .await
+                    .unwrap();
             }
         };
         // Models a committed historical input already incorporated by the blocked Core export.
-        publish("fields", uuid::Uuid::now_v7(), None).await;
+        publish("fields", uuid::Uuid::now_v7(), None, 1).await;
         assert_eq!(stream.info().await.unwrap().state.last_sequence, 1);
         release.notify_one();
         assert!(running.ready_within(SETTLE).await);
@@ -706,7 +719,7 @@ mod tests {
                 )]),
             ),
         );
-        publish("authz-generations", builder.tenant, Some(2)).await;
+        publish("authz-generations", builder.tenant, Some(2), 2).await;
         tokio::time::timeout(SETTLE, async {
             while edge
                 .tenant_policies()
