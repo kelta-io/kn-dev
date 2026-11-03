@@ -31,8 +31,8 @@ kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f650
 kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "aa3c347daf3ab15681ab1ed1bb71eb9c9791aa16" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
 # The edge Pingora adapter and core share the candidate SDK source with Core and Identity.
-kn-edge = { git = "https://github.com/kelta-io/kn-edge", rev = "6c1616fa1aa11748d7b74dc5a8b6ca77b047d41f" }
-kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", rev = "6c1616fa1aa11748d7b74dc5a8b6ca77b047d41f" }
+kn-edge = { git = "https://github.com/kelta-io/kn-edge", rev = "5f821b2afdc635e71a4deda64b6bed2531bdb189" }
+kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", rev = "5f821b2afdc635e71a4deda64b6bed2531bdb189" }
 kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "eb43a4d36d9d3a26d5b2fc38bd84b06ad3005f89" }
 kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", rev = "eb43a4d36d9d3a26d5b2fc38bd84b06ad3005f89" }
 kn-notify = { git = "https://github.com/kelta-io/kn-notify", rev = "6aca5a4b6a280a428d2a7764d3c202bf4f218ef6" }
@@ -52,7 +52,7 @@ kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e9
 kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "eb43a4d36d9d3a26d5b2fc38bd84b06ad3005f89", features = ["testing"] }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b", features = ["testing"] }
 # A fresh edge signing key per test (`kn_edge_core::testing::signing_key_pem`).
-kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", rev = "6c1616fa1aa11748d7b74dc5a8b6ca77b047d41f", features = ["testing"] }
+kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", rev = "5f821b2afdc635e71a4deda64b6bed2531bdb189", features = ["testing"] }
 # The test signer of Kn-Assertion: tests that call the loopback listener directly trust it too.
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b", features = ["testing"] }
 # tests/edge.rs: the realtime socket through the edge (spec p2/02).
