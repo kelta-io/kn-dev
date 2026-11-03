@@ -32,13 +32,10 @@ pub const MIGRATE_COMMAND: &str = "kn migrate";
 /// the binary.
 pub const EDGE_SERVICE_NAMES: &[&str] = &[kn_edge::BUILD.name];
 
-/// kn-edge's bootstrap declaration, shared with its split binary.
-pub const EDGE_VARS: ServiceVars = kn_edge_core::bootstrap::VARS;
-
 /// The `KN_*` names `kn`'s commands accept besides kn-sdk-rust's own: kn-identity's and
 /// kn-edge's, so `serve`, `migrate`, `outbox` and `streams` all run with the `kn` container's
 /// environment. Any other unknown `KN_*` name still exits `78`.
-pub const DECLARED_VARS: &[ServiceVars] = &[kn_identity::config::VARS, EDGE_VARS];
+pub const DECLARED_VARS: &[ServiceVars] = &[kn_identity::config::VARS, kn_edge_core::bootstrap::VARS];
 
 /// Every split binary and the services it runs. `kn` runs their union ([`services`]).
 pub const SPLIT_BINARIES: &[(&str, &[&str])] = &[
@@ -105,10 +102,14 @@ mod tests {
 
     #[test]
     fn the_edge_declaration_lists_every_edge_variable() {
-        let declared: BTreeSet<&str> = EDGE_VARS.vars.iter().map(|v| v.name).collect();
+        let declared: BTreeSet<&str> = kn_edge_core::bootstrap::VARS.vars.iter().map(|v| v.name).collect();
         let named: BTreeSet<&str> = kn_edge_core::bootstrap::NAMES.into_iter().collect();
         assert_eq!(declared, named);
-        assert_eq!(declared.len(), EDGE_VARS.vars.len(), "a name is declared twice");
+        assert_eq!(
+            declared.len(),
+            kn_edge_core::bootstrap::VARS.vars.len(),
+            "a name is declared twice"
+        );
         assert_eq!(kn_config::check_declared(DECLARED_VARS), Vec::<String>::new());
     }
 

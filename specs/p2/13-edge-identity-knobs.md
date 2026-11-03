@@ -145,11 +145,13 @@ kn-sdk-rust's `kn-config` refuses an unknown `KN_*` variable unless a `ServiceVa
 (`Bootstrap::from_env_with`, `check_declared`).
 
 - **kn-edge declares its own.** `kn_edge_core::bootstrap::VARS: ServiceVars` (service `kn-edge`)
-  lists every name of `bootstrap::NAMES` with its real rule: `KELTA_AUTH_ISSUER_URI` and
-  `KN_INTERNAL_TOKEN` required; `KN_EDGE_PROXY_PROTOCOL` `off|required` (default `off`);
-  `KN_EDGE_PUBLIC_SCHEME` `http|https` (default `http`); `SERVER_PORT` default `8080`;
+  lists every edge-specific name of `bootstrap::NAMES` with its real rule:
+  `KELTA_AUTH_ISSUER_URI` required; `KN_EDGE_PROXY_PROTOCOL` `off|required` (default `off`);
+  `KN_EDGE_PUBLIC_SCHEME` `http|https` (default `http`);
   `KN_EDGE_UPSTREAM_POOL_MAX` default `2000`; the two signing-key variables "one of the two"
-  (each `required: false`, the format says so); the key value and the internal token `secret`.
+  (each `required: false`, the format says so); the key value is `secret`.
+  Shared `SERVER_PORT` (default8080) and required secret `KN_INTERNAL_TOKEN` remain in SDK SCHEMA,
+  which rejects duplicate declarations.
   (Today `kn::EDGE_VARS` marks every name optional and documents `off|optional|required`.)
 - **The split edge reads through it.** `kn-edge serve` calls `NatsBootstrap::from_env_with(&[VARS])`
   and parses its own variables from the same environment; `bootstrap::split_vars` and
@@ -157,7 +159,7 @@ kn-sdk-rust's `kn-config` refuses an unknown `KN_*` variable unless a `ServiceVa
   `78` with one line per problem, never a value, as today.
 - **`kn` uses the services' declarations.** `kn::DECLARED_VARS` is
   `[kn_identity::config::VARS, kn_edge_core::bootstrap::VARS]`; `kn::EDGE_VARS` goes.
-- **kn-identity-admin takes the caller's declarations.** `kn_identity_admin::bootstrap::run` and
+- **kn-identity-admin takes the caller's declarations.** `kn_identity_admin::bootstrap::main_with` and
   `clients::main_with` take `declared: &[ServiceVars]` at the environment boundary and read with
   `from_vars_with(…, declared)` (they pass `&[identity::config::VARS]` today). `kn bootstrap` and
   `kn identity-client-secret` (`kn/src/identity_commands.rs`) pass `kn::DECLARED_VARS`, so both
@@ -310,16 +312,16 @@ A `kn` test fails when `kn/Cargo.lock` holds a tokio below 1.54.
 | R1, R6 (schema), R8 | `acceptance/platform/tests/settings-api.spec.ts › P2.13 edge and identity settings › each new setting has its definition and default`, `› max-request-bytes is 2048–4096, default 4096`, `› the new settings refuse values outside their schema` | Kelta Next suite (black-box) |
 | R2 | `acceptance/edge/tests/routing.spec.ts › P2.13 robots.txt › robots.txt answers edge.robots-txt` | Kelta Next suite (black-box) |
 | R3 | kn-edge `proxy::tests::upstream_is_resolved_again_after_the_ttl`, `::ttl_zero_resolves_every_connection` | kn-edge unit |
-| R4 | kn-identity `password::tests::hash_workers_bound_concurrent_hashes`, `::lowering_workers_lets_running_hashes_finish`, `::zero_is_half_the_cpus` | kn-identity unit |
+| R4 | kn-identity `password::tests::lowering_workers_retires_running_permits_before_queued_work`, `::increasing_workers_cancels_retirement_debt`, `::zero_workers_uses_half_the_cpus` | kn-identity unit |
 | R5 | kn-identity `sweeps::it::principal_reads_follow_the_setting`, `::failed_event_is_redelivered_after_the_setting` | kn-identity integration |
-| R6 | kn-identity `claim::tests::sign_in_link_falls_back_to_public_base_url`, `::no_link_when_both_are_blank` | kn-identity unit |
-| R7 | `acceptance/identity/tests/sign-in.spec.ts › P2.13 tenant page titles › the sign-in page title uses the tenant display name`; kn-identity `pages::tests::tenant_name_is_escaped`, `::tenantless_page_has_generic_title` | Kelta Next suite; kn-identity unit |
-| R8 | kn-identity `settings::tests::out_of_bounds_max_request_bytes_reads_as_default`; kn-core `core_settings::tests::vendored_identity_package_matches` (the vendored copy) | unit |
+| R6 | kn-identity `settings::tests::public_base_url_is_used_only_when_ui_base_url_is_blank` | kn-identity unit |
+| R7 | `acceptance/identity/tests/sign-in.spec.ts › P2.13 tenant display name › the sign-in page title is the tenant display name`; kn-identity `pages::tests::tenant_titles_are_escaped_and_request_local` | Kelta Next suite; kn-identity unit |
+| R8 | kn-identity `settings::tests::live_knobs_use_defaults_and_clamp_legacy_out_of_bounds_values`; kn-core `core_settings::tests::vendored_identity_package_matches` (the vendored copy) | unit |
 | R9 | kn-edge `pipeline::tests::settings_client_follows_internal_call_timeout`; kn-identity `wiring::tests::settings_client_follows_core_call_timeout`; kn-edge `shutdown_it::nats_drain_ends_by_the_deadline` | unit; kn-edge integration |
-| R10 | kn-edge `bootstrap::tests::vars_declare_every_name_with_its_rule`, `::split_edge_refuses_an_undeclared_kn_variable`; kn-dev `kn` `tests::declared_vars_are_the_services_own` (`check_declared` clean, no `EDGE_VARS`) | unit |
-| R11 | kn-dev `kn/tests/process.rs › bootstrap_runs_with_the_kn_containers_environment` (the edge's variables set: exit `0`), `› bootstrap_refuses_an_undeclared_variable` (`78`) | kn-dev integration |
+| R10 | kn-edge `bootstrap::tests::vars_declare_every_name_with_its_rule`, `::split_edge_refuses_an_undeclared_kn_variable`; kn-dev `kn` `tests::the_edge_declaration_lists_every_edge_variable` (`check_declared` clean, no `EDGE_VARS`) | unit |
+| R11 | kn-dev `kn/tests/process.rs › bootstrap_provisions_once_and_prints_no_password` (edge variables accepted, unknown variable exits78 without leaking its value) | kn-dev integration |
 | R12 | kn-sdk-rust `kn_routes::tests::contract_prefixes_parse`, `::route_to_the_listed_owner_passes`, `::route_to_another_owner_is_refused`, `::handler_target_is_not_checked`; kn-edge `registry::tests::api_prefix_not_in_the_contract_list_is_refused` (now against the real list); kn-core `core_packages::tests::unlisted_api_prefix_fails_the_migration`, `wiring::tests::reserved_names_come_from_the_contract_list` | kn-sdk-rust unit; kn-edge unit; kn-core integration |
-| R13 | `acceptance/edge/tests/limits.spec.ts › P2.13 identity body limit › a body over the limit to the token endpoint is 413 as a JSON:API error`; kn-identity `web::tests::body_over_the_limit_is_jsonapi_413` (direct, without the edge), `::tenant_value_of_max_body_bytes_applies` | Kelta Next suite; kn-identity integration |
+| R13 | `acceptance/edge/tests/limits.spec.ts › P2.13 identity body limit › a body over the limit to the token endpoint is 413 as a JSON:API error`; kn-identity `web::tests::oauth_and_page_bodies_use_the_live_limit_and_jsonapi_413` (direct served routes, tenant isolation) | Kelta Next suite; kn-identity integration |
 | R14 | kn-dev `kn/tests/pingora_fork.rs › tokio_is_current` | kn-dev unit |
 | R15 | kn-identity `store::kv::tests::bucket_ceilings_cover_setting_maxima`, `store::revoke::tests::margin_is_the_bucket_margin` | kn-identity unit |
 | C1–C7 | as the rules they change: C1 R1–R7, C2 R8, C3 R13, C4 R9, C5 R11, C6 R12, C7 R6 | — |

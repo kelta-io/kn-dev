@@ -458,7 +458,7 @@ test.describe('P2.13 tenant display name', forSlice('p2/13'), () => {
   test('the sign-in page title is the tenant display name', async ({ playwright, request }) => {
     const api = need(platform, WAITS.platform);
     const slug = new URL(env.issuer).pathname.split('/').filter(Boolean).at(-1);
-    const result = await call(request, api, 'GET', `/api/admin/tenants?filter[slug]=${encodeURIComponent(slug ?? '')}`);
+    const result = await call(request, api, 'GET', '/api/admin/tenants?page[size]=200');
     expect(result.status, JSON.stringify(result.body)).toBe(200);
     const tenants = result.body.data as Array<{ attributes: { slug: string; name: string } }>;
     const tenant = tenants.find((entry) => entry.attributes.slug === slug);

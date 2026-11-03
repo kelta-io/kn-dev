@@ -42,3 +42,20 @@ fn every_pingora_crate_comes_from_the_fork() {
         "Pingora crates not from {FORK}…: {elsewhere:?}; add them to [patch.crates-io]"
     );
 }
+/// The Identity cap is gone: the candidate must exercise Pingora's Tokio 1.54+ support.
+#[test]
+fn tokio_is_current() {
+    let lock = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock")).unwrap();
+    let versions: Vec<&str> = lock
+        .split("[[package]]")
+        .filter(|block| block.lines().any(|line| line == "name = \"tokio\""))
+        .filter_map(|block| block.lines().find_map(|line| line.strip_prefix("version = \"")))
+        .map(|version| version.trim_end_matches('"'))
+        .collect();
+    assert_eq!(versions.len(), 1, "one unified Tokio version: {versions:?}");
+    let components: Vec<u64> = versions[0].split('.').map(|part| part.parse().unwrap()).collect();
+    assert!(
+        components[0] > 1 || (components[0] == 1 && components[1] >= 54),
+        "Tokio is capped: {versions:?}"
+    );
+}

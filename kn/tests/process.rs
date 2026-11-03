@@ -194,6 +194,8 @@ async fn bootstrap_provisions_once_and_prints_no_password(pool: PgPoolOptions, c
             .env("KN_BOOTSTRAP_TENANT_NAME", "Acme")
             .env("KN_BOOTSTRAP_ADMIN_EMAIL", "admin@example.test")
             .env("KELTA_BOOTSTRAP_ADMIN_PASSWORD", password)
+            .env("KN_EDGE_UPSTREAM_POOL_MAX", "16")
+            .env("KN_SHELL_URL", "http://kn-shell:8080")
             .output()
             .unwrap()
     };
@@ -209,6 +211,15 @@ async fn bootstrap_provisions_once_and_prints_no_password(pool: PgPoolOptions, c
             "{run} run: expected provisioned={provisioned}:\n{stderr}"
         );
     }
+
+    let undeclared = kn()
+        .arg("bootstrap")
+        .env("DATABASE_URL", &url)
+        .env("KN_UNDECLARED_TEST", "must-never-appear")
+        .output()
+        .unwrap();
+    assert_eq!(undeclared.status.code(), Some(78));
+    assert!(!String::from_utf8_lossy(&undeclared.stderr).contains("must-never-appear"));
 
     let unconfigured = kn().arg("bootstrap").env("DATABASE_URL", &url).output().unwrap();
     assert_eq!(unconfigured.status.code(), Some(78));

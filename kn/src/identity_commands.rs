@@ -30,7 +30,12 @@ impl IdentityCommand {
     /// Runs the command as `kn`: exit `0` done, `1` refused or failed, `78` a config problem.
     pub fn run(&self) -> ExitCode {
         match self {
-            Self::Bootstrap(args) => kn_identity_admin::bootstrap::main_with(args, crate::BUILD, crate::MIGRATE_COMMAND, crate::DECLARED_VARS),
+            Self::Bootstrap(args) => kn_identity_admin::bootstrap::main_with(
+                args,
+                crate::BUILD,
+                crate::MIGRATE_COMMAND,
+                crate::DECLARED_VARS,
+            ),
             Self::IdentityClientSecret(args) => {
                 kn_identity_admin::clients::main_with(args, crate::BUILD, crate::MIGRATE_COMMAND, crate::DECLARED_VARS)
             }
