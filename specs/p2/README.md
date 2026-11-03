@@ -36,7 +36,7 @@ mean the Phase 2 gate has passed. The last completed gate remains Phase 1.
 | 07 notify | Contracts merged in [kn-protocol #32](https://github.com/kelta-io/kn-protocol/pull/32). | Resolve the spec's product questions; build the notify service, SMTP/template/log paths and stack integration. |
 | 09 component catalog | SDK descriptors [#12](https://github.com/kelta-io/kn-sdk-web/pull/12), shell catalog/detail [#20](https://github.com/kelta-io/kn-shell/pull/20)/[#21](https://github.com/kelta-io/kn-shell/pull/21), contracts and [kn-dev #174](https://github.com/kelta-io/kn-dev/pull/174) skew check merged. Protocol catalog snapshot and generated component config schemas merged in [kn-protocol #49](https://github.com/kelta-io/kn-protocol/pull/49)/[#50](https://github.com/kelta-io/kn-protocol/pull/50). | Backend catalog and route validation are under CI in [kn-core #63](https://github.com/kelta-io/kn-core/pull/63); candidate integration and end-to-end acceptance remain. |
 | 09a setup MFE | Shell/edge loading and [kn-core #49](https://github.com/kelta-io/kn-core/pull/49) manifest route merged; the distribution includes the setup MFE stack. | Full Phase 2 gate; the old manifest-route blocker is resolved. |
-| 10 typed SDK | Contracts [kn-protocol #43](https://github.com/kelta-io/kn-protocol/pull/43) and collection schema/definitions API [kn-core #58](https://github.com/kelta-io/kn-core/pull/58) merged. Generator/core record foundation [kn-sdk-web #15](https://github.com/kelta-io/kn-sdk-web/pull/15) and typed query builder [#16](https://github.com/kelta-io/kn-sdk-web/pull/16) merged after green CI. Document helpers [#17](https://github.com/kelta-io/kn-sdk-web/pull/17) and HTTP/PAT refinements [#18](https://github.com/kelta-io/kn-sdk-web/pull/18) also merged after green CI. Schema sources and the checked Node CLI [#19](https://github.com/kelta-io/kn-sdk-web/pull/19) merged after green CI. Typed record helpers [#20](https://github.com/kelta-io/kn-sdk-web/pull/20) and public base-URL parsing [#21](https://github.com/kelta-io/kn-sdk-web/pull/21) merged after green CI. | Typed React bindings/entry-point split, blocks/shell shared-facade migration, retirement of the old protocol record aliases and Node/browser acceptance remain. |
+| 10 typed SDK | Contracts [kn-protocol #43](https://github.com/kelta-io/kn-protocol/pull/43) and definitions API [kn-core #58](https://github.com/kelta-io/kn-core/pull/58) merged. SDK [#15](https://github.com/kelta-io/kn-sdk-web/pull/15)/[#16](https://github.com/kelta-io/kn-sdk-web/pull/16)/[#17](https://github.com/kelta-io/kn-sdk-web/pull/17)/[#18](https://github.com/kelta-io/kn-sdk-web/pull/18)/[#19](https://github.com/kelta-io/kn-sdk-web/pull/19)/[#20](https://github.com/kelta-io/kn-sdk-web/pull/20)/[#21](https://github.com/kelta-io/kn-sdk-web/pull/21)/[#22](https://github.com/kelta-io/kn-sdk-web/pull/22) merged: generator/core types, typed queries/records, document helpers, HTTP/PAT rules, schema sources/CLI and base-URL parsing. | Typed React bindings/entry-point split, blocks/shell shared-facade migration, old protocol record-alias retirement and Node/browser acceptance. |
 | 11 security audit log | Contracts [kn-protocol #35](https://github.com/kelta-io/kn-protocol/pull/35) merged. | Audit producers, writer, storage/read APIs and acceptance. |
 | 12 user-table tenant key | [kn-sdk-rust #24](https://github.com/kelta-io/kn-sdk-rust/pull/24)/[#26](https://github.com/kelta-io/kn-sdk-rust/pull/26), [kn-core #47](https://github.com/kelta-io/kn-core/pull/47) merged; later kn source pins include them. | Distribution still pins older core; run the p2/12 acceptance case on the integrated stack. |
 | 13 edge/identity knobs | Spec ready for implementation. | Implementation, releases and acceptance. |
@@ -69,20 +69,19 @@ one existing skip; doc tests, clippy, dependency checks, wiring and image build 
 is compatible source-commit service/kn integration, followed by candidate distribution and acceptance. Tags/releases remain on hold.
 Do not update the distribution with profiles slice 04 without enforcement slice 14.
 
-Slice 10 increment validation: [kn-sdk-web #15–#21](https://github.com/kelta-io/kn-sdk-web/pull/21)
-are merged after green CI. The latest run passed 424 unit tests and 18 browser checks, plus
+Slice 10 increment validation: [kn-sdk-web #15–#22](https://github.com/kelta-io/kn-sdk-web/pull/22)
+are merged after green CI. The latest run passed 426 unit tests and 18 browser checks, plus
 lint, TypeScript, production builds and descriptor-free runtime chunk checks. Direct Node 24
 CLI smoke checks verified exit codes 0/1/2 and that `--check` does not write stale/missing output.
-This covers the generator, core record types, queries, document helpers, HTTP/PAT rules and
-schema sources/CLI and typed record helpers; the React split, consumers and integrated acceptance
-still remain. This is not Phase 2 gate evidence.
+This covers generated record types, queries, record operations, document helpers, HTTP/PAT
+rules, schema sources/CLI and base-URL parsing. Typed React bindings, consumer migration, old
+protocol record-alias retirement and integrated Node/browser acceptance still remain. This is not Phase 2 gate evidence.
 
 ### Release and validation order
 
 **Phase 2 release hold (2026-11-02):** continue source changes, validation and green-CI merges.
 Do not create further tags or releases until Phase 2 is complete. Integrate unreleased changes
 by exact source commits/candidate builds; the order below is the final coordinated rollout.
-
 
 1. Finish missing implementation, merging changed contracts in kn-protocol before their consumers.
 2. Build candidate SDKs/services from exact source commits. Integrate kn and embedded shell
