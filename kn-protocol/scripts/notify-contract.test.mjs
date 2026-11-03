@@ -74,5 +74,5 @@ test('internal template responses are limited to three bounded variants', () => 
   example.variants = Array.from({ length: 4 }, () => example.variants[0])
   assert.equal(response(example), false)
   assert.equal(responseSchema.properties.variants.maxItems, 3)
-  assert.equal(templateSchema.properties.variables['x-kn-max-bytes'], 262144)
+  assert.match(templateSchema.properties.variables.description, /256 KiB/)
 })

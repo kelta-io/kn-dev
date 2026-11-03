@@ -38,7 +38,7 @@
           "html": {
             "type": "string",
             "maxLength": 524288,
-            "x-kn-max-bytes": 524288
+            "description": "At most 512 KiB of UTF-8 template source or compact JSON, enforced by the service."
           },
           "text": {
             "type": [
@@ -46,11 +46,11 @@
               "null"
             ],
             "maxLength": 524288,
-            "x-kn-max-bytes": 524288
+            "description": "At most 512 KiB of UTF-8 template source or compact JSON, enforced by the service."
           },
           "variables": {
             "type": "object",
-            "x-kn-max-bytes": 262144
+            "description": "At most 256 KiB of UTF-8 template source or compact JSON, enforced by the service."
           },
           "version": {
             "type": "integer",
