@@ -8,7 +8,7 @@ Its registry verification never substitutes a push log for immutable registry me
 
 Every service and `kn-*` Rust library requires its own committed Cargo lock. An external
 library can omit its development lock only when its exact source is pinned by consuming
-workspace locks. Its declared Git dependencies must appear in each such lock independently;
+workspace locks. Its declared `kelta-io` Git dependencies must appear in each such lock independently;
 another workspace cannot supply missing pins. Present external locks are still inspected,
 and each consumer's exported locked build metadata must match its committed lock as usual.
 

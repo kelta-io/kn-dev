@@ -175,7 +175,7 @@ def inspect(services: dict[str, dict], sources: d.Sources) -> Graph:
     resolved through Sources.peel, but still has one ref identity throughout the graph.
     Services and kn-* libraries require their own locks. An external library may
     omit its development lock only when consuming locks pin its exact source and
-    contain its declared Git dependency closure. Every present lock is inspected.
+    contain its declared kelta-io Git dependency closure. Every present lock is inspected.
     """
     graph = Graph()
     pinned = {service["repo"]: service["commit"] for service in services.values()}
