@@ -91,3 +91,6 @@ Reserved collection names and migration route ownership now read the same
 `kn_routes::ApiPrefixes::contract()` list. A non-core service target under a tenant API
 prefix must match that prefix owner; an unlisted or differently owned prefix refuses
 the entire route migration without a write or event (p2/13).
+
+The internal tenant document includes its committed display `name` (protocol #55), allowing
+identity page titles to follow tenant metadata without a separate product-name setting.
