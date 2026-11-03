@@ -25,6 +25,29 @@ pub struct CollectionFormulas {
 }
 
 impl CollectionFormulas {
+    /// Resolve the actual prospective user definition through the storage definition builder,
+    /// which removes inactive fields before constructing the compiler's logical schema.
+    pub fn compile_user(
+        user: &core_storage::definition::UserCollection,
+        registry: &core_model::SystemCollectionRegistry,
+        limits: Limits,
+    ) -> Result<Self, Vec<FormulaProblem>> {
+        let collection = user.resolve(registry).map_err(|problems| {
+            problems
+                .into_iter()
+                .map(|message| FormulaProblem {
+                    field: "_definition".to_owned(),
+                    diagnostic: Diagnostic {
+                        code: "TYPE".to_owned(),
+                        message,
+                        position: None,
+                    },
+                })
+                .collect::<Vec<_>>()
+        })?;
+        Self::compile(&collection, limits)
+    }
+
     /// Compile every formula and reject return mismatches and cycles atomically. The caller
     /// supplies one tenant-scoped prospective definition, including an edited draft field.
     pub fn compile(collection: &Collection, limits: Limits) -> Result<Self, Vec<FormulaProblem>> {
@@ -215,6 +238,65 @@ mod tests {
     }
     fn formula(name: &str, expression: &str, return_type: &str) -> Value {
         json!({"name":name,"type":"FORMULA","formula":{"expression":expression,"returnType":return_type}})
+    }
+
+    #[test]
+    fn prospective_builder_excludes_inactive_sources_and_rejects_deactivation() {
+        use core_storage::definition::{FieldAttributes, UserCollection, UserField};
+        let mut package = core_model::package::core().unwrap();
+        package.platform.clear();
+        let registry =
+            SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
+        let computed: FieldTypeEntry =
+            serde_json::from_value(json!({"key":"FORMULA","displayName":"Formula","computed":true})).unwrap();
+        let source = UserField {
+            id: uuid::Uuid::now_v7(),
+            name: "Amount".to_owned(),
+            column: "amount".to_owned(),
+            type_key: "DOUBLE".to_owned(),
+            unique: false,
+            active: true,
+            required: false,
+            order: None,
+            reference_target: None,
+            attributes: FieldAttributes::default(),
+        };
+        let total = UserField {
+            id: uuid::Uuid::now_v7(),
+            name: "Total".to_owned(),
+            column: "total".to_owned(),
+            type_key: "FORMULA".to_owned(),
+            attributes: FieldAttributes {
+                formula: Some(core_model::FormulaSpec {
+                    expression: "Amount + 1".to_owned(),
+                    return_type: FormulaReturnType::Number,
+                }),
+                ..FieldAttributes::default()
+            },
+            ..source.clone()
+        };
+        let mut prospective = UserCollection {
+            id: uuid::Uuid::now_v7(),
+            name: "samples".to_owned(),
+            active: true,
+            version: 1,
+            fields: vec![source, total],
+            display_name: None,
+            display_field: None,
+            unique_constraints: Vec::new(),
+            field_types: vec![computed],
+        };
+        let active = CollectionFormulas::compile_user(&prospective, &registry, Limits::default()).unwrap();
+        assert!(active.schema().contains_key("Amount"));
+        prospective.fields[0].active = false;
+        let problems = CollectionFormulas::compile_user(&prospective, &registry, Limits::default()).unwrap_err();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].field, "Total");
+        assert_eq!(problems[0].diagnostic.code, "UNKNOWN_FIELD");
+        prospective.fields[1].active = false;
+        let inactive = CollectionFormulas::compile_user(&prospective, &registry, Limits::default()).unwrap();
+        assert!(!inactive.schema().contains_key("Amount"));
+        assert!(inactive.get("Total").is_none());
     }
 
     #[test]
