@@ -22,6 +22,7 @@
  * The rounding case needs tenant A at the default `query.aggregate.avg-scale` (6).
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type FixtureCall } from '../../support/owned-record-access';
 import { eventually } from '../support/collections';
 import {
   call,
@@ -41,7 +42,7 @@ import {
   type Resource,
   type UserCollection,
 } from '../support/records';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 import { ALLOW_MUTATION, removeSettingValue, WAITS, writeSettingValue } from '../support/tenancy';
 
 interface Group {
@@ -258,13 +259,27 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
   test('a member reads as on the list', async ({ request }) => {
     // The read scope is the list's (spec Access contract; Q1): a user collection with no
     // readPermission answers the member as the admin; `users` refuses the member as its list does.
-    test.skip(memberA === null, WAITS.member);
+    if (sliceBuilt('p2/14')) expect(memberA, 'selected P2 fixture requires MEMBER_TOKEN').not.toBeNull();
+    else test.skip(memberA === null, WAITS.member);
     const member = memberA as Client;
-    const asMember = await aggregate(request, 'groupBy=status', member);
-    expect(countsOf(asMember)).toEqual(countsOf(await aggregate(request, 'groupBy=status')));
-    const users = await call(request, member, 'GET', '/api/users/_aggregate');
-    expectError(users, 403, 'FORBIDDEN');
-    expect((await call(request, member, 'GET', '/api/users')).status).toBe(403);
+    const transport = (client: Client): FixtureCall => (method, path, body) =>
+      call(request, client, method, path, body === undefined ? {} : {body});
+    const grants: string[] = [];
+    try {
+      // Only the positive user-collection read is granted; users/setup denials stay intact.
+      for (const collection of [tickets!]) {
+        const grant = await grantOwnedRecordAccess(transport(tenantA), eventually, sliceBuilt('p2/14'), collection,
+          {canRead: true}, transport(member));
+        if (grant !== undefined) grants.push(grant);
+      }
+      const asMember = await aggregate(request, 'groupBy=status', member);
+      expect(countsOf(asMember)).toEqual(countsOf(await aggregate(request, 'groupBy=status')));
+      const users = await call(request, member, 'GET', '/api/users/_aggregate');
+      expectError(users, 403, 'FORBIDDEN');
+      expect((await call(request, member, 'GET', '/api/users')).status).toBe(403);
+    } finally {
+      for (const grant of grants.reverse()) await releaseOwnedRecordAccess(transport(tenantA), eventually, grant);
+    }
   });
 
   test('past max-groups the aggregate is refused', async ({ request }) => {

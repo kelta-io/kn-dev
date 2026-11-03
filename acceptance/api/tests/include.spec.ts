@@ -29,6 +29,7 @@
  * The depth case needs tenant A at the default `query.include.max-depth` (3).
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type FixtureCall } from '../../support/owned-record-access';
 import { eventually } from '../support/collections';
 import {
   call,
@@ -51,7 +52,7 @@ import {
   type Resource,
   type UserCollection,
 } from '../support/records';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 import { ALLOW_MUTATION, removeSettingValue, WAITS, writeSettingValue } from '../support/tenancy';
 
 // ==================== Fixture ====================
@@ -497,24 +498,38 @@ test.describe('P2.03 record include', forSlice('p2/03'), () => {
   test('an include the caller may not read is left out', async ({ request }) => {
     // `users` has readPermission [VIEW_ALL_DATA, MODIFY_ALL_DATA, MANAGE_USERS] (spec p1/08 Q9); a
     // Standard User holds none, the admin does.
-    test.skip(memberA === null, WAITS.member);
+    if (sliceBuilt('p2/14')) expect(memberA, 'selected P2 fixture requires MEMBER_TOKEN').not.toBeNull();
+    else test.skip(memberA === null, WAITS.member);
     const member = memberA as Client;
     const f = fixture();
     const path = `/api/${f.accounts.name}?include=createdBy,region`;
     const asAdmin = await get(request, path);
     expect(includedOf(asAdmin).some((resource) => resource.type === 'users'), show(asAdmin)).toBe(true);
-    const asMember = await get(request, path, member);
-    // The denied path is dropped, the readable one stays, and the request is not 403.
-    expect(includedOf(asMember).filter((resource) => resource.type === 'users')).toEqual([]);
-    expect(includedKeys(asMember)).toEqual([key(f.regions, 'reg-1'), key(f.regions, 'reg-2')].sort());
-    // The to-one linkage is the record's own field value.
-    for (const account of primaryOf(asMember)) {
-      expect(linkOf(account, 'createdBy'), String(account.id)).not.toBeNull();
+    const transport = (client: Client): FixtureCall => (method, path, body) =>
+      call(request, client, method, path, body === undefined ? {} : {body});
+    const grants: string[] = [];
+    try {
+      // Only the positive user-collection read is granted; users/setup denials stay intact.
+      for (const collection of [f.accounts, f.regions]) {
+        const grant = await grantOwnedRecordAccess(transport(tenantA), eventually, sliceBuilt('p2/14'), collection,
+          {canRead: true}, transport(member));
+        if (grant !== undefined) grants.push(grant);
+      }
+      const asMember = await get(request, path, member);
+      // The denied path is dropped, the readable one stays, and the request is not 403.
+      expect(includedOf(asMember).filter((resource) => resource.type === 'users')).toEqual([]);
+      expect(includedKeys(asMember)).toEqual([key(f.regions, 'reg-1'), key(f.regions, 'reg-2')].sort());
+      // The to-one linkage is the record's own field value.
+      for (const account of primaryOf(asMember)) {
+        expect(linkOf(account, 'createdBy'), String(account.id)).not.toBeNull();
+      }
+      // A direct read of the user is what the include would not serve.
+      const creator = relationshipOf(primaryOf(asMember)[0], 'createdBy')?.data;
+      const userId = isRecord(creator) ? String(creator.id) : '';
+      expect((await call(request, member, 'GET', `/api/users/${userId}`)).status).toBe(403);
+    } finally {
+      for (const grant of grants.reverse()) await releaseOwnedRecordAccess(transport(tenantA), eventually, grant);
     }
-    // A direct read of the user is what the include would not serve.
-    const creator = relationshipOf(primaryOf(asMember)[0], 'createdBy')?.data;
-    const userId = isRecord(creator) ? String(creator.id) : '';
-    expect((await call(request, member, 'GET', `/api/users/${userId}`)).status).toBe(403);
   });
 
   // ---- Limits (C7) ----
