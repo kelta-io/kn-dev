@@ -29,6 +29,8 @@ on:
       - scripts/gate.sh
       - scripts/gate_test.sh
       - scripts/test_gate_workflow.py
+      - scripts/test_rust_ci.py
+      - .github/workflows/rust-ci.yml
       - .github/actions/verify-candidate-source/**
       - .github/actions/publish-candidate/**
       - .github/workflows/distribution.yml
@@ -52,6 +54,8 @@ on:
       - scripts/gate.sh
       - scripts/gate_test.sh
       - scripts/test_gate_workflow.py
+      - scripts/test_rust_ci.py
+      - .github/workflows/rust-ci.yml
       - .github/actions/verify-candidate-source/**
       - .github/actions/publish-candidate/**
       - .github/workflows/distribution.yml
