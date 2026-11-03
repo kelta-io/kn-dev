@@ -1,0 +1,419 @@
+//! Repeatable tenant compiler inputs (p2/14). This module opens its own REPEATABLE READ
+//! READ ONLY transaction; callers cannot accidentally supply an ordinary READ COMMITTED tx.
+//! No cache mutation or SQL is part of the pure compiler itself.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+
+use core_model::SystemCollectionRegistry;
+use core_storage::definition::{self, UserCollection};
+use kn_db::{Db, TenantScope};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::access::{Action, CatalogEntry, CollectionAccess, Crud};
+use crate::compiler::{CollectionInput, Input, ProfileInput, Refused};
+use crate::snapshot::Generation;
+
+/// Complete compiler inputs plus the user registry metadata read in that identical snapshot.
+/// The lifecycle must install/compare this metadata before publishing its compiled policies.
+#[derive(Debug)]
+pub struct Loaded {
+    /// Pure immutable compiler input.
+    pub input: Input,
+    /// The matching user definitions, including inactive definitions retained by the registry.
+    pub user_collections: Vec<UserCollection>,
+}
+
+fn refused(error: impl std::fmt::Display) -> Refused {
+    Refused(error.to_string().chars().take(1024).collect())
+}
+
+const REVISION: &str = "SELECT revision FROM authz_revision WHERE tenant_id = $1";
+const PROFILES: &str = "SELECT id FROM profile WHERE tenant_id = $1 ORDER BY id";
+const SYSTEM: &str = "SELECT profile_id, permission_name FROM profile_system_permission WHERE tenant_id = $1 ORDER BY profile_id, permission_name";
+const CATALOG: &str = "SELECT name, platform_only, data_actions FROM permission WHERE tenant_id = $1 ORDER BY name";
+const COLLECTIONS: &str = "SELECT id, name, coalesce(system_collection, false) FROM collection WHERE tenant_id = $1 AND coalesce(active, true) ORDER BY id";
+const OBJECTS: &str = "SELECT g.profile_id, g.collection_id, g.can_create, g.can_read, g.can_edit, g.can_delete \
+    FROM profile_object_permission g JOIN collection c ON c.tenant_id = g.tenant_id AND c.id = g.collection_id \
+    WHERE g.tenant_id = $1 AND coalesce(c.active, true) ORDER BY g.profile_id, g.collection_id";
+const FIELDS: &str = "SELECT f.id, f.collection_id, f.name, jsonb_build_object(\
+    'name', f.name, 'collectionId', f.collection_id, 'type', f.type, 'active', coalesce(f.active, true), \
+    'column', f.column_name, 'required', coalesce(f.required, false), 'immutable', coalesce(f.immutable, false), \
+    'systemMaintained', coalesce(f.system_maintained, false), 'referenceTarget', f.reference_target, \
+    'referenceCollectionId', f.reference_collection_id, 'relationshipName', f.relationship_name, 'inverseName', f.inverse_name) \
+    FROM field f WHERE f.tenant_id = $1 ORDER BY f.id";
+
+/// Reads all tenant inputs and matching user registry metadata in one repeatable snapshot.
+/// Called only from startup/config lifecycle, never to fill a request-side cache.
+pub async fn load(db: &Db, scope: &TenantScope, registry: &SystemCollectionRegistry) -> Result<Loaded, Refused> {
+    load_after_revision(db, scope, registry, || std::future::ready(())).await
+}
+
+// The private hook lets repository fixtures pause between reads without adding a production
+// debug endpoint, operator switch or externally supplied transaction/isolation choice.
+async fn load_after_revision<F, Fut>(
+    db: &Db,
+    scope: &TenantScope,
+    registry: &SystemCollectionRegistry,
+    after_revision: F,
+) -> Result<Loaded, Refused>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = ()>,
+{
+    let mut tx = db.begin_tenant_read(scope).await.map_err(refused)?;
+    let tenant = scope.id();
+    let id = tenant.as_uuid();
+    let generation = sqlx::query_scalar::<_, i64>(REVISION)
+        .bind(id)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(refused)?;
+    let generation = Generation::new(generation).ok_or_else(|| refused("invalid durable authorization revision"))?;
+    after_revision().await;
+    let profile_ids: Vec<Uuid> = sqlx::query_scalar(PROFILES)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    let mut profiles: BTreeMap<Uuid, ProfileInput> = profile_ids
+        .into_iter()
+        .map(|id| (id, ProfileInput::default()))
+        .collect();
+    let catalog_rows: Vec<(String, bool, Value)> = sqlx::query_as(CATALOG)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    let mut catalog = Vec::new();
+    for (name, platform_only, actions) in catalog_rows {
+        let actions = actions
+            .as_array()
+            .ok_or_else(|| refused("catalog dataActions is not an array"))?;
+        let data_actions = actions
+            .iter()
+            .map(|action| {
+                action
+                    .as_str()
+                    .and_then(Action::from_word)
+                    .ok_or_else(|| refused("catalog contains an unknown data action"))
+            })
+            .collect::<Result<_, _>>()?;
+        catalog.push(CatalogEntry {
+            name,
+            platform_only,
+            data_actions,
+        });
+    }
+    let system: Vec<(Uuid, String)> = sqlx::query_as(SYSTEM)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    for (profile, name) in system {
+        profiles
+            .get_mut(&profile)
+            .ok_or_else(|| refused("unknown system-grant profile"))?
+            .permissions
+            .insert(name);
+    }
+    let object_rows: Vec<(Uuid, Uuid, bool, bool, bool, bool)> = sqlx::query_as(OBJECTS)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    for (profile, collection, create, read, edit, delete) in object_rows {
+        profiles
+            .get_mut(&profile)
+            .ok_or_else(|| refused("unknown object-grant profile"))?
+            .objects
+            .insert(
+                collection,
+                Crud {
+                    create,
+                    read,
+                    edit,
+                    delete,
+                },
+            );
+    }
+    let user_collections = definition::load_all(&mut tx).await.map_err(refused)?;
+    let data: BTreeMap<Uuid, &UserCollection> = user_collections.iter().map(|c| (c.id, c)).collect();
+    let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(COLLECTIONS)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    let mut collections = Vec::new();
+    let mut served = BTreeMap::new();
+    for (id, name, system) in rows {
+        let resolved = if system {
+            registry
+                .get(&name)
+                .ok_or_else(|| refused("active system metadata is not served by this registry"))?
+                .clone()
+        } else {
+            data.get(&id)
+                .ok_or_else(|| refused("missing user collection definition"))?
+                .resolve(registry)
+                .map_err(|errors| refused(errors.join("; ")))?
+        };
+        let access = CollectionAccess {
+            name,
+            system,
+            read_only: resolved.spec.read_only,
+            read_permission: resolved.spec.read_permission.clone(),
+            write_permission: resolved.spec.write_permission.clone(),
+        };
+        collections.push(CollectionInput { id, access });
+        served.insert(id, resolved);
+    }
+    let field_rows: Vec<(Uuid, Uuid, String, Value)> = sqlx::query_as(FIELDS)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    let mut fields = BTreeMap::new();
+    for (id, collection, name, metadata) in field_rows {
+        let descriptor = served
+            .get(&collection)
+            .and_then(|c| c.fields.iter().find(|f| f.name() == name))
+            .map(|field| serde_json::to_value(json!({"spec": field.spec, "type": field.entry})))
+            .transpose()
+            .map_err(refused)?;
+        fields.insert(id, json!({"stored": metadata, "served": descriptor}));
+    }
+    tx.rollback().await.map_err(refused)?;
+    Ok(Loaded {
+        input: Input {
+            tenant,
+            generation,
+            profiles,
+            catalog,
+            collections,
+            fields,
+        },
+        user_collections,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use kn_db::migrate::Migrations;
+    use kn_db::testing::TestDatabase;
+    use kn_db::{DbOptions, SchemaName, TenantId};
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+    use std::sync::Arc;
+
+    fn registry() -> SystemCollectionRegistry {
+        let files: Vec<(&str, &str)> = core_model::package::CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(
+            &files,
+            &core_model::kernel::collections(),
+            core_model::package::CORE_VERSION,
+        )
+        .unwrap();
+        SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap()
+    }
+
+    struct Fixture {
+        _tdb: TestDatabase,
+        db: Db,
+        scope: TenantScope,
+        profile: Uuid,
+        field: Uuid,
+        collection: Uuid,
+    }
+
+    impl Fixture {
+        async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+            let tdb = TestDatabase::provision(pool, connect).await;
+            let migrations = Migrations::new("core", sqlx::migrate!("../kn-core/migrations"));
+            kn_db::migrate::run(&tdb.database(), &[migrations], &[], &DbOptions::default())
+                .await
+                .unwrap();
+            let db = tdb.db();
+            let tenant = TenantId::generate();
+            let schema = format!("t_{}", tenant.as_uuid().simple());
+            let scope = TenantScope::new(tenant, SchemaName::parse(&schema).unwrap());
+            let profile = Uuid::now_v7();
+            let collection = Uuid::now_v7();
+            let field = Uuid::now_v7();
+            let mut tx = db.begin_platform("test: seed compiler inputs").await.unwrap();
+            sqlx::query(
+                "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
+                VALUES ($1, $2, $3, 'Test tenant', 'PROFESSIONAL', 'ACTIVE', now())",
+            )
+            .bind(tenant.as_uuid())
+            .bind(format!("t-{}", tenant.as_uuid().simple()))
+            .bind(schema)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO profile (id, tenant_id, name, updated_at) VALUES ($1, $2, 'Member', now())")
+                .bind(profile)
+                .bind(tenant.as_uuid())
+                .execute(tx.conn())
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at) \
+                VALUES ($1, $2, 'items', true, false, 1, now())",
+            )
+            .bind(collection)
+            .bind(tenant.as_uuid())
+            .execute(tx.conn())
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO field (id, tenant_id, collection_id, name, type, column_name, active, updated_at) \
+                VALUES ($1, $2, $3, 'label', 'STRING', 'label', true, now())",
+            )
+            .bind(field)
+            .bind(tenant.as_uuid())
+            .bind(collection)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO profile_object_permission (id, tenant_id, profile_id, collection_id, can_read, updated_at) \
+                VALUES ($1, $2, $3, $4, true, now())")
+                .bind(Uuid::now_v7()).bind(tenant.as_uuid()).bind(profile).bind(collection).execute(tx.conn()).await.unwrap();
+            sqlx::query("UPDATE authz_revision SET revision = 1 WHERE tenant_id = $1")
+                .bind(tenant.as_uuid())
+                .execute(tx.conn())
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            Self {
+                _tdb: tdb,
+                db,
+                scope,
+                profile,
+                field,
+                collection,
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn compiler_reads_one_revision_and_matching_metadata_during_concurrent_revoke(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        let f = Fixture::new(pool, connect).await;
+        let registry = Arc::new(registry());
+        let (paused, observed) = tokio::sync::oneshot::channel();
+        let (resume, released) = tokio::sync::oneshot::channel();
+        let (db, scope, build_registry) = (f.db.clone(), f.scope.clone(), registry.clone());
+        let loading = tokio::spawn(async move {
+            load_after_revision(&db, &scope, &build_registry, || async move {
+                paused.send(()).unwrap();
+                released.await.unwrap();
+            })
+            .await
+            .unwrap()
+        });
+        observed.await.unwrap();
+        // One committed transaction revokes a grant and changes served field metadata while
+        // the compiler is paused after its revision read. No public debug control exists.
+        let mut writer = f.db.begin_tenant(&f.scope).await.unwrap();
+        sqlx::query("UPDATE profile_object_permission SET can_read = false WHERE tenant_id = $1 AND profile_id = $2")
+            .bind(f.scope.id().as_uuid())
+            .bind(f.profile)
+            .execute(writer.conn())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE field SET active = false WHERE tenant_id = $1 AND id = $2")
+            .bind(f.scope.id().as_uuid())
+            .bind(f.field)
+            .execute(writer.conn())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE authz_revision SET revision = 2 WHERE tenant_id = $1")
+            .bind(f.scope.id().as_uuid())
+            .execute(writer.conn())
+            .await
+            .unwrap();
+        writer.commit().await.unwrap();
+        resume.send(()).unwrap();
+        let old = loading.await.unwrap();
+        assert_eq!(old.input.generation.value(), 1);
+        assert!(old.input.profiles[&f.profile].objects[&f.collection].read);
+        assert_eq!(old.input.fields[&f.field]["stored"]["active"], true);
+        assert!(old.user_collections[0].fields[0].active);
+        let current = load(&f.db, &f.scope, &registry).await.unwrap();
+        assert_eq!(current.input.generation.value(), 2);
+        assert!(!current.input.profiles[&f.profile].objects[&f.collection].read);
+        assert_eq!(current.input.fields[&f.field]["stored"]["active"], false);
+        assert!(!current.user_collections[0].fields[0].active);
+        assert_ne!(
+            crate::compiler::Compiled::compile(&old.input)
+                .unwrap()
+                .metadata()
+                .input_hash,
+            crate::compiler::Compiled::compile(&current.input)
+                .unwrap()
+                .metadata()
+                .input_hash
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn loader_uses_only_bound_tenant_inputs(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = Fixture::new(pool, connect).await;
+        let other = TenantId::generate();
+        let mut tx = f.db.begin_platform("test: foreign tenant inputs").await.unwrap();
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
+            VALUES ($1, $2, $3, 'Other tenant', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(other.as_uuid())
+        .bind(format!("t-{}", other.as_uuid().simple()))
+        .bind(format!("t_{}", other.as_uuid().simple()))
+        .execute(tx.conn())
+        .await
+        .unwrap();
+        let foreign_profile = Uuid::now_v7();
+        sqlx::query("INSERT INTO profile (id, tenant_id, name, updated_at) VALUES ($1, $2, 'Member', now())")
+            .bind(foreign_profile)
+            .bind(other.as_uuid())
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO collection (id, tenant_id, name, active, system_collection, current_version, updated_at) \
+            VALUES ($1, $2, 'items', true, false, 1, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(other.as_uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let loaded = load(&f.db, &f.scope, &registry()).await.unwrap();
+        assert_eq!(loaded.input.tenant, f.scope.id());
+        assert_eq!(
+            loaded.input.profiles.keys().copied().collect::<Vec<_>>(),
+            vec![f.profile]
+        );
+        assert_eq!(
+            loaded.input.collections.iter().map(|c| c.id).collect::<Vec<_>>(),
+            vec![f.collection]
+        );
+        assert_eq!(loaded.input.fields.keys().copied().collect::<Vec<_>>(), vec![f.field]);
+    }
+}
