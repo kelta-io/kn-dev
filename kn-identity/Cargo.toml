@@ -38,13 +38,13 @@ kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74a
 # serves). kn-identity-admin links it, and kn-identity's tests (core's schema); kn-identity itself
 # links only core-settings, whose job reader gives `provision-identity-buckets` the platform
 # values (spec p1/09a §9 item 2).
-kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "1859b59a058a9f8908fc83a18334f93d9709c65f" }
-core-authz = { git = "https://github.com/kelta-io/kn-core", rev = "1859b59a058a9f8908fc83a18334f93d9709c65f" }
-core-identity-data = { git = "https://github.com/kelta-io/kn-core", rev = "1859b59a058a9f8908fc83a18334f93d9709c65f" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "1859b59a058a9f8908fc83a18334f93d9709c65f" }
-core-outbox = { git = "https://github.com/kelta-io/kn-core", rev = "1859b59a058a9f8908fc83a18334f93d9709c65f" }
-core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "1859b59a058a9f8908fc83a18334f93d9709c65f" }
-core-tenancy = { git = "https://github.com/kelta-io/kn-core", rev = "1859b59a058a9f8908fc83a18334f93d9709c65f" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "6aa82e07bb30dd0516db09c2ec819536dc4e1856" }
+core-authz = { git = "https://github.com/kelta-io/kn-core", rev = "6aa82e07bb30dd0516db09c2ec819536dc4e1856" }
+core-identity-data = { git = "https://github.com/kelta-io/kn-core", rev = "6aa82e07bb30dd0516db09c2ec819536dc4e1856" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "6aa82e07bb30dd0516db09c2ec819536dc4e1856" }
+core-outbox = { git = "https://github.com/kelta-io/kn-core", rev = "6aa82e07bb30dd0516db09c2ec819536dc4e1856" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "6aa82e07bb30dd0516db09c2ec819536dc4e1856" }
+core-tenancy = { git = "https://github.com/kelta-io/kn-core", rev = "6aa82e07bb30dd0516db09c2ec819536dc4e1856" }
 
 kn-identity = { path = "crates/kn-identity" }
 
