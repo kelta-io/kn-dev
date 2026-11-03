@@ -33,13 +33,13 @@ kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b
 kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 # Coherent Core source; every Core crate uses this same revision.
-kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "20952eb6d1779016bc3a351a1bf4f6dc25e250ba" }
-core-authz = { git = "https://github.com/kelta-io/kn-core", rev = "20952eb6d1779016bc3a351a1bf4f6dc25e250ba" }
-core-identity-data = { git = "https://github.com/kelta-io/kn-core", rev = "20952eb6d1779016bc3a351a1bf4f6dc25e250ba" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "20952eb6d1779016bc3a351a1bf4f6dc25e250ba" }
-core-outbox = { git = "https://github.com/kelta-io/kn-core", rev = "20952eb6d1779016bc3a351a1bf4f6dc25e250ba" }
-core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "20952eb6d1779016bc3a351a1bf4f6dc25e250ba" }
-core-tenancy = { git = "https://github.com/kelta-io/kn-core", rev = "20952eb6d1779016bc3a351a1bf4f6dc25e250ba" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1" }
+core-authz = { git = "https://github.com/kelta-io/kn-core", rev = "c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1" }
+core-identity-data = { git = "https://github.com/kelta-io/kn-core", rev = "c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1" }
+core-outbox = { git = "https://github.com/kelta-io/kn-core", rev = "c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1" }
+core-tenancy = { git = "https://github.com/kelta-io/kn-core", rev = "c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1" }
 
 kn-identity = { path = "crates/kn-identity" }
 
