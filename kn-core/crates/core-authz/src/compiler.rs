@@ -64,7 +64,7 @@ pub struct Input {
 pub struct Refused(pub String);
 
 /// An immutable, strictly validated complete tenant policy snapshot.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Compiled {
     tenant: TenantId,
     metadata: MetadataVersion,
