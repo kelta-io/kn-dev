@@ -72,6 +72,8 @@ this table as `kn-acc:metadata-contract/<test>`.
 | `tests/graph.spec.ts` | `core.metadata.dependency-graph` |
 | `tests/guards.spec.ts` | `core.metadata.dependency-graph`, `core.metadata.collections` |
 | `tests/collection-schemas.spec.ts` | `sdk.client` |
+| `tests/export.spec.ts` | `core.tenancy.packages` |
+| `tests/export-cli.spec.ts` | `core.tenancy.packages` |
 
 ## Environment
 
@@ -99,3 +101,24 @@ export KN_SLICES=p2/08          # on a stack with the slice; unset at the Phase 
 npx playwright test
 npm run typecheck
 ```
+
+## Draft P2/20 config tree export cases
+
+[Spec20](../../specs/p2/20-config-tree-export.md) is an unapproved extraction, not an implemented
+export contract. `tests/export.spec.ts` proposes whole/selected/empty deterministic file-set
+exports, hashes, read protection, malformed selection, actual message-template sidecars and
+schema-from environment overlays. `tests/export-cli.spec.ts` invokes the actual candidate
+`kn` API-client binary, compares every file byte with the real API response, and refuses existing
+or symlink destinations without changing their files. No fake export server or credential fixture.
+
+CLI cases require `KN_CONFIG_EXPORT_BIN` (an executable path, never a shell command), plus
+existing `API_BASE_URL` and `API_TOKEN`; only the PAT/bearer is passed privately in `KN_API_TOKEN`,
+not a command argument. The child deliberately receives no DB/NATS/service bootstrap secrets.
+`MEMBER_TOKEN` is required for the selected P2/20 denial case; missing fixture fails, not skips.
+A full candidate gate must provide it. Cases carry `forSlice('p2/20')` and are always discoverable.
+
+Validation in extraction: strict suite typecheck and discovery only. No live API/CLI/export or
+roundtrip was run. Filename/sidecar/overlay codec vectors, current-authority coherent snapshot,
+limits and filesystem publication still need technical contract review.31 owns apply/roundtrip,
+36 bundles/download UI,37 managed-checkout/Git workflow. Do not map all packages inventory jobs
+to complete because these draft cases exist.

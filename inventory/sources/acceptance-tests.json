@@ -581,6 +581,26 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/metadata-contract/tests/export-cli.spec.ts",
+    "file": "acceptance/metadata-contract/README.md",
+    "line": 76,
+    "suite": "acceptance/metadata-contract",
+    "rows": [
+      "core.tenancy.packages"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/metadata-contract/tests/export.spec.ts",
+    "file": "acceptance/metadata-contract/README.md",
+    "line": 75,
+    "suite": "acceptance/metadata-contract",
+    "rows": [
+      "core.tenancy.packages"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/metadata-contract/tests/graph.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
     "line": 72,

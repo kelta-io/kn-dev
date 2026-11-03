@@ -1,0 +1,223 @@
+# P2.20 — Config tree and export
+
+> **Status:** ⚪ Draft extraction; not approved or implemented. Types/discovery are not runtime evidence.
+> **Repos:** kn-core, kn-protocol, kn-dev · **Extractor:** edge_identity_knobs, 2026-11-03, distinct from the future implementer.
+> **Implementer:** unassigned; this extractor read reference Java and must not implement20 Rust.
+> **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`; historical `kn-acceptance` at `222d884`.
+
+## 1. Scope
+
+Inventory: the export part of `core.tenancy.packages` (reviewed change), plus Phase2 row20.
+Define one versioned canonical tenant tree, full/selected export API, and `kn config export`.
+Preserve the reference jobs of whole-tenant export, selected items, collection-focused related
+configuration, excluding types, downloadable local output and tenant/permission protection.
+Use08's generated schemas/item forms/graph/provenance, never an export type enum or copied DTO.
+
+This slice does not plan/apply/import (31), add bundles/seed records/packages page (36), Git
+promotion (37), user data/history30, or instantiate future vault/config/module engines. The
+export → apply → export byte-identical roundtrip remains31;20 proves repeat exports and CLI/API
+bytes today. Later type registration automatically joins the same mechanism.
+
+### Existing Next contracts and actual gaps
+
+08 already specifies inTree, item forms, natural-key references, canonical pretty bytes and
+x-kn-env including schema-from. Its API is paginated natural-key config-items, not a coherent
+export snapshot. Current config::load takes a supplied transaction; existing config API
+snapshot uses writable READ COMMITTED and VIEW_SETUP/platform-exposure filtering, not proof of
+full14 collection/field projection. Export must reuse/strengthen current admission; composing
+many independently paged HTTP reads cannot guarantee a coherent complete tenant tree.
+
+No current API/CLI exports a file set, no sidecar metadata or tree loader exists, and kn's
+current clap tree has no config command. Vault credentials type is Phase3 per protocol config
+README: preserve declared name references now; do not fabricate a credential inventory reader.
+08 schema/reference annotations must be interpreted using the authoritative storage codec;
+a raw nested UUID diagnostic fallback is not a portable natural-key export.
+
+## 2. Behavior to keep
+
+| # | Rule | Reference / Next authority |
+|---|---|---|
+| R1 | Default export selects every inTree item of every registered CONFIG/TENANT type; never users/data/history/logs/per-user items, unedited package rows or platform-owned generated rows. Modified package rows remain exportable. Empty export is valid and explicit. | PackageService.resolveExportOptions:101–136; approved08 Tree membership / Phase2Q2. |
+| R2 | Explicit roots use `(type,natural key)`; present empty roots means none, not all. Graph closure can select dependencies, dependants or both generically; excludes are applied explicitly and recorded. Unknown roots/types are errors, not silently ignored. | PackageService:108–185, tests collectionNames/explicit-empty/exclude;08 graph. |
+| R3 | Whole and selected exports preserve every eligible type's authored values, natural-key references, composite keys, array order and nested null versus omission. No database UUID transport, audit/derived/server-only values, secret payload or implicit name guessing. | PackageServiceExportTest natural-key/jsonb/global-picklist regressions;08F1–F8. |
+| R4 | Files are deterministic UTF8:08 canonical pretty JSON, LF and one final newline; unchanged logical state/options yields identical paths/bytes/digest, independent of SQL order, replica or topology. No exportedAt, tenantUUID, instanceUUID or random IDs affect the tree. | Reference exports portable config;08 canonical-vectors and Phase2 row20. |
+| R5 | One JSON item file per selected item under its type, addressed reversibly by natural key with no traversal/case-fold/Unicode-normalization collision. Long annotated text is a sidecar preserving exact authored bytes; hydrate before08 schema validation. | Phase2 one-format decision; docs/authoring/packages.md portable authoring job. |
+| R6 | Every x-kn-env subtree, including attached schema-from/nested values, is removed from base content and placed in the named overlay; hydrate restores exact presence/null/arrays. No unmarked value is moved because its field happens to look like a URL. |08 Tree membership x-kn-env; Phase2Q2. |
+| R7 | Credentials are declared/referenced by natural name only. The export never reads/decrypts/copies a vault secret, credential hash, token or notification intent. Missing portable reference resolution fails rather than falling back to UUID. | Phase2Q2; protocol config README Secret references; rule5. |
+| R8 | Export requires current authenticated nonportal VIEW_SETUP and CUSTOMIZE_APPLICATION, plus current underlying READ/exposure/field authority for every selected item and required metadata. Fail whole export if complete selected content cannot be disclosed; never call a partial masked tree complete. Foreign tenant/body override cannot widen access. | PackageController.requirePermission CUSTOMIZE_APPLICATION;14,19 historical review;08 access. |
+| R9 | Content, graph, provenance, schema-from and metadata needed for one export use one coherent tenant read snapshot/current authorization admission. Concurrent committed edits produce old-or-new coherent output or an explicit retryable failure; no mixed references/schema/provenance. | Snapshot portability job;08 schema/graph and current14. |
+| R10 | Export reads configuration without config writes, plan/history rows, outbox events or cache mutation. Current data remains unchanged on success/failure. Partial export scope/external dependencies are explicit. | Reference export job; deliberate change C3 replaces best-effort history. |
+| R11 | API returns a bounded standard JSON:API resource containing exact file texts, manifest and checksums; errors are JSON:API and no successful partial files. CLI consumes it as an API client with OIDC/PAT, needs no DB/NATS/bootstrap secrets, verifies all bytes then writes atomically. | Reference CLI metadata.runExport; Next rules2/9 and approved01. |
+| R12 | CLI defaults to a new destination directory, refuses existing destinations/symlinks/path escapes, and never leaves a successful-looking partial tree. Network/auth/hash/schema/path/I/O errors give nonzero with bounded redacted diagnostics. No PAT in args, logs or tree. | CLI downloadable config job; Next standards/secrets/timeouts. |
+
+### Proposed version1 tree (technical review required)
+
+`config-tree.json` is the canonical manifest, with `formatVersion:1`, selected root/closure/
+exclude options, type→schemaId/schemaHash map, sorted items `{type,key,file}`, sorted external
+requirements `{type,key}` and sorted data-file records `{path,bytes,sha256}`. It excludes its
+own hash to avoid self-reference. No timestamps or source tenant/instance identity. Source
+provenance labels may be included only if stable and necessary to reconstruct package/tenant
+semantics; do not bake database identity into portable bytes. Missing/deferred dependencies
+are explicit requirements, not silently copied unedited package rows. External requirements
+must pass the same current metadata disclosure rules.
+
+Item paths: `<type>/k~<encoded-key>.json`. Encoding preserves lowercaseASCII/digits/underscore/
+hyphen, percent-encodes all other UTF8 bytes (including uppercase, dot, slash and percent),
+uppercase hex, no Unicode normalization. Prefix avoids platform device-name aliases; encoding
+uppercase prevents case-insensitive-filesystem aliases. Long names use reversible≤180-byte
+encoding-atom chunks as directories with final `item.json`; no hashed item key substitutes.
+Protocol vectors must specify the exact chunk algorithm and maximum path/depth before approval.
+Paths are forward-slash relative and manifest-unique; CLI rejects traversal, duplicate/casefold
+aliases, symlinks and unsupported filesystem/path limits before publishing a destination.
+
+Recommend declarative `sidecar:{extension}` on authoritative string field/subschema metadata,
+published as `x-kn-sidecar:{extension}`. Extension is bounded lowercasealphanumeric and seeded
+by the owning type, not a per-type exporter switch. Always externalize such a value (no unstable
+length threshold), including empty string. JSON carries exact closed `{"$knFile":"relative/path"}`
+placeholder at that **declared string** location; sidecar raw UTF8 preserves CRLF/trailing newline
+exactly. Placeholder is a file representation, not an08 item value; only hydrate then validate.
+Use the same declared annotation through schema-from. Reject collision/unexpected placeholder/
+missing or unlisted sidecars. Annotate actual readers' authored template/formula/Cedar content
+in their producer definitions; do not label every long string or invent future types.
+
+`environments/<encoded-label>.json` contains a closed `{"entries":[...]}` object of sorted entries `{type,key,pointer,value}` with
+RFC6901 pointers. Default label `default`; explicit name is operator input, not inferred tenant
+identity. Select outermost matching x-kn-env subtree so overlapping annotations cannot duplicate
+or conflict; remove the exact base property rather than insert null. Environment extraction
+precedes sidecar externalization; the same sidecar codec can apply to overlay values. Overlay
+pointer application cannot create arbitrary absent structures or duplicate entries. Manifest
+marks intentionally incomplete base items and required overlay. Rehydrated base+selected overlay
+must equal the original08 content, without array index shifts or lost null/presence.
+
+Canonical digest is SHA256 over a versioned domain and sorted length-prefixed `(path,UTF8bytes)`
+for all emitted files including manifest; no self digest inside manifest. API resource id is
+this digest. Protocol must fix domain/framing vectors before code. JSON:API wrapper ordering or
+transport headers do not enter the digest.
+
+### Proposed API and CLI
+
+`POST /api/admin/config/exports` receives JSON:API `data.type:config-exports`, no client id;
+attributes `{environment?:string, roots?:[{type,key}], closure?:exact|dependencies|dependants|both,
+excludeTypes?:string[]}`. Omitted roots=whole tree; roots[] = intentional empty; explicit roots
+defaultclosure exact; whole tree rejects nonsensical closure overrides. A collection-focused
+job uses a collection natural-key root with closure both; it follows registered graph edges
+rather than Java-specific collectionNames/type lists. Excluded/non-tree dependencies remain
+explicit requirements. This changes selection shape intentionally; assess reverse-edge closure
+against cycles and independent UI/menu/jobs so it doesn't unexpectedly export the whole tenant.
+
+Success200 `config-exports` resource id digest, attributes `{formatVersion:1,digest,files:[{path,
+content,bytes,sha256}]}`. File records sorted by path; content UTF8 text, including raw sidecars;
+manifest is one of those files. No binary/download exception under `/api`, no durable export
+job/blob table, no broad public archive endpoint. `Cache-Control:private,no-store`. Per-file
+hashes and limits are computed before reporting success. A future UI can download the same
+file set; tar.gz bundles belong36, not this API's compatibility reason.
+
+Errors follow existing catalog:401/403 before item disclosure;404 NOT_FOUND authorized missing
+root;400 INVALID_PAYLOAD for unknown types/options/duplicate roots/invalid label;409 TYPE_CONFLICT
+for wrong resource type,403 CLIENT_ID_UNSUPPORTED;503 on unusable current snapshot/dependency.
+Add specific reviewed export errors for unresolved portable references, nonrepresentable path,
+response limit and incomplete visibility. No error includes forbidden value/reference label.
+New runtime response limits (items/files/UTF8bytes) need typed platform definitions and exact
+bounds/recovery behavior before approval; no silent pagination/truncation or empty success.
+
+`kn config export --base-url <edge/tenant> --output <new-directory> [--environment NAME]
+[--root TYPE:KEY ...] [--closure MODE] [--exclude-type TYPE ...]`. Root delimiter must preserve
+composite-key colons (split firstcolon, percent/no additional decoding); optional roots absent
+versus explicit empty selection needs a documented `--empty` flag. `KN_API_TOKEN` environment
+or secure token-file option, never a token CLI argument. Whole default, labeldefault, path
+relative to CWD. No server bootstrap config required. Finite HTTP deadline/response-byte cap,
+verify complete file set/digest, stage in sibling private directory, fsync as supported, then
+no-overwrite atomic publish. Failure removes owned staging only and preserves existing files;
+no merging/deleting an existing checkout (37 owns managed-checkout workflow). Concurrent
+destination creation/symlink substitution must be handled atomically, not check-then-rename.
+Exit0 success,2 usage,1 API/network/validation/write failure; output only destination/digest/
+counts, never token or config content. Secret-free config can still be confidential.
+
+## 3. Deliberate changes
+
+| # | Change | Visible? | Why |
+|---|---|---|---|
+| C1 | Registry-derived one-item tree and graph selectors replace single format2 package/Java type-ID lists. | yes |08/Phase2 one format, stable names, automatic type registration. |
+| C2 | Deterministic files/digest replace exportedAt/source UUID/name/version wrapping. Bundle name/version belongs36. | yes | Comparable environment/checkouts and reproducible bytes. |
+| C3 | Read-only export has no best-effort export-history INSERT; mutation/apply history belongs31 and security audit11 may observe request without content. | yes | No false success/history atomicity claim or nondeterministic write side effect. |
+| C4 | Complete current-authority snapshot or explicit refusal replaces loose multi-query/hardcoded export; secrets/users excluded by schema/tree policy. | yes | Tenant isolation and no partial tree mistaken for deployable desired state. |
+| C5 | JSON:API exact text file set and no-overwrite CLI directory replace raw application/json attachment and overwrite-current-file behavior. | yes | Next standards; portable sidecars/overlays; accidental local loss prevention. |
+| C6 | Profiles/declared authorization config participate by08 inTree, instead of reference blanket omission of legacyauthz. | yes | Current reviewed Q2 exports every config type, not obsolete V47 tables. |
+
+## 4. Not ported
+
+| What | Why / evidence |
+|---|---|
+| Preview/import/conflict modes/seedrecords/package install UI/history |31/36 own these jobs; reference PackageImportService and packages page not lost. |
+| Sandbox-specific subset omitting reports/approvals |Phase6 owns sandbox; whole export must not silently drop valid config (PackageService.exportAllOptions:66–92). |
+| Java enums/snake-case joined *_name DTOs/platform_instance source identity |Generated08 item forms/naturalkeys replace the representation; source UUIDs aren't portable tree content. |
+| Best-effort package_history/exportedAt |C2/C3; extraction records it as change, not absent reference behavior. |
+| Future vault decrypt/list reader, module layouts/flows not built yet |Generic annotations retain their jobs when registered; Phase3/appropriate slice owns actual engine. |
+
+## 5. Open questions and technical blockers
+
+No user question is ready until the format/contracts below get independent review. Product
+choices, when concrete: **Q1** keep reference export permission CUSTOMIZE_APPLICATION plus
+VIEW_SETUP/currentread (recommended) or offer separately delegated read-only export? Never
+infer full-tree export from ordinary record READ. **Q2** retain partial collection-focused
+exports via explicit generic graph closure (recommended), noting graphs may follow more links
+than Java's hand-kept dependant list; confirm resulting user scope/UX before treating as parity.
+Approved Q2 tree membership/canonical JSON/environment overlay/secrets exclusion are settled,
+not to reask. Bundle names/versions/apply authorization are out of scope.
+
+Technical blockers before approval: precise long-key path/chunk/size vectors and atomic
+no-overwrite filesystem publication on supported OSes; sidecar annotation ownership and real
+producer fields; exact overlay collision/presence/array semantics; bounded whole-snapshot API
+limits and current14 authorization snapshot/projection; nested UUID→key codec versus read
+fallback; compile-time system-schema freshness/schema-from consistency. Profile setting scope
+and credentials type do not exist just because the format admits them: tests for future types
+must be implemented by those slices, with20 generic conformance tests automatically expanding.
+No tests or source read establishes full support until these are resolved and independently
+reviewed. This extractor must never implement20Rust after reading Java.
+
+## 6. Test map
+
+Fifteen draft cases in `acceptance/metadata-contract/tests/export.spec.ts` and
+`export-cli.spec.ts` cover whole exports versus08
+inTree, repeat exact file bytes/digest, selected empty root, selected collection closure,
+protected denied/anonymous access, malformed options and file hashes/canonicalJSON. These run
+against real Next API; they are not a fake server/filesystem export implementation.
+
+| Rules/changes | Required test | Where/status |
+|---|---|---|
+| R1,R3,C1,C6 | all registered inTree items exactly match manifest; hydrate and compare08 content; user/record/audit/generated rows absent | metadata-contract/export.spec.ts initial cases + implementer hydrate extension |
+| R2,C1 | explicitempty, roots/closure/exclude, missing roots/unknown types, cycles/externalrequirements | initial API cases + core export unit graph fixtures |
+| R4,C2 | repeat bytes/digest both topologies; canonical numeric/Unicode vectors; independent SQLorder | API initial cases; core canonical/export vectors |
+| R5 | filename escape/chunk/casefold/Unicode, exactCRLF empty sidecars, hydrate equality, duplicate/escape rejection | core::export_tree::portable_paths_and_sidecars (required, unimplemented) |
+| R6 | nested/root/schema-from env, overlapping annotations, arrays/null/absence, label changes onlyoverlay | core::export_tree::overlay_roundtrip (required); API real CORS setting overlay fixture after schema producer |
+| R7,R8,C4 | no credentials/users/secrets, foreign/scoped/current denied failswhole, hidden references, currentauthloss | API initial anonymous/member; core exactauth/codec fixtures; futurevault conformance |
+| R9 | paused export versus concurrent item/schema/provenance/reference edits yields coherentold/new or503 | core realPostgreSQL production export barrier test (required) |
+| R10,C3 | SQL/outbox/history counts unchanged on successful/refusedexport | core realPG integration; API no fabricatedhistory assertions |
+| R11,R12,C5 | installedcandidate kn CLI exports same API bytes, noDB/NATSenv, tokenredaction, exitcodes/timeout/partialfail, existingdest/symlink/concurrentdestination unchanged | acceptance CLI draft + kn CLI unit fakeHTTP boundary only for local failure injection |
+
+Extraction validation: Node24 strict metadata-contract typecheck PASS;15 new cases discovered
+with no load errors; gate-list validation PASS; inventory mappings regenerated without changing
+reference status. Native gate-tooling run:97 PASS,28 failures due host Bash3 lacking mapfile;
+this is NOT a full tooling pass. Linux CI remains required. No API/CLI/browser/SMTP/live tree
+was run.
+
+Slice31 adds export/apply/export against fresh tenant.36 adds bundles/UI,37 Git checkout.
+Neither is claimed passing by20. Final20 needs realcandidate CLI+API in split/allinone, zero
+selected skips, actual permissions/negative cases, twice-fresh cumulativegate39 evidence.
+
+## 7. Contracts touched
+
+Protocol-first, not runtime changes in this draft: config-tree manifest/file-set/request schemas
+and OpenAPI core config export operation; config schema vocabulary x-kn-sidecar and owning field
+metadata; portable path/overlay/sidecar/digest canonical vectors. Existing08 generated item
+schema remains the hydrated logical shape, existing record writes/JSON:API identities unchanged.
+kn CLI adds API-client command separate from serve/migrate bootstrap config. No new event or
+mutating export/history table. New export limits/error catalog require review, not guessed code.
+
+## 8. Docs to update
+
+Protocol config README/format vectors, Core config/auth/operator guides, kn command/help and
+acceptance/metadata-contract README; this spec's actual extraction/build/evidence status.
+Owning future types add schema-sidecar/env annotations and their conformance fixtures. Inventory
+export mapping only after observed results; do not mark entire core.tenancy.packages complete
+because20export exists. Root owns central Phase2 status. No tags/releases or runtime implementation.

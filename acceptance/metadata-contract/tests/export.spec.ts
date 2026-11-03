@@ -1,0 +1,218 @@
+/** Draft P2/20 API contracts. Real Next HTTP, not an export implementation/mock.
+ * No deployed result. Sidecar/overlay hydrate and concurrent PG proofs remain named in spec20.
+ */
+import { createHash } from 'node:crypto';
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { call, isRecord, member, uniqueName, type Client } from '../support/api';
+import { configTypes, items } from '../support/config';
+import { createCollection, createField, dropCollection } from '../support/builders';
+import { forSlice } from '../support/slices';
+
+interface ExportFile { path: string; content: string; bytes: number; sha256: string }
+interface ManifestItem { type: string; key: string; file: string }
+interface Exported { digest: string; files: ExportFile[]; manifest: Record<string, unknown>; entries: ManifestItem[] }
+const path = '/api/admin/config/exports';
+const sha = (content: string) => createHash('sha256').update(content, 'utf8').digest('hex');
+
+async function exportConfig(request: APIRequestContext, attrs: Record<string, unknown> = {}, client?: Client): Promise<Exported> {
+  const result = await call(request, 'POST', path, { data: { type: 'config-exports', attributes: attrs } }, client);
+  expect(result.status, 'complete current-authority export must succeed; do not print config contents').toBe(200);
+  expect(result.headers['content-type']?.startsWith('application/vnd.api+json')).toBe(true);
+  expect(result.headers['cache-control']?.includes('no-store')).toBe(true);
+  const data = isRecord(result.body.data) ? result.body.data : {};
+  expect(data.type).toBe('config-exports');
+  const attributes = isRecord(data.attributes) ? data.attributes : {};
+  expect(attributes.formatVersion).toBe(1);
+  expect(typeof attributes.digest === 'string' && /^[0-9a-f]{64}$/.test(attributes.digest)).toBe(true);
+  expect(data.id === attributes.digest).toBe(true);
+  expect(Array.isArray(attributes.files)).toBe(true);
+  const files: ExportFile[] = [];
+  for (const raw of Array.isArray(attributes.files) ? attributes.files : []) {
+    expect(isRecord(raw), 'file entry shape').toBe(true);
+    if (!isRecord(raw)) throw new Error('file entry shape');
+    expect(Object.keys(raw).sort()).toEqual(['bytes', 'content', 'path', 'sha256']);
+    expect(typeof raw.path === 'string' && typeof raw.content === 'string' && typeof raw.sha256 === 'string' && typeof raw.bytes === 'number').toBe(true);
+    const file = raw as unknown as ExportFile;
+    expect(file.path.startsWith('/') || file.path.includes('\\') || file.path.split('/').some(p => p === '' || p === '.' || p === '..'), 'only safe relative canonical paths').toBe(false);
+    expect(Buffer.byteLength(file.content, 'utf8') === file.bytes, 'UTF8 byte count').toBe(true);
+    expect(sha(file.content) === file.sha256, 'actual content matches file digest').toBe(true);
+    if (file.path === 'config-tree.json' || file.path.startsWith('environments/')) {
+      expect(file.content.endsWith('\n') && !file.content.endsWith('\n\n') && !file.content.includes('\r'), 'canonical JSON newline layout').toBe(true);
+      try { JSON.parse(file.content); } catch { throw new Error('export file contains invalid JSON'); }
+    }
+    files.push(file);
+  }
+  const paths = files.map(f => f.path);
+  expect(new Set(paths).size === paths.length, 'manifest file paths are unique').toBe(true);
+  expect(new Set(paths.map(p => p.toLowerCase())).size === paths.length, 'case-folded paths are unique').toBe(true);
+  expect(paths.every((p, i) => i === 0 || (paths[i-1] as string) < p), 'paths are sorted').toBe(true);
+  const manifestFile = files.find(f => f.path === 'config-tree.json');
+  if (!manifestFile) throw new Error('canonical manifest missing');
+  let manifest: unknown;
+  try { manifest = JSON.parse(manifestFile.content); } catch { throw new Error('invalid manifest JSON'); }
+  expect(isRecord(manifest)).toBe(true);
+  if (!isRecord(manifest)) throw new Error('manifest must be object');
+  expect(manifest.formatVersion).toBe(1);
+  expect(Array.isArray(manifest.items)).toBe(true);
+  const entries: ManifestItem[] = [];
+  for (const entry of Array.isArray(manifest.items) ? manifest.items : []) {
+    expect(isRecord(entry) && typeof entry.type === 'string' && typeof entry.key === 'string' && typeof entry.file === 'string').toBe(true);
+    entries.push(entry as ManifestItem);
+  }
+  expect(entries.every(e => paths.includes(e.file)), 'every item points to an emitted file').toBe(true);
+  for (const entry of entries) {
+    const file = files.find(f => f.path === entry.file);
+    if (!file) throw new Error('item file missing');
+    expect(file.content.endsWith('\n') && !file.content.endsWith('\n\n') && !file.content.includes('\r'), 'item JSON canonical newline layout').toBe(true);
+    try { JSON.parse(file.content); } catch { throw new Error('invalid item JSON'); }
+  }
+  expect(Object.keys(manifest).some(k => ['exportedAt', 'tenantId', 'instanceId'].includes(k)), 'portable manifest has no volatile installation identity').toBe(false);
+  return { digest: String(attributes.digest), files, manifest, entries };
+}
+
+test.describe('config tree export', forSlice('p2/20'), () => {
+  test('whole export contains exactly every registered inTree item', async ({ request }) => {
+    const name = uniqueName();
+    const id = await createCollection(request, name);
+    try {
+      await createField(request, id, { name: 'title', fieldType: 'STRING' });
+      const expected: string[] = [];
+      for (const type of await configTypes(request)) {
+        for (const item of await items(request, type.name)) if (item.inTree) expected.push(`${type.name}/${item.key}`);
+      }
+      const result = await exportConfig(request);
+      const found = result.entries.map(e => `${e.type}/${e.key}`).sort();
+      expect(found).toEqual(expected.sort());
+      expect(result.entries.some(e => e.type === 'collections' && e.key === name)).toBe(true);
+      expect(result.entries.some(e => ['users', 'record-versions', 'email-messages'].includes(e.type))).toBe(false);
+    } finally { await dropCollection(request, id); }
+  });
+
+  test('repeat exports have byte-identical paths contents and digest', async ({ request }) => {
+    const one = await exportConfig(request);
+    const two = await exportConfig(request);
+    expect(one.digest === two.digest, 'stable complete export digest').toBe(true);
+    expect(one.files.length === two.files.length).toBe(true);
+    expect(one.files.every((file, index) => file.path === two.files[index]?.path && file.content === two.files[index]?.content), 'exact bytes without logging their contents').toBe(true);
+  });
+
+  test('explicit empty roots stays empty rather than widening to tenant', async ({ request }) => {
+    const result = await exportConfig(request, { roots: [] });
+    expect(result.entries.length).toBe(0);
+    expect(result.files.some(f => f.path === 'config-tree.json')).toBe(true);
+  });
+
+  test('a collection root follows registered dependants and references use natural keys', async ({ request }) => {
+    const name = uniqueName();
+    const id = await createCollection(request, name);
+    try {
+      await createField(request, id, { name: 'title', fieldType: 'STRING' });
+      const result = await exportConfig(request, { roots: [{ type: 'collections', key: name }], closure: 'both' });
+      const field = result.entries.find(e => e.type === 'fields' && e.key === `${name}.title`);
+      expect(Boolean(field)).toBe(true);
+      const file = result.files.find(f => f.path === field?.file);
+      if (!file) throw new Error('selected field file missing');
+      const content: unknown = JSON.parse(file.content);
+      expect(isRecord(content) && content.collectionId === name, 'physical reference exported by declared natural key').toBe(true);
+      expect(isRecord(content) && Object.hasOwn(content, 'id')).toBe(false);
+    } finally { await dropCollection(request, id); }
+  });
+
+  test('excluded types remain excluded from collection closure', async ({ request }) => {
+    const result = await exportConfig(request, { excludeTypes: ['fields'] });
+    expect(result.entries.some(e => e.type === 'fields')).toBe(false);
+  });
+
+  test('anonymous export is denied before configuration disclosure', async ({ request }) => {
+    const denied = await call(request, 'POST', path, { data: { type: 'config-exports', attributes: {} } }, { label: 'anonymous', token: null });
+    expect(denied.status).toBe(401);
+    expect(Object.hasOwn(denied.body, 'data')).toBe(false);
+  });
+
+  test('ordinary member cannot export the tenant configuration', async ({ request }) => {
+    if (!member) throw new Error('selected P2/20 gate requires MEMBER_TOKEN');
+    const denied = await call(request, 'POST', path, { data: { type: 'config-exports', attributes: {} } }, member);
+    expect(denied.status).toBe(403);
+    expect(Object.hasOwn(denied.body, 'data')).toBe(false);
+  });
+
+  test('unknown types are an error rather than an empty successful export', async ({ request }) => {
+    const refused = await call(request, 'POST', path, { data: { type: 'config-exports', attributes: { roots: [{ type: 'not-a-registered-config-type', key: 'absent' }] } } });
+    expect(refused.status).toBe(400);
+    expect(Object.hasOwn(refused.body, 'data')).toBe(false);
+  });
+
+  test('an authorized unknown natural key is not found', async ({ request }) => {
+    const refused = await call(request, 'POST', path, { data: { type: 'config-exports', attributes: { roots: [{ type: 'collections', key: uniqueName() }] } } });
+    expect(refused.status).toBe(404);
+  });
+
+  test('unknown options and path-like environment labels are refused', async ({ request }) => {
+    for (const attributes of [{ surprise: true }, { environment: '../escape' }]) {
+      const refused = await call(request, 'POST', path, { data: { type: 'config-exports', attributes } });
+      expect(refused.status).toBe(400);
+      expect(Object.hasOwn(refused.body, 'data')).toBe(false);
+    }
+  });
+  test('template sidecar preserves authored CRLF and exact long text bytes', async ({ request }) => {
+    const key = uniqueName();
+    const html = '<p>Acceptance</p>\r\n' + 'long authored text '.repeat(100);
+    const created = await call(request, 'POST', '/api/message-templates', { data: {
+      type: 'message-templates', attributes: { key, locale: 'en', name: 'Export acceptance', subject: 'Acceptance', html,
+        variables: { type: 'object', properties: {}, additionalProperties: false } },
+    } });
+    expect(created.status, 'create real template, not a test-only type').toBe(201);
+    const id = isRecord(created.body.data) ? String(created.body.data.id) : '';
+    try {
+      const result = await exportConfig(request, { roots: [{ type: 'message-templates', key: `${key}:en` }] });
+      const entry = result.entries.find(e => e.type === 'message-templates' && e.key === `${key}:en`);
+      const item = result.files.find(f => f.path === entry?.file);
+      if (!item) throw new Error('template item file missing');
+      const content: unknown = JSON.parse(item.content);
+      const ref = isRecord(content) && isRecord(content.html) ? content.html.$knFile : undefined;
+      expect(typeof ref, 'owning type publishes declarative sidecar metadata').toBe('string');
+      const sidecar = result.files.find(f => f.path === ref);
+      expect(Boolean(sidecar), 'declared sidecar is in the bounded file set').toBe(true);
+      expect(sidecar?.content === html, 'sidecar preserves all exact authored bytes').toBe(true);
+    } finally {
+      expect((await call(request, 'DELETE', `/api/message-templates/${id}`)).status).toBe(204);
+    }
+  });
+
+  test('schema-from environment value appears only in the selected overlay', async ({ request }) => {
+    const key = 'edge.cors.allowed-origin-patterns';
+    const listed = await call(request, 'GET', `/api/setting-values?filter[key][eq]=${encodeURIComponent(key)}`);
+    expect(listed.status).toBe(200);
+    const rows = Array.isArray(listed.body.data) ? listed.body.data.filter(isRecord) : [];
+    const original = rows.find(row => isRecord(row.attributes) && row.attributes.scope === 'tenant');
+    const before = original && isRecord(original.attributes) ? original.attributes.value : undefined;
+    let id = original ? String(original.id) : '';
+    const value = ['https://config-export.example.com'];
+    const set = await call(request, id ? 'PATCH' : 'POST', id ? `/api/setting-values/${id}` : '/api/setting-values', { data: {
+      type: 'setting-values', ...(id ? { id } : {}), attributes: id ? { value } : { scope: 'tenant', key, value },
+    } });
+    expect([200, 201]).toContain(set.status);
+    if (!id && isRecord(set.body.data)) id = String(set.body.data.id);
+    try {
+      const result = await exportConfig(request, { environment: 'acceptance', roots: [{ type: 'setting-values', key: `tenant:${key}` }] });
+      const entry = result.entries.find(e => e.type === 'setting-values' && e.key === `tenant:${key}`);
+      const file = result.files.find(f => f.path === entry?.file);
+      if (!file) throw new Error('setting item file missing');
+      const base: unknown = JSON.parse(file.content);
+      expect(isRecord(base) && Object.hasOwn(base, 'value'), 'environment subtree omitted rather than null in base').toBe(false);
+      const overlay = result.files.find(f => f.path === 'environments/acceptance.json');
+      if (!overlay) throw new Error('selected environment overlay missing');
+      const document: unknown = JSON.parse(overlay.content);
+      const entries = isRecord(document) && Array.isArray(document.entries) ? document.entries.filter(isRecord) : [];
+      const setting = entries.find(e => e.type === 'setting-values' && e.key === `tenant:${key}` && e.pointer === '/value');
+      expect(Boolean(setting), 'schema-from x-kn-env pointer is present').toBe(true);
+      expect(JSON.stringify(setting?.value) === JSON.stringify(value), 'overlay retains complete array value').toBe(true);
+    } finally {
+      const restored = original
+        ? await call(request, 'PATCH', `/api/setting-values/${id}`, { data: { type: 'setting-values', id, attributes: { value: before } } })
+        : await call(request, 'DELETE', `/api/setting-values/${id}`);
+      expect(restored.status).toBe(original ? 200 : 204);
+    }
+  });
+
+});
