@@ -375,3 +375,12 @@ absence is a failing selected test, never a feature/fixture skip. These tests do
 backend/schema/WASM consumer alignment, live rendering or either-topology acceptance. Final
 candidate still requires both topologies, genuine credentials/current14 authority, CSP-compatible
 actual WASM, zero selected skips and the unchanged cumulative source-candidate gate39.
+[SDK #35](https://github.com/kelta-io/kn-sdk-web/pull/35) merged as
+`9b2d5117a33ff8c0eec5ce83dfdf8009ad6bf9ca` after clean CI (486 unit and 27 browser tests).
+Root independently reran the strict artifact reader and six committed-file comparison against
+Core c2822a1 / run 41657704483 / artifact 13240337819 before merge.
+[Shell #33](https://github.com/kelta-io/kn-shell/pull/33) merged as
+`6f1483689228c12dd72593058985de3a738beeef` after clean TypeScript, image and aggregate CI.
+All four SDK packages pin that exact SDK merge commit. Frozen installed checks passed
+357 unit tests and 17 script tests; bundle size was 748100/750000 bytes, with unchanged
+69-component catalog. These source/package checks do not establish deployed acceptance.
