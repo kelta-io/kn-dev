@@ -123,6 +123,45 @@ async function dropProfile(request: APIRequestContext, id: string): Promise<void
 }
 
 export const builders: Readonly<Record<string, Builder>> = {
+  // P2/15 and P2/07 add writable tenant CONFIG collections. Exercise their actual
+  // ordinary record contracts in the generic P2/08 validator/graph jobs too.
+  'global-picklists': {
+    async prepare(request) {
+      const prefix = uniqueName('acc_p208_picklist');
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}_${n++}`, displayName: 'Acceptance picklist', restricted: true,
+          values: [{ value: 'open', label: 'Open', active: true }] }),
+        async cleanup() {
+          const made = await call(request, 'GET', `/api/global-picklists?filter[name][starts]=${encodeURIComponent(prefix)}&page[size]=200`);
+          expect(made.status, show(made)).toBe(200);
+          for (const row of resourcesOf(made)) {
+            const dropped = await call(request, 'DELETE', `/api/global-picklists/${row.id}`);
+            expect(dropped.status, show(dropped)).toBe(204);
+          }
+        },
+      };
+    },
+  },
+  'message-templates': {
+    async prepare(request) {
+      const prefix = uniqueName('acc_p208_template');
+      let n = 0;
+      return {
+        body: () => ({ key: `${prefix}_${n++}`, locale: 'en', name: 'Acceptance template',
+          subject: 'Acceptance message', html: '<p>Acceptance message</p>',
+          variables: { type: 'object', properties: {} } }),
+        async cleanup() {
+          const made = await call(request, 'GET', `/api/message-templates?filter[key][starts]=${encodeURIComponent(prefix)}&page[size]=200`);
+          expect(made.status, show(made)).toBe(200);
+          for (const row of resourcesOf(made)) {
+            const dropped = await call(request, 'DELETE', `/api/message-templates/${row.id}`);
+            expect(dropped.status, show(dropped)).toBe(204);
+          }
+        },
+      };
+    },
+  },
   collections: {
     async prepare(request) {
       const prefix = uniqueName('acc_p208_c');

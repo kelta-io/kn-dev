@@ -135,6 +135,9 @@ jobs:
       - name: Typecheck
         timeout-minutes: 5
         run: npm run typecheck
+      - name: Portable helper regressions
+        timeout-minutes: 5
+        run: npm run --if-present test:helpers
 
   quality-gate:
     name: acceptance / Quality Gate
