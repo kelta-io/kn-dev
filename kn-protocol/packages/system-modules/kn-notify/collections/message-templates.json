@@ -38,7 +38,8 @@
       "type": "STRING",
       "required": true,
       "validation": {
-        "maxLength": 200
+        "maxLength": 200,
+        "minLength": 1
       }
     },
     {
@@ -53,7 +54,8 @@
       "type": "STRING",
       "required": true,
       "validation": {
-        "maxLength": 500
+        "maxLength": 500,
+        "minLength": 1
       }
     },
     {
@@ -61,7 +63,8 @@
       "type": "TEXT",
       "required": true,
       "validation": {
-        "maxLength": 524288
+        "maxLength": 524288,
+        "minLength": 1
       }
     },
     {
