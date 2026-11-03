@@ -61,7 +61,7 @@ function stack(log) {
         if (!ok) return send(400, "<title>Set your password</title>", "text/html");
         state.claimed[state.users[userId].email] = form.get("newPassword");
         appendFileSync(log, `claim\t${state.users[userId].email}\t${form.get("newPassword")}\n`);
-        return send(200, "<html><head><title>Password set</title></head></html>", "text/html");
+        return send(200, "<html><head><title>Acceptance Tenant</title></head><body><h1>Password set</h1></body></html>", "text/html");
       }
       if (!bearer) {
         state.unauthenticated += 1;

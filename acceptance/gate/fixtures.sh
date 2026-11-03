@@ -257,7 +257,9 @@ claim() {
     | http "$WORK/claimed.html" POST "$action" -H 'Accept: text/html' \
         -H 'Content-Type: application/x-www-form-urlencoded' -H "Origin: $origin" --data-binary @-)"
   title="$(sed -n 's/.*<title>\([^<]*\)<\/title>.*/\1/p' "$WORK/claimed.html" | head -n 1)"
-  [[ "$status" == 200 && "$title" == "Password set" ]] || die "redeeming the claim link answered $status \"$title\""
+  if [[ "$status" != 200 ]] || ! grep -Fq '<h1>Password set</h1>' "$WORK/claimed.html"; then
+    die "redeeming the claim link answered $status \"$title\""
+  fi
 }
 
 # tenant_user <var prefix> <email> <profile name>: a tenant A user on that profile, with a password.
