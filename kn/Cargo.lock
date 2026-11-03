@@ -2507,6 +2507,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tokio-tungstenite",
+ "tracing",
  "url",
  "uuid",
 ]
