@@ -424,6 +424,8 @@ export interface FieldInput {
   readonly displayName?: string;
   readonly type: string;
   readonly required?: boolean;
+  /** p2/16: prospective computed definition, carried by the common collection-definitions body. */
+  readonly formula?: { readonly expression: string; readonly returnType: 'TEXT' | 'NUMBER' | 'BOOLEAN' };
   /** LOOKUP and MASTER_DETAIL: the target collection's name (sent as `reference.collection`). */
   readonly referenceTarget?: string;
 }
@@ -454,7 +456,10 @@ export class DataFactory {
    * until its record route answers. An inactive one answers 404 on every record route (spec 07
    * R22, spec 08 R2): waits until the collection itself reads back inactive.
    */
-  async defineCollection(input: DefineInput = {}): Promise<Collection> {
+  async defineCollection(
+    input: DefineInput = {},
+    options: { readonly deferRecordRouteUntilAuthorized?: boolean } = {},
+  ): Promise<Collection> {
     const name = input.name ?? uniqueName('c');
     const displayName = input.displayName ?? `Acc ${name}`;
     // A definition names a reference target as `reference: {collection}` (spec 07 → `_define`);
@@ -488,9 +493,11 @@ export class DataFactory {
         const data = reply.body.data;
         return reply.status === 200 && isRecord(data) && isRecord(data.attributes) && data.attributes.active === false;
       });
-    } else {
+    } else if (!options.deferRecordRouteUntilAuthorized) {
       await this.waitForRecordRoute(name);
     }
+    //14 callers may need to create an object grant first. Such tests must explicitly
+    // await real admitted record access after the grant; this is not a skipped test.
     return { id, name, displayName };
   }
 
