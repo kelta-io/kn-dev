@@ -144,6 +144,9 @@ fn convert(value: JsValue, budget: ReadBudget<'_>) -> Result<Json, Diagnostic> {
                     let text = meter.string(value.unchecked_ref::<JsString>(), depth > 0)?;
                     results.push(Json::String(text));
                 } else {
+                    if value.is_function() {
+                        return Err(invalid());
+                    }
                     let object: Object = value.dyn_into().map_err(|_| invalid())?;
                     if active.has(&object) {
                         return Err(invalid());
