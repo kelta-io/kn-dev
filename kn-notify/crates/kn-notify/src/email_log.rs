@@ -141,7 +141,7 @@ impl Query {
             params: params.pairs().to_vec(),
         })
     }
-    fn predicate<'a>(&'a self, builder: &mut QueryBuilder<'a, Postgres>) {
+    fn predicate(&self, builder: &mut QueryBuilder<Postgres>) {
         for (field, values) in &self.filters {
             let column = match field.as_str() {
                 "status" => "status",
