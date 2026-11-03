@@ -593,6 +593,18 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
 
 ## `distribution.yaml`
 
+Candidate provenance helpers (p2/39): `scripts/candidate_images.py` verifies the content-addressed
+OCI index/manifest/config chain for an explicit platform and checks the runnable config's source
+and revision labels, retaining all selected digests. `scripts/candidate_ci.py` verifies successful
+trusted main-push CI, every requested runtime job and the actual full checkout commits recorded
+by checkout in those jobs. PR head statuses and skipped jobs are insufficient. These helpers do
+not yet publish candidates or enable candidate CLI mode; registry/GitHub transport, trusted-main
+reachability and the publisher still need integration. `scripts/candidate_node.py` checks the
+private SDK archive checksum, clean exact-source provenance and private package marker without
+extracting/executing it, rejecting duplicate/unsafe paths and links. The existing installed Node
+regressions still run in SDK CI; archive inspection does not replace them. Tests run in
+distribution CI.
+
 Source-candidate graph foundation (spec p2/39): `distribution.discover(...,
 source_candidate=True)` uses `scripts/candidate_sources.py` to discover full-commit library
 refs recursively and compare Cargo manifests/locks by repository URL, ref kind/ref and locked
