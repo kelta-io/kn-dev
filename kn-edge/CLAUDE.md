@@ -249,3 +249,12 @@ status freshness rather than cache insertion alone. A raced RPC reply is discard
 bounded refresh obtains the current binding; another race or refresh failure denies. Tenant
 policy/current-grant compilation remains pending; this increment does not claim P2/14 or
 acceptance completion. No Phase2 tags/releases.
+
+## Candidate build metadata (p2/39)
+
+The authenticated Docker build captures actual locked all-features Cargo metadata before
+compiling. The `candidate-metadata` scratch target exports only `cargo-metadata.json` via
+`--output type=local,dest=<private-evidence-dir>`; it is excluded from the final runtime image.
+Candidate tooling must compare all Git SourceIDs to the exact source Cargo.lock, alongside
+main ancestry, exact-source CI and OCI provenance. This export alone is not a gate verdict.
+New tags/releases remain held until all Phase 2 work and its full gate are complete.
