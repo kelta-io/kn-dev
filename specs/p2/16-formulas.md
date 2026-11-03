@@ -289,3 +289,40 @@ Field setup integration, computed-value display/diagnostics and deployed slice a
 remain outstanding. The cumulative Phase 2
 gate has not run. Final source candidates must be verified again at their selected commits;
 this evidence does not authorize tags or releases.
+
+
+## UI acceptance preparation (2026-11-03; no deployed result)
+
+`acceptance/ui/tests/admin/formula-fields.spec.ts` adds three real Next jobs, tagged with
+`forSlice('p2/16')`: prospective collection wizard formula plus forward scalar source saved in
+one collection-definitions request, with Check/Preview disabled before a collection exists;
+existing collection's shared FieldDialog/FormulaEditor including invalid syntax, diagnostic
+focus, server-refused invalid save with draft retained, quoted exact NUMBER samples,201 check
+and an actual lazily fetched WASM preview, immutable existing returnType and save/reload; and
+record list/detail exact high-precision decimal (ordinary CURRENCY write is quoted text,
+authoritative GET body and raw HTTP token both verify every source digit), typed null with DIVISION_BY_ZERO diagnostic,
+no computed form/inline-edit/sort/filter controls and actual server query refusal. The same
+record case changes only the real currency-code companion USD→EUR through RecordForm, saves
+an actual PATCH and verifies raw/parsed source amount, computed total and formatted source
+digits remain exact. This is the existing05/16 precision contract, not a new product semantic.
+
+The UI fixture creates ordinary current-profile object grants for each owned custom collection
+and waits for real admitted200 access. It does not assume implicit14 custom-collection READ.
+DataFactory supports explicitly deferring its route wait until this authorization step; existing
+callers keep their original behavior. The same common field input fixture now carries the
+already approved formula definition, without a new product/write API.
+
+| Existing16 rules | Added real UI case |
+|---|---|
+| R1,R3,R7,C2 | wizard formula+forward source; actual shared atomic definition, no hidden creates |
+| R2,R4,R6,C1,C2,C5,C7 | existing field editor syntax/draft/focus, exact quoted decimalCheck and realWASMPreview, immutable returnType, save/reload |
+| R1,R4,R5,R8,C3,C5 | computed decimal/null list/detail, denied query/edit controls and exact actual record/definition metadata |
+
+Preparation evidence: strict full UI TypeScript check and raw Playwright discovery passed;
+three new cases are discovered, not run. Raw suite count increases147→150; Phase1 selection
+remains unchanged: actual discovery through the gate parser reports108 all-in-one/109 split
+both before and after these three Phase2-tagged additions (raw147→150, later37→40). Final cohort-dependent
+absence is a failing selected test, never a feature/fixture skip. These tests do not establish
+backend/schema/WASM consumer alignment, live rendering or either-topology acceptance. Final
+candidate still requires both topologies, genuine credentials/current14 authority, CSP-compatible
+actual WASM, zero selected skips and the unchanged cumulative source-candidate gate39.

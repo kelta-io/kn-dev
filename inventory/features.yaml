@@ -99,6 +99,7 @@
     - "kn-acc:ui/tests/admin/collections/collection-fields.spec.ts"
     - "kn-dev:acceptance/ui/tests/admin/collection-fields.spec.ts"
     - "kn-dev:acceptance/api/tests/fields.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/formula-fields.spec.ts"
   notes: |
     finding: CLAUDE.md lists `kelta.config.field.changed`, but field changes publish on `kelta.config.collection.changed` (FieldConfigEventPublisher); the doc row is stale.
     Fields are served as a child resource of collections (`/api/collections/{id}/fields`) and as the `fields` system collection.
@@ -143,6 +144,7 @@
     - "kn-dev:acceptance/platform/package-rows.sh"
     - "kn-dev:acceptance/platform/user-tables.sh"
     - "kn-dev:acceptance/ui/tests/admin/collection-fields.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/formula-fields.spec.ts"
   notes: |
     planned: slice p1/03
     Phase 1 is the catalog (closed storage-type set, per-tenant core entries, read-only `/api/field-types`) and the basic types the system collections use plus `TEXT` (spec p1/03 Q5). The other types are `core.metadata.extended-field-types` (Phase 2), split by spec p1/03 Q13.

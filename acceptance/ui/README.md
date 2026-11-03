@@ -103,6 +103,7 @@ form, so it is an entry too.
 | `tests/shell/security.spec.ts` | `shell.routing` |
 | `tests/shell/errors.spec.ts` | `shell.record-pages` |
 | `tests/shell/a11y.spec.ts` | `sdk.components`, `shell.routing` |
+| `tests/admin/formula-fields.spec.ts` | `core.metadata.field-types`, `core.metadata.fields` |
 
 `tests/shell/setup-mfe.spec.ts` has no row: slice p2/09a has none (its spec §1), and the module
 half of bundle loading stays with `core.modules.ui-bundles` (Phase 4).
@@ -287,3 +288,18 @@ profile and invites portal users; Phase 1 creates a user and gives them a one-ti
   with the issuer on its own origin those calls are cross-origin.
 - **`a11y.spec.ts`** runs axe with the WCAG 2.0, 2.1 and 2.2 A/AA tags and fails only on
   `serious` and `critical`. Moderate findings show in the report.
+
+
+## P2/16 formula UI acceptance
+
+`tests/admin/formula-fields.spec.ts` covers the real prospective wizard, shared existing-field
+editor and actual computed-record rendering. It uses current-profile object grants through
+ordinary APIs before record access, never implicit custom-collection authority. It requires the
+final16 Core/Protocol/SDK/Shell/WASM source cohort: missing FORMULA type, schema-only wizard,
+formula-checks201 or preview assets fails the selected cases rather than skipping them.
+
+No mocks/SQL/test-only endpoint. Explicit samples are source values only; NUMBER sample values
+are quoted exact decimals. The preview case requires a real successful WASM asset fetch and
+checks an exact value beyond JavaScript's safe number range. The rendering case uses actual
+CURRENCY data and typed-null DIVISION_BY_ZERO resource metadata. Preparation typecheck and
+discovery are not deployed evidence. Both topologies and the full Phase2 gate remain pending.
