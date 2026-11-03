@@ -685,8 +685,8 @@ KN_PHASE=2 KN_SLICES=p2/40 npx playwright test tests/jsonapi-conformance.spec.ts
 KN_PHASE=2 npx playwright test tests/jsonapi-conformance.spec.ts                                         # a stack with p2/40
 ```
 
-### Slice p2/15 (draft)
+### Slice p2/15 (spec approved)
 
 `tests/picklists.spec.ts` adds nine black-box cases gated with `forSlice('p2/15')`.
 Typecheck/list validation only; not run against an implemented stack. Member/isolation case
-requires MEMBER_TOKEN and TENANT_B credentials. Spec requires Craig review before implementation.
+requires MEMBER_TOKEN and TENANT_B credentials. Craig approved the spec on 2026-11-02; implementation is pending.

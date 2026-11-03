@@ -1,6 +1,6 @@
 # P2.15 — Picklists
 
-> **Status:** ⚪ Draft — Craig review required before implementation.
+> **Status:** 🟡 Spec reviewed — Craig approved the recommended design on 2026-11-02; not built.
 > **Repos:** kn-core, kn-protocol, kn-sdk-web · **Extractor session:** Phase 2 orchestration, 2026-11-02 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — code at this SHA takes precedence.
 
@@ -108,7 +108,7 @@ concurrent config updates affect later writes, never half a write.
 
 ## 5. Open questions
 
-For Craig's spec review, recommend the contracts above: retain inactive historical selections,
+Craig approved the contracts below on 2026-11-02: retain inactive historical selections,
 block new ones, and reject controller-only PATCH that invalidates dependent choices instead of
 silently clearing business data. These are product recommendations, not a request to preserve
 Java shapes. If changed, update tests before handoff to a separate implementer session.
@@ -149,4 +149,4 @@ consume options/dependencies and submit strings/arrays. No AdminClient endpoint 
 
 Implementer updates kn-core metadata/query docs, kn-protocol schemas/OpenAPI, SDK control docs,
 this status, suite README and inventory completion only after real deployed verification.
-No tags/releases until Phase 2 complete. Craig reviews this draft before implementation.
+No tags/releases until Phase 2 complete. Craig approved this spec on 2026-11-02; implementation remains a separate session.
