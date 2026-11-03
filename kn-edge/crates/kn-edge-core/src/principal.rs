@@ -53,6 +53,8 @@ pub struct Principal {
     pub status: String,
     /// When `status` last changed (spec 09b X17).
     pub status_changed_at: Timestamp,
+    /// Authenticated profile identity from Core; never selected from token/custom headers.
+    pub profile_id: Option<Uuid>,
     /// The profile's system permissions.
     #[serde(default)]
     pub system_permissions: Vec<String>,
@@ -92,15 +94,20 @@ impl Principals {
         }
     }
 
-    /// The active principal of `user` in `tenant`. `values` are the platform values.
-    pub async fn get(&self, tenant: Uuid, user: Uuid, values: &Values) -> Result<Principal, EdgeError> {
+    #[cfg(test)]
+    async fn get(&self, tenant: Uuid, user: Uuid, values: &Values) -> Result<Principal, EdgeError> {
+        let (answer, _) = self.fetch_bound(tenant, user, values).await;
+        Self::validate(answer, tenant, user)
+    }
+
+    async fn fetch_bound(&self, tenant: Uuid, user: Uuid, values: &Values) -> (Result<Principal, CallError>, u64) {
         let ttl = values.seconds(PRINCIPAL_TTL);
         let negative = values.seconds(PRINCIPAL_NEGATIVE_TTL);
         let max = usize::try_from(values.u64(PRINCIPAL_MAX)).unwrap_or(usize::MAX);
         let core = self.core.clone();
-        let (answer, hit) = self
+        let (answer, hit, epoch) = self
             .cache
-            .get_or_fetch(
+            .get_or_fetch_with_epoch(
                 (tenant, user),
                 max,
                 |answer| match answer {
@@ -112,6 +119,10 @@ impl Principals {
             )
             .await;
         metrics().principal_cache(hit);
+        (answer, epoch)
+    }
+
+    fn validate(answer: Result<Principal, CallError>, tenant: Uuid, user: Uuid) -> Result<Principal, EdgeError> {
         match answer {
             Ok(principal) if principal.is_active() && principal.tenant_id == tenant && principal.user_id == user => {
                 Ok(principal)
@@ -122,6 +133,29 @@ impl Principals {
                 Err(EdgeError::UNAVAILABLE)
             }
         }
+    }
+
+    /// Loads through the bounded principal client, then evaluates only in that binding's
+    /// current invalidation epoch. At most one refresh follows a raced invalidation; another
+    /// race/fetch failure denies. An old in-flight RPC answer cannot authorize even when it
+    /// was correctly refused cache insertion. Status checks share the same decision barrier.
+    pub async fn authorize<R>(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        values: &Values,
+        mut decide: impl FnMut(&Principal) -> Result<R, EdgeError>,
+    ) -> Result<R, EdgeError> {
+        for _ in 0..2 {
+            let (answer, epoch) = self.fetch_bound(tenant, user, values).await;
+            if let Some(decision) = self.cache.with_epoch(epoch, || {
+                let principal = Self::validate(answer, tenant, user)?;
+                decide(&principal)
+            }) {
+                return decision;
+            }
+        }
+        Err(EdgeError::UNAVAILABLE)
     }
 
     /// Drops `user`'s entries.
@@ -449,5 +483,90 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn profile_move_rejects_pre_invalidation_rpc_answer() {
+        let core = Arc::new(FakeCore::default());
+        let tenant = Uuid::now_v7();
+        let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let old_profile = Uuid::now_v7();
+        let new_profile = Uuid::now_v7();
+        core.set_principal_profile(user, Some(old_profile));
+        let principals = Principals::new(core.clone());
+        let (observed, release) = core.pause_next_principal();
+        let deciding = principals.clone();
+        let request = tokio::spawn(async move {
+            deciding
+                .authorize(tenant, user, &values(), |principal| {
+                    assert_eq!(
+                        principal.profile_id,
+                        Some(new_profile),
+                        "old binding never reaches policy evaluation"
+                    );
+                    if principal.system_permissions.iter().any(|name| name == "API_ACCESS") {
+                        Ok(())
+                    } else {
+                        Err(EdgeError::AccessDenied)
+                    }
+                })
+                .await
+        });
+        observed.notified().await;
+        core.set_principal_profile(user, Some(new_profile));
+        core.set_principal_permissions(user, &[]);
+        principals.drop_user(user);
+        release.notify_one();
+        assert_eq!(request.await.unwrap(), Err(EdgeError::AccessDenied));
+        assert_eq!(core.principal_calls(), 2, "one bounded refresh obtains the new binding");
+    }
+
+    #[tokio::test]
+    async fn raced_binding_refresh_failure_never_authorizes_old_principal() {
+        let core = Arc::new(FakeCore::default());
+        let tenant = Uuid::now_v7();
+        let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let principals = Principals::new(core.clone());
+        let (observed, release) = core.pause_next_principal();
+        let deciding = principals.clone();
+        let request = tokio::spawn(async move {
+            deciding
+                .authorize(tenant, user, &values(), |_| -> Result<(), EdgeError> {
+                    panic!("stale binding or failed refresh must not reach policy evaluation")
+                })
+                .await
+        });
+        observed.notified().await;
+        core.fail_endpoint("principals", true);
+        principals.drop_user(user);
+        release.notify_one();
+        assert_eq!(request.await.unwrap(), Err(EdgeError::UNAVAILABLE));
+        assert_eq!(core.principal_calls(), 2);
+        assert!(principals.is_empty());
+    }
+
+    #[test]
+    fn principal_deserializes_authenticated_nullable_profile_identity() {
+        let tenant = Uuid::now_v7();
+        let user = Uuid::now_v7();
+        let profile = Uuid::now_v7();
+        let mut document = serde_json::json!({"userId": user, "tenantId": tenant, "userType": "INTERNAL",
+            "status": "ACTIVE", "statusChangedAt": "1970-01-01T00:00:00Z", "profileId": profile,
+            "systemPermissions": ["API_ACCESS"], "platformAdmin": false});
+        assert_eq!(
+            serde_json::from_value::<Principal>(document.clone())
+                .unwrap()
+                .profile_id,
+            Some(profile)
+        );
+        document["profileId"] = serde_json::Value::Null;
+        assert_eq!(
+            serde_json::from_value::<Principal>(document.clone())
+                .unwrap()
+                .profile_id,
+            None
+        );
+        document["profileId"] = serde_json::json!("not-a-profile-uuid");
+        assert!(serde_json::from_value::<Principal>(document).is_err());
     }
 }

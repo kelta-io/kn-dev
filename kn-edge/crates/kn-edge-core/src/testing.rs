@@ -388,6 +388,8 @@ struct CoreState {
     quota_usage: Vec<UsageReport>,
 }
 
+type PrincipalPause = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+
 /// A fake of core's internal API.
 pub struct FakeCore {
     state: Mutex<CoreState>,
@@ -396,6 +398,7 @@ pub struct FakeCore {
     route_calls: AtomicUsize,
     policy_calls: AtomicUsize,
     principal_calls: AtomicUsize,
+    principal_pause: Mutex<Option<PrincipalPause>>,
     tenant_calls: AtomicUsize,
     pat_calls: AtomicUsize,
 }
@@ -420,6 +423,7 @@ impl Default for FakeCore {
             route_calls: AtomicUsize::new(0),
             policy_calls: AtomicUsize::new(0),
             principal_calls: AtomicUsize::new(0),
+            principal_pause: Mutex::new(None),
             tenant_calls: AtomicUsize::new(0),
             pat_calls: AtomicUsize::new(0),
         }
@@ -517,6 +521,7 @@ impl FakeCore {
             user_type: "INTERNAL".to_owned(),
             status: status.to_owned(),
             status_changed_at: Timestamp::UNIX_EPOCH,
+            profile_id: Some(Uuid::now_v7()),
             system_permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
             platform_admin: false,
         };
@@ -528,6 +533,22 @@ impl FakeCore {
     pub fn move_principal(&self, user: Uuid, tenant: Uuid) {
         if let Some(entry) = self.state().principals.get_mut(&user) {
             entry.0 = tenant;
+        }
+    }
+
+    /// Captures the next principal RPC reply and pauses its delivery until released.
+    pub fn pause_next_principal(&self) -> PrincipalPause {
+        let pause = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        *self.principal_pause.lock().unwrap() = Some(pause.clone());
+        pause
+    }
+
+    pub fn set_principal_profile(&self, user: Uuid, profile: Option<Uuid>) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.1.profile_id = profile;
         }
     }
 
@@ -626,7 +647,15 @@ impl CoreApi for FakeCore {
                 Some((served, principal)) if *served == tenant => Ok(principal.clone()),
                 _ => Err(CallError::NotFound),
             });
-        async move { answer }.boxed()
+        let pause = self.principal_pause.lock().unwrap().take();
+        async move {
+            if let Some((observed, release)) = pause {
+                observed.notify_one();
+                release.notified().await;
+            }
+            answer
+        }
+        .boxed()
     }
 
     fn pat<'a>(&'a self, tenant: Uuid, sha256: &'a str) -> BoxFuture<'a, Result<PatDoc, CallError>> {
@@ -948,6 +977,7 @@ fn principal_json(principal: &Principal) -> Value {
         "userType": principal.user_type,
         "status": principal.status,
         "statusChangedAt": principal.status_changed_at.to_string(),
+        "profileId": principal.profile_id,
         "systemPermissions": principal.system_permissions,
         "platformAdmin": principal.platform_admin,
     })
