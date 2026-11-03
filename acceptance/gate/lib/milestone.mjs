@@ -181,6 +181,28 @@ function validateSnapshot(loaded, snapshot, topology) {
         bad("invalid frozen case");
     scope(loaded, s.cases, s.id);
   }
+  for (const selectedTopology of topology
+    ? [topology]
+    : loaded.list.topologies) {
+    const eligibleTags = new Set();
+    for (const suite of snapshot.suites) {
+      const definition = loaded.list.suites.find((s) => s.id === suite.id);
+      if (
+        definition.topologies &&
+        !definition.topologies.includes(selectedTopology)
+      )
+        continue;
+      for (const entry of suite.cases) {
+        if (exclusionFor(loaded.list, entry.id, selectedTopology)) continue;
+        for (const tag of entry.tags) eligibleTags.add(tag.replace(/^@/, ""));
+      }
+    }
+    for (const slice of loaded.milestone.slices)
+      if (!eligibleTags.has(slice))
+        bad(
+          `milestone ${selectedTopology}: declared slice has no eligible case`,
+        );
+  }
 }
 export function milestoneDiscovery(
   loaded,

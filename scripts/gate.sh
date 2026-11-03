@@ -498,7 +498,12 @@ EOF
     in_runner "$(limit verdict)" -e "KN_GATE_SECRETS=$SECRETS" -- acceptance/gate/scan-secrets.sh "$RUN_OUT" \
       >"$stage/scan.txt" 2>&1 || scan=$?
   else
-    printf 'secret-scan: no fixtures file: the fixtures wrote no secret\n' >"$stage/scan.txt"
+    if [[ -n "$MILESTONE" ]]; then
+      printf 'secret-scan: private fixture inventory is missing; output is incomplete\n' >"$stage/scan.txt"
+      scan=2
+    else
+      printf 'secret-scan: no fixtures file: the fixtures wrote no secret\n' >"$stage/scan.txt"
+    fi
   fi
   if ((scan == 1)); then
     # Drop every file that holds a secret before anything leaves the container (R24).

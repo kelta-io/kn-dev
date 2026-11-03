@@ -11,7 +11,8 @@ The only approved selection name is `formula-picklist-notify`. Its closed wrappe
 `{milestone, selection}`; `selection` uses the existing gate-list shape. Shared optional
 `files`, `config` and `fixture` selectors stay inside the suite directory and the existing
 fixture mappings. `milestone` declares its exact allowed slices, untested work, one or two
-fresh runs per topology, and the SHA256 of a checked frozen discovery file. Both topology
+fresh runs per topology, and the SHA256 of a checked frozen discovery file. Every declared slice must have at least
+one eligible frozen and recorded case on each topology; exclusions cannot erase its coverage. Both topology
 reports must have one source/test/distribution/selection cohort. A pair requires the existing
 strict two-consecutive-run merge. Retrying a selected test or hiding a selected skip fails.
 
@@ -31,7 +32,8 @@ phase list. Milestone mode refuses local images and uncommitted acceptance input
 live under `out/milestones/formula-picklist-notify/`; each result is `kind: milestone-run`,
 and the aggregate is `kind: milestone`. Evaluation first writes passed:false; only a strict
 host receipt after actual secret scan and bounded cleanup can seal it. That receipt binds
-manifest/discovery, run/topology, cohort and the exact evaluation hash. The official verdict CLI rejects both result kinds,
+manifest/discovery, run/topology, cohort and the exact evaluation hash. A missing private fixture inventory is an incomplete scan, never a successful seal.
+The official verdict CLI rejects both result kinds,
 the wrapper, and milestone resolved cases. No intermediate `kind: run` result is retained.
 
 The generic runner is prepared first. Final checked selection/discovery is held until the

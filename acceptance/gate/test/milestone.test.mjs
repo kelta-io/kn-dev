@@ -34,6 +34,37 @@ import {
 import { listProblems, REPO_ROOT, GATE_DIR } from "../lib/list.mjs";
 const cli = path.join(GATE_DIR, "verdict.mjs");
 const hash = (text) => createHash("sha256").update(text).digest("hex");
+function tagReport(report, suite) {
+  const walk = (node) => {
+    for (const spec of node.specs ?? []) {
+      const tag =
+        suite === "demo"
+          ? {
+              "sign in": "p2-04",
+              "top level": "p2-07",
+              first: "p2-14",
+              second: "p2-15",
+            }[spec.title]
+          : suite === "contract"
+            ? "p2-16"
+            : undefined;
+      if (tag) spec.tags = [...(spec.tags ?? []), tag];
+      if (suite === "demo" && spec.title === "sign in") spec.tags.push("p2-16");
+    }
+    for (const child of node.suites ?? []) walk(child);
+  };
+  walk(report);
+  return report;
+}
+function milestoneRunDir(meta = {}) {
+  const dir = runDir(meta);
+  for (const suite of ["demo", "contract"])
+    for (const file of ["list.json", "results.json"])
+      editJson(dir, `${suite}/${file}`, (report) => {
+        tagReport(report, suite);
+      });
+  return dir;
+}
 function fixture(change = () => {}, runs = 1) {
   const root = tempDir();
   cpSync(ROOT, root, { recursive: true });
@@ -57,8 +88,11 @@ function fixture(change = () => {}, runs = 1) {
   writeFileSync(file, YAML.stringify({ milestone, selection }));
   let loaded = loadMilestone(file, root, { requireDiscovery: false });
   const discovery = milestoneDiscovery(loaded, root, (_root, suite) =>
-    JSON.parse(
-      readFileSync(path.join(FIXTURES, "run-split-1", suite.id, "list.json")),
+    tagReport(
+      JSON.parse(
+        readFileSync(path.join(FIXTURES, "run-split-1", suite.id, "list.json")),
+      ),
+      suite.id,
     ),
   );
   const bytes = JSON.stringify(discovery, null, 2) + "\n";
@@ -76,7 +110,7 @@ function fixture(change = () => {}, runs = 1) {
   };
 }
 function judge(f, change = () => {}, topology = "split", run = 1) {
-  const dir = runDir({ topology, run });
+  const dir = milestoneRunDir({ topology, run });
   try {
     change(dir);
     resolveMilestone(f.loaded, dir);
@@ -271,7 +305,7 @@ test("topology-limited Playwright suites compare against the matching frozen pro
   }
 });
 test("official CLI refuses milestone-cases even if the resolved list hash is relabelled", () => {
-  const dir = runDir();
+  const dir = milestoneRunDir();
   const f = fixture();
   try {
     resolveMilestone(f.loaded, dir);
@@ -368,7 +402,7 @@ test("manual workflow and host opt-in preserve the official namespace and securi
 
 test("evaluation cannot pass before secret scan and cleanup seal, and a failed seal cannot be retried green", () => {
   const f = fixture();
-  const dir = runDir();
+  const dir = milestoneRunDir();
   try {
     resolveMilestone(f.loaded, dir);
     const pending = judgeMilestone(f.loaded, dir);
@@ -399,7 +433,7 @@ test("evaluation cannot pass before secret scan and cleanup seal, and a failed s
 
 test("missing, forged and cross-run execution receipts fail closed; cleanup failure cannot pass", () => {
   const f = fixture();
-  const dir = runDir();
+  const dir = milestoneRunDir();
   try {
     resolveMilestone(f.loaded, dir);
     judgeMilestone(f.loaded, dir);
@@ -447,7 +481,7 @@ test("missing, forged and cross-run execution receipts fail closed; cleanup fail
 });
 test("scan incomplete leaves an unsealed failure and second-run failure cannot become a passing pair", () => {
   const f = fixture(() => {}, 2);
-  const dir = runDir();
+  const dir = milestoneRunDir();
   try {
     resolveMilestone(f.loaded, dir);
     const scanIncomplete = judgeMilestone(f.loaded, dir);
@@ -477,6 +511,103 @@ test("scan incomplete leaves an unsealed failure and second-run failure cannot b
     );
   } finally {
     f.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("every declared slice needs eligible frozen and recorded coverage on each topology", () => {
+  const f = fixture();
+  try {
+    const absent = structuredClone(f.loaded.discovery);
+    for (const suite of absent.suites)
+      for (const entry of suite.cases)
+        entry.tags = entry.tags.filter((t) => t !== "p2-07");
+    assert.throws(() => checkDiscovery(f.loaded, absent), /no eligible case/);
+    const excluded = structuredClone(f.loaded);
+    for (const suite of excluded.discovery.suites)
+      for (const entry of suite.cases)
+        if (entry.tags.includes("p2-07"))
+          excluded.list.exclude.push({
+            case: entry.id,
+            why: "closed coverage canary",
+          });
+    assert.throws(
+      () => checkDiscovery(excluded, excluded.discovery),
+      /no eligible case/,
+    );
+    const omitted = structuredClone(f.loaded);
+    omitted.list.suites.find((s) => s.id === "demo").topologies = ["split"];
+    assert.throws(
+      () => checkDiscovery(omitted, omitted.discovery),
+      /all-in-one.*no eligible case/,
+    );
+    const probesOnly = structuredClone(f.loaded);
+    probesOnly.list.suites = probesOnly.list.suites.filter((s) => s.probes);
+    probesOnly.discovery.suites = [];
+    assert.throws(
+      () => checkDiscovery(probesOnly, probesOnly.discovery),
+      /no eligible case/,
+    );
+    assert.throws(
+      () =>
+        judge(f, (dir) => {
+          for (const suite of ["demo", "contract"])
+            editJson(dir, `${suite}/results.json`, (report) => {
+              const walk = (node) => {
+                for (const spec of node.specs ?? [])
+                  spec.tags = (spec.tags ?? []).filter((t) => t !== "p2-07");
+                for (const child of node.suites ?? []) walk(child);
+              };
+              walk(report);
+            });
+        }),
+      /no eligible case/,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("actual host missing-inventory prerequisite is scan2 for milestones before any output copy", () => {
+  const host = readFileSync(path.join(REPO_ROOT, "scripts/gate.sh"), "utf8");
+  const start = host.indexOf(
+    '  if timeout -k 30 "$(limit verdict)" docker exec "$RUNNER" test -f "$SECRETS"; then',
+  );
+  const end = host.indexOf("  if ((scan == 1)); then", start);
+  assert(start > 0 && end > start);
+  const fragment = host.slice(start, end);
+  const dir = tempDir();
+  try {
+    const script = `scan=0\nlimit() { printf 1; }\ntimeout() { return 1; }\nin_runner() { printf unexpected; return 1; }\n${fragment}\nprintf '%s' "$scan"`;
+    const result = spawnSync("bash", ["-c", script], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        MILESTONE: "formula-picklist-notify",
+        stage: dir,
+        RUNNER: "unused",
+        SECRETS: "private-canary-not-for-output",
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "2");
+    assert(
+      !readFileSync(path.join(dir, "scan.txt"), "utf8").includes(
+        "private-canary-not-for-output",
+      ),
+    );
+    const official = spawnSync("bash", ["-c", script], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        MILESTONE: "",
+        stage: dir,
+        RUNNER: "unused",
+        SECRETS: "unused",
+      },
+    });
+    assert.equal(official.stdout, "0"); // Historical behavior is tracked as an explicit39 follow-up, not certified safe.
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
