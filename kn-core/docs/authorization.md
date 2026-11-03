@@ -152,3 +152,15 @@ send guard. Actual loss/gap always requests resync. Required403/404 controls are
 including in a capacity-one queue where resync waits for the next free slot. Existing exact
 realtime error/event assertions remain unchanged, with added bounded-queue and missed-event
 regressions. Latest prior full run:666 passed,4 failed,1 existing skip; current CI pending.
+
+## Runtime fault regression candidate
+
+`authz_it::tenant_documents::tenant_policy_rpc_requires_token_minimum_and_current_authoritative_head`
+uses actual Core HTTP to check token-before-parse, minGeneration validation/ahead refusal,
+no request-side fill, authoritative revision and suspension checks, and unaffected tenant admission.
+`authz_it::runtime_faults::two_core_replicas_close_on_observed_loss_and_recover_to_committed_revoke`
+starts two production-wired Core processes on the same PostgreSQL/NATS graph, warms reads,
+stops NATS, requires unavailable reads before a durable revocation, restarts NATS and rejects
+any temporary successful read during recovery until both replicas enforce the revoked grant.
+Both are implemented candidates awaiting their exact full CI results; the combined two-edge
+and active realtime stream outage row remains pending.
