@@ -2,7 +2,7 @@
 // (when its route exists), API tokens (kn-dev spec p2/01: when its route exists and
 // `pat.self-service-enabled` is on, or the caller holds a token), Setup (when the caller's table has `core.setup`) or Back to app, Sign out, and the theme.
 
-import { useApi } from '@kn/sdk';
+import { useApi } from '@kn/sdk/react';
 import {
   Avatar,
   Button,

@@ -1,4 +1,4 @@
-import type { FieldTypeEntry } from '@kn/sdk';
+import type { FieldTypeEntry } from '@kn/sdk/react';
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { list, renderWithShell } from '../../../../src/testing/shell.tsx';

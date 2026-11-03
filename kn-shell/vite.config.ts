@@ -22,6 +22,7 @@ const localAliases = localSdk
       { find: '@kn/ui/theme.css', replacement: join(localSdk, 'packages/ui/src/styles/theme.css') },
       { find: /^@kn\/blocks$/, replacement: join(localSdk, 'packages/blocks/src/index.ts') },
       { find: '@kn/blocks/sources.css', replacement: join(localSdk, 'packages/blocks/src/sources.css') },
+      { find: /^@kn\/sdk\/react$/, replacement: join(localSdk, 'packages/sdk/src/react.ts') },
       { find: /^@kn\/sdk$/, replacement: join(localSdk, 'packages/sdk/src/index.ts') },
     ]
   : [];

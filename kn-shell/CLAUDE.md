@@ -95,3 +95,11 @@ GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t 
 ## Enterprise density
 
 The shared UI defaults to a compact enterprise workbench: 13px working text, 32px controls/data rows, 28px secondary actions, full-width work areas and restrained corners. CSS dimension tokens in @kn/ui own density; coarse-pointer devices receive larger controls. Preserve labels, visible focus, keyboard access and metadata-driven navigation. See kn-dev/specs/ops/ui-refresh.md.
+
+## Phase 2 SDK entries
+
+Import client/types/helpers from `@kn/sdk`; context/hooks and `recordKeys` from `@kn/sdk/react`.
+`useCollectionDefinition` replaces `useCollectionSchema`. Both SDK entries have host facades;
+the setup MFE takes the React entry from the import map so its context matches the host.
+During the release hold, all three SDK package dependencies use one exact source commit.
+The opt-in sibling SDK preview aliases both entries explicitly.

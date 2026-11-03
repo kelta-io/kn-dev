@@ -1,7 +1,8 @@
 // A signed-in workspace (boot step 7, Ready): the session upkeep, the workspace's API client and
 // QueryClient, what every page reads from the shell, and the router built from its `ui-routes`
 // under the basename `/{slug}`.
-import { ApiProvider, createApiClient } from '@kn/sdk';
+import { createApiClient } from '@kn/sdk';
+import { ApiProvider } from '@kn/sdk/react';
 import type { Messages } from '@kn/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo } from 'react';

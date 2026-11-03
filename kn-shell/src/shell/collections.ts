@@ -4,7 +4,8 @@
 // unique `name` (`fetchAllByKey`), never by `page[number]`, which reads a row twice or skips one
 // when another client defines or deletes a collection between two pages. The query key sits
 // under the `collections` list keys, so a block that writes a collection refreshes them.
-import { fetchAllByKey, filterParam, type JsonApiResource, type QueryPair, recordKeys, useApi } from '@kn/sdk';
+import { fetchAllByKey, filterParam, type JsonApiResource, type QueryPair } from '@kn/sdk';
+import { recordKeys, useApi } from '@kn/sdk/react';
 import { type UseQueryResult, useQuery } from '@tanstack/react-query';
 import { useRealtimeCollection } from '../realtime/provider.tsx';
 

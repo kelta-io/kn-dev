@@ -3,7 +3,8 @@
 // `ShellValue` whose moves are recorded. Never imported by app code. A bundle's tests render its
 // pages through it, with `bundles` loading the bundle's source (spec p2/09a).
 import { BlocksProvider, type RecordAction } from '@kn/blocks';
-import { ApiProvider, createApiClient, type PrincipalPermissions } from '@kn/sdk';
+import { createApiClient, type PrincipalPermissions } from '@kn/sdk';
+import { ApiProvider } from '@kn/sdk/react';
 import { I18nProvider, Toaster } from '@kn/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';

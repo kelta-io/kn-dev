@@ -1,4 +1,5 @@
-import { ApiError, type FieldTypeEntry } from '@kn/sdk';
+import { ApiError } from '@kn/sdk';
+import type { FieldTypeEntry } from '@kn/sdk/react';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';

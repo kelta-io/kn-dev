@@ -5,7 +5,8 @@
 // query or mutation cache entry, no log); closing the dialog discards it. A `403` for a
 // platform-admin grant holder says only a platform admin manages that user's tokens.
 
-import { type ApiPath, fieldErrors, isApiError, type JsonApiResource, useApi } from '@kn/sdk';
+import { type ApiPath, fieldErrors, isApiError, type JsonApiResource } from '@kn/sdk';
+import { useApi } from '@kn/sdk/react';
 import { type RecordActionProps, useMessages } from '@kn/shell-api';
 import {
   Badge,

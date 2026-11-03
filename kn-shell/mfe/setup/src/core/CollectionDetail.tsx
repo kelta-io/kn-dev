@@ -11,15 +11,11 @@ import {
   filterParam,
   isApiError,
   type JsonApiResource,
-  recordKeys,
   recordPath,
   resourceBody,
   sortParam,
-  useApi,
-  useDeleteRecord,
-  useFieldTypes,
-  useRecord,
 } from '@kn/sdk';
+import { recordKeys, useApi, useDeleteRecord, useFieldTypes, useRecord } from '@kn/sdk/react';
 import { type PageProps, useMessages, useNavigation, useRouteTable } from '@kn/shell-api';
 import { Badge, Button, buttonVariants, ErrorMessage, Icon, Page, PageHeader, Section, Skeleton, useT } from '@kn/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';

@@ -3,7 +3,8 @@
 // last records this browser opened). A recent entry's title is read through the API; an entry
 // that answers 404 or 403 is dropped.
 import { displayValue, RouteLink } from '@kn/blocks';
-import { type ApiClient, collectionSchemaQuery, type JsonApiResource, recordKeys, recordPath, useApi } from '@kn/sdk';
+import { type ApiClient, type JsonApiResource, recordPath } from '@kn/sdk';
+import { collectionSchemaQuery, recordKeys, useApi } from '@kn/sdk/react';
 import { EmptyState, Icon, Page, PageHeader, Section, Skeleton, useT } from '@kn/ui';
 import { type QueryClient, useQueries, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';

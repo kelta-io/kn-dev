@@ -5,16 +5,8 @@
 // step's client checks; a server error sends the user back to Basics with each message at its
 // input or field row, and never disables Next (finding 16).
 import { RouteLink } from '@kn/blocks';
-import {
-  fetchAllPages,
-  isApiError,
-  type JsonApiResource,
-  recordKeys,
-  recordPath,
-  sortParam,
-  useApi,
-  useFieldTypes,
-} from '@kn/sdk';
+import { fetchAllPages, isApiError, type JsonApiResource, recordPath, sortParam } from '@kn/sdk';
+import { recordKeys, useApi, useFieldTypes } from '@kn/sdk/react';
 import { useMessages, useNavigation, usePermissions } from '@kn/shell-api';
 import {
   Button,

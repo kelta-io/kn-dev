@@ -1,4 +1,4 @@
-import { recordKeys } from '@kn/sdk';
+import { recordKeys } from '@kn/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';

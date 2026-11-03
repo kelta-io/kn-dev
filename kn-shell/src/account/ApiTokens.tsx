@@ -3,7 +3,8 @@
 // `/api/me/tokens`. A minted token is shown once in `api-token-created-dialog`: it lives only in
 // this component's state (no web storage, no query or mutation cache entry, no log), and closing
 // the dialog discards it.
-import { type ApiError, fieldErrors, isApiError, type JsonApiResource, useApi } from '@kn/sdk';
+import { type ApiError, fieldErrors, isApiError, type JsonApiResource } from '@kn/sdk';
+import { useApi } from '@kn/sdk/react';
 import {
   AlertDialog,
   Badge,

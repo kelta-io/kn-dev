@@ -137,6 +137,7 @@
                       "!@kn/ui",
                       "!@kn/blocks",
                       "!@kn/sdk",
+                      "!@kn/sdk/react",
                       "!@kn/shell-api"
                     ],
                     "message": "spec p2/09a B7: a bundle imports only @kn/shell-api, the shared packages and its own files."

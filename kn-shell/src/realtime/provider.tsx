@@ -2,7 +2,7 @@
 // tab, reference-counted subscriptions through `useRealtimeCollection(name)`, and invalidation
 // of React Query keys on each event. Events are invalidations only: nothing they carry is
 // written into the cache (C2); the pages refetch through the record API.
-import { recordKeys } from '@kn/sdk';
+import { recordKeys } from '@kn/sdk/react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, useContext, useEffect, useMemo } from 'react';
 import {

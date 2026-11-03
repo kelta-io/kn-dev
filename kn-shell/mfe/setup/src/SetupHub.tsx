@@ -2,7 +2,8 @@
 // route rows with a `setupCategory` the caller may open, grouped by category. Entries, pins and
 // recents are keyed by route name. Stats come from `params.stats`.
 import { RouteLink } from '@kn/blocks';
-import { filterParam, type JsonApiListDocument, type QueryPair, recordsQuery, useApi } from '@kn/sdk';
+import { filterParam, type JsonApiListDocument, type QueryPair } from '@kn/sdk';
+import { recordsQuery, useApi } from '@kn/sdk/react';
 import {
   byOrderThenName,
   mayOpen,

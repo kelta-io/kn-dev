@@ -4,7 +4,8 @@
 // config items that use it (spec p2/08's dependants). The page holds no descriptor itself (C7):
 // everything comes from the API.
 import { RouteLink, useBlocks } from '@kn/blocks';
-import { classifyError, isApiError, type JsonApiResource, useApi, useRecord } from '@kn/sdk';
+import { classifyError, isApiError, type JsonApiResource } from '@kn/sdk';
+import { useApi, useRecord } from '@kn/sdk/react';
 import { type PageProps, useMessages, useNavigation, useRouteTable } from '@kn/shell-api';
 import {
   ErrorMessage,

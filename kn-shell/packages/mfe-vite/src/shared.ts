@@ -17,6 +17,7 @@ export const SHARED_SPECIFIERS = [
   '@kn/ui',
   '@kn/blocks',
   '@kn/sdk',
+  '@kn/sdk/react',
   '@kn/shell-api',
 ] as const;
 

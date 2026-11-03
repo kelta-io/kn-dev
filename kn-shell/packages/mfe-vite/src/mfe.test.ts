@@ -35,6 +35,7 @@ describe('knMfe', () => {
     expect(manifest.name).toBe('fixture');
     expect(manifest.version).toBe('1.2.3');
     expect(manifest.shared).toEqual({
+      '@kn/sdk/react': { range: caretRange(installedVersion('@kn/sdk', FIXTURE)), imports: ['useApi'] },
       react: { range: caretRange(installedVersion('react', FIXTURE)), imports: ['useState'] },
     });
     const page = manifest.exposes['core.page'];

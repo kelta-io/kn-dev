@@ -12,12 +12,10 @@ import {
   isApiError,
   type JsonApiResource,
   type QueryPair,
-  recordKeys,
   recordPath,
   sortParam,
-  useApi,
-  useRecord,
 } from '@kn/sdk';
+import { recordKeys, useApi, useRecord } from '@kn/sdk/react';
 import {
   type CollectionSummary,
   type PageProps,

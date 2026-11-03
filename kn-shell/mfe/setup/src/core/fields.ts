@@ -1,7 +1,8 @@
 // A field as the field dialog edits it (spec p1/11 → Collection wizard, Collection detail), and
 // the client checks both screens share. Which types are references or text comes from the
 // `field-types` catalog's `renderer` (spec p1/03), never from a list of type keys.
-import type { FieldTypeEntry, JsonApiResource } from '@kn/sdk';
+import type { JsonApiResource } from '@kn/sdk';
+import type { FieldTypeEntry } from '@kn/sdk/react';
 
 export interface FieldDraft {
   readonly name: string;
