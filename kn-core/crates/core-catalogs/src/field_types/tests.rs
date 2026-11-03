@@ -57,8 +57,10 @@ fn phase_2_entries_build_a_catalog() {
             "LONG",
             "LOOKUP",
             "MASTER_DETAIL",
+            "MULTI_PICKLIST",
             "PERCENT",
             "PHONE",
+            "PICKLIST",
             "RICH_TEXT",
             "STRING",
             "TEXT",
@@ -103,7 +105,7 @@ fn every_entry_has_search() {
     for entry in catalog().entries() {
         let expected = match entry.key.as_str() {
             "STRING" | "TEXT" | "RICH_TEXT" => SearchMode::Fulltext,
-            "PHONE" | "EMAIL" | "URL" | "EXTERNAL_ID" => SearchMode::Exact,
+            "PHONE" | "EMAIL" | "URL" | "EXTERNAL_ID" | "PICKLIST" | "MULTI_PICKLIST" => SearchMode::Exact,
             _ => SearchMode::None,
         };
         assert_eq!(entry.search, Some(expected), "{}", entry.key);

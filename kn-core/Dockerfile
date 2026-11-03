@@ -26,6 +26,8 @@ COPY . .
 # live on a tmpfs for this one command: with the token, a credential helper reads the secret;
 # else each private repo whose key was forwarded under its name goes through that socket only;
 # else every GitHub URL goes through the default agent. A new private dependency adds its mount.
+# Shared target caches see multiple branches whose checkout mtimes can predate cached
+# fingerprints. Refresh local inputs before Cargo, while retaining dependency artifacts.
 RUN --mount=type=secret,id=github_token,required=false \
     --mount=type=ssh,required=false \
     --mount=type=ssh,id=kn-sdk-rust,target=/run/kn-ssh/kn-sdk-rust,required=false \
@@ -49,6 +51,7 @@ RUN --mount=type=secret,id=github_token,required=false \
     elif [ -S "${SSH_AUTH_SOCK:-}" ]; then \
       git config --global url.git@github.com:.insteadOf https://github.com/; \
     fi; \
+    find crates metadata schemas -type f -exec touch {} +; \
     cargo build --release --locked --bin kn-core \
     && cp target/release/kn-core /kn-core
 
