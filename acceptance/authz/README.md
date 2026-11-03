@@ -56,3 +56,12 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 | `tests/profiles.spec.ts`, `tests/system-grants.spec.ts`, `tests/object-grants.spec.ts`, `tests/field-grants.spec.ts` | `core.authz.profiles` |
 | `tests/permission-catalog.spec.ts` | `core.authz.permission-catalog` |
 | `tests/me-permissions.spec.ts` | `core.authz.profiles`, `core.identity-data.me` |
+
+## Slice p2/14 executable specification
+
+`tests/record-authorization.spec.ts` adds the object-action matrix, global/system grants,
+read-only, live revoke, profile isolation, include/aggregate, metadata history/revert and
+API_ACCESS controls from [the draft slice spec](../../specs/p2/14-cedar-record-authz.md).
+These cases are tagged `@p2-14` and follow the same slice gate. They are **not run or claimed
+passing** by the p2/04 result above. Typecheck/list validation is not stack acceptance. The
+compiler/diagnostic, replica, reconnect and realtime cases remain implementer integration work.
