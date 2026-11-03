@@ -116,3 +116,98 @@ fn resolve_problems(registry: &SystemCollectionRegistry, spec: &CollectionSpec, 
     );
     problems
 }
+
+fn module_package(label: &str) -> Package {
+    let record = serde_json::json!({"collection":"permissions","records":[{
+        "name":"SEND_EMAIL","displayName":label,"description":"Send templated mail",
+        "category":"Email","platformOnly":false,"dataActions":[]
+    }]})
+    .to_string();
+    Package::parse(&[
+        ("package.json", r#"{"formatVersion":1,"id":"kn-notify"}"#),
+        ("collections/message-templates.json", r#"{"name":"message-templates","table":"message_template","naturalKey":["key","locale"],"fields":[{"name":"key","type":"STRING","required":true},{"name":"locale","type":"STRING","required":true}]}"#),
+        ("records/permissions.json", &record),
+    ], &[], "0.1.0").unwrap()
+}
+
+#[test]
+fn system_modules_share_one_checked_graph_and_keep_install_identity() {
+    let core = package::core_without_platform();
+    let module = module_package("Send email");
+    let build = |module| {
+        SystemCollectionRegistry::build_with_modules(
+            core.clone(),
+            vec![module],
+            Vec::new(),
+            &[],
+            DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap()
+    };
+    let registry = build(module.clone());
+    assert!(registry.get("message-templates").is_some());
+    assert_eq!(registry.content_packages(), &[core.clone(), module.clone()]);
+    assert_ne!(registry.package().hash, core.hash);
+    assert_ne!(
+        registry.package().hash,
+        build(module_package("Send mail")).package().hash
+    );
+    let merged = registry.package().records_of("permissions").unwrap();
+    assert!(
+        merged
+            .records
+            .iter()
+            .any(|row| row.get("name").and_then(Value::as_str) == Some("SEND_EMAIL"))
+    );
+    assert!(
+        !core
+            .records_of("permissions")
+            .unwrap()
+            .records
+            .iter()
+            .any(|row| row.get("name").and_then(Value::as_str) == Some("SEND_EMAIL"))
+    );
+    assert!(
+        SystemCollectionRegistry::build_with_modules(
+            core.clone(),
+            vec![module.clone(), module],
+            Vec::new(),
+            &[],
+            DEFAULT_REGEX_BACKTRACK_LIMIT
+        )
+        .unwrap_err()
+        .iter()
+        .any(|error| error.contains("declared twice"))
+    );
+}
+
+#[test]
+fn modules_cannot_collide_on_collections_or_record_natural_keys() {
+    let core = package::core_without_platform();
+    let mut module = module_package("Send email");
+    module.records[0].records[0].insert("name".into(), Value::String("API_ACCESS".into()));
+    assert!(
+        SystemCollectionRegistry::build_with_modules(
+            core.clone(),
+            vec![module],
+            Vec::new(),
+            &[],
+            DEFAULT_REGEX_BACKTRACK_LIMIT
+        )
+        .unwrap_err()
+        .iter()
+        .any(|error| error.contains("listed twice"))
+    );
+    let mut module = module_package("Send email");
+    module.collections[0].name = "permissions".into();
+    assert!(
+        SystemCollectionRegistry::build_with_modules(
+            core,
+            vec![module],
+            Vec::new(),
+            &[],
+            DEFAULT_REGEX_BACKTRACK_LIMIT
+        )
+        .is_err()
+    );
+}
