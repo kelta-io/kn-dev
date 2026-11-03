@@ -147,3 +147,9 @@ both apply; current snapshot profile grants replace cached permission names. Pri
 and follower epochs prevent stale replies from reopening admission. See the approved
 [record authorization spec](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/14-cedar-record-authz.md).
 This is a contract delivery, not a claim that the implementation or acceptance gate passes.
+
+The P2/14 record schema template represents each independent action's generated grants as
+trusted Profile sets of collection UUID identities, with separate extra system grants requiring
+the authenticated platform-admin fact. Constant action policies consult those sets and the
+trusted resource identity; no record attributes are exposed. Read-only IDs enter no write set.
+Strict Cedar contract tests cover this representation before consumer implementation.

@@ -51,3 +51,17 @@ test('record schema generation template parses with the reserved empty group and
   assert.equal(answer.type, 'success', JSON.stringify(answer));
   assert.deepEqual(answer.validationErrors, [], JSON.stringify(answer));
 });
+
+
+test('record identity-set policy validates strictly without record attribute values', async () => {
+  const schema = await readFile(new URL('../cedar/record.cedarschema', import.meta.url), 'utf8');
+  const policy = `permit(principal, action == Action::"read", resource) when {
+    principal.tenant == Tenant::"example-tenant" && principal.profile.tenant == principal.tenant &&
+    resource.tenant == principal.tenant &&
+    (principal.profile.readCollections.contains(resource.id) ||
+      (principal.platformAdmin && principal.profile.adminReadCollections.contains(resource.id)))
+  };`;
+  const answer = cedar.validate({ schema, policies: { staticPolicies: policy }, validationSettings: { mode: 'strict' } });
+  assert.equal(answer.type, 'success', JSON.stringify(answer));
+  assert.deepEqual(answer.validationErrors, [], JSON.stringify(answer));
+});

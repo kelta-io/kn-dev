@@ -6,9 +6,18 @@
 entity Tenant;
 entity Group;
 entity Share = { target: Group };
-entity Profile = { tenant: Tenant };
-entity User in [Group] = { tenant: Tenant, profile: Profile };
-entity c_6974656d73 = { tenant: Tenant };
+// Grants are sets of collection UUID identities, never record field values. The four
+// constant action policies consult these generated trusted entity sets. admin* sets contain
+// only the extra system-collection decisions requiring the separate platform-admin fact.
+entity Profile = {
+  tenant: Tenant,
+  readCollections: Set<String>, createCollections: Set<String>,
+  editCollections: Set<String>, deleteCollections: Set<String>,
+  adminReadCollections: Set<String>, adminCreateCollections: Set<String>,
+  adminEditCollections: Set<String>, adminDeleteCollections: Set<String>,
+};
+entity User in [Group] = { tenant: Tenant, profile: Profile, platformAdmin: Bool };
+entity c_6974656d73 = { tenant: Tenant, id: String };
 action "read", "create", "edit", "delete" appliesTo {
   principal: [User],
   resource: [c_6974656d73],
@@ -17,3 +26,7 @@ action "read", "create", "edit", "delete" appliesTo {
 // Group membership and shares are empty; no policies grant through either relation.
 // Policy literals and entities use Cedar's typed AST/JSON constructors. No record field
 // attributes are exposed. Strict validation and zero diagnostic errors are mandatory.
+
+// Resource id is its collection UUID, identical to its entity UID id. The compiler alone
+// constructs this entity; callers never supply it. Read-only collection IDs enter no write
+// set. No action implies another. Unknown profile/collection/entity and any diagnostic deny.
