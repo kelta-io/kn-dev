@@ -2,7 +2,7 @@
 
 > **Status:** ⚪ Draft for Craig and independent security review. No implementation approval;
 > no live acceptance result. The extractor must not implement this slice in Rust.
-> **Repos:** kn-edge, kn-core (vendored definitions), kn-identity (owned definition), kn-sdk-rust
+> **Repos:** kn-edge, kn-core (background durable ledger + vendored definitions), kn-identity (owned definition), kn-sdk-rust
 > (shared mechanism if needed), kn-protocol, kn-dev · **Extractor:** authz_implementation,
 > distinct slice18 extractor task, 2026-11-03 · **Implementer:** a different session, unassigned.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
@@ -116,32 +116,21 @@ API quota charge; a normal OPTIONS forwarded as an API route counts normally.
    A newly observed key starts drained while peers report activity. Stale policy epochs cannot
    publish shares after a newer settings snapshot. Invalid source snapshots make affected
    admission503; never keep an obsolete allow-all policy.
-6. Approximate state is NATS KV soft state, not a domain event/outbox substitute. One stable
-   process-incarnation ID, bounded heartbeat per interval, offered-demand EWMAα0.3, smoothing
-   ε5%, peer TTL3 intervals by default, own-demand taken from the echoed heartbeat, and shares
-   whose sum≤1. Reuse spike h's conservation and echo rules, not its example code verbatim.
-   Hash typed keys before transmission; no raw IP, user token, email or URL query in KV/logs.
-7. Freeze known safe shares while disconnected, own echo stale, or replay incomplete. Never
-   expire peers and independently grant100%. Recreate watches on reconnect and watch gaps;
-   do not admit a cold replica/key until its coherent membership/policy observation is ready.
-   Unavailable safe allocation gives503 `RATE_LIMIT_UNAVAILABLE`, not429. This mechanism
-   cannot reopen requests14 has closed on observed NATS/config loss. Resume only after both
-   controllers' required barriers pass. Graceful leave deletes its membership only after
-   admission/drain stops. Shutdown preserves shared debt until its natural refill. Demand-only
-   heartbeats are insufficient proof for whole-fleet restart: retain a durable conservative
-   per-key debt bound until its full refill horizon, including the maximum admitted but not
-   yet echoed capacity. A new incarnation may use only a proven safe allocation; otherwise
-   it starts drained/unavailable until that bound expires or is recovered. Background KV
-   preparation may warm a new key while its requests receive503, never perform a synchronous
-   KV counter call on the request path. A fresh instance ID, expired member TTL, or empty
-   demand snapshot cannot prove that previous debt vanished. The spike did not establish
-   whole-fleet crash/restart correctness: this is an explicit security-review proof obligation,
-   not a claim its nine measured scenarios already satisfy it.
-8. Bound heartbeat bytes to512KiB and active key count to the setting; fail before NATS
-   max_payload. Existing known keys continue within safe shares; new keys at capacity give503,
-   never pass unmetered. Do not evict debt to make room. Enforce settings worst-case payload
-   bounds. Log only reason/aggregate counts; bounded metrics distinguish limit refusals,
-   unavailable state, capacity, sync age, peers and dropped advisory usage batches.
+6. Membership/demand heartbeats are soft state, but admitted-credit reservations and debt
+   are durable state. Use the protocol below; heartbeat TTL or a fresh incarnation cannot
+   reset a budget. Offered demand is scheduling input only, never permission to mint tokens.
+7. On config loss, incomplete replay, missing ledger, ambiguous reservation or expired lease,
+   affected local admission is503 `RATE_LIMIT_UNAVAILABLE`. Existing14 closure always wins.
+   A known conservative reservation may be used only while all required policy/follower guards
+   and its own deadline remain valid; no cold fallback to a full in-memory bucket. Restore
+   those barriers before reopening. Ordinary429 means an exhausted usable budget, not an
+   unknown/missing allocation masquerading as a proven global limit.
+8. Bound demand heartbeat bytes to512KiB and active keys to the setting; also bound each
+   durable head to64KiB/64 active reservation owners and bounded exact numeric fields.
+   At capacity, new keys receive503, existing safe reservations continue. Never evict debt
+   or silently truncate a heartbeat to make room. Only fully refilled, unreserved idle heads
+   can be collected under the protocol below. Metrics distinguish429, unavailable state,
+   cardinality, sync/ack age, peers and lost advisory usage batches without raw identity keys.
 9. Success on a finite tenant budget carries `X-RateLimit-Limit` (fleet burst),
    `X-RateLimit-Remaining` (this replica's approximate usable remaining, 0..burst), and
    `X-RateLimit-Reset` (Unix seconds when that local burst refills). A429 reports the denying
@@ -150,6 +139,199 @@ API quota charge; a normal OPTIONS forwarded as an API route counts normally.
    existing Edge error renderer, status429; do not return a JSON:API body as successful HTML.
    Headers are approximate, never a proof of global remaining capacity. CORS exposes the
    existing X-RateLimit-* and Retry-After list. Auth failures preserve401/403/404 and14 rules.
+
+### Durable whole-credit reservation protocol (proposed, requires independent review)
+
+The spike's demand-weighted fractional shares are **not** sufficient for B=1 or a whole-fleet
+restart. Replace fractional burst ownership with a durable credit ledger around the same
+continuous-refill/GCRA-equivalent rate envelope. The local request gate spends whole credits;
+background workers coordinate/refill/transfer them. This is a design proposal, not measured
+proof or permission to weaken the oracle.
+
+**One authority per typed key.** Recommend a PostgreSQL reservation ledger behind existing
+Core's authenticated internal background API, not a new service. NATS carries soft demand
+and membership only. Each hashed typed key has a versioned head containing a never-reused
+ledger UUID, policy epoch/parameters, exact checked balance `c`, fenced coordinator identity
+and epoch, and reservation UUID/owner-incarnation/version records. A reservation records
+cumulative granted `g`, acknowledged spent `s`, and returned `u`; outstanding is `g−s−u`.
+At most64 owners/head; represent exact ranges/counts, not one document per token. Checked
+arithmetic never rounds fractional capacity up. Every mutation conditionally updates the
+expected head revision and coordinator epoch in one durable transaction. Conflicts reload
+and recompute only in the supervised background worker. No request calls Core, SQL or NATS,
+or waits for remote allocation; no usable local credit means503 and bounded retry hint.
+
+Tenant/user heads use target-tenant RLS/TenantTx; anonymous global-IP heads use a separate
+infrastructure table and labelled platform transaction, never a sentinel tenant or promoted
+API actor. The closed internal endpoint authenticates service identity, validates typed key,
+current policy and coordinator fencing, and is absent from public Edge routes. Group a batch
+by tenant and keep global infrastructure batches separate; no cross-tenant executor leaks.
+Commit must precede a grant response. Lost responses reconcile the same operation UUID and
+cumulative counters; they never allocate a replacement as if the first commit did not happen.
+Holding reservations across user/tenant heads is safe without a cross-head SQL transaction:
+only the local atomic two-key admission spends them, while unused holdings occupy capacity.
+
+**Persistence/fault model.** Current `compose/infra.yaml` pins NATS2.11.9 at
+`sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73`, single server,
+JetStream/store-dir enabled, with no sync override. FileStorage and replica count alone do
+not make PubAck power-loss durable ([official NATS durability warning](https://docs.nats.io/learn/jetstream/surviving-node-loss)).
+Pinned2.11.9 parses `sync_interval: always`, but defaults to two-minute syncing; source also
+contains a flush-path Sync call whose error is not propagated. Setting that option alone is
+not an audited durable-ACK proof ([pinned parser](https://github.com/nats-io/nats-server/blob/v2.11.9/server/opts.go),
+[pinned filestore](https://github.com/nats-io/nats-server/blob/v2.11.9/server/filestore.go)).
+The spike and healthy-OS process restart therefore do not qualify NATS as the debt authority.
+A future NATS alternative needs separate reviewed ACK/fsync/failure evidence and full-cardinality
+measurements with its actual persistence settings; it cannot silently replace this authority.
+
+The existing PostgreSQL15 deployment is the recommended durable authority, conditional on
+verified `fsync=on`, `full_page_writes=on`, effective `synchronous_commit=on`, persistent storage
+and a storage stack honoring flushes ([PostgreSQL15 WAL durability contract](https://www.postgresql.org/docs/15/runtime-config-wal.html)).
+Verify these at startup and enforce the effective ledger transaction commit setting through
+a closed SDK operation. Unknown/off settings close allocation. Supported faults include process,
+OS/power restart with intact flush-honoring storage, delayed/lost responses and network partitions.
+An HA promotion must retain every acknowledged ledger commit through synchronous durable
+replication, or stay closed; asynchronous failover is not covered. Destruction of durable media,
+PITR/snapshot rollback and Byzantine storage/clocks are outside transparent recovery. A bucket
+or database UUID alone cannot detect restoration of an older head with the same identity.
+Such restoration requires operator fencing of all old owners and a reviewed recovery generation/
+maximum-debt-horizon procedure before allocation; no automatic empty/full-burst reprovisioning.
+Fault fixtures must distinguish process restart, actual durable-storage recovery and unsupported
+rollback, and demonstrate closure for the latter rather than advertise impossible detection.
+
+Let `o` be the sum of **all outstanding whole credits**, including spent-but-not-acknowledged
+credits. Always maintain `0 ≤ o ≤ B` and `c ≤ B−o` (c may be negative while preserving older
+policy debt). The capacity occupied by an outstanding credit cannot refill somewhere else.
+At a conservative elapsed interval Δ, refill `c = min(B−o, c + rΔ)`. Each CAS does refill before
+its other operations. A reservation of k whole credits requires `floor(c) ≥ k`, subtracts k
+from c, and adds k to o in the same CAS. That reservation may then authorize at most k local
+successful spends, atomically under the local user+tenant gate; refusals spend neither.
+For IP rules, attempt charging remains independent. No demand/share rounding is in this
+permission calculation.
+
+**Spend acknowledgments and returns.** Each command carries reservation UUID, owner incarnation,
+policy/coordinator epoch, monotonic owner command version and cumulative spent/returned counts
+(or exact disjoint ranges). Every CAS checks `0 ≤ s+u ≤ g`, nondecreasing s/u/version and
+no overlap between spent and returned credits; inconsistent commands reject atomically.
+An accepted spent delta decreases o without increasing c: refill starts at ledger acknowledgment,
+not an untrusted caller timestamp. Before reporting unused returns, permanently fence those
+credits under the local spend mutex. Only the newly accepted cumulative returned delta decreases
+o and increases c. Duplicate commands and lost-reply retries carry identical cumulative values
+and return the prior result/no delta. On CAS conflict, recompute against current s/u; never replay
+a previously calculated refund delta. Owner command versions cannot skip an earlier outstanding
+range into a contradictory spend. Unknown/closed/old-epoch commands cannot create credit.
+A crashed/expired owner's ambiguous remainder is consumed, not refunded: after its spend
+window is certainly fenced, reduce o with c unchanged. Preserve terminal counters/tombstones
+until no command can affect a live ledger generation; UUIDs are never reused.
+
+**Lease timing and pause safety.** Each owner records its local spend deadline **before**
+sending its background reservation/renewal request: `start + L`, never response-time + L.
+A delayed reply must match its live nonce, policy/follower epoch and incarnation, and arrive
+before that original deadline or it is discarded. Renewing retains consumption counters; it
+never replays the original granted count as fresh credits. Every local spend checks deadline
+and epochs in the same local critical section as debit, even after SIGSTOP or a long pause.
+The operation is ordered deliberately: check all required whole-credit availability, make an
+irreversible-for-rebalancing tentative bundle debit, THEN take the final continuous-clock/
+epoch samples. Only a successful final validation commits admission at that earlier debit
+point; no forwarding occurs before it. A pause between debit and validation therefore denies
+on resume after expiry. A pause after successful validation delays an already-admitted request,
+not a new spend after transfer. Failed validation fences/returns only proven-unused credits
+through the protocol above; ambiguous expired state may be conservatively burned, never
+refunded. Ordinary member/tenant denial with no available bundle does not debit another key.
+Tests must pause at both instruction boundaries and measure admission time, not completion
+or delayed network-forward time. Reading a lease clock first and decrementing after a pause
+is invalid; a mutex by itself is not a remote fencing proof.
+Use a suspend-aware continuous monotonic clock. On Linux use the CLOCK_BOOTTIME semantics,
+not a suspend-stopping CLOCK_MONOTONIC/ordinary timer assumption ([Linux clock contract](https://man7.org/linux/man-pages/man2/clock_gettime.2.html)).
+An unsupported/unhealthy clock closes admission; wall-clock corrections cannot lengthen a
+lease. The trusted-host assumption is explicit: continuous-clock relative rate error is bounded
+byρ=0.001, including VM clock behavior. Failure to meet that bound or detected discontinuity
+requires closure/resynchronization, not a guessed peer time. Arbitrary/Byzantine host clocks
+are outside this lease model and may not be advertised as tolerated.
+
+A reclaimer first observes a specific reservation version/revision and starts its own
+continuous-clock timer AFTER that read. It may close/reassign only after at least
+`L × (1+ρ)/(1−ρ)` local elapsed time, then CASes a current head that still contains exactly
+that reservation version. Any renewal/new version cancels the old timer. This conservative
+observation wait proves that the original owner's pre-request deadline has passed without
+using either peer wall clock. A paused reclaimer may wait too long, never too little. A stale
+CAS cannot overwrite a renewal or handoff. An old owner resumed after transfer finds its
+local deadline expired; it cannot spend an old credit before its next async callback runs.
+
+**Coordinator/recovery.** Exactly one active fenced coordinator identity/epoch owns a key
+(or shard whose ownership is checked by each head). All grant, ack, return, renewal and policy
+commands serialize through it. In healthy operation batch commands into ONE CAS per interval A;
+per-event writes cannot repeatedly discard the refill interval. Ownership changes use conditional
+revision updates and a new fencing epoch; an old coordinator reading a newer head cannot adopt
+that epoch. Its old in-flight mutation either commits before the fencing update and is retained,
+or fails. Replaying an unconfirmed grant never creates a fresh reservation.
+
+Refill Δ is nonzero ONLY when the current head revision equals this coordinator's EXACT last
+successfully acknowledged revision, identity and epoch. Measure local continuous elapsed time
+AFTER that acknowledgment and BEFORE sending this CAS, divide by `(1+ρ)`, and round down.
+Those endpoints lie between durable commits. Any intervening writer, conflict, new read,
+unacknowledged response or coordinator change discards that unproven interval and reanchors
+at zero; a read is never proof of elapsed refill. Takeover restarts conservative reservation
+observation timers. No peer/server absolute wall timestamp refunds or expires credits.
+
+**B=1, fairness and availability.** Exactly one whole credit can be outstanding in the entire
+fleet, not1/replica and not a fraction rounded down forever. Offer-only demand messages may
+request ownership; the coordinator gives the single credit to a live demanding owner and
+uses FIFO/age-fair rotation to transfer proven-unused ownership. A nonowner with
+no local grant returns503, triggers only asynchronous demand, and gets a bounded reallocation
+retry hint; it does not report a fictitious429 or round itself up to1. Under continuous demand,
+use a finite FIFO/age-fair rotation with no overtaking by newly demanding owners. For N stable
+continuously demanding owners, a requester with q owners ahead waits at most `(q+1)/r_eff`
+plus N conservative lease/control handoffs after prior debt drains, with q<N and measured
+healthy service rate r_eff. The bound scales with GLOBAL whole-credit refill intervals: at
+one credit/day, four owners require roughly four days per full rotation, not one day. No
+finite healthy bound is promised during partitions, coordinator recovery or unbounded churn;
+recovery resumes retained order, not a reset that perpetually starves the same owner. Tests
+must pin each replica, not rely on random load-balancer luck.
+This trades a transient retry on low-burst nonowners for no minted capacity; the operational
+contract must say so. B=0 gives no reservation; null skips this ledger but still meters usage.
+
+For larger B, allocate whole-credit pools using current offered demand (spike EWMAα0.3 and
+ε5% are starting scheduling recommendations). Only valid ledger balance authorizes allocation.
+Idle owners return fenced unused ranges to satisfy others; member TTL/departure is just a
+reclaim hint, never permission to refund. Tenant demand excludes attempts that already lack
+user permission/credit, so a denied hot member cannot hoard other members' tenant allocation.
+
+**Policy epochs and GC.** A settings observation closes the local gate first. Put the head in
+DRAINING; no new reservations. Fence/close all old versions, conservatively charge ambiguous
+ones as above, and only then activate the new parameter epoch. A returned credit racing a
+new epoch is accepted only against its still-open exact old reservation; otherwise ignore it,
+never add it to the new ledger. Preserve the old virtual completion/debt duration in checked
+exact arithmetic when converting rate/burst parameters. After old outstanding reservations
+are closed, let `d=(B_old−c_old)/r_old`; for positive new rate use
+`c_new=min(c_old, B_new−r_new×d)`. This preserves both prior absolute capacity and debt
+time, rather than granting a new burst. During zero/null retain the last finite shadow
+ledger and conservatively age its debt; do not delete it and restart full on reactivation.
+If the preserved debt exceeds the new burst horizon, c stays negative until that debt drains.
+Null/zero transitions do not erase old debt or reopen14. New observed policy records supersede
+old ones monotonically; delayed prior-epoch compiles/replies cannot install afterward.
+
+Do not TTL the durable heads. GC requires no open reservation, all conservative owner deadlines
+passed, no draining epoch, full refill/debt cleared and idle threshold reached; CAS-delete the
+exact head. Unknown old reservation IDs remain non-refunding no-ops. Never reuse ledger UUIDs.
+Loss/recreation of the ledger is not a new installation: register its generation in Core's
+infrastructure state at provisioning; missing/mismatched state closes allocation. This detects
+missing/recreated state, not same-identity historical rollback; apply the recovery fault model
+above. Migrations/bootstrap reruns cannot reset balances or generations.
+
+**Throughput budget and mandatory measurements.** In the healthy batched coordinator, A is
+local continuous-clock seconds waited AFTER its last successful durable CAS reply before the
+next send; `A = min(sync-interval, (B/r)/50)`. J is an upper bound in the same clock units on
+full Core HTTP + SQL durable-commit roundtrip, including real storage flush and scheduling.
+Require measured J≤A/20 and owner acknowledgment age≤2(A+J). Credited time is at least
+A/(1+ρ); the real cycle is at most (A+J)/(1−ρ). Thus timing alone gives
+`r_eff ≥ r × (1−ρ)/(1+ρ) × A/(A+J) ≥ 0.950r` for ρ=0.001, not0.951r.
+This conditional calculation is not a measured total-throughput proof: reservation occupancy,
+integer scheduling, competing traffic and clock instrumentation must fit inside the remaining
+margin. The actual central-oracle requirement remains UNCHANGED ±10% in every specified
+measurement window. Default10s burst gives A≤200ms; low B follows its actual B/r horizon.
+Measure real durable Core/PostgreSQL operation at maximum configured cardinality, both
+topologies, including coordinator failover, cold keys, delayed ack/return and sustained B=1
+fairness. The cheap spike heartbeat is not this benchmark. Failure means revise the mechanism
+or explicitly reviewed supported limits; never widen the oracle, hide starvation or claim pass.
 
 ## 2. Behavior to keep
 
@@ -169,7 +351,7 @@ API quota charge; a normal OPTIONS forwarded as an API route counts normally.
 
 | # | Change | Visible? | Why |
 |---|---|---|---|
-| C1 | GCRA instead of fixed windows; exact nominal D/86400 rate and configurable10s burst replace `(D/288)*5` per300s. | yes | reference formula admits about5× nominal day; spike h recommends smoothing; D1/D2 need approval |
+| C1 | GCRA-equivalent continuous refill with durable whole-credit reservations instead of fixed windows; exact nominal D/86400 rate and configurable10s burst replace `(D/288)*5` per300s. | yes | reference formula admits about5× nominal day; spike h recommends smoothing; D1/D2 need approval |
 | C2 | UUID binding and atomic user/tenant charge, no spending user budget on a tenant refusal. | yes | changing JWT/PAT/email must not double capacity; reject traffic cannot sustain lockout |
 | C3 | Settings replace env grammar; bad CIDR, duplicate/path or inconsistent timing rejects whole write/snapshot rather than silently skipping protection. | operators | existing settings contracts; no partly disabled typo |
 | C4 | Edge owns public issuer-page enforcement, all GET/login pages protected; source trust is the existing Edge resolver. | yes | Next has one public entry, unlike separate reference auth ingress; no new unsigned IP forwarding trust; no duplicate limiter |
@@ -182,7 +364,7 @@ API quota charge; a normal OPTIONS forwarded as an API route counts normally.
 
 | What | Why | Evidence / destination |
 |---|---|---|
-| Redis Lua windows, Redis health/deployment dependency | replaced by in-process GCRA + NATS KV, no per-request remote counter | ROADMAP/spike h |
+| Redis Lua windows, Redis health/deployment dependency | replaced by in-process admission + Core/PostgreSQL background reservations, no per-request remote counter | ROADMAP/spike h |
 | Governor-limits endpoint/page; fire-and-forget daily Redis counter | existing generic settings usage/tier admin routes and Edge batching | approved06; current Edge `usage.rs` |
 | Portal signup/magic-link/challenge, federation and password-reset endpoint budgets | jobs retained with their engines in Phase5; no fake routes/unused implemented readers now | p1/04 A identity rows; p2 README phase boundary |
 | ALTCHA/honeypot, WAF/behavioral bans, deployment ingress annotations | separate portal/deployment scope; a limiter does not replace those controls | archived hardening §1/landed notes |
@@ -230,8 +412,8 @@ existing/passing claims. Full proposed black-box cases are in this PR.
 | R6,C1,C6 | `it::rejected_hammering_does_not_extend_gcra_wait`; `it::retry_after_rounding_and_zero_no_infinite_header`; HTTP429 envelope/header checks | Edge virtual-clock unit; Next HTTP |
 | R7,C3 | `› definitions are runtime settings with protected quota and burst controls`; existing06 tier/target override cases; `it::all_replicas_apply_new_policy_epoch_without_fresh_burst` | Next HTTP; Edge integration |
 | R8,C8 | `it::only_forwarded_api_work_counts_once_even_upstream_error`; existing `usage::tests` UTC rollover/batches/drop tests; `› zero blocks while null is unlimited and target settings can recover it` | Edge unit; Next HTTP |
-| R9,C5 | `it::three_replicas_weighted_demand_matches_central_gcra_within_ten_percent`; `it::join_leave_crash_and_restart_preserve_debt`; `it::disconnect_stalled_echo_gap_never_mints_full_shares`; `it::rate_state_cannot_reopen_authz14_loss` | real NATS KV + three production controllers, deterministic workload oracle; actual proxy fault fixture |
-| C5,C7 | `it::cold_membership_is_unavailable_until_coherent_echo`; `it::max_keys_payload_and_idle_eviction_never_drop_debt`; `it::stale_policy_build_cannot_publish_after_newer_epoch` | Edge unit plus real KV integration |
+| R9,C5 | `it::three_replicas_weighted_demand_matches_central_gcra_within_ten_percent`; `it::join_leave_crash_and_restart_preserve_debt`; `it::one_credit_has_one_owner_and_bounded_fair_handoff`; `it::disconnect_stalled_echo_gap_never_mints_full_shares`; `it::rate_state_cannot_reopen_authz14_loss` | durable Core/PostgreSQL ledger + NATS demand + three production controllers, deterministic workload oracle; actual proxy fault fixture |
+| C5,C7 | `it::cold_membership_is_unavailable_until_coherent_echo`; `it::max_keys_payload_and_idle_eviction_never_drop_debt`; `it::stale_policy_build_cannot_publish_after_newer_epoch`; `it::delayed_grant_sigstop_suspend_and_leader_change_are_fenced`; `it::return_ack_epoch_gc_races_never_refund_twice`; `it::missing_ledger_identity_never_cold_resets`; `it::exact_ack_anchor_and_fenced_batch_coordinator`; `it::duplicate_return_conflict_and_lost_reply_refund_once`; `it::four_owners_one_daily_credit_fair_rotation`; `it::durable_commit_restart_and_unsupported_rollback_close` | Edge unit plus real durable-ledger integration |
 | C6,C7 | `it::rate_headers_override_upstream_and_remain_cors_exposed`; existing framing/tenant/body/auth route tests unchanged; `it::probes_internal_preflight_do_not_spend_api_budget` | Edge integration |
 
 Fleet accuracy is **not** asserted by a few successful HTTP calls. Implementer must retain the
@@ -258,10 +440,12 @@ Protocol-first follow-up after approval (this draft does not change runtime cont
   validation, defaults as above, matching Core vendored and service copies.
 - Error catalog:429 `RATE_LIMIT_EXCEEDED`;503 `RATE_LIMIT_UNAVAILABLE`; OpenAPI shared error
   responses document finite Retry-After/approximate X-RateLimit-* and zero-budget omission.
-- A versioned bounded internal rate-membership KV document schema, incarnation/policy epoch,
-  sequence/echo, hashed typed demand keys and conservative retained debt bound; bucket
-  settings/replication/retention through full refill horizons documented.
-  No public inspection/reset endpoint, caller-selected policy text or arbitrary KV-key API.
+- Versioned bounded rate-demand and durable CAS-head/reservation schemas, incarnation/policy
+  epoch, cumulative spend/return counters, hashed typed keys and exact debt arithmetic;
+  Core internal batch API, tenant-RLS and separate global infrastructure tables, conditional
+  coordinator/head fencing and ledger-generation validation. Durable commit/HA/recovery fault
+  model, continuous-clock lease assumptions and non-TTL debt retention documented.
+  No public inspection/reset endpoint, caller-selected policy text or arbitrary ledger-key API.
 - Existing `openapi/internal/quotas.yaml` remains delta-once/advisory. A D1 strict-cap decision
   must revise it explicitly; do not retry it into a supposed exact admission counter.
 - Existing Kn-Assertion/principal/tenant Cedar contracts stay authoritative. No caller-supplied
