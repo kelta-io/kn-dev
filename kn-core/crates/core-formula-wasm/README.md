@@ -17,3 +17,11 @@ Do not strip or rebuild it after testing. Production UI imports/evaluations use 
 ordinary opaque SDK facade. The facade and WASM remain lazy and separate from the shell's
 initial end-user JavaScript budget. Native tests do not prove the shipped WASM or browser CSP
 boundary; those checks belong to the consumer package CI.
+
+The SDK's ordinary evaluation path uses `evaluateObject` / `evaluateBooleanObject`. These
+methods pass one data snapshot through the engine's lazy field reader: they inspect only own
+data descriptors for fields the VM requests. They never call getters, inherited properties or
+`toJSON`. Opaque JSON conversion uses explicit heap tasks, cycle checks and capacity checks
+before string conversion/cloning. Accessors, unsupported JSON values and descriptor-operation
+failures produce redacted type diagnostics. Unused invalid, cyclic or large values remain
+unobserved. JSON-text methods remain available internally for fixed transport diagnostics.

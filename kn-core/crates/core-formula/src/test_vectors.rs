@@ -265,6 +265,7 @@ fn public_result(result: Result<Json, crate::Diagnostic>) -> Result<Json, Formul
             "ARITY" => crate::ErrorKind::Arity,
             "TYPE" => crate::ErrorKind::Type,
             "DIVISION_BY_ZERO" => crate::ErrorKind::DivisionByZero,
+            "DEPENDENCY_ERROR" => crate::ErrorKind::DependencyError,
             "OVERFLOW" => crate::ErrorKind::Overflow,
             "INVALID_REGEX" => crate::ErrorKind::InvalidRegex,
             "INVALID_DATE" => crate::ErrorKind::InvalidDate,

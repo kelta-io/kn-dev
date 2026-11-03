@@ -59,6 +59,13 @@ impl Budget {
         })
     }
 
+    pub(crate) fn remaining_steps(&self) -> u32 {
+        self.steps
+    }
+    pub(crate) fn remaining_output(&self) -> u32 {
+        self.output
+    }
+
     pub(crate) fn work(&mut self, count: usize) -> Result<()> {
         let count = u32::try_from(count).map_err(|_| exceeded())?;
         self.steps = self.steps.checked_sub(count).ok_or_else(exceeded)?;

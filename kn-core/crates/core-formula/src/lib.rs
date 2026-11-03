@@ -4,6 +4,7 @@
 mod ast;
 mod builtins;
 mod coerce;
+mod context;
 mod decimal;
 mod engine;
 mod env;
@@ -66,3 +67,5 @@ pub fn conformance_self_test() -> ConformanceReport {
 
 #[cfg(feature = "conformance")]
 pub use test_vectors::{ConformanceFile, ConformanceReport};
+
+pub use context::{FieldValues, ReadBudget};

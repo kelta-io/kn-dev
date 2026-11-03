@@ -6,6 +6,7 @@ use serde_json::{Map, Value as Json};
 
 use crate::Limits;
 use crate::builtins::{Builtin, RegexCache};
+use crate::context::{FieldValues, ReadBudget};
 use crate::env::{Env, parse_date_text, time_zone};
 use crate::error::{ErrorKind, FormulaError};
 use crate::program::{FnRef, NoHost, Program, Resolver};
@@ -42,6 +43,7 @@ impl Diagnostic {
         let message = if runtime {
             match error.kind {
                 ErrorKind::DivisionByZero => "Division by zero",
+                ErrorKind::DependencyError => "A formula dependency failed",
                 ErrorKind::Overflow => "Numeric overflow",
                 ErrorKind::InvalidRegex => "Invalid regular expression",
                 ErrorKind::InvalidDate => "Invalid date value",
@@ -254,15 +256,26 @@ impl Engine {
         environment: &Environment,
         limits: Limits,
     ) -> Result<Json, Diagnostic> {
+        self.evaluate_context(compiled, values, environment, limits)
+    }
+
+    /// Evaluate against an immutable lazy record reader with the same typed/budget rules.
+    pub fn evaluate_context(
+        &self,
+        compiled: &CompiledFormula,
+        values: &dyn FieldValues,
+        environment: &Environment,
+        limits: Limits,
+    ) -> Result<Json, Diagnostic> {
         self.evaluate_value(compiled, values, environment, limits)
             .map(|value| value.to_json())
     }
 
-    /// Evaluate requiring an actual boolean result rather than truthiness coercion.
-    pub fn evaluate_boolean(
+    /// Require a boolean while reading only the immutable fields actually needed.
+    pub fn evaluate_boolean_context(
         &self,
         compiled: &CompiledFormula,
-        values: &Map<String, Json>,
+        values: &dyn FieldValues,
         environment: &Environment,
         limits: Limits,
     ) -> Result<bool, Diagnostic> {
@@ -275,10 +288,21 @@ impl Engine {
         }
     }
 
-    fn evaluate_value(
+    /// Evaluate requiring an actual boolean result rather than truthiness coercion.
+    pub fn evaluate_boolean(
         &self,
         compiled: &CompiledFormula,
         values: &Map<String, Json>,
+        environment: &Environment,
+        limits: Limits,
+    ) -> Result<bool, Diagnostic> {
+        self.evaluate_boolean_context(compiled, values, environment, limits)
+    }
+
+    fn evaluate_value(
+        &self,
+        compiled: &CompiledFormula,
+        values: &dyn FieldValues,
         environment: &Environment,
         limits: Limits,
     ) -> Result<Value, Diagnostic> {
@@ -296,30 +320,40 @@ impl Engine {
 
 struct TypedFields<'a> {
     schema: Option<&'a FieldSchema>,
-    values: &'a Map<String, Json>,
+    values: &'a dyn FieldValues,
 }
 impl Fields for TypedFields<'_> {
     fn get_bounded(&self, name: &str, budget: &mut crate::limits::Budget) -> crate::error::Result<Value> {
-        match self.values.get(name) {
-            Some(Json::Number(number)) => {
-                budget.work(number.as_str().len())?;
+        let value = self.values.read(name, ReadBudget::new(budget)).map_err(|diagnostic| {
+            let kind = match diagnostic.code.as_str() {
+                "LIMIT" => ErrorKind::Limit,
+                "DEPENDENCY_ERROR" => ErrorKind::DependencyError,
+                _ => ErrorKind::Type,
+            };
+            FormulaError::new(kind, "Formula field read failed")
+        })?;
+        let Some(value) = value.filter(|value| !value.is_null()) else {
+            if self
+                .schema
+                .and_then(|schema| schema.get(name))
+                .is_some_and(|field| !field.nullable)
+            {
+                return Err(FormulaError::type_err("Nonnullable field has no value"));
             }
-            Some(Json::String(text)) => {
+            return Ok(Value::Null);
+        };
+        let value = value.as_ref();
+        match value {
+            Json::Number(_) => budget.work(1)?,
+            Json::String(text) => {
                 budget.work(text.len())?;
                 budget.output(text.len())?;
             }
-            Some(value @ (Json::Array(_) | Json::Object(_))) => {
+            value @ (Json::Array(_) | Json::Object(_)) => {
                 crate::text::canonical_json(value, budget)?;
             }
             _ => {}
         }
-        self.get(name)
-    }
-
-    fn get(&self, name: &str) -> crate::error::Result<Value> {
-        let Some(value) = self.values.get(name).filter(|value| !value.is_null()) else {
-            return Ok(Value::Null);
-        };
         let Some(field) = self.schema.and_then(|schema| schema.get(name)) else {
             return Value::from_json(value);
         };
@@ -347,6 +381,10 @@ impl Fields for TypedFields<'_> {
             ValueType::Json => Ok(Value::Json(Arc::new(value.clone()))),
             _ => Err(invalid()),
         }
+    }
+
+    fn get(&self, _name: &str) -> crate::error::Result<Value> {
+        Err(crate::limits::exceeded())
     }
 }
 
@@ -478,6 +516,139 @@ mod tests {
                 .compile("TEXT(Payload)", Some(&schema), Limits::default())
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn typed_nullability_and_primitive_number_budgets_match_logical_values() {
+        let engine = Engine::default();
+        let schema = FieldSchema::from([(
+            "Amount".into(),
+            FieldType {
+                value_type: ValueType::Number,
+                nullable: false,
+            },
+        )]);
+        let compiled = engine.compile("Amount", Some(&schema), Limits::default()).unwrap();
+        assert!(!compiled.nullable());
+        assert_eq!(
+            engine
+                .evaluate(&compiled, &Map::new(), &environment(), Limits::default())
+                .unwrap_err()
+                .code,
+            "TYPE"
+        );
+        let limits = Limits {
+            max_evaluation_steps: 2,
+            ..Limits::default()
+        };
+        for source in [r#"{"Amount":1}"#, r#"{"Amount":1.0}"#, r#"{"Amount":1e0}"#] {
+            let values = serde_json::from_str(source).unwrap();
+            assert_eq!(
+                engine.evaluate(&compiled, &values, &environment(), limits).unwrap(),
+                json!(1)
+            );
+        }
+        let schema = FieldSchema::from([(
+            "Amount".into(),
+            FieldType {
+                value_type: ValueType::Number,
+                nullable: true,
+            },
+        )]);
+        let compiled = engine.compile("Amount", Some(&schema), Limits::default()).unwrap();
+        assert!(compiled.nullable());
+        assert_eq!(
+            engine
+                .evaluate(&compiled, &Map::new(), &environment(), Limits::default())
+                .unwrap(),
+            Json::Null
+        );
+    }
+
+    #[test]
+    fn lazy_snapshot_reader_never_observes_unused_invalid_or_large_fields() {
+        use std::borrow::Cow;
+        use std::cell::Cell;
+        struct Snapshot {
+            reads: Cell<usize>,
+            converted: Cell<bool>,
+        }
+        impl FieldValues for Snapshot {
+            fn read<'a>(&'a self, _name: &str, budget: ReadBudget<'_>) -> Result<Option<Cow<'a, Json>>, Diagnostic> {
+                self.reads.set(self.reads.get() + 1);
+                budget.check_output(16_777_217)?;
+                self.converted.set(true);
+                Err(Diagnostic {
+                    code: "TYPE".into(),
+                    message: "sensitive-record-value".into(),
+                    position: None,
+                })
+            }
+        }
+        let snapshot = Snapshot {
+            reads: Cell::new(0),
+            converted: Cell::new(false),
+        };
+        let schema = FieldSchema::from([(
+            "Hidden".into(),
+            FieldType {
+                value_type: ValueType::Json,
+                nullable: true,
+            },
+        )]);
+        let engine = Engine::default();
+        for expression in [
+            "IF(true, 1, LEN(TEXT(Hidden)))",
+            "false AND LEN(TEXT(Hidden))",
+            "BLANKVALUE('present',TEXT(Hidden))",
+            "IF(true,1,2,Hidden)",
+        ] {
+            let compiled = engine.compile(expression, Some(&schema), Limits::default()).unwrap();
+            assert!(
+                engine
+                    .evaluate_context(&compiled, &snapshot, &environment(), Limits::default())
+                    .is_ok()
+            );
+        }
+        assert_eq!(snapshot.reads.get(), 0);
+        let compiled = engine
+            .compile("TEXT(Hidden)", Some(&schema), Limits::default())
+            .unwrap();
+        let diagnostic = engine
+            .evaluate_context(&compiled, &snapshot, &environment(), Limits::default())
+            .unwrap_err();
+        assert_eq!(diagnostic.code, "LIMIT");
+        assert_eq!(snapshot.reads.get(), 1);
+        assert!(!snapshot.converted.get());
+    }
+
+    #[test]
+    fn reader_errors_are_redacted_and_dependency_errors_remain_lazy() {
+        use std::borrow::Cow;
+        struct Failed;
+        impl FieldValues for Failed {
+            fn read<'a>(&'a self, _name: &str, _budget: ReadBudget<'_>) -> Result<Option<Cow<'a, Json>>, Diagnostic> {
+                Err(Diagnostic {
+                    code: "DEPENDENCY_ERROR".into(),
+                    message: "sensitive-record-value".into(),
+                    position: None,
+                })
+            }
+        }
+        let engine = Engine::default();
+        let compiled = engine.compile("IF(true,1,Source)", None, Limits::default()).unwrap();
+        assert_eq!(
+            engine
+                .evaluate_context(&compiled, &Failed, &environment(), Limits::default())
+                .unwrap(),
+            json!(1)
+        );
+        let compiled = engine.compile("Source + 1", None, Limits::default()).unwrap();
+        let diagnostic = engine
+            .evaluate_context(&compiled, &Failed, &environment(), Limits::default())
+            .unwrap_err();
+        assert_eq!(diagnostic.code, "DEPENDENCY_ERROR");
+        assert!(!diagnostic.message.contains("sensitive"));
     }
 
     #[test]

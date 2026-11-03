@@ -47,11 +47,11 @@ pub(crate) fn to_text(value: &Value, budget: &mut Budget) -> Result<String> {
 
 pub(crate) fn canonical_json(value: &Json, budget: &mut Budget) -> Result<String> {
     enum Task<'a> {
-        Value(&'a Json),
+        Value(&'a Json, usize),
         String(&'a str),
         Raw(&'static [u8]),
     }
-    let mut tasks = vec![Task::Value(value)];
+    let mut tasks = vec![Task::Value(value, 0)];
     let mut writer = Writer {
         bytes: Vec::new(),
         budget,
@@ -65,25 +65,31 @@ pub(crate) fn canonical_json(value: &Json, budget: &mut Budget) -> Result<String
                 text.serialize(&mut serde_json::Serializer::new(&mut writer))
                     .map_err(|_| exceeded())?;
             }
-            Task::Value(Json::Array(values)) => {
+            Task::Value(Json::Array(values), depth) => {
+                if depth > 512 {
+                    return Err(exceeded());
+                }
                 writer.budget.work(values.len())?;
                 writer.write_all(b"[").map_err(|_| exceeded())?;
                 tasks.push(Task::Raw(b"]"));
                 for (i, value) in values.iter().enumerate().rev() {
-                    tasks.push(Task::Value(value));
+                    tasks.push(Task::Value(value, depth + 1));
                     if i > 0 {
                         tasks.push(Task::Raw(b","));
                     }
                 }
             }
-            Task::Value(Json::Object(values)) => {
+            Task::Value(Json::Object(values), depth) => {
+                if depth > 512 {
+                    return Err(exceeded());
+                }
                 writer.budget.work(values.len())?;
                 let mut entries: Vec<_> = values.iter().collect();
                 entries.sort_unstable_by_key(|(left, _)| *left);
                 writer.write_all(b"{").map_err(|_| exceeded())?;
                 tasks.push(Task::Raw(b"}"));
                 for (i, (key, value)) in entries.into_iter().enumerate().rev() {
-                    tasks.push(Task::Value(value));
+                    tasks.push(Task::Value(value, depth + 1));
                     tasks.push(Task::Raw(b":"));
                     tasks.push(Task::String(key));
                     if i > 0 {
@@ -91,9 +97,17 @@ pub(crate) fn canonical_json(value: &Json, budget: &mut Budget) -> Result<String
                     }
                 }
             }
-            Task::Value(value) => value
-                .serialize(&mut serde_json::Serializer::new(&mut writer))
-                .map_err(|_| exceeded())?,
+            Task::Value(value, depth) => {
+                if depth > 512 {
+                    return Err(exceeded());
+                }
+                if let Json::String(text) = value {
+                    writer.budget.work(text.len())?;
+                }
+                value
+                    .serialize(&mut serde_json::Serializer::new(&mut writer))
+                    .map_err(|_| exceeded())?;
+            }
         }
     }
     String::from_utf8(writer.bytes).map_err(|_| exceeded())

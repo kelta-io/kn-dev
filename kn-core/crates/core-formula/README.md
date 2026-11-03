@@ -32,3 +32,13 @@ nesting on the normal test thread stack.
 
 WASM package conformance and browser CSP checks must validate the shipped artifact in their
 own consumer increment; native results alone do not establish that evidence.
+
+`FieldValues` is an immutable record-snapshot data seam for native computed dependencies and
+browser own-property contexts. It performs no DB/RPC lookup and registers no language host
+function. The VM calls it only for fields actually read. `ReadBudget` lets adapters reject
+conversion/cloning before allocating; common typed conversion charges the same logical work
+on both targets. Primitive numeric values consume one read operation regardless of their JSON
+lexical spelling. A missing/null nonnullable schema field is a redacted type error, rather than
+a successful null contradicting inferred nullability. Opaque JSON traversal uses an explicit
+stack and a portable hard depth bound before cloning. Reader failures preserve LIMIT and
+DEPENDENCY_ERROR; arbitrary source messages never cross the diagnostic boundary.

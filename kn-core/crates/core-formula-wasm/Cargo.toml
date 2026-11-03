@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 core-formula = { workspace = true, features = ["conformance"] }
+js-sys = "=0.3.107"
 serde.workspace = true
 serde_json.workspace = true
 wasm-bindgen = "=0.2.130"
