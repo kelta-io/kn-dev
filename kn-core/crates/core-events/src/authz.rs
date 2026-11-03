@@ -16,7 +16,7 @@ use crate::{ConfigChange, ConfigChanged, emit_config_changed, emit_platform_conf
 /// The internal-only invalidation resource.
 pub const AUTHZ_GENERATIONS: &str = "authz-generations";
 
-/// Compiler inputs whose committed writes change authorization. Settings and user/profile
+/// Compiler inputs whose committed writes change authorization or its pinned served field metadata. Settings and user/profile
 /// membership use their own channels; a user move does not change the tenant grant compiler.
 pub fn compiler_input(collection: &str) -> bool {
     matches!(
@@ -27,6 +27,8 @@ pub fn compiler_input(collection: &str) -> bool {
             | "permissions"
             | "collections"
             | "fields"
+            | "field-types"
+            | "global-picklists"
     )
 }
 

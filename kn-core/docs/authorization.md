@@ -24,3 +24,9 @@ bounds and cross-tenant invalidation isolation. Repository SQL/NATS, two-replica
 integration tests are still required before P2/14 is complete. They must exercise actual health
 transitions, transactional revision/outbox behavior and every entry point named by the spec.
 No Phase 2 tag/release is created before the full phase gate passes.
+
+The revision input set also includes field-types and global-picklists, since they change the
+served field metadata pinned with the authorization bundle. A same-revision metadata rebuild
+would not order concurrent old/new builds; these dependencies therefore participate in the
+same once-per-transaction row update/outbox notification. Settings and foreign tenants remain
+outside this input set. This is the metadata dependency seam shared with P2/15.
