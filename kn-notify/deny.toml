@@ -45,3 +45,10 @@ unknown-git = "deny"
 
 [sources.allow-org]
 github = ["kelta-io"]
+
+# lettre's MIME quoted-printable encoder uses the BSD Zero Clause license: unrestricted
+# use/copy/modify/distribute permission and a warranty disclaimer (reviewed crate LICENSE).
+[[licenses.exceptions]]
+name = "quoted_printable"
+version = "=0.5.2"
+allow = ["0BSD"]
