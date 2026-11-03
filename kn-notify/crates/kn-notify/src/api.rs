@@ -306,6 +306,29 @@ fn context(parts: &Parts, slug: &str) -> Context {
         retry_after_secs: 1,
     }
 }
+/// The shared process body guard uses the same tenant-relative JSON:API context as handlers.
+pub async fn payload_too_large(
+    large: kn_service::PayloadTooLarge,
+    request_id: RequestId,
+    uri: axum::http::Uri,
+) -> Response {
+    let path = uri.path();
+    let resource = path
+        .strip_prefix('/')
+        .and_then(|path| path.split_once('/'))
+        .filter(|(_, tail)| *tail == "api/notify" || tail.starts_with("api/notify/"));
+    let (slug, path) = resource.map_or(("", path.to_owned()), |(slug, tail)| {
+        (slug, format!("/{tail}"))
+    });
+    Context {
+        request_id,
+        path,
+        links: LinkBuilder::new(slug),
+        retry_after_secs: 1,
+    }
+    .error(ApiError::payload_too_large(large.max_bytes))
+}
+
 fn error(context: &Context, error: ApiError) -> Response {
     let mut response = context.error(error);
     if response.status() == StatusCode::SERVICE_UNAVAILABLE {
