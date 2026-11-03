@@ -2217,6 +2217,7 @@ dependencies = [
  "kn-db",
  "kn-nats",
  "kn-outbox",
+ "kn-settings",
  "kn-template",
  "lettre",
  "reqwest",

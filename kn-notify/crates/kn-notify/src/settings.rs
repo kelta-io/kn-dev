@@ -1,0 +1,362 @@
+//! Live module settings, with compiled package defaults while Core layers load.
+use kn_config::Live;
+use kn_db::TenantId;
+use kn_settings::{Definition, Registry, Settings, SettingsError, View};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::Value;
+use std::{sync::Arc, time::Duration};
+
+/// Reviewed protocol source ea1b39dab22f24a948574c84fb6ccaa04fac83df.
+pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
+/// The module's owned metadata manifest.
+pub const PACKAGE_JSON: &str = include_str!("../package/package.json");
+/// Definition provenance installed by Core.
+pub const OWNER: &str = "module:kn-notify";
+/// The layers actually read by the service, HTTP query renderer, relay and config subscription.
+pub const PREFIXES: [&str; 11] = [
+    "notify.",
+    "service.",
+    "cache.",
+    "telemetry.",
+    "events.broadcast.",
+    "events.subscribe.",
+    "events.outbox.",
+    "edge.request.",
+    "query.",
+    "users.locale.",
+    "metadata.validation.",
+];
+#[derive(Deserialize)]
+struct DefinitionFile {
+    records: Vec<serde_json::Map<String, Value>>,
+}
+/// The module's compiled definitions; malformed packaged defaults fail the consistency test.
+pub fn definitions() -> Vec<Definition> {
+    let Ok(file) = serde_json::from_str::<DefinitionFile>(DEFINITIONS_JSON) else {
+        return Vec::new();
+    };
+    file.records
+        .into_iter()
+        .filter_map(|mut record| {
+            record.insert("owner".to_owned(), Value::String(OWNER.to_owned()));
+            serde_json::from_value(Value::Object(record)).ok()
+        })
+        .collect()
+}
+/// Initial/fallback registry, with precisely the reviewed module keys.
+pub fn fallback_registry() -> Registry {
+    Registry::fallback(definitions())
+}
+/// One effective platform/tenant snapshot. Deliberately no Debug implementation.
+#[derive(Clone)]
+pub struct Values {
+    view: View,
+    compiled: Arc<Registry>,
+}
+impl Values {
+    /// Platform settings for the migration job before Core's HTTP endpoint is available.
+    pub fn of_registry(registry: Registry) -> Self {
+        Self {
+            view: View::new(Arc::new(registry), None),
+            compiled: Arc::new(fallback_registry()),
+        }
+    }
+    /// Effective validated value, with a compiled module default for older Core registries.
+    pub fn get<T: DeserializeOwned + Default>(&self, key: &str) -> T {
+        self.view
+            .get(key)
+            .ok()
+            .or_else(|| {
+                self.compiled
+                    .definition(key)
+                    .and_then(|definition| serde_json::from_value(definition.default.clone()).ok())
+            })
+            .unwrap_or_default()
+    }
+    /// Numeric settings are bounded again at the typed reader, including externally supplied
+    /// registries; absent inherited keys use the caller's framework fallback.
+    pub fn number(&self, key: &str) -> u64 {
+        let value = self.get::<u64>(key);
+        let Some(definition) = self.compiled.definition(key) else {
+            return value;
+        };
+        let min = definition
+            .schema
+            .get("minimum")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let max = definition
+            .schema
+            .get("maximum")
+            .and_then(Value::as_u64)
+            .unwrap_or(u64::MAX);
+        if (min..=max).contains(&value) {
+            value
+        } else {
+            definition.default.as_u64().unwrap_or_default()
+        }
+    }
+    /// Fresh Core call complete deadline.
+    pub fn core_timeout(&self) -> Duration {
+        Duration::from_millis(self.number("notify.core-call.timeout-ms"))
+    }
+    /// Complete SMTP attempt deadline.
+    pub fn smtp_timeout(&self) -> Duration {
+        Duration::from_millis(self.number("notify.smtp.timeout-ms"))
+    }
+    /// Exclusive delivery lease; the worker renews it during long SMTP attempts.
+    pub fn lease(&self) -> Duration {
+        Duration::from_secs(self.number("notify.delivery.lease-seconds"))
+    }
+    /// Initial retry delay, exponentially increased by the delivery policy.
+    pub fn backoff(&self) -> Duration {
+        Duration::from_secs(self.number("notify.delivery.backoff-seconds"))
+    }
+    /// Maximum attempts, including expired attempts recovered after a crash.
+    pub fn max_attempts(&self) -> u32 {
+        u32::try_from(self.number("notify.delivery.max-attempts")).unwrap_or(5)
+    }
+    /// Per-process worker parallelism, sampled before fetching each additional job.
+    pub fn concurrency(&self) -> usize {
+        usize::try_from(self.number("notify.delivery.concurrency"))
+            .unwrap_or(8)
+            .max(1)
+    }
+    /// Bound on caller variables before validation/rendering.
+    pub fn variable_bytes(&self) -> usize {
+        usize::try_from(self.number("notify.variables.max-bytes")).unwrap_or(65536)
+    }
+    /// Shared rendered/MIME message bound.
+    pub fn message_bytes(&self) -> usize {
+        usize::try_from(self.number("notify.message.max-bytes")).unwrap_or(1048576)
+    }
+    /// MiniJinja VM instruction budget for each part.
+    pub fn fuel(&self) -> u64 {
+        self.number("notify.render.fuel")
+    }
+    /// Hourly public API cap; zero closes public enqueue without blocking service producers.
+    pub fn hourly_limit(&self) -> u64 {
+        let key = "notify.api.max-sends-per-hour";
+        let effective = self.number(key);
+        let inherited = self.view.chain(key).ok().and_then(|chain| {
+            chain
+                .iter()
+                .filter(|entry| entry.scope != "tenant")
+                .find(|entry| entry.scope == "default" || entry.set == Some(true))
+                .and_then(|entry| entry.value.as_ref())
+                .and_then(Value::as_u64)
+        });
+        effective.min(inherited.unwrap_or(effective))
+    }
+    /// Work queue storage ceiling, applied by migration and checked at startup.
+    pub fn stream_bytes(&self) -> u64 {
+        self.number("notify.stream.max-bytes")
+    }
+    /// Fallback template locale after the requested full/primary candidate.
+    pub fn default_locale(&self) -> String {
+        self.get("notify.templates.default-locale")
+    }
+    /// Recipient locale default when the request omits one.
+    pub fn user_locale(&self) -> String {
+        self.view
+            .get("users.locale.default")
+            .unwrap_or_else(|_| "en_US".to_owned())
+    }
+    /// Materializes one attempt's owned SMTP settings; no PII/configuration enters Debug.
+    pub fn relay(&self) -> Relay {
+        let tls = match self.get::<String>("notify.smtp.tls").as_str() {
+            "none" => crate::smtp::Tls::None,
+            "tls" => crate::smtp::Tls::Tls,
+            _ => crate::smtp::Tls::StartTls,
+        };
+        Relay {
+            host: self.get("notify.smtp.host"),
+            port: u16::try_from(self.number("notify.smtp.port")).unwrap_or(587),
+            tls,
+            credential: self.get("notify.smtp.credential"),
+            from_address: self.get("notify.from.address"),
+            from_name: self.get::<Option<String>>("notify.from.name").or_else(|| {
+                self.view.chain("notify.from.name").ok().and_then(|chain| {
+                    chain
+                        .iter()
+                        .filter(|entry| {
+                            entry.scope != "tenant"
+                                && (entry.scope == "default" || entry.set == Some(true))
+                        })
+                        .find_map(|entry| {
+                            entry
+                                .value
+                                .as_ref()
+                                .and_then(Value::as_str)
+                                .map(str::to_owned)
+                        })
+                })
+            }),
+            timeout: self.smtp_timeout(),
+            max_bytes: self.message_bytes(),
+        }
+    }
+}
+/// Owned snapshot behind the borrowed SMTP adapter settings, without Debug/Serialize.
+pub struct Relay {
+    host: Option<String>,
+    port: u16,
+    tls: crate::smtp::Tls,
+    credential: Option<String>,
+    from_address: Option<String>,
+    from_name: Option<String>,
+    timeout: Duration,
+    max_bytes: usize,
+}
+impl Relay {
+    /// SMTP adapter view, borrowed for one attempt.
+    pub fn settings(&self) -> crate::smtp::Settings<'_> {
+        crate::smtp::Settings {
+            host: self.host.as_deref(),
+            port: self.port,
+            tls: self.tls,
+            credential: self.credential.as_deref(),
+            from_address: self.from_address.as_deref(),
+            from_name: self.from_name.as_deref(),
+            timeout: self.timeout,
+            max_bytes: self.max_bytes,
+        }
+    }
+}
+/// Live readers over platform and tenant-effective Core settings.
+#[derive(Clone)]
+pub struct NotifySettings {
+    settings: Settings,
+    compiled: Arc<Registry>,
+}
+impl NotifySettings {
+    /// Wraps the shared settings source.
+    pub fn new(settings: Settings) -> Self {
+        Self {
+            settings,
+            compiled: Arc::new(fallback_registry()),
+        }
+    }
+    /// Underlying source for startup load and config subscription delivery.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+    /// Current platform values.
+    pub fn platform(&self) -> Values {
+        Values {
+            view: self.settings.platform(),
+            compiled: self.compiled.clone(),
+        }
+    }
+    /// Weak live platform view for transport and supervision settings.
+    pub fn live_platform(&self) -> Live<Values> {
+        let compiled = self.compiled.clone();
+        self.settings.live_platform().map(move |view| Values {
+            view,
+            compiled: compiled.clone(),
+        })
+    }
+    /// Tenant overrides/tier/platform/default values, loaded fresh through shared layers.
+    pub async fn tenant(&self, tenant: TenantId) -> Result<Values, SettingsError> {
+        Ok(Values {
+            view: self.settings.tenant(tenant).await?,
+            compiled: self.compiled.clone(),
+        })
+    }
+}
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    #[test]
+    fn compiled_package_has_all_eighteen_reviewed_defaults() {
+        let definitions = definitions();
+        assert_eq!(definitions.len(), 18);
+        assert!(
+            definitions.iter().all(
+                |definition| definition.owner == OWNER && definition.key.starts_with("notify.")
+            )
+        );
+        let values = Values::of_registry(Registry::fallback(Vec::new()));
+        assert_eq!(values.core_timeout(), Duration::from_secs(2));
+        assert_eq!(values.smtp_timeout(), Duration::from_secs(30));
+        assert_eq!(values.lease(), Duration::from_secs(120));
+        assert_eq!(values.max_attempts(), 5);
+        assert_eq!(values.concurrency(), 8);
+        assert_eq!(values.variable_bytes(), 65536);
+        assert_eq!(values.message_bytes(), 1048576);
+        assert_eq!(values.fuel(), 100000);
+        assert_eq!(values.hourly_limit(), 200);
+        assert_eq!(values.stream_bytes(), 268435456);
+        assert_eq!(values.default_locale(), "en");
+        let relay = values.relay();
+        let settings = relay.settings();
+        assert!(
+            settings.host.is_none()
+                && settings.from_address.is_none()
+                && settings.credential.is_none()
+        );
+        assert_eq!(settings.tls, crate::smtp::Tls::StartTls);
+        assert_eq!(settings.port, 587);
+    }
+    fn overridden(platform: u64, tenant: u64, name: Value) -> Values {
+        use kn_settings::{Layers, PlatformValue, Scope, TenantLayer, TenantSnapshot, TenantValue};
+        let id = TenantId::generate();
+        let registry = Registry::from_layers(Layers {
+            definitions: definitions(),
+            values: vec![
+                PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: "notify.api.max-sends-per-hour".to_owned(),
+                    value: platform.into(),
+                },
+                PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: "notify.from.name".to_owned(),
+                    value: "Platform sender".into(),
+                },
+            ],
+            ..Layers::default()
+        });
+        let snapshot = TenantSnapshot::new(
+            id,
+            TenantLayer {
+                tenant_id: id.as_uuid(),
+                edition: None,
+                values: vec![
+                    TenantValue {
+                        scope: Scope::Tenant,
+                        key: "notify.api.max-sends-per-hour".to_owned(),
+                        value: tenant.into(),
+                    },
+                    TenantValue {
+                        scope: Scope::Tenant,
+                        key: "notify.from.name".to_owned(),
+                        value: name,
+                    },
+                ],
+            },
+        );
+        Values {
+            view: View::new(Arc::new(registry), Some(Arc::new(snapshot))),
+            compiled: Arc::new(fallback_registry()),
+        }
+    }
+    #[test]
+    fn tenant_can_only_lower_hourly_cap_even_for_legacy_stored_values() {
+        assert_eq!(overridden(10, 50, Value::Null).hourly_limit(), 10);
+        assert_eq!(overridden(100, 25, Value::Null).hourly_limit(), 25);
+        assert_eq!(overridden(0, 200, Value::Null).hourly_limit(), 0);
+    }
+    #[test]
+    fn null_tenant_sender_name_falls_back_to_platform() {
+        let values = overridden(100, 25, Value::Null);
+        let relay = values.relay();
+        assert_eq!(relay.settings().from_name, Some("Platform sender"));
+        let values = overridden(100, 25, "Tenant sender".into());
+        let relay = values.relay();
+        assert_eq!(relay.settings().from_name, Some("Tenant sender"));
+    }
+}
