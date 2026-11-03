@@ -19,6 +19,22 @@ from distribution import Problem, SHA
 MAX_OUTPUT = 32 * 1024 * 1024
 
 
+def failure_stage(errors):
+    """Classify bounded private stderr without reflecting URLs, keys or payloads."""
+    errors.seek(max(0, errors.tell() - 64 * 1024))
+    detail = errors.read(64 * 1024).lower()
+    if any(marker in detail for marker in (b'permission denied', b'authentication failed',
+                                          b'could not read username', b'publickey')):
+        return 'git-auth'
+    if b'lock file' in detail and b'needs to be updated' in detail:
+        return 'locked-resolution'
+    if any(marker in detail for marker in (b'failed to fetch', b'failed to get', b'failed to load source')):
+        return 'dependency-fetch'
+    if b'rustc' in detail and (b'requires' in detail or b'not supported' in detail):
+        return 'toolchain'
+    return 'command'
+
+
 def command(args, checkout, timeout=300):
     # Use files so a large Cargo response cannot consume unbounded process memory.
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
@@ -31,7 +47,8 @@ def command(args, checkout, timeout=300):
             raise Problem("candidate metadata command could not start") from None
         if result.returncode:
             # Cargo/git errors can contain authenticated URLs; do not retain stderr.
-            raise Problem(f"candidate metadata command failed (exit {result.returncode})")
+            stage = failure_stage(errors)
+            raise Problem(f"candidate metadata command failed (exit {result.returncode}; stage: {stage})")
         if output.tell() > MAX_OUTPUT:
             raise Problem("candidate metadata output exceeds its size limit")
         output.seek(0)

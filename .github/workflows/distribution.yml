@@ -75,6 +75,8 @@ permissions:
   contents: read
 
 env:
+  # Cargo must use the same per-repository SSH deploy-key aliases as Git.
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   # uv 0.13.1 (astral-sh/uv release asset), by checksum; it installs Python 3.12 and the hashed
   # requirements.
   UV_VERSION: 0.13.1
