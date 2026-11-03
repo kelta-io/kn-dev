@@ -52,7 +52,7 @@ pub fn condition(condition: &Condition, image: &Image) -> Option<bool> {
                 .iter()
                 .map(Value::as_str)
                 .collect::<Option<Vec<_>>>()?;
-            let contains = |v: &String| stored.iter().any(|old| *old == v.as_str());
+            let contains = |v: &String| stored.contains(&v.as_str());
             Some(match op {
                 Operator::Eq => stored.iter().copied().eq(values.iter().map(String::as_str)),
                 Operator::Neq => !stored.iter().copied().eq(values.iter().map(String::as_str)),
