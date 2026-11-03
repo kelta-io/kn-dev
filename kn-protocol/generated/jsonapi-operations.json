@@ -752,11 +752,13 @@
       "caller": "admin",
       "body": false,
       "families": [
+        "fields",
         "filter",
         "page",
         "sort"
       ],
       "familyParameters": [
+        "fields[email-messages]",
         "filter[recordType]",
         "filter[record]",
         "filter[source]",
@@ -791,8 +793,12 @@
       "operationId": "getEmailMessage",
       "caller": "admin",
       "body": false,
-      "families": [],
-      "familyParameters": [],
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[email-messages]"
+      ],
       "parameters": [],
       "success": 200,
       "file": "openapi/notify/email-messages.yaml"
