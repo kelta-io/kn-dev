@@ -533,6 +533,7 @@ fn field_types() -> CollectionSpec {
                     .max(500)
                     .describe("What the type is for."),
                 field("computed", "BOOLEAN")
+                    .required()
                     .default_value(json!(false))
                     .describe("Logical computed type without physical storage."),
                 field("storageType", "STRING")

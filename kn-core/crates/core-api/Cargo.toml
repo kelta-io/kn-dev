@@ -29,6 +29,7 @@ kn-routes.workspace = true
 kn-service.workspace = true
 kn-settings.workspace = true
 opentelemetry.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true

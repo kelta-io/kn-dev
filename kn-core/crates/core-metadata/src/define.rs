@@ -137,7 +137,12 @@ pub fn check(registry: &SystemCollectionRegistry, body: &Value) -> Result<Map<St
                         "unique",
                         crate::messages::render("unique", &[]),
                     ));
-                } else {
+                } else if !field
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .and_then(|key| catalog.resolve(key))
+                    .is_some_and(|entry| entry.computed)
+                {
                     match fields::column_of(&name, &at("name")) {
                         Err(error) => errors.push(*error),
                         Ok(column) => {
@@ -381,6 +386,112 @@ async fn stored_errors(
     Ok(errors)
 }
 
+// Sources precede their formulas regardless of presentation order; fieldOrder retains the
+// caller's original index. Parsing uses the portable hard cap, and each actual field write
+// still runs the effective tenant compiler limits and every ordinary permission/guard.
+fn formula_order(list: &[Map<String, Value>]) -> Result<Vec<usize>, WriteError> {
+    use std::cmp::Reverse;
+    use std::collections::{BTreeSet, BinaryHeap};
+    let computed = |field: &Map<String, Value>| field.get("formula").is_some_and(|value| !value.is_null());
+    let names: BTreeMap<&str, usize> = list
+        .iter()
+        .enumerate()
+        .filter_map(|(index, field)| field.get("name").and_then(Value::as_str).map(|name| (name, index)))
+        .collect();
+    let mut dependencies = vec![Vec::new(); list.len()];
+    let limits = core_formula::Limits {
+        max_expression_bytes: 1_048_576,
+        ..core_formula::Limits::default()
+    };
+    let engine = core_formula::Engine::default();
+    let invalid = |index: usize, diagnostic: core_formula::Diagnostic| {
+        WriteError::field(
+            FieldError::new(
+                &format!("fields/{index}/formula"),
+                "FORMULA_INVALID",
+                "Formula definition is invalid",
+            )
+            .with_meta(Map::from_iter([("diagnostics".to_owned(), json!([diagnostic]))])),
+        )
+    };
+    for (index, field) in list.iter().enumerate() {
+        if let Some(expression) = field
+            .get("formula")
+            .and_then(|formula| formula.get("expression"))
+            .and_then(Value::as_str)
+        {
+            let refs = engine
+                .extract_field_refs(expression, limits)
+                .map_err(|diagnostic| invalid(index, diagnostic))?;
+            dependencies[index] = refs
+                .iter()
+                .filter_map(|name| names.get(name.as_str()).copied())
+                .collect();
+        }
+    }
+    let mut incoming = dependencies.iter().map(Vec::len).collect::<Vec<_>>();
+    let mut dependants = vec![Vec::new(); list.len()];
+    for (index, sources) in dependencies.iter().enumerate() {
+        for source in sources {
+            dependants[*source].push(index);
+        }
+    }
+    let mut ready = BinaryHeap::new();
+    for (index, count) in incoming.iter().enumerate() {
+        if *count == 0 {
+            ready.push(Reverse((computed(&list[index]), index)));
+        }
+    }
+    let mut order = Vec::with_capacity(list.len());
+    while let Some(Reverse((_, index))) = ready.pop() {
+        order.push(index);
+        for dependant in &dependants[index] {
+            incoming[*dependant] -= 1;
+            if incoming[*dependant] == 0 {
+                ready.push(Reverse((computed(&list[*dependant]), *dependant)));
+            }
+        }
+    }
+    if order.len() != list.len() {
+        // Find an actual back edge iteratively; an acyclic dependant of a cycle is not
+        // incorrectly blamed merely because Kahn's ordering left it unscheduled.
+        let mut complete = BTreeSet::new();
+        for root in 0..list.len() {
+            if complete.contains(&root) {
+                continue;
+            }
+            let mut active = BTreeSet::from([root]);
+            let mut stack = vec![(root, 0usize)];
+            while let Some((index, next)) = stack.last_mut() {
+                if *next == dependencies[*index].len() {
+                    complete.insert(*index);
+                    active.remove(index);
+                    stack.pop();
+                    continue;
+                }
+                let source = dependencies[*index][*next];
+                *next += 1;
+                if active.contains(&source) {
+                    return Err(invalid(
+                        source,
+                        core_formula::Diagnostic {
+                            code: "CYCLE".to_owned(),
+                            message: "Formula dependencies contain a cycle".to_owned(),
+                            position: None,
+                        },
+                    ));
+                }
+                if !complete.contains(&source) {
+                    active.insert(source);
+                    stack.push((source, 0));
+                }
+            }
+        }
+        return Err(WriteError::Internal("formula dependency ordering failed".to_owned()));
+    }
+    Ok(order)
+}
+
 /// Checks `body` and writes the collection, its fields and its table in `tx` as `request`.
 /// The caller commits with [`Defined::pending`], or rolls back on an error.
 pub async fn define(
@@ -425,7 +536,8 @@ pub async fn define(
         .and_then(Value::as_array)
         .map(|l| l.iter().filter_map(|f| f.as_object().cloned()).collect())
         .unwrap_or_default();
-    for (index, field) in list.iter().enumerate() {
+    for index in formula_order(&list)? {
+        let field = &list[index];
         let written = pipeline
             .create(tx, request, fields, field_body(&id_value, index, field))
             .await

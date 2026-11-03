@@ -51,6 +51,7 @@ fn phase_2_entries_build_a_catalog() {
             "DOUBLE",
             "EMAIL",
             "EXTERNAL_ID",
+            "FORMULA",
             "GEOLOCATION",
             "INTEGER",
             "JSON",

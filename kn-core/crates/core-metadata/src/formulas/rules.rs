@@ -2,7 +2,7 @@
 //! lock, before any metadata/history/outbox write; failed source changes roll back atomically.
 use super::{CollectionFormulas, FormulaOptions};
 use crate::definitions::{flag, tenant_tx, text, uuid};
-use crate::hooks::{HookContext, HooksBuilder, ValidatorHook};
+use crate::hooks::{HookContext, HooksBuilder, NormalizeHook, ValidatorHook};
 use crate::store::{Record, Tx};
 use crate::{FieldError, WriteError};
 use core_formula::Diagnostic;
@@ -16,7 +16,10 @@ use std::sync::Arc;
 const NAME: &str = "formulas";
 /// Install after the ordinary field rules and before generic reference guards.
 pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
-    builder.validator("fields", NAME, Arc::new(Rules(settings.clone())))
+    let rules = Arc::new(Rules(settings.clone()));
+    builder
+        .normalize("fields", NAME, rules.clone())
+        .validator("fields", NAME, rules)
 }
 struct Rules(Settings);
 
@@ -73,6 +76,19 @@ fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Result<UserFiel
         },
     })
 }
+impl NormalizeHook for Rules {
+    fn normalize(
+        &self,
+        _context: HookContext<'_>,
+        _before: Option<&Record>,
+        body: &mut Record,
+    ) -> Result<(), WriteError> {
+        if body.contains_key("formula") {
+            formula(body).map_err(|error| WriteError::field(*error))?;
+        }
+        Ok(())
+    }
+}
 impl ValidatorHook for Rules {
     fn validate<'a>(
         &'a self,
@@ -107,7 +123,12 @@ impl ValidatorHook for Rules {
             {
                 return Ok(Vec::new());
             }
-            let field = prospective(after, parsed)?;
+            let mut field = prospective(after, parsed)?;
+            // Editing an inactive formula still checks its submitted source; only this draft
+            // is activated in memory. Ordinary inactive dependencies stay excluded.
+            if field.attributes.formula.is_some() {
+                field.active = true;
+            }
             user.fields.retain(|old| old.id != field.id);
             user.fields.push(field);
             let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;

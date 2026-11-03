@@ -42,6 +42,11 @@ fn not_object(pointer: &str) -> ApiError {
 /// an id, `409 ID_CONFLICT`).
 pub fn resource_object(bytes: &[u8], target: Target<'_>) -> Result<Map<String, Value>, ApiError> {
     let body: Value = serde_json::from_slice(bytes).map_err(|_| not_json())?;
+    resource_object_value(body, target)
+}
+
+/// Apply the same standard type/id checks to a document already parsed by a closed endpoint.
+pub fn resource_object_value(body: Value, target: Target<'_>) -> Result<Map<String, Value>, ApiError> {
     let Value::Object(mut body) = body else {
         return Err(not_document());
     };

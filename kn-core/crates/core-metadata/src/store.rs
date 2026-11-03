@@ -132,7 +132,7 @@ pub fn decimal_column(collection: &Collection, column: &str) -> bool {
     collection
         .fields
         .iter()
-        .any(|f| f.column == column && f.storage() == StorageType::Decimal)
+        .any(|f| !f.entry.computed && f.column == column && f.storage() == StorageType::Decimal)
 }
 
 /// The tenant column of `collection`'s table, if it has one.

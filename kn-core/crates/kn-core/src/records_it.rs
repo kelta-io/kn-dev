@@ -137,6 +137,10 @@ struct Rules {
     /// Collections whose reads an access hook narrows to `size >= n` (spec p2/02: the read
     /// scope narrows every read path).
     narrow: BTreeMap<String, i64>,
+    /// Test-only access-stage field restrictions, exercised on actual primary/includes.
+    fields: BTreeMap<String, BTreeSet<String>>,
+    /// Test-only denied setup/system permissions.
+    permissions: BTreeSet<String>,
     /// `caller` and `access <collection> <action>`, in call order.
     steps: Vec<String>,
 }
@@ -210,19 +214,23 @@ impl Gate for TestGate {
             if denied {
                 return Err(ApiError::forbidden(operation.action(), collection.name()));
             }
-            Ok(match narrow {
+            let mut scope = match narrow {
                 Some(min) => ReadScope::testing_rows(vec![Condition::Compare {
                     field: query_field(collection, "size").unwrap(),
                     op: Operator::Gte,
                     value: Typed::Integer(min),
                 }]),
                 None => ReadScope::testing_all(),
-            })
+            };
+            if let Some(fields) = self.rules.lock().unwrap().fields.get(collection.name()) {
+                scope = scope.testing_fields(&fields.iter().map(String::as_str).collect::<Vec<_>>());
+            }
+            Ok(scope)
         })
     }
 
-    fn holds(&self, _caller: &(TenantId, Uuid), _permission: &str) -> bool {
-        true
+    fn holds(&self, _caller: &(TenantId, Uuid), permission: &str) -> bool {
+        !self.rules.lock().unwrap().permissions.contains(permission)
     }
 
     fn subject(&self, _identity: &TenantScope) -> Option<Uuid> {
@@ -1734,3 +1742,6 @@ async fn decimals_beyond_a_double_round_trip_exact(pool: PgPoolOptions, connect:
 
 #[path = "picklists_it.rs"]
 mod picklists;
+
+#[path = "formulas_it.rs"]
+mod formulas;

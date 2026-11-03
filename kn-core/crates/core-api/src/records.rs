@@ -167,6 +167,35 @@ pub trait Gate: Send + Sync + 'static {
     }
 }
 
+/// Nonpersisted setup checks share the record gate and bounded request deadline.
+pub async fn formula_check<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    bytes: Bytes,
+) -> Response {
+    let ctx = context(request_id, &head, &state.settings);
+    let seconds = state.settings.platform().u64_or(REQUEST_TIMEOUT_SECONDS, 25);
+    let work = crate::formula_checks::serve(
+        &*state.gate,
+        &state.engine,
+        &state.db,
+        &state.settings,
+        &ctx,
+        &head,
+        &bytes,
+    );
+    let mut response = match tokio::time::timeout(Duration::from_secs(seconds), work).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(error)) => ctx.error(error),
+        Err(_) => ctx.error(ApiError::from(core_query::EngineError::Timeout)),
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
 /// Counts of record-request attempts and stale-definition retries (C21).
 #[derive(Clone, Debug)]
 struct Metrics {

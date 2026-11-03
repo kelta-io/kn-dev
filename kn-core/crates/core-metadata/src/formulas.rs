@@ -25,6 +25,38 @@ pub struct CollectionFormulas {
 }
 
 impl CollectionFormulas {
+    /// Logical types of one already-resolved definition, including only the fields its
+    /// inactive-filtering builder retained. This performs no parsing or record-data reads.
+    pub fn logical_schema(collection: &Collection) -> FieldSchema {
+        collection
+            .fields
+            .iter()
+            .map(|field| {
+                let value_type = if field.config().many {
+                    ValueType::Json
+                } else {
+                    match field.storage() {
+                        StorageType::String | StorageType::Text | StorageType::Uuid | StorageType::Reference => {
+                            ValueType::Text
+                        }
+                        StorageType::Integer | StorageType::Float | StorageType::Decimal => ValueType::Number,
+                        StorageType::Boolean => ValueType::Boolean,
+                        StorageType::Date => ValueType::Date,
+                        StorageType::Datetime => ValueType::Datetime,
+                        StorageType::Json | StorageType::Bytes | StorageType::Vector => ValueType::Json,
+                    }
+                };
+                (
+                    field.name().to_owned(),
+                    FieldType {
+                        value_type,
+                        nullable: field.entry.computed || !field.required,
+                    },
+                )
+            })
+            .collect::<FieldSchema>()
+    }
+
     /// Resolve the actual prospective user definition through the storage definition builder,
     /// which removes inactive fields before constructing the compiler's logical schema.
     pub fn compile_user(
@@ -51,33 +83,7 @@ impl CollectionFormulas {
     /// Compile every formula and reject return mismatches and cycles atomically. The caller
     /// supplies one tenant-scoped prospective definition, including an edited draft field.
     pub fn compile(collection: &Collection, limits: Limits) -> Result<Self, Vec<FormulaProblem>> {
-        let schema = collection
-            .fields
-            .iter()
-            .map(|field| {
-                let value_type = if field.config().many {
-                    ValueType::Json
-                } else {
-                    match field.storage() {
-                        StorageType::String | StorageType::Text | StorageType::Uuid | StorageType::Reference => {
-                            ValueType::Text
-                        }
-                        StorageType::Integer | StorageType::Float | StorageType::Decimal => ValueType::Number,
-                        StorageType::Boolean => ValueType::Boolean,
-                        StorageType::Date => ValueType::Date,
-                        StorageType::Datetime => ValueType::Datetime,
-                        StorageType::Json | StorageType::Bytes | StorageType::Vector => ValueType::Json,
-                    }
-                };
-                (
-                    field.name().to_owned(),
-                    FieldType {
-                        value_type,
-                        nullable: field.entry.computed || !field.required,
-                    },
-                )
-            })
-            .collect::<FieldSchema>();
+        let schema = Self::logical_schema(collection);
         let schema = Arc::new(schema);
         let engine = Engine::default();
         let mut compiled = BTreeMap::new();
@@ -229,7 +235,15 @@ mod tests {
             SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
         let computed: FieldTypeEntry =
             serde_json::from_value(json!({"key":"FORMULA","displayName":"Formula","computed":true})).unwrap();
-        let catalog = FieldTypeCatalog::new(registry.catalog().entries().cloned().chain([computed])).unwrap();
+        let catalog = FieldTypeCatalog::new(
+            registry
+                .catalog()
+                .entries()
+                .filter(|entry| entry.key != "FORMULA")
+                .cloned()
+                .chain([computed]),
+        )
+        .unwrap();
         let spec: CollectionSpec = serde_json::from_value(
             json!({"name":"samples","displayName":"Samples","table":"samples","kind":"data","fields":fields}),
         )

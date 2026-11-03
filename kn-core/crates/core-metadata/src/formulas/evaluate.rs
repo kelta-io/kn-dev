@@ -55,6 +55,47 @@ impl FieldValues for Snapshot<'_> {
     }
 }
 impl CollectionFormulas {
+    /// Preview one anonymous checked expression with the collection's lazy computed sources.
+    /// Its private scheduling name is absent from the expression's compiled context schema.
+    pub fn preview(
+        &self,
+        compiled: &core_formula::CompiledFormula,
+        record: &Map<String, Value>,
+        environment: &Environment,
+        limits: Limits,
+        compiler_failures: &BTreeMap<String, Diagnostic>,
+    ) -> Result<Value, Diagnostic> {
+        let mut plan = self.clone();
+        let mut name = "_kn_preview".to_owned();
+        while plan.schema.contains_key(&name) {
+            name.push('_');
+        }
+        let mut schema = (*plan.schema).clone();
+        schema.insert(
+            name.clone(),
+            core_formula::FieldType {
+                value_type: core_formula::ValueType::Text,
+                nullable: true,
+            },
+        );
+        plan.schema = std::sync::Arc::new(schema);
+        plan.compiled.insert(name.clone(), compiled.clone());
+        let requested = BTreeSet::from([name.clone()]);
+        let mut results = plan.evaluate_checked(
+            record,
+            Some(&requested),
+            |_| true,
+            environment,
+            limits,
+            compiler_failures,
+        );
+        if let Some(error) = results.errors.remove(&name) {
+            Err(error)
+        } else {
+            Ok(results.values.remove(&name).unwrap_or(Value::Null))
+        }
+    }
+
     /// Evaluate only requested/readable roots. Missing computed inputs schedule another stack
     /// frame; retried prefixes and dependency work share one actual, non-resettable root budget.
     pub fn evaluate(

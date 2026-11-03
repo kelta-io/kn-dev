@@ -82,6 +82,7 @@ where
     RecordsState<G>: FromRef<S>,
 {
     routes
+        .post_api("/{slug}/api/formula-checks", &NONE, records::formula_check::<G>)
         .get_api("/{slug}/api/{collection}", &LIST, records::list::<G>)
         .post_api("/{slug}/api/{collection}", &NONE, records::create::<G>)
         .get_api(
@@ -132,6 +133,14 @@ pub async fn payload_too_large(
 /// `405 METHOD_NOT_ALLOWED` (R3, C3): the routes' method fallback.
 pub async fn method_not_allowed(settings: Settings, request_id: RequestId, head: RequestHead) -> Response {
     let ctx = context(request_id, &head, &settings);
+    // A transient check has no retained resource or GET/list operation, per P2.16.
+    if ctx.path == "/api/formula-checks" {
+        let mut response = ctx.error(ApiError::no_route(head.method.as_str(), &ctx.path));
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        return response;
+    }
     ctx.error(ApiError::method_not_allowed(head.method.as_str()))
 }
 
