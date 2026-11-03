@@ -44,6 +44,7 @@
  *   SETTLE_MS          optional. How long a change may take to reach every replica and the edge
  *                      (default 2000; spec C11).
  */
+import { registerRunSecret } from './run-secrets';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 
 function optional(name: string): string | null {
@@ -525,8 +526,10 @@ export async function claimUser(
   const data = isRecord(minted.body.data) ? minted.body.data : {};
   const url = new URL(String(isRecord(data.attributes) ? data.attributes.url : ''));
   const claimToken = url.hash.replace(/^#/, '');
+  registerRunSecret(claimToken);
   url.hash = '';
   const password = `Kq7${token()}${token()}x`;
+  registerRunSecret(password);
   const browser = await playwright.request.newContext();
   try {
     const page = await browser.get(reachIssuer(url.toString()), { headers: { Accept: 'text/html' }, failOnStatusCode: false });

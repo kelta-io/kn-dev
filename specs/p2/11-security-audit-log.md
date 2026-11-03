@@ -1,9 +1,10 @@
 # P2.11 — Security audit log (security): the `event-types` catalog, audit events through the outbox, the audit log and sign-in history
 
-> **Status:** Spec ✍️ — ready for review
+> **Status:** Unapproved technical revision — draft for independent review.
+> Craig Q1–Q5 and security approval remain pending; no runtime implementation/live pass.
 > Security slice (Phase 2 README → Security slices; agent guide rule 10). The security paths are:
-> kn-identity's audit emission on its sign-in, session, password and claim-link paths (it must not
-> change their answers or their timing); kn-edge's denial reporter; kn-core's internal intake
+> kn-identity's audit emission on its sign-in, session, password and claim-link paths (preserving public reason indistinguishability; audited SQL actions fail503 on
+> persistence/backpressure failure as specified below); kn-edge's denial reporter; kn-core's internal intake
 > `POST /internal/audit-events`, the audit writer and the `audit-events` read gate; kn-sdk-rust's
 > `kn-audit` crate and its work consumer (`kn_nats::work`). During Phase 2 their PRs merge with
 > squash auto-merge once green (rule 10's Phase 2 exception); each PR body names the paths it
@@ -72,7 +73,7 @@ Findings that shape the design:
   transaction of the action it records; kn-edge reports its denials to core, which enqueues them.
   Every audit event is a `PlatformEvent<AuditEvent>` on the new stream `KN_AUDIT` (Producers,
   Stream).
-- **The audit writer**: kn-core's first work consumer (spec p1/05 Q11) stores each audit event once
+- **The audit writer**: kn-core's audit work consumer (spec p1/05 Q11) stores each audit event once
   in the tenant's `audit_event` table or the platform's `platform_audit_event` table (Writer,
   Storage). It builds the work consumer runtime and decides spec p1/05 Q30.
 - **The read APIs**: the `audit-events` log collection on the generic record API (filters, sort,
@@ -197,7 +198,7 @@ order:
 ### The audit entries
 
 Scope `tenant` unless the table says `platform`. Stream `KN_AUDIT`. "Repeats" means the entry is
-coalesced (Coalescing) and `details` may carry `repeats` (integer ≥ 1) and `windowEndsAt`.
+coalesced (Coalescing) and `details` may carry `repeats` (integer ≥ 0) and `windowEndsAt`.
 
 | `name` | Category | Severity | Producer | Actor | `user` | `target` | `details` | Emitted |
 |---|---|---|---|---|---|---|---|---|
@@ -243,9 +244,11 @@ pub fn enqueue_platform(outbox: &Outbox, tx: &mut PlatformTx, event: PlatformAud
 ```
 
 Each builds the envelope (a UUIDv7 `eventId`), the subject and the partition key, and enqueues
-through `kn-outbox` in the caller's transaction (rule 8), so an audit event exists if and only if
-the action committed. After commit, the caller's `security` line (below) is written from the same
-value.
+through `kn-outbox` in the caller's transaction (rule 8), so mandatory individual action evidence commits with that action. Repeat summaries and
+Edge observations have their separately stated loss/transaction boundaries; there is no blanket
+exactly-once claim. The producer also writes its bounded pending-delivery evidence in that
+transaction; a bare ordinary outbox receipt alone is not the end-to-end guarantee. After commit,
+the caller's safe-ID security line is written from the same typed value.
 
 - **kn-core** enqueues in its own outbox, in the action's `TenantTx` (`pat.*`, `user.*`) or
   `PlatformTx` (`platform` entries, `EventScope::Platform`).
@@ -253,8 +256,10 @@ value.
   transaction of the action. A failed sign-in for an unknown login has no row to write; identity
   opens a `TenantTx` for the event alone. Its relay publishes to `KN_AUDIT`; its NATS permissions
   (spec p1/05 Q12) gain publish on `kn.audit.>`. **Equal timing** (spec p1/09a → Passwords): the
-  enqueue runs before the minimum failure time ends, and the coalescing decision is made in memory,
-  so a stored and a coalesced failure answer at the same time; a test measures it.
+  common pre-lookup audit capacity gate and bounded failure path preserve the existing public
+  reason/floor contract. An in-memory coalescing decision is NOT itself a timing proof; preserve
+  the existing5ms median comparison and extend it under SQL contention, full capacity and first/
+  coalesced/known/unknown states. Failure of that oracle blocks implementation, never widens it.
 - **kn-edge** has no database and no outbox. It reports `access.denied` to core (Edge reports).
 - **`kn bootstrap`** (kn-identity-admin) enqueues in the transactions it already runs, with actor
   `operator`: `tenant.created` and `platform-admin.granted` (platform), `password.changed`
@@ -282,72 +287,163 @@ The edge records a denial in memory and sends batches to core:
   that fails is skipped and counted (`kn_core_audit_intake_rejected_total{reason}`) and logged at
   WARN. The rest are grouped by tenant and enqueued in one `TenantTx` per tenant with the item's
   `eventId` as the outbox message id. Answer `204`; a malformed body `400`; a wrong token `401`.
-  A retried batch re-enqueues the same ids: the stream's duplicate window and the writer's
-  `ON CONFLICT` keep one row.
+  Separate tenant groups are not globally atomic. A storage failure returns503; groups
+  already committed remain committed, and the identical retry is idempotent. A compact
+  source acceptance key binds tenant+eventId to the canonical payload digest; an identical
+  retry reuses the result, a conflicting payload is rejected/counted without overwriting it.
+  NATS duplicate windows are an optimization, never the durable uniqueness boundary.
 - **Loss window.** A denial lives only in the edge's memory until core commits its batch: an edge
-  crash or a long core outage loses it (counted). This is the one audit path that is not
-  exactly once, and it records an observation, not a committed write; once core commits, the
-  outbox guarantees hold.
+  crash or a long core outage loses it (counted). It records a lossy observation, not a committed write. A process crash may lose buffered
+  denials without incrementing a volatile drop counter; a counter cannot prove crash losses.
+  Once Core commits intake, durable pending-delivery guarantees below apply. Transport is
+  at least once; final row/receipt uniqueness is idempotency, never exactly-once transport.
 
-### Coalescing
+### Coalescing — bounded observations, committed window lifecycle
 
-Failures whose volume an attacker chooses are coalesced per process, so the audit log cannot be
-flooded: `sign-in.failed` except `wrong-password` (a known, unlocked account's failures are bounded
-by lockout), `claim-link.redeem-failed`, and `access.denied`.
+Keep all21 event jobs. Only repeated `sign-in.failed` except wrong-password,
+`claim-link.redeem-failed` and `access.denied` may coalesce. Mandatory credential/state-change
+and known unlocked-account wrong-password events remain individual committed events.
+A repeat count is a lower bound: process death may lose unpersisted repeat observations.
+It never claims that every repeated attempt has its own durable row.
 
-- **Keys.** `sign-in.failed`: (tenant, reason, SHA-256 of the lower-cased login).
-  `claim-link.redeem-failed`: (tenant, reason, client address). `access.denied`: (tenant, user,
-  route id, method).
-- **Window.** The first occurrence of a key is emitted at once and opens a window of
-  `identity.audit.coalesce-seconds` (kn-identity) or `edge.audit.coalesce-seconds` (kn-edge).
-  Later occurrences inside the window only increase its count. When the window ends with a count
-  above zero, one more event is emitted with `details.repeats` = the count and
-  `details.windowEndsAt`, then the key is forgotten.
-- **Bounds.** At most 10,000 open keys per process; the oldest window is closed early (its repeats
-  emitted) to make room. The windows are runtime state, not configuration (rule 3 does not apply),
-  and a process crash loses the open counts.
+A source window has a server UUID, fixed policy epoch/deadline and stable first/summary event
+UUIDs. The first event includes `details.coalescing={windowId,phase:"first",windowEndsAt}`;
+the optional summary includes phase `closed`, firstEventId, repeats (EXCLUDING the first)
+and the same deadline. The closed summary is emitted even for zero repeats: it is a real
+operator-visible completion of that bounded window, not a test flush/ACK-all endpoint.
+These details additions require protocol-first schemas/examples. Only that first/closed
+pair is legal for one source window; source SQL uniqueness (Core/Identity), Core intake uniqueness for accepted Edge phases,
+and writer receipt validation
+reject a second distinct phase event, rather than trusting an in-memory timer alone.
 
-### Stream
+Reserve a candidate window under a local mutex, but publish its open state only AFTER the
+first event/pending-delivery transaction commits. Failed/aborted first enqueue removes the
+reservation; concurrent attempts wait boundedly/re-evaluate, never disappear into a window
+whose first event rolled back. Count repeat observations only after their own relevant action
+committed. A deadline/eviction closes admission to that window once, snapshots its count and
+commits the summary plus pending-delivery evidence; retries use the same event UUID/payload.
+A restart recovers committed window first records and closes abandoned windows with explicit
+`lostRepeats:true` rather than inventing an exact count. No summary of a rolled-back action. Edge has no SQL: its first phase becomes locally open
+only after a successful buffer reservation, and its window state remains explicitly volatile.
+A dropped first buffer item cannot suppress later denials as if it had committed; retry the
+first observation or label loss. Core intake records stable accepted Edge phase/digest keys
+transactionally. A crash before intake can lose first/summary/repeats; do not manufacture a
+SQL-backed Edge-window guarantee. A summary whose first observation was lost is labelled
+incomplete and cannot satisfy complete-window acceptance.
 
-| Stream | Subjects | Max age | Duplicate window | Tenancy (spec p1/05 Q33) |
-|---|---|---|---|---|
-| `KN_AUDIT` | `kn.audit.>`: `kn.audit.<tenantId>.<eventType>` (tenant events), `kn.audit.platform.<eventType>` (platform events) | 7 days (`events.stream.kn-audit.max-age-ms`) | 2 min | `envelope`, tenant and platform events |
+Keys include every retained attribution dimension: tenant, event type/reason, account/target
+identity, normalized semantic login, normalized client IP/UA fingerprint, and for access the
+current route/method/authMethod/permission/policy fingerprint. A summary cannot attribute
+other users/targets/client addresses to the first event. If dimensions are deliberately
+aggregated, clear those identities and label the aggregate; never copy misleading first values.
+Raw login normalization follows existing account lookup rules; it is not a new login policy.
+Window size changes apply only to new windows; graceful shutdown closes safe windows within
+its common deadline, otherwise recovery marks lost repeat counts.
 
-Declared in `kn-nats`'s stream list, provisioned by `provision-streams` and `streams sync` like the
-others. Partition key: (tenant or `platform`, `audit`, the account's id or else the `eventId`), so
-one account's events keep their order. Seven days, not 24 hours: the stream is the buffer between
-the outbox and the writer, and a writer outage must not lose events; the consumer-lag alert
-(below) fires long before.
+Memory is capped at10,000 windows/process; eviction alone is NOT flood protection. Add a
+bounded event/byte producer budget before identity lookup, shared by all sign-in outcomes,
+and a bounded pending-audit backlog. The production availability gate reserves worst-case
+first-event+lock-transition capacity before hashing/lookup, and rejects503 consistently when
+unavailable, independent of whether an account exists; no count or security action commits
+without its required individual event. Release unused reservations after the outcome.
+Before account lookup, a short source TenantTx reserves worst-case bounded backlog capacity
+under a tenant/source audit-capacity guard, persists an opaque reservation id/deadline, and
+COMMITs/releases the connection. A labelled platform reservation is used only for genuine
+platform actions. The typed proof binds source, tenant/scope and request nonce, not caller JSON.
+The later action transaction consumes its OWN reservation row under the normal metadata/UserLock
+order, checks active state/server-clock expiry after all waits and inserts pending evidence
+atomically. It never acquires the shared capacity guard while holding action rows/UserLock.
+No-event/coalesced outcomes release capacity after their decision; failed release stays
+conservatively reserved until recovery. Cleanup takes capacity guard then reservation rows,
+never action/UserLock/metadata guards afterward. It may expire only unused reservations; a
+paused request resumed afterward fails its conditional consume and cannot exceed capacity.
+Consumed reservations remain charged until matching Core receipt; restart reconstructs them
+from SQL, never resets the backlog. Test reserve/consume/expire/crash races and pool1. Core
+writes follow the same short-reservation-before-final-write pattern; lack of capacity is503. This is audit backpressure, not18's API quota
+and not permission to fail open/drop committed security actions. Edge observations remain
+bounded/lossy as above. Defaults, limits and metrics are settings/operational contract below;
+maximum-cardinality/flood/equal-answer measurements are mandatory before implementation passes.
+No claim of zero availability cost under an unbounded attack is made.
 
-### Writer (core's first work consumer)
+### Durable transfer, stream and writer
 
-This slice builds spec p1/05's work consumer (`kn_nats::work`, its `events.consumer.*` settings
-and the dead-letter tables) from that spec's Consumer contract, with the audit writer as its first
-user (spec p1/05 Q11; slice 32's search indexer reuses it).
+**Source SQL is the durable handoff authority.** In the same action/intake TenantTx (or
+labelled PlatformTx for true platform events), store a bounded canonical pending-audit record
+with eventId, producer, tenant/scope, payload digest and payload, and enqueue the full validated audit event
+through that source's normal outbox, with the same eventId. The stored payload contains only the approved audit
+projection, never credential-source secrets. Identity writes only its own schema; Core owns
+its own pending records. A supervised background reconciler retries only through that source outbox, reusing
+eventId/payload; no request-side Core/NATS RPC. Keep at most one queued publication attempt
+per pending event: a typed outbox reference/conditional source transaction prevents concurrent
+reconcilers from enqueueing duplicate attempts or amplifying the backlog. Lost acknowledgments
+reconcile the existing attempt before retry, never allocate an unbounded new one. Deletion of
+the ordinary outbox row after PubAck does NOT delete pending-audit evidence.
+Recovery scans pending records; a broker crash cannot erase their source SQL authority.
 
-- **Consumer.** Durable pull consumer `kn-core-audit-writer` on `KN_AUDIT`, filter `kn.audit.>`,
-  explicit ack, run by every `kn-core serve` process (the group spreads the work).
-- **Handler** (under `events.consumer.handler-timeout-ms`):
-  1. spec p1/05's tenant check (`X-Tenant-Id`, envelope `tenantId` and the subject's tenant token
-     agree; a platform event has none); a mismatch is acked, discarded and counted;
-  2. the event type must be an `audit: true` entry of the catalog (the tenant's registry, or core's
-     package entries for a platform event), else the message is dead-lettered at once;
-  3. a tenant event: one `TenantTx`, `INSERT … ON CONFLICT (tenant_id, id) DO NOTHING` into
-     `audit_event`, copying `category` and `severity` from the entry; a platform event: one
-     `PlatformTx` labelled `audit-writer`, the same into `platform_audit_event`;
-  4. commit, ack.
-  A database error naks with the consumer's delay; the last allowed delivery dead-letters.
-- **Not the write pipeline.** The insert is a trusted platform write, like spec p1/06's `/logins`
-  update: no record-change event, no history, no `ConfigChanged`. A realtime subscription to
-  `audit-events` receives nothing in Phase 2.
-- **Dead letters** (spec p1/05 Q30, decided here: split like the outbox). `event_dead_letter`
-  (tenant table, tenant events; spec 02's `tenant_isolation` policy; FK to `tenant` `ON DELETE
-  RESTRICT`, the tenant-deletion job deletes its rows) and `platform_event_dead_letter` (platform
-  table), each with spec p1/05's sketched columns and `UNIQUE (consumer, stream, stream_seq)`.
-  `kn events dead list|replay <id>|discard <id>` lists both, as `kn outbox dead` does (spec p1/05
-  CLI; the all-in-one `kn` embeds kn-core's command).
-- **Metrics.** `kn.events.consumer.*` (spec p1/05), plus an alert when `kn-core-audit-writer`'s
-  pending count stays above 10,000 or its oldest pending message is older than 1 hour.
+`KN_AUDIT` has one durable pull consumer `kn-core-audit-writer`, explicit ack, multiple Core
+workers, WorkQueue retention, FileStorage, max_age0/no message-count expiry and DiscardNew
+at bounded configured bytes. These require an explicit migration-owned stream declaration/
+startup check like07, not the generic TTL stream helper. A full broker refuses publication;
+source pending work remains.7-day TTL/automatic eviction is removed: an alert is not durability.
+Future flow consumers need a separately reviewed fanout contract; they cannot consume this
+writer's unique WorkQueue copy or retroactively rely on its already-acked work.
+
+The source periodically sends a bounded authenticated **read-only receipt lookup** to Core,
+scoped by tenant+source+eventId+digest. Core answers STORED only for its committed matching
+writer receipt; missing/pending is not acceptance. The source deletes its pending payload
+only after that answer in a source transaction. Lost replies retry identically; missing receipt
+causes supervised re-publication with the same eventId after backoff, even if the broker
+previously acknowledged. NATS de-duplication may delay the retry but cannot replace SQL proof.
+No endpoint creates receipts, forces handlers, advances ACKs or accepts a caller-selected success.
+Shared internal authentication is the current trusted-service boundary, not per-service identity;
+scoped credentials remain Phase4. Define closed request counts/byte limits/timeouts in protocol.
+
+Writer processing: validate full envelope, payload and versioned details; parse the subject's
+exact tenant/platform token and event-type suffix, cross-check header/envelope/actor IDs,
+catalog scope and audit flag. Existing SDK check_tenant alone does not parse subject tenant.
+Use typed producer construction and semantic actor/null invariants; do not require historical
+users/targets still exist or are currently eligible. For tenant events use one TenantTx;
+platform events one labelled PlatformTx. Insert audit row AND compact durable receipt
+(eventId+scope+producer+digest, and coalescing window/phase uniqueness if applicable) atomically,
+then commit, then ACK. Identical replay returns existing receipt; mismatched digest/scope fails
+without overwrite. No normal write pipeline/history/realtime event for this immutable log insert.
+
+Malformed/permanently unknown events move to durable tenant/platform dead letters before ACK;
+transient storage, unavailable catalog/bootstrap/resync and handler failures NAK with bounded
+backoff/lease heartbeat. Exhausted delivery moves durable failure evidence, not silent success;
+source pending evidence remains until a STORED receipt. Operator replay preserves identity/digest,
+is authorized and emits its own safe operator trail. No service acquires Core RPC/another pool
+connection while holding an Identity user transaction. Reuse existing07 lease/fencing lessons;
+this is not the platform's first durable worker anymore.
+
+Receipts contain no raw login/address/user-agent/payload. Retention may remove stored PII rows
+but must retain compact event/digest tombstones so an old retry cannot resurrect expired PII.
+**No online receipt/tombstone or phase-dedup GC in Phase2.** These compact rows are append-only,
+including after payload retention, producer restarts, tenant deactivation and broker replay.
+Do not TTL/delete them because an individual producer currently reports no pending work.
+The backlog/queue/window bounds above do NOT bound cumulative dedup state; its storage cost
+is proportional to accepted unique events and must be capacity-planned, measured and alerted.
+Capacity exhaustion applies Q5's common503 admission, never silently discards dedup evidence.
+A future maintenance/deletion design needs separately reviewed fencing of every old producer,
+pending source, broker/DLQ replay and restore generation; no safe online GC mechanism is claimed
+here and Phase2 has no operator command that clears this ledger to recover disk space.
+A duplicate arriving after row retention is acknowledged as previously stored, never reinserted.
+Dead-letter list exposes safe metadata only; replay/discard are explicit operator actions.
+
+Supported durability assumes PostgreSQL fsync/full_page_writes and synchronous_commit on,
+flush-honoring persistent storage, and no asynchronous failover losing acknowledged commits.
+Verify these before advertising durable audit. Pinned NATS2.11.9 PubAck may precede fsync;
+source-SQL pending records deliberately survive that broker-loss case. Source/writer SQL media
+loss, historical snapshot rollback and Byzantine infrastructure are outside transparent recovery;
+restore requires fenced operator recovery, never silently recreating empty pending/receipt state.
+DB or disk capacity exhaustion fails new audited actions503; it does not drop committed rows.
+Edge pre-intake memory and volatile coalesced repeat counts remain the EXPLICIT loss boundaries.
+
+Partitioning provides per-source/key relay ordering only, not global commit order across Core
+and Identity. Presentation sorts `(occurredAt,id)` deterministically; stronger causal claims
+need a separate common sequence. Metrics cover source pending age/bytes, receipt age, work lag,
+backpressure, coalesced lost repeats, conflicting replay and durable dead letters; alerting
+is operational evidence, never a substitute for retention or commit proof.
 
 ### Storage
 
@@ -387,13 +483,13 @@ It is served by the generic record API (spec p1/08, as slice 40 makes it JSON:AP
 types (`filter[category][eq]=sign-in`, `filter[user][eq]=<id>`, `filter[occurredAt][gte]=…`,
 `filter[severity][eq]=warning`), `sort` (the pages use `-occurredAt`), `page[number]`,
 `page[size]`, sparse fieldsets and, from slice 03, `include=actor,user`. A write answers `403
-READ_ONLY_COLLECTION` (spec p1/08 stage 6). A caller without `MANAGE_USERS` gets `403 FORBIDDEN`.
+READ_ONLY_COLLECTION` (spec p1/08 stage 6). A caller without MANAGE_USERS AND without an explicit14 Read object grant gets403.
+The existing Cedar compiler is authoritative; no extra hardcoded permission gate may override it.
 Login history is `GET /api/audit-events?filter[category][eq]=sign-in&sort=-occurredAt`, and a
 user's sign-in history adds `filter[user][eq]=<id>`.
 
 Read paths (README → Every read path): list, get, `include` of `actor` and `user` (the users
-collection's own read rules apply to the included users). The record authorization of slices 14,
-24 and 25 covers this collection like any other when it lands: a profile grant on `audit-events`
+collection's own read rules apply to the included users). Current14 authorization already covers this collection;24/25 extend it later: a profile grant on `audit-events`
 can replace `MANAGE_USERS` for a tenant that wants a dedicated auditor.
 
 **The platform log.** `GET /api/admin/audit-events` and `GET /api/admin/audit-events/{id}` (kn-core,
@@ -410,7 +506,8 @@ rule 2). The page for it joins slice 19's platform pages (Follow-ups).
 ### Pages
 
 Two `ui-routes` rows in core's package (data; no page code), setup category `administration`,
-`permissions` `[MANAGE_USERS]`, both on the shell's `kn.record-list` (`@kn/blocks` `RecordList`):
+visibility bound to current effective Read capability for audit-events (MANAGE_USERS fallback
+OR explicit14 object Read grant), both on the shell's `kn.record-list` (`@kn/blocks` `RecordList`):
 
 | `name` | `path` | `title` | Params beyond `collection: "audit-events"` |
 |---|---|---|---|
@@ -427,11 +524,23 @@ bundle code from 09a on).
 
 ### Settings
 
+All new defaults below are technical recommendations awaiting root review, not approved service
+limits or measured throughput. Source admission/backlog settings apply before lookup and follow
+normal coherent startup/ConfigChanged guards; no request reads a setting from a stale snapshot.
+The default coalescing window remains300s. The disposable HTTP fixture configures10s through
+normal settings writes BEFORE producer startup/restart and uses the normal readiness barrier;
+it does not mutate values immediately before an attempt and hope a broadcast already arrived.
+
+
 | Key | Owner | Schema | Default | Scopes | Use |
 |---|---|---|---|---|---|
 | `audit.retention-days` | core | integer 30–3650 | 365 | platform, tier, tenant | how long audit rows are kept; read by Phase 3's `audit-retention` job type. Rows accrue until then (README design call 5's rule for record versions) |
-| `events.stream.kn-audit.max-age-ms` | core | spec p1/05's per-stream schema | 604800000 | platform | `KN_AUDIT` max age |
+| `audit.queue.max-bytes` | core | integer1048576–4294967296 | 268435456 | platform | migration-owned WorkQueue DiscardNew bound; no TTL eviction |
 | `events.stream.kn-audit.duplicate-window-ms` | core | as above | 120000 | platform | |
+| `audit.producer.events-per-second` | core/shared producers | integer10–100000 | 500 | platform | bounded source admission, measured before account lookup |
+| `audit.producer.burst-events` | core/shared producers | integer2–200000 | 1000 | platform | must cover two-event lockout transition |
+| `audit.producer.bytes-per-second` | core/shared producers | integer4096–16777216 | 1048576 | platform | checked canonical payload capacity reservation |
+| `audit.pending.max-bytes` | core/shared producers | integer1048576–4294967296 | 536870912 | platform | transactional source backlog bound, reserve worst-case before action |
 | `events.consumer.*` | core | spec p1/05 → Settings (handler timeout, ack wait, max deliver, nak delay) | spec p1/05's | platform | the work consumer |
 | `identity.audit.coalesce-seconds` | kn-identity | integer 10–3600 | 300 | platform | Coalescing |
 | `edge.audit.coalesce-seconds` | kn-edge | integer 10–3600 | 300 | platform | Coalescing |
@@ -451,13 +560,80 @@ event replaces keep their information under the new name (`pat.created` keeps it
 telemetry lines of "What is an audit event" stay as they are. Operators' log pipelines see every
 security action as before.
 
-### Migration (Phase 7)
+### Producer/atomicity and privacy proof obligations
 
-The converter copies today's `security_audit_log` rows (all `LOGIN_SUCCESS`, F1) into
-`audit_event` as `sign-in.succeeded` with `details` `{"method": "api-activity"}`, actor and user
-the row's user, `client` from `ip_address` and `user_agent`, and `occurred_at` from `created_at`.
-`login_history` is not copied: it holds the same events (F1); its geolocation columns have no
-Kelta Next field. Log-line history stays in Loki.
+All21 catalog jobs remain required. Before runtime merge, a checked matrix names the exact
+production entry, typed Actor provenance, transaction and pending-delivery commit for each:
+Core PAT self/admin/revoke/deactivation, user profile/status (API, batch, import, package,
+revert, cascade, provisioning), tenant create/status and grants/revoke/bootstrap; Identity
+password/direct/browser/forced sign-in, failure count/lock transition, session end/reuse,
+password self/forced/bootstrap, legacy/manual claim mint/redeem/revoke/failure and reset.
+Every no-op or rollback is explicitly classified; a validator being called is not proof a
+change committed. Source tests inject failure before/after every mutation/enqueue/commit.
+
+Identity failure counting must return typed reason and unlocked→locked transition under the
+same UserLock before credential rows; enqueue sign-in.failed and account.locked before its
+commit. Do not append an audit transaction after the current internal count_failure commit.
+Known/unknown/locked/no-credential must remain indistinguishable at the public failure boundary;
+503 overload/storage states apply before account lookup uniformly. The exact stage of
+sign-in.succeeded is **accepted credential/proven sign-in step**, including forced-change
+continuation; it is not a promise that a later authorization code/token delivery succeeded.
+Its details records forcedChange explicitly. Existing-session SSO without password is not
+another password-check event. Required tests cover later code/session failure and no premature
+usable session on SQL/audit rollback. Preserve the actual safe orphan-KV-session cleanup model.
+
+SQL audit is atomic with SQL grant/credential/link/count state, not KV/SMTP. KV session purges
+may log users out even if later SQL/audit rolls back; document/test that safe partial outcome.
+Count sessions/grants from actual mutation results under the existing procedure, not a later
+RPC/count. Reuse17's user/metadata fence contract when it lands, never an inverted second lock.
+The caller must not hold a scarce transaction while calling Core for labels/grant observations;
+all-in-one pool capacity1 is a required real test.
+
+Edge access.denied means an actual current14 route-policy false decision, with verified current
+caller binding. Upstream Core object403s, read-only errors and disconnected/stale503s are NOT
+Edge route denials. If Core object denial review is wanted later, add a typed Core producer
+explicitly; do not classify arbitrary response codes as Cedar evidence. Metadata histories
+remain separate; current events catalog must define which private work/control events it lists,
+including07 notify work. The old five non-audit entries are not a completeness proof.
+
+Payload constructors validate actor/scope/tenant/null relationships and bounded exact UTF-8
+bytes, with strict schemas and no generic JSON details accepted from API callers. No password,
+credential hash, token, claim URL or credential-source secret is copied. Submitted login/UA/
+PAT names are explicitly untrusted display data and may contain a caller-pasted secret; no
+honest mechanism can guarantee arbitrary free text never resembles one. Q4 is the bounded
+login PII choice, not permission to serialize password fields. Sanitize controls, render escaped,
+never dump rejected payload/DB errors, and keep security tracing to safe IDs/codes. User-agent
+limit512 means BYTES at a character boundary; schema maxLength alone is not sufficient.
+
+Retention access/erasure covers source pending payload, broker, dead letters, audit rows and
+retained diagnostics separately. Phase2 does not yet execute the proposed Phase3 row-retention
+job, so Q3's365days is a future policy, NOT a current erasure SLA. Compact receipt tombstones
+outlive payload retention to prevent resurrection; they contain opaque ids/digests only.
+Every surface needs secrets/PII-safe tooling and explicit operational documentation.
+
+Catalog contracts are versioned/backward compatible: delayed/replayed event details remain
+valid under the event's recorded schema version; a new tenant registry snapshot cannot rewrite
+old meanings/category/severity or dead-letter a valid old event. Unknown temporary registry
+state is unavailable/retryable. No request-side schema compile or last-good authorization fallback. Wire provenance uses
+required closed `Kelta-Audit-Producer` and `Kelta-Audit-Schema-Version` outbox headers, included
+with the canonical typed envelope in the SHA-256 receipt digest. This is trusted-service
+provenance, not caller authorization or cryptographic per-service authentication. Protocol
+specifies deterministic typed serialization (normalized timestamps, fixed fields/ordering,
+checked exact numbers), and golden bytes/digests; arbitrary JSON serialization is not a digest
+contract. Missing headers/unsupported versions cannot be accepted by guessing a producer.
+Phase7 migration must use a separate explicitly cataloged historical-activity event contract;
+`sign-in.succeeded` does not allow method api-activity and must not mislabel API activity as a
+real sign-in. Migration details remain a Phase7 follow-up, not an executable current promise.
+
+### Technical contract changes requiring protocol-first review
+
+Protocol35 is not implementation approval. Amend its intake OpenAPI to the explicit retry-once/
+drop-new bounded Edge policy, add503/partial-group semantics and exact replay digest rules.
+Add the source pending/receipt schemas and bounded authenticated read-only receipt lookup,
+coalescing first/closed details with stable identities, WorkQueue no-expiry configuration,
+per-source capacity settings, schema version and semantic actor/scope tests. Do not change
+protocol silently from a consumer implementation. These are technical proposals still awaiting
+root review; no Craig Q1–Q5 approval or runtime permission is inferred.
 
 ## 2. Behavior to keep
 
@@ -480,14 +656,15 @@ Kelta Next field. Log-line history stays in Loki.
 | C2 | Sign-in history records sign-ins when they happen (kn-identity), successes and failures (with a reason) and lockouts, not the first API request per 30 minutes. | yes | F1, F2: today's "login history" is API activity and never shows a failure |
 | C3 | One log: no `login_history` table, no `security-audit-logs` or `login-history` routes; sign-in history is `audit-events` filtered by category `sign-in`. | yes: paths and shapes | README → Cut or merged (Q1c) |
 | C4 | Every audit event is stored through the transactional outbox, in the transaction of its action (core, identity) or of core's intake (edge); the writer stores it once. | no | Rule 8; today's insert is outside any business transaction and swallows errors (`LoginTrackingFilter.java:108-117`) |
-| C5 | Reading the log needs `MANAGE_USERS` (Q1). | yes: `403` for others | F4: today any `API_ACCESS` caller reads every user's addresses |
+| C5 | Reading uses current14 object Read grant OR the Q1 permission fallback. | yes: `403` for others | F4: today any `API_ACCESS` caller reads every user's addresses |
 | C6 | Signed-in callers refused at the edge are audit events (`access.denied`, coalesced); unauthenticated refusals stay log lines and metrics. | yes | The tenant admin can see who tried what; volume stays bounded (Coalescing) |
 | C7 | Repeated failures an attacker can repeat are coalesced into one event per window with a `repeats` count. | yes | The log cannot be flooded |
 | C8 | Platform actions (tenant create and status, platform-admin grants) are durable rows in a platform log that platform admins read (`/api/admin/audit-events`), not only log lines. | yes: new route | Spec p1/06 C26 asked for a trail that outlives the 24 h event |
 | C9 | No geolocation fields (`geo_*`). | yes | `edge.geo` is `later`; `client` has room for it |
 | C10 | `audit.retention-days` (default 365) bounds the log once Phase 3's sweep exists. | operators: yes | Today rows are kept forever; a setting, not a constant (rule 1) |
 | C11 | The audit row's actor is never another tenant's user id: a platform admin acting in a tenant is `actorType` `platform-admin` with no id. | yes | Spec p1/06 C26 |
-| C12 | Slice 11 builds the first work consumer and decides spec p1/05 Q30 (split dead-letter tables), not slice 32. | no | The writer needs it, and slice 11 is wave 1 |
+| C13 | Audited Core/Identity actions may now answer503 for audit persistence or reserved-capacity failure; Edge's existing denial answer is unchanged. | yes | Explicit Q5 product choice; durable evidence cannot be guaranteed while silently dropping on full storage |
+| C12 | Slice11 adds the audit worker/receipt lifecycle and split durable dead letters, reusing current07 worker lessons. | no | The writer needs it, and slice 11 is wave 1 |
 
 ## 4. Not ported
 
@@ -504,7 +681,7 @@ Kelta Next field. Log-line history stays in Loki.
 
 ### Questions for Craig
 
-- **Q1. Who reads a tenant's audit log?** Today anyone with `API_ACCESS` (F4). *Recommendation:*
+- **Q1. Who reads a tenant's audit log by permission fallback?** Today anyone with `API_ACCESS` (F4). *Recommendation:*
   `MANAGE_USERS` (the readPermission of `audit-events` and the pages), the permission of the people
   who act on what the log shows (users, tokens, sign-in links). Alternatives: `VIEW_SETUP` (wider:
   every setup viewer sees every user's addresses), or a new `VIEW_AUDIT_LOG` permission entry
@@ -521,18 +698,32 @@ Kelta Next field. Log-line history stays in Loki.
   it (at most 320 characters, coalesced, readable only with Q1's permission, removed by
   retention).
 
+- **Q5. May an audited Core/Identity action fail503 when its audit capacity or durable storage
+  is unavailable?** This changes the original preserve-answers premise and affects sign-in,
+  credentials and admin writes. *Recommendation:* yes: the shared pre-lookup audit availability
+  gate and reserved-capacity protocol fail503 without committing a mandatory audited action;
+  keep the existing public reason/floor contract and unchanged5ms timing oracle. Edge reports
+  remain explicitly best-effort and never change an already-decided denial. This availability
+  cost is a product choice, NOT covered by approving Q1–Q4 or by technical D calls. Alternative:
+  preserve successful/failed answers during audit outage by accepting an explicitly bounded-loss
+  audit product with visible gaps, requiring a separately reviewed revision of the durability/
+  atomicity promises and tests. Finite storage cannot guarantee both uninterrupted actions and
+  lossless audit under an unbounded outage. No implementation may silently choose that alternative.
+
 ### Design calls (recommended; the reviewer may overturn)
 
 - **D1. One log, one stream, one writer.** Every producer emits the same envelope to `KN_AUDIT`
   through an outbox; core alone stores. The alternative, each service writing its own table,
   splits the read API and the retention, and kn-identity writes no core table (spec p1/09a).
-  The stream also gives Phase 3's flows audit events to trigger on, with no new publisher.
-- **D2. The edge reports to core; it does not publish to NATS.** Rule 8 holds for every message on
+  Phase3 flows require an explicit separately reviewed fanout after this durable writer boundary.
+- **D2. The edge reports to core; it does not publish to NATS.** Protocol35 retry-until-full/
+  drop-oldest wording must change to retry-once/drop-new to match this proposal; no runtime
+  consumer ships until that explicit contract correction merges. Rule 8 holds for every message on
   the stream (each leaves an outbox), the edge needs no publish permission, and the batching
   pattern is p2/01's `last-used` report. The cost is the edge's memory as a loss window, stated in
   Edge reports.
-- **D3. Coalescing at the producer**, per process, first occurrence at once and a repeat count at
-  the window's end. Exact cross-process counts would need shared state (NATS KV) for a number that
+- **D3. Coalescing at the producer**, with commit-aware windows, stable first/closed phases,
+  bounded capacity admission and a repeat count at the window's end. Exact cross-process counts would need shared state (NATS KV) for a number that
   only has to show "this happened a lot"; the per-process count is honest about being a lower
   bound per window.
 - **D4. A `log` collection on the generic record API**, not a custom endpoint: filters, sort,
@@ -542,7 +733,7 @@ Kelta Next field. Log-line history stays in Loki.
 - **D5. One catalog list in kn-protocol, loaded by core in Phase 2.** The YAML already is the
   event contract; core's package records are generated from it and checked. Module packages own
   their entries from Phase 4.
-- **D6. Spec p1/05 Q30: split dead-letter tables** (`event_dead_letter` tenant,
+- **D6. Spec p1/05 Q30: split durable dead-letter tables** (`event_dead_letter` tenant,
   `platform_event_dead_letter` platform), the same tenancy split as the outbox, which the Phase 1
   review leaned to. The writer handles both kinds of event.
 - **D7. Pages are data**: two `ui-routes` rows on `kn.record-list`, plus two generic props
@@ -550,8 +741,8 @@ Kelta Next field. Log-line history stays in Loki.
 - **D8. The account and the actor are separate fields** (`user`, `actor`), so one filter
   (`filter[user]`) answers "what happened to this account" for sign-ins, tokens and admin changes
   alike.
-- **D9. `KN_AUDIT` keeps 7 days**, unlike the 24 h of the other streams: it is the writer's buffer,
-  and an audit event lost to a long outage cannot be rebuilt.
+- **D9. Unprocessed audit work does not expire.** Source SQL pending records plus durable Core
+  receipts preserve transfer across broker loss; bounded WorkQueue DiscardNew protects old work.
 - **D10. Platform log behind its own route.** Platform rows have no tenant, so the tenant record
   API cannot serve them; the route admits a fixed, small parameter set. Its page is slice 19's.
 
@@ -564,8 +755,7 @@ Kelta Next field. Log-line history stays in Loki.
   `rate-limit.exceeded` entry is one row and the edge's existing reporter.
 - **19**: the platform log page (`/api/admin/audit-events`) beside the tenants page; the setup
   audit trail stays the metadata history.
-- **32**: reuses this slice's work consumer and dead-letter tables (README's "first work consumer"
-  moves here).
+- **32**: may reuse the reviewed worker/dead-letter mechanisms;07 already has production work.
 - **34**: the user page's sign-in history tab as a `detail.tab` slot assignment of the
   `core.login-history` list filtered by the record's id.
 - **Phase 3**: the `audit-retention` job type (reads `audit.retention-days`); flows triggered by
@@ -601,13 +791,46 @@ Black-box cases are Kelta Next cases tagged `forSlice('p2/11')`.
 | C5 | `acceptance/ui/tests/admin/security-audit.spec.ts › a member cannot open the security audit log` | Kelta Next suite |
 | C4 | `kn_audit::tests::enqueue_writes_envelope_subject_and_key` (golden); kn-core `audit::it::rolled_back_action_leaves_no_event`; kn-identity `audit::it::sign_in_event_commits_with_the_failure_count` | unit, integration |
 | C4 | `audit_writer::it::duplicate_event_is_stored_once`; `::unknown_type_is_dead_lettered`; `::non_audit_type_is_dead_lettered`; `::tenant_mismatch_is_discarded`; `::platform_event_goes_to_the_platform_table` | kn-core integration |
+| C13,Q5 | `audit::it::capacity_unavailable_before_lookup_has_uniform_503`; `::audit_persistence_failure_rolls_back_action`; `::edge_report_loss_preserves_original_denial`; existing failure-timing5ms oracle under first/coalesced/known/unknown/full-capacity states | Required Core/Identity/Edge fault tests, unimplemented/unrun |
 | C12 | `kn_nats::work::it::*` (spec p1/05 R16, R17, C18: redelivery, nak delay, handler timeout, last delivery dead-letters and acks, durable keeps its position) | kn-sdk-rust integration |
 | C7 | kn-identity `audit::coalesce::tests::first_at_once_repeats_at_window_end`, `::wrong_password_never_coalesced`, `::open_keys_bounded`; kn-edge `audit::coalesce::tests::*` | unit |
 | Equal timing | kn-identity `identity_password::it::failure_timing_is_equal` extended: stored and coalesced unknown-login failures within 5 ms of each other's median | kn-identity integration |
 | D2 | kn-edge `audit::reporter::tests::flushes_on_interval_and_batch_max`, `::retries_once_then_drops_and_counts`, `::buffer_full_drops_and_counts`, `::flushes_on_shutdown`; kn-core `audit::intake::it::refuses_type_without_edge_producer`, `::skips_unknown_tenant`, `::retried_batch_stores_once` | unit, integration |
-| R7 | kn-identity: no event on the PAT or service-user paths (`audit::tests::service_user_has_no_sign_in_event`); the edge reports no `access.denied` for an anonymous refusal (`audit::tests::anonymous_refusal_not_reported`) | unit |
+| R7 | kn-identity: no sign-in-success event for PAT/service-principal API access (`audit::tests::service_api_token_has_no_sign_in_succeeded_event`); actual failed credential attempts remain auditable; the edge reports no `access.denied` for an anonymous refusal (`audit::tests::anonymous_refusal_not_reported`) | unit |
 | R8 | kn-edge `audit::reporter::tests::core_down_never_delays_the_answer` | unit |
 | C11 | kn-identity `audit::tests::platform_admin_actor_has_no_ids_in_tenant_event` | unit |
+
+### Mandatory revised fault/security test matrix (not implemented or run)
+
+- Source first-window reserve rollback/concurrent first attempts, failed first enqueue, repeat
+  rollback, crash/recovered lostRepeats summary, eviction and deadline setting changes.
+- Unique-login/IP/UA/target flood at maximum cardinality: exact event/byte/backlog bounds,
+  first/closed phase uniqueness, common503 gate before account lookup, unchanged public
+  reason/timing contract and no dropped committed mandatory actions.
+- Action+pending+outbox SQL rollback; locked lower sequence vs later commit; two services and
+  two partitions; no global-order inference. Broker PubAck then data loss/restart must recover
+  from pending SQL; writer store then crash before ACK/receipt reply; duplicate/conflicting
+  event IDs; row retention followed by old replay never resurrects payload. Include SQL action rollback
+  before/after receipt publication, source restarts from old pending state AFTER retention,
+  repeated broker/DLQ replay and an old producer continuing after a newer cohort starts;
+  append-only event/phase tombstones must prevent reinsertion every time. Unsupported historical
+  database rollback stays fenced unavailable, never recreates empty dedup state. Measure
+  cumulative receipt growth; do not claim durable dedup storage is bounded by the live backlog.
+- Partial tenant intake commit/503/retry; full broker DiscardNew; unavailable registry vs poison
+  schema; durable dead-letter+replay/discard authority; source media/rollback recovery closure.
+- Current14 object-only auditor + no grants, list/get/count/filter/sort/sparse/include scopes,
+  read-only protection even CRUD grants, wrong tenant, current grant/profile revocation and
+  disconnected/gap503; platform log current-grant and query grammar, pool1 both topologies.
+- All21 producer paths, lockout once under concurrent attempts, session/KV safe partial effects,
+  actual proxy client-IP trust, actor tenant/scope substitution, UTF-8 bytes, payload-size limits,
+  all secret-bearing response/outbox/broker/DLQ/log/artifact canaries and cleanup failures.
+
+Public draft tests are only executable proposed requirements. Closed-window summary visibility
+is a causal producer completion barrier; tests must wait for that matching event rather than
+sleep briefly and infer no future work. Positive UI tests must create selected current evidence
+and wait for its durable row before navigation. All required fixtures fail when absent once11
+is selected; zero selected skips, both topologies and exact candidate provenance remain mandatory.
+No fault result is claimed by typecheck/discovery.
 
 ## 7. Contracts touched
 
@@ -621,7 +844,11 @@ Black-box cases are Kelta Next cases tagged `forSlice('p2/11')`.
   - `schemas/core/audit-event.v1.schema.json`: the `audit-events` and `platform-audit-events`
     resources;
   - `openapi/core/audit.yaml`: `GET /api/admin/audit-events`, `GET /api/admin/audit-events/{id}`;
-  - `openapi/internal/audit.yaml`: `POST /internal/audit-events`;
+  - `openapi/internal/audit.yaml`: corrected retry/drop/503/partial intake semantics;
+  - bounded internal receipt-lookup schema/OpenAPI: tenant/source/eventId/digest request and
+    STORED/missing result, read-only authenticated, no advance/drain/force-success operation;
+  - required audit producer/schema-version headers and canonical digest golden bytes;
+  - coalescing first/closed phase/window schema and compact non-PII receipt/tombstone contract;
   - `asyncapi/internal.v1.yaml`: `KN_AUDIT` and its subjects;
   - kn-edge's package: the four `edge.audit.*` settings; kn-identity's package:
     `identity.audit.coalesce-seconds`.
@@ -629,7 +856,8 @@ Black-box cases are Kelta Next cases tagged `forSlice('p2/11')`.
   rows and the detail route, `audit.retention-days`, `events.stream.kn-audit.*`, `events.consumer.*`
   setting definitions; the migration (`audit_event`, `platform_audit_event`, `event_dead_letter`,
   `platform_event_dead_letter`); `kn events dead`.
-- **kn-sdk-rust**: `kn-audit`; `kn_nats::work`; `KN_AUDIT` in the stream list.
+- **kn-sdk-rust**: `kn-audit`; shared work/receipt dispatch mechanisms as reviewed; explicit
+  migration-owned KN_AUDIT WorkQueue configuration, not generic TTL stream defaults.
 - **kn-sdk-web**: `RecordList` `defaultSort` and `fixedFilters`.
 - No new error code.
 
@@ -641,6 +869,23 @@ Black-box cases are Kelta Next cases tagged `forSlice('p2/11')`.
 - kn-dev `CLAUDE.md`: `kn events dead` beside `kn outbox dead`; the `kn` binary embeds it.
 - `specs/p1/05-outbox-events.md` Q11 and Q30: built and decided by slice p2/11.
 - `specs/p2/01-pats.md` → `security` log lines: done by p2/11.
-- README: slice 11's spec link; the first work consumer moves from 32 to 11.
+- README: slice11 spec link and actual07/11 worker ownership; no stale first-consumer claim.
 - Inventory: both rows' notes name this spec; they turn green when the cases pass.
 - This status line.
+
+### Local technical-revision validation (2026-11-03)
+
+API and UI TypeScript typechecks passed. Discovery lists15 audit API cases and3 audit UI cases
+(plus2 UI auth setup prerequisites). No new test count, live execution, runtime fault success,
+Craig approval or independent security approval is claimed. All21 original audit jobs remain
+in the catalog/test obligations. Revised protocol, producer/backpressure/receipt mechanisms,
+pre-start10s fixture wrapper, complete producer matrix and fault suites remain unimplemented.
+Root reviewed local coherence and authorized a draft technical-review PR only. Q1–Q5 and
+independent security review remain pending; no spec approval, merge or runtime work is authorized.
+
+Root correction validation: four actual pagination-guard canaries passed. A selected11 run with
+its platform fixture deliberately absent failed (one failure, zero skips); the corresponding
+Phase1 later-slice run remained one excluded/skipped case without fixture access. These are
+local harness guard checks, not deployed audit behavior. API/UI typechecks and18-case discovery
+remain unchanged. Explicit Q5/C13, append-only/no-online-GC Phase2 dedup cost and old-producer/
+retention/rollback fault obligations require review alongside the other technical corrections.

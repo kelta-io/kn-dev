@@ -30,10 +30,11 @@ import {
   deactivateUser,
   expectError,
   gateOnTenancySlices,
+  slicesBuilt,
+  TENANCY_SLICES,
   grantPlatformAdmin,
   isRecord,
   member,
-  need,
   needIssuerBase,
   ownTenantId,
   platform,
@@ -48,10 +49,13 @@ import {
   type Client,
   type Resource,
 } from '../support/tenancy';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
+import { nextAuditPage } from '../support/audit-pagination';
+import { registerRunSecret } from '../support/run-secrets';
+import { adminRead } from '../support/audit-settings';
 
 // Phase 1's slices this suite needs; slice p2/11 itself is each describe's forSlice('p2/11').
-gateOnTenancySlices();
+if (!sliceBuilt('p2/11')) gateOnTenancySlices();
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
@@ -84,12 +88,34 @@ const AUDIT_ENTRIES: Readonly<Record<string, readonly [string, 'info' | 'warning
   'platform-admin.revoked': ['platform', 'warning', 'platform'],
 };
 
+/** Once11 is selected, fixture absence is failure, never a selected skip. */
+function required<T>(value: T | null, reason: string): T {
+  if (value === null) throw new Error(reason);
+  return value;
+}
+
 const madeUsers: string[] = [];
+// The disposable11 fixture sets both real settings to10 BEFORE candidate producer startup.
+// This read verifies the fixture; first/closed event identities below prove actual source policy.
+test.beforeAll(async ({ request }) => {
+  if (!slicesBuilt(...TENANCY_SLICES)) throw new Error('selected p2/11 requires its Phase1 prerequisites');
+  const operator = required(platform, WAITS.platform);
+  required(member, WAITS.member);
+  required(tenantB, WAITS.tenantB);
+  for (const name of ['API_BASE_URL', 'API_TOKEN', 'OIDC_ISSUER_BASE']) {
+    if (!process.env[name]?.trim()) throw new Error(`p2/11 requires ${name}`);
+  }
+  for (const key of ['identity.audit.coalesce-seconds', 'edge.audit.coalesce-seconds']) {
+    expect((await adminRead(request, operator, key)).value, `pre-start audit fixture ${key}`).toBe(10);
+  }
+});
 
 test.afterAll(async ({ request }) => {
+  const failures: unknown[] = [];
   for (const id of madeUsers.splice(0)) {
-    await deactivateUser(request, id);
+    try { await deactivateUser(request, id); } catch (error) { failures.push(error); }
   }
+  if (failures.length) throw new AggregateError(failures, 'audit fixture cleanup failed');
 });
 
 async function sleep(ms: number): Promise<void> {
@@ -111,18 +137,57 @@ async function waitFor<T>(what: string, read: () => Promise<T | null>): Promise<
   }
 }
 
-/** `GET /api/audit-events` with the given filters (`field` → `eq` value), newest first. */
+/** Exhaust the actual next links, preserving the exact tenant resource and query. */
 async function listEvents(
   request: APIRequestContext,
   filters: Record<string, string>,
   client: Client = admin,
-  extra = '',
 ): Promise<ApiResult> {
   const query = Object.entries(filters)
     .map(([field, value]) => `filter[${field}][eq]=${encodeURIComponent(value)}`)
-    .concat(['sort=-occurredAt', 'page[size]=100'])
-    .join('&');
-  return call(request, client, 'GET', `/api/audit-events?${query}${extra}`);
+    .concat(['sort=-occurredAt', 'page[size]=100', 'page[number]=1']).join('&');
+  const base = new URL(`${client.base}/`);
+  const exactPath = `${base.pathname}api/audit-events`;
+  const original = new URL(`${base.origin}${exactPath}?${query}`);
+  let url = original;
+  let number = 1;
+  const all: Resource[] = [];
+  const seenRows = new Set<string>();
+  const visited = new Set<string>();
+  let first: ApiResult | undefined;
+  for (;;) {
+    const canonical = JSON.stringify([...url.searchParams.entries()].sort());
+    if (visited.has(canonical)) throw new Error('audit pagination loop');
+    visited.add(canonical);
+    const path = url.pathname.slice(base.pathname.length - 1) + url.search;
+    const page = await call(request, client, 'GET', path);
+    if (!first) first = page;
+    expect(page.status).toBe(200);
+    const rows = resourcesOf(page);
+    const meta = isRecord(page.body.meta) ? page.body.meta : {};
+    const paging = isRecord(meta.page) ? meta.page : {};
+    expect(paging.number).toBe(number);
+    expect(paging.size).toBe(100);
+    for (const field of ['total', 'totalPages']) {
+      expect(Number.isSafeInteger(paging[field]) && Number(paging[field]) >= 0).toBe(true);
+    }
+    for (const row of rows) {
+      if (seenRows.has(row.id)) throw new Error('audit pagination repeated a resource');
+      seenRows.add(row.id); all.push(row);
+    }
+    const links = isRecord(page.body.links) ? page.body.links : {};
+    expect(links).toHaveProperty('next');
+    if (links.next === null) {
+      expect(number).toBe(Math.max(1, Number(paging.totalPages)));
+      expect(all.length).toBe(paging.total);
+      return { ...first, body: { ...first.body, data: all } };
+    }
+    if (typeof links.next !== 'string' || !links.next) throw new Error('invalid audit next link');
+    expect(rows.length).toBe(100);
+    expect(number).toBeLessThan(Number(paging.totalPages));
+    const next = nextAuditPage(links.next, original, url, number);
+    url = next; number += 1;
+  }
 }
 
 /** The id a to-one relationship points at, or null. */
@@ -153,6 +218,44 @@ async function eventFor(
   });
 }
 
+/** Committed closed phases account for BOTH real attempts across any source replicas. */
+async function closedWindows(request: APIRequestContext, eventType: string, filters: Record<string, string>): Promise<Resource[]> {
+  return waitFor('all attempted observations in committed closed windows', async () => {
+    const rows = resourcesOf(await listEvents(request, { eventType, ...filters }));
+    const firsts = rows.filter(row => {
+      const window = detailsOf(row).coalescing;
+      return isRecord(window) && window.phase === 'first';
+    });
+    if (!firsts.length) return null;
+    let observations = 0;
+    const expected = new Set<string>();
+    for (const first of firsts) {
+      const opened = detailsOf(first).coalescing;
+      if (!isRecord(opened)) throw new Error('first lacks coalescing identity');
+      expect(Date.parse(String(opened.windowEndsAt)) - Date.parse(String(first.attributes.occurredAt))).toBeLessThanOrEqual(10_000);
+      const summaries = rows.filter(row => {
+        const closed = detailsOf(row).coalescing;
+        return isRecord(closed) && closed.windowId === opened.windowId && closed.phase === 'closed';
+      });
+      expect(summaries.length).toBeLessThanOrEqual(1);
+      if (!summaries.length) return null;
+      const summary = summaries[0];
+      const closed = detailsOf(summary).coalescing;
+      if (!isRecord(closed)) throw new Error('summary lacks coalescing identity');
+      expect(closed.firstEventId).toBe(first.id);
+      expect(closed.lostRepeats).not.toBe(true);
+      const repeats = detailsOf(summary).repeats;
+      expect(typeof repeats === 'number' && Number.isInteger(repeats) && repeats >= 0).toBe(true);
+      observations += 1 + Number(repeats);
+      expected.add(first.id); expected.add(summary.id);
+    }
+    expect(observations).toBeLessThanOrEqual(2);
+    if (observations !== 2) return null;
+    expect(rows.map(row => row.id).sort()).toEqual([...expected].sort());
+    return rows;
+  });
+}
+
 function detailsOf(event: Resource): Record<string, unknown> {
   return isRecord(event.attributes.details) ? event.attributes.details : {};
 }
@@ -177,6 +280,7 @@ async function directLogin(
   password: string,
   userAgent: string,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
+  registerRunSecret(password);
   const response = await request.post(`${needIssuerBase()}/${slug()}/auth/direct-login`, {
     data: { username, password },
     headers: { 'User-Agent': userAgent },
@@ -188,6 +292,9 @@ async function directLogin(
     body = JSON.parse(text);
   } catch {
     body = {};
+  }
+  if (isRecord(body)) for (const key of ['access_token', 'id_token', 'refresh_token']) {
+    if (typeof body[key] === 'string' && body[key]) registerRunSecret(body[key]);
   }
   return { status: response.status(), body: isRecord(body) ? body : {} };
 }
@@ -216,6 +323,15 @@ async function signedInUser(
   const login = await directLogin(request, user.email, user.password, userAgent());
   expect(login.status, 'direct login of the new user').toBe(200);
   return { id: user.id, client: { label: 'a new user', base: admin.base, token: String(login.body.access_token) } };
+}
+
+function registerCredentialFields(value: unknown): void {
+  if (!isRecord(value)) return;
+  for (const [key, child] of Object.entries(value)) {
+    if (['token', 'access_token', 'refresh_token', 'id_token', 'password'].includes(key) && typeof child === 'string' && child) {
+      registerRunSecret(child);
+    } else if (isRecord(child)) registerCredentialFields(child);
+  }
 }
 
 function inDays(days: number): string {
@@ -342,31 +458,31 @@ test.describe('P2.11 sign-in events', forSlice('p2/11'), () => {
     expect((await directLogin(request, login, `Kq7${token()}x`, agent)).status).toBe(401);
     expect((await directLogin(request, login, `Kq7${token()}x`, agent)).status).toBe(401);
 
-    const event = await eventFor(request, 'sign-in.failed', null, (e) => e.attributes.actorLogin === login, {
+    const event = await eventFor(request, 'sign-in.failed', null, (e) => {
+      const window = detailsOf(e).coalescing;
+      return e.attributes.actorLogin === login && isRecord(window) && window.phase === 'first';
+    }, {
       actorLogin: login,
     });
     expect(related(event, 'user')).toBeNull();
     expect(detailsOf(event).reason).toBe('unknown-login');
 
-    // The second attempt falls in the first one's window: no second row yet (spec C7).
-    await sleep(2_000);
-    const rows = resourcesOf(await listEvents(request, { eventType: 'sign-in.failed', actorLogin: login }));
-    expect(rows.length, 'one stored event for the window; the repeat comes at its end').toBe(1);
+    // Observe the actual committed closed-window phase before counting final logical rows.
+    await closedWindows(request, 'sign-in.failed', { actorLogin: login });
   });
 
   test('reaching the lockout threshold records account.locked', async ({ playwright, request }) => {
     // spec C2; account.locked at identity.password.lockout-threshold (bounds 3–10, spec p1/09a)
     const user = await claimedUser(playwright, request);
     const agent = userAgent();
-    let locked: Resource | null = null;
-    for (let attempt = 0; attempt < 10 && locked === null; attempt += 1) {
+    const threshold = Number((await adminRead(request, admin, 'identity.password.lockout-threshold')).value);
+    expect(Number.isInteger(threshold) && threshold >= 3 && threshold <= 10).toBe(true);
+    for (let attempt = 0; attempt < threshold; attempt += 1) {
       expect((await directLogin(request, user.email, `${user.password}-wrong-${attempt}`, agent)).status).toBe(401);
-      const rows = resourcesOf(await listEvents(request, { eventType: 'account.locked', user: user.id }));
-      locked = rows[0] ?? null;
     }
-    const event = locked ?? (await eventFor(request, 'account.locked', user.id));
+    const event = await eventFor(request, 'account.locked', user.id);
     expect(event.attributes.severity).toBe('warning');
-    expect(Number(detailsOf(event).failedAttempts)).toBeGreaterThanOrEqual(3);
+    expect(Number(detailsOf(event).failedAttempts)).toBe(threshold);
     expect(Date.parse(String(detailsOf(event).lockedUntil))).toBeGreaterThan(Date.now());
 
     // While locked, the right password fails as locked.
@@ -401,7 +517,8 @@ test.describe('P2.11 core events', forSlice('p2/11'), () => {
     const minted = await call(request, me.client, 'POST', '/api/me/tokens', {
       data: { type: 'personal-access-tokens', attributes: { name, expiresAt: inDays(1) } },
     });
-    expect(minted.status, JSON.stringify(minted.body)).toBe(201);
+    registerCredentialFields(minted.body);
+    expect(minted.status).toBe(201);
     const tokenId = resourceOf(minted).id;
 
     const created = await eventFor(request, 'pat.created', me.id, (e) => e.attributes.targetId === tokenId);
@@ -415,7 +532,8 @@ test.describe('P2.11 core events', forSlice('p2/11'), () => {
     const byAdmin = await call(request, admin, 'POST', `/api/admin/users/${me.id}/tokens`, {
       data: { type: 'personal-access-tokens', attributes: { name: `${name}-admin`, expiresAt: inDays(1) } },
     });
-    expect(byAdmin.status, JSON.stringify(byAdmin.body)).toBe(201);
+    registerCredentialFields(byAdmin.body);
+    expect(byAdmin.status).toBe(201);
     const adminTokenId = resourceOf(byAdmin).id;
     const adminCreated = await eventFor(request, 'pat.created', me.id, (e) => e.attributes.targetId === adminTokenId);
     expect(adminCreated.attributes.actorType).toBe('user');
@@ -432,7 +550,8 @@ test.describe('P2.11 core events', forSlice('p2/11'), () => {
     const minted = await call(request, me.client, 'POST', '/api/me/tokens', {
       data: { type: 'personal-access-tokens', attributes: { name: `acc-p211-${token()}`, expiresAt: inDays(1) } },
     });
-    expect(minted.status, JSON.stringify(minted.body)).toBe(201);
+    registerCredentialFields(minted.body);
+    expect(minted.status).toBe(201);
     const tokenId = resourceOf(minted).id;
 
     await deactivateUser(request, me.id);
@@ -477,7 +596,10 @@ test.describe('P2.11 edge denials', forSlice('p2/11'), () => {
     expect((await call(request, caller, 'GET', '/api/users')).status).toBe(403);
     expect((await call(request, caller, 'GET', '/api/users')).status).toBe(403);
 
-    const event = await eventFor(request, 'access.denied', user.id);
+    const event = await eventFor(request, 'access.denied', user.id, row => {
+      const window = detailsOf(row).coalescing;
+      return isRecord(window) && window.phase === 'first';
+    });
     expect(event.attributes.severity).toBe('warning');
     expect(event.attributes.actorType).toBe('user');
     expect(related(event, 'actor')).toBe(user.id);
@@ -486,10 +608,8 @@ test.describe('P2.11 edge denials', forSlice('p2/11'), () => {
     expect(detailsOf(event)).toMatchObject({ method: 'GET', authMethod: 'jwt' });
     expect(detailsOf(event).repeats).toBeUndefined();
 
-    // The second denial is in the first one's window: one row now, a repeat count at its end.
-    await sleep(3_000);
-    const rows = resourcesOf(await listEvents(request, { eventType: 'access.denied', user: user.id }));
-    expect(rows.length).toBe(1);
+    // The matching closed summary is the source completion barrier, not a negative sleep.
+    await closedWindows(request, 'access.denied', { user: user.id });
   });
 });
 
@@ -539,14 +659,14 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
 
   test('a caller without MANAGE_USERS cannot read the log', async ({ request }) => {
     // spec C5, Q1: readPermission [MANAGE_USERS]
-    const standard = need(member, WAITS.member);
+    const standard = required(member, WAITS.member);
     expectError(await call(request, standard, 'GET', '/api/audit-events'), 403, 'FORBIDDEN');
     expectError(await call(request, standard, 'GET', `/api/audit-events?filter[category][eq]=sign-in`), 403, 'FORBIDDEN');
   });
 
   test("another tenant cannot read the tenant's events", async ({ playwright, request }) => {
     // spec R4: tenant isolation (RLS on audit_event)
-    const other = need(tenantB, WAITS.tenantB);
+    const other = required(tenantB, WAITS.tenantB);
     const user = await claimedUser(playwright, request);
     const event = await eventFor(request, 'claim-link.created', user.id);
     expectError(await call(request, other, 'GET', `/api/audit-events/${event.id}`), 404);
@@ -557,7 +677,7 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
 
   test('a platform-admin grant is in the platform log, and only platform admins read it', async ({ request }) => {
     // spec C8, Read API → The platform log
-    const platformAdmin = need(platform, WAITS.platform);
+    const platformAdmin = required(platform, WAITS.platform);
     const user = await newUser(request);
     const tenantId = await ownTenantId(request, admin);
     const granted = await grantPlatformAdmin(request, platformAdmin, tenantId, user.id);
@@ -583,9 +703,7 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
       // Not in the tenant's own log, and not readable by a caller without the grant.
       const tenantRows = resourcesOf(await listEvents(request, { eventType: 'platform-admin.granted' }));
       expect(tenantRows).toEqual([]);
-      if (member !== null) {
-        expectError(await call(request, member, 'GET', '/api/admin/audit-events'), 403, 'FORBIDDEN');
-      }
+      expectError(await call(request, required(member, WAITS.member), 'GET', '/api/admin/audit-events'), 403, 'FORBIDDEN');
       expectError(await call(request, platformAdmin, 'GET', '/api/admin/audit-events?filter[actorType][eq]=user'), 400, 'INVALID_QUERY');
     } finally {
       await revokePlatformAdmin(request, platformAdmin, grantId);

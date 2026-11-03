@@ -698,3 +698,21 @@ Ten HTTP cases in `tests/formulas.spec.ts` use `forSlice('p2/16')`. Typecheck an
 discovery are extraction checks; no deployed implementation pass is claimed. The permission
 case needs MEMBER_TOKEN and TENANT_B credentials. Native and shipped WASM conformance
 vectors remain implementation checks, not satisfied by the historical spike.
+
+### Slice p2/11 technical-review draft
+
+The15 API audit cases remain proposed requirements, not deployed evidence. On a disposable
+stack, prepare the actual platform settings `identity.audit.coalesce-seconds=10` and
+`edge.audit.coalesce-seconds=10` through the ordinary settings API, then restart the candidate
+producers so their normal initial settings/follower readiness barrier loads those values.
+Keep these values fixed for this suite. Do not replace the startup barrier with a sleep or
+change production defaults merely for a test. The suite verifies effective values and each
+actual first event's10s deadline; wrong/stale policy fails. Restoring the fixture's saved values
+belongs in the preparation wrapper's unconditional cleanup, including preparation/startup failure.
+The wrapper is still implementation work; no prepared/running11 stack is claimed here.
+
+Run `npx playwright test tests/audit-events.spec.ts` with11 selected and the standard tenant,
+member, second-tenant, platform and issuer fixtures. All are required once selected. Negative
+coalescing evidence uses committed first/closed-window phases (including zero-repeat summaries),
+exhausts pagination and accounts for both attempts across source replicas. It does not infer
+absence from a2s/3s sleep. Protocol additions and all listed fault tests await review/build.
