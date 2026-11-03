@@ -217,7 +217,7 @@ within the process deadline. Access-token revocation selection uses the shared b
 The service-wide body limit uses `edge.request.max-body-bytes` with URL-tenant settings and
 returns JSON:API 413 with no-store and Connection: close before OAuth/page dispatch.
 Known-tenant HTML pages use only the committed tenant display name as their escaped title;
-tenantless pages keep their generic purpose title. Claim links fall back from `ui.base-url`
+tenantless pages keep their generic purpose title. Claim links fall back from `platform.ui-base-url`
 to `platform.public-base-url`.
 
 Admin environment entry points accept service declarations through `main_with` and
