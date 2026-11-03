@@ -19,6 +19,8 @@ use tokio::net::TcpListener;
 struct SmtpSink {
     port: u16,
     messages: Arc<AtomicUsize>,
+    connections: Arc<AtomicUsize>,
+    progress: Arc<AtomicUsize>,
     body: tokio::sync::oneshot::Receiver<String>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -33,11 +35,16 @@ impl SmtpSink {
         let port = listener.local_addr().unwrap().port();
         let messages = Arc::new(AtomicUsize::new(0));
         let counted = messages.clone();
+        let connections = Arc::new(AtomicUsize::new(0));
+        let connected = connections.clone();
+        let progress = Arc::new(AtomicUsize::new(0));
+        let progressed = progress.clone();
         let (sender, body) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             let mut sender = Some(sender);
             loop {
                 let (socket, _) = listener.accept().await.unwrap();
+                connected.fetch_add(1, Ordering::SeqCst);
                 let (read, mut write) = socket.into_split();
                 let mut read = BufReader::new(read);
                 write.write_all(b"220 localhost integration SMTP\r\n").await.unwrap();
@@ -64,10 +71,13 @@ impl SmtpSink {
                     }
                     let upper = line.to_ascii_uppercase();
                     let reply: &[u8] = if upper.starts_with("EHLO ") {
+                        progressed.fetch_or(1, Ordering::SeqCst);
                         b"250-localhost\r\n250 8BITMIME\r\n"
                     } else if upper.starts_with("MAIL FROM:") || upper.starts_with("RCPT TO:") {
+                        progressed.fetch_or(2, Ordering::SeqCst);
                         b"250 OK\r\n"
                     } else if upper == "DATA\r\n" {
+                        progressed.fetch_or(4, Ordering::SeqCst);
                         data = true;
                         b"354 End with dot\r\n"
                     } else if upper == "QUIT\r\n" {
@@ -83,6 +93,8 @@ impl SmtpSink {
         Self {
             port,
             messages,
+            connections,
+            progress,
             body,
             task,
         }
@@ -234,10 +246,34 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
     let accepted: Value = serde_json::from_str(&accepted.text().await.unwrap()).unwrap();
     assert_eq!(accepted["replayed"], false);
     let id = accepted["id"].as_str().unwrap();
-    let body = tokio::time::timeout(Duration::from_secs(30), &mut sink.body)
-        .await
-        .unwrap()
-        .unwrap();
+    let delivered = tokio::time::timeout(Duration::from_secs(30), &mut sink.body).await;
+    if !matches!(delivered, Ok(Ok(_))) {
+        // Read-only bounded diagnostics: never print addresses, content, headers, IDs,
+        // relay replies or a database error. Preserve the original delivery deadline.
+        let state: Option<(String, i32, String, bool, bool, i64, i64)> = tokio::time::timeout(Duration::from_secs(3), async {
+            sqlx::query_as(
+            "SELECT status,attempts,COALESCE(split_part(last_error,':',1),'NONE'),next_attempt_at<=clock_timestamp(),COALESCE(lease_until>clock_timestamp(),false),(SELECT count(*) FROM notify.outbox WHERE tenant_id=$2),(SELECT count(*) FROM notify.outbox_dead WHERE tenant_id=$2) FROM notify.email_message WHERE id=$1"
+        ).bind(uuid::Uuid::parse_str(id).unwrap()).bind(uuid::Uuid::parse_str(tenant).unwrap())
+                .fetch_optional(&mut tdb.admin().await).await
+        }).await.ok().and_then(Result::ok).flatten();
+        let bounded = state.map(|(status, attempts, error, due, leased, outbox, dead)| {
+            let error = match error.as_str() {
+                "NONE" | "RESERVED_RECIPIENT" | "RELAY_NOT_CONFIGURED" | "CREDENTIAL_UNAVAILABLE" |
+                "RELAY_REJECTED" | "RELAY_TEMPORARY" | "CONNECTION_FAILED" | "TIMEOUT" |
+                "TLS_FAILED" | "RELAY_PROTOCOL" | "TOO_LARGE" | "ATTEMPTS_EXHAUSTED" => error.as_str(),
+                _ => "UNKNOWN",
+            };
+            json!({"status":status,"attempts":attempts,"error":error,"due":due,"leased":leased,"outbox":outbox,"dead":dead})
+        });
+        panic!(
+            "SMTP delivery deadline/receiver failed; state={bounded:?}; connections={}; progress_bits={}; messages={}; sink_finished={}",
+            sink.connections.load(Ordering::SeqCst),
+            sink.progress.load(Ordering::SeqCst),
+            sink.messages.load(Ordering::SeqCst),
+            sink.task.is_finished()
+        );
+    }
+    let body = delivered.unwrap().unwrap();
     for part in [
         "Loopback SMTP integration",
         "Loopback body",
