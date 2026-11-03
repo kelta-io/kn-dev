@@ -8,13 +8,19 @@
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 > Historical acceptance: `kn-acceptance` `222d884`, `platform/tests/rate-limits.spec.ts`.
 
-**Technical hold:** independent review found unresolved cold-key/paired-credit availability
-and permitted-policy timing limits in the background-reservation proposal below. It is not
-ready for implementation approval. See [architecture alternatives and executed counterexamples](18-admission-alternatives.md).
-The diagnostic is not fleet acceptance and does not weaken the existing oracle. Synchronous
-shared admission changes the no-hot-quota-RPC requirement; routed ownership changes request
-topology and still needs a durable failover proof. These tradeoffs require an explicit design
-decision rather than silently omitting refusals or narrowing supported policy bounds.
+**Architecture decision — 2026-11-03:** Craig selected **synchronous shared admission**
+(alternative A), accepting up to two bounded Core calls on finite-budget request paths and
+Core/database availability as part of admission. See the [decision record](18-admission-decision.md).
+This is architecture direction, not approval of every rate/burst/exemption policy or of a
+finished implementation spec. D1–D3, complete contracts, independent security review and
+actual throughput/fault proofs remain outstanding.
+
+**Technical rewrite in progress:** the previous no-hot-quota-RPC/background-credit mechanism
+below is superseded and must not be implemented. Its job inventory, accuracy oracle, B1,
+cold/paired-key cases, policy bounds and cardinality requirements remain requirements; they
+cannot be relaxed to make the new implementation pass. The old mechanism is retained only
+as review history until the synchronous spec replaces it. See the
+[executed counterexamples and alternatives](18-admission-alternatives.md).
 
 Abbreviations: `G/` = reference `kelta-gateway/src/main/java/io/kelta/gateway/`;
 `A/` = `kelta-auth/src/main/java/io/kelta/auth/`. Reference paths below are evidence of jobs,

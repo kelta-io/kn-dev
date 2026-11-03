@@ -1,5 +1,11 @@
 # P2/18 concrete admission alternatives and deterministic counterexamples
 
+> **Decision recorded 2026-11-03:** Craig selected alternative A, synchronous shared
+> admission. Alternative B remains comparison/history and is not selected for implementation.
+> See [decision record](18-admission-decision.md). Full spec/security review and the remaining
+> product policies are still required; architecture selection is not measured acceptance.
+
+
 Technical proposal only. No Java/reference18, Rust/runtime/shared-spec edits or product approval. The current draft's oracle (±10% every specified window), B1, first-attempt cold traffic, fixed skew/partition workloads, supported policy bounds, four-key operation accounting and full-cardinality measurements remain unchanged in this analysis.
 
 ## Executed model
@@ -79,8 +85,8 @@ Keep metrics explicit: at most four logical keys, each charged in the right stag
 
 ## Technical recommendation and actual decision boundary
 
-Prefer A as the simplest correctness-first architecture **if** the user accepts synchronous quota dependency and measured latency/availability. It is materially smaller than secure two-stage owner routing, and directly handles cold/paired first attempts. The architecture requirement change must be stated before implementation approval.
+Prefer A as the simplest correctness-first architecture **if** the user accepts synchronous quota dependency and measured latency/availability. It is materially smaller than secure two-stage owner routing, and directly handles cold/paired first attempts. That architecture requirement change is now accepted; the complete synchronous contract still needs review before implementation approval.
 
 If preserving no hot quota RPC is mandatory, B is a plausible independent design investigation, not an already-proven fix. It needs approved routing topology/latency semantics and a concrete durable future-bound/recovery protocol, then the original oracle at maximum cardinality. It cannot be selected just by replacing the word “RPC” with “proxy.” The currently stated strict combination of immediate local random-ingress decisions, no communication, B1 and cold first-attempt oracle has the counterexample above; no compliant third option is established here.
 
-Do not ask Craig to choose rate/burst/exemption semantics on the premise that either mechanism is already technically proven. Present the concrete architecture tradeoff separately once root technical review settles which constraint the product may change: synchronous quota communication (A) or deterministic request owner routing/topology and associated latency (B). Preserve the oracle/B1/policy bounds throughout. No claim of complete feasibility, security approval, runtime implementation or acceptance is made.
+Do not ask Craig to choose rate/burst/exemption semantics on the premise that either mechanism is already technically proven. The user has now chosen synchronous quota communication (A). Complete its contracts and technical proofs before presenting the remaining rate/burst/exemption policies for approval. Preserve the oracle/B1/policy bounds throughout. No claim of complete feasibility, security approval, runtime implementation or acceptance is made.

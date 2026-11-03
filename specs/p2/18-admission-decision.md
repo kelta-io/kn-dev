@@ -1,0 +1,34 @@
+# P2/18 admission architecture decision
+
+**Status:** architecture direction accepted by Craig on 2026-11-03; the complete slice remains
+an unapproved draft awaiting its remaining decisions and security review.
+
+Craig selected **Synchronous shared admission (Recommended)** in response to the choice
+between two bounded shared-admission calls and routed temporal ownership. The accepted
+tradeoff is synchronous Core/database dependency on finite-budget request paths, including
+its measured latency and fail-closed availability implications. Routed ownership and the
+previous background-credit design are not the implementation direction.
+
+The planned request stages are one pre-authentication IP-attempt bundle and one
+post-authentication atomic tenant/user bundle where finite policies apply. No source code
+or benchmark exists merely because this direction is selected. The spec rewrite must fix
+private attempt identity/reconciliation, bounded deadlines/cancellation and conservative burn,
+policy/authority revision binding, durable atomic admission, authoritative clock/failover
+assumptions and the exact upstream-forward boundary. Normal authentication, tenant isolation
+and Cedar authorization remain independent requirements.
+
+The existing accuracy oracle, B1, arbitrary ingress/cold one-shot keys, paired tenant/user
+atomicity, policy bounds and full-cardinality workload remain in scope. Database saturation,
+503 relabelling, hidden client retries, warm-up exclusions or a weaker test cannot substitute
+for the required measured evidence. The counterexample diagnostic is historical evidence
+against the old design, not acceptance of the new one.
+
+D1 (nominal rate/advisory daily usage versus strict UTC-day cap), D2 (nominal throughput/default
+burst versus the reference multiplier), and D3 (exemption breadth/sign-in protection) remain
+unapproved. Choosing synchronous admission does not decide those policies. Approved06 usage
+reporting remains advisory until a separately reviewed contract says otherwise.
+
+Next: complete the synchronous spec/contracts and acceptance/fault map, obtain independent
+security review, then request the remaining concrete product decisions and full implementation
+approval. Implementation must use a session distinct from the reference extractor. Tags and
+releases remain held until the complete Phase2 gate passes twice fresh on both topologies.
