@@ -396,6 +396,15 @@ about SMTP: those are settings. kn-notify declares its names (`kn_notify::config
 
 ### Wiring
 
+Implementation clarification: released Phase 1 topology files retain their service/image set.
+Phase 2 selects annotated overlays (`x-kn-phase: 2`) through the source-candidate/gate tooling:
+`compose.p2.yaml` adds Mailpit to both topologies, `compose.split.p2.yaml` adds the Notify
+service/migration and Edge URL, and `compose.p2.gate.yaml` removes Mailpit host ports from both
+gate topologies. Phase 2 validation requires every new service and image; it never falls back to
+a Phase 1 cohort. `KN_PHASE=2` enables the Mailpit platform settings in stack-origin/fixtures.
+This preserves the specified Phase 2 product behavior while keeping the released Phase 1 gate
+independently verifiable. No version tags or invented candidate digests bootstrap the graph.
+
 - **kn-notify repo** (new, rule-10 path: none; its routes are not security paths beyond the
   edge's permission check): crates `kn-notify` (`service()`, the API, the worker, the store) and
   the binary `kn-notify` (`serve`, `migrate`); migrations `0001_notify_schema.sql` (schema, the
@@ -546,6 +555,12 @@ evidence that the service or its routes have been built.
 
 ## 6. Test map
 
+The original sixteen public jobs remain. Two additional black-box regressions exercise numeric
+JSON variable comparisons/rendering in subject/HTML/text and JSON:API create/list/get resource,
+negotiation and error contracts (p2/40). The resulting eighteen cases require configured Mailpit
+when selected. Discovery/typechecks are not delivery evidence; both-topology live execution
+remains pending.
+
 Black-box cases are `acceptance/platform/tests/email.spec.ts` (Kelta Next; every case
 `forSlice('p2/07')`, so it skips until the slice is built). Internal tests are named as the
 implementer should write them (`<crate>::<module>::<test>`).
@@ -568,7 +583,7 @@ implementer should write them (`<crate>::<module>::<test>`).
 | R5, C14 | `kn_notify::api::it::hourly_cap_answers_429_with_retry_after`, `::service_sends_are_not_capped`; the setting's `at-most-inherited` check is spec p1/04's | kn-notify integration |
 | R6, C8 | `kn_notify::delivery::it::transient_failure_retries_with_backoff`, `::permanent_failure_fails_at_once`, `::attempts_exhausted_fails`, `::crash_while_sending_is_redelivered_after_the_lease` (a test relay that drops the connection), `::two_workers_never_send_one_message_twice_within_a_lease` | kn-notify integration (Postgres, NATS, a test SMTP server) |
 | C8 | `kn_notify::store::it::message_and_outbox_row_commit_together`; the kn-outbox crash suite covers the relay | kn-notify integration |
-| R10, C13 | `kn_notify::internal::it::wrong_token_is_401`, `::idempotent_replay_sends_once`, `::public_listener_has_no_internal_route`; `kn/tests/process.rs › notify_send_reaches_mailpit_through_the_loopback_listener` | kn-notify integration; kn integration |
+| R10, C13 | `kn_notify::api::tests::internal_send_is_token_first_idempotent_and_bypasses_public_cap`, `kn_notify::api::tests::startup_gate_refuses_writes_and_internal_token_still_precedes_parsing`; `kn/tests/notify.rs › notify_send_reaches_smtp_sink_through_the_loopback_listener` (real child process + SMTP protocol sink, not Mailpit; pending CI execution) | kn-notify integration; kn integration |
 | C12 | `kn_notify::delivery::it::unset_relay_fails_relay_not_configured`, `::named_credential_fails_credential_unavailable` | kn-notify integration |
 | C10 | kn-core package check: every `notify.*` definition loads (`metadata::package::tests`), kn-protocol `npm run check` | kn-core unit; kn-protocol CI |
 | R14 | `kn_notify::store::it::rls_hides_other_tenants` | kn-notify integration |

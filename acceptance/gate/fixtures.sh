@@ -74,6 +74,8 @@ CORS_ORIGIN=https://cors.example.test
 
 die() { printf 'fixtures: %s\n' "$1" >&2; exit 1; }
 step() { printf 'fixtures: %s\n' "$1" >&2; }
+KN_PHASE="${KN_PHASE:-1}"
+[[ "$KN_PHASE" =~ ^[1-9][0-9]*$ ]] || die "KN_PHASE must be a positive phase number"
 
 # --- inputs ------------------------------------------------------------------------------------
 
@@ -285,6 +287,12 @@ A_REDIRECT_URI="http://127.0.0.1:53682/$TENANT_A/auth/callback"
 step "platform settings: direct login, edge CORS, the gate clients"
 token platform "$PLATFORM_ISSUER" "$PLATFORM_USERNAME" PLATFORM_PASSWORD
 put_setting identity.direct-login.enabled true
+if [[ "$KN_PHASE" != 1 ]]; then
+put_setting notify.smtp.host '"mailpit"'
+put_setting notify.smtp.port 1025
+put_setting notify.smtp.tls '"none"'
+put_setting notify.from.address '"notifications@example.com"'
+fi
 put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
 status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"
 [[ "$status" == 200 ]] || die "GET identity.clients answered $status $(errors_of "$WORK/clients")"

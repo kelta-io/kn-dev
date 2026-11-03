@@ -1,0 +1,5 @@
+# Phase 2 gate overlay used by both topologies: no Mailpit host port.
+x-kn-phase: 2
+services:
+  mailpit:
+    ports: !reset []

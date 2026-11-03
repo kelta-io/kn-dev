@@ -78,9 +78,11 @@ pub fn main() -> ExitCode {
         // kn-identity's and kn-edge's declared `KN_*` names are accepted (`DECLARED_VARS`), so the
         // operator commands run in the `kn` container too; `outbox dead` also covers kn-identity's
         // outbox in schema `identity` (spec p1/09b X3).
-        Command::Outbox { command } => {
-            kn_core::cli::outbox_with(command, crate::DECLARED_VARS, &[kn_identity::store::outbox_schema()])
-        }
+        Command::Outbox { command } => kn_core::cli::outbox_with(
+            command,
+            crate::DECLARED_VARS,
+            &[kn_identity::store::outbox_schema(), kn_notify::store::outbox_schema()],
+        ),
         Command::Streams { command } => kn_core::cli::streams_with(crate::BUILD.name, command, crate::DECLARED_VARS),
         Command::Identity(command) => command.run(),
     }

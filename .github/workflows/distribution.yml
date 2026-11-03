@@ -90,7 +90,10 @@ jobs:
       - name: Private repo access
         timeout-minutes: 2
         env:
-          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+          KN_DEPLOY_KEYS: |
+            ${{ secrets.KN_DEPLOY_KEYS }}
+            ${{ secrets.KN_NOTIFY_DEPLOY_KEY != '' && 'kn-notify' || '' }}
+            ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
           KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
         run: |
           set -euo pipefail
