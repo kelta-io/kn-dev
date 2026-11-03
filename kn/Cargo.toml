@@ -28,13 +28,13 @@ print_stdout = "warn"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9" }
-kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "1859b59a058a9f8908fc83a18334f93d9709c65f" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "6aa82e07bb30dd0516db09c2ec819536dc4e1856" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9" }
 # The edge Pingora adapter and core share the candidate SDK source with Core and Identity.
 kn-edge = { git = "https://github.com/kelta-io/kn-edge", rev = "094f190d275d028a8c19e331115a6e8d66626df0" }
 kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", rev = "094f190d275d028a8c19e331115a6e8d66626df0" }
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "d42341ad374b048e3e919de751cbeeb6840e1750" }
-kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", rev = "d42341ad374b048e3e919de751cbeeb6840e1750" }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "7df234e3faafe74a316fc4aa4eeaeeb7b41d3448" }
+kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", rev = "7df234e3faafe74a316fc4aa4eeaeeb7b41d3448" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9" }
 # The Pingora fork carries the tokio 1.54 fix; Identity no longer caps Tokio.
@@ -47,7 +47,7 @@ base64 = "0.22"
 form_urlencoded = "1"
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9", features = ["testing"] }
 # The test signing keys of JWK_SET.
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "d42341ad374b048e3e919de751cbeeb6840e1750", features = ["testing"] }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "7df234e3faafe74a316fc4aa4eeaeeb7b41d3448", features = ["testing"] }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9", features = ["testing"] }
 # A fresh edge signing key per test (`kn_edge_core::testing::signing_key_pem`).
 kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", rev = "094f190d275d028a8c19e331115a6e8d66626df0", features = ["testing"] }
