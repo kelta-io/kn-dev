@@ -103,7 +103,8 @@ before a lock wait cannot be used for this transition.
 
 For Core writes that already require privileged grant/last-admin reads, recommend a one-way
 prepared transaction narrowing rather than a new grant mirror. A Core-private preparation
-owns one existing labelled PlatformTx, declares target tenants, acquires their exclusive guards
+owns a fresh dedicated SDK preparing transaction with the existing labelled privileged-read
+role, declares target tenants, acquires their exclusive guards
 in UUID order, then the existing LAST_PLATFORM_ADMIN guard when applicable, and performs only
 the required authoritative reads on that connection. A reviewed SDK operation consumes it,
 resets to the application role, binds the exact target tenant and restores tenant timeouts,
@@ -201,6 +202,38 @@ must roll back/replan outside the transaction, never acquire another late guard.
 Still required before approval: verify the restricted DDL/write-plan envelope against actual
 Core workflows, finish the queue/delivery barrier, complete the executable test map and obtain
 the required independent security/spec review. No same-session Rust implementation is allowed.
+
+The subsequent Next-only workflow audit found no existing normal HTTP operation requiring
+both privileged grant/last-admin preparation and actual DDL. Keep three independent plan
+dimensions: security fence footprint, privileged preparation, and closed DDL. User/status
+writes need preparation without DDL. Ordinary profile/permission writes need the early fence;
+collection/field definition writes retain their ordinary TenantTx plus reviewed DDL, with
+their cascading permission footprint declared before locks. Global-picklist DDL-lock
+participation remains intact even without a physical DdlOp. Provisioning and package loading
+remain existing explicitly labelled platform paths; reconcile remains separately reported.
+Atomic/import APIs are future paths, not evidence that a mixed batch currently exists. These
+observations narrow the new capability, not the required existing behavior or test coverage.
+
+Concrete ownership recommendation: bootstrap wiring holds a dedicated SDK preparation
+authority that ordinary Db clones, hooks, middleware and modules never receive. It opens a
+fresh preparing transaction; arbitrary existing PlatformTx objects cannot be converted because
+their prior lock/DML history is unknown. A private Core coordinator owns the closed write plan,
+caller admission, SQL and completed handle; its public methods are semantic user/security
+operations, not generic seal/mark-complete functions or extensible completion marker traits.
+The completed handle owns the transaction rather than being a copyable token. The SDK proves
+only mechanical transaction/phase/lock/reset facts, while the private Core routine proves its
+business checks actually ran; a stage label is not proof of correct SQL. Only the completed
+Core owner consumes the dedicated preparing capability into sticky SecurityNoDdl TenantTx.
+Cross-crate public methods must require that contained capability, never arbitrary PlatformTx.
+
+Preserve existing definition parent-row/DDL ordering below the new early metadata guard.
+Do not move one DDL lock independently and recreate the existing parent/table lock cycle.
+Proof obligations include an actual external hook crate failing to construct/receive authority,
+seal completion, clear no-DDL mode, rebind or leak an executor; real definition/unique-key DDL
+rollback and cascade behavior; provision/package replay atomicity; global-picklist lock-only
+behavior; and both orders of parent/DDL/metadata races. A genuinely located future mixed
+security-plus-DDL command needs a separate closed typed plan and review, never silent splitting
+or promotion to PlatformFor. The final API implementation remains a different session's work.
 
 ### Required retained-evidence and delivery-barrier work
 
