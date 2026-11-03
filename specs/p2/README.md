@@ -34,9 +34,9 @@ mean the Phase 2 gate has passed. The last completed gate remains Phase 1.
 | 04 profiles and permissions | Profile/catalog APIs and editor merged, including [kn-core #51](https://github.com/kelta-io/kn-core/pull/51). | Slice 14 enforces object grants; slice 24 enforces field grants. Ship 04 and 14 in the same distribution update. |
 | 06 quotas and tiers | [kn-core #61](https://github.com/kelta-io/kn-core/pull/61) merged: quota settings/counters, seats, tier administration, cross-tenant settings and seeded-value provenance. Request concurrency and its R12/C12 router tests merged in [kn-core #62](https://github.com/kelta-io/kn-core/pull/62), using Rust SDK `v0.15.2`. | Integrate compatible source-commit service/kn pins, update the candidate distribution and run complete slice acceptance on both topologies. The Phase 2 gate remains open. |
 | 07 notify | Contracts merged in [kn-protocol #32](https://github.com/kelta-io/kn-protocol/pull/32). | Resolve the spec's product questions; build the notify service, SMTP/template/log paths and stack integration. |
-| 09 component catalog | SDK descriptors [#12](https://github.com/kelta-io/kn-sdk-web/pull/12), shell catalog/detail [#20](https://github.com/kelta-io/kn-shell/pull/20)/[#21](https://github.com/kelta-io/kn-shell/pull/21), contracts and [kn-dev #174](https://github.com/kelta-io/kn-dev/pull/174) skew check merged. Protocol catalog snapshot and generated component config schemas merged in [kn-protocol #49](https://github.com/kelta-io/kn-protocol/pull/49)/[#50](https://github.com/kelta-io/kn-protocol/pull/50). | Backend catalog and route validation are under CI in [kn-core #63](https://github.com/kelta-io/kn-core/pull/63); candidate integration and end-to-end acceptance remain. |
+| 09 component catalog | SDK descriptors [#12](https://github.com/kelta-io/kn-sdk-web/pull/12), shell catalog/detail [#20](https://github.com/kelta-io/kn-shell/pull/20)/[#21](https://github.com/kelta-io/kn-shell/pull/21), contracts and [kn-dev #174](https://github.com/kelta-io/kn-dev/pull/174) skew check merged. Protocol catalog snapshot and generated component config schemas merged in [kn-protocol #49](https://github.com/kelta-io/kn-protocol/pull/49)/[#50](https://github.com/kelta-io/kn-protocol/pull/50). | Backend catalog and route validation merged in [kn-core #63](https://github.com/kelta-io/kn-core/pull/63). Align protocol/core catalog snapshots with the latest shell, integrate source-commit candidates and complete end-to-end acceptance. |
 | 09a setup MFE | Shell/edge loading and [kn-core #49](https://github.com/kelta-io/kn-core/pull/49) manifest route merged; the distribution includes the setup MFE stack. | Full Phase 2 gate; the old manifest-route blocker is resolved. |
-| 10 typed SDK | Contracts [kn-protocol #43](https://github.com/kelta-io/kn-protocol/pull/43) and definitions API [kn-core #58](https://github.com/kelta-io/kn-core/pull/58) merged. SDK [#15](https://github.com/kelta-io/kn-sdk-web/pull/15)/[#16](https://github.com/kelta-io/kn-sdk-web/pull/16)/[#17](https://github.com/kelta-io/kn-sdk-web/pull/17)/[#18](https://github.com/kelta-io/kn-sdk-web/pull/18)/[#19](https://github.com/kelta-io/kn-sdk-web/pull/19)/[#20](https://github.com/kelta-io/kn-sdk-web/pull/20)/[#21](https://github.com/kelta-io/kn-sdk-web/pull/21)/[#22](https://github.com/kelta-io/kn-sdk-web/pull/22) merged: generator/core types, typed queries/records, document helpers, HTTP/PAT rules, schema sources/CLI and base-URL parsing. | Typed React bindings/entry-point split, blocks/shell shared-facade migration, old protocol record-alias retirement and Node/browser acceptance. |
+| 10 typed SDK | Contracts [kn-protocol #43](https://github.com/kelta-io/kn-protocol/pull/43) and definitions API [kn-core #58](https://github.com/kelta-io/kn-core/pull/58) merged. SDK [#15](https://github.com/kelta-io/kn-sdk-web/pull/15)/[#16](https://github.com/kelta-io/kn-sdk-web/pull/16)/[#17](https://github.com/kelta-io/kn-sdk-web/pull/17)/[#18](https://github.com/kelta-io/kn-sdk-web/pull/18)/[#19](https://github.com/kelta-io/kn-sdk-web/pull/19)/[#20](https://github.com/kelta-io/kn-sdk-web/pull/20)/[#21](https://github.com/kelta-io/kn-sdk-web/pull/21)/[#22](https://github.com/kelta-io/kn-sdk-web/pull/22) merged: generator/core types, typed queries/records, document helpers, HTTP/PAT rules, schema sources/CLI and base-URL parsing. [SDK #23](https://github.com/kelta-io/kn-sdk-web/pull/23) and [shell #23](https://github.com/kelta-io/kn-shell/pull/23) split the pure/React entries, make React peers optional and migrate blocks/shell/setup with shared React facades. | Typed React bindings on records(), old protocol record-alias retirement, catalog snapshot convergence and integrated Node/browser acceptance. |
 | 11 security audit log | Contracts [kn-protocol #35](https://github.com/kelta-io/kn-protocol/pull/35) merged. | Audit producers, writer, storage/read APIs and acceptance. |
 | 12 user-table tenant key | [kn-sdk-rust #24](https://github.com/kelta-io/kn-sdk-rust/pull/24)/[#26](https://github.com/kelta-io/kn-sdk-rust/pull/26), [kn-core #47](https://github.com/kelta-io/kn-core/pull/47) merged; later kn source pins include them. | Distribution still pins older core; run the p2/12 acceptance case on the integrated stack. |
 | 13 edge/identity knobs | Spec ready for implementation. | Implementation, releases and acceptance. |
@@ -74,8 +74,35 @@ are merged after green CI. The latest run passed 426 unit tests and 18 browser c
 lint, TypeScript, production builds and descriptor-free runtime chunk checks. Direct Node 24
 CLI smoke checks verified exit codes 0/1/2 and that `--check` does not write stale/missing output.
 This covers generated record types, queries, record operations, document helpers, HTTP/PAT
-rules, schema sources/CLI and base-URL parsing. Typed React bindings, consumer migration, old
-protocol record-alias retirement and integrated Node/browser acceptance still remain. This is not Phase 2 gate evidence.
+rules, schema sources/CLI and base-URL parsing. The entry split and consumer migration are
+covered by the following increment. Typed React bindings, old protocol record-alias retirement
+and integrated Node/browser acceptance still remain. This is not Phase 2 gate evidence.
+
+React entry increment: [SDK #23](https://github.com/kelta-io/kn-sdk-web/pull/23) and
+[shell #23](https://github.com/kelta-io/kn-shell/pull/23) merged after green required CI.
+SDK validation passed 427 unit tests and 18 browser checks; shell passed 335 unit tests,
+17 bundle/catalog script checks, startup checks, types/lint and image/build checks.
+A real Node loader test rejects React/TanStack/Node built-ins while exercising the core client.
+The shell pins all three SDK packages to `a5a4b8976f19d5419fd1334462f887b9fb212ab8` and
+shares `@kn/sdk/react` with setup bundles. This completes the entry split and import migration;
+typed React bindings on records(), old protocol alias retirement, catalog snapshot convergence
+and integrated acceptance remain. No tag/release was created.
+
+Backend catalog increment: [kn-core #63](https://github.com/kelta-io/kn-core/pull/63)
+merged as `28afb50` after [CI run 41555822850](https://github.com/kelta-io/kn-core/actions/runs/41555822850)
+passed every required check: 623 tests passed, one existing skip, doc tests, formatting/Clippy,
+dependency checks, image build, wiring and quality gate. It adds the tenant-isolated read-only
+components collection, 68 descriptors, setup routes, descriptor/route/action placement validation
+and dependency graph edges. Storage/RLS probes passed locally. The latest shell's table a11y
+catalog change still needs protocol/core snapshot alignment; candidate integration and full slice
+acceptance remain. This is not the Phase 2 gate.
+
+Component catalog CI prerequisite: [kn-sdk-rust #30](https://github.com/kelta-io/kn-sdk-rust/pull/30)
+merged after [CI run 41553116085](https://github.com/kelta-io/kn-sdk-rust/actions/runs/41553116085)
+passed (292 tests, six existing skips, doc tests, Clippy, dependency/semver and wiring checks).
+The test fixture now verifies the actual NATS client endpoint and matching monitor/server identity;
+its fixed host ports use the dynamic/private range. Core #63 consumes exact source commit
+`ea8df95e53911c9df421819fa8b3f9c095803608`; no tag or release was created.
 
 ### Release and validation order
 

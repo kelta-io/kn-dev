@@ -3130,7 +3130,7 @@
   notes: |
     finding: plugin/module page components are rejected by the page validator; no positive Playwright e2e of the builder canvas.
     planned: slice p2/35
-    Phase 2 delivery (2026-11-02): slice p2/09 supplies the descriptor/catalog foundation; protocol kn-protocol#49/#50 and SDK/shell descriptors are merged. Core catalog kn-core#63 is under CI. The view/page builder and integrated acceptance remain; this does not complete p2/35.
+    Phase 2 delivery (2026-11-02): slice p2/09 supplies the descriptor/catalog foundation; protocol kn-protocol#49/#50 and SDK/shell descriptors are merged. Core catalog kn-core#63 is merged after green CI; latest shell catalog snapshot alignment remains. The view/page builder and integrated acceptance remain; this does not complete p2/35.
 
 
 - id: core.ui-meta.page-render
@@ -3390,7 +3390,7 @@
   notes: |
     finding: module UI is same-origin today (the JAR signature is the whole trust model).
     planned: slice p4
-    Phase 2 delivery (2026-11-02): first-party setup MFE and descriptor/catalog UI are merged (p2/09a, p2/09). Protocol catalog snapshot/config schemas kn-protocol#49/#50 are merged; core catalog kn-core#63 is under CI. Third-party module bundles remain Phase 4.
+    Phase 2 delivery (2026-11-02): first-party setup MFE and descriptor/catalog UI are merged (p2/09a, p2/09). Protocol catalog snapshot/config schemas kn-protocol#49/#50 are merged; core catalog kn-core#63 is merged after green CI; latest shell catalog snapshot alignment remains. Third-party module bundles remain Phase 4.
 
 
 - id: core.modules.jar-runtime
@@ -7184,7 +7184,7 @@
   notes: |
     Target: `@kn/sdk` v1 (spec p2/10): typed JSON:API records over every collection, record types generated from the collection schemas (`kn-sdk-types`), the client in the browser and in Node with a PAT; config types replace the admin client. The client's rules are kn-sdk-web unit tests; the black-box half is the collection schema and the record API's agreement with it.
     planned: slice p2/10
-    Phase 2 delivery (2026-11-02): kn-sdk-web#15 (generator/core record types), #16 (typed query builder), #17 (document helpers), and #18 (HTTP/PAT contract), and #19 (schema sources/checked Node CLI), and #20 (typed record operations/paging), and #21 (public workspace URL parsing), and #22 (array-item nullability) are merged after green CI. Typed React bindings/entry-point split, blocks/shell shared-facade migration, retirement of the old protocol record aliases and integrated Node/browser acceptance remain. Tags/releases are held until Phase 2 completion.
+    Phase 2 delivery (2026-11-02): kn-sdk-web#15 (generator/core record types), #16 (typed query builder), #17 (document helpers), and #18 (HTTP/PAT contract), and #19 (schema sources/checked Node CLI), and #20 (typed record operations/paging), and #21 (public workspace URL parsing), and #22 (array-item nullability) are merged after green CI. The pure/React entry split, optional peers, renamed collection-definition hook and blocks/shell/setup shared-facade migration are merged in kn-sdk-web#23 and kn-shell#23. Typed React bindings on records(), old protocol alias retirement, catalog snapshot convergence and integrated Node/browser acceptance remain. Tags/releases are held until Phase 2 completion.
 
 
 - id: sdk.components
@@ -7207,7 +7207,7 @@
   notes: |
     untestable: library surface; covered per component by Ladle visual tests in kn-sdk-web.
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): catalog v0: `@kn/ui` (tokens, i18n, icons, Radix primitives, layout), `@kn/sdk` (HTTP client, JSON:API hooks), `@kn/blocks`; CSP, Trusted Types, axe and visual checks over every story. Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
-    Phase 2 delivery (2026-11-02): p2/09 descriptor/catalog checks and p2 UI refresh are merged (kn-sdk-web#12/#14; kn-shell#20/#21/#22). Core catalog kn-core#63 is under CI; candidate integration and full p2/09 acceptance remain.
+    Phase 2 delivery (2026-11-02): p2/09 descriptor/catalog checks and p2 UI refresh are merged (kn-sdk-web#12/#14; kn-shell#20/#21/#22). Core catalog kn-core#63 is merged after green CI; latest shell catalog snapshot alignment, candidate integration and full p2/09 acceptance remain.
 
 
 - id: sdk.plugin-sdk
