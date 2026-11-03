@@ -11,6 +11,7 @@ jobs:
     with:
       image: false
       postgres: true
+      nats: true
     # Append a dedicated read-only Core key without reading or replacing the SDK key pack.
     secrets:
       KN_DEPLOY_KEYS: |

@@ -27,9 +27,11 @@ kn-db.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true
 kn-settings.workspace = true
+async-nats.workspace = true
 sqlx.workspace = true
 
 [dev-dependencies]
 kn-core.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
+kn-nats = { workspace = true, features = ["testing"] }
