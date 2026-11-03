@@ -154,8 +154,12 @@ impl TenantAuthorization {
                 self.invalidate(tenant.id, Generation::default());
                 return Ok(());
             }
-            if !self.rebuild(&tenant.scope()).await? && tenant.is_routable() {
-                return Err(refused("authorization publication invalidated during reload"));
+            if !self.rebuild(&tenant.scope()).await? {
+                // A newer observation superseded this normal row delivery. Discard the
+                // obsolete publication and leave the tenant closed for that newer work.
+                // This is not a compiler/reload failure: triggering global loss here could
+                // close a newer successful local-echo build after its write already committed.
+                tracing::debug!(tenant = %tenant.id, "discarded superseded authorization delivery");
             }
         }
         Ok(())

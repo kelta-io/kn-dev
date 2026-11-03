@@ -336,6 +336,66 @@ impl Harness {
             .await;
     }
 
+    /// An explicit P2/14 reader of gadgets, with no setup/global-data permissions. Built-in
+    /// profiles remain fixed; all grants use production API transactions and local echoes.
+    async fn reader_profile(&self, tenant: &T) -> String {
+        let name = format!("Realtime Reader {}", Uuid::now_v7());
+        let profile_path = format!("/{}/api/profiles", tenant.slug);
+        let body = json!({"data": {"type": "profiles", "attributes": {"name": name}}});
+        let (status, body) = self
+            .call(
+                &self.running,
+                Method::POST,
+                &profile_path,
+                tenant,
+                tenant.admin,
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let profile = body["data"]["id"].as_str().unwrap();
+        let profile_ref = json!({"data": {"type": "profiles", "id": profile}});
+        let permissions_path = format!("/{}/api/profile-system-permissions", tenant.slug);
+        let body = json!({"data": {"type": "profile-system-permissions", "attributes": {"permissionName": "API_ACCESS"}, "relationships": {"profileId": profile_ref}}});
+        let (status, body) = self
+            .call(
+                &self.running,
+                Method::POST,
+                &permissions_path,
+                tenant,
+                tenant.admin,
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let mut admin = self.tdb.admin().await;
+        let collection: Uuid =
+            sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'gadgets'")
+                .bind(tenant.id.as_uuid())
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        let objects_path = format!("/{}/api/profile-object-permissions", tenant.slug);
+        let body = json!({"data": {"type": "profile-object-permissions", "attributes": {"canRead": true}, "relationships": {"profileId": profile_ref, "collectionId": {"data": {"type": "collections", "id": collection}}}}});
+        let (status, body) = self
+            .call(
+                &self.running,
+                Method::POST,
+                &objects_path,
+                tenant,
+                tenant.admin,
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        name
+    }
+
+    async fn reader_user(&self, tenant: &T, email: &str) -> Uuid {
+        let profile = self.reader_profile(tenant).await;
+        self.user(tenant, email, &profile).await
+    }
+
     /// A socket to `running` as `user` of `tenant`, its credential expiring in an hour.
     async fn socket(&self, running: &Running, tenant: &T, user: Uuid) -> Ws {
         let cexp = epoch_seconds() + 3600;
@@ -747,7 +807,7 @@ async fn revoked_token_closes_4001(pool: PgPoolOptions, connect: PgConnectOption
 #[sqlx::test(migrations = false)]
 async fn inactive_user_closes_4001(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let member = h.user(&h.a, "member@acme.example.test", "Standard User").await;
+    let member = h.reader_user(&h.a, "member@acme.example.test").await;
     let mut ws = h.socket(&h.running, &h.a, member).await;
     let mut admin = h.socket(&h.running, &h.a, h.a.admin).await;
     subscribed(&mut ws, "gadgets").await;
@@ -763,7 +823,7 @@ async fn inactive_user_closes_4001(pool: PgPoolOptions, connect: PgConnectOption
 #[sqlx::test(migrations = false)]
 async fn lost_api_access_closes_4001(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let member = h.user(&h.a, "member@acme.example.test", "Standard User").await;
+    let member = h.reader_user(&h.a, "member@acme.example.test").await;
     let mut ws = h.socket(&h.running, &h.a, member).await;
     subscribed(&mut ws, "gadgets").await;
     h.reassign(&h.a, member, "Read Only").await;
@@ -895,11 +955,12 @@ async fn reloaded_sends_resync(pool: PgPoolOptions, connect: PgConnectOptions) {
 #[sqlx::test(migrations = false)]
 async fn lost_read_access_sends_forbidden_and_unsubscribes(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
+    let reader = h.reader_profile(&h.a).await;
     let member = h.user(&h.a, "member@acme.example.test", "System Administrator").await;
     let mut ws = h.socket(&h.running, &h.a, member).await;
     subscribed(&mut ws, "setting-values").await;
     subscribed(&mut ws, "gadgets").await;
-    h.reassign(&h.a, member, "Standard User").await;
+    h.reassign(&h.a, member, &reader).await;
     let path = format!("/{}/api/setting-values", h.a.slug);
     let (status, body) = h.call(&h.running, Method::GET, &path, &h.a, member, None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);

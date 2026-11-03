@@ -118,3 +118,23 @@ so a later disconnect cannot be undone by an old reload completion. The tenant p
 checks internal-token authentication before parsing/querying and requires an unambiguous,
 bounded minGeneration plus the authoritative revision head. This candidate still needs full
 CI and the edge/realtime/two-replica integration rows above; it is not an acceptance result.
+
+## Combined runtime candidate
+
+Core76 now includes the request, metadata, current document and realtime enforcement together.
+Normal row-event builders superseded by a newer observation discard publication without
+reporting a global reload failure; the tenant remains closed until newer work publishes.
+Full reload failures and compiler diagnostics still fail closed and cannot signal readiness.
+Committed authorized write responses are built from their own committed record, with no
+post-commit authorization recheck. New requests use the current epoch.
+
+P2 startup waits for the bounded pending outbox prefix before subscribing and taking the
+initial snapshot. The strict readonly startup fixture first drains migration-produced events
+through the actual Relay/NATS while writable, then turns every new DB session readonly and
+keeps its existing readiness/clean-exit assertions. No pending row is deleted as fixture
+cleanup. Ordinary relay catch-up is the explicit P2 startup prerequisite; registry/metadata
+initialization still performs no writes.
+
+P1 anonymous/realtime control fixtures now create explicit custom profile/object grants
+through production API transactions. Built-in profiles remain fixed; absence of an object
+grant is never treated as read/create access merely to make an unrelated fixture pass.
