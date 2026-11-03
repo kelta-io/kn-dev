@@ -55,6 +55,31 @@ pub fn access(caller: &RecordCaller, collection: &Collection, operation: Operati
     }
 }
 
+/// Cedar access stage for the explicitly wired production authorization bundle. The same
+/// partial constant read decision covers list/get/includes/aggregates/history/realtime.
+pub fn cedar_access(
+    authorization: &crate::runtime::TenantAuthorization,
+    caller: &RecordCaller,
+    collection: &Collection,
+    operation: Operation,
+) -> Result<ReadScope, ApiError> {
+    let RecordCaller::User(principal) = caller else {
+        return Err(ApiError::unauthorized());
+    };
+    let denied = || ApiError::forbidden(operation.action(), collection.name());
+    let stamp = collection.authorization_version.ok_or_else(denied)?;
+    let action = match operation {
+        Operation::Read => crate::access::Action::Read,
+        Operation::Create => crate::access::Action::Create,
+        Operation::Update => crate::access::Action::Edit,
+        Operation::Delete => crate::access::Action::Delete,
+    };
+    if !authorization.allowed(principal, stamp, collection, action) {
+        return Err(denied());
+    }
+    Ok(ReadScope::from_access_stage(None, None))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]

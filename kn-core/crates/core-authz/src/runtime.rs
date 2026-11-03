@@ -21,7 +21,7 @@ struct Bundle {
     input: Input,
     metadata: Arc<MetadataSnapshot>,
     edge: PolicyDocument,
-    served: BTreeMap<Uuid, core_model::Collection>,
+    served: BTreeMap<String, (Uuid, core_model::Collection)>,
 }
 
 /// The same gate owns policies, grants, and the exact served metadata. No request can fill
@@ -63,6 +63,75 @@ impl TenantAuthorization {
         self.snapshots.invalidate(tenant, minimum);
     }
 
+    /// Names followed explicitly by service wiring. Only the first name handles a full
+    /// reload, because the shared dispatcher delivers reload to every registered handler.
+    pub const INPUT_NAMES: [&'static str; 10] = [
+        "authz-generations",
+        "tenants",
+        "profiles",
+        "profile-system-permissions",
+        "profile-object-permissions",
+        "permissions",
+        "collections",
+        "fields",
+        "field-types",
+        "global-picklists",
+    ];
+
+    /// Closes the affected tenant synchronously before SQL work in any config handler.
+    /// Malformed authorization notifications close the follower and cannot reopen it.
+    pub fn observe(&self, delivery: &core_events::ConfigDelivery) -> Result<(), Refused> {
+        if delivery.is_reloaded() {
+            self.follower_lost();
+            return Ok(());
+        }
+        match target(delivery) {
+            Ok(Some((tenant, minimum))) => self.invalidate(tenant, minimum),
+            Ok(None) => {}
+            Err(error) => {
+                self.follower_lost();
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    /// Startup/full resynchronization reads the authoritative tenant list, including each
+    /// tenant's current scope. It never publishes a partial tenant bundle.
+    pub async fn load_all(&self) -> Result<(), Refused> {
+        self.follower_lost();
+        let mut tx = self.db.begin_platform("authz-resynchronize").await.map_err(refused)?;
+        let tenants = core_tenancy::registry::read_all(&mut tx).await.map_err(refused)?;
+        tx.commit().await.map_err(refused)?;
+        self.follower_resynchronized();
+        for tenant in tenants {
+            if !self.rebuild(&tenant.scope()).await? && tenant.is_routable() {
+                return Err(refused(
+                    "authorization publication invalidated during resynchronization",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Config lifecycle rebuild after other handlers. Independently validates notifications,
+    /// since the dispatcher continues calling handlers after an earlier handler fails.
+    pub async fn apply(&self, delivery: &core_events::ConfigDelivery) -> Result<(), Refused> {
+        if delivery.is_reloaded() {
+            return self.load_all().await;
+        }
+        let Some((tenant, _)) = target(delivery).inspect_err(|_| self.follower_lost())? else {
+            return Ok(());
+        };
+        let current = core_tenancy::reads::tenant(&self.db, tenant).await.map_err(refused)?;
+        if let Some(tenant) = current {
+            if !self.rebuild(&tenant.scope()).await? && tenant.is_routable() {
+                return Err(refused("authorization publication invalidated during reload"));
+            }
+        }
+        Ok(())
+    }
+
     /// Loads and validates one complete bundle. An invalidation during either await or pure
     /// compilation makes the captured ticket obsolete and prevents publication.
     pub async fn rebuild(&self, scope: &TenantScope) -> Result<bool, Refused> {
@@ -102,7 +171,10 @@ impl TenantAuthorization {
                 input: loaded.input,
                 metadata,
                 edge,
-                served,
+                served: served
+                    .into_iter()
+                    .map(|(id, collection)| (collection.name().to_owned(), (id, collection)))
+                    .collect(),
             },
         ))
     }
@@ -126,7 +198,7 @@ impl TenantAuthorization {
         self.snapshots
             .with_current(principal.tenant_id, metadata, |bundle| {
                 bundle.metadata.version == stamp
-                    && bundle.served.iter().any(|(id, expected)| {
+                    && bundle.served.get(collection.name()).is_some_and(|(id, expected)| {
                         same_metadata(expected, collection)
                             && if matches!(action, Action::Read) {
                                 bundle.compiled.read_allowed(principal, *id).unwrap_or(false)
@@ -203,4 +275,37 @@ fn same_metadata(expected: &core_model::Collection, actual: &core_model::Collect
             _ => false,
         }
     })
+}
+
+fn target(delivery: &core_events::ConfigDelivery) -> Result<Option<(TenantId, Generation)>, Refused> {
+    let Some(changed) = delivery.changed() else {
+        return Ok(None);
+    };
+    if changed.collection == core_tenancy::TENANTS {
+        if !delivery.is_platform() {
+            return Err(refused("tenant lifecycle notification has tenant envelope"));
+        }
+        let tenant = TenantId::from_uuid(changed.record_id).map_err(refused)?;
+        return Ok(Some((tenant, Generation::default())));
+    }
+    if changed.collection == core_events::authz::AUTHZ_GENERATIONS {
+        let tenant = delivery
+            .tenant()
+            .ok_or_else(|| refused("authorization revision missing tenant binding"))?;
+        if changed.record_id != tenant.as_uuid() {
+            return Err(refused("authorization revision tenant mismatch"));
+        }
+        let generation = changed
+            .version
+            .and_then(Generation::new)
+            .ok_or_else(|| refused("invalid authorization revision notification"))?;
+        return Ok(Some((tenant, generation)));
+    }
+    if core_events::authz::compiler_input(&changed.collection) {
+        let tenant = delivery
+            .tenant()
+            .ok_or_else(|| refused("authorization input missing tenant binding"))?;
+        return Ok(Some((tenant, Generation::default())));
+    }
+    Ok(None)
 }

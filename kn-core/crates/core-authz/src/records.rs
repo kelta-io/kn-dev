@@ -95,6 +95,7 @@ pub enum RecordCaller {
 pub struct RecordGate {
     auth: Authenticator,
     db: Db,
+    authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
 }
 
 impl std::fmt::Debug for RecordGate {
@@ -106,7 +107,17 @@ impl std::fmt::Debug for RecordGate {
 impl RecordGate {
     /// Verifies with `auth` and reads grants from `db`.
     pub fn new(auth: Authenticator, db: Db) -> Self {
-        Self { auth, db }
+        Self {
+            auth,
+            db,
+            authorization: None,
+        }
+    }
+
+    /// The production Cedar gate; absence of a usable bundle denies rather than filling it.
+    pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
+        self.authorization = Some(authorization);
+        self
     }
 }
 
@@ -178,10 +189,34 @@ impl Gate for RecordGate {
     ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
         // 7.1 and 7.2, and the narrowing hooks of a read: the read scope (spec p2/03 → Access
         // contract).
-        Box::pin(async move { crate::read_scope::access(caller, collection, operation) })
+        Box::pin(async move {
+            match &self.authorization {
+                Some(authorization) => crate::read_scope::cedar_access(authorization, caller, collection, operation),
+                None => crate::read_scope::access(caller, collection, operation),
+            }
+        })
     }
 
     fn holds(&self, caller: &RecordCaller, permission: &str) -> bool {
+        if let Some(authorization) = &self.authorization {
+            let RecordCaller::User(principal) = caller else {
+                return false;
+            };
+            return authorization
+                .with_input(principal.tenant_id, |input| {
+                    principal
+                        .profile_id
+                        .and_then(|id| input.profiles.get(&id))
+                        .is_some_and(|profile| {
+                            if permission == core_identity_data::me::MANAGE_TENANTS {
+                                principal.platform_admin
+                            } else {
+                                profile.permissions.contains(permission)
+                            }
+                        })
+                })
+                .unwrap_or(false);
+        }
         matches!(caller, RecordCaller::User(principal) if principal.has(permission))
     }
 
@@ -193,6 +228,20 @@ impl Gate for RecordGate {
         identity.credential.clone()
     }
 
+    fn authorization(&self, caller: &RecordCaller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
+        use core_query::CollectionSnapshotSource as _;
+        let RecordCaller::User(principal) = caller else {
+            return None;
+        };
+        let snapshot = self.authorization.as_ref()?.snapshot(principal.tenant_id)?;
+        Some(Arc::new(VerifiedUser {
+            tenant: principal.tenant_id,
+            user: principal.user_id,
+            platform_admin: principal.platform_admin,
+            version: snapshot.version,
+        }))
+    }
+
     fn actor(&self, caller: &RecordCaller) -> Option<Actor> {
         match caller {
             RecordCaller::User(principal) => Some(Actor::User {
@@ -201,6 +250,29 @@ impl Gate for RecordGate {
             }),
             RecordCaller::Anonymous => None,
         }
+    }
+}
+
+#[derive(Debug)]
+struct VerifiedUser {
+    tenant: kn_db::TenantId,
+    user: Uuid,
+    platform_admin: bool,
+    version: core_model::AuthorizationVersion,
+}
+
+impl core_metadata::UserAuthorization for VerifiedUser {
+    fn tenant(&self) -> kn_db::TenantId {
+        self.tenant
+    }
+    fn user(&self) -> Uuid {
+        self.user
+    }
+    fn platform_admin(&self) -> bool {
+        self.platform_admin
+    }
+    fn authorization_version(&self) -> core_model::AuthorizationVersion {
+        self.version
     }
 }
 
@@ -250,6 +322,59 @@ impl AccessHook for CollectionPermission {
             }
             .map_err(WriteError::Database)?;
             if holds { Ok(()) } else { Err(refused()) }
+        })
+    }
+}
+
+/// Production write hook, bound explicitly after service authorization wiring. Every user
+/// write (including nested writes) requires gate-created request evidence and current user
+/// identity in the write transaction. Trusted existing actors retain their separate contract.
+#[derive(Debug)]
+pub struct CedarPermission(pub Arc<crate::runtime::TenantAuthorization>);
+
+impl AccessHook for CedarPermission {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        access: Access,
+        _stored: Option<&'a Record>,
+        _body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            let Actor::User { tenant_id, user_id } = context.actor else {
+                return Ok(());
+            };
+            let operation = operation(access);
+            let denied = || WriteError::Forbidden(forbidden_detail(operation.action(), context.collection.name()));
+            let evidence = context.user_authorization.ok_or_else(denied)?;
+            if evidence.tenant() != *tenant_id || evidence.user() != *user_id || tx.tenant() != Some(*tenant_id) {
+                return Err(denied());
+            }
+            let stamp = evidence.authorization_version();
+            if context
+                .collection
+                .authorization_version
+                .is_some_and(|resolved| resolved != stamp)
+            {
+                return Err(denied());
+            }
+            let Tx::Tenant(tx) = tx else {
+                return Err(denied());
+            };
+            let principal = principal::read(tx, *user_id, evidence.platform_admin())
+                .await
+                .map_err(WriteError::Database)?
+                .ok_or_else(denied)?;
+            let action = match access {
+                Access::Create => crate::access::Action::Create,
+                Access::Update => crate::access::Action::Edit,
+                Access::Delete => crate::access::Action::Delete,
+            };
+            if !self.0.allowed(&principal, stamp, context.collection, action) {
+                return Err(denied());
+            }
+            Ok(())
         })
     }
 }

@@ -139,6 +139,12 @@ pub trait Gate: Send + Sync + 'static {
     /// The actor the caller's writes stamp; `None` for a caller who may not write at all (an
     /// anonymous caller an access hook admitted for a read), which answers `401`.
     fn actor(&self, caller: &Self::Caller) -> Option<Actor>;
+
+    /// Immutable evidence constructed by the verified authentication gate for this caller.
+    /// Framework gates without a user authorization stage return none.
+    fn authorization(&self, _caller: &Self::Caller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
+        None
+    }
 }
 
 /// Counts of record-request attempts and stale-definition retries (C21).
@@ -529,8 +535,21 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     .await?;
     let collection = &resolved.collection;
     let actor = state.gate.actor(&caller);
+    // Evidence lives only in this attempt's private engine/pipeline clone. Nested writes
+    // inherit it; the global state and other concurrent callers never retain it.
+    let mut request_state = state.clone();
+    request_state.engine = state.engine.with_user_authorization(state.gate.authorization(&caller));
+    let request_call = Call {
+        state: &request_state,
+        ctx,
+        head: call.head,
+        identity,
+        view: call.view,
+        name: call.name,
+        op,
+    };
     // 8 to 10.
-    let done = match perform(call, &mut tx, collection, &caller, actor.as_ref(), &scope).await {
+    let done = match perform(&request_call, &mut tx, collection, &caller, actor.as_ref(), &scope).await {
         Ok(done) => done,
         Err(failure) => return Err(explain(state, &mut tx, &resolved, failure).await),
     };
