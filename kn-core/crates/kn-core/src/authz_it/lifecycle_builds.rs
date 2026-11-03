@@ -10,8 +10,23 @@ fn dispatcher(h: &Harness, authorization: &Arc<TenantAuthorization>) -> ConfigDi
     let settings = crate::settings::over(&h.db, &tenants);
     let collections =
         core_storage::UserCollections::new(h.db.clone(), Arc::new(crate::collections::Scopes(tenants.clone())));
+    let auth = core_authz::caller::Authenticator::new(
+        kn_service::assertion::Verifier::new(h.running.signer.keys(), crate::AUDIENCE),
+        tenants.clone(),
+        h.db.clone(),
+    )
+    .with_authorization(authorization.clone());
+    let engine =
+        core_query::Engine::new(h.pipeline.clone(), collections.clone()).with_metadata_source(authorization.clone());
+    let realtime = crate::realtime::service(
+        core_authz::RecordGate::new(auth, h.db.clone()).with_authorization(authorization.clone()),
+        engine,
+        h.db.clone(),
+        settings.clone(),
+        tenants.clone(),
+    );
     crate::settings::follow_authorization(
-        crate::settings::authorization_dispatcher(&settings, &tenants, &collections, authorization),
+        crate::settings::authorization_dispatcher(&settings, &tenants, &collections, authorization, &realtime),
         authorization,
     )
 }
