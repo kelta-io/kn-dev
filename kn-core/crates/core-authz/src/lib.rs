@@ -38,6 +38,7 @@ pub mod principal;
 pub mod profiles;
 pub mod read_scope;
 pub mod records;
+pub mod snapshot;
 pub mod users;
 
 pub use api::{AuthzParts, AuthzState};
