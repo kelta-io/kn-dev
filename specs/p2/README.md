@@ -496,3 +496,7 @@ Product calls. Craig accepted every recommendation ("Accept all"); each is the d
   09a, a security slice in wave 1; first-party MFE loading moves from Phase 4 to Phase 2, module
   and third-party UI stay in Phase 4 (ROADMAP UI §5). Its spec's Q1 (not-found or access denied
   for a page the caller may not open) is open.
+
+The [formula/picklist/Notify milestone integration plan](milestones/formula-picklist-notify.md)
+tracks the concrete source alignment, fixture work, both-topology integration evidence and
+release order for the first proposed larger milestone. It records no deployed pass.
