@@ -61,7 +61,13 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 
 `tests/record-authorization.spec.ts` adds the object-action matrix, global/system grants,
 read-only, live revoke, profile isolation, include/aggregate, metadata history/revert and
-API_ACCESS controls from [the draft slice spec](../../specs/p2/14-cedar-record-authz.md).
+API_ACCESS controls from [the approved slice spec](../../specs/p2/14-cedar-record-authz.md).
 These cases are tagged `@p2-14` and follow the same slice gate. They are **not run or claimed
 passing** by the p2/04 result above. Typecheck/list validation is not stack acceptance. The
 compiler/diagnostic, replica, reconnect and realtime cases remain implementer integration work.
+
+The p2/14 security-review follow-up adds existing-token API_ACCESS revocation and profile
+reassignment controls with warm principal caches (14 public cases total). Internal Core/edge
+race/outage fixtures must separately prove durable revision ordering, stale-RPC rejection,
+current route grants and disconnect-before-revoke resynchronization; the public suite cannot
+inject those faults and does not claim to replace them. No live p2/14 run is claimed.

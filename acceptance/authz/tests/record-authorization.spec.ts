@@ -219,6 +219,44 @@ test.describe('P2.14 record authorization', forSlice('p2/14'), () => {
     expectError(await call(request, f.client, 'GET', `${path(f)}/_aggregate`), 403, 'FORBIDDEN');
   });
 
+  test('revoked API_ACCESS closes an existing token with its principal cache warm', async ({ playwright, request }) => {
+    const f = await fixture(playwright, request, []);
+    const apiGrant = await grantSystem(request, f.profile, 'API_ACCESS');
+    await grantObject(request, f.profile, f.collection.id, { canRead: true });
+    await settles(() => call(request, f.client, 'GET', `${path(f)}/${f.recordId}`), 200);
+    // Warm the authenticated principal before revoking the system grant, without re-login.
+    expect((await call(request, f.client, 'GET', path(f))).status).toBe(200);
+    expect((await remove(request, admin, 'profile-system-permissions', apiGrant)).status).toBe(204);
+    await settles(() => call(request, f.client, 'GET', path(f)), 403, 200);
+    expectError(await settles(() => call(request, f.client, 'GET', `${path(f)}/${f.recordId}`), 403, 200), 403, 'FORBIDDEN');
+    await unchanged(request, f);
+  });
+
+  test('profile reassignment replaces an existing token binding without retaining the old grants', async ({ playwright, request }) => {
+    const f = await fixture(playwright, request);
+    await grantObject(request, f.profile, f.collection.id, { canRead: true });
+    await settles(() => call(request, f.client, 'GET', path(f)), 200);
+    const ungranted = await createProfile(request);
+    made.profiles.push(ungranted);
+    await grantSystem(request, ungranted, 'API_ACCESS');
+    // The token and warmed principal are unchanged; only the authoritative profile moves.
+    await moveUser(request, f.userId, ungranted);
+    await settles(() => call(request, f.client, 'GET', path(f)), 403, 200);
+    expectError(await settles(() => call(request, f.client, 'GET', `${path(f)}/${f.recordId}`), 403, 200), 403, 'FORBIDDEN');
+    await eventually('me permissions use the reassigned profile', async () => {
+      const answer = await call(request, f.client, 'GET', '/api/me/permissions');
+      expect([200, 403], show(answer)).toContain(answer.status);
+      if (answer.status === 403) return false;
+      const objects = resourceOf(answer).attributes.objectPermissions;
+      expect(isRecord(objects), show(answer)).toBe(true);
+      const flags = isRecord(objects) ? objects[f.collection.name] : undefined;
+      return isRecord(flags) && flags.canRead === false;
+    });
+    await moveUser(request, f.userId, f.profile);
+    await settles(() => call(request, f.client, 'GET', path(f)), 200);
+    await unchanged(request, f);
+  });
+
   test('unreadable include targets contribute no target attributes', async ({ playwright, request }) => {
     const f = await fixture(playwright, request);
     const target = await collection(request);

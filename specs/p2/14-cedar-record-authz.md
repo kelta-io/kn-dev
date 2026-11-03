@@ -1,11 +1,14 @@
 # P2.14 — Tenant Cedar compiler and record authorization
 
-> **Status:** ⚪ Draft — extracted for Craig and the security reviewer bot; not approved or built.
+> **Status:** Spec approved by Craig, 2026-11-02; independent security review clarified the
+> revision, principal-binding and follower-health rules below. Not built.
 > **Security slice:** kn-core `crates/core-authz/**`, kn-edge authorization and internal clients,
-> kn-protocol authorization contracts. The Phase 2 green-CI merge exception does not mark this
-> draft reviewed. Obtain spec review before implementation; do not merge this draft unreviewed.
+> kn-protocol authorization contracts. The Phase 2 green-CI merge exception does not waive
+> independent spec review. Craig approved the recommended design; merge only after the security
+> review follow-up and every required check are green.
 > **Repos:** kn-core, kn-edge, kn-protocol, kn-dev · **Extractor session:** parallel
-> `authz_spec` agent, 2026-11-02 · **Implementer session:** must be a different session.
+> `authz_spec` agent, 2026-11-02 · **Security reviewer:** `authz_security_review`, same date.
+> **Implementer session:** must be a different session from the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 
 Reference paths: `W/` = `kelta-worker/src/main/java/io/kelta/worker/`, `G/` =
@@ -56,9 +59,11 @@ users never bypass read-only, protected-record or other metadata guards.
 ### Compiler and policy snapshots (recommended design)
 
 - One immutable compiled snapshot per tenant contains schema, entities and policy sets, with
-  a deterministic input fingerprint. Generate from a consistent `TenantTx` read of profiles,
-  system/object grants, permission catalog and served collection metadata. Read no foreign
-  tenant rows; key all caches by `TenantId`, never profile UUID alone.
+  a deterministic input fingerprint and the durable tenant revision defined below. Generate
+  with `Db::begin_tenant_read` (REPEATABLE READ READ ONLY), reading the revision, profiles,
+  system/object grants, permission catalog and collection/field metadata in that one snapshot.
+  Ordinary READ COMMITTED transactions do not supply this guarantee. Read no foreign tenant
+  rows; key all caches by `TenantId`, never profile UUID alone.
 - Generate a deterministic strict Cedar schema from the served collection metadata. Declare
   principal/profile/tenant entities, record actions, and collection resource types/identities.
   Mapping collection names to schema identifiers must be injective and escaped; never splice
@@ -76,10 +81,42 @@ users never bypass read-only, protected-record or other metadata guards.
   and fields, plus the existing `reloaded`/gap backstop. A new tenant is compiled by its config
   lifecycle delivery before becoming usable. No request-side cache fill and no writing-pod-only
   refresh. A platform enumeration opens distinct `TenantTx`s; no cross-tenant data query.
-- A relevant delivered change invalidates that tenant's usable generation before rebuilding.
-  Build from current committed data and atomically install the complete successful generation;
-  duplicate/out-of-order deliveries cannot install older inputs. Reconnect/gap resync rebuilds
-  from authoritative rows. Changed settings or other tenants do not rebuild unrelated sets.
+- **Durable revision.** Keep one tenant-scoped internal `authz_revision` row per tenant,
+  with a nonnegative BIGINT revision bounded to JSON-safe integers (at most 9007199254740991),
+  normal forced-RLS/tenant binding, no public CRUD route. Exhaustion fails the transaction;
+  never wrap or reset the counter.
+  Initialize it in tenant creation/upgrade before that tenant becomes usable. Every transaction
+  that changes a compiler input bumps it once, using a row UPDATE whose lock lasts through
+  commit, and writes the matching invalidation to the transactional outbox. This includes API,
+  package install/upgrade, config apply and cascading cleanup paths; rollback persists neither
+  bump nor event. A PostgreSQL sequence, clock, pod-local counter or fingerprint is not an
+  ordering substitute. Settings and other tenants do not bump this tenant's revision.
+- The outbox emits `ConfigChanged` for the internal resource `authz-generations` on
+  `kn.config.authz-generations.changed.<tenantId>`; its `version` is required and equals that
+  committed tenant revision. Existing config events remain, but this revision notification is
+  the shared Core/edge authorization invalidation contract. Duplicate/out-of-order events take
+  the maximum observed revision and never lower the invalidation watermark.
+- A relevant delivered change invalidates the tenant before rebuilding. Capture the current
+  local follower epoch and invalidation watermark; compile a repeatable snapshot at revision
+  `r`. Publish schema/entities/policies/hash/revision atomically only when `r` is at least the
+  current watermark and installed revision and the follower epoch is still current and ready.
+  A slow build or RPC reply cannot reopen an invalidated generation. Failed/refused/older work
+  leaves the tenant unusable until a current complete snapshot succeeds; no partial update.
+- Pin the served registry's authorization-relevant collection/field metadata to the same input
+  fingerprint/revision. Do not combine grants read at `r` with a lagging or newer registry.
+  Publish only after the matching registry metadata is served; a resolved collection whose
+  identity/authorization metadata does not match the compiled snapshot is denied until aligned.
+- **Follower loss/gap.** As soon as a disconnect or replay gap is locally detected, bump the
+  local follower epoch and mark its tenant authorization snapshots unusable. Every decision
+  checks this readiness/epoch gate; old snapshots remain diagnostics only. Do not wait for a
+  future `reloaded` delivery to close admission. Restore usability only after reconnect has
+  resynchronized authoritative revision/inputs and published a matching complete snapshot.
+  No new grace period, last-good fallback, request-side snapshot fill or authorization toggle.
+  Detection uses the existing bounded transport health mechanism; tests trigger the observed
+  loss transition rather than claiming instantaneous detection of an undetectable partition.
+  Active realtime subscriptions must also stop delivering under that tenant on invalidation or
+  detected follower loss; a previously issued ReadScope is not a permanent authorization lease.
+  Resume/resync only through p2/02's existing current-scope mechanism after recovery.
 - Missing/unusable snapshots and compilation, entity/request construction, partial-evaluation
   or diagnostic errors fail closed. Do not serve an older permissive generation after a revoke
   was observed. Retain it only for diagnostics, never as authorization fallback. Healthy NATS
@@ -123,13 +160,35 @@ contains the tenant identity, generation/fingerprint, generated schema/entities 
 route policies. Extend the existing route policy contract to represent the tenant/profile
 binding without accepting caller-supplied Cedar or a caller-selected tenant.
 
-The platform and matching tenant set must both allow. The tenant set binds the active profile
-and tenant to the request's authenticated principal; unknown/foreign profiles fail closed.
-It does not independently reinterpret a URL segment as an object grant: Core owns the resolved
-collection decision, and unknown collection routing keeps Core's existing not-found contract.
-No extra remote call per request. Startup, new tenants, grant invalidation, reconnect and gap
-handling follow the snapshot rules above; do not fall back to the platform set alone when a
-tenant set is absent. Existing platform policy validation and its `forbid` semantics remain.
+The platform and matching tenant set must both allow. Deserialize the existing internal
+principal contract's `profileId` into edge `Principal`; take tenant, user and profile identity
+only from that authenticated principal, never token/custom headers/URL parameters supplied as
+a profile selector. Resolve the profile inside the matching usable tenant snapshot; null,
+unknown or foreign profiles deny. Construct request entities against that snapshot's profile
+grants. Do not copy `Principal.system_permissions` into the decision as the authority for
+current grants: an old principal cache entry may outlive a system-grant change.
+
+Both `API_ACCESS` and any matched route-specific system permission must be evaluated from the
+current compiled profile grant set, even when the cached principal still carries the revoked
+name. Preserve existing platform forbids, PAT/credential checks, and authenticated user-type
+facts. Preserve effective platform-admin status as a separate trusted principal fact with its
+existing typed source/invalidation, never inferred from a profile permission and never a data
+CRUD override. Feed the platform check current snapshot-derived system grants too, so an old
+boolean cannot keep admission open or cause an avoidable stale denial after re-grant.
+
+A user/profile reassignment or status change follows the existing principal invalidation
+channel. After its invalidation is observed, discard that binding and prevent an in-flight
+pre-invalidation principal fetch from authorizing through the old profile, even if it is not
+reinserted in the cache. Use the existing principal-cache invalidation epoch for this check;
+refresh authenticated principal facts through its existing bounded loader, failing closed when
+that refresh fails. Do not compile all users or add a second durable membership counter.
+
+The edge does not independently reinterpret a URL segment as an object grant: Core owns the
+resolved collection decision, and unknown collection routing keeps Core's existing not-found
+contract. There is no new remote call per request. Startup, new tenants, invalidation and
+reconnect follow the revision/health rules above. Request a minimum revision when fetching a
+snapshot and reject an older response, mismatched tenant or obsolete follower epoch. Do not
+fall back to the platform set alone. Existing platform policy `forbid` semantics remain.
 The implementer must put the new internal endpoint/schema/event contract in kn-protocol first.
 
 ## 2. Behavior to keep
@@ -157,7 +216,7 @@ The implementer must put the new internal endpoint/schema/event contract in kn-p
 | C2 | Apply read authorization before SQL pagination/count/aggregate; denied include branches never query their targets. | yes | Correct totals/limits and no leaked target data; replaces response filtering |
 | C3 | Take global data actions and system permission lists from metadata; no hard-coded System Administrator/VIEW_ALL_DATA shortcuts. | yes | p2/04 reviewed model is the source of truth; tenant/module catalogs can extend it |
 | C4 | Read-only is an absolute write denial, false flags do not forbid a global positive grant, and no action implies another. | yes | Explicit p2/04 decision order and predictable independent flags |
-| C5 | An observed failed/rebuilding generation denies instead of using its previous allow set. | yes, temporary refusal | Revocation must not fail open; no PDP breaker timeout that admits a request |
+| C5 | An observed failed/rebuilding generation or follower loss/gap denies instead of using its previous allow set. | yes, temporary refusal | Revocation must not fail open; no PDP breaker timeout that admits a request |
 | C6 | Partial evaluation is constant for this slice; nonconstant policies are not accepted until a later slice supplies a safe typed lowering. | no currently supported behavior | No owner/custom/ABAC policy exists in this slice; preserve the read-scope seam without unused general machinery |
 | C7 | Tenant-bound edge sets supplement platform admission; the edge does not duplicate Core's collection resolver or grant decision. | no for authorized callers | Prevent tenant fallback and avoid two independently drifting object-authorization models |
 
@@ -174,9 +233,10 @@ The implementer must put the new internal endpoint/schema/event contract in kn-p
 ## 5. Open questions
 
 No unresolved product question is required to preserve the reviewed p2/04 access model.
-Engineering recommendations for spec review: accept C5's fail-closed invalidated snapshots,
-C6's constant partial evaluation, and C7's edge/Core responsibility boundary. The reviewer may
-change them before build. This draft is **not** authorization to implement an unreviewed spec.
+Craig approved C5's fail-closed invalidated snapshots, C6's constant partial evaluation and
+C7's edge/Core responsibility boundary on 2026-11-02. Independent security review resolved
+the ordering/current-grant/health gaps with the concrete rules above. Required CI and the
+review follow-up must pass before merging this spec; implementation remains a separate task.
 
 ## 6. Test map
 
@@ -194,11 +254,26 @@ production debug authorization endpoint.
 | R6 | different profiles remain isolated | acceptance/authz; cross-tenant identical-ID/compiler-key tests in Core/edge |
 | R7, C2 | denied aggregate; unreadable include target omitted | acceptance/authz; existing p2/03 scope propagation/SQL tests with Cedar scopes |
 | R8 | denied write leaves record unchanged; denied metadata history/revert | acceptance/authz; pipeline integration for nested/cascade/define/rollback outbox |
-| R9, C7 | no API_ACCESS cannot reach records despite object grants | acceptance/authz; edge tenant/platform conjunction unit/integration |
+| R9, C7 | no API_ACCESS; revoke API_ACCESS with a warm principal cache; move the existing-token user to an ungranted profile | acceptance/authz; edge current-snapshot grant and principal-epoch tests below |
 | R10, C1, C5 | invalid generation, unknown principal, diagnostics with an apparent Allow, unlowered residual all deny | compiler/edge unit and outage integration |
 | R11, C1, C5 | commit/rollback, duplicate/out-of-order, new tenant, reconnect/gap and cross-tenant rebuild isolation | Core config-handler integration; two-replica acceptance |
 | R12 | read grant revoke on an existing subscription stops delivery | existing p2/02 realtime integration extended with Cedar grants |
 | C6 | partial decision equals direct Cedar decision and p2/04 oracle; residual cannot return all rows | compiler/ReadScope unit |
+
+Mandatory fault/race regressions use repository test fixtures; no public fault/debug API:
+
+| Required regression | Fixture/control and assertion |
+|---|---|
+| Core `authz::it::revision_is_transactional_and_serializes_writers` | Two transactions change different relevant inputs; row-lock/commit order gives increasing committed revisions. Rollback changes no revision/outbox; repeated writes in one transaction bump once; every API/install/apply/cascade path is exercised. |
+| Core `authz::it::compiler_reads_one_revision_and_matching_metadata` | Pause compilation between input reads while grants/metadata commit; repeatable snapshot and registry publication barrier cannot publish mixed inputs. |
+| Core `authz::it::older_build_cannot_reopen_revoked_generation` | Pause build at r, observe revoke r+1, complete r after the newer build/invalidation; r cannot become usable. Repeat across two Core replicas. |
+| Edge `authz::it::out_of_order_snapshot_replies_never_lower_watermark` | Test Core client delays replies r/r+1 and reverses them; duplicate/older replies and replies from an obsolete follower epoch cannot replace r+1 or reopen an invalidated tenant. |
+| Edge `authz::it::current_grants_override_cached_permission_names` | Keep an authenticated principal cache warm with API_ACCESS and a synthetic matched route permission; install the revoked profile revision. Both admission checks deny despite the stale names; tenant/profile mismatch denies. No new production route is needed. |
+| Edge `principal::it::profile_move_rejects_pre_invalidation_rpc_answer` | Delay principal RPC, observe a user/profile invalidation and complete the old reply; it cannot authorize under the old profile. Current refresh restores only the new profile's grants. |
+| Core/edge `authz::it::disconnect_before_revoke_denies_until_resync` | With an allow snapshot warm, disconnect the test config follower and observe its loss transition before committing revoke elsewhere. Requests deny and existing subscriptions stop emitting while disconnected; reconnect/gap replay restores service only after a current revision/registry pair, and the revoked action stays denied. Exercise two Core/two-edge instances. |
+
+The public existing-token cases do not themselves pin a particular replica or inject these
+faults; passing them does not replace the required repository race/outage regressions.
 
 Implementer uses descriptive test names for the internal rows in the PR and records actual
 runs. ReadScope-constructor source guard remains; do not weaken existing route/body/tenant
@@ -212,16 +287,22 @@ Contract-first PR in kn-protocol before service consumption:
   record compiler (actions, entity layout, metadata-name encoding, reserved Group/share seam).
 - Internal tenant route-policy endpoint in `openapi/internal/edge.yaml`, with
   `schemas/internal/tenant-edge-route-policies.v1.schema.json`: `tenantId` (UUID),
-  `generation` (nonnegative integer), `inputHash` (lowercase SHA-256), `schema` (Cedar text),
+  `generation` (integer 0–9007199254740991), `inputHash` (lowercase SHA-256), `schema` (Cedar text),
   `policies` (Cedar text) and `entities` (Cedar entity JSON). Authenticated by `KN_INTERNAL_TOKEN`,
-  never public-routed; 404 for an unknown tenant, 503 until a usable generation exists.
+  `generation` is the durable committed `authz_revision`, not a compiler/pod counter. The
+  request accepts nonnegative `minGeneration`; return 503 until a usable generation at least
+  that revision exists. Never public-routed; 404 for an unknown tenant.
   Validate tenant/profile/generation explicitly; generated data contains no credentials or record values.
 - Extend `cedar/edge-route.cedarschema` and its strict `kn-routes` copy for authenticated
-  tenant/profile binding. Document bounded validated inputs and failure behavior.
+  tenant/profile binding and snapshot-derived current system grants. Consume the already
+  required `profileId` in `schemas/internal/principal.v1`; preserve its authenticated source,
+  existing user invalidations and separate platform-admin fact. Document bounded inputs and
+  failure behavior.
 - Existing profiles/grants/permissions schemas and their `ConfigChanged` subjects stay; no
-  editable `policies` collection and no manually supplied policy text API. Add only an internal
-  generation notification if required to tell the edge a compiled snapshot changed; it must
-  use a tenant-scoped transactional ConfigChanged/outbox mechanism, not direct pod RPC.
+  editable `policies` collection and no manually supplied policy text API. Add the
+  required internal `authz-generations` ConfigChanged notification described above, including
+  its required committed revision in `version`, tenant binding and transactional outbox. No
+  direct pod RPC, optional revision or independently ordered generation.
 - Record OpenAPI permission descriptions and 403 examples reflect R1–R9; JSON:API envelopes
   and record action spelling remain unchanged.
 
