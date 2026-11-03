@@ -1,0 +1,218 @@
+# P2.39 — Source candidates and the Phase 2 gate
+
+> **Status:** ⚪ Draft for Craig's review; no implementation in this PR.
+> **Repos:** kn-dev; image workflow callers in kn-core, kn-identity, kn-edge, kn-shell and
+> kn-notify when available. kn-sdk-web supplies its existing private Node candidate artifact.
+> **Extractor session:** parallel edge_identity_knobs agent, 2026-11-02.
+> **Implementer session:** must be a different session (root orchestrator proposed).
+> **Reference:** Kelta Next only, kn-dev `b536a3f`, p1/12 as built and p2/README.
+> No Java/reference implementation is needed or consulted: this is Next delivery tooling.
+> **Standing decision:** Craig holds Git version tags/releases until Phase 2 is complete.
+> Exact source commits, green-CI merges and candidate images remain permitted.
+
+## 1. Scope
+
+Inventory rows: none added. This slice gates all inventory rows whose target phase is 1 or 2,
+including prior-phase regressions, and supplies the candidate transport needed to validate them
+without releasing incomplete Phase 2 code. Phase 2's slice-specific acceptance may use the same
+source candidate before the full gate is ready; that evidence never counts as the complete gate.
+
+Build a checked source-candidate distribution, immutable OCI images of its exact commits, a
+phase-aware runner/list and parity report v2. Run every selected case twice from fresh volumes
+on each topology, with zero retries/skips, then commit the generated reports. Keep Phase 1's
+historical reports reproducible. Do not implement product features or manufacture passing
+results for missing features, credentials, fixtures or unavailable checks.
+
+### Current seams and gaps
+
+| Piece | What exists | What changes |
+|---|---|---|
+| Distribution | `scripts/distribution.py` parses Cargo tag/rev/branch and locks, but `discover`, `build_pin_problems` and library schema require tags. | Explicit source-candidate mode validates full commit refs and one dependency identity; existing released mode stays strict. |
+| Images | Rust reusable workflow has `image-push: main` for `kn`; other services and TS images normally publish on `v*` tags. Rust builds label source/revision. | Trusted exact-source candidate publication for every deployable, including shell/setup assets and notify when built. No Git tag or release trigger required. |
+| Runner | `gate.sh` supports `KN_GATE_DISTRIBUTION`, but hardcodes `p1.yaml`, Phase 1 artifacts and phase values. | Select the requested phase/list and candidate file consistently across preflight, fixtures, suites, verdict and report. |
+| Verdict | `verdict.mjs --list` and list/result schemas already model phases; merge refuses mixed phases. | Preserve its invariants and bind report inputs to the candidate, phase and exact tests commit. |
+| Parity | `inventory/gen/parity.py` hardcodes Phase 1 inputs, rows, specs and output names. | Parameterize phase and include all prior/current phase rows and visible changes. |
+| Node SDK | SDK26 builds `build/sdk-node/PROVENANCE.json` with repository/commit/dirty and a private ESM package; real installed-package tests exist. | Retain and verify clean exact-commit provenance in candidate evidence, independently of the version-only archive filename. Never publish this private archive to npm. |
+
+### Source-candidate contract
+
+Use the existing distribution tool, not a second unchecked pin path. Add an explicit
+`source-candidate` mode to the schema/tool; absence of the discriminator means the existing
+released mode. The implementer may version the schema if necessary, but existing schema-1
+released distributions and Phase 1 reports remain readable and retain their current checks.
+A candidate is written to a separate committed file, recommended
+`candidates/phase-2.yaml`, by a tool subcommand such as:
+
+```sh
+python scripts/distribution.py --file candidates/phase-2.yaml candidate --name phase-2-candidate \
+  --set kn=<full-commit> --set kn-core=<full-commit> --set kn-identity=<full-commit> \
+  --set kn-edge=<full-commit> --set kn-shell=<full-commit>
+python scripts/distribution.py --file candidates/phase-2.yaml check
+```
+
+Add kn-notify when slice07 is built; the service set comes from the actual stacks/manifests,
+not an allowlist that silently omits a new service. Names above are illustrative; resolve no
+`latest`, branch, short SHA or newest-image fallback when constructing a candidate.
+
+The kn-dev commit supplying acceptance/tooling and the kn-dev commit supplying the `kn` image
+are recorded separately. They may differ (the candidate file/report is committed after images
+are built); never require a self-referential image of the commit that first records its digest.
+Validate the manifest/lock at the declared `kn` image source, not silently at the tests checkout.
+Any newer application code requires a new candidate rather than an implicit HEAD substitution.
+
+Every deployable records repository, full40 source commit, optional build subdirectory and
+`repository@sha256:<digest>`. Every first-party library records repository and full40 commit.
+Existing third-party release tags (for example the Pingora fork) may remain, but must resolve
+to the recorded exact commit and use one dependency identity throughout the graph. A tag,
+when present as descriptive metadata, must resolve correctly; it is never invented to pass
+candidate validation. Infrastructure and Playwright images remain digest-pinned.
+
+Build candidate images from clean, exact source checkouts reachable from the repository's
+trusted main history, after required CI passed for the source. Preserve commits referenced by
+consumers when merging. The publisher verifies the checked-out SHA and uses the normal locked
+Dockerfile build; it records source repository/revision OCI labels and the pushed digest.
+A full-SHA OCI transport tag is permitted by the release hold; digest-only publication is also
+permitted. Neither `latest` nor a version image alias nor a Git tag/release is created.
+Publishing is a trusted main/manual workflow with repository-scoped package-write credentials,
+never untrusted pull-request execution with publishing secrets. Reusing an existing digest
+requires verified matching source labels; never overwrite evidence or guess provenance from
+an image tag alone. Build/push may use an OCI index; verify the declared revision for the actual
+platform image that runs and retain the index-to-platform digest relationship.
+
+All-in-one and split images must share the same resolved sources **and dependency identities**:
+
+- Every Rust SDK crate in every consumer, including the all-in-one graph, uses the identical
+  Cargo SourceID: canonical repo URL, `rev=<the same full40SHA>` and locked commit. A mixture of
+  tag and rev, different rev spellings, old/new commits or duplicate SDK sources fails even if
+  two refs resolve to the same commit. Check manifests, Cargo.lock and locked cargo metadata;
+  cover all crates from the SDK repository (ten today), not a name prefix or fixed count.
+- Apply the same identity check to Core crates linked by Identity/admin and `kn`, and to Edge
+  and Identity dependencies. Workspace/path dependencies within the source repo are normal.
+- Shell/setup's `@kn/sdk`, `@kn/ui` and `@kn/blocks` Git subdirectory refs and lock resolutions
+  use one full SDK-Web commit. Check both declared refs and resolved lock provenance; do not
+  confuse `&path:/packages/...` with part of the commit or treat a full commit as a version tag.
+- Verify the shell/Core component-catalog snapshots on the chosen commits using the existing
+  skew check. A green standalone repo does not excuse candidate skew.
+- Build/install-test SDK-Web's private Node artifact from that same clean commit. Require
+  `PROVENANCE.json.repository == 'kelta-io/kn-sdk-web'`, the pinned full commit and `dirty:false`.
+  Retain the archive checksum/provenance and installed-package result as candidate evidence.
+  Its archive filename/version alone is insufficient; no npm publish is required or allowed.
+
+`check` verifies registry digest and OCI source/revision labels, the complete recursive library
+closure, manifests/locks/metadata, stack infrastructure, browser version and catalog convergence.
+It fails before pulling up a stack on missing/unresolvable/mismatched provenance. It never
+substitutes a release image for an unavailable candidate image. `env` emits digest refs only.
+The existing released distribution remains separate and still rejects its historical tag drift.
+
+## 2. Behavior to keep
+
+| # | Rule | Next source / design |
+|---|---|---|
+| R1 | A candidate uses exact40 source commits and digest-pinned images; no Git version tag/release is needed or created. Mutable/short refs, unavailable images and wrong source labels fail closed. | User release hold; distribution contract above. |
+| R2 | Every service/library is discovered recursively and each manifest/lock/metadata agrees with one candidate graph. Rust SDK SourceIDs must be identical, not merely resolve to the same commit; npm subdirectory packages resolve to one SDK-Web commit. | `distribution.py:discover/build_pin_problems`, Phase2 consumer pin experience. |
+| R3 | Candidate publication runs trusted exact clean source after required CI; source/digest/label provenance and build workflow are retained. Existing released-mode validation is not relaxed. | `rust-ci.yml:image`, `ts-ci.yml:image`; agent guide CI/security rules. |
+| R4 | The private Node candidate is clean and exactly matches the pinned SDK-Web commit; installed-package Node/PAT/ETag, CLI and strict NodeNext checks pass. It is not published to npm. | SDK26 source package and provenance contract. |
+| R5 | Requested phase selects `acceptance/gate/p<n>.yaml`, sets `KN_PHASE=n`, and refuses a set `KN_SLICES`; every command and report uses the same phase. Unknown phase/list or unsafe candidate path is usage error. | p2/README → The gate; `gate.sh:acceptance`, `verdict.mjs --list`. |
+| R6 | Phase2 gates all Phase1 suites again and every Phase2 case, including authz/config/metadata-contract/ui-runtime suites as they land. No missing suite/fixture is skipped silently. | p2/README → The gate. |
+| R7 | A later-phase tagged case is recorded as later and excluded by rule; every other exclusion requires Craig approval. No proposed exclusion can produce a passing gate. Phase1's setup-filter exclusion is removed in Phase2. | p1/12 later-phase decision; p2/README. |
+| R8 | Resolve cases before running, verify checked list counts, and record outcomes for every resolved case. Missing, skipped, failed, timed-out, interrupted, expected-failure, flaky or retried selected cases fail. Probes require the exact PASS count. | p1/12 R1–R5; acceptance/gate/lib. |
+| R9 | Every selected case runs exactly once with retries=0. Failed runs end the topology pair; no individual case/suite retry may repair it. | p1/12 R2/R3/R6. |
+| R10 | Each topology passes only after two consecutive passing runs in one job/attempt, each with freshly created project-scoped volumes and fixtures. Both topologies use the same candidate hash and exact kn-dev tests commit. | p1/12 R6/R7; `merge.mjs:jobsOf`. |
+| R11 | Merge may reuse a complete passing topology pair from another workflow attempt only when phase, candidate bytes/hash, tests commit and resolved-list identity match. It cannot combine individual runs into a synthetic pair or mix old/candidate/other-phase evidence. | Existing retry-attempt support, strengthened binding. |
+| R12 | Gate execution only pulls platform images by digest and verifies every running container's digest/source provenance before fixtures. Local image-ID mode remains a diagnostic and cannot satisfy an official candidate/phase gate. | p1/12 R12; existing local diagnostic mode. |
+| R13 | All-in-one/split retain their existing origins, assertions, direct-login test overrides and no-host-port gate layout. Notify/Mailpit join both topology fixtures when07 lands; no test mail leaves the test stack. | p1/12 R10/R11/R13–R16; p2/README staging/design07. |
+| R14 | Every run is isolated by phase/topology/project, cleans only its own prior stack/volumes, and tears down on all paths. Jobs/steps have bounded timeouts; builds clean only their own temporary resources. | Existing gate runner/lifecycle; no broad Docker prune. |
+| R15 | Per-run secrets stay ephemeral/private and are scanned out of all retained logs/artifacts. Reports retain exact candidate, sources, image/index digests, phase/list, tests commit, workflow attempts, counts and failures. | p1/12 R20/R21/R24. |
+| R16 | Phase-aware artifacts/reports use `p<n>-gate-*`, `reports/p<n>-gate.json` and `reports/p<n>-parity.md`; Phase1 historical reports remain reproducible/readable. | p2/README; `parity.py` current hardcoded paths. |
+| R17 | Parity for phase n covers kept inventory rows with target.phase <= n and visible deliberate changes from specs/p1 through p<n>. It reports green/red/untested/untestable and deferred work with actual evidence. | p1/12 parity semantics; p2/README cumulative gate. |
+| R18 | A full Phase2 pass requires all prerequisites built and both pairs passing, generated/committed gate+parity reports, no required row red/untested and no pending approval. A diagnostic/slice run or repo CI result cannot close Phase2. | p2/README definition of done/gate; release hold. |
+| R19 | Only after the source-candidate gate/report completes Phase2 may coordinated Git tags/releases and the `phase-2` tag be created. A later release image/distribution with different digests needs its own validation; candidate evidence is never relabeled as released-image evidence. | User release hold; p2/README release/validation order. |
+| R20 | After accepted Phase2 completion, update ROADMAP/status and end the temporary Phase2 security auto-merge exception as documented; do not disable current authorized work early. | p2/README exit; shared CLAUDE rule10. |
+
+### The Phase 2 list and fixtures
+
+Start from the current Phase1 list; retain approved topology-bound exclusions for the
+own-origin issuer on all-in-one, lifecycle/proxy probes and split settings propagation.
+Drop the setup hub filter exclusion. Split the legacy “other kept streams” probe/test by its
+owning phases instead of exempting a mixed Phase3/6 assertion with an untagged runtime skip.
+Counts are measured from the reviewed suites with `KN_PHASE=2`, not copied from this spec.
+All new suite directories must be installed/typechecked/count-checked and included in the
+runner image. Phase2 fixtures include the admin-minted PORTAL PAT (portal sign-in stays Phase5),
+profile/FLS/owner/guest callers, round-trip/config/bundle/git fixtures and Mailpit. Their behavior
+comes from the owning slice specs; this slice supplies/wires them, never weakens assertions.
+
+A phase/slice diagnostic may run earlier using an explicitly named diagnostic mode and record
+its selection. It cannot emit `passed:true` for the full phase or be merged into full-gate pairs.
+The official gate never sets KN_SLICES and never accepts local image overrides.
+
+## 3. Deliberate changes
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | Exact-source candidate distributions coexist with released distributions; no version tag prerequisite. | no | Respect the release hold while testing the actual Phase2 code. |
+| C2 | Dependency validation compares Cargo SourceIDs and npm source provenance, not just resolved commits/tags. | no | Same-SHA tag/rev Cargo sources are distinct types and can produce an incoherent all-in-one graph. |
+| C3 | Generalize phase inputs/lists/artifacts/parity and accumulate prior-phase rows. | no | Phase2 needs Phase1 regression coverage and every later phase can reuse the mechanism. |
+| C4 | Official source-candidate evidence rejects local image-ID shortcuts and binds source labels/digests. | no | A successful local diagnostic is not the pinned platform the report claims. |
+| C5 | Completion/report comes before coordinated release tags; changed release digests get new validation. | no | Avoid a circular requirement to release before proving Phase2 complete. |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| Today's Kelta/Java compatibility or old contract-suite checks | Next-only tooling; compatibility retired. | ops/acceptance-in-kn-dev; standing parent instruction. |
+| Releasing/tagging incomplete Phase2 code, npm publication of private Node artifacts | Explicit user release hold and SDK candidate contract. | User decision; SDK26 private package. |
+| Product engines or their missing acceptance assertions | Owned by the other Phase2 slices. | p2/README slice map. |
+| Production/staging rollout or telemetry declaration of success | Candidate gate supplies test evidence, not deployment evidence. | Homelab staging spec remains the rollout owner. |
+| Suppressing failing checks, missing fixtures, unapproved exclusions or missing runtime evidence | Cannot satisfy a gate. | Existing p1/12 semantics. |
+
+## 5. Open questions
+
+No unresolved product choice is required to implement the tooling: Craig's standing release
+hold determines the candidate path. Craig reviews this spec and may overturn the concrete
+design choices below before a different session implements it.
+
+- **D1. Separate candidate file**, written/checked by the existing distribution tool; keep the
+  released distribution untouched until coordinated rollout.
+- **D2. Explicit mode, strict source identity**, with backward-compatible released-mode reads;
+  allow full-SHA OCI transport tags or digest-only push, never Git/version tags.
+- **D3. Trusted publication**, clean main-reachable exact sources with required CI evidence;
+  no publishing secret exposed to pull-request code.
+- **D4. Existing pair semantics**, including reuse of a complete topology pair across attempts
+  only for identical phase/candidate/tests/list identity. A failed pair always starts again at1.
+- **D5. Completion before release**, source-candidate reports close feature/gate completion;
+  new release-image digests are separately validated before rollout.
+
+## 6. Test map
+
+These are implementation obligations, not assertions that tests already exist or ran.
+
+| Rules/change | Required test/evidence | Where |
+|---|---|---|
+| R1–R3, C1/C2 | Candidate fixtures: full-SHA happy path, missing service/library/image, branch/short ref, wrong tag/digest/OCI revision, dirty/untrusted source, recursive skew; released fixtures still pass and reject drift. | scripts/test_distribution.py + candidate publisher tests. |
+| R2, C2 | Same commit mixed tag/rev and alternate rev spellings fail; all SDK crates and Core consumers one SourceID; lock/metadata mismatch and duplicate old/new sources fail; three npm subdirectory refs/lock resolutions mismatch fails. | distribution unit fixtures; actual locked metadata on candidate. |
+| R4 | Clean matching Node PROVENANCE accepted; dirty/wrong repo/commit/version-only archive rejected; actual installed NodeHTTP/PAT/ETag, strict NodeNext and CLI regression from SDK26. | SDK candidate regression + gate preflight evidence. |
+| R5/R6, C3 | Phase1 default and explicit Phase2 select consistent list/env/artifact paths; missing/invalid phase, unsafe path, KN_SLICES or omitted Phase2 suite refuses. | gate_test.sh, gate list/count tests and CI workflow checks. |
+| R7/R8/R9 | Later tags recorded, Phase2 tags included, setup-filter back in, proposed exclusion/skipped/missing/retry/probe-count errors fail; same counts in plan/resolve. | acceptance/gate tests, p2.yaml counts + real gate. |
+| R10/R11 | Four fresh passing runs pass; one failure/missing run/wrong run order/cross-attempt individual runs/mixed phase/hash/tests/list cannot form a pass; identical complete pair reuse succeeds. | acceptance/gate merge tests; gate runner stub lifecycle tests. |
+| R12/R13 | Digest/source inspection precedes fixtures, rejects mismatched/local images; all platform services present including notify; origins/assertions/test overrides preserved and no published host ports. | gate_test.sh, kn/tests/compose.rs and real both-topology runs. |
+| R14/R15 | Timeout/cleanup on every failure path, project isolation, no broad prune, secret scan with positive/negative fixtures, provenance survives artifact serialization. | gate runner tests + existing scan-secrets tests. |
+| R16/R17, C3 | Phase1 golden report unchanged; phase2 includes phase1+2 rows/spec changes and each evidence state; malformed/cross-phase input fails. | inventory/gen/test_parity.py + report --check. |
+| R18–R20, C4/C5 | Full gate reports four passes, all required inventory evidence; report regeneration/exit passes; release/tag hold respected until completion and exception/status exit recorded. | Final report PR + exact workflow URLs; release/exception actions only after accepted pass. |
+| all | Both topologies twice, fresh volumes, same candidate bytes and kn-dev tests commit, zero selected skips/retries. | gate.yml on kn-runner; p2-gate.json + p2-parity.md. |
+
+## 7. Contracts touched
+
+No product API/event change in kn-protocol. Tool contracts in kn-dev:
+`schemas/distribution.schema.json`, candidate manifest file(s), existing gate list/result
+schemas, image provenance evidence and phase-aware parity/report inputs. Extend schemas before
+consumers and retain legacy Phase1 report compatibility. Node PROVENANCE remains SDK26's
+existing repository/commit/dirty contract; add no competing version-only provenance source.
+
+## 8. Docs to update
+
+kn-dev CLAUDE/README (candidate build/check/run; Phase2 exception exit only on completion),
+acceptance/gate README, distribution/gate workflow docs, Phase2 README gate/status/release order,
+ROADMAP, inventory README and parity regeneration commands, per-service image/candidate guides,
+this spec's status and final evidence links. Keep source-merged, repo-CI-green, candidate-built,
+slice-accepted, full-gate-passed, released and deployed milestones separate. No inventory row is
+marked accepted merely because its implementation PR merged.
