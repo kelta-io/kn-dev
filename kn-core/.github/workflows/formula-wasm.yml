@@ -3,9 +3,10 @@ name: Formula WASM
 on:
   pull_request:
     paths: ["crates/core-formula/**", "crates/core-formula-wasm/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/formula-wasm-proof.mjs", ".github/workflows/formula-wasm.yml"]
+  # Candidate evidence binds the artifact to the complete Core source identity, including
+  # metadata/query-only changes. Every main source must therefore have its own exact proof.
   push:
     branches: [main]
-    paths: ["crates/core-formula/**", "crates/core-formula-wasm/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/formula-wasm-proof.mjs", ".github/workflows/formula-wasm.yml"]
 
 permissions:
   contents: read
