@@ -114,12 +114,19 @@ it), each failure a `400 VALIDATION_FAILED` error at its pointer:
 1. `subject`, `html` and `text` parse with `kn-template` (code `templateSyntax`, detail with the
    line and the parser's message).
 2. `variables` is a valid schema of the subset (spec p1/04's checker; codes as there), with
-   `type` `object`. The top-level names `tenant` and `recipient` are reserved (code `reserved`).
+   `type` `object`. Compact serialized schema bytes are limited to 256 KiB before schema or
+   regex compilation; storage additionally caps JSONB text at 512 KiB. The top-level names
+   `tenant` and `recipient` are reserved (code `reserved`).
 3. Every top-level name a part refers to is a declared variable or a reserved one (code
    `undeclaredVariable`, at the part). `kn-template` lists the names (minijinja's undeclared
    variables).
 4. `subject` refers to no secret variable (code `secretVariable`, at `/data/attributes/subject`):
-   a subject is kept in the log.
+   a subject is kept in the log. Packaged secret classifications form an immutable lower
+   bound, unioned across all compiled locale variants of that key. Tenant schemas may add
+   secrecy, but cannot remove or downgrade that bound; subject validation always uses the
+   union. Core revalidates existing overrides on its fresh internal read and returns a static
+   `503` for unsafe configuration without returning template source. Regressions cover a
+   schema downgrade followed by a subject edit in both packaged and tenant-added locales.
 
 **The package's templates.** kn-notify's package seeds, in English (`en`), the system mail
 Phase 2 sends (slice 17 sends them; it may adjust the text, never the keys without this spec):
@@ -157,10 +164,15 @@ as `-`:
 4. none: `400 UNKNOWN_TEMPLATE`. The variant used is the message's `locale`.
 
 **Core's template read** (internal): `GET /internal/message-templates/{tenantId}/{key}` with
-`KN_INTERNAL_TOKEN`, read in the tenant's own `TenantTx`; answers `{key, variants: [{locale,
+`KN_INTERNAL_TOKEN` and required `?locales=<candidate1>,<candidate2>,<candidate3>` (one to
+three distinct lookup candidates). Core filters these candidates case insensitively in SQL,
+retains authored locale spelling, and returns at most three variants. Read in the tenant's
+own `TenantTx`; answers `{key, variants: [{locale,
 subject, html, text, variables, version}]}` or `404`. kn-notify reads it on every send, with
 `notify.core-call.timeout-ms` (rule 8), and keeps no copy: no cache, so rule 3 has nothing to
-broadcast (D5).
+broadcast (D5). Each source part is at most 512 KiB UTF-8, and each variables schema is at
+most 256 KiB compact JSON. The client counts streamed response bytes and rejects over 24 MiB
+before JSON decoding; these hard contract bounds prevent allocation before renderer checks.
 
 ### `kn-template` (kn-sdk-rust)
 
