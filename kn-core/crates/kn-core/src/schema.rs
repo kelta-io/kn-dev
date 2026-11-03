@@ -92,6 +92,7 @@ mod tests {
         .unwrap();
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
         let expected: Vec<(String, String)> = [
+            "authz_revision",
             "collection",
             "component",
             "field",
