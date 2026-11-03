@@ -125,7 +125,7 @@ fn module_package(label: &str) -> Package {
     .to_string();
     Package::parse(&[
         ("package.json", r#"{"formatVersion":1,"id":"kn-notify"}"#),
-        ("collections/message-templates.json", r#"{"name":"message-templates","table":"message_template","naturalKey":["key","locale"],"fields":[{"name":"key","type":"STRING","required":true},{"name":"locale","type":"STRING","required":true}]}"#),
+        ("collections/message-templates.json", r#"{"name":"message-templates","displayName":"Message templates","table":"message_template","naturalKey":["key","locale"],"fields":[{"name":"key","type":"STRING","required":true},{"name":"locale","type":"STRING","required":true}]}"#),
         ("records/permissions.json", &record),
     ], &[], "0.1.0").unwrap()
 }
