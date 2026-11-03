@@ -35,3 +35,8 @@ futures = "0.3"
 tokio = { version = "1", features = ["time", "rt-multi-thread", "macros", "net", "io-util"] }
 url = "2"
 lettre = { version = "0.11.23", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros"] }
+kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "411e676f4cd37a29b596ed5ca9cb3bd8c11c7179" }

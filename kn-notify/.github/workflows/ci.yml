@@ -10,6 +10,7 @@ jobs:
     uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
     with:
       image: false
+      postgres: true
     # Append a dedicated read-only Core key without reading or replacing the SDK key pack.
     secrets:
       KN_DEPLOY_KEYS: |

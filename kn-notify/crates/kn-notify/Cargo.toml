@@ -23,3 +23,12 @@ futures.workspace = true
 tokio.workspace = true
 url.workspace = true
 lettre.workspace = true
+kn-db.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+sqlx.workspace = true
+
+[dev-dependencies]
+kn-core.workspace = true
+kn-db = { workspace = true, features = ["testing"] }
+kn-outbox = { workspace = true, features = ["testing"] }

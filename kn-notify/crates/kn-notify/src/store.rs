@@ -1,0 +1,319 @@
+//! Tenant-scoped mail persistence. Bodies only leave this module through secret wrappers.
+use crate::{
+    delivery::{Admission, AfterFailure, Failure, State, admission, after_failure},
+    template::Rendered,
+};
+use kn_config::Secret;
+use kn_db::TenantTx;
+use kn_nats::{EventContext, PlatformEvent};
+use kn_outbox::{Outbox, OutboxMessage, PartitionKey, PendingReceipt, Subject};
+use serde::{Deserialize, Serialize};
+use sqlx::Row as _;
+use std::time::Duration;
+use uuid::Uuid;
+
+/// The private schema's migration history is separate from Core's.
+pub fn migrations() -> kn_db::migrate::Migrations {
+    kn_db::migrate::Migrations::new("notify", sqlx::migrate!("./migrations"))
+}
+/// Static persistence errors. Database diagnostics may contain data and are deliberately dropped.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// Persistence unavailable.
+    #[error("Notification persistence unavailable")]
+    Database,
+    /// The durable row failed its internal invariants.
+    #[error("Notification storage integrity failure")]
+    Integrity,
+    /// The outbox could not atomically accept or commit work.
+    #[error("Notification queue unavailable")]
+    Queue,
+}
+impl From<sqlx::Error> for Error {
+    fn from(_: sqlx::Error) -> Self {
+        Self::Database
+    }
+}
+
+/// The sole queued payload. No recipient, source, rendered part or variable is serializable here.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Queued {
+    /// Durable row to load in the event tenant.
+    pub message_id: Uuid,
+}
+/// API-safe enqueue/replay summary.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    /// Message identity.
+    pub id: Uuid,
+    /// Current durable status.
+    pub status: String,
+    /// Authored locale selected on the first enqueue.
+    pub locale: String,
+    /// Whether the existing durable message was returned.
+    pub replayed: bool,
+}
+/// Validated enqueue input. No Debug implementation retains mail content.
+pub struct New<'a> {
+    /// UUIDv7 assigned once per logical enqueue.
+    pub id: Uuid,
+    /// Validated single addr-spec.
+    pub recipient: &'a Secret<String>,
+    /// Template's stable key.
+    pub template_key: &'a str,
+    /// Chosen authored locale.
+    pub locale: &'a str,
+    /// Chosen history version.
+    pub version: i64,
+    /// Rendered content under the shared byte ceiling.
+    pub rendered: &'a Rendered,
+    /// `api` or authenticated producing service.
+    pub source: &'a str,
+    /// Stable service producer intent identity, if provided.
+    pub idempotency_key: Option<&'a str>,
+    /// Optional opaque related collection and record identity.
+    pub record: Option<(&'a str, Uuid)>,
+    /// User of an API send; absent for internal producers.
+    pub sent_by: Option<Uuid>,
+}
+/// Serializes tenant enqueue/rate/idempotency decisions until transaction commit. Every caller
+/// takes this lock before checking replay/rate and retains it through its bounded fresh reads.
+pub async fn lock(tx: &mut TenantTx<'_>) -> Result<(), Error> {
+    let tenant = tx.tenant().to_string();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,7307))")
+        .bind(tenant)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+/// Checks a stable internal producer key before template lookup or rendering.
+pub async fn replay(
+    tx: &mut TenantTx<'_>,
+    source: &str,
+    key: &str,
+) -> Result<Option<Summary>, Error> {
+    let tenant = tx.tenant().as_uuid();
+    let row=sqlx::query("SELECT id,status,locale FROM notify.email_message WHERE tenant_id=$1 AND source=$2 AND idempotency_key=$3")
+        .bind(tenant).bind(source).bind(key).fetch_optional(tx.conn()).await?;
+    row.map(|row| {
+        Ok(Summary {
+            id: row.try_get("id")?,
+            status: row.try_get("status")?,
+            locale: row.try_get("locale")?,
+            replayed: true,
+        })
+    })
+    .transpose()
+}
+/// Returns a Retry-After duration when the rolling public API hour is full. Internal producer
+/// messages never consume this cap. `lock` must already be held by the transaction.
+pub async fn rate_delay(tx: &mut TenantTx<'_>, limit: u64) -> Result<Option<Duration>, Error> {
+    if limit == 0 {
+        return Ok(Some(Duration::from_secs(3600)));
+    }
+    let tenant = tx.tenant().as_uuid();
+    let row=sqlx::query("SELECT count(*)::bigint AS count, COALESCE(ceil(extract(epoch FROM(min(created_at)+interval '1 hour'-clock_timestamp()))),0)::bigint AS wait FROM notify.email_message WHERE tenant_id=$1 AND source='api' AND created_at > clock_timestamp()-interval '1 hour'")
+        .bind(tenant).fetch_one(tx.conn()).await?;
+    let count: i64 = row.try_get("count")?;
+    let wait: i64 = row.try_get("wait")?;
+    Ok((u64::try_from(count).unwrap_or(u64::MAX) >= limit)
+        .then(|| Duration::from_secs(u64::try_from(wait.max(1)).unwrap_or(3600))))
+}
+/// Inserts mail and ID-only work in the same caller transaction. Commit the returned receipt
+/// through Outbox::commit; rollback leaves neither durable mail nor work.
+pub async fn enqueue(
+    tx: &mut TenantTx<'_>,
+    outbox: &Outbox,
+    input: New<'_>,
+    context: &EventContext,
+) -> Result<(Summary, PendingReceipt), Error> {
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query("INSERT INTO notify.email_message(id,tenant_id,recipient,template_key,locale,template_version,subject,body_html,body_text,source,idempotency_key,record_type,record_id,sent_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)")
+        .bind(input.id).bind(tenant).bind(input.recipient.expose()).bind(input.template_key).bind(input.locale).bind(input.version)
+        .bind(input.rendered.subject.expose()).bind(input.rendered.html.expose().as_bytes()).bind(input.rendered.text.as_ref().map(|part|part.expose().as_bytes()))
+        .bind(input.source).bind(input.idempotency_key).bind(input.record.map(|record|record.0)).bind(input.record.map(|record|record.1)).bind(input.sent_by).execute(tx.conn()).await?;
+    let event = PlatformEvent::new(
+        "kn.notify.email.queued",
+        Some(tenant),
+        context,
+        Queued {
+            message_id: input.id,
+        },
+    );
+    let subject =
+        Subject::new(format!("kn.notify.email.queued.{tenant}")).map_err(|_| Error::Queue)?;
+    let payload = event.to_bytes().map_err(|_| Error::Queue)?;
+    let message = OutboxMessage::new(
+        subject,
+        payload,
+        PartitionKey::new([tenant.as_bytes().as_slice(), input.id.as_bytes().as_slice()]),
+    )
+    .with_id(event.event_id);
+    let pending = outbox
+        .enqueue(tx, message)
+        .await
+        .map_err(|_| Error::Queue)?;
+    Ok((
+        Summary {
+            id: input.id,
+            status: "QUEUED".to_owned(),
+            locale: input.locale.to_owned(),
+            replayed: false,
+        },
+        pending,
+    ))
+}
+
+/// Exclusive attempt material, loaded under a row lock and then committed before SMTP.
+pub struct Attempt {
+    /// Durable identity.
+    pub id: Uuid,
+    /// Monotonic attempt fence, checked by every renewal/outcome update.
+    pub fence: i32,
+    /// Validated recipient.
+    pub recipient: Secret<String>,
+    /// The committed rendered parts.
+    pub rendered: Rendered,
+}
+/// Broker disposition after inspecting durable state.
+pub enum Claim {
+    /// Missing/terminal or exhausted rows may be acknowledged.
+    Ack,
+    /// Active lease/backoff retains broker work until this delay.
+    Defer(Duration),
+    /// Commit the claim transaction, then start the SMTP attempt.
+    Send(Attempt),
+}
+/// Atomically claims due work. Redelivery during a live SENDING lease never acknowledges it.
+pub async fn claim(
+    tx: &mut TenantTx<'_>,
+    id: Uuid,
+    lease: Duration,
+    max_attempts: u32,
+) -> Result<Claim, Error> {
+    let tenant = tx.tenant().as_uuid();
+    let row=sqlx::query("SELECT status,attempts,recipient,subject,body_html,body_text,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+        .bind(tenant).bind(id).fetch_optional(tx.conn()).await?;
+    let Some(row) = row else {
+        return Ok(Claim::Ack);
+    };
+    let attempts: i32 = row.try_get("attempts")?;
+    let status: &str = row.try_get("status")?;
+    let now: i64 = row.try_get("now_ms")?;
+    let state = match status {
+        "QUEUED" => State::Queued {
+            due_ms: row.try_get("due_ms")?,
+        },
+        "SENDING" => State::Sending {
+            lease_until_ms: row.try_get("lease_ms")?,
+        },
+        "SENT" | "FAILED" => State::Terminal,
+        _ => return Err(Error::Integrity),
+    };
+    match admission(
+        Some(state),
+        u32::try_from(attempts).map_err(|_| Error::Integrity)?,
+        now,
+        lease,
+    ) {
+        Admission::Ack => Ok(Claim::Ack),
+        Admission::Defer(delay) => Ok(Claim::Defer(delay)),
+        Admission::Claim { attempt, .. } => {
+            if u32::try_from(attempts).map_err(|_| Error::Integrity)? >= max_attempts {
+                sqlx::query("UPDATE notify.email_message SET status='FAILED',lease_until=NULL,body_html=NULL,body_text=NULL,last_error=$3 WHERE tenant_id=$1 AND id=$2")
+                    .bind(tenant).bind(id).bind(Failure::AttemptsExhausted.diagnostic()).execute(tx.conn()).await?;
+                return Ok(Claim::Ack);
+            }
+            let fence = i32::try_from(attempt).map_err(|_| Error::Integrity)?;
+            let lease_ms = i64::try_from(lease.as_millis()).map_err(|_| Error::Integrity)?;
+            if lease_ms <= 0 {
+                return Err(Error::Integrity);
+            }
+            sqlx::query("UPDATE notify.email_message SET status='SENDING',attempts=$3,lease_until=clock_timestamp()+$4::bigint*interval '1 millisecond' WHERE tenant_id=$1 AND id=$2")
+                .bind(tenant).bind(id).bind(fence).bind(lease_ms).execute(tx.conn()).await?;
+            let html: Option<Vec<u8>> = row.try_get("body_html")?;
+            let text: Option<Vec<u8>> = row.try_get("body_text")?;
+            let decode = |bytes: Vec<u8>| {
+                String::from_utf8(bytes)
+                    .map(Secret::new)
+                    .map_err(|_| Error::Integrity)
+            };
+            Ok(Claim::Send(Attempt {
+                id,
+                fence,
+                recipient: Secret::new(row.try_get("recipient")?),
+                rendered: Rendered {
+                    subject: Secret::new(row.try_get("subject")?),
+                    html: decode(html.ok_or(Error::Integrity)?)?,
+                    text: text.map(decode).transpose()?,
+                },
+            }))
+        }
+    }
+}
+/// Extends only the currently owned attempt. False means ownership was lost; that worker
+/// must not acknowledge the broker message or finalize another worker's attempt.
+pub async fn renew(
+    tx: &mut TenantTx<'_>,
+    id: Uuid,
+    fence: i32,
+    lease: Duration,
+) -> Result<bool, Error> {
+    let tenant = tx.tenant().as_uuid();
+    let lease_ms = i64::try_from(lease.as_millis()).map_err(|_| Error::Integrity)?;
+    if lease_ms <= 0 {
+        return Err(Error::Integrity);
+    }
+    Ok(sqlx::query("UPDATE notify.email_message SET lease_until=clock_timestamp()+$4::bigint*interval '1 millisecond' WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3 AND lease_until>clock_timestamp()")
+        .bind(tenant).bind(id).bind(fence).bind(lease_ms).execute(tx.conn()).await?.rows_affected()==1)
+}
+/// Commits accepted delivery and clears both parts under the attempt fence. False is a lost
+/// fence, not permission to acknowledge work another worker may still own.
+pub async fn sent(
+    tx: &mut TenantTx<'_>,
+    id: Uuid,
+    fence: i32,
+    message_id: &str,
+) -> Result<bool, Error> {
+    let tenant = tx.tenant().as_uuid();
+    Ok(sqlx::query("UPDATE notify.email_message SET status='SENT',sent_at=clock_timestamp(),relay_message_id=$4,lease_until=NULL,last_error=NULL,body_html=NULL,body_text=NULL WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
+        .bind(tenant).bind(id).bind(fence).bind(message_id).execute(tx.conn()).await?.rows_affected()==1)
+}
+/// Records only allowlisted failure diagnostics, retains bodies for retry, and atomically clears
+/// them for terminal failure. Returns None if the attempt fence was lost (do not ack).
+pub async fn failed(
+    tx: &mut TenantTx<'_>,
+    id: Uuid,
+    fence: i32,
+    failure: Failure,
+    max_attempts: u32,
+    backoff: Duration,
+) -> Result<Option<AfterFailure>, Error> {
+    let tenant = tx.tenant().as_uuid();
+    let now: i64 =
+        sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp())*1000)::bigint")
+            .fetch_one(tx.conn())
+            .await?;
+    let outcome = after_failure(
+        failure,
+        u32::try_from(fence).map_err(|_| Error::Integrity)?,
+        max_attempts,
+        backoff.as_secs(),
+    );
+    let (status, due, diagnostic) = match outcome {
+        AfterFailure::Failed(reason) => ("FAILED", now, reason.diagnostic()),
+        AfterFailure::Retry(delay) => (
+            "QUEUED",
+            now.saturating_add(i64::try_from(delay.as_millis()).unwrap_or(i64::MAX)),
+            failure.diagnostic(),
+        ),
+    };
+    let changed=sqlx::query("UPDATE notify.email_message SET status=$4,next_attempt_at=to_timestamp($5::bigint::double precision/1000),lease_until=NULL,last_error=$6,body_html=CASE WHEN $4='FAILED' THEN NULL ELSE body_html END,body_text=CASE WHEN $4='FAILED' THEN NULL ELSE body_text END WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
+        .bind(tenant).bind(id).bind(fence).bind(status).bind(due).bind(diagnostic).execute(tx.conn()).await?.rows_affected()==1;
+    Ok(changed.then_some(outcome))
+}
+
+#[cfg(test)]
+mod tests;
