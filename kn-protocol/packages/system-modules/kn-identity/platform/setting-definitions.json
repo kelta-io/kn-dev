@@ -265,9 +265,9 @@
       "schema": {
         "type": "integer",
         "minimum": 2048,
-        "maximum": 32768
+        "maximum": 4096
       },
-      "default": 8192,
+      "default": 4096,
       "allowedScopes": [
         "platform"
       ],
@@ -821,6 +821,54 @@
         "maximum": 3600
       },
       "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.password.hash-workers",
+      "label": "Password hash workers",
+      "description": "Concurrent password hash operations; zero uses half the available CPUs, at least one. Running hashes finish when lowered.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 256
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.sweep.principal-reads-in-flight",
+      "label": "Concurrent sweep principal reads",
+      "description": "The most principal reads the next gap sweep runs concurrently.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.sweep.retry-delay-ms",
+      "label": "Sweep event retry delay",
+      "description": "The redelivery delay after a failed principal or tenant event.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 1000,
       "allowedScopes": [
         "platform"
       ],
