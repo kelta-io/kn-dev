@@ -636,6 +636,12 @@ extracting/executing it, rejecting duplicate/unsafe paths and links. The existin
 regressions still run in SDK CI; archive inspection does not replace them. Tests run in
 distribution CI.
 
+The main-only source diagnostic optionally accepts an immutable `image` input. After source
+CI/main ancestry succeeds, it tests that exact OCI chain with kn-dev's own package-read token,
+the same registry identity as the gate, and retains a separate image proof only on success.
+Source proof is retained before the optional registry step, so a registry refusal cannot be
+mistaken for failed source CI. This read-only access probe neither publishes nor runs images.
+
 `scripts/candidate_artifacts.py` consumes evidence only from a successful main push/manual
 publisher workflow, with the expected workflow path/job, exact recorded checkout and matching
 current run-attempt artifact. It checks current-main ancestry for the publishing workflow
