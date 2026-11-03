@@ -21,7 +21,7 @@ env:
   # uv 0.13.1 (astral-sh/uv release asset), by checksum: Python 3.12 and the hashed requirements
   # of scripts/distribution.py, as in distribution.yml.
   KN_GATE_PHASE: "2"
-  KN_GATE_MILESTONE: formula-picklist-notify
+  KN_GATE_MILESTONE: implemented-platform-cohort
   KN_GATE_DISTRIBUTION: ${{ inputs.distribution }}
   UV_VERSION: 0.13.1
   UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
@@ -63,7 +63,7 @@ jobs:
               raise SystemExit('a tracked candidate path is required')
           if not path.is_file() or not path.resolve().is_relative_to(root):
               raise SystemExit('candidate must exist inside the checkout')
-          for selected in (path, Path('acceptance/milestones/formula-picklist-notify.yaml'), Path('acceptance/milestones/formula-picklist-notify.cases.json')):
+          for selected in (path, Path('acceptance/milestones/implemented-platform-cohort.yaml'), Path('acceptance/milestones/implemented-platform-cohort.cases.json')):
               if selected.is_symlink() or not selected.is_file():
                   raise SystemExit('missing tracked milestone input')
               subprocess.run(['git', 'ls-files', '--error-unmatch', '--', str(selected)], check=True)
@@ -140,15 +140,15 @@ jobs:
           TOPOLOGY: ${{ matrix.topology }}
         run: |
           set -euo pipefail
-          runs=$(python3 -c 'import yaml; print(yaml.safe_load(open("acceptance/milestones/formula-picklist-notify.yaml"))["milestone"]["runsPerTopology"])')
+          runs=$(python3 -c 'import yaml; print(yaml.safe_load(open("acceptance/milestones/implemented-platform-cohort.yaml"))["milestone"]["runsPerTopology"])')
           if [[ "$runs" == 2 ]]; then scripts/gate.sh run "$TOPOLOGY" 2; fi
       - name: Upload explicit milestone run evidence
         if: always() && steps.boundary.outcome == 'success'
         timeout-minutes: 10
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: milestone-formula-picklist-notify-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}
-          path: out/milestones/formula-picklist-notify/${{ matrix.topology }}/
+          name: milestone-implemented-platform-cohort-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}
+          path: out/milestones/implemented-platform-cohort/${{ matrix.topology }}/
           if-no-files-found: ignore
           retention-days: 90
       - name: Registry logout
@@ -191,7 +191,7 @@ jobs:
         timeout-minutes: 10
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: milestone-formula-picklist-notify-${{ github.run_id }}-*
+          pattern: milestone-implemented-platform-cohort-${{ github.run_id }}-*
           path: runs/
           # With a token, the REST listing of the run: every attempt's artifacts, so a rerun of one
           # topology still sees the other's runs (D7). Without one, only this attempt's.
@@ -223,7 +223,7 @@ jobs:
         timeout-minutes: 10
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: milestone-formula-picklist-notify-${{ github.run_id }}-${{ github.run_attempt }}
+          name: milestone-implemented-platform-cohort-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             report/
             runs/

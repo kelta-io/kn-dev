@@ -35,7 +35,7 @@ export function loadMilestone(file, root, { requireDiscovery = true } = {}) {
   try {
     const expected = path.join(
       realpathSync(root),
-      "acceptance/milestones/formula-picklist-notify.yaml",
+      "acceptance/milestones/implemented-platform-cohort.yaml",
     );
     if (
       realpathSync(file) !== expected ||
@@ -61,11 +61,22 @@ export function loadMilestone(file, root, { requireDiscovery = true } = {}) {
     problems.push("milestone requires both topologies");
   if (
     !isDeepStrictEqual([...wrapper.milestone.slices].sort(), [
+      "p2-01",
+      "p2-02",
+      "p2-03",
       "p2-04",
+      "p2-05",
+      "p2-06",
       "p2-07",
+      "p2-08",
+      "p2-09",
+      "p2-09a",
+      "p2-10",
+      "p2-13",
       "p2-14",
       "p2-15",
       "p2-16",
+      "p2-40",
     ])
   )
     problems.push("milestone must declare its complete reviewed slice scope");

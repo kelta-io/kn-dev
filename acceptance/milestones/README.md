@@ -7,7 +7,11 @@ publisher/source/dependency evidence and digest-only images. It builds no applic
 The pinned existing runner machinery provides fixtures, Mailpit, isolation, digest checks,
 secret scanning and cleanup. Official `p1.yaml` and future complete `p2.yaml` remain separate.
 
-The only approved selection name is `formula-picklist-notify`. Its closed wrapper is
+The release-scope audit expands the original five-slice proposal before any real manifest is frozen.
+Its closed public scope is 01–10, 09a, 13–16 and 40; slice12 native/probe evidence and
+slice39 provenance remain explicit supporting evidence, not invented Playwright tags.
+
+The only approved selection name is `implemented-platform-cohort`. Its closed wrapper is
 `{milestone, selection}`; `selection` uses the existing gate-list shape. Shared optional
 `files`, `config` and `fixture` selectors stay inside the suite directory and the existing
 fixture mappings. `milestone` declares its exact allowed slices, untested work, one or two
@@ -19,17 +23,17 @@ strict two-consecutive-run merge. Retrying a selected test or hiding a selected 
 Preparation intentionally requires reviewed, real discovery. A complete checked manifest
 and snapshot are not generated from guessed counts. Once every selected fixture/test lands:
 
-1. Record the actual selected counts in the wrapper with KN_PHASE2 and KN_SLICES unset.
-2. Run `node acceptance/gate/milestone.mjs freeze --list acceptance/milestones/formula-picklist-notify.yaml --out acceptance/milestones/formula-picklist-notify.cases.json`.
+1. Record the actual selected counts in the wrapper with KN_PHASE=2 and KN_SLICES unset.
+2. Run `node acceptance/gate/milestone.mjs freeze --list acceptance/milestones/implemented-platform-cohort.yaml --out acceptance/milestones/implemented-platform-cohort.cases.json`.
 3. Review every case ID/tag, record the file SHA256 in the wrapper, commit both, and run
-   `milestone.mjs counts --list acceptance/milestones/formula-picklist-notify.yaml`.
+   `milestone.mjs counts --list acceptance/milestones/implemented-platform-cohort.yaml`.
 4. Dispatch the milestone workflow with the real committed candidate path. Missing selected
    fixtures, tests, manifests, provenance or discovery are failures, never skipped evidence.
 
-The host opt-in is `KN_GATE_PHASE=2 KN_GATE_MILESTONE=formula-picklist-notify` with
+The host opt-in is `KN_GATE_PHASE=2 KN_GATE_MILESTONE=implemented-platform-cohort` with
 `KN_GATE_DISTRIBUTION=candidates/<actual-file>.yaml`. Unset mode still requires the complete
 phase list. Milestone mode refuses local images and uncommitted acceptance inputs. Outputs
-live under `out/milestones/formula-picklist-notify/`; each result is `kind: milestone-run`,
+live under `out/milestones/implemented-platform-cohort/`; each result is `kind: milestone-run`,
 and the aggregate is `kind: milestone`. Evaluation first writes passed:false; only a strict
 host receipt after actual secret scan and bounded cleanup can seal it. That receipt binds
 manifest/discovery, run/topology, cohort and the exact evaluation hash. A missing private fixture inventory is an incomplete scan, never a successful seal.

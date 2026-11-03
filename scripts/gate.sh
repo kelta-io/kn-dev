@@ -83,7 +83,7 @@ fi
 
 # Explicit separate namespace; unset mode still requires the complete p<n>.yaml.
 if [[ -n "$MILESTONE" ]]; then
-  [[ "$MILESTONE" == formula-picklist-notify ]] || die "unknown milestone" 2
+  [[ "$MILESTONE" == implemented-platform-cohort ]] || die "unknown milestone" 2
   [[ "$PHASE" == 2 && "$LOCAL" == 0 ]] || die "milestone needs phase2 and verified digest images" 2
   [[ "${GITHUB_RUN_ATTEMPT:-1}" == 1 ]] || die "milestone forbids rerunning a failed workflow attempt" 2
   RUN_LIST="acceptance/milestones/$MILESTONE.yaml"

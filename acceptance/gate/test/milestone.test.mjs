@@ -49,7 +49,21 @@ function tagReport(report, suite) {
             ? "p2-16"
             : undefined;
       if (tag) spec.tags = [...(spec.tags ?? []), tag];
-      if (suite === "demo" && spec.title === "sign in") spec.tags.push("p2-16");
+      if (suite === "demo" && spec.title === "sign in")
+        spec.tags.push(
+          "p2-01",
+          "p2-02",
+          "p2-03",
+          "p2-05",
+          "p2-06",
+          "p2-08",
+          "p2-09",
+          "p2-09a",
+          "p2-10",
+          "p2-13",
+          "p2-16",
+          "p2-40",
+        );
     }
     for (const child of node.suites ?? []) walk(child);
   };
@@ -72,18 +86,35 @@ function fixture(change = () => {}, runs = 1) {
   selection.phase = 2;
   selection.env = { KN_PHASE: "2", CI: "1" };
   const milestone = {
-    name: "formula-picklist-notify",
-    slices: ["p2-04", "p2-07", "p2-14", "p2-15", "p2-16"],
+    name: "implemented-platform-cohort",
+    slices: [
+      "p2-01",
+      "p2-02",
+      "p2-03",
+      "p2-04",
+      "p2-05",
+      "p2-06",
+      "p2-07",
+      "p2-08",
+      "p2-09",
+      "p2-09a",
+      "p2-10",
+      "p2-13",
+      "p2-14",
+      "p2-15",
+      "p2-16",
+      "p2-40",
+    ],
     notCovered: ["Other Phase2 jobs"],
     runsPerTopology: runs,
     discovery: {
-      file: "formula-picklist-notify.cases.json",
+      file: "implemented-platform-cohort.cases.json",
       sha256: "0".repeat(64),
     },
   };
   const manifestDir = path.join(root, "acceptance/milestones");
   mkdirSync(manifestDir, { recursive: true });
-  const file = path.join(manifestDir, "formula-picklist-notify.yaml");
+  const file = path.join(manifestDir, "implemented-platform-cohort.yaml");
   change(selection);
   writeFileSync(file, YAML.stringify({ milestone, selection }));
   let loaded = loadMilestone(file, root, { requireDiscovery: false });
@@ -375,7 +406,7 @@ test("manual workflow and host opt-in preserve the official namespace and securi
   );
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
   assert.equal(workflow.env.KN_GATE_PHASE, "2");
-  assert.equal(workflow.env.KN_GATE_MILESTONE, "formula-picklist-notify");
+  assert.equal(workflow.env.KN_GATE_MILESTONE, "implemented-platform-cohort");
   assert.deepEqual(workflow.permissions, {
     contents: "read",
     packages: "read",
@@ -583,7 +614,7 @@ test("actual host missing-inventory prerequisite is scan2 for milestones before 
       encoding: "utf8",
       env: {
         ...process.env,
-        MILESTONE: "formula-picklist-notify",
+        MILESTONE: "implemented-platform-cohort",
         stage: dir,
         RUNNER: "unused",
         SECRETS: "private-canary-not-for-output",
@@ -609,5 +640,21 @@ test("actual host missing-inventory prerequisite is scan2 for milestones before 
     assert.equal(official.stdout, "0"); // Historical behavior is tracked as an explicit39 follow-up, not certified safe.
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The smaller proposal must not retain a second execution namespace after scope review.
+test("the retired five-slice milestone name cannot execute", () => {
+  const f = fixture();
+  try {
+    const doc = YAML.parse(readFileSync(f.file, "utf8"));
+    doc.milestone.name = "formula-picklist-notify";
+    writeFileSync(f.file, YAML.stringify(doc));
+    assert.throws(
+      () => loadMilestone(f.file, f.root),
+      /invalid milestone wrapper/,
+    );
+  } finally {
+    f.close();
   }
 });
