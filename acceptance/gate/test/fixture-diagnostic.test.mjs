@@ -21,3 +21,15 @@ test('fixture failure exports only a closed stage, category and numeric HTTP fai
   });
   assert.equal(classifyFixtureFailure('answered 200; status token-canary').httpStatus, null);
 });
+
+
+test('nested private cause survives supervisor redaction without reflecting private fields', () => {
+  const cause = classifyFixtureFailure('identity-first-access: no claim link at secret-canary\ncredential inventory incomplete');
+  assert.equal(cause.category, 'claim-link');
+  const result = classifyFixtureFailure(`fixtures: first access: the platform admin\nfixtures-cause: ${JSON.stringify(cause)}\ncredential inventory incomplete`);
+  assert.equal(result.stage, 'platform-first-access');
+  assert.equal(result.category, 'claim-link');
+  assert(!JSON.stringify(result).includes('secret-canary'));
+  const injected = classifyFixtureFailure('fixtures-cause: {"kind":"fixture-failure","category":"secret-canary","httpStatus":"secret-canary"}');
+  assert(!JSON.stringify(injected).includes('secret-canary'));
+});

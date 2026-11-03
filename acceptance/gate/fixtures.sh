@@ -217,7 +217,13 @@ first_access() {
   password="$(new_password)"
   remember_secret "$password"
   out="$(OIDC_PASSWORD="$password" TENANT_SLUG="$slug" node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-first-access.sh" 2>"$WORK/first-access.err")" \
-    || die "first access${slug:+ for $slug}: $(tail -n 1 "$WORK/first-access.err")"
+    || {
+      # Classify the private nested error before cleanup; the supervisor's final redacted
+      # line alone cannot distinguish a missing claim link from an HTTP failure.
+      printf 'fixtures-cause: ' >&2
+      node "$HERE/fixture-diagnostic.mjs" "$WORK/first-access.err" >&2
+      die "first access${slug:+ for $slug}: $(tail -n 1 "$WORK/first-access.err")"
+    }
   printf -v "${prefix}_ISSUER" '%s' "$(sed -n 's/^OIDC_ISSUER=//p' <<<"$out")"
   printf -v "${prefix}_USERNAME" '%s' "$(sed -n 's/^OIDC_USERNAME=//p' <<<"$out")"
   printf -v "${prefix}_PASSWORD" '%s' "$password"

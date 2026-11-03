@@ -21,7 +21,15 @@ export function classifyFixtureFailure(text) {
       if (line.startsWith('fixtures: ' + prefix)) stage = value;
     }
   }
-  const category = text.includes('credential inventory incomplete') ? 'credential-inventory'
+  let category = /(?:error while interpolating|required variable|variable .* is not set)/i.test(text) ? 'compose-environment'
+    : /(?:Cannot connect to the Docker daemon|permission denied.*docker.sock)/i.test(text) ? 'docker-transport'
+    : /(?:Could not resolve host|Failed to connect)/i.test(text) ? 'network'
+    : /no .* container: start the test stack/.test(text) ? 'bootstrap-container'
+    : /kn bootstrap .* failed/.test(text) ? 'bootstrap-run'
+    : /(?:no claim link|holds no claim link)/.test(text) ? 'claim-link'
+    : /(?:claim page)/.test(text) ? 'claim-page'
+    : /(?:the claim answered)/.test(text) ? 'claim-redemption'
+    : text.includes('credential inventory incomplete') ? 'credential-inventory'
     : /(?:command not found|No such file or directory|Cannot find module|ERR_MODULE_NOT_FOUND)/.test(text) ? 'missing-tool-or-file'
     : text.includes('could not sign in') ? 'sign-in'
     : /(?:first access|first-access)/.test(text) ? 'first-access'
@@ -29,14 +37,24 @@ export function classifyFixtureFailure(text) {
     : 'unclassified';
   // Only fixed three-digit HTTP values can leave the runner; never return raw lines.
   const status = text.match(/(?:answered|HTTP|status)\s+(4\d\d|5\d\d)\b/);
-  return { kind: 'fixture-failure', stage, category, httpStatus: status ? Number(status[1]) : null };
+  let httpStatus = status ? Number(status[1]) : null;
+  for (const line of text.split('\n')) {
+    if (!line.startsWith('fixtures-cause: ')) continue;
+    try {
+      const cause = JSON.parse(line.slice('fixtures-cause: '.length));
+      const categories = ['compose-environment', 'docker-transport', 'network', 'bootstrap-container', 'bootstrap-run', 'claim-link', 'claim-page', 'claim-redemption', 'missing-tool-or-file', 'sign-in', 'first-access', 'private-storage'];
+      if (cause.kind === 'fixture-failure' && categories.includes(cause.category)) category = cause.category;
+      if (Number.isInteger(cause.httpStatus) && cause.httpStatus >= 400 && cause.httpStatus <= 599) httpStatus = cause.httpStatus;
+    } catch { /* Untrusted text never becomes diagnostics. */ }
+  }
+  return { kind: 'fixture-failure', stage, category, httpStatus };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let result = { kind: 'fixture-failure', stage: 'unavailable', category: 'unavailable', httpStatus: null };
   let fd;
   try {
-    fd = openSync('/out/fixtures.log', constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    fd = openSync(process.argv[2] ?? '/out/fixtures.log', constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const info = fstatSync(fd);
     if (!info.isFile()) throw new Error('unsafe');
     const bytes = Buffer.alloc(64 * 1024);
