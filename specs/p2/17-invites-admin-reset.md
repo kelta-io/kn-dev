@@ -79,6 +79,64 @@ The Next-only review also requires an explicit credential/reset epoch: current f
 
 The stale-ticket test preserves existing forced-form presentation (200 error rerender or400 expired). It proves no authorization redirect/session, and that the post-reset password still signs in after the stale submission. A status code alone is not evidence that the credential/grant was protected. Any cross-service coordination design must include lock-order and pool-capacity tests; holding a scarce Identity DB transaction while awaiting a Core HTTP request can deadlock a shared pool in all-in-one and must not be assumed safe.
 
+### Recommended commit fence — independent security review still required
+
+Use a typed, transaction-scoped shared/exclusive tenant security-metadata fence in `kn-db`.
+Every Core security-input writer declares its footprint and acquires exclusive guards before
+row locks. Identity acquires shared, then its existing per-user lock, then credential/link/
+intent rows, retaining both guards through commit. No shared-to-exclusive upgrades or late
+hook acquisition. Atomic batches, imports, revert, cascades and provisioning participate;
+an undeclared security mutation fails the transaction. Ordinary record writes do not take
+a global fence. Guard proofs bind the physical transaction, tenant and lock mode.
+
+Core owns a tenant coordination epoch changed atomically by all fenced security writers.
+An existing labelled Core principal read obtains target tenant/user, platform-grant membership
+and epoch in one statement; the required-field observation is not caller-controlled and never
+defaults missing target membership to false. Release that connection before Identity starts
+its final writable READ COMMITTED TenantTx. After acquiring its shared guard, Identity reads
+the epoch on that same connection; mismatch rolls back before one bounded fresh preflight
+outside the transaction. Core-owned projection helpers then read the tenant's current user,
+profile and eligibility on the same TenantTx. Identity never reads the privileged platform
+grant table, opens a second pool connection or calls Core while holding the final transaction.
+Absent epochs or unverifiable observations fail closed. Repeatable-read snapshots established
+before a lock wait cannot be used for this transition.
+
+For Core writes that already require privileged grant/last-admin reads, recommend a one-way
+prepared transaction narrowing rather than a new grant mirror. A Core-private preparation
+owns one existing labelled PlatformTx, declares target tenants, acquires their exclusive guards
+in UUID order, then the existing LAST_PLATFORM_ADMIN guard when applicable, and performs only
+the required authoritative reads on that connection. A reviewed SDK operation consumes it,
+resets to the application role, binds the exact target tenant and restores tenant timeouts,
+returning a normal TenantTx with the same transaction identity and held locks. Ordinary user
+DML then runs under tenant RLS. There is no reverse conversion, service-level role switching,
+new Actor::Platform promotion or caller-supplied preparation flag. A failed narrowing rolls
+back/poisons the whole transaction; wrong-target proofs cannot be reused. Trusted existing
+grant writes remain explicitly labelled PlatformTx operations and update grant, epoch and
+outbox together. They also acquire the target fence before rows and never nest a TenantTx.
+Counts under LAST_PLATFORM_ADMIN use that same connection and acquire no further tenant
+guards. This is a proposed SDK capability reduction from an already privileged transaction,
+not an existing implementation or authorization to bypass the normal tenant write pipeline.
+
+Caller admission and target commit are distinct: current caller permission is admitted at A
+for this exact action/target; the fenced target decision is B. Caller revocation after A does
+not retroactively undo an admitted in-flight commit. New commands require fresh admission.
+At B, validate target eligibility, subject security generation, credential/reset epoch and a
+fresh expiry clock after lock waits. Tenant coordination epochs only validate the preflight;
+they must not invalidate unrelated users' emailed links. Per-subject semantic generations
+cover relevant away-and-back identity edits, while password rehash and failure counts do not
+advance the credential/reset epoch. Notify delivery never mints or reauthorizes a capability.
+
+Implementation must prove the complete production write-path coverage, actual role reset/RLS,
+guard misuse refusal, last-admin cross-tenant races and lock order with real PostgreSQL tests.
+Run all-in-one with an actual shared pool capacity of one, and separately the split pools;
+success may not depend on increasing pool capacity. Barrier races must exercise Core edits
+before/after Identity preflight, guard acquisition, password hashing and final commit, including
+grant changes and stale forced tickets. SQL/outbox rollback leaves no new link/intent. Existing
+KV session purges are not rollbackable: failure may log out a user while SQL rolls back to the
+old credential, which is a safe partial effect to document/test. Never claim PostgreSQL, KV
+and SMTP commit atomically. Independent security review must approve this new narrowing
+boundary and its test map before the spec is presented as technically ready.
+
 ### Required retained-evidence and delivery-barrier work
 
 Node Mailpit fetch alone is insufficient secret protection: redemption requests/reports may contain newly generated credentials. The draft now registers generated passwords, emailed action tokens, command-test PATs, authorization codes and token-endpoint access/ID/refresh values in the runner's private `.minted` inventory. Its writer rejects symlinks, hard links and unsafe ownership/modes; the file is never copied into artifacts. Local file-safety canaries and identity typecheck passed. Retained ZIP/gzip inspection with actual compressed canaries is proposed separately in [Dev #219](https://github.com/kelta-io/kn-dev/pull/219), pending Linux CI and merge. HTML reports/traces are currently excluded from retained output; enabling HTML with embedded compressed/base64 payloads would require additional inspection first. These local checks are not a deployed gate result.
