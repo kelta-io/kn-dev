@@ -10,7 +10,9 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 import sys
+import tempfile
 
 import distribution as d
 from candidate_distribution import service_set
@@ -42,9 +44,9 @@ def parse(raw, names):
         value = json.loads(raw, object_pairs_hook=unique_object)
     except (ValueError, UnicodeDecodeError):
         raise d.Problem('candidate request is not valid JSON') from None
-    if (not keys(value, ('name', 'services', 'nodeSdk')) or
+    if (not keys(value, ('name', 'services', 'nodeSdk', 'formulaWasm')) or
             not isinstance(value['name'], str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,63}', value['name']) or
-            not keys(value['services'], names) or not reference(value['nodeSdk'])):
+            not keys(value['services'], names) or not reference(value['nodeSdk']) or not reference(value['formulaWasm'])):
         raise d.Problem('candidate request has invalid or incomplete identities')
     for selected in value['services'].values():
         if (not keys(selected, ('commit', 'runId', 'artifactId')) or
@@ -80,17 +82,51 @@ def canonical(value):
     return (json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False) + '\n').encode()
 
 
-def retain(request, candidate_path, directory, source):
+def qualify_formula(request, candidate):
+    """Reuse the strict producer and six-Git-blob readers, without executing SDK code."""
+    from candidate_actions import Actions
+    from candidate_formula import REPOSITORY, read, read_sdk, compare_sdk
+
+    core = candidate['services']['kn-core']['commit']
+    sdk = candidate['libraries']['kn-sdk-web']
+    if sdk['repo'] != 'kelta-io/kn-sdk-web':
+        raise d.Problem('Formula SDK must be the selected first-party source')
+    ref = request['formulaWasm']
+    token = os.environ.get('KN_GATE_GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
+    files, proof = read(Actions(REPOSITORY, token), core, ref['runId'], ref['artifactId'])
+    with tempfile.TemporaryDirectory(prefix='kn-formula-source-') as temporary:
+        root = Path(temporary)
+        sources = d.LiveSources(root / 'cache')
+        # Exactly the existing candidate-metadata checkout pattern: fetch the verified
+        # full object from the trusted repository cache into an independent clean tree.
+        cached = sources._git_dir(sdk['repo'], sdk['commit']).resolve().as_uri()
+        checkout = root / 'sdk'
+        checkout.mkdir()
+        commands = [['git', 'init', '-q'],
+                    ['git', 'remote', 'add', 'origin', 'https://github.com/kelta-io/kn-sdk-web'],
+                    ['git', '-c', 'protocol.file.allow=always', 'fetch', '-q', '--depth', '1', cached, sdk['commit']],
+                    ['git', 'checkout', '-q', '--detach', sdk['commit']]]
+        for command in commands:
+            subprocess.run(command, cwd=checkout, check=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, timeout=120)
+        proof.update(compare_sdk(files, read_sdk(checkout, sdk['commit']), core, sdk['commit']))
+    return proof
+
+
+def retain(request, candidate_path, directory, source, formula):
     info = directory.lstat()
     if (not stat.S_ISDIR(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o700 or
             info.st_uid != os.getuid() or directory.resolve() != directory.absolute() or any(directory.iterdir())):
         raise d.Problem('candidate artifact directory must be empty, private and owned')
     body = candidate_path.read_bytes()
     request_bytes = canonical(request)
+    formula_bytes = canonical(formula)
     receipt = {'kind': 'verified-candidate-preparation', 'schema': 1, 'workflowSource': source,
                'candidateSha256': hashlib.sha256(body).hexdigest(),
-               'requestSha256': hashlib.sha256(request_bytes).hexdigest()}
-    for name, contents in [('candidate.yaml', body), ('request.json', request_bytes), ('receipt.json', canonical(receipt))]:
+               'requestSha256': hashlib.sha256(request_bytes).hexdigest(),
+               'formulaProofSha256': hashlib.sha256(formula_bytes).hexdigest()}
+    for name, contents in [('candidate.yaml', body), ('request.json', request_bytes),
+                           ('formula-proof.json', formula_bytes), ('receipt.json', canonical(receipt))]:
         fd = os.open(directory / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, 'wb') as stream:
             stream.write(contents)
@@ -111,10 +147,12 @@ def main():
         if d.main(arguments(request, d.ROOT)) != 0:
             raise d.Problem('authoritative candidate construction failed')
         path = d.ROOT / OUTPUT
-        bind(request, d.load_file(path))
+        candidate = d.load_file(path)
+        bind(request, candidate)
+        formula = qualify_formula(request, candidate)
         retain(request, path, args.output.absolute(), {
             'commit': os.environ['GITHUB_SHA'], 'runId': os.environ['GITHUB_RUN_ID'], 'attempt': 1,
-        })
+        }, formula)
         print('Verified candidate preparation complete; integration remains required')
         return 0
     except Exception:
