@@ -56,6 +56,8 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 | `tests/profiles.spec.ts`, `tests/system-grants.spec.ts`, `tests/object-grants.spec.ts`, `tests/field-grants.spec.ts` | `core.authz.profiles` |
 | `tests/permission-catalog.spec.ts` | `core.authz.permission-catalog` |
 | `tests/me-permissions.spec.ts` | `core.authz.profiles`, `core.identity-data.me` |
+| `tests/record-authorization.spec.ts` | `core.authz.record-authz` |
+| `tests/runtime-faults.spec.ts` | `core.authz.record-authz`, `core.events.record-change-events` |
 
 ## Slice p2/14 executable specification
 
@@ -71,3 +73,43 @@ reassignment controls with warm principal caches (14 public cases total). Intern
 race/outage fixtures must separately prove durable revision ordering, stale-RPC rejection,
 current route grants and disconnect-before-revoke resynchronization; the public suite cannot
 inject those faults and does not claim to replace them. No live p2/14 run is claimed.
+
+## P2/14 runtime fault fixture (implemented; no live pass claimed)
+
+The 14 public cases remain separate from `tests/runtime-faults.spec.ts`. The runtime case
+requires two explicitly paired Edge/Core paths and active realtime sockets on each. Run it
+through `runtime-faults.sh -- npx playwright test --config=playwright.runtime.config.ts`.
+The gate environment id `kn-authz-runtime` automatically wraps its command, so use
+`acceptance/gate/env.sh kn-authz-runtime -- npx playwright test --config=playwright.runtime.config.ts`.
+`kn-authz` supplies only ordinary suite credentials.
+The ordinary config excludes this destructive fixture; its explicit runtime config selects only
+this case with zero retries. The wrapper's `--list` discovery creates no containers or other runtime state.
+
+On split, `compose.split.authz-faults.yaml` starts two project-scoped auxiliary Edge services
+from the candidate digest, each bound to one existing Core container. On all-in-one it uses
+the two existing kn listeners, each with its own Edge/Core. The fixture verifies running
+image IDs against candidate digest pins and OCI source/revision labels, and attaches only
+public nodes and paired paths as `verified-runtime-graph`. It retains no inspect environments,
+credential values or signing-key mount paths. Auxiliaries are removed on every exit; a
+cleanup failure makes the wrapper fail. NATS is restarted even if the test fails while offline.
+
+With NATS/config healthy, a trusted psql transaction locks only `outbox_partition` rows so
+ordinary relays cannot claim a partition. The API must still return 201 for a real record
+create and its matching production outbox row must exist while that lock remains held.
+The test then stops NATS, requires both paths to refuse reads before any revocation, and
+uses trusted fixture SQL to delete the object grant and advance its tenant revision in one
+transaction. It deliberately emits no config notification, testing full authoritative gap
+resynchronization; SQL never inserts a replacement record event. After recovery the queued
+production event must appear once in KELTA_RECORDS, the revoked user must remain forbidden,
+and old active sockets must receive none of that event. A later authorized realtime event
+on both Core consumers precedes the negative observation window.
+
+Required operator inputs beyond the public suite: `AUTHZ_TOPOLOGY`, `COMPOSE`, `AUTHZ_TENANT`,
+`KN_CORE_IMAGE`/`KN_IMAGE` and `KN_EDGE_IMAGE` candidate digest pins, `NATS_URL`, normal psql
+`PGHOST`/`PGPORT`/`PGDATABASE`/`PGUSER`/`PGPASSWORD`, and `ALLOW_MUTATION=1`. These are generated
+by the gate fixture environment; use a disposable project only. Typecheck, test discovery,
+wrapper checks and compose validation are not live fault or acceptance evidence.
+
+Local tooling verification: Linux gate environment/wrapper checks passed 22/22 with no skips;
+TypeScript typecheck, runtime-only discovery and compose interpolation passed. This is not
+a live fault result.

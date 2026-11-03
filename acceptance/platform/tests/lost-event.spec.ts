@@ -57,7 +57,7 @@ import {
   waitForNats,
   waitForRecordRoute,
 } from '../support/events';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 test.skip(!slicesBuilt('08'), runsWhen('08'));
 
@@ -219,6 +219,10 @@ test.describe('fault cases', () => {
   test('writes during a NATS outage keep their events', async ({ request }) => {
     test.skip(NATS_KILL_CMD === null || NATS_RECOVER_CMD === null, 'needs NATS_KILL_CMD and NATS_RECOVER_CMD');
     test.setTimeout(20 * 60_000);
+    const failClosed = sliceBuilt('p2/14');
+    test.info().annotations.push({ type: 'deliberate-change', description: failClosed
+      ? 'P2/14: observed config loss refuses ordinary HTTP writes; refused writes emit no event. Production queued-event durability is also covered by the P2/14 relay-lock/outage fixture.'
+      : 'P1 historical contract: tenant writes continue during a NATS outage and publish after recovery.' });
     const start = await nextSeq(RECORDS_STREAM);
 
     const before = await pool(range(50), 10, (index) =>
@@ -240,9 +244,15 @@ test.describe('fault cases', () => {
     });
     await run(NATS_RECOVER_CMD!);
     await waitForNats(RECORDS_STREAM, RECOVER_TIMEOUT_MS);
+    if (failClosed) await waitForRecordRoute(request, tenantA, fx().name, RECOVER_TIMEOUT_MS);
 
-    expect(during.map((result) => result.status), 'writes succeed while NATS is down (spec C3)').toEqual(during.map(() => 201));
-    expect(updates.flat(), 'updates succeed while NATS is down (spec C3)').toEqual(updates.flat().map(() => 200));
+    if (failClosed) {
+      for (const result of during) expect([403, 503], 'P2/14 must refuse each create after observed loss').toContain(result.status);
+      for (const status of updates.flat()) expect([403, 503], 'P2/14 must refuse each update after observed loss').toContain(status);
+    } else {
+      expect(during.map((result) => result.status), 'writes succeed while NATS is down (spec C3)').toEqual(during.map(() => 201));
+      expect(updates.flat(), 'updates succeed while NATS is down (spec C3)').toEqual(updates.flat().map(() => 200));
+    }
 
     const after = await pool(range(50), 10, (index) =>
       createRecord(request, tenantA, fx(), { name: `after ${index}`, note: 'v0', code: `a${index}` }),
@@ -250,16 +260,16 @@ test.describe('fault cases', () => {
     expect(after.filter((result) => result.status === 201)).toHaveLength(50);
 
     const existing = await allRecordIds(request, tenantA, fx());
-    expect(existing.size).toBe(150);
+    expect(existing.size).toBe(failClosed ? 100 : 150);
     const messages = await collect(RECORDS_STREAM, recordFilter(fx().name), start, {
-      expected: existing.size + updatedIds.length * 2,
+      expected: existing.size + (failClosed ? 0 : updatedIds.length * 2),
       timeoutMs: EVENT_TIMEOUT_MS * 3,
     });
     expectClean(audit(messages, existing, new Set()));
     for (const id of updatedIds) {
       const own = eventsFor(messages, id);
-      expect(own.map(changeTypeOf), `events of ${id}, in write order (spec C3)`).toEqual(['CREATED', 'UPDATED', 'UPDATED']);
-      expect(own.slice(1).map((message) => dataOf(message, 'data').note)).toEqual(['o1', 'o2']);
+      expect(own.map(changeTypeOf), `events of ${id}, in committed write order (spec C3, P2/14)`).toEqual(failClosed ? ['CREATED'] : ['CREATED', 'UPDATED', 'UPDATED']);
+      expect(own.slice(1).map((message) => dataOf(message, 'data').note)).toEqual(failClosed ? [] : ['o1', 'o2']);
     }
   });
 });

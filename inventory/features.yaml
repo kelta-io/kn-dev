@@ -1314,6 +1314,8 @@
     - "harness:SystemCollectionTenantScopingScenarioTest#*"
     - "kn-acc:authz/tests/included-resources.spec.ts"
     - "kn-acc:authz/tests/profile-permissions.spec.ts › Profile object permissions › *"
+    - "kn-dev:acceptance/authz/tests/record-authorization.spec.ts"
+    - "kn-dev:acceptance/authz/tests/runtime-faults.spec.ts"
   notes: |
     planned: slice p2/14
 
@@ -2430,6 +2432,7 @@
     - "kn-acc:platform/tests/lost-events.spec.ts › Lost events › search finds every record written around the crash"
     - "kn-acc:platform/tests/lost-events.spec.ts › Lost events › the record-triggered flow runs on every record written around the crash"
     - "kn-acc:platform/tests/presence.spec.ts › Realtime and presence › a collection subscriber receives a record's change"
+    - "kn-dev:acceptance/authz/tests/runtime-faults.spec.ts"
   notes: |
     Feeds flows, search index, webhooks, realtime and cross-pod cache eviction. `containsMaskedFields` ⇒ realtime omits data; `payloadOmitted` ⇒ re-read by id.
     finding: zero black-box test of event delivery; the Kelta Next lost-event check (kill mid-write) has no equivalent today.

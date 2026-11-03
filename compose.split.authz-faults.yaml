@@ -1,0 +1,32 @@
+# P2/14 isolated fault observers. Baseline routing remains compose.split.gate.yaml's.
+# Each auxiliary Edge uses the exact candidate image and one explicit existing Core replica.
+# The fixture verifies source labels/digests before requests and removes both on every exit.
+services:
+  kn-authz-edge-a:
+    extends:
+      file: compose.split.yaml
+      service: kn-edge
+    profiles: [authz-faults]
+    deploy:
+      replicas: 1
+    environment:
+      KN_CORE_URL: ${KN_AUTHZ_CORE_A_URL:?the fault fixture selects Core replica A}
+    ports: !reset []
+    depends_on: !reset {}
+    labels:
+      io.kelta.test-fixture: p2-14-runtime-faults
+      io.kelta.test-core: ${KN_AUTHZ_CORE_A_URL}
+  kn-authz-edge-b:
+    extends:
+      file: compose.split.yaml
+      service: kn-edge
+    profiles: [authz-faults]
+    deploy:
+      replicas: 1
+    environment:
+      KN_CORE_URL: ${KN_AUTHZ_CORE_B_URL:?the fault fixture selects Core replica B}
+    ports: !reset []
+    depends_on: !reset {}
+    labels:
+      io.kelta.test-fixture: p2-14-runtime-faults
+      io.kelta.test-core: ${KN_AUTHZ_CORE_B_URL}
