@@ -5,6 +5,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -137,6 +140,95 @@ def row_line(report: str, row_id: str) -> str:
 
 
 class ParityTest(unittest.TestCase):
+    def phase_two(self, **kwargs) -> Fixture:
+        f = self.fixture(self.both(), **kwargs)
+        gate = json.loads((f.root / "reports/p1-gate.json").read_text())
+        gate["phase"] = 2
+        for result in [gate, *gate["runs"]]:
+            result["phase"] = 2
+            result.get("commits", {}).pop("knAcceptance", None)
+        (f.root / "reports/p2-gate.json").write_text(json.dumps(gate))
+        (f.root / "reports/p2-acceptance-tests.json").write_text(json.dumps([
+            {**test, "id": test["id"].replace("kn-acc:", "kn-dev:", 1)} for test in TESTS
+        ]))
+        (f.root / "reports/p2-acceptance-meta.json").write_text(json.dumps({"refSha": DEV}))
+        (f.root / "specs/p2").mkdir()
+        (f.root / "specs/p2/01-next.md").write_text(SPEC.replace("P1.01", "P2.01"))
+        return f
+
+    def test_phase_two_accumulates_prior_rows_and_specs(self) -> None:
+        f = self.phase_two()
+        self.assertEqual(f.run("--phase", "2"), (0, ""))
+        report = (f.root / "reports/p2-parity.md").read_text()
+        self.assertIn("# Phase 2 parity report", report)
+        self.assertIn("| `core.green` |", report)
+        self.assertIn("| `core.later` |", report)
+        self.assertIn("specs/p1/01-a-slice.md", report)
+        self.assertIn("specs/p2/01-next.md", report)
+        self.assertIn(f"kn-dev `{DEV[:12]}`", report)
+        self.assertEqual(f.run("--phase", "2", "--check"), (0, ""))
+
+    def test_phase_two_exit_keeps_prior_phase_gaps_red(self) -> None:
+        f = self.phase_two()
+        rc, err = f.run("--phase", "2", "--exit")
+        self.assertEqual(rc, 1)
+        self.assertIn("core.untested is untested", err)
+        self.assertIn("core.later is untested", err)
+
+    def green_phase_two(self) -> Fixture:
+        f = self.phase_two(rows=[r for r in ROWS if r["id"] in ("core.green", "core.later")])
+        path = f.root / "reports/p2-acceptance-tests.json"
+        tests = json.loads(path.read_text())
+        tests[0]["rows"].append("core.later")
+        path.write_text(json.dumps(tests))
+        return f
+
+    def test_phase_two_success_preserves_phase_one_report(self) -> None:
+        f = self.green_phase_two()
+        self.assertEqual(f.run(), (0, ""))
+        before = f.report()
+        self.assertEqual(f.run("--phase", "2", "--exit"), (0, ""))
+        self.assertEqual(f.report(), before)
+        self.assertEqual(f.run("--phase", "2", "--check", "--exit"), (0, ""))
+
+    def test_workflow_checks_all_phases_and_rejects_orphan_report(self) -> None:
+        f = self.green_phase_two()
+        self.assertEqual(f.run()[0], 0)
+        self.assertEqual(f.run("--phase", "2", "--exit")[0], 0)
+        root = Path(__file__).resolve().parents[2]
+        dest = f.root / "inventory/gen"
+        dest.mkdir()
+        shutil.copyfile(root / "inventory/gen/parity.py", dest / "parity.py")
+        workflow = yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
+        script = next(step["run"] for step in workflow["jobs"]["parity"]["steps"] if step.get("name") == "Parity report")
+        summary = f.root / "summary.md"
+        env = {**os.environ, "PATH": str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"], "GITHUB_STEP_SUMMARY": str(summary)}
+        result = subprocess.run(["bash", "-c", script], cwd=f.root, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Phase 1 parity matches", summary.read_text())
+        self.assertIn("Phase 2 parity matches", summary.read_text())
+        (f.root / "reports/p3-parity.md").write_text("unearned report")
+        result = subprocess.run(["bash", "-c", script], cwd=f.root, env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("without reports/p3-gate.json", result.stderr)
+
+    def test_phase_two_does_not_fall_back_to_phase_one_inputs(self) -> None:
+        f = self.fixture(self.both())
+        self.assertEqual(f.run("--phase", "2")[0], 2)
+        self.assertFalse((f.root / "reports/p2-parity.md").exists())
+
+    def test_phase_mismatch_and_legacy_mapping_are_rejected(self) -> None:
+        f = self.phase_two()
+        path = f.root / "reports/p2-gate.json"
+        gate = json.loads(path.read_text())
+        gate["runs"][0]["phase"] = 1
+        path.write_text(json.dumps(gate))
+        self.assertIn("phases must match", f.run("--phase", "2")[1])
+        gate["runs"][0]["phase"] = 2
+        gate["commits"]["knAcceptance"] = ACC
+        path.write_text(json.dumps(gate))
+        self.assertIn("exact kn-dev tests commit", f.run("--phase", "2")[1])
+
     def fixture(self, gate: dict, **kwargs) -> Fixture:
         f = Fixture(gate, **kwargs)
         self.addCleanup(f.close)

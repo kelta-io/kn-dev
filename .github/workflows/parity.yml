@@ -1,17 +1,15 @@
 name: parity
 
-# The parity report (spec p1/12 → Parity report v1, R25–R27): inventory/gen/parity.py's tests, then,
-# once reports/p1-gate.json is committed, `parity.py --check --exit`: reports/p1-parity.md must be
-# exactly what parity.py generates from the inventory, the gate result and the Phase 1 specs (no hand
-# edit), the gate must have passed on the frozen Phase 1 mapping's commit, and no Phase 1 row may
-# be red or untested. Without a gate result there must be no report.
+# Phase parity (p1/12 and p2/39): test the generator, then check every committed phase's
+# gate/report against its frozen mapping and cumulative rows/specs. A later-phase report
+# cannot hide a prior-phase gap, use another tests commit or exist without a gate result.
 
 on:
   pull_request:
     paths:
       - inventory/**
       - reports/**
-      - specs/p1/**
+      - specs/p*/**
       - scripts/requirements-distribution.txt
       - .github/workflows/parity.yml
   push:
@@ -19,7 +17,7 @@ on:
     paths:
       - inventory/**
       - reports/**
-      - specs/p1/**
+      - specs/p*/**
       - scripts/requirements-distribution.txt
       - .github/workflows/parity.yml
 
@@ -59,12 +57,21 @@ jobs:
         timeout-minutes: 3
         run: |
           set -euo pipefail
-          if [[ -f reports/p1-gate.json ]]; then
-            python inventory/gen/parity.py --check --exit
-            echo "reports/p1-parity.md matches the gate result, and Phase 1's Exit holds." >> "$GITHUB_STEP_SUMMARY"
-          elif [[ -e reports/p1-parity.md ]]; then
-            echo "::error::reports/p1-parity.md without reports/p1-gate.json: the report is generated from a gate result"
-            exit 1
-          else
-            echo "No gate result yet (reports/p1-gate.json): no report to check." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          python - <<'PY'
+          import os, pathlib, re, subprocess, sys
+          reports = pathlib.Path("reports")
+          phases = set()
+          for pattern in ("p*-gate.json", "p*-parity.md"):
+              for path in reports.glob(pattern):
+                  match = re.fullmatch(r"p([1-9][0-9]*)-(?:gate\.json|parity\.md)", path.name)
+                  if not match:
+                      sys.exit(f"invalid phase report filename: {path}")
+                  phases.add(int(match[1]))
+          for phase in sorted(phases):
+              gate = reports / f"p{phase}-gate.json"
+              if not gate.is_file():
+                  sys.exit(f"reports/p{phase}-parity.md without {gate}: a report requires a gate result")
+              subprocess.run([sys.executable, "inventory/gen/parity.py", "--phase", str(phase), "--check", "--exit"], check=True)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  summary.write(f"Phase {phase} parity matches its gate and cumulative exit checks passed.\n")
+          PY

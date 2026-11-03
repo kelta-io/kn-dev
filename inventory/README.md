@@ -126,6 +126,13 @@ The reference SHA each run used is recorded in `sources/_meta_*.json`.
 
 ## Parity report
 
+`parity.py --phase n` reports every inventory row through phase n and visible changes from all
+specs through that phase. It reads that phase's frozen `reports/p<n>-acceptance-tests.json`,
+`p<n>-acceptance-meta.json` and `p<n>-gate.json`, and writes `p<n>-parity.md`. Later phases require
+the exact kn-dev acceptance commit and mapping; missing inputs never fall back to Phase 1.
+The default remains phase 1, with its historical report byte-stable. CI checks every committed
+phase gate/report and rejects an orphan report. No Phase 2 passing report exists yet.
+
 A phase ends with a parity report (spec p1/12 → Parity report v1), committed with the gate result
 it reads: `reports/p1-gate.json` (`acceptance/gate/verdict.mjs merge` of the gate runs, from the
 gate workflow's `p1-gate-<run id>-<attempt>` artifact), the row mapping of the gate's commit, and
@@ -147,9 +154,9 @@ gate cases map to it and every one passed in each run, **red** when one did not 
 from a run), **untestable** when none maps to it and an `untestable:` note says why, and
 **untested** otherwise.
 
-CI (`.github/workflows/parity.yml`, job `parity`) runs `parity.py`'s tests and, once
-`reports/p1-gate.json` exists, `parity.py --check --exit`: it fails when the report differs from
+CI (`.github/workflows/parity.yml`, job `parity`) runs `parity.py`'s tests and, for every committed
+`reports/p<n>-gate.json`, `parity.py --phase n --check --exit`: it fails when the report differs from
 what `parity.py` generates (a hand edit), when the gate did not pass, when the row mapping is not
 from the commit whose tests the gate ran (the result's `commits.knAcceptance` in the Phase 1
-record, else `commits.knDev`), or when a Phase 1 row is red or untested. Without a gate
-result, `reports/p1-parity.md` must not exist.
+record, else `commits.knDev`), or when any row through the selected phase is red or untested.
+Without a gate result, its `reports/p<n>-parity.md` must not exist.
