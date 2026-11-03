@@ -215,8 +215,49 @@
             }
           },
           "description": "Generated supported filter operators and operands, from the server operator matrix."
+        },
+        "computed": {
+          "type": "boolean",
+          "default": false,
+          "description": "Evaluated on read; no persisted attribute or query operators."
+        },
+        "readOnly": {
+          "type": "boolean",
+          "default": false
+        },
+        "returnType": {
+          "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json#/properties/returnType"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "computed"
+            ],
+            "properties": {
+              "computed": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "readOnly",
+              "returnType",
+              "operators"
+            ],
+            "properties": {
+              "readOnly": {
+                "const": true
+              },
+              "operators": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
     },
     "resource": {
       "type": "object",

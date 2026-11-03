@@ -10,6 +10,7 @@ const templateSchema = read('schemas/notify/message-template.v1.schema.json')
 const template = ajv.compile(templateSchema)
 const collectionSchema = read('schemas/metadata/package.v1.schema.json')
 ajv.addSchema(read('schemas/metadata/picklist-options.v1.schema.json'))
+ajv.addSchema(read('schemas/metadata/formula.v1.schema.json'))
 ajv.addSchema(collectionSchema, 'package')
 const collection = ajv.compile({ $ref: 'package#/$defs/CollectionSpec' })
 const root = 'packages/system-modules/kn-notify'

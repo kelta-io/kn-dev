@@ -640,6 +640,13 @@ components:
       properties:
         type: { type: string }
         id: { type: string, format: uuid }
+        meta:
+          type: object
+          properties:
+            formulaErrors:
+              $ref: '../../schemas/metadata/formula-diagnostic.v1.schema.json#/$defs/errors'
+          additionalProperties: true
+          description: Formula runtime errors stay on their resource; failed values are null, never a top-level errors/data mixture. Both value and diagnostic are suppressed when any transitive source is unreadable.
         attributes:
           type: object
           description: |

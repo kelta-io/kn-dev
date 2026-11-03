@@ -257,6 +257,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "One `field-types` record (`kn-protocol/schemas/metadata/field-type.v1.schema.json`).",
+  "else": {
+    "required": [
+      "storageType"
+    ]
+  },
   "examples": [
     {
       "active": true,
@@ -583,6 +588,16 @@
       "storageType": "json"
     }
   ],
+  "if": {
+    "properties": {
+      "computed": {
+        "const": true
+      }
+    },
+    "required": [
+      "computed"
+    ]
+  },
   "properties": {
     "active": {
       "description": "Inactive entries take no new fields.",
@@ -611,6 +626,10 @@
         "array",
         "null"
       ]
+    },
+    "computed": {
+      "description": "A computed logical entry has no physical storage type.",
+      "type": "boolean"
     },
     "description": {
       "description": "What the type is for.",
@@ -686,7 +705,7 @@
     },
     "storageType": {
       "$ref": "#/$defs/StorageType",
-      "description": "The storage type it is built on."
+      "description": "The physical storage type; absent only for a computed entry."
     },
     "unique": {
       "description": "Every field of the type gets a unique index, whatever its own `uniqueConstraint`.",
@@ -709,9 +728,48 @@
   },
   "required": [
     "key",
-    "displayName",
-    "storageType"
+    "displayName"
   ],
+  "then": {
+    "not": {
+      "required": [
+        "storageType"
+      ]
+    },
+    "properties": {
+      "companions": {
+        "maxItems": 0,
+        "type": [
+          "array",
+          "null"
+        ]
+      },
+      "relationship": {
+        "type": "null"
+      },
+      "schema": {
+        "type": "null"
+      },
+      "search": {
+        "enum": [
+          "none",
+          null
+        ]
+      },
+      "storageConfig": {
+        "type": "null"
+      },
+      "unique": {
+        "enum": [
+          false,
+          null
+        ]
+      },
+      "validation": {
+        "type": "null"
+      }
+    }
+  },
   "title": "A field-types record (spec p1/03 → Kernel contract, Field-type catalog contract)",
   "type": "object"
 }
