@@ -29,6 +29,7 @@ pub mod access;
 pub mod api;
 pub mod caller;
 pub mod collections;
+pub mod compiler;
 pub mod config_api;
 pub mod error;
 pub mod grant;

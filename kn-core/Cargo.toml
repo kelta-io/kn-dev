@@ -47,6 +47,7 @@ core-storage = { path = "crates/core-storage" }
 core-identity-data = { path = "crates/core-identity-data" }
 core-tenancy = { path = "crates/core-tenancy" }
 
+cedar-policy = { version = "4.14", default-features = false, features = ["partial-eval"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
 # The `ETag` (spec p1/08 R29): base64url of the served `updatedAt`.
 base64 = "0.22"
