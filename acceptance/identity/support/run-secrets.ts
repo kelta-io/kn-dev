@@ -7,7 +7,7 @@ function appendRunSecret(secret: string): void {
   if (!fixtures) return; // Standalone local runs have no retained gate output.
   if (!secret || Buffer.byteLength(secret) > 64 * 1024 || /[\r\n\0]/.test(secret)) throw new Error('invalid run secret registration');
   const fd = openSync(`${fixtures}.minted`,
-    constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o600);
+    constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
   try {
     const info = fstatSync(fd);
     if (!info.isFile() || info.uid !== process.getuid?.() || (info.mode & 0o777) !== 0o600 || info.nlink !== 1) {

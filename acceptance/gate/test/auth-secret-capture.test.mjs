@@ -8,6 +8,10 @@ import { test } from 'node:test';
 // Only resolve the helper's framework-free sibling. Neither Playwright types nor its
 // runtime may depend on another suite's installation.
 const hooks = registerHooks({ resolve(specifier, context, next) {
+  if (specifier === '../../support/credential-results' && context.parentURL?.endsWith('/auth-secret-capture.ts'))
+    return next('../../support/credential-results.ts', context);
+  if (specifier === '../identity/support/run-secrets' && context.parentURL?.endsWith('/credential-results.ts'))
+    return next('../identity/support/run-secrets.ts', context);
   if (specifier === './run-secrets' && context.parentURL?.endsWith('/auth-secret-capture.ts'))
     return next('./run-secrets.ts', context);
   return next(specifier, context);
@@ -105,3 +109,10 @@ test('every UI test uses the captured fixture and manual context factory', () =>
   };
   inspect(directory);
 });
+test('PAT claim and issuer-session responses join the private browser inventory', fixture(async (directory,file)=>{
+ const context=new Context();const capture=captureAuthSecrets(context);
+ context.emit('response',{url:()=> 'https://api.invalid/api/me/tokens',headersArray:async()=>[{name:'Content-Type',value:'application/vnd.api+json'}],body:async()=>Buffer.from(JSON.stringify({data:{type:'personal-access-tokens',attributes:{token:'browser-pat-canary'}}}))});
+ context.emit('response',{url:()=> 'https://issuer.invalid/tenant/claim-links',headersArray:async()=>[{name:'Content-Type',value:'application/vnd.api+json'},{name:'Set-Cookie',value:'session-12345678-1234-1234-1234-123456789abc=issuer-session-canary; Path=/'}],body:async()=>Buffer.from(JSON.stringify({data:{type:'claim-links',attributes:{url:'https://issuer.invalid/claim#browser%2Bclaim'}}}))});
+ await capture.finish();const inventory=readFileSync(file+'.minted','utf8').split('\n');
+ for(const value of ['browser-pat-canary','issuer-session-canary','https://issuer.invalid/claim#browser%2Bclaim','browser+claim'])assert(inventory.includes(value),value);
+}));

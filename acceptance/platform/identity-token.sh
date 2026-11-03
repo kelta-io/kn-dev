@@ -32,6 +32,7 @@
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/secret-inventory.sh"
 
 ISSUER="${ISSUER:-${OIDC_ISSUER:-}}"
 USERNAME="${USERNAME:-${OIDC_USERNAME:-}}"
@@ -90,13 +91,13 @@ http() {
   shift 3
   local status
   status="$(curl -sS -o "$out" -D "$out.h" -w '%{http_code}' --max-time "$HTTP_TIMEOUT" -X "$method" "$@" "$(reach "$url")")" || return 1
-  if [[ "${KN_GATE_CAPTURE_FD:-}" == 3 ]]; then
+  if [[ "${KN_GATE_CAPTURE_FD:-}" == 3 || -n "${KN_GATE_SECRETS:-}" ]]; then
     # Every minted response value, including an intermediate cookie rotated later. Read
     # headers directly: the token exchange need not write curl's browser cookie jar.
     awk 'tolower($0) ~ /^set-cookie:/ {
       sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); split($0, parts, ";");
       cookie=parts[1]; name=cookie; sub(/=.*/, "", name);
-      if (name == "kn_rt" || name == "__Secure-kn_rt") {
+      if (name == "kn_rt" || name == "__Secure-kn_rt" || name ~ /^(__Host-)?[A-Za-z0-9_]{1,40}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/) {
         sub(/^[^=]*=/, "", cookie); if (length(cookie)) print cookie;
       }
     }' "$out.h" | while IFS= read -r cookie; do capture_secret kn_rt "$cookie"; done
@@ -109,9 +110,12 @@ header() { sed -n "s/^$2: *//Ip" "$1.h" | tr -d '\r' | tail -n 1; }
 # A supervised acceptance helper owns fd3 and registers these values in the private inventory.
 # No secret is placed in an argument or a diagnostic. Ordinary standalone behavior is unchanged.
 capture_secret() {
+  remember_secret "$2"
   [[ "${KN_GATE_CAPTURE_FD:-}" == 3 ]] || return 0
   CAPTURE_KIND="$1" CAPTURE_VALUE="$2" jq -cn '{kind:env.CAPTURE_KIND,value:env.CAPTURE_VALUE}' >&3
 }
+
+remember_secret "$PASSWORD"
 
 # PKCE (RFC 7636 S256): 32 random bytes, base64url.
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
@@ -166,6 +170,9 @@ status="$(CODE="$code" REDIRECT="$redirect" CLIENT="$CLIENT_ID" VERIFIER="$verif
 jq -e '(.access_token | type == "string") and (.id_token | type == "string")' "$WORK/tokens" >/dev/null \
   || die "the token answer has no access_token or id_token"
 
+if [[ -n "${KN_GATE_SECRETS:-}" ]]; then
+  jq -r 'to_entries[] | select(.key == "access_token" or .key == "id_token" or .key == "refresh_token") | .value | select(type == "string")' "$WORK/tokens" | while IFS= read -r value; do remember_secret "$value"; done
+fi
 if [[ "${KN_GATE_CAPTURE_FD:-}" == 3 ]]; then
   jq -c 'to_entries[] | select(.key == "access_token" or .key == "id_token" or .key == "refresh_token") | {kind:.key,value:.value}' "$WORK/tokens" >&3
 fi

@@ -1,3 +1,4 @@
+import { credentialRequest } from '../../support/credential-results';
 /**
  * P2.02 — Realtime: kn-core's part of the socket (spec: kn-dev/specs/p2/02-realtime.md §6).
  *
@@ -71,10 +72,10 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
 
   async function revokeToken(request: APIRequestContext, token: string): Promise<void> {
     const claims = claimsOf(token);
-    const discovery = await request.get(`${String(claims.iss)}/.well-known/openid-configuration`);
+    const discovery = await credentialRequest(`${String(claims.iss)}/.well-known/openid-configuration`, () => request.get(`${String(claims.iss)}/.well-known/openid-configuration`), "GET");
     expect(discovery.status()).toBe(200);
     const endpoint = String(((await discovery.json()) as Record<string, unknown>).revocation_endpoint);
-    expect((await request.post(endpoint, {form: {token, client_id: String(claims.client_id)}})).status()).toBe(200);
+    expect((await credentialRequest(endpoint, () => request.post(endpoint, {form: {token, client_id: String(claims.client_id)}}), "POST")).status()).toBe(200);
   }
 
   async function newRecord(request: APIRequestContext, into: Fixture, name: string): Promise<string> {

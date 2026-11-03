@@ -53,6 +53,7 @@ test('actual HTTP capture preserves each rotating Set-Cookie even without a curl
  const capture=source.match(/^capture_secret\(\) \{[\s\S]*?^\}/m)?.[0];
  assert(http&&capture);
  const body=`set -euo pipefail
+source "${new URL('../../platform/secret-inventory.sh',import.meta.url).pathname}"
 ${capture}
 reach() { printf '%s' "$1"; }
 curl() {
@@ -75,5 +76,35 @@ printf '%s\\n' 'ACCESS_TOKEN=canary-access' 'ID_TOKEN=canary-id'
   const values=readFileSync(inventory+'.minted','utf8').split('\n');
   assert(values.includes('login-cookie-canary'));
   assert(values.includes('rotated-token-cookie-canary'));
+ });
+});
+
+test('native non-fd fixture path captures PKCE and all intermediate issuer cookies',async()=>{
+ const {spawnSync}=await import('node:child_process');
+ const {fileURLToPath}=await import('node:url');
+ const source=readFileSync(new URL('../../platform/identity-token.sh',import.meta.url),'utf8');
+ const http=source.match(/^http\(\) \{[\s\S]*?^\}/m)?.[0];
+ const capture=source.match(/^capture_secret\(\) \{[\s\S]*?^\}/m)?.[0];assert(http&&capture);
+ const body=`set -euo pipefail
+unset KN_GATE_CAPTURE_FD
+source "${fileURLToPath(new URL('../../platform/secret-inventory.sh',import.meta.url))}"
+${capture}
+reach() { printf '%s' "$1"; }
+curl() {
+ local headers=''
+ while (($#)); do if [[ "$1" == -D ]]; then headers="$2"; shift; fi; shift; done
+ printf 'HTTP/1.1 200 OK\\r\\nSet-Cookie: kn_rt=native-refresh; HttpOnly\\r\\nSet-Cookie: session-12345678-1234-1234-1234-123456789abc=native-session; HttpOnly\\r\\n\\r\\n' > "$headers"
+ printf 200
+}
+${http}
+WORK="$(mktemp -d)";trap 'rm -rf "$WORK"' EXIT;HTTP_TIMEOUT=30
+capture_secret verifier native-verifier;capture_secret code native-code
+http "$WORK/login" GET http://issuer.invalid/login >/dev/null
+`;
+ await fixture(body,async({directory,inventory,input})=>{
+ const result=spawnSync(process.execPath,[fileURLToPath(new URL('../register-secret.mjs',import.meta.url)),'supervise','bash',input.script],{env:process.env,encoding:'utf8',timeout:5000});
+ assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,'');
+ const values=readFileSync(inventory+'.minted','utf8').split('\n');for(const value of ['native-verifier','native-code','native-refresh','native-session'])assert(values.includes(value),value);
+ assert(!readdirSync(directory).some(n=>n.includes('.capture-')||n.endsWith('.incomplete')));
  });
 });

@@ -85,7 +85,9 @@ contribution remains the future runtime prerequisite. No fixture-only binary, SQ
 read-only relaxation or phantom production category is introduced.
 
 Other retained exclusions are the existing unsupported own-issuer-origin walk on all-in-one,
-future-phase streams, and topology-specific probe limitations already reviewed for P1.
+legacy kept streams not due until phases 3/6, and topology-specific probe limitations already
+reviewed for P1. Notify workstream delivery is covered separately by slice 07 native/delivery
+jobs; it is not claimed from the future legacy-stream case.
 Unimplemented slice 11 and 17–37 runtime jobs are outside this named selection; 38 moved to
 Phase 8. Contract presence does not certify an unimplemented API. No complete Phase 2 claim.
 
@@ -98,6 +100,14 @@ phase 2 overlays, including Notify and Mailpit. Fixtures use ordinary provisioni
 PAT/settings/metadata APIs and explicit owned positive grants; negative authorization cases
 receive no blanket grants. Short-lived realtime credentials are minted at the case boundary
 and all dynamic secrets enter the private fail-closed scan inventory.
+
+Selected HTTP-only credential clients begin private pending capture before known mint requests,
+then inventory only closed OAuth/PAT/claim result fields and refresh/issuer-session cookies.
+Generated valid passwords/verifiers are registered before use; credential traces are disabled.
+Native PKCE helpers register every intermediate code/verifier/cookie even without fd3, and a
+bounded supervisor covers initial provisioning and selected native credential probes. Transport,
+parse, capture-limit or native-command failure leaves incomplete evidence. These bounds do not
+preempt the selected invalid/oversized-request HTTP assertions or inspect ordinary record JSON.
 
 Retain per-topology lists, results, fixture errors, source/image/proof bindings and sanitized
 application logs. A run remains `passed: false` until the host seals actual secret scan and

@@ -39,6 +39,7 @@
 #
 # Needs bash 4.4+, docker compose v2, tar, curl, jq.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/secret-inventory.sh"
 
 COMPOSE="${COMPOSE:-docker compose}"
 SERVICE="${SERVICE:-kn-bootstrap}"
@@ -83,9 +84,12 @@ else
   link="$(docker cp "$name:$LINK_PATH" - 2>"$WORK/cp.err" | tar -xO 2>/dev/null)" \
     || die "kn bootstrap wrote no claim link for $TENANT_SLUG (does $TENANT_SLUG already have an admin with a password?)"
 fi
+remember_secret "$OIDC_PASSWORD"
 [[ -n "$email" ]] || die "the admin's email is unknown (no KN_BOOTSTRAP_ADMIN_EMAIL in $SERVICE)"
 
 link="$(printf '%s' "$link" | tr -d '[:space:]')"
+remember_secret "$link"
+remember_secret "${link#*#}"
 [[ "$link" =~ ^(https?://[^/]+)(/.*)?/claim#[A-Za-z0-9_-]+$ ]] \
   || die "the file holds no claim link of a tenant issuer"
 origin="${BASH_REMATCH[1]}"

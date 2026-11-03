@@ -1,3 +1,4 @@
+import { registerGeneratedSecret } from '../../support/credential-results';
 /**
  * P2.07 — kn-notify: templated email over SMTP, the email log, message templates
  * (spec: kn-dev/specs/p2/07-notify-minimal.md, §6).
@@ -48,6 +49,8 @@ function greeting(key: string) {
     },
   };
 }
+
+test.use({trace: 'off'});
 
 test.describe('Email', forSlice('p2/07'), () => {
   test.beforeAll(() => { expect(MAILPIT_URL, WAITS.mailpit).not.toBeNull(); });
@@ -271,6 +274,7 @@ test.describe('Email', forSlice('p2/07'), () => {
     );
     const to = freshRecipient();
     const secret = `https://example.com/claim/${randomUUID()}`;
+    registerGeneratedSecret(secret);
 
     const sent = await send(request, admin, { to, templateKey: key, variables: { link: secret } });
     expect(sent.status, JSON.stringify(sent.body)).toBe(201);

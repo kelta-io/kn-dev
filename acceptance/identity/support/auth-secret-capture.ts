@@ -1,3 +1,4 @@
+import { credentialDocument, credentialCookies, SESSION_COOKIE } from '../../support/credential-results';
 /** Private runner instrumentation only. No Playwright runtime import across suite installs. */
 // Structural event surfaces keep each suite independently installable. Even a type-only
 // import from another suite would require that suite's node_modules during typechecking.
@@ -22,9 +23,9 @@ interface CapturedContext {
 import { beginRunSecretCapture, markRunSecretCaptureIncomplete, registerRunSecret } from './run-secrets';
 
 const BODY_LIMIT = 64 * 1024, PENDING_LIMIT = 64, VALUE_LIMIT = 4096;
-const fields = new Set(['code', 'code_verifier', 'refresh_token', 'client_secret', 'access_token', 'id_token', 'id_token_hint', 'password', 'newPassword', 'confirmPassword', 'token']);
+const fields = new Set(['code', 'code_verifier', 'refresh_token', 'client_secret', 'access_token', 'id_token', 'id_token_hint', 'password', 'currentPassword', 'newPassword', 'confirmPassword', 'token']);
 const responseFields = new Set(['access_token', 'id_token', 'refresh_token', 'client_secret']);
-const endpoint = /\/(?:oauth2\/)?(?:token|direct-login|login|claim|authorize|auth\/callback|oidc-clients)(?:\/|$)/;
+const endpoint = /\/(?:oauth2\/)?(?:tokens?|direct-login|login|claim(?:-links)?|authorize|oidc-clients)(?:\/|$)|\/auth\//;
 function bounded(value: string): void { if (Buffer.byteLength(value) > BODY_LIMIT) throw new Error('capture limit'); }
 
 export interface AuthSecretCapture { finish(): Promise<void> }
@@ -48,8 +49,7 @@ export function captureForm(body: string, save: (value: string) => void): void {
 }
 export function captureCookies(header: string, save: (value: string) => void): void {
   bounded(header);
-  // Match both request Cookie and each individual Set-Cookie header, not attributes.
-  for (const match of header.matchAll(/(?:^|;\s*)(?:__Secure-)?kn_rt=([^;\r\n]*)/g)) if (match[1]) save(match[1]);
+  credentialCookies(header, save);
 }
 
 export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture {
@@ -122,13 +122,15 @@ export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture 
       // our decode/parse independently, including chunked responses without Content-Length.
       const body = await res.body();
       if (body.length > BODY_LIMIT) throw new Error('capture limit');
-      authValues(JSON.parse(body.toString('utf8')), save, 0, { n: 0 }, responseFields);
+      const document: unknown = JSON.parse(body.toString('utf8'));
+      authValues(document, save, 0, { n: 0 }, responseFields);
+      credentialDocument(document, save);
     });
   };
   context.on('request', request);
   context.on('response', response);
   // Seed shared saved-state refresh cookies as well as future rotation responses.
-  schedule(async () => { for (const cookie of await context.cookies()) if (/^(?:__Secure-)?kn_rt$/.test(cookie.name) && cookie.value) save(cookie.value); });
+  schedule(async () => { for (const cookie of await context.cookies()) if ((/^(?:__Secure-)?kn_rt$/.test(cookie.name) || SESSION_COOKIE.test(cookie.name)) && cookie.value) save(cookie.value); });
   return { async finish() {
     if (finished) { if (failed) throw new Error('authentication secret capture incomplete'); return; }
     // One bounded teardown covers drains AND close. A timed-out observer keeps its private

@@ -22,8 +22,8 @@ milestone:
       remain unimplemented or unapproved runtime work; their contracts are not
       evidence of served APIs.
     - Slice 12 uses native evidence plus the actual 11 PASS user-tables probe;
-      slice 39 uses source/provenance/tooling evidence. Neither is represented by
-      a fabricated Playwright tag.
+      slice 39 uses source/provenance/tooling evidence. Neither is represented
+      by a fabricated Playwright tag.
     - Existing approved topology/future-stream exclusions and the exact P1
       conditional second-setup-group deferral remain explicit. The current
       cohort seeds only core; second-group contribution is not implemented, so
@@ -35,7 +35,7 @@ milestone:
   runsPerTopology: 2
   discovery:
     file: implemented-platform-cohort.cases.json
-    sha256: "2e8ebee9a084f002c1fc144b4ab8ebe81c7d751d15d7f0605539a506f9901893"
+    sha256: 2e8ebee9a084f002c1fc144b4ab8ebe81c7d751d15d7f0605539a506f9901893
 selection:
   schema: 1
   phase: 2
@@ -184,8 +184,9 @@ selection:
         against two core replicas instead
     - case: acceptance/platform/tests/streams.spec.ts › the other kept streams keep
         their names, subjects and retention
-      why: no stream besides KELTA_RECORDS and KN_CONFIG is kept by Phase 1, so the
-        case skips below KN_PHASE=2 (spec p1/05 R14)
+      why: Legacy kept streams beyond KELTA_RECORDS first belong to phases 3 and 6 and
+        are not yet due in Phase 2. Notify workstream delivery is covered
+        separately by slice 07 native and delivery jobs.
   timeouts:
     job: 25200
     preflight: 300
