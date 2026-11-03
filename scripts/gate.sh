@@ -226,15 +226,20 @@ runner_image() {
 
 # --- preflight -----------------------------------------------------------------------------------
 
-# The tree hash of acceptance/ in this checkout, working-tree changes included: the runner image
-# changes only when the suites do.
+# Runner input hash, working-tree changes included: suites plus the exact verification
+# tooling/schema copied by Dockerfile. A Python-only fix must not reuse an old runner.
 acceptance_tree() {
-  local index
+  local index tree tools
   index="$(mktemp)"
   cp "$(git -C "$ROOT" rev-parse --git-path index)" "$index" 2>/dev/null || true
-  GIT_INDEX_FILE="$index" git -C "$ROOT" add -A acceptance >/dev/null 2>&1
-  GIT_INDEX_FILE="$index" git -C "$ROOT" write-tree --prefix=acceptance/
+  local tool_inputs=(scripts/requirements-distribution.txt scripts/distribution.py scripts/candidate_distribution.py
+    scripts/candidate_sources.py scripts/candidate_node.py scripts/node_sdk_probe.py scripts/node_sdk_bundle.py
+    schemas/distribution.schema.json)
+  GIT_INDEX_FILE="$index" git -C "$ROOT" add -A acceptance "${tool_inputs[@]}" >/dev/null 2>&1 || { rm -f "$index"; return 1; }
+  tree="$(GIT_INDEX_FILE="$index" git -C "$ROOT" write-tree --prefix=acceptance/)" || { rm -f "$index"; return 1; }
+  tools="$(GIT_INDEX_FILE="$index" git -C "$ROOT" ls-files --stage -- "${tool_inputs[@]}")" || { rm -f "$index"; return 1; }
   rm -f "$index"
+  printf '%s\n%s\n' "$tree" "$tools" | sha256sum | cut -d ' ' -f1
 }
 
 cmd_preflight() {
@@ -423,6 +428,18 @@ EOF
   json_meta "$topology" "$run" > "$stage/meta.json"
   cp "$stage/meta.json" "$dir/meta.json"
 
+  # Prepare only when the reviewed named milestone actually selects the installed probe.
+  # The host retains all authenticated authority; runner receives no Actions/deploy credentials.
+  local node_sdk=0 selected_plan
+  if [[ -n "$MILESTONE" ]]; then
+    selected_plan="$(node "$ROOT/$RUN_CLI" plan --list "$LIST" --topology "$topology")" || return 1
+    node_sdk="$(jq -er 'if any(.[]; .id == "kn-sdk-node" and .dir == "acceptance/sdk-node" and .kind == "probes") then 1 else 0 end' <<<"$selected_plan")" || return 1
+    if ((node_sdk)); then
+      timeout -k 30 "$(limit preflight)" "$PY" "$ROOT/scripts/node_sdk_bundle.py" --distribution "$DIST" --output "$stage/sdk-node" || return 1
+      cp "$stage/sdk-node/receipt.json" "$dir/node-sdk-preparation.json"
+    fi
+  fi
+
   say "$topology run $run: up"
   if ! timeout -k 30 "$(limit up)" docker compose "${COMPOSE[@]}" up --no-build --wait >"$dir/up.log" 2>&1; then
     say "up failed (up.log)"
@@ -461,6 +478,10 @@ EOF
   done
   timeout -k 30 "$(limit up)" docker cp "$stage/meta.json" "$RUNNER:$RUN_OUT/meta.json"
   timeout -k 30 "$(limit up)" docker cp "$stage/images.json" "$RUNNER:$RUN_OUT/images.json"
+  if ((node_sdk)); then
+    timeout -k 30 "$(limit up)" docker cp "$stage/sdk-node" "$RUNNER:/run/kn-gate/sdk-node"
+    timeout -k 30 "$(limit up)" docker cp "$DIST" "$RUNNER:/run/kn-gate/selected-distribution.yaml"
+  fi
   local waited=0
   until timeout -k 30 10 docker logs "$RUNNER" 2>&1 | grep -q '^loopback: listening'; do
     ((waited < 30)) || { timeout -k 30 10 docker logs "$RUNNER" >"$dir/runner.log" 2>&1 || true; die "the runner's loopback did not start (runner.log)"; }
@@ -601,6 +622,9 @@ run_suites() {
         seconds="${script##* }"
         script="${script% *}"
         say "run $id $script (${seconds}s)"
+        if [[ -n "$MILESTONE" && "$id" == kn-sdk-node && "$dir" == acceptance/sdk-node ]]; then
+          env+=(-e KN_NODE_SDK_PREPARED=/run/kn-gate/sdk-node -e KN_NODE_SDK_DISTRIBUTION=/run/kn-gate/selected-distribution.yaml)
+        fi
         in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \
           'mkdir -p "/out/$0"; s="$1"; shift; "$@" > "/out/$0/$s.out" 2> "/out/$0/$s.err"; rc=$?; echo "$rc" > "/out/$0/$s.rc"; exit "$rc"' \
           "$id" "$script" /work/acceptance/gate/env.sh "$id" "$script" -- "./$script" \

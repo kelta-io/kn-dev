@@ -164,6 +164,15 @@ describe("env.sh", () => {
     assert.equal("GATE_A_PASSWORD" in vars, false);
   });
 
+  test("installed Node probe maps only ordinary tenant credentials", async () => {
+    const {code, vars} = await envOf(split, ["kn-sdk-node", "sdk-node.sh"]);
+    assert.equal(code, 0);
+    assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.ok(vars.API_TOKEN);
+    assert.equal("PGPASSWORD" in vars, false);
+    assert.equal("GATE_A_PASSWORD" in vars, false);
+  });
+
   test("kn-authz maps normal credentials; runtime list discovery receives trusted SQL controls without starting the fixture", async () => {
     const ordinary = await envOf(split, ["kn-authz"]);
     assert.equal(ordinary.code, 0, ordinary.stderr);
