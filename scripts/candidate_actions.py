@@ -26,7 +26,7 @@ class Actions:
         self.token = token
         self.opener = opener or urllib.request.build_opener(SafeRedirect())
 
-    def get(self, path: str, *, raw=False):
+    def get(self, path: str, *, raw=False, binary=False):
         comparison = re.fullmatch(r"compare/[0-9a-f]{40}\.\.\.main", path)
         if not comparison and (not path.startswith("actions/") or ".." in path):
             raise Problem("source CI transport reads Actions metadata and exact main ancestry only")
@@ -45,6 +45,8 @@ class Actions:
             raise Problem(f"{self.repo}: source CI API request failed") from None
         if len(body) > 32 * 1024 * 1024:
             raise Problem("source CI response exceeds its size limit")
+        if binary:
+            return body
         if raw:
             return body.decode("utf-8", errors="replace")
         try:
