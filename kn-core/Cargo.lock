@@ -636,6 +636,7 @@ dependencies = [
  "kn-nats",
  "kn-outbox",
  "sqlx",
+ "thiserror",
  "tokio",
  "tokio-util",
  "uuid",

@@ -345,3 +345,10 @@ JSON fields reference fragments of the embedded `component.v1` contract. Generat
 schemas embed the complete descriptor contract and its referenced meta-schema; the validator,
 graph walker and package checks share schema resolution. `core_model::components` validates
 descriptors and component/action placements. Catalog pages are seeded under User interface.
+
+P2/14 adds internal tenant table `authz_revision` (migration 0016), initialized in tenant
+creation before package effects and for existing tenants during upgrade. The forced-RLS row
+stores a JSON-safe nonnegative revision and last transaction id for once-per-transaction
+bumping. Only the locked row UPDATE is the ordering authority; the transaction id never is.
+The same transaction enqueues `authz-generations` through the ordinary outbox. This table has
+no metadata collection or public record route.

@@ -16,11 +16,13 @@ kn-db.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true
 
+sqlx.workspace = true
+thiserror.workspace = true
+
 [dev-dependencies]
 kn-db = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
-sqlx.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 tokio-util.workspace = true
 uuid.workspace = true

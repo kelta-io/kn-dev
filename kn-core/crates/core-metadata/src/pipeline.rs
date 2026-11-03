@@ -835,6 +835,15 @@ impl Pipeline {
                 Tx::Platform(_) => return Err(WriteError::Internal("a tenant event needs a tenant".into())),
             });
         }
+        let revision = match tx {
+            Tx::Tenant(tx) => core_events::authz::changed(&self.emitter, tx, &context, collection.name()).await,
+            Tx::PlatformFor(tx, tenant) => {
+                core_events::authz::changed_platform(&self.emitter, tx, *tenant, &context, collection.name()).await
+            }
+            Tx::Platform(_) => Ok(None),
+        }
+        .map_err(|e| WriteError::Internal(e.to_string()))?;
+        pending.extend(revision);
         let server_only = collection.server_only();
         let write = RecordWrite {
             collection: collection.name(),
