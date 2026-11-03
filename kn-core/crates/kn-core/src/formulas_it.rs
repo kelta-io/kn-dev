@@ -346,3 +346,41 @@ async fn setup_snapshot_requires_matching_evidence_and_durable_rr_revision(
     tx.commit().await.unwrap();
     h.stop().await;
 }
+
+#[sqlx::test(migrations = false)]
+async fn write_only_admission_commits_without_disclosing_computed_results(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    h.define(
+        "formula_write_only",
+        None,
+        json!([
+            {"name":"amount","type":"DOUBLE"},
+            {"name":"total","type":"FORMULA","formula":{"expression":"amount * 2","returnType":"NUMBER"}}
+        ]),
+        true,
+    )
+    .await;
+    h.rules
+        .lock()
+        .unwrap()
+        .deny_read
+        .insert("formula_write_only".to_owned());
+    let created = h.create("formula_write_only", json!({"amount":21})).await;
+    assert!(created["attributes"].get("total").is_none(), "{created}");
+    assert!(created.get("meta").is_none(), "{created}");
+    let path = format!("formula_write_only/{}", created["id"].as_str().unwrap());
+    let (status, updated) = h.call(Method::PATCH, &path, Some(document(json!({"amount":22})))).await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert!(updated["data"]["attributes"].get("total").is_none(), "{updated}");
+    assert!(updated["data"].get("meta").is_none(), "{updated}");
+    let (status, denied) = h.call(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+    h.rules.lock().unwrap().deny_read.clear();
+    let (status, current) = h.call(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "{current}");
+    assert_eq!(current["data"]["attributes"]["total"], json!(44));
+    h.stop().await;
+}

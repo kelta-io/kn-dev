@@ -615,6 +615,42 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         }
         Done::Write(written) => written,
     };
+    // A successful write can belong to a caller with no read grant. Derive formula
+    // disclosure independently, including the read scope's row restrictions, before commit.
+    let formula_scope = if !matches!(op, Op::Delete(_)) && collection.fields.iter().any(|field| field.entry.computed) {
+        match state.gate.access(&caller, &mut tx, collection, Operation::Read).await {
+            Ok(read_scope) => {
+                let id = written
+                    .record
+                    .get("id")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| ApiError::internal(&"written record has no identity"))?;
+                match state.engine.get(&mut tx, collection, id, &read_scope).await {
+                    Ok(_) => Some(read_scope),
+                    Err(EngineError::RecordNotFound { .. }) => None,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Err(error) if error.status() == StatusCode::FORBIDDEN => None,
+            Err(error) => return Err(error.into()),
+        }
+    } else {
+        None
+    };
+    let data = if matches!(op, Op::Delete(_)) {
+        None
+    } else {
+        Some(
+            crate::formulas::Projection::new(collection, call.formula)?.resource_with_formula_scope(
+                &written.record,
+                None,
+                &scope,
+                formula_scope.as_ref(),
+                &ctx.links,
+            )?,
+        )
+    };
+    state.engine.check_definition(&mut tx, &resolved).await?;
     let receipts = state
         .engine
         .pipeline()
@@ -629,15 +665,9 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             tracing::warn!(%error, "local echo of a record write failed");
         }
     }
-    if let Op::Delete(_) = op {
+    let Some(data) = data else {
         return Ok(ctx.no_content());
-    }
-    let data = crate::formulas::Projection::new(collection, call.formula)?.resource(
-        &written.record,
-        None,
-        &scope,
-        &ctx.links,
-    )?;
+    };
     let tag = etag::header_of(&written.record);
     if let Op::Revert(id, bytes) = op {
         // Spec p2/40 A14: the request created a `metadata-reverts` resource; the reverted record

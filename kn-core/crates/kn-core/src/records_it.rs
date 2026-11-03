@@ -130,6 +130,8 @@ fn identified(method: &Method, rest: &str, body: &str) -> String {
 struct Rules {
     /// Collections whose access stage refuses every operation.
     deny: BTreeSet<String>,
+    /// Write-only callers are admitted to mutations but refused read projection.
+    deny_read: BTreeSet<String>,
     /// How long the access stage takes.
     delay: Option<Duration>,
     /// How long the access stage takes for one collection (before [`Self::delay`]).
@@ -203,7 +205,8 @@ impl Gate for TestGate {
                     .steps
                     .push(format!("access {} {}", collection.name(), operation.action()));
                 (
-                    rules.deny.contains(collection.name()),
+                    rules.deny.contains(collection.name())
+                        || (operation == Operation::Read && rules.deny_read.contains(collection.name())),
                     rules.delay_on.get(collection.name()).copied().or(rules.delay),
                     rules.narrow.get(collection.name()).copied(),
                 )

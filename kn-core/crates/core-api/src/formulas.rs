@@ -72,9 +72,23 @@ impl<'a> Projection<'a> {
         scope: &ReadScope,
         links: &LinkBuilder,
     ) -> Result<Value, ApiError> {
+        self.resource_with_formula_scope(record, fields, scope, Some(scope), links)
+    }
+
+    /// Write admission does not imply read admission. Computed results use an independently
+    /// admitted read scope while ordinary write response fields retain their existing contract.
+    pub fn resource_with_formula_scope(
+        &self,
+        record: &Record,
+        fields: Option<&BTreeSet<String>>,
+        scope: &ReadScope,
+        formula_scope: Option<&ReadScope>,
+        links: &LinkBuilder,
+    ) -> Result<Value, ApiError> {
         let allowed = |name: &str| {
             scope.admits_field(name) && self.collection.field(name).is_none_or(|field| !field.spec.server_only)
         };
+        let formula_allowed = |name: &str| allowed(name) && formula_scope.is_some_and(|scope| scope.admits_field(name));
         let fields = match (fields, scope.fields()) {
             (None, None) => None,
             (Some(fields), None) | (None, Some(fields)) => Some(fields.clone()),
@@ -87,7 +101,7 @@ impl<'a> Projection<'a> {
                 plan.evaluate_checked(
                     record,
                     fields.as_ref(),
-                    allowed,
+                    formula_allowed,
                     &self.context.environment,
                     self.context.options.limits,
                     &self.compiler_failures,
