@@ -117,3 +117,28 @@ describe('field dialog', () => {
     expect(within(dialog).getByTestId('error-message')).toHaveTextContent('Try later');
   });
 });
+
+it('creates structured picklist options and validates empty or duplicate machine values inline', async () => {
+  const types = new Map(TYPES).set('PICKLIST', {
+    key: 'PICKLIST',
+    displayName: 'Picklist',
+    renderer: 'picklist',
+    active: true,
+    formatter: null,
+    companions: [],
+  });
+  const { user, dialog, onSubmit } = renderDialog({ types });
+  await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'state');
+  await user.type(within(dialog).getByLabelText('Display name'), 'State');
+  await user.selectOptions(within(dialog).getByLabelText('Type'), 'PICKLIST');
+  await user.click(within(dialog).getByRole('button', { name: 'Add option' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(within(dialog).getByRole('alert')).toHaveTextContent('unique nonempty values');
+  await user.type(within(dialog).getByLabelText('Stored value'), 'open');
+  await user.type(within(dialog).getByLabelText('Label', { exact: true }), 'Open');
+  await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ picklist: { values: [{ value: 'open', label: 'Open' }] } }),
+  );
+});

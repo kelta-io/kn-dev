@@ -48,3 +48,12 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
   action carries `messages`.
 - A new shared import: if the specifier is on the shared list, the facade grows by itself. A new
   specifier is a change to `packages/mfe-vite/src/shared.ts` (a security path).
+
+Picklist setup uses the catalog renderer keys to show a compact source/options editor in the
+field dialog and collection wizard. Local rows edit exact stored values, labels, optional colors
+and active state; shared sources use the tenant list name. Empty/duplicate values and malformed
+colors show an inline error. Source edits preserve existing dependency mappings, whose advanced
+configuration remains in the generic config browser. Create sends `picklist` with the field;
+PATCH preserves it while changing labels or other field properties. Record controls and display
+labels come from the same SDK metadata contract. All three SDK source dependencies stay on one
+exact commit during the Phase 2 release hold.
