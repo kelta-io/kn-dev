@@ -6,8 +6,31 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "name", "services", "libraries", "infrastructure", "gate"],
+  "allOf": [{
+    "if": { "required": ["mode"], "properties": { "mode": { "const": "source-candidate" } } },
+    "then": { "required": ["candidate"] },
+    "else": { "properties": {
+      "candidate": false,
+      "libraries": { "additionalProperties": { "required": ["tag"] } }
+    } }
+  }],
   "properties": {
     "schema": { "const": 1 },
+    "mode": { "const": "source-candidate" },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platform", "publishers", "nodeSdk"],
+      "properties": {
+        "platform": { "const": "linux/amd64" },
+        "publishers": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/key" },
+          "additionalProperties": { "$ref": "#/$defs/artifact" }
+        },
+        "nodeSdk": { "$ref": "#/$defs/artifact" }
+      }
+    },
     "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
     "services": {
       "description": "Deployables, by the name their image variable is made from (KN_CORE_IMAGE for kn-core).",
@@ -43,6 +66,14 @@
     }
   },
   "$defs": {
+    "artifact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["runId", "artifactId"],
+      "properties": {
+        "runId": { "type": "integer", "minimum": 1 },
+        "artifactId": { "type": "integer", "minimum": 1 }
+      }
+    },
     "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
     "repo": { "type": "string", "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$" },
     "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
@@ -63,7 +94,7 @@
     "library": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["repo", "tag", "commit"],
+      "required": ["repo", "commit"],
       "properties": {
         "repo": { "$ref": "#/$defs/repo" },
         "tag": { "$ref": "#/$defs/tag" },

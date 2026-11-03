@@ -139,6 +139,9 @@ def env_name(service: str) -> str:
 
 
 def env_lines(data: dict[str, Any]) -> list[str]:
+    if any(not isinstance(service.get("image"), str) or not DIGEST.fullmatch(image_digest(service["image"]))
+           for service in data["services"].values()):
+        raise Problem("env requires immutable digest-pinned service images")
     return [f"export {env_name(name)}={shlex.quote(s['image'])}" for name, s in data["services"].items()]
 
 
@@ -167,6 +170,8 @@ def _flow(entry: dict[str, Any]) -> str:
 
 def dump(data: dict[str, Any]) -> str:
     """The file's text: one flow mapping per entry, keys aligned, as the spec writes it."""
+    if data.get("mode") == "source-candidate":
+        return "# Unreleased exact-source candidate; requires verified publisher artifacts.\n" + yaml.safe_dump(data, sort_keys=False)
     out = [HEADER, f"schema: {data['schema']}", f"name: {data['name']}"]
 
     def section(key: str, comment: str, entries: dict[str, Any]) -> None:
@@ -405,6 +410,8 @@ class LiveSources:
         self._peeled: dict[tuple[str, str], str | None] = {}
         self._token_read = False
         self._token: str | None = None
+        self._candidate_metadata: dict[tuple[str, str, str], str] = {}
+        self._candidate_ci: dict[tuple[str, str, str], dict] = {}
 
     def url(self, repo: str) -> str:
         return f"https://github.com/{repo}"
@@ -545,6 +552,57 @@ class LiveSources:
         registry = Registry(image_name(image), self._user_token())
         return verify(registry.fetch, image, repo, commit, platform)
 
+    def _candidate_actions(self, repo: str):
+        from candidate_actions import Actions
+
+        token = os.environ.get("KN_GATE_GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or self._user_token()
+        return Actions(repo, token)
+
+    def candidate_ci(self, repo: str, commit: str, runtime: str) -> dict:
+        key = (repo, commit, runtime)
+        if key not in self._candidate_ci:
+            client = self._candidate_actions(repo)
+            history = client.main_history(commit)
+            jobs = {"ci / Rust"} if runtime == "rust" else {"ci / TypeScript"}
+            if runtime == "typescript-browser":
+                jobs.add("ci / Browser")
+            workflow = ".github/workflows/kn.yml" if repo == SELF_REPO else ".github/workflows/ci.yml"
+            proof = client.verify(commit, jobs, workflow)
+            proof["main_history"] = history
+            self._candidate_ci[key] = proof
+        return self._candidate_ci[key]
+
+    def candidate_artifact(self, kind: str, repo: str, commit: str, run_id: int, artifact_id: int):
+        from candidate_artifacts import Artifacts
+
+        return Artifacts(self._candidate_actions(repo)).read(kind, commit, run_id, artifact_id)
+
+    def cargo_metadata(self, repo: str, commit: str, manifest: str) -> str:
+        from candidate_metadata import command, verify
+
+        key = (repo, commit, manifest)
+        if key not in self._candidate_metadata:
+            with tempfile.TemporaryDirectory(prefix="kn-source-metadata-") as temporary:
+                checkout = Path(temporary) / "source"
+                # Cached repos can be shallow and have only FETCH_HEAD, with no branch
+                # refs. A shared clone can silently omit their tree objects; fetch the
+                # exact object explicitly into an independent temporary repository.
+                _run(["git", "init", "-q", str(checkout)])
+                cached = self._git_dir(repo, commit).resolve().as_uri()
+                _run(["git", "-c", "protocol.file.allow=always", "fetch", "-q", "--depth", "1", cached, commit], cwd=checkout)
+                _run(["git", "checkout", "-q", "--detach", commit], cwd=checkout)
+                document = []
+
+                def capture(args, cwd):
+                    output = command(args, cwd)
+                    if args[0] == "cargo":
+                        document.append(output)
+                    return output
+
+                verify(checkout, commit, manifest, run=capture)
+                self._candidate_metadata[key] = document[0]
+        return self._candidate_metadata[key]
+
 
 # --- discovery ------------------------------------------------------------------------------
 
@@ -660,6 +718,10 @@ def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) 
     problems = schema_problems(data)
     if problems:
         return problems
+    if data.get("mode") == "source-candidate":
+        from candidate_distribution import check as check_candidate
+
+        return check_candidate(data, sources, root)
     services = data["services"]
 
     for name, service in services.items():
@@ -834,6 +896,8 @@ def pin(
     name: str | None = None,
     log=print,
 ) -> dict[str, Any]:
+    if current and current.get("mode") == "source-candidate":
+        raise Problem("pin is released-only; use candidate with explicit full source commits")
     services = {k: dict(v) for k, v in current["services"].items()} if current else default_services(root, sources)
     unknown = set(sets) - set(services)
     if unknown:
@@ -929,14 +993,26 @@ def main(argv: list[str] | None = None) -> int:
     p_pin = sub.add_parser("pin", help="write the file")
     p_pin.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
     p_pin.add_argument("--name")
+    p_candidate = sub.add_parser("candidate", help="write a verified unreleased exact-source candidate")
+    p_candidate.add_argument("--set", action="append", default=[], metavar="NAME=COMMIT")
+    p_candidate.add_argument("--artifact", action="append", default=[], metavar="NAME=RUN_ID:ARTIFACT_ID")
+    p_candidate.add_argument("--node-artifact", required=True, metavar="RUN_ID:ARTIFACT_ID")
+    p_candidate.add_argument("--name", default="phase-2-candidate")
     sub.add_parser("check", help="check the file against the repos, the registries and the stacks")
     sub.add_parser("env", help="export one <NAME>_IMAGE per service")
     p_get = sub.add_parser("get", help="print one value by dotted key")
     p_get.add_argument("key")
     args = parser.parse_args(argv)
 
+    if args.command == "candidate" and not args.file.resolve().is_relative_to(ROOT / "candidates"):
+        parser.error("candidate writes require --file under this checkout's candidates/ directory")
+
     if args.command == "env":
-        print("\n".join(env_lines(load_file(args.file))))
+        try:
+            print("\n".join(env_lines(load_file(args.file))))
+        except Problem as error:
+            print(f"distribution: {error}", file=sys.stderr)
+            return 1
         return 0
     if args.command == "get":
         value = get(load_file(args.file), args.key)
@@ -951,6 +1027,30 @@ def main(argv: list[str] | None = None) -> int:
         cache.mkdir(parents=True, exist_ok=True)
         sources = LiveSources(cache)
         try:
+            if args.command == "candidate":
+                from candidate_distribution import construct, reference
+
+                def unique(items):
+                    values = parse_sets(items)
+                    if len(values) != len(items):
+                        raise Problem("candidate inputs may not repeat a service name")
+                    return values
+
+                data = construct(unique(args.set),
+                                 {name: reference(value) for name, value in unique(args.artifact).items()},
+                                 reference(args.node_artifact), sources, ROOT, args.name)
+                args.file.parent.mkdir(parents=True, exist_ok=True)
+                temporary = None
+                try:
+                    with tempfile.NamedTemporaryFile(mode="w", dir=args.file.parent, delete=False, prefix=".candidate-") as output:
+                        temporary = Path(output.name)
+                        output.write(dump(data))
+                    temporary.replace(args.file)
+                finally:
+                    if temporary is not None:
+                        temporary.unlink(missing_ok=True)
+                say(f"distribution: wrote verified candidate {args.file.name}")
+                return 0
             if args.command == "pin":
                 current = load_file(args.file) if args.file.exists() else None
                 data = pin(current, parse_sets(args.set), sources, name=args.name, log=say)

@@ -759,6 +759,31 @@ declares it with `forSlice('p2/05')` from its suite's `support/slices.ts`.
 
 ## Cross-repo discipline
 
+### Unreleased source candidates (p2/39)
+
+Use `distribution.py --file candidates/phase-2.yaml candidate`, with explicit `--set
+NAME=<full-source-sha>` and `--artifact NAME=<run-id>:<artifact-id>` for **every** platform
+image variable in the current stacks, plus `--node-artifact <run-id>:<artifact-id>`. No HEAD,
+release-image or newest-image fallback supplies a missing source. Candidate construction
+checks the full graph/evidence before atomically replacing the separate file. `pin` remains
+released-only; do not replace `distribution.yaml` with a candidate. `check` dispatches by the
+explicit `mode: source-candidate`; `env` emits only digest image refs for either mode.
+
+Candidate checks require a Git/Cargo environment compatible with the selected sources
+(current platform: Rust 1.99.1), because each workspace/library's actual locked all-features
+metadata is inspected from a fresh clean exact-source checkout. Main ancestry, runtime CI,
+publisher artifact attempt/checkout, OCI source/revision/digests, recursive Rust/npm source
+identities, component catalogs, stack/browser pins and the private installed Node archive all
+must agree. `KN_GATE_GH_TOKEN` supplies private repository Actions/Contents reads; registry
+reads separately use `GHCR_TOKEN` or `GITHUB_TOKEN` with package-read access. An ordinary local
+gh token without package scope cannot prove registry provenance; no log fallback is allowed.
+
+The schema/checker unit fixtures do not prove the complete platform graph works. Hosted Node
+candidate run 41590352134 passed; Edge image publication 41594122455 passed its authenticated
+OCI/Cargo verification. Remaining image producers (including shell), unified source pins,
+candidate workflow integration and both fresh topology pairs are still required. No Phase 2
+completion, release or deployment is established by these producer checks.
+
 Protocol change → `kn-protocol` release → SDK release → consumers bump via Renovate. The
 full-stack run always uses the pinned `distribution.yaml` in `kn-dev` (above).
 
