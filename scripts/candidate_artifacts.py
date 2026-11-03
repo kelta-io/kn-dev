@@ -83,7 +83,8 @@ class Artifacts:
         jobs = self.actions.pages(f'actions/runs/{run_id}/jobs', 'jobs')
         if any(job.get('status') != 'completed' or job.get('conclusion') not in ('success', 'skipped') for job in jobs):
             raise Problem('candidate publisher has unfinished or unsuccessful jobs')
-        selected = [job for job in jobs if job.get('name') == 'candidate']
+        job_name = 'candidate / candidate' if kind == 'rust' and repo != 'kelta-io/kn-dev' else 'candidate'
+        selected = [job for job in jobs if job.get('name') == job_name]
         if len(selected) != 1 or selected[0].get('conclusion') != 'success':
             raise Problem('candidate artifact requires the successful candidate job')
         log = self.actions.get(f"actions/jobs/{int(selected[0]['id'])}/logs", raw=True)

@@ -50,6 +50,21 @@ class Actions:
 
 
 class ArtifactTest(unittest.TestCase):
+    def test_rust_reusable_caller_requires_its_exact_nested_job_name(self):
+        actions = Actions()
+        actions.repo = 'kelta-io/kn-core'
+        actions.run['repository']['full_name'] = actions.repo
+        actions.run['head_repository']['full_name'] = actions.repo
+        actions.run['path'] = '.github/workflows/source-candidate.yml'
+        actions.jobs[0]['name'] = 'candidate / candidate'
+        actions.artifact['name'] = f'image-candidate-{COMMIT}-123-2'
+        actions.files = [('source-ci-proof.json', json.dumps({'repository': actions.repo, 'commit': COMMIT})),
+                         ('image-proof.json', '{}'), ('metadata/cargo-metadata.json', '{}')]
+        self.assertIn('image-proof.json', c.Artifacts(actions).read('rust', COMMIT, 123, 55))
+        actions.jobs[0]['name'] = 'unrelated / candidate'
+        with self.assertRaises(Problem):
+            c.Artifacts(actions).read('rust', COMMIT, 123, 55)
+
     def test_manual_publisher_exact_checkout_and_current_attempt_evidence(self):
         actions = Actions()
         files = c.Artifacts(actions).read('node', COMMIT, 123, 55)

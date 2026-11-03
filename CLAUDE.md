@@ -645,6 +645,8 @@ archive/checksum or Cargo/OCI evidence; this transport alone is not a candidate 
 Rust callers use `source-candidate.yml`, job `candidate`, artifact
 `image-candidate-<source-sha>-<run-id>-<attempt>`. Node uses `node-candidate.yml` and
 `sdk-node-<source-sha>-<run-id>-<attempt>`.
+For a Rust repository calling the shared workflow, the exact nested job name is
+`candidate / candidate`; kn-dev's direct manual run is `candidate`.
 
 Candidate publishers can use `.github/actions/verify-candidate-source`, pinned to a reviewed
 kn-dev commit. It accepts repository/commit/runtime/workflow, defaults to the caller's token
