@@ -12,6 +12,19 @@ use sqlx::Row as _;
 use std::time::Duration;
 use uuid::Uuid;
 
+/// The scope of private notification transactions; no tenant data-schema lookup is needed.
+pub fn scope(tenant: kn_db::TenantId) -> kn_db::TenantScope {
+    let schema = kn_db::SchemaName::parse("notify")
+        .unwrap_or_else(|_| unreachable!("valid constant schema"));
+    kn_db::TenantScope::new(tenant, schema)
+}
+/// Own outbox schema; the platform queue is unused but present for shared relay tooling.
+pub fn outbox_schema() -> kn_outbox::QueueSchema {
+    kn_outbox::QueueSchema::named(
+        &kn_db::SchemaName::parse("notify")
+            .unwrap_or_else(|_| unreachable!("valid constant schema")),
+    )
+}
 /// The private schema's migration history is separate from Core's.
 pub fn migrations() -> kn_db::migrate::Migrations {
     kn_db::migrate::Migrations::new("notify", sqlx::migrate!("./migrations"))
@@ -172,6 +185,8 @@ pub struct Attempt {
     pub id: Uuid,
     /// Monotonic attempt fence, checked by every renewal/outcome update.
     pub fence: i32,
+    /// Authenticated source retained for operational transition metrics.
+    pub source: String,
     /// Validated recipient.
     pub recipient: Secret<String>,
     /// The committed rendered parts.
@@ -181,6 +196,11 @@ pub struct Attempt {
 pub enum Claim {
     /// Missing/terminal or exhausted rows may be acknowledged.
     Ack,
+    /// A final expired attempt was marked FAILED and its parts cleared in this transaction.
+    Exhausted {
+        /// Authenticated source for the committed terminal transition metric.
+        source: String,
+    },
     /// Active lease/backoff retains broker work until this delay.
     Defer(Duration),
     /// Commit the claim transaction, then start the SMTP attempt.
@@ -194,7 +214,7 @@ pub async fn claim(
     max_attempts: u32,
 ) -> Result<Claim, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row=sqlx::query("SELECT status,attempts,recipient,subject,body_html,body_text,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+    let row=sqlx::query("SELECT status,attempts,source,recipient,subject,body_html,body_text,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(tenant).bind(id).fetch_optional(tx.conn()).await?;
     let Some(row) = row else {
         return Ok(Claim::Ack);
@@ -224,7 +244,9 @@ pub async fn claim(
             if u32::try_from(attempts).map_err(|_| Error::Integrity)? >= max_attempts {
                 sqlx::query("UPDATE notify.email_message SET status='FAILED',lease_until=NULL,body_html=NULL,body_text=NULL,last_error=$3 WHERE tenant_id=$1 AND id=$2")
                     .bind(tenant).bind(id).bind(Failure::AttemptsExhausted.diagnostic()).execute(tx.conn()).await?;
-                return Ok(Claim::Ack);
+                return Ok(Claim::Exhausted {
+                    source: row.try_get("source")?,
+                });
             }
             let fence = i32::try_from(attempt).map_err(|_| Error::Integrity)?;
             let lease_ms = i64::try_from(lease.as_millis()).map_err(|_| Error::Integrity)?;
@@ -243,6 +265,7 @@ pub async fn claim(
             Ok(Claim::Send(Attempt {
                 id,
                 fence,
+                source: row.try_get("source")?,
                 recipient: Secret::new(row.try_get("recipient")?),
                 rendered: Rendered {
                     subject: Secret::new(row.try_get("subject")?),
@@ -316,4 +339,4 @@ pub async fn failed(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
