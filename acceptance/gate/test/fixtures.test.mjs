@@ -48,6 +48,9 @@ function stack(log) {
       const bearer = /^Bearer \S+$/.test(req.headers.authorization ?? "");
       const p = url.pathname;
       let m;
+      if (req.method === "GET" && p === "/dev/api/me") {
+        return send(bearer ? 200 : 401, { data: { type: "me", id: "platform-admin" } });
+      }
       if (req.method === "GET" && (m = /^\/auth\/([a-z0-9-]+)\/oauth2\/authorize$/.exec(p))) {
         return state.clients.has(url.searchParams.get("client_id")) ? send(302, "", "text/plain", { location: "/x" }) : send(400, "unknown client", "text/html");
       }
