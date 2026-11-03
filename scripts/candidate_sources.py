@@ -42,7 +42,7 @@ def npm_lock_problems(manifests: dict[str, str], lock: str) -> list[str]:
                     if not d.SHA.fullmatch(commit):
                         problems.append(f"{path}: {name} requires a full Git commit")
                     expected[(importer, name)] = (repo, commit, subdir or "")
-    if not expected:
+    if not expected and not lock:
         return problems
     data = yaml.safe_load(lock) or {}
     if not isinstance(data, dict) or str(data.get("lockfileVersion")) != "9.0":
