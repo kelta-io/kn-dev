@@ -636,6 +636,18 @@ extracting/executing it, rejecting duplicate/unsafe paths and links. The existin
 regressions still run in SDK CI; archive inspection does not replace them. Tests run in
 distribution CI.
 
+`scripts/candidate_artifacts.py` consumes evidence only from a successful main push/manual
+publisher workflow, with the expected workflow path/job, exact recorded checkout and matching
+current run-attempt artifact. It checks current-main ancestry for the publishing workflow
+implementation and selected source, refuses expired/unavailable artifacts and reads bounded
+ZIP members without extracting uploaded paths. Callers must still validate the returned Node
+archive/checksum or Cargo/OCI evidence; this transport alone is not a candidate gate verdict.
+Rust callers use `source-candidate.yml`, job `candidate`, artifact
+`image-candidate-<source-sha>-<run-id>-<attempt>`. Node uses `node-candidate.yml` and
+`sdk-node-<source-sha>-<run-id>-<attempt>`.
+For a Rust repository calling the shared workflow, the exact nested job name is
+`candidate / candidate`; kn-dev's direct manual run is `candidate`.
+
 Candidate publishers can use `.github/actions/verify-candidate-source`, pinned to a reviewed
 kn-dev commit. It accepts repository/commit/runtime/workflow, defaults to the caller's token
 (Actions-read and Contents-read required), and outputs a retained-proof file path only after
