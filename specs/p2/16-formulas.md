@@ -1,6 +1,6 @@
 # P2.16 — One formula engine and computed fields
 
-> **Status:** Spec approved by Craig, 2026-11-02 — ready to build; implementation and current native/WASM/stack validation remain.
+> **Status:** Spec approved by Craig, 2026-11-02. Engine, WASM reader and packaged SDK facade merged; computed-field runtime, editor/check integration and deployed acceptance remain incomplete.
 > **Repos:** kn-core, kn-sdk-web, kn-protocol · **Extractor session:** Phase 2 orchestration, 2026-11-02 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`; spike d vectors record their original `ef881096` sources.
 
@@ -237,3 +237,28 @@ Implementer updates core metadata/query/formula docs, protocol schemas/OpenAPI, 
 and editor docs, native/WASM conformance CI, inventory completion after deployed checks, suite
 README and this status. Native tests must not be called WASM proof. No tags/releases until
 Phase 2 completes. Craig reviews this spec before a different session implements it.
+
+## 9. Merged implementation evidence — 2026-11-03
+
+Native engine [Core #82](https://github.com/kelta-io/kn-core/pull/82), WASM bridge
+[#83](https://github.com/kelta-io/kn-core/pull/83), lazy context reader
+[#84](https://github.com/kelta-io/kn-core/pull/84), narrow WASM CSP contract
+[protocol #69](https://github.com/kelta-io/kn-protocol/pull/69), and packaged facade
+[SDK #30](https://github.com/kelta-io/kn-sdk-web/pull/30) are merged after clean applicable CI.
+
+The merged [Dev #217](https://github.com/kelta-io/kn-dev/pull/217) external verifier passed
+against SDK source `5f3d298c21559f9908118ee75e570a7de3cf184a` and Core source
+`e2cbc5b9aab5fa5e4451c18304d67b11332e58ee`. It compared committed SDK Git blobs to
+the trusted main-push [WASM run 41619596455](https://github.com/kelta-io/kn-core/actions/runs/41619596455),
+artifact `13222628110`, and verified the successful exact-source
+[native main CI 41619597048](https://github.com/kelta-io/kn-core/actions/runs/41619597048).
+All six shipped files matched, including manifest and conformance report. The WASM binary
+is 2,581,441 bytes; conformance covers 365 vectors with engine `1.0.0` and tzdb `2026e`.
+SDK PR CI passed TypeScript, browser and aggregate checks; its image job was inapplicable.
+SDK #30 merged as `ed65edf652488de477ea133feb72362911ab11f5`.
+
+This establishes the engine/package boundary. Computed metadata and dependency validation
+are still draft work in Core #85/#86. Runtime read/write responses, editor/check API,
+field controls and deployed slice acceptance remain outstanding. The cumulative Phase 2
+gate has not run. Final source candidates must be verified again at their selected commits;
+this evidence does not authorize tags or releases.
