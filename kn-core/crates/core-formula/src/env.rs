@@ -134,10 +134,10 @@ pub(crate) fn to_date(v: &Value, env: &Env) -> Result<Date> {
             {
                 return Ok(dt.date());
             }
-            Err(cannot_date(s))
+            Err(cannot_date())
         }
-        Value::Null => Err(cannot_date("null")),
-        other => Err(cannot_date(&crate::coerce::to_text(other))),
+        Value::Null => Err(cannot_date()),
+        _ => Err(cannot_date()),
     }
 }
 
@@ -149,14 +149,14 @@ pub(crate) fn to_timestamp(v: &Value, env: &Env) -> Result<Timestamp> {
             .to_zoned(env.tz.clone())
             .map(|z| z.timestamp())
             .map_err(|e| FormulaError::new(ErrorKind::InvalidDate, e.to_string())),
-        Value::Text(s) => parse_timestamp_text(s, &env.tz).ok_or_else(|| cannot_date(s)),
-        Value::Null => Err(cannot_date("null")),
-        other => Err(cannot_date(&crate::coerce::to_text(other))),
+        Value::Text(s) => parse_timestamp_text(s, &env.tz).ok_or_else(cannot_date),
+        Value::Null => Err(cannot_date()),
+        _ => Err(cannot_date()),
     }
 }
 
-fn cannot_date(s: &str) -> FormulaError {
-    FormulaError::new(ErrorKind::InvalidDate, format!("Cannot convert to date: {s}"))
+fn cannot_date() -> FormulaError {
+    FormulaError::new(ErrorKind::InvalidDate, "Cannot convert value to date")
 }
 
 #[cfg(test)]

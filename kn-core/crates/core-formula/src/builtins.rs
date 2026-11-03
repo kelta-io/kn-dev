@@ -323,7 +323,7 @@ impl RegexCache {
         if let Some(r) = self.map.lock().map_err(|_| poisoned())?.get(pattern) {
             return Ok(r.clone());
         }
-        let invalid = |e: regex::Error| FormulaError::new(ErrorKind::InvalidRegex, format!("Invalid regex: {e}"));
+        let invalid = |_: regex::Error| FormulaError::new(ErrorKind::InvalidRegex, "Invalid regular expression");
         // Validate the pattern on its own first, so `a)|(b` cannot escape the anchoring group.
         RegexBuilder::new(pattern)
             .size_limit(REGEX_SIZE_LIMIT)
