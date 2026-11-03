@@ -1,0 +1,109 @@
+name: Generated contract artifacts
+
+# Diagnostic only: required CI continues checking committed artifacts without update flags.
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact kn-core source commit to generate from
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+
+jobs:
+  artifacts:
+    runs-on: kn-runner
+    timeout-minutes: 45
+    steps:
+      - name: Validate source identity
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: '[[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_commit }}
+          fetch-depth: 0
+      - name: Verify checked out commit
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: '[ "$(git rev-parse HEAD)" = "$SOURCE_COMMIT" ]'
+      - name: Private crate access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          [ -n "${KN_DEPLOY_KEYS:-}" ] || { echo "No deploy keys; only public dependencies resolve."; exit 0; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
+            echo "Deploy key configured for kelta-io/${repo}"
+          done
+      - name: Install Rust
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+          "$HOME/.cargo/bin/rustc" --version
+      - name: Generate model contracts and snapshots
+        timeout-minutes: 20
+        env:
+          KN_UPDATE_DOCS: "1"
+          INSTA_UPDATE: always
+        run: cargo test --locked -p core-model --lib
+      - name: Generate config schema snapshots
+        timeout-minutes: 20
+        env:
+          KN_UPDATE_DOCS: "1"
+          INSTA_UPDATE: always
+        run: cargo test --locked -p core-metadata --lib schema::tests
+      - name: Generate published config schemas
+        timeout-minutes: 20
+        env:
+          KN_UPDATE_DOCS: "1"
+        run: cargo test --locked -p kn-core --lib published_config_schemas_are_generated
+      - name: Generate metadata documentation
+        timeout-minutes: 10
+        env:
+          KN_UPDATE_DOCS: "1"
+        run: cargo test --locked -p kn-core --test metadata_docs
+      - name: Collect reviewable patch
+        if: always()
+        run: |
+          mkdir -p diagnostic-artifacts
+          git diff --binary -- schemas docs crates > diagnostic-artifacts/generated.patch
+          git status --short > diagnostic-artifacts/status.txt
+          git rev-parse HEAD > diagnostic-artifacts/source-commit.txt
+          # New generated schemas are not in git diff; include them without staging anything.
+          cp -R schemas diagnostic-artifacts/schemas
+          find crates -type f \( -name '*.snap' -o -name '*.snap.new' \) -print0 |
+            while IFS= read -r -d '' snapshot; do
+              mkdir -p "diagnostic-artifacts/$(dirname "$snapshot")"
+              cp "$snapshot" "diagnostic-artifacts/$snapshot"
+            done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: generated-contracts-${{ inputs.source_commit }}
+          path: diagnostic-artifacts/
+          retention-days: 7
