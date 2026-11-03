@@ -267,7 +267,27 @@ async fn writes_version_and_event_per_changed_row(pool: PgPoolOptions, connect: 
         .into_iter()
         .filter(|(s, _)| s.starts_with("kn.config."))
         .collect();
-    assert_eq!(i64::try_from(config.len()).unwrap(), created);
+    assert_eq!(i64::try_from(config.len()).unwrap(), created + 1);
+    let generations: Vec<_> = config
+        .iter()
+        .filter(|(subject, _)| subject.starts_with("kn.config.authz-generations.changed."))
+        .collect();
+    assert_eq!(
+        generations.len(),
+        1,
+        "one matching revision notification per install transaction"
+    );
+    assert_eq!(generations[0].1["payload"]["version"], 1);
+    assert_eq!(generations[0].1["payload"]["recordId"], a.as_uuid().to_string());
+    assert_eq!(count(&tdb, "SELECT revision FROM authz_revision").await, 1);
+    assert_eq!(
+        config
+            .iter()
+            .filter(|(subject, _)| !subject.starts_with("kn.config.authz-generations.changed."))
+            .count(),
+        usize::try_from(created).unwrap(),
+        "every changed row still has exactly one metadata event"
+    );
     assert!(
         config
             .iter()
@@ -283,7 +303,24 @@ async fn writes_version_and_event_per_changed_row(pool: PgPoolOptions, connect: 
     files[0] = ("collections/tools.json", &tools);
     install(&tdb.db(), registry_of(&files, Vec::new()), a).await;
     assert_eq!(count(&tdb, "SELECT count(*) FROM record_version").await, created + 1);
-    let (subject, last) = events(&tdb).await.pop().unwrap();
+    let after = events(&tdb).await;
+    let generations: Vec<_> = after
+        .iter()
+        .filter(|(subject, _)| subject.starts_with("kn.config.authz-generations.changed."))
+        .collect();
+    assert_eq!(generations.len(), 2);
+    assert_eq!(generations[1].1["payload"]["version"], 2);
+    assert_eq!(count(&tdb, "SELECT revision FROM authz_revision").await, 2);
+    assert_eq!(
+        after.len(),
+        usize::try_from(created + 3).unwrap(),
+        "two complete installs: row events plus one revision per transaction"
+    );
+    let (subject, last) = after
+        .iter()
+        .rev()
+        .find(|(subject, _)| subject.starts_with("kn.config.collections.changed."))
+        .unwrap();
     assert!(subject.starts_with("kn.config.collections.changed."), "{subject}");
     assert_eq!(last["payload"]["changedFields"], json!(["displayName"]));
     assert_eq!(last["payload"]["version"], json!(2));
