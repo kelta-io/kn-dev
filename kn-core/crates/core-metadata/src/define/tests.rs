@@ -75,7 +75,7 @@ fn every_error_has_its_pointer() {
             {"name": "title", "type": "STRING", "columnName": "t"},
             {"name": "title", "type": "STRING"},
             {"name": "createdAt", "type": "DATETIME"},
-            {"name": "x", "type": "PICKLIST"},
+            {"name": "x", "type": "VECTOR"},
             {"name": "y"},
             {"name": "ref", "type": "LOOKUP"},
             {"name": "plain", "type": "STRING", "reference": {"collection": "users", "on": "x"}},
@@ -109,7 +109,7 @@ fn every_error_has_its_pointer() {
     let message = |pointer: &str| found.iter().find(|(p, _, _)| p == pointer).unwrap().2.clone();
     assert_eq!(message("path"), "'path' cannot be set by a tenant");
     assert_eq!(message("fields/0/columnName"), "'columnName' cannot be set by a tenant");
-    assert_eq!(message("fields/3/type"), "Invalid field type: 'PICKLIST'");
+    assert_eq!(message("fields/3/type"), "Invalid field type: 'VECTOR'");
     assert_eq!(
         message("fields/8/name"),
         "Field 'firstName' would use column 'first_name', which field 'first_name' already uses; choose another name"
