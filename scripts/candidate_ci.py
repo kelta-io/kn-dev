@@ -31,7 +31,8 @@ def verify(run: dict, jobs: list[dict], logs: dict[int, str], repo: str, commit:
     The publisher separately checks current trusted-main reachability. This function
     neither infers proof from a PR status nor accepts a skipped test as source validation.
     """
-    if not SHA.fullmatch(commit) or not runtime_jobs:
+    allowed = {"ci / Rust", "ci / TypeScript", "ci / Browser"}
+    if not SHA.fullmatch(commit) or not runtime_jobs <= allowed or not runtime_jobs & {"ci / Rust", "ci / TypeScript"}:
         raise Problem("CI verification requires a full source commit and runtime jobs")
     if (run.get("repository", {}).get("full_name") != repo or
         run.get("head_repository", {}).get("full_name") != repo or

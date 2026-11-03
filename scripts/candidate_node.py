@@ -1,6 +1,8 @@
 """Verify the private SDK Node archive without extracting or executing it (p2/39)."""
 
 import hashlib
+import gzip
+import io
 import json
 import tarfile
 from pathlib import Path
@@ -9,6 +11,15 @@ from distribution import DIGEST, SHA, Problem
 
 MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_UNPACKED = 100 * 1024 * 1024
+
+
+def _archive(path: Path):
+    # Bound the physical stream too, including PAX metadata hidden from member sizes.
+    with gzip.open(path, "rb") as compressed:
+        raw = compressed.read(MAX_UNPACKED + 1)
+    if len(raw) > MAX_UNPACKED:
+        raise Problem("Node candidate exceeds its unpacked size limit")
+    return tarfile.open(fileobj=io.BytesIO(raw), mode="r:")
 
 
 def verify(path: Path, commit: str, checksum: str) -> dict:
@@ -25,7 +36,7 @@ def verify(path: Path, commit: str, checksum: str) -> dict:
     seen, metadata = set(), {}
     total = 0
     try:
-        with tarfile.open(path, "r|gz") as archive:
+        with _archive(path) as archive:
             for member in archive:
                 name = member.name.rstrip("/") if member.isdir() else member.name
                 parts = name.split("/")
@@ -41,7 +52,7 @@ def verify(path: Path, commit: str, checksum: str) -> dict:
                     if not member.isfile() or member.size > 256 * 1024:
                         raise Problem("Node candidate metadata is not a bounded regular file")
                     metadata[name] = json.load(archive.extractfile(member))
-    except (tarfile.TarError, ValueError, UnicodeDecodeError) as error:
+    except (tarfile.TarError, ValueError, UnicodeDecodeError, OSError, EOFError) as error:
         raise Problem(f"Node candidate archive is invalid: {error}") from None
     provenance = metadata.get("package/PROVENANCE.json")
     package = metadata.get("package/package.json")

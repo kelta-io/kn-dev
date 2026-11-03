@@ -26,6 +26,11 @@ class CiProofTest(unittest.TestCase):
         self.assertEqual(proof["runId"], 123)
         self.assertEqual({j["checkoutCommit"] for j in proof["jobs"]}, {COMMIT})
 
+    def test_a_change_detector_or_browser_only_is_not_a_runtime_suite_proof(self):
+        for jobs in ({"ci / Changes"}, {"ci / Browser"}, set()):
+            with self.subTest(jobs=jobs), self.assertRaisesRegex(Problem, "runtime jobs"):
+                c.verify(self.run, self.jobs, self.logs, REPO, COMMIT, jobs)
+
     def test_pr_head_green_is_not_a_main_push(self):
         self.run["event"] = "pull_request"
         with self.assertRaisesRegex(Problem, "main-push CI"):
