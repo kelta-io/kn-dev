@@ -817,8 +817,31 @@ Candidate tooling must compare all Git SourceIDs to the exact source Cargo.lock,
 main ancestry, exact-source CI and OCI provenance. This export alone is not a gate verdict.
 New tags/releases remain held until all Phase 2 work and its full gate are complete.
 
+Phase-selected compose discovery uses each file's top-level `x-kn-phase` minimum (positive
+integer; absent means1). Invalid markers fail closed. Historical released distributions
+default to phase1; source candidates default to phase2 and newly constructed candidates
+record `phase: 2`. Optional explicit distribution `phase` selects its cumulative service
+and infrastructure set. A Phase2 overlay's image variable/literal infrastructure must be
+pinned in that candidate; filtering overlays never permits an unpinned Phase2 service.
+This discovery foundation does not supply the complete Phase2 gate list or acceptance.
+
+`distribution.py --file <file> get phase` reports this effective phase; `stack-files <topology>
+--phase n` refuses a different distribution phase and prints the ordered gate stack. Phase2
+requires `compose.p2.yaml`, split additionally `compose.split.p2.yaml`, and finally
+`compose.p2.gate.yaml`, each explicitly marked phase2. Missing overlays never fall back to
+Phase1. Gate preflight/prepare/run/report bind the distribution and list phase. Every pinned
+platform image variable is forwarded to the runner dynamically; overlay files are copied
+with the existing project-scoped stack files. This does not add a complete Phase2 list.
+
 The source-candidate reusable workflow also accepts an optional dedicated read-only
 `KN_NOTIFY_DEPLOY_KEY`. When supplied it appends a `kn-notify` entry to the existing opaque
 deploy-key pack for the all-in-one dependency; absent secrets add no empty key entry. This
 does not replace or rotate `KN_DEPLOY_KEYS`, distribute the key to other repositories, or
 create credentials. Key/secret provisioning is a separate explicit access decision.
+
+Gate image export/pull/container discovery must propagate producer failures before using
+any output. The runner parses only closed immutable image assignments without eval and
+forwards every pinned variable. Partial or failed container enumeration/inspection cannot
+write a provenance receipt. `test_gate_producers.py` executes the actual functions with
+failing/partial producers and inherited-pin canaries. Phase2 runners also receive KN_PHASE
+and the disposable MAILPIT_URL; selected mail cases must never rely on missing-fixture skips.

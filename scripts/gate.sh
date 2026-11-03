@@ -80,6 +80,11 @@ if [[ "$PHASE" != 1 ]]; then
 fi
 
 dist() { "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" "$@"; }
+phase_matches() {
+  local selected
+  selected="$(dist get phase)" || die "cannot read distribution phase" 2
+  [[ "$selected" == "$PHASE" ]] || die "distribution phase $selected differs from gate phase $PHASE" 2
+}
 
 # --- the gate list -------------------------------------------------------------------------------
 
@@ -126,19 +131,31 @@ limit() {
 # Exports one KN_*_IMAGE per service of distribution.yaml (scripts/distribution.py env), unless a
 # local run keeps its own.
 export_images() {
-  local line name
+  local line name image selected_images
+  IMAGE_ENV=()
+  selected_images="$(dist env)" || die "cannot export pinned platform images" 2
+  [[ -n "$selected_images" ]] || die "distribution exports no platform images" 2
   while IFS= read -r line; do
-    name="${line#export }"
-    name="${name%%=*}"
+    if [[ "$line" =~ ^export\ (KN(_[A-Z0-9]+)*_IMAGE)=([a-z0-9][a-z0-9._/:@-]*@sha256:[0-9a-f]{64})$ ]]; then
+      name="${BASH_REMATCH[1]}"
+      image="${BASH_REMATCH[3]}"
+    else
+      die "distribution exports an invalid platform image" 2
+    fi
+    IMAGE_ENV+=(-e "$name")
     if [[ "$LOCAL" == 1 && -n "${!name:-}" ]]; then
       continue
     fi
-    eval "$line"
-  done < <(dist env)
+    printf -v "$name" '%s' "$image"
+    export "${name?}"
+  done <<<"$selected_images"
 }
 
 pinned_images() {
-  dist env | sed -n "s/^export [A-Z0-9_]*=//p" | tr -d "'\""
+  local selected_images
+  selected_images="$(dist env)" || return 1
+  [[ -n "$selected_images" ]] || return 1
+  printf '%s\n' "$selected_images" | sed -n "s/^export [A-Z0-9_]*=//p" | tr -d "'\""
   "$PY" - "$DIST" <<'EOF'
 import sys, yaml
 with open(sys.argv[1]) as f:
@@ -172,6 +189,7 @@ acceptance_tree() {
 
 cmd_preflight() {
   acceptance
+  phase_matches
   say "distribution.yaml: check"
   timeout -k 30 "$(limit preflight)" "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" check
   say "the gate tooling's tests and the gate list"
@@ -185,14 +203,17 @@ cmd_preflight() {
 
 cmd_prepare() {
   acceptance
-  local image
+  phase_matches
+  local image images
   if [[ "$LOCAL" == 1 ]]; then
     say "local images: no pull"
   else
+    images="$(pinned_images)" || die "cannot resolve the complete pinned image list" 2
+    [[ -n "$images" ]] || die "distribution pins no images" 2
     while IFS= read -r image; do
       say "pull $image"
       timeout -k 30 "$(limit pull)" docker pull -q "$image" >/dev/null
-    done < <(pinned_images)
+    done <<<"$images"
   fi
   image="$(runner_image)"
   if [[ -n "${KN_GATE_RUNNER_IMAGE:-}" ]]; then
@@ -207,10 +228,7 @@ cmd_prepare() {
 # --- one run -------------------------------------------------------------------------------------
 
 stack_files() {
-  case "$1" in
-    all-in-one) printf '%s\n' compose.yaml compose.test.yaml compose.gate.yaml ;;
-    split) printf '%s\n' compose.split.yaml compose.split.test.yaml compose.split.gate.yaml ;;
-  esac
+  dist stack-files "$1" --phase "$PHASE"
 }
 
 edge_service() {
@@ -265,9 +283,14 @@ check_digests() {
   local config="$1" out="$2" seconds cid container name service ref id expected digest repository problems=0
   local entries=()
   seconds="$(limit digests)"
+  local containers
+  containers="$(timeout -k 30 "$seconds" docker compose "${COMPOSE[@]}" ps -a -q)" \
+    || { say "cannot list every container in the project"; return 1; }
+  [[ -n "$containers" ]] || { say "no container in the project"; return 1; }
   while IFS= read -r cid; do
     [[ -n "$cid" ]] || continue
-    container="$(timeout -k 30 "$seconds" docker inspect "$cid")"
+    container="$(timeout -k 30 "$seconds" docker inspect "$cid")" \
+      || { say "cannot inspect a project container"; return 1; }
     name="$(jq -r '.[0].Name | ltrimstr("/")' <<<"$container")"
     service="$(jq -r '.[0].Config.Labels["com.docker.compose.service"]' <<<"$container")"
     ref="$(jq -r '.[0].Config.Image' <<<"$container")"
@@ -289,7 +312,7 @@ check_digests() {
     fi
     entries+=("$(jq -n --arg c "$name" --arg s "$service" --arg i "$ref" --arg d "$digest" \
       '{container: $c, service: $s, image: $i, digest: $d}')")
-  done < <(timeout -k 30 "$seconds" docker compose "${COMPOSE[@]}" ps -a -q)
+  done <<<"$containers"
   ((${#entries[@]} > 0)) || { say "no container in the project"; return 1; }
   printf '%s\n' "${entries[@]}" | jq -s 'sort_by(.container)' > "$out"
   return "$problems"
@@ -310,6 +333,7 @@ cmd_run() {
   [[ "$run" =~ ^[1-9][0-9]*$ ]] || usage
   [[ "$LOCAL" != 1 || -z "${GITHUB_ACTIONS:-}" ]] || die "KN_GATE_LOCAL_IMAGES is for runs off CI" 2
   acceptance
+  phase_matches
   export_images
   KN_GATE_POSTGRES_INIT="$(cat "$ROOT/compose/postgres/10-kelta-next.sh")"
   KN_GATE_EDGE_SIGNING_KEY="$(cat "$ROOT/compose/kn/edge-assertion-signing-key.test-only.pem")"
@@ -317,8 +341,9 @@ cmd_run() {
 
   PROJECT="$PREFIX-$topology"
   RUNNER="$PROJECT-runner"
-  local files=() file
-  while IFS= read -r file; do files+=("$file"); done < <(stack_files "$topology")
+  local files=() file selected_stack
+  selected_stack="$(stack_files "$topology")" || die "cannot resolve the phase gate stack" 2
+  mapfile -t files <<<"$selected_stack"
   COMPOSE=(-p "$PROJECT" --project-directory "$ROOT")
   local in_runner_compose="docker compose -p $PROJECT --project-directory $IN_RUNNER"
   for file in "${files[@]}"; do
@@ -357,19 +382,23 @@ cmd_run() {
   cp "$stage/images.json" "$dir/images.json"
 
   say "$topology run $run: runner container"
-  local network edge
+  local network edge phase_env=(-e "KN_PHASE=$PHASE")
+  if ((PHASE >= 2)); then phase_env+=(-e MAILPIT_URL=http://mailpit:8025); fi
   network="$(jq -r '.networks.default.name' "$stage/config.json")"
   edge="$(edge_service "$topology")"
   timeout -k 30 "$(limit up)" docker run -d --name "$RUNNER" --network "$network" \
     --add-host app.localhost:127.0.0.1 --add-host auth.app.localhost:127.0.0.1 \
     --tmpfs /run/kn-gate:mode=0700 -v "$SOCKET:/var/run/docker.sock" \
-    -e KN_IMAGE -e KN_CORE_IMAGE -e KN_IDENTITY_IMAGE -e KN_EDGE_IMAGE -e KN_SHELL_IMAGE \
+    "${IMAGE_ENV[@]}" "${phase_env[@]}" \
     -e KN_GATE_POSTGRES_INIT -e KN_GATE_EDGE_SIGNING_KEY \
     "$(runner_image)" node acceptance/gate/loopback.mjs --target "$edge:8080" >/dev/null
   # The stack files, copied: on kn-runner the daemon cannot see this checkout.
   timeout -k 30 "$(limit up)" docker exec "$RUNNER" mkdir -p "$IN_RUNNER/scripts" "$RUN_OUT"
+  local -A copied=()
   for file in compose.yaml compose.test.yaml compose.gate.yaml compose.split.yaml \
-      compose.split.test.yaml compose.split.gate.yaml compose.split.authz-faults.yaml compose scripts/stack-origin.sh; do
+      compose.split.test.yaml compose.split.gate.yaml compose.split.authz-faults.yaml compose scripts/stack-origin.sh "${files[@]}"; do
+    [[ -z "${copied[$file]:-}" ]] || continue
+    copied[$file]=1
     timeout -k 30 "$(limit up)" docker cp "$ROOT/$file" "$RUNNER:$IN_RUNNER/$file"
   done
   timeout -k 30 "$(limit up)" docker cp "$stage/meta.json" "$RUNNER:$RUN_OUT/meta.json"
@@ -515,6 +544,7 @@ cmd_pair() {
 cmd_merge() {
   (($# >= 2)) || usage
   acceptance
+  phase_matches
   local out="$1"
   shift
   (cd "$GATE_DIR" && timeout -k 30 "$(limit report)" npm ci --no-audit --no-fund --silent) >&2

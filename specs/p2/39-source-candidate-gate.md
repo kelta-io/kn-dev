@@ -1,6 +1,6 @@
 # P2.39 — Source candidates and the Phase 2 gate
 
-> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. Source graph, phase runner/evidence binding, cumulative parity, strict provenance, trusted publisher/artifact transport, and candidate-mode integration are merged (#187–#210). Edge candidate publication and its independent gate-credential image probe passed; Shell publisher run 41604893559 passed and its trusted artifact/lock match were verified. The independent Shell gate-credential registry probe also passed in run 41605235439. Workflow phase/candidate selection is implemented in this change. Final coherent source candidates, complete cumulative fixtures/list, both twice-fresh topology pairs and final reports remain pending. No Phase 2 completion or release is claimed.
+> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. Source graph, phase runner/evidence binding, cumulative parity, strict provenance, trusted publisher/artifact transport, and candidate-mode integration are merged (#187–#210). Edge candidate publication and its independent gate-credential image probe passed; Shell publisher run 41604893559 passed and its trusted artifact/lock match were verified. The independent Shell gate-credential registry probe also passed in run 41605235439. Workflow phase/candidate selection #212, optional Notify-key transport #214 and bounded CI budget #215 are merged. Phase-aware compose discovery and gate runner #216 are in review. Notify candidate publication failed on a missing metadata-export target; Notify #14 is the fix under CI. Final coherent source candidates, complete cumulative fixtures/list, both twice-fresh topology pairs and final reports remain pending. No Phase 2 completion or release is claimed.
 > **Repos:** kn-dev; image workflow callers in kn-core, kn-identity, kn-edge, kn-shell and
 > kn-notify when available. kn-sdk-web supplies its existing private Node candidate artifact.
 > **Extractor session:** parallel edge_identity_knobs agent, 2026-11-02.
@@ -232,3 +232,15 @@ marked accepted merely because its implementation PR merged.
 Git fixtures: Phase 1 defaults, Phase 2 rejection until its list exists, tracked candidate
 selection, and rejection of untracked/missing/unsafe/symlink paths and invalid phases (R5/R16).
 This is tooling evidence only; no stack or complete Phase 2 gate is exercised by these tests.
+
+### Phase-selected topology inputs
+
+To retain the frozen Phase1 distribution while introducing Notify/Mailpit, use explicit
+Phase2 compose overlays marked `x-kn-phase: 2`. Distribution discovery validates these
+markers and includes all files through the selected phase; source candidates record phase2,
+while historical releases retain their phase1 default. Every selected platform image and
+literal infrastructure image remains mandatory. The phase-aware gate selector and distribution/list binding enforce the same selection in
+preflight, prepare, runs and report; new runner image variables come from the pinned service
+set. These are tooling checks; the complete Phase2 suite and deployed gate remain unrun.
+Regression tests: `scripts/test_distribution_phase.py` exercises historical validation,
+mandatory Phase2 service/infrastructure pins, later-phase isolation and malformed markers.

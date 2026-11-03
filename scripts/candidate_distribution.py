@@ -10,10 +10,10 @@ import distribution as d
 from candidate_node import verify as verify_node
 
 
-def service_set(root: Path) -> dict[str, dict]:
+def service_set(root: Path, phase: int = 2) -> dict[str, dict]:
     """Discover every platform image variable from the actual stack definitions."""
     names = set()
-    for services in d.compose_services(root).values():
+    for services in d.compose_services(root, phase).values():
         for service in services.values():
             for variable in d.IMAGE_VAR.findall(str(service.get('image', ''))):
                 if not variable.startswith('KN_') or not variable.endswith('_IMAGE'):
@@ -62,7 +62,7 @@ def check(data: dict, sources, root: Path) -> list[str]:
     problems = []
     services = data['services']
     candidate = data['candidate']
-    expected = service_set(root)
+    expected = service_set(root, d.distribution_phase(data))
     if set(services) != set(expected):
         problems.append(f'candidate services differ from actual stacks: expected {sorted(expected)}')
     if set(candidate['publishers']) != set(services):
@@ -178,7 +178,7 @@ def construct(sets: dict, publishers: dict, node: dict, sources, root: Path, nam
         if not isinstance(image, str) or not d.DIGEST.fullmatch(d.image_digest(image)):
             raise d.Problem(f'{key}: publisher did not retain an immutable image reference')
         service['image'] = image
-    infrastructure, problems = d.compose_infrastructure(root)
+    infrastructure, problems = d.compose_infrastructure(root, 2)
     if problems:
         raise d.Problem('; '.join(problems))
     versions = {version.lstrip('=') for version in d.acceptance_playwright(root).values()}
@@ -195,7 +195,7 @@ def construct(sets: dict, publishers: dict, node: dict, sources, root: Path, nam
     digest, how = sources.digest('mcr.microsoft.com/playwright', tag)
     if not digest or not d.DIGEST.fullmatch(digest):
         raise d.Problem(f'candidate browser digest unavailable: {how}')
-    data = {'schema': 1, 'mode': 'source-candidate', 'name': name,
+    data = {'schema': 1, 'mode': 'source-candidate', 'phase': 2, 'name': name,
             'services': services, 'libraries': found.libraries,
             'infrastructure': dict(sorted(infrastructure.items())),
             'gate': {'playwright': f'mcr.microsoft.com/playwright:{tag}@{digest}'},
