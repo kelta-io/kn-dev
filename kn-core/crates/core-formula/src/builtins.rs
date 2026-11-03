@@ -142,7 +142,7 @@ impl Builtin {
             Builtin::Text | Builtin::Upper | Builtin::Lower | Builtin::Trim | Builtin::Len => {
                 if matches!(first, Value::Null) {
                     return Ok(match self {
-                        Builtin::Text => Value::text(""),
+                        Builtin::Text => Value::text("null"),
                         Builtin::Len => Value::number(0),
                         _ => Value::Null,
                     });
@@ -241,7 +241,7 @@ impl Builtin {
             Builtin::Lower => map_text(a0, |s| s.to_lowercase()),
             Builtin::Trim => map_text(a0, |s| s.trim_matches(is_ws).to_string()),
             Builtin::Text => match a0 {
-                Value::Null => Value::text(""),
+                Value::Null => Value::text("null"),
                 v => Value::text(to_text(v)),
             },
             Builtin::Value => Value::Number(to_number(a0)?),

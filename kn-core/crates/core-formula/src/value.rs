@@ -87,10 +87,10 @@ pub(crate) fn decimal_to_json(d: Decimal) -> serde_json::Value {
     let normalized = d.normalize();
     let text = format_number(normalized);
     let significant_digits = normalized.mantissa().unsigned_abs().to_string().len();
-    if significant_digits <= 15 {
-        if let Ok(number) = text.parse::<serde_json::Number>() {
-            return serde_json::Value::Number(number);
-        }
+    if significant_digits <= 15
+        && let Ok(number) = text.parse::<serde_json::Number>()
+    {
+        return serde_json::Value::Number(number);
     }
     serde_json::Value::String(text)
 }
@@ -140,17 +140,6 @@ impl Fields for serde_json::Map<String, serde_json::Value> {
 impl Fields for HashMap<String, Value> {
     fn get(&self, name: &str) -> Result<Value> {
         Ok(HashMap::get(self, name).cloned().unwrap_or(Value::Null))
-    }
-}
-
-/// No fields at all.
-#[cfg(test)]
-pub(crate) struct NoFields;
-
-#[cfg(test)]
-impl Fields for NoFields {
-    fn get(&self, _name: &str) -> Result<Value> {
-        Ok(Value::Null)
     }
 }
 

@@ -62,22 +62,25 @@ fn type_error() -> FormulaError {
     FormulaError::new(ErrorKind::Type, "Formula has incompatible value types")
 }
 
-fn numeric(value: Inferred) -> Result<()> {
-    if matches!(
-        value.kind,
-        ValueType::Number | ValueType::Text | ValueType::Null | ValueType::Unknown
-    ) {
+fn numeric(value: Inferred, strict: bool) -> Result<()> {
+    if !strict
+        || matches!(
+            value.kind,
+            ValueType::Number | ValueType::Text | ValueType::Null | ValueType::Unknown
+        )
+    {
         Ok(())
     } else {
         Err(type_error())
     }
 }
 
-fn branches(a: Inferred, b: Inferred) -> Result<Inferred> {
+fn branches(a: Inferred, b: Inferred, strict: bool) -> Result<Inferred> {
     let kind = match (a.kind, b.kind) {
         (ValueType::Null, kind) | (kind, ValueType::Null) => kind,
         (ValueType::Unknown, _) | (_, ValueType::Unknown) => ValueType::Unknown,
         (left, right) if left == right => left,
+        _ if !strict => ValueType::Unknown,
         _ => return Err(type_error()),
     };
     Ok(inferred(kind, a.nullable || b.nullable))
@@ -85,6 +88,7 @@ fn branches(a: Inferred, b: Inferred) -> Result<Inferred> {
 
 pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferred> {
     use ValueType as T;
+    let strict = schema.is_some();
     let mut types: Vec<Inferred> = Vec::with_capacity(ast.nodes.len());
     for node in &ast.nodes {
         let value = match node {
@@ -111,7 +115,7 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
             },
             Node::Unary(op, child) => {
                 if *op == UnOp::Neg {
-                    numeric(types[*child as usize])?;
+                    numeric(types[*child as usize], strict)?;
                     inferred(T::Number, false)
                 } else {
                     inferred(T::Boolean, false)
@@ -122,12 +126,12 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
                 match op {
                     BinOp::Add if left.kind == T::Text || right.kind == T::Text => inferred(T::Text, false),
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => {
-                        numeric(left)?;
-                        numeric(right)?;
+                        numeric(left, strict)?;
+                        numeric(right, strict)?;
                         inferred(T::Number, false)
                     }
                     BinOp::Gt | BinOp::Ge | BinOp::Lt | BinOp::Le => {
-                        if left.kind == T::Json || right.kind == T::Json {
+                        if strict && (left.kind == T::Json || right.kind == T::Json) {
                             return Err(type_error());
                         }
                         inferred(T::Boolean, false)
@@ -148,20 +152,20 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
                         .unwrap_or(inferred(T::Null, true))
                 };
                 match builtin {
-                    Builtin::If => branches(arg(1), arg(2))?,
-                    Builtin::BlankValue => branches(arg(0), arg(1))?,
+                    Builtin::If => branches(arg(1), arg(2), strict)?,
+                    Builtin::BlankValue => branches(arg(0), arg(1), strict)?,
                     Builtin::Today => inferred(T::Date, false),
                     Builtin::Now => inferred(T::Datetime, false),
                     Builtin::Value | Builtin::Round | Builtin::Abs | Builtin::Max | Builtin::Min => {
-                        numeric(arg(0))?;
+                        numeric(arg(0), strict)?;
                         if matches!(builtin, Builtin::Round | Builtin::Max | Builtin::Min) {
-                            numeric(arg(1))?;
+                            numeric(arg(1), strict)?;
                         }
                         inferred(T::Number, false)
                     }
                     Builtin::DateDiff => {
                         for value in [arg(0), arg(1)] {
-                            if !matches!(value.kind, T::Date | T::Datetime | T::Text | T::Null | T::Unknown) {
+                            if strict && !matches!(value.kind, T::Date | T::Datetime | T::Text | T::Null | T::Unknown) {
                                 return Err(type_error());
                             }
                         }

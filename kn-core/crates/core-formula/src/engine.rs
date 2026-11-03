@@ -368,6 +368,7 @@ mod tests {
     #[test]
     fn native_public_boundary_is_exact_and_explicit() {
         assert_eq!(evaluate("0.1 + 0.2"), json!(0.3));
+        assert_eq!(evaluate("TEXT(null)"), json!("null"));
         assert_eq!(evaluate("1234567890123456"), json!("1234567890123456"));
         assert_eq!(evaluate("ROUND(-2.5, 0)"), json!(-3));
         assert_eq!(evaluate("TODAY()"), json!("2026-11-02"));

@@ -259,6 +259,17 @@ fn run_case(c: &Json, expect: &Json, spec: &Json) -> Result<(), String> {
         assert_eq!(expect["value"], -2);
         approved["value"] = json!(-3);
     }
+    if c["id"] == "parity.text_null_empty" {
+        assert_eq!(c["expr"], "TEXT(name)");
+        assert_eq!(c["ctx"]["name"], Json::Null);
+        assert_eq!(expect["value"], "");
+        approved["value"] = json!("null");
+    }
+    if c["id"] == "ts.builtins.TEXT_null" {
+        assert_eq!(c["args"], json!([null]));
+        assert_eq!(expect["value"], "");
+        approved["value"] = json!("null");
+    }
     // C5's exact JSON boundary encodes >15-significant-digit numeric results as text.
     if let Some(Json::Number(number)) = approved.get("value") {
         let decimal = crate::value::json_number_to_decimal(number).map_err(|error| error.to_string())?;

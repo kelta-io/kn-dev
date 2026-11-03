@@ -23,7 +23,8 @@ text. Runtime diagnostics never interpolate record values.
 The four original spike vector files remain unchanged in `vectors/`. Native conformance
 runs every file, plus the existing Rust port of the Java test cases. The runner records the
 approved P2.16 override of `ROUND(-2.5, 0)` from -2 to -3 explicitly, asserting the original
-vector identity/expression/expectation first. The approved decimal JSON boundary is applied
+vector identity/expression/expectation first. The explicit approved TEXT(null)="null"
+rule similarly supersedes the two frozen empty-string expectations. The approved decimal JSON boundary is applied
 to numeric result expectations. Test-only legacy operations cover frozen AST/cache/host
 vectors without exposing those operations from this crate. Additional tests exercise the
 public typed boundary, precision, privacy, actual VM budgets and 512-level parser/compiler

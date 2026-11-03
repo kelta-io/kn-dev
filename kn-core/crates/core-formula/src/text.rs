@@ -79,7 +79,7 @@ pub(crate) fn canonical_json(value: &Json, budget: &mut Budget) -> Result<String
             Task::Value(Json::Object(values)) => {
                 writer.budget.work(values.len())?;
                 let mut entries: Vec<_> = values.iter().collect();
-                entries.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+                entries.sort_unstable_by_key(|(left, _)| *left);
                 writer.write_all(b"{").map_err(|_| exceeded())?;
                 tasks.push(Task::Raw(b"}"));
                 for (i, (key, value)) in entries.into_iter().enumerate().rev() {
