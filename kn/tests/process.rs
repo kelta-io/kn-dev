@@ -321,14 +321,20 @@ async fn identity_markers_are_relayed(pool: PgPoolOptions, connect: PgConnectOpt
     let port = free_port();
     let token = common::bootstrap_with_claim_link(&url, port);
 
-    let serve = Serve::ready(&url, &nats, port);
+    let mut serve = Serve::ready(&url, &nats, port);
     let client = Client::new(port);
     client.claim(&token).await;
     let (access, claims) = client.sign_in().await;
     let jti = claims["jti"].as_str().unwrap().to_owned();
     let me = format!("/{}/api/me", common::SLUG);
     let answer = client.get_as(&access, &me).await;
-    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(
+        answer.status,
+        200,
+        "{}; authorization audit: {:?}",
+        answer.body,
+        serve.authorization_diagnostics()
+    );
 
     // Revocation ends the grant; kn-identity's relay publishes the access token's marker.
     let revoked = client
