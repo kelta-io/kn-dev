@@ -3,10 +3,14 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*"]
 permissions:
   contents: read
 jobs:
   ci:
+    permissions:
+      contents: read
+      packages: write
     uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
     with:
       image: true
