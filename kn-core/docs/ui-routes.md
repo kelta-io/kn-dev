@@ -122,3 +122,8 @@ registry entry too (kn-shell), or, for a setup page, an entry in kn-shell's
 `mfe/setup/exposes.json` and a descriptor in the generated catalog. Copy that catalog through
 kn-protocol and run `scripts/vendor-component-catalog.sh`; use exact source commits during
 Phase 2 and defer tags/releases until the phase is complete.
+
+The embedded component catalog matches kn-protocol commit
+`e7c44e007178e502e900c97cf783dfeb6699cf48` and kn-shell commit
+`1f13f8e22474abaa1634ad10e92ad9f7d1f8734e`, including the shared table keyboard contract.
+Snapshots use source commits while Phase 2 tags and releases are on hold.
