@@ -33,11 +33,11 @@
       "description": "What the write did. `reloaded` is never published: it is the change of the delivery a broadcast consumer hands its handler after it recreated itself (spec p1/05 C17); the handler then rebuilds from the database."
     },
     "version": {
-      "description": "The metadata version the write added, or null when it added none (a platform resource).",
+      "description": "Metadata version, or the durable tenant authorization revision for authz-generations.",
       "oneOf": [
         {
           "type": "integer",
-          "minimum": 1
+          "minimum": 0
         },
         {
           "type": "null"
@@ -112,6 +112,22 @@
           },
           "changedFields": {
             "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "version": {
+            "description": "The metadata version the write added, or null when it added none (a platform resource).",
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       }
