@@ -162,3 +162,22 @@ Custom installed profiles retain their values and need that token to use formula
 The [CSP3 rule](https://www.w3.org/TR/2026/WD-CSP3-20261027/) distinguishes WebAssembly
 compilation from JavaScript eval. Header contract checks do not replace exact packaged-WASM
 browser validation.
+
+## Formula contracts (P2.16)
+
+`schemas/metadata/formula.v1.schema.json` is the closed expression/immutable result-type
+configuration. Computed field-type entries omit physical storage; physical entries still
+require it. Formula fields advertise readOnly/computed, result type and an empty operator
+list. They have no stored column and cannot be filtered, sorted, grouped or aggregated.
+
+`formula-diagnostic.v1` is shared by save errors, nonpersisted checks and resource-level
+`meta.formulaErrors`. Errors never contain source values; failures give null, and unreadable
+transitive sources suppress both the derived attribute and its diagnostics. The environment
+schema supplies one UTC millisecond instant, tenant zone, typed context schema and explicit
+limits for native/WASM consumers. No public AST or serialized bytecode contract is exposed.
+
+`POST /api/formula-checks` requires CUSTOMIZE_APPLICATION and returns 201 even for an invalid
+expression, with diagnostics and optional preview. It has no GET/list/history/persistence,
+Location or event, and returns Cache-Control:no-store. Generated types and the JSON:API
+operation inventory include this contract. Native/WASM/stack validation remains implementation
+work; publishing these contracts is not an execution pass.

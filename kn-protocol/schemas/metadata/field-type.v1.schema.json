@@ -259,6 +259,17 @@
   "description": "One `field-types` record (`kn-protocol/schemas/metadata/field-type.v1.schema.json`).",
   "examples": [
     {
+      "key": "FORMULA",
+      "displayName": "Formula",
+      "computed": true,
+      "aliases": [
+        "formula"
+      ],
+      "renderer": "formula",
+      "search": "none",
+      "active": true
+    },
+    {
       "active": true,
       "aliases": [
         "picklist"
@@ -705,13 +716,66 @@
         }
       ],
       "description": "Type rules: checked on every value of every field of the type, before and independently\nof the field's own rules (spec p2/05 C1)."
+    },
+    "computed": {
+      "type": "boolean",
+      "default": false,
+      "description": "Logical computed entry: no physical storageType; formula values are evaluated after row authorization and are never persisted."
     }
   },
   "required": [
     "key",
-    "displayName",
-    "storageType"
+    "displayName"
   ],
   "title": "A field-types record (spec p1/03 → Kernel contract, Field-type catalog contract)",
-  "type": "object"
+  "type": "object",
+  "if": {
+    "required": [
+      "computed"
+    ],
+    "properties": {
+      "computed": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "required": [
+        "storageType"
+      ]
+    },
+    "properties": {
+      "storageConfig": {
+        "type": "null"
+      },
+      "companions": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "maxItems": 0
+      },
+      "relationship": {
+        "type": "null"
+      },
+      "unique": {
+        "enum": [
+          false,
+          null
+        ]
+      },
+      "search": {
+        "enum": [
+          "none",
+          null
+        ]
+      }
+    }
+  },
+  "else": {
+    "required": [
+      "storageType"
+    ]
+  }
 }

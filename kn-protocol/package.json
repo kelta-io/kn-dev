@@ -12,7 +12,7 @@
     "generate": "node scripts/generate-protocol-types.mjs && node scripts/jsonapi-lint.mjs",
     "check:types": "node scripts/generate-protocol-types.mjs --check",
     "lint:jsonapi": "node scripts/jsonapi-lint.mjs --check",
-    "test": "node --test scripts/jsonapi-lint.test.mjs scripts/component-catalog.test.mjs scripts/record-projections.test.mjs scripts/authz-contract.test.mjs scripts/picklists-contract.test.mjs scripts/notify-contract.test.mjs scripts/csp-contract.test.mjs",
+    "test": "node --test scripts/jsonapi-lint.test.mjs scripts/component-catalog.test.mjs scripts/record-projections.test.mjs scripts/authz-contract.test.mjs scripts/picklists-contract.test.mjs scripts/notify-contract.test.mjs scripts/csp-contract.test.mjs scripts/formula-contract.test.mjs",
     "check": "npm run validate && npm run check:types && npm run lint:jsonapi && npm test"
   },
   "devDependencies": {

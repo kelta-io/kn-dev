@@ -298,6 +298,17 @@
             "string",
             "null"
           ]
+        },
+        "formula": {
+          "anyOf": [
+            {
+              "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Computed field expression and immutable result type; no stored column."
         }
       },
       "required": [

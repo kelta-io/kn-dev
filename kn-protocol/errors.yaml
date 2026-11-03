@@ -347,6 +347,20 @@ codes:
     source: pointer
     since: p2/40
     description: "A `POST` that creates a resource with a `data.id`: no route takes client-generated ids in Phase 2 (spec p2/40 rule 6). Checked before field validation and before any write. `source.pointer` `/data/id`."
+  - code: FORMULA_INVALID
+    status: 400
+    title: Validation Error
+    detail: "Invalid formula definition"
+    source: pointer
+    since: p2/16
+    description: A blank, invalid, wrongly typed or cyclic formula fails atomically at `/data/attributes/formula`; meta.diagnostics contains safe formula-diagnostic.v1 objects. Source changes must leave dependent formulas valid.
+  - code: FORMULA_RETURN_TYPE_IMMUTABLE
+    status: 400
+    title: Validation Error
+    detail: "Formula return type is immutable"
+    source: pointer
+    since: p2/16
+    description: A field update changes its declared TEXT, NUMBER or BOOLEAN result type.
 constraints:
   - code: maxBytes
     since: p1/04
@@ -426,6 +440,9 @@ constraints:
   - code: secretVariable
     since: p2/07
     description: "A `message-templates` subject that names a secret variable (`x-kn-secret`): `The subject cannot use the secret variable '<name>'`, pointer `/data/attributes/subject` (validator rule 4)."
+  - code: computed
+    since: p2/16
+    description: A caller supplied a computed formula attribute, even if equal to its computed result. Source pointer names that record attribute; no record/history/event mutation occurs.
 meta:
   - key: records
     since: p1/07
@@ -463,6 +480,9 @@ meta:
   - key: part
     since: p2/07
     description: The template part that failed to render, `subject`, `html` or `text` (`TEMPLATE_RENDER_FAILED`, kn-dev spec p2/07).
+  - key: diagnostics
+    since: p2/16
+    description: Safe formula-diagnostic.v1 objects on FORMULA_INVALID, ordered by UTF-16 position then code; no record/source values.
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409

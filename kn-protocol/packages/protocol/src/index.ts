@@ -156,6 +156,109 @@ export type PicklistOptions = {
 } & (unknown | unknown);
 
 /**
+ * Formula field definition v1
+ *
+ * Source: `schemas/metadata/formula.v1.schema.json`.
+ */
+export type FormulaDefinition = {
+  /** Nonblank expression. Compilation uses tenant budgets, exact-case collection fields and the shared formula engine; dependencies are compiler-derived, record-local restrict-delete graph edges. */
+  expression: string;
+  /** Immutable after create. Results may be null. Formula fields have no stored column, default, required, index, unique key or companions. */
+  returnType: "TEXT" | "NUMBER" | "BOOLEAN";
+};
+
+/**
+ * Formula diagnostic v1
+ *
+ * Source: `schemas/metadata/formula-diagnostic.v1.schema.json`.
+ */
+export type FormulaDiagnostic = {
+  code: "SYNTAX" | "UNKNOWN_FIELD" | "UNKNOWN_FUNCTION" | "ARITY" | "TYPE" | "RETURN_TYPE" | "CYCLE" | "LIMIT" | "DIVISION_BY_ZERO" | "OVERFLOW" | "INVALID_REGEX" | "INVALID_DATE" | "DEPENDENCY_ERROR";
+  /** A safe diagnostic with no record/source values. */
+  message: string;
+  /** Zero-based UTF-16 code-unit offset, when known. */
+  position?: number;
+};
+
+/**
+ * Explicit formula environment v1
+ *
+ * Source: `schemas/metadata/formula-environment.v1.schema.json`.
+ */
+export type FormulaEnvironment = {
+  /** One request captures one UTC instant with millisecond precision; every evaluation shares it. */
+  now: string;
+  /** Tenant UTC, valid fixed ±HH:MM offset or IANA zone from the engine bundled tzdb. No ambient browser/server zone. */
+  tz: string;
+};
+
+/**
+ * Nonpersisted formula checks v1
+ *
+ * Source: `schemas/core/formula-check.v1.schema.json`.
+ */
+export type FormulaCheckRequest = {
+  data: {
+    type: "formula-checks";
+    attributes: {
+      /** Invalid syntax and tenant budget exhaustion produce valid:false diagnostics, not an envelope error. */
+      expression: string;
+      returnType: "TEXT" | "NUMBER" | "BOOLEAN";
+      /** Optional caller-supplied sample attributes; no record is fetched. */
+      values?: Record<string, unknown>;
+    };
+    relationships: {
+      collectionId: {
+        data: {
+          type: "collections";
+          id: string;
+        };
+      };
+      fieldId?: {
+        data: {
+          type: "fields";
+          id: string;
+        };
+      };
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+  meta?: Record<string, unknown>;
+};
+
+/** Source: `schemas/core/formula-check.v1.schema.json#/$defs/response`. */
+export type FormulaCheckRequestResponse = {
+  data: {
+    type: "formula-checks";
+    id: string;
+    attributes: {
+      valid: boolean;
+      inferredType: (FormulaEnvironmentInferredType | null);
+      nullable: boolean;
+      /** Unique compiler-derived names in first-appearance order, including ignored arguments and lazy branches. */
+      fieldRefs: string[];
+      /** Static diagnostics ordered by position, then code. A valid definition has none. */
+      diagnostics: FormulaDiagnostic[];
+      environment: FormulaEnvironment;
+      engineVersion: string;
+      tzdbVersion: string;
+      limits: FormulaEnvironmentLimits;
+      preview?: {
+        /** Numbers up to 15 significant digits are JSON numbers; larger exact decimals are normalized decimal strings. */
+        value: string | number | boolean | null;
+        error?: FormulaDiagnostic;
+      } & unknown;
+    } & unknown;
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+  meta?: Record<string, unknown>;
+} & JsonApiDocumentResourceDocument;
+
+/**
  * JSON:API 1.1 document
  *
  * Every document an API route answers (kn-dev spec p2/40 → The rule, as checks): JSON:API 1.1 (https://jsonapi.org/format/1.1/) as Kelta Next serves it, always `Content-Type: application/vnd.api+json` with no parameter. Top level: `data` or `errors`, never both; optional `meta` and `links`; `included` only with `data`; `jsonapi` `{"version": "1.1"}` on every document; no other member. A resource has string `type` and `id`, and `links.self` unless it has no read URL (an operation with `x-kn-no-location`); no attribute or relationship is named `type` or `id`, and no name is both an attribute and a relationship (the conformance checker tests that rule, which JSON Schema cannot express). Links are strings: path-absolute references with the tenant slug (`/{slug}/api/…`), percent-encoded. An OpenAPI response under `/api/**` `$ref`s or `allOf`s `$defs/resourceDocument`, `$defs/collectionDocument` or `$defs/errorDocument` (`scripts/jsonapi-lint.mjs`).
@@ -419,6 +522,11 @@ export type AdminSettingValue = {
 export type RecordResource = {
   type: string;
   id: string;
+  /** Formula runtime errors stay on their resource; failed values are null, never a top-level errors/data mixture. Both value and diagnostic are suppressed when any transitive source is unreadable. */
+  meta?: {
+    formulaErrors?: FormulaDiagnosticErrors;
+    [key: string]: unknown;
+  };
   /**
    * `createdAt` and `updatedAt` are always present, except where an access hook narrows
    * the field set (the anonymous `tenants` view, `name` and `slug` only) or a sparse
@@ -833,7 +941,11 @@ export type CollectionSchemaField = {
     name: string;
     operand: "value" | "boolean" | "string" | "string-array" | "values";
   })[];
-};
+  /** Evaluated on read; no persisted attribute or query operators. */
+  computed?: boolean;
+  readOnly?: boolean;
+  returnType?: "TEXT" | "NUMBER" | "BOOLEAN";
+} & unknown;
 
 /** Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/resource`. */
 export type CollectionSchemaResource = {
@@ -898,6 +1010,66 @@ export type PicklistOptionsOption = {
  * Source: `schemas/metadata/picklist-options.v1.schema.json#/$defs/values`.
  */
 export type PicklistOptionsValues = PicklistOptionsOption[];
+
+/**
+ * Resource meta.formulaErrors, keyed by computed field name. Runtime failure gives typed null; a dependant reports DEPENDENCY_ERROR. Suppress both a formula and its diagnostic when any transitive source is unreadable.
+ *
+ * Source: `schemas/metadata/formula-diagnostic.v1.schema.json#/$defs/errors`.
+ */
+export type FormulaDiagnosticErrors = { [key: string]: FormulaDiagnostic };
+
+/** Source: `schemas/metadata/formula-environment.v1.schema.json#/$defs/limits`. */
+export type FormulaEnvironmentLimits = {
+  maxExpressionBytes: number;
+  maxNesting: number;
+  maxEvaluationSteps: number;
+  maxOutputBytes: number;
+};
+
+/**
+ * Exact-case field names. NUMBER accepts exact decimal JSON numbers or numeric strings; TEXT strings stay text; DATE/DATETIME are typed, JSON/many values opaque. Reference IDs use TEXT. Supplying an empty schema is strict; omitting a schema is the generic untyped boundary.
+ *
+ * Source: `schemas/metadata/formula-environment.v1.schema.json#/$defs/fieldSchema`.
+ */
+export type FormulaEnvironmentFieldSchema = { [key: string]: {
+  type: "TEXT" | "NUMBER" | "BOOLEAN" | "DATE" | "DATETIME" | "JSON";
+  nullable?: boolean;
+} };
+
+/** Source: `schemas/metadata/formula-environment.v1.schema.json#/$defs/inferredType`. */
+export type FormulaEnvironmentInferredType = "TEXT" | "NUMBER" | "BOOLEAN" | "DATE" | "DATETIME" | "JSON" | "NULL" | "UNKNOWN";
+
+/** Source: `schemas/core/formula-check.v1.schema.json#/$defs/request`. */
+export type FormulaCheckRequestRequest = {
+  data: {
+    type: "formula-checks";
+    attributes: {
+      /** Invalid syntax and tenant budget exhaustion produce valid:false diagnostics, not an envelope error. */
+      expression: string;
+      returnType: "TEXT" | "NUMBER" | "BOOLEAN";
+      /** Optional caller-supplied sample attributes; no record is fetched. */
+      values?: Record<string, unknown>;
+    };
+    relationships: {
+      collectionId: {
+        data: {
+          type: "collections";
+          id: string;
+        };
+      };
+      fieldId?: {
+        data: {
+          type: "fields";
+          id: string;
+        };
+      };
+    };
+  };
+  jsonapi?: {
+    version: "1.1";
+  };
+  meta?: Record<string, unknown>;
+};
 
 /**
  * The `jsonapi` member: version 1.1, no extension or profile applied.

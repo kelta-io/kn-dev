@@ -24,6 +24,15 @@
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
     },
+    "computed": {
+      "default": false,
+      "description": "Logical computed type: no stored column; physical types require storageType.",
+      "title": "computed",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-immutable": true,
+      "x-kn-order": 16
+    },
     "description": {
       "description": "What the type is for.",
       "maxLength": 500,
@@ -146,8 +155,7 @@
   },
   "required": [
     "key",
-    "displayName",
-    "storageType"
+    "displayName"
   ],
   "title": "Field Types",
   "type": "object",

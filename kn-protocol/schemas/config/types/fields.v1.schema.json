@@ -1,5 +1,43 @@
 {
   "$defs": {
+    "formula.v1": {
+      "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "examples": [
+        {
+          "expression": "quantity * 2",
+          "returnType": "NUMBER"
+        },
+        {
+          "expression": "TEXT(total) + ' units'",
+          "returnType": "TEXT"
+        }
+      ],
+      "properties": {
+        "expression": {
+          "description": "Nonblank expression. Compilation uses tenant budgets, exact-case collection fields and the shared formula engine; dependencies are compiler-derived, record-local restrict-delete graph edges.",
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "returnType": {
+          "description": "Immutable after create. Results may be null. Formula fields have no stored column, default, required, index, unique key or companions.",
+          "enum": [
+            "TEXT",
+            "NUMBER",
+            "BOOLEAN"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "expression",
+        "returnType"
+      ],
+      "title": "Formula field definition v1",
+      "type": "object"
+    },
     "picklist-options.v1": {
       "$defs": {
         "option": {
@@ -244,6 +282,13 @@
       "title": "fieldTypeConfig",
       "x-kn-field-type": "JSON",
       "x-kn-order": 14
+    },
+    "formula": {
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/formula.v1.schema.json",
+      "description": "Computed formula definition; result type is immutable.",
+      "title": "formula",
+      "x-kn-field-type": "JSON",
+      "x-kn-order": 26
     },
     "immutable": {
       "default": false,
