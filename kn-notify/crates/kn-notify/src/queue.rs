@@ -218,6 +218,16 @@ mod tests {
             .is_none()
         );
         assert!(decode(&format!("kn.notify.email.queued.{a}"), None, &payload).is_none());
+        let mut outer: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        outer["recipient"] = "PII@example.com".into();
+        assert!(
+            decode(
+                &format!("kn.notify.email.queued.{a}"),
+                Some(&a.to_string()),
+                &serde_json::to_vec(&outer).unwrap()
+            )
+            .is_none()
+        );
         let mut invalid: serde_json::Value = serde_json::from_slice(&payload).unwrap();
         invalid["payload"]["to"] = "PII@example.com".into();
         assert!(
