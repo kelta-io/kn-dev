@@ -292,8 +292,8 @@ spec p1/10) runs the edge in front of core and identity:
 - `kn::read_config()` reads three configs from the same variables into one `kn::ServeConfig`:
   kn-edge's `EdgeConfig` (all-in-one: no upstream addresses), `kn_config::Bootstrap` with the
   declared names `kn::DECLARED_VARS` (kn-config `ServiceVars`: kn-identity's
-  `kn_identity::config::VARS` and `kn::EDGE_VARS`, kn-edge's names, which kn-edge v0.1.5 does not
-  declare itself; any other unknown `KN_*` name is still refused), and kn-identity's
+  `kn_identity::config::VARS` and `kn_edge_core::bootstrap::VARS`; any other unknown `KN_*`
+  name is still refused), and kn-identity's
   `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`, …); any problem
   exits `78`. `KN_EDGE_THREADS` sets the process's worker threads.
 - `migrate`, `outbox` and `streams` accept the same declared names (kn-core's `run_with`,
@@ -392,8 +392,9 @@ in the agent).
   --rm kn-migrate outbox dead list`, `docker compose run --rm kn-migrate streams sync`. They also
   run in the `kn` container (`docker compose exec kn /usr/local/bin/kn outbox dead list`), since its
   kn-identity and kn-edge values are declared variables (`kn::DECLARED_VARS`). `kn bootstrap`
-  and `kn identity-client-secret` do not: kn-identity-admin declares only kn-identity's names and
-  refuses the edge's (`78`), so they run in a one-off container of `kn-bootstrap`.
+  and `kn identity-client-secret` accept this same declaration set through admin `main_with`
+  entry points, so they also run in the `kn` container. Their parsed-Config `run` functions
+  retain their existing signatures. Unknown `KN_*` names still exit `78` without logging values.
 - **`kn-bootstrap`**: a one-shot `kn bootstrap` after `kn-migrate` (spec p1/09a): the tenant
   `KN_DEV_TENANT_SLUG` (default `dev`), its admin `KN_DEV_ADMIN_EMAIL` with the platform-admin
   grant, and the dev password `KN_DEV_ADMIN_PASSWORD` (at least 15 characters). It is stored
@@ -423,7 +424,8 @@ in the agent).
   profile (kn-core's `kn-shell` routes), and answers 502 `UPSTREAM_UNAVAILABLE` while it is down.
 - **The stack origin** (spec p1/11 X4): the shipped seed lists only `http://localhost:5173` (Vite)
   in the SPA client `kelta-platform`'s redirect URIs and in `identity.cors.allowed-origins`.
-  `scripts/stack-origin.sh` adds the stack's origin to both through core's settings API, signed in
+  `scripts/stack-origin.sh` adds the stack's origin to both and sets `platform.public-base-url`
+  (the claim-link fallback when `platform.ui-base-url` is blank) through core's settings API, signed in
   as the platform admin with the CLI client: run it once per stack after the admin has a password
   it may keep (`NEW_PASSWORD` changes the dev password at that first sign-in; on the test stack,
   after `acceptance/platform/identity-first-access.sh`). A rerun changes nothing.

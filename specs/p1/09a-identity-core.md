@@ -917,7 +917,7 @@ password and lockout bounds are chosen so that no allowed value fails ASVS 5.0 L
 | `identity.direct-login.enabled` | boolean | `false` | P, protected (spec 04 Q20) | direct login |
 | `identity.direct-login.client-id` | string, a `clientId` of `identity.clients` | the SPA client's id | P | direct login |
 | `identity.authorize.pending-ttl-seconds` | integer 60–3600 (review 2026-11-01, finding 7) | 1800 (today's anonymous session timeout, `AY:50`) | P | pending requests |
-| `identity.authorize.max-request-bytes` | (review 2026-11-01, finding 6) integer 2048–32768 | 8192 | P | authorization requests (step 0) |
+| `identity.authorize.max-request-bytes` | (P2.13) integer 2048–4096 | 4096 | P | authorization requests (step 0) |
 | `identity.authorize.max-parameter-bytes` | (review 2026-11-01, finding 6) integer 128–2048 | 512 | P | authorization requests (step 2) |
 | `identity.stream.<slug>.max-bytes` | (review 2026-11-01, finding 6) integer 1048576–4294967296, one per KV bucket ((spec 09b review 2026-11-01) no `kn-identity-revoked`) | 67108864 (64 MiB); `kn-identity-sessions` 268435456 (256 MiB) | P | the bucket's `max_bytes` (Storage) |
 | `identity.kv.timeout-ms` | (review 2026-11-01, finding 7) integer 50–10000 | 1000 | P | every KV call (rule 8) |
@@ -1781,6 +1781,12 @@ Where the build differs from the text above:
     `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true`) is a follow-up.
 
 ### Follow-ups (build 2026-11-01)
+
+**P2.13 implementation update:** declared admin readers, max-request-bytes bounds/default,
+public-base-url fallback, live operational knobs and tenant-only scoped titles are merged
+with [validation evidence](../p2/13-edge-identity-knobs.md#9-merged-implementation-and-validation).
+A blank `platform.ui-base-url` now falls back to blank-by-default `platform.public-base-url`;
+if both are blank no claim-page link is shown. Candidate runtime acceptance remains pending.
 
 After the two security PRs merged, these landed or are open. They supersede items 1, 2, 3, 4, 9
 and 13 above as marked; items 5 to 8 and 10 to 12 stand.

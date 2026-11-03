@@ -1,6 +1,6 @@
 # P2.13 — Edge and identity knobs (security): settings, declared variables, API prefixes, identity's `413`, tokio
 
-> **Status:** Implementation in progress. kn-protocol#52/#55/#59, kn-sdk-rust#31, kn-edge#17 and kn-core#65 are merged green. kn-identity#28 and kn-dev#183 are under CI; final-source conformance and both-topology acceptance remain required. No tags/releases until Phase 2 completion.
+> **Status:** Implementation and development integration merged green: kn-protocol#52/#55/#59, kn-sdk-rust#31, kn-edge#17, kn-core#65, kn-identity#28 and kn-dev#183. Candidate alignment to successful main-push sources and runtime slice acceptance on both topologies remain pending slice39. No tags/releases until Phase 2completion.
 > Security slice (README → Security slices; agent guide rule 10). The security paths are kn-edge
 > (its settings reads, bootstrap and route-table validation), kn-identity (its settings reads, body
 > limit and pages), kn-sdk-rust `kn-routes` (the validator both the edge and `migrate` run), and
@@ -364,3 +364,32 @@ remain declared once in the SDK. Admin `run` functions already consume parsed Co
 are accepted by `main_with` and Config readers at the environment boundary instead.
 The all-in-one Core body policy recognizes every known tenant path, including composed Identity
 routes after edge issuer-prefix removal, so tenant body limits agree in both topologies.
+
+## 9. Merged implementation and validation
+
+| Increment | Preserved source / merge | Validation |
+|---|---|---|
+| [Protocol52](https://github.com/kelta-io/kn-protocol/pull/52), [55](https://github.com/kelta-io/kn-protocol/pull/55), [59](https://github.com/kelta-io/kn-protocol/pull/59) | settings/bounds and413 contracts; required tenant name; generated settings examples | schema/example/type/lint checks green |
+| [SDK31](https://github.com/kelta-io/kn-sdk-rust/pull/31) | source `59fd74ab1779a0910c0e5a6a0f92eaee3a0457f9`; merge `7cf0897` | [CI41561498237](https://github.com/kelta-io/kn-sdk-rust/actions/runs/41561498237):300 tests passed,6 existing skips; doc/Clippy/deny/semver/wiring/gate green |
+| [Edge17](https://github.com/kelta-io/kn-edge/pull/17) | source `094f190d275d028a8c19e331115a6e8d66626df0`; merge `c35c7c7` | [CI41562115809](https://github.com/kelta-io/kn-edge/actions/runs/41562115809):302 tests passed,0 skips; docs/Clippy/deny/wiring/fork/image/gate green |
+| [Core65](https://github.com/kelta-io/kn-core/pull/65) | source `6aa82e07bb30dd0516db09c2ec819536dc4e1856`; merge `27ef1be9734fa89ecc2ce732fa02961b61f294c5` | [CI41568763718](https://github.com/kelta-io/kn-core/actions/runs/41568763718):626 tests passed,1 existing skip; docs/Clippy/deny/semver/image/wiring/gate green |
+| [Identity28](https://github.com/kelta-io/kn-identity/pull/28) | source `e1b0e9f67e244cc4bc6a3a31e87ab80eb1b6227f`; merge `81a9ee0e229e98c95bb0950e531931a1e567ae95` | [CI41573254764](https://github.com/kelta-io/kn-identity/actions/runs/41573254764):369 tests passed,1 existing child-process harness skip; docs/Clippy/deny/semver/image/wiring/gate green |
+| [Dev183](https://github.com/kelta-io/kn-dev/pull/183) | source `da63b0b11bf2e0057ed41c64bf932de7c63ed9a7`; merge `9f7c3f9c0661117ad4fba2597b2fd16a6bfdf336` | [Rust/image41573411620](https://github.com/kelta-io/kn-dev/actions/runs/41573411620):43 tests passed,0 skips; [acceptance static41573411474](https://github.com/kelta-io/kn-dev/actions/runs/41573411474) tooling/counts/all 7 suite types and [distribution41573411376](https://github.com/kelta-io/kn-dev/actions/runs/41573411376) green |
+
+OpenID conformance [41570054734](https://github.com/kelta-io/kn-identity/actions/runs/41570054734)
+passed in 6m58s on Identity `7df234e3faafe74a316fc4aa4eeaeeb7b41d3448`.
+The later Identity commits only add/correct tests and fixtures; production code is identical.
+Native local linking remains blocked by the unaccepted Xcode license. Local format, locked
+metadata, package byte comparisons, Bash syntax and Identity/Platform TypeScript checks passed.
+The all-in-one metadata graph had 10 SDK, 14 Core, 2 Edge and 2 Identity packages with one SourceID
+per repository. These are temporary development source pins, not final candidate provenance.
+
+### Remaining acceptance and rollout
+
+Slice39 must align the final SDK/Core/service graph to exact main-merge sources with actual
+checkout CI proof, build/verify candidate images and run slice13 runtime acceptance on both
+topologies. The acceptance workflow above validates test tooling/types/counts; it does not run
+the application acceptance suites. The full Phase 2 gate remains open. No tag or release was
+created by this slice. After Phase 2completion, coordinated rollout follows Protocol → shared
+SDK → Core → Edge/Identity → all-in-one integration, with the web/shell dependency order in the
+Phase 2plan and fresh validation for changed release-image digests.
