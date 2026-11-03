@@ -277,6 +277,13 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.email_message WHERE tenant_id=$1::uuid AND source='kn-identity' AND idempotency_key='integration-loopback-once'")
         .bind(uuid::Uuid::parse_str(tenant).unwrap()).fetch_one(&mut tdb.admin().await).await.unwrap();
     assert_eq!(count, 1, "replay keeps one production acceptance row");
+    let (attempts, cleared): (i32, bool) = sqlx::query_as("SELECT attempts, status='SENT' AND body_html IS NULL AND body_text IS NULL FROM notify.email_message WHERE id=$1")
+        .bind(uuid::Uuid::parse_str(id).unwrap()).fetch_one(&mut tdb.admin().await).await.unwrap();
+    assert_eq!(
+        attempts, 1,
+        "the successful SMTP fixture required one production worker claim"
+    );
+    assert!(cleared, "successful terminal delivery clears the stored MIME parts");
     assert_eq!(
         sink.messages.load(Ordering::SeqCst),
         1,

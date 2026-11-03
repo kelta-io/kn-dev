@@ -131,7 +131,7 @@ impl Serve {
         }
     }
 
-    /// `kn serve` on `port`, ready: every startup task of core, identity and the edge done.
+    /// `kn serve` on `port`, ready: every startup task of Core, Identity, Notify and the edge done.
     pub fn ready(url: &str, nats: &NatsServer, port: u16) -> Self {
         let serve = Self::start(url, nats, port, "warn");
         wait_for("readiness", Duration::from_secs(90), || {
