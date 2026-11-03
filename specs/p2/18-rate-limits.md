@@ -201,6 +201,9 @@ These are product decisions, not implementer permission to choose silently. Reco
 - **D2 — throughput/burst.** Correct the reference5× formula to nominalD/day and default10s
   burst, with protected tier/tenant override up to300s for bulk integrations. This changes
   observable throughput and requires reviewing tier values against real integration needs.
+  For PROFESSIONAL's current100000/day, this means about1.16/s and a12-call burst instead of
+  reference1735 calls per5min. Measure normal admin-page startup fan-out and bulk jobs before
+  choosing values; the proposal must not silently break those user jobs.
   Alternative: temporarily preserve5× throughput via explicit seeded quota values, never an
   unexplained multiplier. Confirm recommended nominal rate/default burst.
 - **D3 — exemption breadth.** Preserve gateway tenant/user/public-IP exemptions but keep the

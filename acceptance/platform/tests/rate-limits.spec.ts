@@ -130,8 +130,12 @@ async function configured(
   global: Record<string, unknown>,
   run: (op: Client, id: string) => Promise<void>,
 ): Promise<void> {
-  const op = operator(),
-    id = await ownTenantId(r, c);
+  const op = operator();
+  const id = tenantIds.get(c.base);
+  expect(
+    id,
+    "fixture captured tenant UUID before applying a restrictive budget",
+  ).toBeTruthy();
   const globals: Saved[] = [],
     tenants: SavedTenantValue[] = [];
   let original: unknown;
@@ -141,10 +145,10 @@ async function configured(
       await putValue(r, op, k, "platform", v);
     }
     for (const [k, v] of Object.entries(tenant)) {
-      tenants.push(await saveTenantValue(r, op, id, k));
-      await setTenantValue(r, op, id, k, v);
+      tenants.push(await saveTenantValue(r, op, id!, k));
+      await setTenantValue(r, op, id!, k, v);
     }
-    await run(op, id);
+    await run(op, id!);
   } catch (error) {
     original = error;
     throw error;
@@ -178,7 +182,44 @@ const policy = (pathPrefix: string, limit: number) => ({
   requestsPerMinute: limit,
   burst: limit,
 });
+const tenantIds = new Map<string, string>();
+let controlQuota: Saved | undefined;
 test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
+  test.beforeAll(async ({ playwright }) => {
+    const op = operator();
+    expect(op.base, "recovery must use a separate platform tenant").not.toBe(
+      admin.base,
+    );
+    expect(op.base).not.toBe(other().base);
+    const r = await playwright.request.newContext();
+    try {
+      // Resolve identity before any test can intentionally close the target's API budget.
+      tenantIds.set(admin.base, await ownTenantId(r, admin));
+      tenantIds.set(other().base, await ownTenantId(r, other()));
+      controlQuota = await saveValue(r, op, Q, "tenant");
+      await putValue(r, op, Q, "tenant", null);
+      const ready = await until(
+        () => get(r, op),
+        (a) => a.status === 200 && !a.headers["x-ratelimit-limit"],
+      );
+      expect(
+        ready.status,
+        "separate control tenant remains available for fixture recovery",
+      ).toBe(200);
+      expect(ready.headers["x-ratelimit-limit"]).toBeUndefined();
+    } finally {
+      await r.dispose();
+    }
+  });
+  test.afterAll(async ({ playwright }) => {
+    if (!controlQuota) return;
+    const r = await playwright.request.newContext();
+    try {
+      await restoreValue(r, operator(), controlQuota);
+    } finally {
+      await r.dispose();
+    }
+  });
   test("definitions are runtime settings with protected quota and burst controls", async ({
     request: r,
   }) => {
@@ -341,6 +382,7 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
           (a) => a.status === 200 && !a.headers["x-ratelimit-limit"],
         );
         expect(a.status).toBe(200);
+        expect(a.headers["x-ratelimit-limit"]).toBeUndefined();
         expect(
           (await get(r, { ...admin, token: null })).status,
           "exemption grants no caller identity",

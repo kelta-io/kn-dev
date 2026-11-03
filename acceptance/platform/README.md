@@ -974,7 +974,9 @@ map. Craig's approval and independent security review are required before implem
 Only typecheck/discovery has run; no live rate or fleet accuracy result is claimed.
 
 Run on a disposable stack, one suite at a time, with existing platform/tenant A/member/tenant B
-credentials and `ALLOW_MUTATION=1`. Use `KN_PHASE=2 KN_SLICES=p2/18 npx playwright test
+credentials and `ALLOW_MUTATION=1`. The operator must sign in through a separate platform
+  tenant: the suite temporarily makes only that control tenant's quota unlimited, restores
+  it afterward, and captures target tenant UUIDs before intentionally throttling them. Use `KN_PHASE=2 KN_SLICES=p2/18 npx playwright test
 tests/rate-limits.spec.ts --retries=0` from this directory. The cases restore stored settings
 through the separate platform tenant even when the target tenant is throttled. They deliberately
 fail on missing required fixtures once selected; no selected skips substitute for evidence.
