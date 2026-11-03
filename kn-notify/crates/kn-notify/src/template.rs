@@ -114,13 +114,23 @@ pub fn render(
     );
     let variables = Value::Object(variables);
     let mut remaining = limits.max_bytes;
+    // The protocol's rendered subject cap is 998 Unicode characters. Bound UTF-8 output
+    // before allocating it, then check the precise character count (at most four bytes each).
+    let mut subject_budget = remaining.min(998 * 4);
     let subject = part(
         sources.subject,
         Part::Subject,
         &variables,
         limits.fuel,
-        &mut remaining,
+        &mut subject_budget,
     )?;
+    if subject.expose().chars().count() > 998 {
+        return Err(Error::Part {
+            part: Part::Subject,
+            reason: kn_template::Error::Output,
+        });
+    }
+    remaining -= subject.expose().len();
     let html = part(
         sources.html,
         Part::Html,
@@ -258,5 +268,41 @@ mod tests {
                 reason: kn_template::Error::SubjectLineBreak
             }
         );
+    }
+    #[test]
+    fn rendered_subject_obeys_the_protocol_character_cap_before_queueing() {
+        let recipient = Secret::new("ada@example.com".to_owned());
+        for (text, valid) in [
+            ("a".repeat(998), true),
+            ("a".repeat(999), false),
+            ("😀".repeat(998), true),
+            ("😀".repeat(999), false),
+        ] {
+            let variables = json!({"value": text});
+            let result = render(
+                Sources {
+                    subject: "{{ value }}",
+                    html: "x",
+                    text: None,
+                },
+                Context {
+                    tenant_name: "Acme",
+                    tenant_slug: "acme",
+                    recipient: &recipient,
+                    variables: &variables,
+                },
+                limits(),
+            );
+            assert_eq!(result.is_ok(), valid);
+            if !valid {
+                assert!(matches!(
+                    result,
+                    Err(Error::Part {
+                        part: Part::Subject,
+                        reason: kn_template::Error::Output
+                    })
+                ));
+            }
+        }
     }
 }
