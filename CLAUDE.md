@@ -559,6 +559,12 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   `timeouts:` or the suite's own. A set `KN_SLICES` refuses to run.
 - **Reports**: each suite's Playwright JSON report and its `line` output, not the HTML report:
   the HTML report and traces are compressed, so the secret scan could not see a token in them.
+- **Evidence binding** (p2/39): merged topology pairs share a phase, distribution hash, exact
+  tests commit and gate-list hash. Each topology's consecutive runs also resolve identical case
+  selections. Conflicting copies of a run verdict are rejected rather than allowing artifact
+  order to overwrite a failure. The merge CLI also requires the requested list's phase/hash;
+  historical evidence can be inspected with its matching historical list. Identical duplicate
+  verdicts remain readable. This does not itself complete phase selection or candidate publication.
 - **Locally**: `KN_GATE_LOCAL_IMAGES=1` keeps the `KN_*_IMAGE` you set (images built locally,
   since no local token reads GHCR), skips the pull and the digest comparison and records each
   image's local id; `KN_GATE_PROJECT_PREFIX`, `KN_GATE_OUT` and `KN_GATE_DISTRIBUTION` move the

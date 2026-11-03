@@ -93,7 +93,11 @@ function main(argv) {
     }
     case "merge": {
       if (positionals.length === 0) throw new InputError(`merge needs verdict or gate.json files\n${USAGE}`);
-      const gate = merge(runsFrom(positionals), loaded.list.topologies);
+      const runs = runsFrom(positionals);
+      if (runs.some((run) => run.phase !== loaded.list.phase || run.list.sha256 !== loaded.sha256)) {
+        throw new InputError("run verdict phase or gate-list hash differs from the requested gate list");
+      }
+      const gate = merge(runs, loaded.list.topologies);
       writeFileSync(need("out"), `${JSON.stringify(gate, null, 2)}\n`);
       console.log(`gate ${gate.passed ? "passed" : "not passed"}${gate.reasons.length > 0 ? `: ${gate.reasons.join("; ")}` : ""}`);
       return gate.passed ? 0 : 1;
