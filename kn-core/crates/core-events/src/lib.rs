@@ -15,6 +15,8 @@
 //! Registries mutate only through [`ConfigRegistry::apply`] with a [`ConfigDelivery`], which
 //! only the dispatcher and [`local_echo`] make (agent guide rule 3).
 
+pub mod authz;
+
 use core_outbox::{EmitError, Emitter, Event, record_key};
 use kn_db::{PlatformTx, TenantTx};
 use kn_nats::config::subject;

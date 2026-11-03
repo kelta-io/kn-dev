@@ -822,6 +822,11 @@ impl Loader {
             pending.push(
                 emit_platform_config_changed(&self.emitter, tx, EventScope::Tenant(tenant), &context, event).await?,
             );
+            pending.extend(
+                core_events::authz::changed_platform(&self.emitter, tx, tenant, &context, collection.name())
+                    .await
+                    .map_err(|e| WriteError::Internal(e.to_string()))?,
+            );
         }
         Ok(pending)
     }
