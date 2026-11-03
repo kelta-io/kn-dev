@@ -160,7 +160,7 @@ impl Api {
             .iter()
             .find(|variant| variant.locale == selected)
             .ok_or_else(unavailable)?;
-        if variant.variables.get("type") != Some(&Value::String("object".to_owned()))
+        if variant.variables.get("type").and_then(Value::as_str) != Some("object")
             || !core_catalogs::json_schema::check_schema(&variant.variables, values.regex_limit())
                 .is_empty()
         {
@@ -267,12 +267,16 @@ fn context(parts: &Parts, slug: &str) -> Context {
             .get::<RequestId>()
             .cloned()
             .unwrap_or_else(RequestId::generate),
-        path: parts
-            .uri
-            .path()
-            .strip_prefix(&format!("/{slug}"))
-            .unwrap_or(parts.uri.path())
-            .to_owned(),
+        path: if slug.is_empty() {
+            parts.uri.path().to_owned()
+        } else {
+            parts
+                .uri
+                .path()
+                .strip_prefix(&format!("/{slug}"))
+                .unwrap_or(parts.uri.path())
+                .to_owned()
+        },
         links: LinkBuilder::new(slug),
         retry_after_secs: 1,
     }
