@@ -29,6 +29,8 @@ pub struct FieldAttributes {
     pub default: Option<Value>,
     /// `constraints`: the validation rules and `enumValues`.
     pub constraints: Option<Map<String, Value>>,
+    /// Formula source in a prospective definition; persisted loading is wired by formula19.
+    pub formula: Option<core_model::FormulaSpec>,
     /// Resolved picklist configuration (p2/15).
     pub picklist: Option<Value>,
     /// `fieldTypeConfig`.
@@ -103,6 +105,7 @@ impl UserField {
             default: a.default.clone().filter(|v| !v.is_null()),
             enum_values,
             picklist: a.picklist.clone(),
+            formula: a.formula.clone(),
             validation,
             reference: self.reference_target.as_ref().map(|target| ReferenceSpec {
                 relationship_name: a.relationship_name.clone(),
@@ -297,6 +300,7 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
             relationship_name: row.try_get(17)?,
             inverse_name: row.try_get(18)?,
             picklist: json(row.try_get(19)?, "picklist")?,
+            formula: None,
         },
     };
     Ok((row.try_get(1)?, field))

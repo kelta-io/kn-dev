@@ -746,6 +746,7 @@ version = "0.26.0"
 dependencies = [
  "core-catalogs",
  "core-events",
+ "core-formula",
  "core-model",
  "core-outbox",
  "core-storage",
