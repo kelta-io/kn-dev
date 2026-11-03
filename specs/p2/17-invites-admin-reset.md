@@ -59,6 +59,9 @@ Dependencies: approved 07 notification templates/idempotent internal delivery; i
 
 **Q2 — Auto-invite default.** Recommend true for eligible runtime-created users, preserving the reference job. Explicit bootstrap/file flows stay explicit and idempotent. The setting applies to tenant user creation; no invitation is created for SERVICE/PORTAL/inactive users.
 
+**Q3 — First-admin invitation when ordinary auto-invite is off.** Recommend that runtime provision with its required real admin email still creates first access independently of the ordinary user auto-invite switch. This preserves the reference provisioning hook's explicit `inviteAdmin` call after a supplied admin email, which does not check that switch. The alternative suppresses first-admin mail too and requires a later explicit platform-admin invitation. Either outcome uses the same canonical work identity and a committed observable decision. This recommendation is not approved; R8's final policy must reflect Craig's answer before implementation.
+
+
 Technical recommendations (independent security review required): derive a purpose-separated AEAD key from the existing 32-byte KELTA_ENCRYPTION_KEY using the existing crypto stack; do not add a redundant bootstrap secret or invent a hand-rolled cipher. Retain the immutable packaged secret-variable floor from07. A single-master key rotation must first quiesce producers and drain/cancel sealed intents while the old key remains available; never silently discard undecryptable intents. General vault/keyring rotation belongs to its own reviewed slice.
 
 ## 6. Test map — extraction still in progress
@@ -247,7 +250,7 @@ Emit that creation trigger even when auto-invite may be false, so Identity can c
 durable no-send decision; Core never writes Identity tables. First-admin and ordinary-create
 triggers share one authoritative creation identity/security generation.
 
-Propose authorized read-only `GET I/user-delivery-work/{operationId}` with no-store and a
+Propose authorized read-only `GET I/user-delivery-work/{operationId}` (optional explicit target tenant query as detailed in the draft [first-admin work contract](17-first-admin-work.md)) with no-store and a
 closed secret-free projection: authorized user/tenant identity, expected/decided generation,
 monotonic revision, decision/reason, optional intentId and confirmed Notify messageId.
 Unknown/not-yet-materialized work is404 within a bounded poll; GET never creates work. Caller
@@ -291,3 +294,24 @@ Mail retrieval now deduplicates the same credential across SMTP copies and exclu
 ## 8. Docs to update
 
 Complete the traceable acceptance/test map and contract proposals; obtain independent security review and Craig's spec decisions; then link this spec in p2/README. Implementation must update all owning guides, inventory Next-test mappings and actual merged/deployed evidence. Do not change the inventory's reference `status` to represent Next completion.
+
+
+### Additional draft UI/provisioning acceptance
+
+Four cases in `acceptance/ui/tests/admin/user-delivery-actions.spec.ts` specify explicit
+secret-free invitation queueing, a visible pre-dispatch transport failure, reset confirmation
+and cancellation, and denied member/setup-bundle access. One case in
+`acceptance/identity/tests/runtime-first-admin-delivery.spec.ts` specifies actual runtime
+provisioning, Mailpit first access, one-use redemption and fresh sign-in. These extend the
+21 earlier cases to 26 proposed slice cases; none has run against an implementation.
+
+The first-admin case exercises the recommended positive policy, not the unresolved Q3
+auto-off branch. It does not prove transactional rollback or one logical intent. The proposed
+[work reference/progress contract](17-first-admin-work.md) records those missing causal and
+authorization requirements, preserving existing `meta.adminUserId` and adding a canonical
+`meta.adminIdentityWork` reference rather than inventing a second creation trigger.
+
+UI fixture traffic disables trace/screenshots/video and registers bearer tokens, refresh
+cookies and accidental claim fragments with the private gate secret collector. Full evidence
+safety still requires registering tokens at the shared UI auth setup's issuance boundary;
+local typechecks/discovery do not prove the retained-evidence scan or any deployed behavior.
