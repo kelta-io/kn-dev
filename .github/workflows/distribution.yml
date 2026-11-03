@@ -29,6 +29,8 @@ on:
       - scripts/test_candidate_images.py
       - scripts/candidate_ci.py
       - scripts/test_candidate_ci.py
+      - scripts/candidate_actions.py
+      - scripts/test_candidate_actions.py
       - scripts/candidate_node.py
       - scripts/test_candidate_node.py
       - scripts/candidate_registry.py
@@ -57,6 +59,8 @@ on:
       - scripts/test_candidate_images.py
       - scripts/candidate_ci.py
       - scripts/test_candidate_ci.py
+      - scripts/candidate_actions.py
+      - scripts/test_candidate_actions.py
       - scripts/candidate_node.py
       - scripts/test_candidate_node.py
       - scripts/candidate_registry.py
