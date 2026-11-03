@@ -636,6 +636,14 @@ extracting/executing it, rejecting duplicate/unsafe paths and links. The existin
 regressions still run in SDK CI; archive inspection does not replace them. Tests run in
 distribution CI.
 
+`scripts/candidate_metadata.py --checkout <clean-source> --commit <full-sha>` runs actual
+`cargo metadata --locked --all-features` and checks every first-party Git SourceID against
+the workspace lock. Use `--manifest kn/Cargo.toml` for the all-in-one workspace. It refuses
+dirty/wrong-commit checkouts, missing/untracked locks, escaped manifests and source mutation;
+proof records the lock and metadata hashes. Run only on trusted sources, since Cargo can
+select external tooling. This helper is not yet wired into candidate construction and does
+not replace main ancestry, source CI, image provenance or the full gate.
+
 Source-candidate graph foundation (spec p2/39): `distribution.discover(...,
 source_candidate=True)` uses `scripts/candidate_sources.py` to discover full-commit library
 refs recursively and compare Cargo manifests/locks by repository URL, ref kind/ref and locked
