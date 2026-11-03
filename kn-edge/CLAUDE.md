@@ -265,3 +265,9 @@ package token and existing read-only dependency keys, emits a unique candidate t
 and retains current-attempt Cargo/OCI/source evidence privately for 30 days. Select a source
 that includes the `candidate-metadata` Docker target. No version alias, Git tag or release is
 created. Actual hosted publication and full candidate-gate validation remain separate checks.
+
+P2/14 closed tenant admission emits the existing bounded internal `authz.error` audit event
+with a static stage. Snapshot unavailability records only ready/usable, installed/minimum
+revision and local/follower epoch integers; it excludes principal IDs, grants, policy text and
+credentials. Public denial behavior is unchanged. This distinguishes observed invalidation
+from an actual Cedar policy denial during real-process integration diagnosis.
