@@ -169,6 +169,12 @@ export async function credentialText(
     };
     for (const header of headers)
       credentialHeader(header.name, header.value, save);
+    // Header credentials (cookies/callback code) do not make an ordinary resource
+    // body a credential document. Preserve its full business/schema response untouched.
+    if (!credentialPath(response.url())) {
+      complete();
+      return response.text();
+    }
     const text = await response.text();
     if (Buffer.byteLength(text) > LIMIT)
       throw new Error("credential body limit");

@@ -274,3 +274,35 @@ test(
     assert(f.pending().length);
   }),
 );
+
+test(
+  "large ordinary 201 with Location and cookies captures headers without inspecting body",
+  fixture(async (f) => {
+    const body = JSON.stringify({
+      data: {
+        type: "records",
+        attributes: {
+          notes: "x".repeat(100000),
+          access_token: "ordinary-business-value",
+        },
+      },
+    });
+    assert.equal(
+      await credentialText(
+        reply(body, {
+          url: () => "https://api.invalid/api/records",
+          status: () => 201,
+          headersArray: () => [
+            { name: "Location", value: "https://api.invalid/api/records/123" },
+            { name: "Set-Cookie", value: "kn_rt=ordinary-header-refresh" },
+          ],
+        }),
+      ),
+      body,
+    );
+    assert(f.inventory().includes("ordinary-header-refresh"));
+    assert(!f.inventory().includes("ordinary-business-value"));
+    assert.deepEqual(f.pending(), []);
+    await assert.rejects(credentialText(reply(body)), /inventory incomplete/);
+  }),
+);
