@@ -46,8 +46,6 @@ pub const REVOCATIONS_CHECK: &str = "revocations bucket check";
 pub const OUTBOX_RELAY: &str = "identity outbox relay";
 /// The config broadcast consumer's name.
 pub const CONFIG_CONSUMER: &str = "kn-identity-config";
-/// The bound of each call to core's settings layers endpoint (rule 8).
-
 fn millis(view: &View, key: &str, fallback: Duration) -> Duration {
     view.millis_or(key, fallback)
 }

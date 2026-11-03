@@ -297,10 +297,10 @@ pub fn body_limit(state: &AppState) -> kn_service::BodyLimit {
             .and_then(|tenant| TenantId::from_uuid(tenant.id).ok());
         let settings = state.settings.clone();
         async move {
-            if let Some(tenant) = tenant {
-                if let Ok(values) = settings.tenant(tenant).await {
-                    return values.max_body_bytes();
-                }
+            if let Some(tenant) = tenant
+                && let Ok(values) = settings.tenant(tenant).await
+            {
+                return values.max_body_bytes();
             }
             settings.platform().max_body_bytes()
         }
