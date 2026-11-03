@@ -2330,4 +2330,118 @@ mod tests {
         assert_eq!(entry.key, crate::usage::API_CALLS_QUOTA);
         assert_eq!(entry.period_start, crate::usage::day_of(Timestamp::now()));
     }
+
+    fn synthetic_route(builder: &EdgeBuilder) {
+        let mut feed = testing::route_feed(2);
+        let route = feed["routes"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|route| route["id"] == "core.api")
+            .unwrap();
+        route["permission"] = serde_json::json!("SYNTHETIC_ROUTE");
+        builder.core.set_routes(feed);
+        builder
+            .core
+            .set_principal_permissions(builder.user, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+    }
+
+    #[tokio::test]
+    async fn pipeline_uses_current_tenant_grants_with_a_warm_authenticated_principal() {
+        let builder = EdgeBuilder::new();
+        synthetic_route(&builder);
+        let edge = builder.build_loaded().await;
+        let principal = builder.core.principal(builder.tenant, builder.user).await.unwrap();
+        let profile = principal.profile_id.unwrap();
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        let calls = builder.core.principal_calls();
+        builder.core.set_tenant_policy_document(
+            builder.tenant,
+            crate::tenant_policies::test_document(
+                builder.tenant,
+                100,
+                std::collections::BTreeMap::from([(profile, ["API_ACCESS".to_owned()].into())]),
+            ),
+        );
+        edge.tenant_policies().invalidate(builder.tenant, 100).unwrap();
+        edge.tenant_policies().reload(builder.tenant).await.unwrap();
+        assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 403);
+        assert_eq!(
+            builder.core.principal_calls(),
+            calls,
+            "tenant refresh must not turn into a per-user request RPC"
+        );
+        builder.core.set_tenant_policy_document(
+            builder.tenant,
+            crate::tenant_policies::test_document(
+                builder.tenant,
+                101,
+                std::collections::BTreeMap::from([(profile, ["SYNTHETIC_ROUTE".to_owned()].into())]),
+            ),
+        );
+        edge.tenant_policies().invalidate(builder.tenant, 101).unwrap();
+        edge.tenant_policies().reload(builder.tenant).await.unwrap();
+        assert_eq!(
+            reply(edge.decide(&head, Phase::Ready).await).status,
+            403,
+            "object/route grants cannot bypass current API_ACCESS"
+        );
+        assert_eq!(builder.core.principal_calls(), calls);
+        edge.invalidate_authorization();
+        assert_eq!(
+            reply(edge.decide(&head, Phase::Ready).await).status,
+            403,
+            "observed loss closes otherwise warm admission"
+        );
+    }
+
+    #[tokio::test]
+    async fn pipeline_profile_move_rejects_pre_invalidation_rpc_answer_and_failed_refresh() {
+        for refresh_fails in [false, true] {
+            let builder = EdgeBuilder::new();
+            synthetic_route(&builder);
+            let edge = builder.build_loaded().await;
+            let principal = builder.core.principal(builder.tenant, builder.user).await.unwrap();
+            let old_profile = principal.profile_id.unwrap();
+            let new_profile = Uuid::now_v7();
+            builder.core.set_tenant_policy_document(
+                builder.tenant,
+                crate::tenant_policies::test_document(
+                    builder.tenant,
+                    100,
+                    std::collections::BTreeMap::from([
+                        (
+                            old_profile,
+                            ["API_ACCESS".to_owned(), "SYNTHETIC_ROUTE".to_owned()].into(),
+                        ),
+                        (new_profile, ["API_ACCESS".to_owned()].into()),
+                    ]),
+                ),
+            );
+            edge.tenant_policies().reload(builder.tenant).await.unwrap();
+            edge.principals().drop_user(builder.user);
+            let before = builder.core.principal_calls();
+            let (observed, release) = builder.core.pause_next_principal();
+            let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+            let deciding = edge.clone();
+            let request = tokio::spawn(async move { deciding.decide(&head, Phase::Ready).await });
+            observed.notified().await;
+            builder.core.set_principal_profile(builder.user, Some(new_profile));
+            edge.principals().drop_user(builder.user);
+            if refresh_fails {
+                builder.core.fail_calls(true);
+            }
+            release.notify_one();
+            assert_eq!(
+                reply(request.await.unwrap()).status,
+                if refresh_fails { 503 } else { 403 }
+            );
+            assert_eq!(
+                builder.core.principal_calls(),
+                before + 2,
+                "one bounded fresh binding read after the obsolete RPC"
+            );
+        }
+    }
 }
