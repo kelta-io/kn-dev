@@ -373,7 +373,7 @@ test.describe('P1.08 record CRUD', () => {
       { name: 'day', type: 'DATE' },
       { name: 'at', type: 'DATETIME' },
       { name: 'meta', type: 'JSON' },
-    ], true, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
+    ], true, {canRead: true, canCreate: true});
     made.push(collection);
 
     const values = {

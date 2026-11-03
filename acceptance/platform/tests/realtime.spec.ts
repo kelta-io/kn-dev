@@ -77,7 +77,7 @@ test.describe('Realtime (kn-core)', forSlice('p2/02'), () => {
   test.beforeAll(async ({ playwright }) => {
     const request = await playwright.request.newContext();
     fixture = await createFixture(request, tenantA, undefined, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
-    other = await createFixture(request, tenantA, undefined, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
+    other = await createFixture(request, tenantA, undefined, {canRead: true, canCreate: true});
     await request.dispose();
   });
 
@@ -333,8 +333,8 @@ test.describe('Realtime tenant isolation', forSlice('p2/02'), () => {
       return;
     }
     const request = await playwright.request.newContext();
-    home = await createFixture(request, tenantA, name, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
-    away = await createFixture(request, tenantB, name, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
+    home = await createFixture(request, tenantA, name, {canRead: true, canCreate: true});
+    away = await createFixture(request, tenantB, name, {canRead: true, canCreate: true});
     await request.dispose();
   });
 

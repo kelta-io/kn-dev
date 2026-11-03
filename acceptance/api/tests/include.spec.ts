@@ -68,13 +68,13 @@ interface IncludeFixture {
 type Seed = Record<string, Resource>;
 
 async function createIncludeFixture(request: APIRequestContext, prefix: string): Promise<IncludeFixture> {
-  const regions = await createNamedCollection(request, tenantA, `${prefix}_regions`, [{ name: 'name', type: 'STRING' }], true, {canRead: true, canCreate: true, canDelete: true});
-  const companies = await createNamedCollection(request, tenantA, `${prefix}_companies`, [{ name: 'name', type: 'STRING' }], true, {canRead: true, canCreate: true, canDelete: true});
+  const regions = await createNamedCollection(request, tenantA, `${prefix}_regions`, [{ name: 'name', type: 'STRING' }], true, {canRead: true, canCreate: true});
+  const companies = await createNamedCollection(request, tenantA, `${prefix}_companies`, [{ name: 'name', type: 'STRING' }], true, {canRead: true, canCreate: true});
   const accounts = await createNamedCollection(request, tenantA, `${prefix}_accounts`, [
     { name: 'name', type: 'STRING' },
     { name: 'slug', type: 'STRING', required: true, uniqueConstraint: true },
     { name: 'region', type: 'LOOKUP', relationshipName: 'Region', relationships: targetOf(regions.id) },
-  ], true, {canRead: true, canCreate: true, canDelete: true});
+  ], true, {canRead: true, canCreate: true});
   await setDisplayField(request, tenantA, accounts, 'slug');
   const contacts = await createNamedCollection(request, tenantA, `${prefix}_contacts`, [
     {
@@ -90,7 +90,7 @@ async function createIncludeFixture(request: APIRequestContext, prefix: string):
   const notes = await createNamedCollection(request, tenantA, `${prefix}_notes`, [
     { name: 'contact', type: 'MASTER_DETAIL', relationshipName: 'Notes', inverseName: 'notes', relationships: targetOf(contacts.id) },
     { name: 'body', type: 'STRING' },
-  ], true, {canRead: true, canCreate: true, canDelete: true});
+  ], true, {canRead: true, canCreate: true});
   return { regions, companies, accounts, contacts, notes };
 }
 
@@ -575,9 +575,9 @@ test.describe('P2.03 inverse names', forSlice('p2/03'), () => {
 
   async function pair(request: APIRequestContext): Promise<{ parent: UserCollection; child: UserCollection }> {
     const prefix = uniqueName('acc_p203n');
-    const parent = await createNamedCollection(request, tenantA, `${prefix}_parents`, [{ name: 'title', type: 'STRING' }], true, {canRead: true, canCreate: true, canDelete: true});
+    const parent = await createNamedCollection(request, tenantA, `${prefix}_parents`, [{ name: 'title', type: 'STRING' }], true, {canRead: true});
     created.push(parent);
-    const child = await createNamedCollection(request, tenantA, `${prefix}_children`, [{ name: 'label', type: 'STRING' }], true, {canRead: true, canCreate: true, canDelete: true});
+    const child = await createNamedCollection(request, tenantA, `${prefix}_children`, [{ name: 'label', type: 'STRING' }], true, {canRead: true});
     created.push(child);
     return { parent, child };
   }
