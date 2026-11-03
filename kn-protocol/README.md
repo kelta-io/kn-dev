@@ -154,3 +154,11 @@ trusted Profile sets of collection UUID identities, with separate extra system g
 the authenticated platform-admin fact. Constant action policies consult those sets and the
 trusted resource identity; no record attributes are exposed. Read-only IDs enter no write set.
 Strict Cedar contract tests cover this representation before consumer implementation.
+
+The seeded Edge shell CSP permits the P2.16 formula engine with the narrow
+`wasm-unsafe-eval` token. JavaScript eval and arbitrary script origins stay blocked,
+`{scriptHashes}` remains available for the import map, and Trusted Types remains required.
+Custom installed profiles retain their values and need that token to use formula previews.
+The [CSP3 rule](https://www.w3.org/TR/2026/WD-CSP3-20261027/) distinguishes WebAssembly
+compilation from JavaScript eval. Header contract checks do not replace exact packaged-WASM
+browser validation.
