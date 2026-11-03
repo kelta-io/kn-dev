@@ -86,6 +86,9 @@
           "type": "string",
           "default": "tests"
         },
+        "config": { "type": "string", "pattern": "^playwright(?:\\.[a-z0-9-]+)?\\.config\\.(ts|mjs)$" },
+        "files": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^tests/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\\.spec\\.ts$" } },
+        "fixture": { "enum": ["kn-api", "kn-edge", "kn-identity", "kn-identity-direct-login-off", "kn-platform", "kn-ui", "kn-authz", "kn-authz-runtime"] },
         "grep": { "description": "Playwright's --grep (a pass of its own).", "type": "string", "minLength": 1 },
         "grepInvert": { "description": "Playwright's --grep-invert: the cases another entry of the same folder runs in a pass of its own.", "type": "string", "minLength": 1 },
         "env": { "$ref": "#/$defs/env" },

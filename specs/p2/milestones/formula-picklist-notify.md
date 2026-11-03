@@ -3,7 +3,10 @@
 Status: prepared 2026-11-03. No deployed integration result or release is recorded here.
 
 This is a proposal for actual integration evidence, not a Phase 2 gate pass. Craig authorized releases of larger completed milestones after their integration tests pass.
-Do not change scripts/gate.sh, the official p1 list, the missing complete p2 list, or KN_SLICES rules.
+Do not change official p1/p2 checked lists or KN_SLICES rules. Technical implementation
+clarification: an explicit allowlisted KN_GATE_MILESTONE dispatch may reuse the host runner;
+when unset, complete-list requirements and all official behavior remain unchanged. Wrapper
+manifests and milestone result kinds are rejected by the official verdict tool.
 
 ## Recommendation
 

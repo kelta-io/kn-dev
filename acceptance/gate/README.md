@@ -352,3 +352,10 @@ Before pulling or starting a stack, the runner requires successful, nonempty ima
 production. It never substitutes inherited images on exporter failure or pulls a partial
 list. Failed container enumeration/inspection prevents a provenance receipt. Phase2 runners
 receive `MAILPIT_URL=http://mailpit:8025` alongside their exact pinned image environment.
+
+## Separate milestone evidence
+
+[Completed-source milestones](../milestones/README.md) reuse evaluator/runner primitives
+under an explicit allowlisted host opt-in, with closed wrappers and distinct result kinds.
+They do not satisfy this complete phase gate. Unset mode still requires its checked p<n> list;
+the official verdict tool rejects milestone manifests, resolved cases and run/aggregate kinds.
