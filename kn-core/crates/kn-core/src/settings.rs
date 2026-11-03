@@ -361,6 +361,7 @@ pub struct AuthorizationStartup {
     pub authorization: Arc<core_authz::runtime::TenantAuthorization>,
     /// The ordinary relay whose captured historical prefix startup drains before subscribing.
     pub relay: Arc<Relay>,
+    /// Active scopes and queued notifications close at the same observed loss transition.
     pub realtime: crate::realtime::CoreRealtime,
 }
 
