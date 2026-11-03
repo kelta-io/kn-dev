@@ -88,7 +88,20 @@ decode_entities() {
 http() {
   local out="$1" method="$2" url="$3"
   shift 3
-  curl -sS -o "$out" -D "$out.h" -w '%{http_code}' --max-time "$HTTP_TIMEOUT" -X "$method" "$@" "$(reach "$url")"
+  local status
+  status="$(curl -sS -o "$out" -D "$out.h" -w '%{http_code}' --max-time "$HTTP_TIMEOUT" -X "$method" "$@" "$(reach "$url")")" || return 1
+  if [[ "${KN_GATE_CAPTURE_FD:-}" == 3 ]]; then
+    # Every minted response value, including an intermediate cookie rotated later. Read
+    # headers directly: the token exchange need not write curl's browser cookie jar.
+    awk 'tolower($0) ~ /^set-cookie:/ {
+      sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); split($0, parts, ";");
+      cookie=parts[1]; name=cookie; sub(/=.*/, "", name);
+      if (name == "kn_rt" || name == "__Secure-kn_rt") {
+        sub(/^[^=]*=/, "", cookie); if (length(cookie)) print cookie;
+      }
+    }' "$out.h" | while IFS= read -r cookie; do capture_secret kn_rt "$cookie"; done
+  fi
+  printf '%s' "$status"
 }
 
 header() { sed -n "s/^$2: *//Ip" "$1.h" | tr -d '\r' | tail -n 1; }
@@ -155,10 +168,6 @@ jq -e '(.access_token | type == "string") and (.id_token | type == "string")' "$
 
 if [[ "${KN_GATE_CAPTURE_FD:-}" == 3 ]]; then
   jq -c 'to_entries[] | select(.key == "access_token" or .key == "id_token" or .key == "refresh_token") | {kind:.key,value:.value}' "$WORK/tokens" >&3
-  # Netscape curl cookie jar: refresh cookies may be HttpOnly-prefixed.
-  awk -F '\t' '$6 == "kn_rt" || $6 == "__Secure-kn_rt" {print $7}' "$WORK/jar" | while IFS= read -r cookie; do
-    capture_secret kn_rt "$cookie"
-  done
 fi
 
 echo "identity-token: signed $USERNAME in at $ISSUER with $CLIENT_ID" >&2

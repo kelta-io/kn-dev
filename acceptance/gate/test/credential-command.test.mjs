@@ -23,7 +23,7 @@ test('real subprocess secret pipe registers full PKCE/token/cookie inventory bef
  await fixture(successful,async({directory,inventory,input})=>{
   assert.deepEqual(await mintPublicToken(input),{accessToken:'canary-access',idToken:'canary-id'});
   const values=readFileSync(inventory+'.minted','utf8').split('\n');
-  for(const secret of ['canary-verifier','canary-code','canary-access','canary-id','canary-refresh','cookie+canary','cookie%2Bcanary'])assert(values.includes(secret));
+  for(const secret of ['canary-password','canary-verifier','canary-code','canary-access','canary-id','canary-refresh','cookie+canary','cookie%2Bcanary'])assert(values.includes(secret));
   assert.equal(statSync(inventory+'.minted').mode&0o777,0o600);
   assert(!readdirSync(directory).some(name=>name.includes('.capture-')||name.endsWith('.incomplete')));
  });
@@ -44,5 +44,36 @@ test('bounded capture kills oversized child output without reflecting its conten
  await fixture("head -c 300000 /dev/zero | tr '\\0' x",async({directory,input})=>{
   await assert.rejects(mintPublicToken(input),/public credential fixture failed/);
   assert(readdirSync(directory).some(name=>name.endsWith('.incomplete')));
+ });
+});
+
+test('actual HTTP capture preserves each rotating Set-Cookie even without a curl jar',async()=>{
+ const source=readFileSync(new URL('../../platform/identity-token.sh',import.meta.url),'utf8');
+ const http=source.match(/^http\(\) \{[\s\S]*?^\}/m)?.[0];
+ const capture=source.match(/^capture_secret\(\) \{[\s\S]*?^\}/m)?.[0];
+ assert(http&&capture);
+ const body=`set -euo pipefail
+${capture}
+reach() { printf '%s' "$1"; }
+curl() {
+  local headers='' cookie='login-cookie-canary' url="${'${!#}'}"
+  while (($#)); do if [[ "$1" == -D ]]; then headers="$2"; shift; fi; shift; done
+  [[ "$url" != *token ]] || cookie='rotated-token-cookie-canary'
+  printf 'HTTP/1.1 200 OK\\r\\nSeT-CoOkIe: kn_rt=%s; HttpOnly; Path=/\\r\\n\\r\\n' "$cookie" > "$headers"
+  printf 200
+}
+${http}
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT; HTTP_TIMEOUT=30
+capture_secret verifier canary-verifier; capture_secret code canary-code
+http "$WORK/login" GET http://issuer.invalid/login >/dev/null
+http "$WORK/token" POST http://issuer.invalid/token >/dev/null
+capture_secret access_token canary-access; capture_secret id_token canary-id
+printf '%s\\n' 'ACCESS_TOKEN=canary-access' 'ID_TOKEN=canary-id'
+`;
+ await fixture(body,async({inventory,input})=>{
+  await mintPublicToken(input);
+  const values=readFileSync(inventory+'.minted','utf8').split('\n');
+  assert(values.includes('login-cookie-canary'));
+  assert(values.includes('rotated-token-cookie-canary'));
  });
 });

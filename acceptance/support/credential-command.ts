@@ -17,6 +17,7 @@ export async function mintPublicToken(input: {
     if (!value || Buffer.byteLength(value) > 64 * 1024 || /[\r\n\0]/.test(value) || seen.size >= 64) throw new Error('credential capture limit');
     seen.add(value); registerRunSecret(value); registerRunSecret(encodeURIComponent(value));
   };
+  save(input.password);
   const child = spawn('bash', [input.script ?? path.resolve(process.env.KN_GATE_PLATFORM_DIR ?? path.join(process.cwd(), '../platform'), 'identity-token.sh')], {
     env: {...process.env, ISSUER: input.issuer, USERNAME: input.username, PASSWORD: input.password,
       CLIENT_ID: input.clientId, KN_GATE_CAPTURE_FD: '3'},
