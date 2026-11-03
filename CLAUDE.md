@@ -816,3 +816,11 @@ compiling. The `candidate-metadata` scratch target exports only `cargo-metadata.
 Candidate tooling must compare all Git SourceIDs to the exact source Cargo.lock, alongside
 main ancestry, exact-source CI and OCI provenance. This export alone is not a gate verdict.
 New tags/releases remain held until all Phase 2 work and its full gate are complete.
+
+Phase-selected compose discovery uses each file's top-level `x-kn-phase` minimum (positive
+integer; absent means1). Invalid markers fail closed. Historical released distributions
+default to phase1; source candidates default to phase2 and newly constructed candidates
+record `phase: 2`. Optional explicit distribution `phase` selects its cumulative service
+and infrastructure set. A Phase2 overlay's image variable/literal infrastructure must be
+pinned in that candidate; filtering overlays never permits an unpinned Phase2 service.
+This discovery foundation does not supply the complete Phase2 gate list or acceptance.

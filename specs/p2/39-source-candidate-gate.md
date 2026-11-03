@@ -232,3 +232,14 @@ marked accepted merely because its implementation PR merged.
 Git fixtures: Phase 1 defaults, Phase 2 rejection until its list exists, tracked candidate
 selection, and rejection of untracked/missing/unsafe/symlink paths and invalid phases (R5/R16).
 This is tooling evidence only; no stack or complete Phase 2 gate is exercised by these tests.
+
+### Phase-selected topology inputs
+
+To retain the frozen Phase1 distribution while introducing Notify/Mailpit, use explicit
+Phase2 compose overlays marked `x-kn-phase: 2`. Distribution discovery validates these
+markers and includes all files through the selected phase; source candidates record phase2,
+while historical releases retain their phase1 default. Every selected platform image and
+literal infrastructure image remains mandatory. Phase-aware gate overlay selection and
+distribution/list phase binding must be integrated before this can run the Phase2 gate.
+Regression tests: `scripts/test_distribution_phase.py` exercises historical validation,
+mandatory Phase2 service/infrastructure pins, later-phase isolation and malformed markers.

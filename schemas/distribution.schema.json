@@ -16,6 +16,7 @@
   }],
   "properties": {
     "schema": { "const": 1 },
+    "phase": { "type": "integer", "minimum": 1 },
     "mode": { "const": "source-candidate" },
     "candidate": {
       "type": "object",

@@ -320,21 +320,36 @@ def compose_files(root: Path) -> list[Path]:
     return sorted(root.glob("compose*.yaml")) + sorted((root / "compose").glob("**/*.yaml"))
 
 
-def compose_services(root: Path) -> dict[str, dict[str, Any]]:
-    """`{"<file>": {service: definition}}` for every compose file of the repo."""
+def distribution_phase(data: dict[str, Any]) -> int:
+    """Historical release files are phase1; source candidates default to their phase2 gate."""
+    phase = data.get("phase", 2 if data.get("mode") == "source-candidate" else 1)
+    if type(phase) is not int or phase < 1:
+        raise Problem("distribution phase must be a positive integer")
+    return phase
+
+
+def compose_services(root: Path, phase: int = 1) -> dict[str, dict[str, Any]]:
+    """Actual compose services through phase; validate every explicit minimum-phase marker."""
+    if type(phase) is not int or phase < 1:
+        raise Problem("compose phase must be a positive integer")
     found = {}
     for path in compose_files(root):
         doc = yaml.load(path.read_text(), Loader=_ComposeLoader) or {}
+        minimum = doc.get("x-kn-phase", 1)
+        if type(minimum) is not int or minimum < 1:
+            raise Problem(f"{path.relative_to(root)}: x-kn-phase must be a positive integer")
+        if minimum > phase:
+            continue
         services = doc.get("services") or {}
         found[str(path.relative_to(root))] = {k: v or {} for k, v in services.items()}
     return found
 
 
-def compose_infrastructure(root: Path) -> tuple[dict[str, str], list[str]]:
+def compose_infrastructure(root: Path, phase: int = 1) -> tuple[dict[str, str], list[str]]:
     """The literal images of services that build nothing, by service name, and conflicts."""
     images: dict[str, str] = {}
     problems = []
-    for file, services in compose_services(root).items():
+    for file, services in compose_services(root, phase).items():
         for name, service in services.items():
             image = service.get("image")
             if not isinstance(image, str) or "${" in image or "build" in service:
@@ -345,10 +360,10 @@ def compose_infrastructure(root: Path) -> tuple[dict[str, str], list[str]]:
     return images, problems
 
 
-def compose_build_refs(root: Path) -> dict[str, str]:
+def compose_build_refs(root: Path, phase: int = 1) -> dict[str, str]:
     """`{repo: default ref}` of every git build context (`…/<repo>.git#${VAR:-<ref>}`)."""
     refs = {}
-    for services in compose_services(root).values():
+    for services in compose_services(root, phase).values():
         for service in services.values():
             build = service.get("build")
             context = build.get("context") if isinstance(build, dict) else build
@@ -824,7 +839,8 @@ def catalog_problems(data: dict[str, Any], sources: Sources) -> list[str]:
 def compose_problems(data: dict[str, Any], root: Path) -> list[str]:
     """The compose files run the file's infrastructure images, and read only the image variables
     `env` exports."""
-    infra, problems = compose_infrastructure(root)
+    phase = distribution_phase(data)
+    infra, problems = compose_infrastructure(root, phase)
     for svc, image in infra.items():
         pinned = data["infrastructure"].get(svc)
         if pinned != image:
@@ -833,7 +849,7 @@ def compose_problems(data: dict[str, Any], root: Path) -> list[str]:
         if svc not in infra:
             problems.append(f"infrastructure.{svc}: no compose file runs it")
     exported = {env_name(n) for n in data["services"]}
-    for file, services in compose_services(root).items():
+    for file, services in compose_services(root, phase).items():
         for svc, definition in services.items():
             for var in IMAGE_VAR.findall(str(definition.get("image", ""))):
                 if var not in exported:
@@ -928,7 +944,7 @@ def pin(
             for dep in manifest_deps(sources, service["repo"], service["commit"], service["commit"][:12], service["path"]):
                 if dep.kind == "tag":
                     built_with.setdefault(dep.repo, dep.ref)
-    build_refs = compose_build_refs(root)
+    build_refs = compose_build_refs(root, distribution_phase(current or {}))
     for key, service in services.items():
         if "tag" not in service:
             continue
@@ -947,7 +963,7 @@ def pin(
     found = discover(services, sources)
     if found.problems:
         raise Problem("; ".join(found.problems))
-    infra, infra_problems = compose_infrastructure(root)
+    infra, infra_problems = compose_infrastructure(root, distribution_phase(current or {}))
     if infra_problems:
         raise Problem("; ".join(infra_problems))
 
@@ -965,6 +981,7 @@ def pin(
 
     return {
         "schema": 1,
+        **({"phase": current["phase"]} if current and "phase" in current else {}),
         "name": name or (current or {}).get("name") or "phase-1",
         "services": services,
         "libraries": found.libraries,
