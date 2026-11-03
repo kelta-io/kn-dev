@@ -239,7 +239,7 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
     const definitions = attributes(schema.body).fields;
     const computed = Array.isArray(definitions) ? definitions.filter(isRecord).filter(f => ['total', 'ratio'].includes(String(f.name))) : [];
     expect(computed.length).toBe(2);
-    expect(computed.every(f => f.computed === true && f.returnType === 'NUMBER' && (f.operators === undefined || (Array.isArray(f.operators) && f.operators.length === 0))), 'actual metadata excludes computed query operators').toBe(true);
+    expect(computed.every(f => f.computed === true && f.readOnly === true && f.returnType === 'NUMBER' && Array.isArray(f.operators) && f.operators.length === 0), 'actual metadata excludes computed query operators').toBe(true);
     expect((await api(request, 'GET', `/api/${collection.name}?sort=total`)).status).toBe(400);
     expect((await api(request, 'GET', `/api/${collection.name}?filter[total][eq]=3703703670370368.36`)).status).toBe(400);
   });
