@@ -647,4 +647,18 @@ fn phase_two_notify_and_mailpit_overlays_are_explicit_and_gate_ports_are_closed(
         split["services"]["kn-edge"]["depends_on"]["kn-notify"]["condition"],
         "service_healthy"
     );
+    let released = load("compose.split.yaml");
+    for key in [
+        "DATABASE_URL",
+        "DATABASE_PASSWORD",
+        "NATS_URL",
+        INTERNAL_TOKEN,
+        ENCRYPTION_KEY,
+        PUBLIC_KEYS,
+    ] {
+        assert_eq!(
+            split["services"]["kn-notify"]["environment"][key], released["services"]["kn-core"]["environment"][key],
+            "Notify's dev trust/database differs for {key}"
+        );
+    }
 }
