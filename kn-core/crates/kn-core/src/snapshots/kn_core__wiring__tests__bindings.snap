@@ -25,6 +25,7 @@ fields access ddl-lock-first
 fields normalize user-definitions
 fields defaults user-definitions
 fields validator system-definition-guard
+fields validator picklists
 fields validator user-definitions
 fields validator reference-guard
 fields effect user-definitions
@@ -35,6 +36,11 @@ fields delete-guard user-definitions
 fields delete-effect user-definitions
 fields ownership system-definition-guard
 fields ownership user-definitions
+global-picklists access ddl-lock-first
+global-picklists defaults picklists
+global-picklists validator picklists
+global-picklists validator reference-guard
+global-picklists delete-guard reference-guard
 permissions validator reference-guard
 permissions delete-guard reference-guard
 profile-field-permissions validator unique-natural-key

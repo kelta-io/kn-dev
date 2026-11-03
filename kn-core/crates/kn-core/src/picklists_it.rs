@@ -169,3 +169,33 @@ async fn native_array_filters_match_order_and_null_matrix(pool: PgPoolOptions, c
         assert_eq!(body["errors"][0]["source"]["parameter"], parameter);
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn invalid_new_default_points_at_default_and_rolls_back_definition(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let parent = h
+        .define("tickets", None, json!([{ "name":"notes","type":"STRING" }]), true)
+        .await;
+    let count = outbox_count(&h).await;
+    let (status,body) = h.call(Method::POST,"fields",Some(json!({"data":{
+        "type":"fields",
+        "attributes":{"name":"state","fieldType":"PICKLIST","defaultValue":"missing","picklist":{"values":[{"value":"open"}]}},
+        "relationships":{"collectionId":{"data":{"type":"collections","id":parent.to_string()}}}
+    }}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["errors"][0]["code"], "VALIDATION_FAILED");
+    assert_eq!(body["errors"][0]["source"]["pointer"], "/data/attributes/defaultValue");
+    assert_eq!(outbox_count(&h).await, count);
+    let (status, read) = h
+        .call(
+            Method::GET,
+            &format!("fields?filter[name][eq]=state&filter[collectionId][eq]={parent}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert!(read["data"].as_array().unwrap().is_empty());
+}

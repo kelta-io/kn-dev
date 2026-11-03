@@ -134,6 +134,17 @@ impl Picklist {
         if required && selected.is_empty() {
             return Some("A value is required");
         }
+        let options: BTreeMap<&str, &OptionValue> = self
+            .values
+            .iter()
+            .flatten()
+            .map(|option| (option.value.as_str(), option))
+            .collect();
+        let retained_values: BTreeSet<&str> = match before {
+            Some(Value::Array(values)) if many => values.iter().filter_map(Value::as_str).collect(),
+            Some(Value::String(value)) if !many => std::iter::once(value.as_str()).collect(),
+            _ => BTreeSet::new(),
+        };
         let mut seen = BTreeSet::new();
         for value in selected {
             if value.is_empty() {
@@ -142,18 +153,8 @@ impl Picklist {
             if !seen.insert(value) {
                 return Some("Duplicate picklist selection");
             }
-            let option = self
-                .values
-                .as_ref()
-                .and_then(|options| options.iter().find(|o| o.value == value));
-            let retained = before.is_some_and(|old| {
-                if many {
-                    old.as_array()
-                        .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(value)))
-                } else {
-                    old.as_str() == Some(value)
-                }
-            });
+            let option = options.get(value);
+            let retained = retained_values.contains(value);
             match option {
                 Some(option) if !option.active && !retained => return Some("Inactive option cannot be newly selected"),
                 None if self.restricted.unwrap_or(true) => return Some("Value is not in the picklist"),
@@ -171,10 +172,13 @@ impl Picklist {
         if value.is_null() || value.as_array().is_some_and(Vec::is_empty) {
             return true;
         }
-        let allowed = controller.as_str().and_then(|key| dependency.mapping.get(key));
+        let allowed: Option<BTreeSet<&str>> = controller
+            .as_str()
+            .and_then(|key| dependency.mapping.get(key))
+            .map(|values| values.iter().map(String::as_str).collect());
         let permits = |v: &Value| {
             v.as_str()
-                .is_some_and(|v| allowed.is_some_and(|a| a.iter().any(|a| a == v)))
+                .is_some_and(|v| allowed.as_ref().is_some_and(|a| a.contains(v)))
         };
         match value {
             Value::Array(values) => values.iter().all(permits),

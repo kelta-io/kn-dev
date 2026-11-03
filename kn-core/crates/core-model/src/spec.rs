@@ -231,6 +231,7 @@ pub struct FieldSpec {
     pub enum_values: Option<Vec<String>>,
     /// Picklist source and optional controller whitelist (spec p2/15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "picklist_schema")]
     pub picklist: Option<Value>,
     /// Validation rules over the field type's defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -273,6 +274,14 @@ pub struct FieldSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = r"^[a-z]+/[a-zA-Z0-9.+-]+$"))]
     pub media_type: Option<String>,
+}
+
+// Keep package JSON values on the same published strict options contract as field rows.
+fn picklist_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"anyOf": [
+        {"$ref": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json"},
+        {"type": "null"}
+    ]})
 }
 
 impl FieldSpec {

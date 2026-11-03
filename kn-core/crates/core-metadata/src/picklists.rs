@@ -72,8 +72,34 @@ fn resolve(mut config: Picklist, globals: &BTreeMap<String, Record>) -> Result<P
     Ok(config)
 }
 
+#[derive(Debug)]
+enum ConfigurationError {
+    Source(String),
+    Default(String),
+}
+impl From<String> for ConfigurationError {
+    fn from(value: String) -> Self {
+        Self::Source(value)
+    }
+}
+impl From<&str> for ConfigurationError {
+    fn from(value: &str) -> Self {
+        Self::Source(value.into())
+    }
+}
+impl ConfigurationError {
+    fn is_default(&self) -> bool {
+        matches!(self, Self::Default(_))
+    }
+    fn message(self) -> String {
+        match self {
+            Self::Source(message) | Self::Default(message) => message,
+        }
+    }
+}
+
 /// Checks every source/controller in one collection without scanning or rewriting its records.
-fn collection_error(fields: &[Record], globals: &BTreeMap<String, Record>) -> Result<(), String> {
+fn collection_error(fields: &[Record], globals: &BTreeMap<String, Record>) -> Result<(), ConfigurationError> {
     let mut configs = BTreeMap::new();
     for field in fields {
         let key = text(field, "fieldType").unwrap_or_default();
@@ -99,7 +125,9 @@ fn collection_error(fields: &[Record], globals: &BTreeMap<String, Record>) -> Re
                 field.get("required").and_then(Value::as_bool).unwrap_or(false),
             )
         {
-            return Err(format!("Invalid picklist default: {error}"));
+            return Err(ConfigurationError::Default(format!(
+                "Invalid picklist default: {error}"
+            )));
         }
         configs.insert(text(field, "name").unwrap_or_default().to_owned(), config);
     }
@@ -120,14 +148,22 @@ fn collection_error(fields: &[Record], globals: &BTreeMap<String, Record>) -> Re
         let source = configs
             .get(&dependency.field)
             .ok_or("Controller has no picklist source")?;
-        let exists = |source: &Picklist, value: &str| {
-            source
-                .values
-                .as_ref()
-                .is_some_and(|options| options.iter().any(|o| o.value == value))
-        };
+        let controller_values: BTreeSet<&str> = source
+            .values
+            .iter()
+            .flatten()
+            .map(|option| option.value.as_str())
+            .collect();
+        let dependent_values: BTreeSet<&str> = config
+            .values
+            .iter()
+            .flatten()
+            .map(|option| option.value.as_str())
+            .collect();
         for (key, values) in &dependency.mapping {
-            if !exists(source, key) || values.iter().any(|value| !exists(config, value)) {
+            if !controller_values.contains(key.as_str())
+                || values.iter().any(|value| !dependent_values.contains(value.as_str()))
+            {
                 return Err("Dependency mapping must name existing controller and dependent options; deactivate referenced options instead of removing them".into());
             }
         }
@@ -182,13 +218,7 @@ impl ValidatorHook for Rules {
                 }
                 globals.insert(text(after, "name").unwrap_or_default().to_owned(), after.clone());
             } else {
-                attribute = if before.is_some_and(|old| old.get("picklist") == after.get("picklist"))
-                    && after.get("defaultValue").is_some_and(|v| !v.is_null())
-                {
-                    "defaultValue"
-                } else {
-                    "picklist"
-                };
+                attribute = "picklist";
                 fields.retain(|f| f.get("id") != after.get("id") || after.get("id").is_none());
                 fields.push(after.clone());
             }
@@ -200,7 +230,15 @@ impl ValidatorHook for Rules {
             }
             for fields in by_collection.values() {
                 if let Err(error) = collection_error(fields, &globals) {
-                    return Ok(vec![invalid(attribute, error)]);
+                    let attribute = if context.collection.name() != GLOBAL
+                        && error.is_default()
+                        && before.is_none_or(|old| old.get("defaultValue") != after.get("defaultValue"))
+                    {
+                        "defaultValue"
+                    } else {
+                        attribute
+                    };
+                    return Ok(vec![invalid(attribute, error.message())]);
                 }
             }
             Ok(Vec::new())
