@@ -29,4 +29,9 @@ jobs:
       image: true
       image-name: kn
       image-push: main
-    secrets: inherit
+    # Append a dedicated read-only Notify key without reading or replacing the existing pack.
+    secrets:
+      KN_DEPLOY_KEYS: |
+        ${{ secrets.KN_DEPLOY_KEYS }}
+        kn-notify
+        ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
