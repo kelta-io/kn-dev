@@ -533,3 +533,7 @@ and atomic complete-snapshot publication. Decisions execute under `with_current`
 handles cannot survive as authorization leases. Only startup/config follower lifecycle may call
 mutation methods; runtime wiring, compiler, transactional revision/outbox and gate integration
 remain pending. See `docs/authorization.md`; this increment is not acceptance completion.
+
+P2/14 pins all ten SDK crates to the one preserved green SDK #33 source
+`cf29404a0101a82f5c0e72f8e27c48767fe10bdc` (strict tenant/profile route schema and observed
+follower loss/gap invalidation hook). This is an unreleased commit during the phase-wide hold.
