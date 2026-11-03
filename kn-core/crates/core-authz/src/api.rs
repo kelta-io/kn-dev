@@ -22,6 +22,8 @@
 //! `TENANT_NOT_FOUND`), except the tenant view, which takes any assertion for the URL's tenant,
 //! with or without `sub` ([`Authenticator::tenant`]): the client reads it before sign-in.
 
+use std::sync::Arc;
+
 use axum::body::Bytes;
 use axum::extract::{FromRef, Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
