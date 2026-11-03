@@ -28,6 +28,7 @@ on:
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
+      - .github/actions/verify-candidate-source/**
       - .github/workflows/distribution.yml
       - .github/workflows/gate.yml
   push:
@@ -48,6 +49,7 @@ on:
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
+      - .github/actions/verify-candidate-source/**
       - .github/workflows/distribution.yml
       - .github/workflows/gate.yml
 
