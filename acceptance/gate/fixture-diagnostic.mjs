@@ -9,6 +9,13 @@ export function classifyFixtureFailure(text) {
     ['the stack origin ', 'stack-origin'],
     ['first access: tenants ', 'tenant-first-access'],
     ['platform settings: ', 'platform-settings'],
+    ['setting value identity.direct-login.enabled', 'setting-direct-login'],
+    ['setting value notify.smtp.host', 'setting-smtp-host'],
+    ['setting value notify.smtp.port', 'setting-smtp-port'],
+    ['setting value notify.smtp.tls', 'setting-smtp-tls'],
+    ['setting value notify.from.address', 'setting-smtp-from'],
+    ['setting value edge.cors.allowed-origin-patterns', 'setting-edge-cors'],
+    ['setting value identity.clients', 'setting-identity-clients'],
     ['expired token: ', 'expired-token'],
     ['the body-refresh client ', 'refresh-client'],
     ['tenant gate-a: ', 'tenant-users'],
@@ -21,7 +28,10 @@ export function classifyFixtureFailure(text) {
       if (line.startsWith('fixtures: ' + prefix)) stage = value;
     }
   }
-  let category = /(?:error while interpolating|required variable|variable .* is not set)/i.test(text) ? 'compose-environment'
+  let category = /Authorization unavailable|authorization snapshot unavailable/i.test(text) ? 'authorization-unavailable'
+    : /Insufficient permissions/i.test(text) ? 'insufficient-permissions'
+    : /Access denied/.test(text) ? 'access-denied'
+    : /(?:error while interpolating|required variable|variable .* is not set)/i.test(text) ? 'compose-environment'
     : /(?:Cannot connect to the Docker daemon|permission denied.*docker.sock)/i.test(text) ? 'docker-transport'
     : /(?:Could not resolve host|Failed to connect)/i.test(text) ? 'network'
     : /no .* container: start the test stack/.test(text) ? 'bootstrap-container'

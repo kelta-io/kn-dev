@@ -163,6 +163,7 @@ api() {
 # resource (kn-dev spec p2/40 → Settings), PATCHed when one is stored, else POSTed.
 put_setting() {
   local status id
+  step "setting value $1"
   status="$(api platform "$WORK/values" GET "$PLATFORM_BASE" \
     "/api/admin/setting-values?filter%5Bkey%5D=$1&filter%5Bscope%5D=platform")"
   [[ "$status" == 200 ]] || die "GET the platform value of $1 answered $status $(errors_of "$WORK/values")"

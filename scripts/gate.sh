@@ -518,6 +518,12 @@ EOF
       docker logs --timestamps "$c" > "/out/logs/$c.log" 2>&1 || true
     done' || say "the container logs are incomplete"
 
+  if ((failed)); then
+    # Only fixed authorization reasons/counters and numeric state leave an unscanned run.
+    in_runner "$(limit verdict)" -- node acceptance/gate/authz-diagnostic.mjs \
+      >"$dir/authorization-diagnostic.json" || true
+  fi
+
   say "$topology run $run: secret scan"
   local scan=0
   if timeout -k 30 "$(limit verdict)" docker exec "$RUNNER" test -f "$SECRETS"; then
