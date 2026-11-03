@@ -1,0 +1,19 @@
+// P2/14 generation template. Collection identities are UUID entity ids, not source text.
+// Every metadata name maps injectively to c_ + lowercase hex(UTF-8 name), including all
+// bytes; no normalization, punctuation removal or untrusted source interpolation.
+// The compiler adds one resource entity type per served collection using that encoding.
+// This minimal example serves the metadata collection name "items" as c_6974656d73.
+entity Tenant;
+entity Group;
+entity Share = { target: Group };
+entity Profile = { tenant: Tenant };
+entity User in [Group] = { tenant: Tenant, profile: Profile };
+entity c_6974656d73 = { tenant: Tenant };
+action "read", "create", "edit", "delete" appliesTo {
+  principal: [User],
+  resource: [c_6974656d73],
+  context: {},
+};
+// Group membership and shares are empty; no policies grant through either relation.
+// Policy literals and entities use Cedar's typed AST/JSON constructors. No record field
+// attributes are exposed. Strict validation and zero diagnostic errors are mandatory.

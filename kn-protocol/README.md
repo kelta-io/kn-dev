@@ -138,3 +138,12 @@ from `schemas/config/types/`. UI manifest read projections are generated from th
 schemas, allowing null for unset optional attributes as the record API does.
 `AdminSettingValue` is the separate admin API projection across tenant/tier/platform scopes;
 it retains its admin write/document envelopes and is not the tenant-only collection contract.
+
+P2/14 defines `cedar/record.cedarschema` (generation template and injective name encoding)
+and `schemas/internal/tenant-edge-route-policies.v1.schema.json`, served only internally with
+required `minGeneration`. Tenant generations are transactional `authz_revision` values,
+invalidated by `kn.config.authz-generations.changed.<tenantId>`. Platform and tenant admission
+both apply; current snapshot profile grants replace cached permission names. Principal binding
+and follower epochs prevent stale replies from reopening admission. See the approved
+[record authorization spec](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/14-cedar-record-authz.md).
+This is a contract delivery, not a claim that the implementation or acceptance gate passes.

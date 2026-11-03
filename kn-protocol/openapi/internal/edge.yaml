@@ -8,7 +8,7 @@ info:
   description: |
     Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
     `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
-    401 with no body. Both answers are read from core's platform tables in one `PlatformTx`;
+    401 with no body. The two platform answers are read from core's platform tables in one `PlatformTx`;
     `kn migrate` is their only writer in Phase 1.
 paths:
   /internal/edge-routes:
@@ -39,6 +39,42 @@ paths:
               schema: { $ref: '../../schemas/internal/edge-route-policies.v1.schema.json' }
         '401':
           description: A missing or wrong internal token.
+  /internal/tenants/{tenantId}/edge-route-policies:
+    get:
+      operationId: getTenantEdgeRoutePolicies
+      description: |
+        P2/14 tenant snapshot compiled by Core from one repeatable-read tenant transaction.
+        Loaded at startup and only by config handlers thereafter; no per-request RPC.
+        Both the platform and matching tenant policies must allow. Use authenticated principal
+        tenant/user/profile identity and current snapshot system grants, including API_ACCESS
+        and route-specific permission. Null, unknown or foreign profiles deny. Any Cedar
+        diagnostic, unexpected residual, mismatched tenant, older generation or obsolete
+        follower epoch denies. No platform-only or last-good fallback. Follower loss/gap
+        immediately invalidates snapshots at its observed health transition.
+      security:
+        - internalToken: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: minGeneration
+          in: query
+          required: true
+          description: Minimum durable committed tenant authorization revision accepted by the caller.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+      responses:
+        '200':
+          description: Complete usable snapshot at least minGeneration.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/tenant-edge-route-policies.v1.schema.json' }
+        '401':
+          description: Missing or wrong internal token.
+        '404':
+          description: Unknown tenant.
+        '503':
+          description: No usable matching registry and authorization snapshot at the requested revision.
 components:
   securitySchemes:
     internalToken:

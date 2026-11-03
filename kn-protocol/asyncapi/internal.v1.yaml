@@ -56,7 +56,7 @@ channels:
         $ref: '#/components/messages/recordChanged'
   configChangedTenant:
     address: kn.config.{collection}.changed.{tenantId}
-    description: One per committed write to a tenant's `config` collection row. Stream `KN_CONFIG` (24 h, 2 min). Subscribe to `kn.config.<collection>.>` to receive tenant and platform events of one name.
+    description: One per committed write to a tenant's `config` collection row. P2/14 also emits internal `authz-generations` on `kn.config.authz-generations.changed.{tenantId}`, with recordId equal to tenantId and required version equal to the committed tenant authz_revision. Relevant API/package/apply/cascade writes bump once per transaction and enqueue in the same transactional outbox. Revisions are JSON-safe nonnegative integers; rollback emits nothing. Duplicate and out-of-order deliveries take the maximum revision; follower loss/gap invalidates admission until authoritative resync. Stream `KN_CONFIG` (24 h, 2 min). Subscribe to `kn.config.<collection>.>` to receive tenant and platform events of one name.
     parameters:
       collection:
         description: The collection name, for example `setting-values` (spec p1/04; a tenant value changed), `tenants` (a tenant row changed, its status, name or edition; spec p1/06) or `profile-system-permissions` (a profile's system permissions changed; spec p1/06).
