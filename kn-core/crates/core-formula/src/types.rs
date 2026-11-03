@@ -132,14 +132,16 @@ pub(crate) fn analyze(ast: &Ast, schema: Option<&FieldSchema>) -> Result<Inferre
                     }
                     BinOp::Gt | BinOp::Ge | BinOp::Lt | BinOp::Le => {
                         if strict {
-                            let compatible = match (left.kind, right.kind) {
-                                (T::Json, _) | (_, T::Json) => false,
-                                (T::Null, _) | (_, T::Null) => true,
-                                (T::Boolean, T::Boolean) => true,
-                                (T::Number, T::Number | T::Text) | (T::Text, T::Number) => true,
-                                (T::Text | T::Date | T::Datetime, T::Text | T::Date | T::Datetime) => true,
-                                _ => false,
-                            };
+                            let compatible = !matches!((left.kind, right.kind), (T::Json, _) | (_, T::Json))
+                                && matches!(
+                                    (left.kind, right.kind),
+                                    (T::Null, _)
+                                        | (_, T::Null)
+                                        | (T::Boolean, T::Boolean)
+                                        | (T::Number, T::Number | T::Text)
+                                        | (T::Text, T::Number)
+                                        | (T::Text | T::Date | T::Datetime, T::Text | T::Date | T::Datetime)
+                                );
                             if !compatible {
                                 return Err(type_error());
                             }

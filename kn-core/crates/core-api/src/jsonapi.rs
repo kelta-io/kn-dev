@@ -233,10 +233,13 @@ mod tests {
     #[test]
     fn resource_shape() {
         let value = record(&gadgets(), &stored(), None, &links()).unwrap();
-        // Key order depends on serde_json's `preserve_order`, which another crate may enable.
-        insta::with_settings!({ sort_maps => true }, {
-            insta::assert_json_snapshot!(value);
-        });
+        let wire = serde_json::to_string(&value).unwrap();
+        assert!(!wire.contains("$serde_json::private::Number"));
+        let wire_value: Value = serde_json::from_str(&wire).unwrap();
+        assert_eq!(wire_value, value, "wire JSON preserves exact numeric values");
+        assert_eq!(wire_value["attributes"]["size"].as_u64(), Some(3));
+        // Snapshot actual sorted wire JSON, bypassing Insta's private Number token visitor.
+        insta::assert_snapshot!(core_model::canonical::to_canonical_pretty(&wire_value));
         assert!(value["attributes"].get("token").is_none());
         let sparse: BTreeSet<String> = ["name".to_owned()].into();
         let value = record(&gadgets(), &stored(), Some(&sparse), &links()).unwrap();

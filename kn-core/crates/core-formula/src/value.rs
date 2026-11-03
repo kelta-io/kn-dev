@@ -76,9 +76,9 @@ impl Value {
 
 /// Parse the lossless JSON lexical representation without a binary floating-point hop.
 pub(crate) fn json_number_to_decimal(n: &serde_json::Number) -> Result<Decimal> {
-    let text = n.to_string();
-    Decimal::from_str_exact(&text)
-        .or_else(|_| Decimal::from_scientific(&text))
+    let text = n.as_str();
+    Decimal::from_str_exact(text)
+        .or_else(|_| Decimal::from_scientific(text))
         .map_err(|_| FormulaError::overflow())
 }
 

@@ -301,6 +301,9 @@ struct TypedFields<'a> {
 impl Fields for TypedFields<'_> {
     fn get_bounded(&self, name: &str, budget: &mut crate::limits::Budget) -> crate::error::Result<Value> {
         match self.values.get(name) {
+            Some(Json::Number(number)) => {
+                budget.work(number.as_str().len())?;
+            }
             Some(Json::String(text)) => {
                 budget.work(text.len())?;
                 budget.output(text.len())?;

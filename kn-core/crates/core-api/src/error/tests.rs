@@ -148,10 +148,17 @@ async fn envelope_per_code() {
             assert_eq!(e.get("source").is_none(), e["meta"].get("path").is_some(), "{name}");
         }
     }
-    // Key order depends on serde_json's `preserve_order`, which another crate may enable.
-    insta::with_settings!({ sort_maps => true }, {
-        insta::assert_json_snapshot!(Value::Object(rendered));
-    });
+    let value = Value::Object(rendered);
+    let wire = serde_json::to_string(&value).unwrap();
+    assert!(!wire.contains("$serde_json::private::Number"));
+    let wire_value: Value = serde_json::from_str(&wire).unwrap();
+    assert_eq!(wire_value, value, "wire JSON preserves exact numeric values");
+    for entry in wire_value.as_object().unwrap().values() {
+        assert!(entry["status"].is_number(), "HTTP status remains a wire number");
+    }
+    // Insta's intermediate serializer treats arbitrary-precision Number's private token as
+    // an object. Compare actual canonical wire JSON against the unchanged snapshot instead.
+    insta::assert_snapshot!(core_model::canonical::to_canonical_pretty(&wire_value));
 }
 
 /// C26: every code this API answers has its wording, and no wording is unused.

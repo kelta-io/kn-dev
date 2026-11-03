@@ -22,7 +22,7 @@ use crate::value::{Fields, Value};
 pub(crate) enum FnRef {
     Builtin(Builtin),
     /// A host-registered function, called through [`Host`] by its canonical (upper-case) name.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     Host {
         name: Arc<str>,
         min_args: usize,
@@ -37,7 +37,7 @@ pub(crate) trait Resolver {
 /// Calls host-registered functions at evaluation time (Rust closures natively, JS functions in
 /// the browser). Not stored in the evaluator, so it need not be `Send`.
 pub(crate) trait Host {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     fn call(&self, name: &str, args: &[Value], env: &Env) -> Result<Value>;
 }
 
@@ -45,7 +45,7 @@ pub(crate) trait Host {
 pub(crate) struct NoHost;
 
 impl Host for NoHost {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     fn call(&self, name: &str, _args: &[Value], _env: &Env) -> Result<Value> {
         Err(FormulaError::new(
             ErrorKind::UnknownFunction,
@@ -104,7 +104,7 @@ impl Program {
                     Some(FnRef::Builtin(b)) if args.len() < b.min_args() => {
                         return Err(b.arity_error());
                     }
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "conformance"))]
                     Some(FnRef::Host { min_args, .. }) if args.len() < min_args => {
                         return Err(FormulaError::new(
                             ErrorKind::Arity,
@@ -129,7 +129,7 @@ impl Program {
         Ok(c.p)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     pub(crate) fn run(&self, fields: &dyn Fields, env: &Env, host: &dyn Host, regexes: &RegexCache) -> Result<Value> {
         self.run_bounded(fields, env, host, regexes, crate::limits::Limits::default())
     }
@@ -206,7 +206,7 @@ impl Program {
                     let at = stack.len() - argc as usize;
                     let result = match &self.funcs[func as usize] {
                         FnRef::Builtin(b) => b.call_bounded(&stack[at..], env, regexes, &mut budget)?,
-                        #[cfg(test)]
+                        #[cfg(any(test, feature = "conformance"))]
                         FnRef::Host { name, .. } => _host.call(name, &stack[at..], env)?,
                     };
                     stack.truncate(at);

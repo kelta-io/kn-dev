@@ -31,7 +31,7 @@ use crate::value::Value;
 
 /// Maximum nesting of parentheses / function calls. Long flat chains (`a + b + … `) are not
 /// nesting and are unlimited.
-#[cfg(test)]
+#[cfg(any(test, feature = "conformance"))]
 pub(crate) const MAX_DEPTH: u32 = 512;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -267,7 +267,7 @@ fn precedence(op: BinOp) -> u8 {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "conformance"))]
 pub(crate) fn parse(src: &str) -> Result<Ast> {
     parse_with_limit(src, MAX_DEPTH)
 }

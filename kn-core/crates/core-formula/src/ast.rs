@@ -7,13 +7,13 @@
 
 use std::sync::Arc;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "conformance"))]
 use serde_json::{Map, Value as Json};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "conformance"))]
 use crate::error::{ErrorKind, FormulaError, Result};
 use crate::value::Value;
-#[cfg(test)]
+#[cfg(any(test, feature = "conformance"))]
 use crate::value::{decimal_to_json, json_number_to_decimal};
 
 pub(crate) type NodeId = u32;
@@ -43,7 +43,7 @@ pub(crate) enum BinOp {
 }
 
 impl BinOp {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     pub(crate) fn symbol(self) -> &'static str {
         match self {
             BinOp::Add => "+",
@@ -91,7 +91,7 @@ pub(crate) enum UnOp {
 }
 
 impl UnOp {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     pub(crate) fn symbol(self) -> &'static str {
         match self {
             UnOp::Neg => "-",
@@ -137,7 +137,7 @@ impl Ast {
     }
 
     /// Tree depth, computed without recursion (children precede parents in the arena).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     pub(crate) fn depth(&self) -> u32 {
         let mut d = vec![0u32; self.nodes.len()];
         for (i, n) in self.nodes.iter().enumerate() {
@@ -154,7 +154,7 @@ impl Ast {
     /// The `@kelta/formula` JSON shape: `{kind:'literal',value}`, `{kind:'fieldRef',fieldName}`,
     /// `{kind:'binaryOp',operator,left,right}`, `{kind:'unaryOp',operator,operand}`,
     /// `{kind:'functionCall',functionName,arguments}`.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     pub(crate) fn to_ts_json(&self) -> Result<Json> {
         if self.depth() > 512 {
             return Err(FormulaError::new(ErrorKind::Limit, "AST too deep to export as JSON"));
@@ -164,7 +164,7 @@ impl Ast {
 
     /// Builds the JSON by moving owned subtrees into maps. (`json!` would `to_value(&subtree)`
     /// every interpolated child, deep-cloning it: O(nodes × depth), 19 ms for a 200-deep IF.)
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     fn node_json(&self, id: NodeId) -> Json {
         let obj = |pairs: Vec<(&str, Json)>| Json::Object(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
         match self.node(id) {
@@ -199,7 +199,7 @@ impl Ast {
     }
 
     /// Reads a TS-shaped AST (for `evaluateAst` / `extractFieldRefs(ast)` parity).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "conformance"))]
     pub(crate) fn from_ts_json(j: &Json) -> Result<Ast> {
         let mut nodes = Vec::new();
         let root = push_json(&mut nodes, j, 0)?;
@@ -207,12 +207,12 @@ impl Ast {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "conformance"))]
 fn bad(msg: &str) -> FormulaError {
     FormulaError::new(ErrorKind::Syntax, format!("Invalid AST: {msg}"))
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "conformance"))]
 fn push_json(nodes: &mut Vec<Node>, j: &Json, depth: u32) -> Result<NodeId> {
     if depth > 512 {
         return Err(FormulaError::new(ErrorKind::Limit, "AST too deep"));

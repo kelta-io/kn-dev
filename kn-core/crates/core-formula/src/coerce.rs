@@ -38,13 +38,8 @@ pub(crate) fn to_number(v: &Value) -> Result<Decimal> {
     match v {
         Value::Null => Ok(Decimal::ZERO),
         Value::Number(d) => Ok(*d),
-        Value::Text(s) => {
-            parse_number_text(s).ok_or_else(|| FormulaError::type_err(format!("Cannot convert to number: {s}")))
-        }
-        other => Err(FormulaError::type_err(format!(
-            "Cannot convert to number: {}",
-            to_text(other)
-        ))),
+        Value::Text(s) => parse_number_text(s).ok_or_else(|| FormulaError::type_err("Cannot convert value to number")),
+        _ => Err(FormulaError::type_err("Cannot convert value to number")),
     }
 }
 
