@@ -10,4 +10,9 @@ jobs:
     uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
     with:
       image: false
-    secrets: inherit
+    # Append a dedicated read-only Core key without reading or replacing the SDK key pack.
+    secrets:
+      KN_DEPLOY_KEYS: |
+        ${{ secrets.KN_DEPLOY_KEYS }}
+        kn-core
+        ${{ secrets.KN_CORE_DEPLOY_KEY }}
