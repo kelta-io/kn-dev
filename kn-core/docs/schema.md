@@ -339,7 +339,10 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary, segments)`), in order
 `metadata/system/collections/components.json` declares the tenant-scoped `component` table as
 read-only config with natural key `key`, display field `displayName` and no read permission
 beyond API access. Its descriptor rows come from kn-shell's generated catalog via kn-protocol,
-installed as core-owned package records into each tenant. The generic record API serves lists,
+installed as core-owned package records into each tenant. The 69-entry source cohort is Shell
+`d134022e6140487fca7af391847c6bddaf534865`, copied through Protocol
+`e3511a1eb69566307b9c6b769b6b923a4109d0bf`; it includes the formula editor and current field
+control/value descriptors. The generic record API serves lists,
 filters, sorting and detail; API writes are refused before the access/write stages.
 
 JSON fields reference fragments of the embedded `component.v1` contract. Generated config
