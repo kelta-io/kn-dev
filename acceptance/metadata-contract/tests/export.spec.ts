@@ -102,12 +102,27 @@ test.describe('config tree export', forSlice('p2/20'), () => {
     expect(result.files.some(f => f.path === 'config-tree.json')).toBe(true);
   });
 
-  test('a collection root follows registered dependants and references use natural keys', async ({ request }) => {
+  test('collection selection follows directed closure without shared-dependency fanout', async ({ request }) => {
     const name = uniqueName();
     const id = await createCollection(request, name);
+    const unrelatedName = uniqueName();
+    const unrelated = await createCollection(request, unrelatedName);
+    const sharedName = uniqueName();
+    const shared = await call(request, 'POST', '/api/global-picklists', { data: {
+      type: 'global-picklists', attributes: { name: sharedName, displayName: 'Shared export fixture', values: [{ value: 'open', label: 'Open' }], restricted: true },
+    } });
+    expect(shared.status, 'real shared tenant dependency').toBe(201);
+    const sharedId = isRecord(shared.body.data) ? String(shared.body.data.id) : '';
     try {
       await createField(request, id, { name: 'title', fieldType: 'STRING' });
-      const result = await exportConfig(request, { roots: [{ type: 'collections', key: name }], closure: 'both' });
+      await createField(request, unrelated, { name: 'title', fieldType: 'STRING' });
+      for (const owner of [id, unrelated]) {
+        await createField(request, owner, { name: 'state', fieldType: 'PICKLIST', picklist: { global: sharedName } });
+      }
+      const result = await exportConfig(request, { roots: [{ type: 'collections', key: name }], closure: 'dependants-with-dependencies' });
+      expect(result.entries.some(e => e.type === 'collections' && e.key === unrelatedName), 'shared catalog dependency must not fan out to unrelated collection').toBe(false);
+      expect(result.entries.some(e => e.type === 'fields' && e.key.startsWith(`${unrelatedName}.`))).toBe(false);
+      expect(result.entries.some(e => e.type === 'global-picklists' && e.key === sharedName), 'include shared inTree dependency without unrelated reverse consumers').toBe(true);
       const field = result.entries.find(e => e.type === 'fields' && e.key === `${name}.title`);
       expect(Boolean(field)).toBe(true);
       const file = result.files.find(f => f.path === field?.file);
@@ -115,7 +130,11 @@ test.describe('config tree export', forSlice('p2/20'), () => {
       const content: unknown = JSON.parse(file.content);
       expect(isRecord(content) && content.collectionId === name, 'physical reference exported by declared natural key').toBe(true);
       expect(isRecord(content) && Object.hasOwn(content, 'id')).toBe(false);
-    } finally { await dropCollection(request, id); }
+    } finally {
+      await dropCollection(request, unrelated);
+      await dropCollection(request, id);
+      expect((await call(request, 'DELETE', `/api/global-picklists/${sharedId}`)).status).toBe(204);
+    }
   });
 
   test('excluded types remain excluded from collection closure', async ({ request }) => {
@@ -199,8 +218,8 @@ test.describe('config tree export', forSlice('p2/20'), () => {
       const file = result.files.find(f => f.path === entry?.file);
       if (!file) throw new Error('setting item file missing');
       const base: unknown = JSON.parse(file.content);
-      expect(isRecord(base) && Object.hasOwn(base, 'value'), 'environment subtree omitted rather than null in base').toBe(false);
-      const overlay = result.files.find(f => f.path === 'environments/acceptance.json');
+      expect(isRecord(base) ? base.value : null, 'original env array is replaced by exact position-preserving file marker').toEqual({ $knEnv: '/value' });
+      const overlay = result.files.find(f => f.path === 'environments/e~acceptance.json');
       if (!overlay) throw new Error('selected environment overlay missing');
       const document: unknown = JSON.parse(overlay.content);
       const entries = isRecord(document) && Array.isArray(document.entries) ? document.entries.filter(isRecord) : [];

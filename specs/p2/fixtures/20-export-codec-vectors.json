@@ -1,0 +1,163 @@
+{
+  "status": "Draft20 file-representation vectors; no runtime implementation or test pass",
+  "paths": [
+    {
+      "type": "profiles",
+      "key": "abc",
+      "path": "profiles/k~abc.json"
+    },
+    {
+      "type": "profiles",
+      "key": "A/B..%con",
+      "path": "profiles/k~%41%2F%42%2E%2E%25con.json"
+    },
+    {
+      "type": "profiles",
+      "key": "😀",
+      "path": "profiles/k~%F0%9F%98%80.json"
+    },
+    {
+      "type": "profiles",
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacon",
+      "path": "profiles/k~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/k~con/item.json"
+    },
+    {
+      "type": "profiles",
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA",
+      "path": "profiles/k~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/k~%41/item.json"
+    }
+  ],
+  "overlays": [
+    {
+      "name": "array-element",
+      "logical": {
+        "value": [
+          "stable",
+          "private-origin",
+          null
+        ]
+      },
+      "annotations": [
+        "/value/1"
+      ],
+      "base": {
+        "value": [
+          "stable",
+          {
+            "$knEnv": "/value/1"
+          },
+          null
+        ]
+      },
+      "entries": [
+        {
+          "pointer": "/value/1",
+          "value": "private-origin"
+        }
+      ]
+    },
+    {
+      "name": "marked-null",
+      "logical": {
+        "value": [
+          "stable",
+          null
+        ]
+      },
+      "annotations": [
+        "/value/1"
+      ],
+      "base": {
+        "value": [
+          "stable",
+          {
+            "$knEnv": "/value/1"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "pointer": "/value/1",
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "outermost-array",
+      "logical": {
+        "value": [
+          "stable",
+          "private-origin",
+          null
+        ]
+      },
+      "annotations": [
+        "/value",
+        "/value/1"
+      ],
+      "base": {
+        "value": {
+          "$knEnv": "/value"
+        }
+      },
+      "entries": [
+        {
+          "pointer": "/value",
+          "value": [
+            "stable",
+            "private-origin",
+            null
+          ]
+        }
+      ]
+    },
+    {
+      "name": "literal-outside-annotation",
+      "logical": {
+        "value": {
+          "$knEnv": "/not-an-annotation"
+        }
+      },
+      "annotations": [],
+      "base": {
+        "value": {
+          "$knEnv": "/not-an-annotation"
+        }
+      },
+      "entries": []
+    },
+    {
+      "name": "root-environment",
+      "logical": {
+        "name": "portable",
+        "value": "private-origin"
+      },
+      "annotations": [
+        ""
+      ],
+      "base": {
+        "$knEnv": ""
+      },
+      "entries": [
+        {
+          "pointer": "",
+          "value": {
+            "name": "portable",
+            "value": "private-origin"
+          }
+        }
+      ]
+    }
+  ],
+  "rejections": [
+    "duplicate env pointer",
+    "missing overlay entry",
+    "unknown overlay entry",
+    "array insertion/removal during hydrate",
+    "split percent escape",
+    "noncanonical percent spelling",
+    "malformed UTF8",
+    "unprefixed later key chunk",
+    "casefold path collision"
+  ]
+}

@@ -62,13 +62,23 @@ are explicit requirements, not silently copied unedited package rows. External r
 must pass the same current metadata disclosure rules.
 
 Item paths: `<type>/k~<encoded-key>.json`. Encoding preserves lowercaseASCII/digits/underscore/
-hyphen, percent-encodes all other UTF8 bytes (including uppercase, dot, slash and percent),
-uppercase hex, no Unicode normalization. Prefix avoids platform device-name aliases; encoding
-uppercase prevents case-insensitive-filesystem aliases. Long names use reversible≤180-byte
-encoding-atom chunks as directories with final `item.json`; no hashed item key substitutes.
-Protocol vectors must specify the exact chunk algorithm and maximum path/depth before approval.
-Paths are forward-slash relative and manifest-unique; CLI rejects traversal, duplicate/casefold
-aliases, symlinks and unsupported filesystem/path limits before publishing a destination.
+hyphen, percent-encodes every other UTF8 byte (including uppercase, dot, slash and percent)
+as uppercase `%HH`, without Unicode normalization. Encode one Unicode scalar to UTF8 bytes
+then concatenate the byte tokens; never decode a percent sign a second time. Greedily group
+whole one-character or three-character `%HH` tokens into maximal chunks of≤180 ASCII bytes.
+One chunk uses the short path above. Multiple chunks use
+`<type>/k~<chunk1>/k~<chunk2>/.../k~<chunkN>/item.json`: **every directory chunk** has the prefix,
+so a later chunk equal to `con`, `aux` or `lpt1` is never a Windows device alias. Decode by
+concatenating ordered chunk payloads then percent-decoding once; no hashed item key substitutes.
+Reject any noncanonical alternative spelling, malformed UTF8 or split escape atom. Type
+directory names must also pass the format's portable reserved-name validation; test every
+registered type. Overlay leaf uses `environments/e~<encoded-label>.json` for the same alias
+reason. Proposed format bounds:≤4096 path bytes and64 key chunks; an unrepresentable selection
+fails as a whole before output, not truncation/hash substitution. Independent review must prove
+all currently registered natural-key domains fit these bounds and define the error for future
+types that do not. CLI preflights its supported filesystem limits, relative paths, unique and
+case-fold-unique names, symlinks and traversal before publishing a destination. Protocol vectors
+must include multibyte Unicode, escape/chunk boundaries and device-name payloads in later chunks.
 
 Recommend declarative `sidecar:{extension}` on authoritative string field/subschema metadata,
 published as `x-kn-sidecar:{extension}`. Extension is bounded lowercasealphanumeric and seeded
@@ -80,14 +90,32 @@ Use the same declared annotation through schema-from. Reject collision/unexpecte
 missing or unlisted sidecars. Annotate actual readers' authored template/formula/Cedar content
 in their producer definitions; do not label every long string or invent future types.
 
-`environments/<encoded-label>.json` contains a closed `{"entries":[...]}` object of sorted entries `{type,key,pointer,value}` with
-RFC6901 pointers. Default label `default`; explicit name is operator input, not inferred tenant
-identity. Select outermost matching x-kn-env subtree so overlapping annotations cannot duplicate
-or conflict; remove the exact base property rather than insert null. Environment extraction
-precedes sidecar externalization; the same sidecar codec can apply to overlay values. Overlay
-pointer application cannot create arbitrary absent structures or duplicate entries. Manifest
-marks intentionally incomplete base items and required overlay. Rehydrated base+selected overlay
-must equal the original08 content, without array index shifts or lost null/presence.
+`environments/e~<encoded-label>.json` is a closed `{"entries":[...]}` object of sorted
+`{type,key,pointer,value}` entries with RFC6901 pointers. Default label `default`; explicit
+name is operator input, not inferred tenant identity. Select only outermost matching x-kn-env
+subtrees. Replace each original subtree with the exact closed **file-form placeholder**
+`{"$knEnv":"<that exact pointer>"}` in base, for object properties, array elements and the root
+(pointer emptystring) alike. The original value is absent from base; its structural position
+remains, so arrays never shift and object presence is never guessed. A null original value is
+stored as null in the overlay, not confused with an absent slot. No unmarked sibling is moved.
+
+Example: logical `{"values":["stable","private-origin",null]}` with only index1 annotated
+becomes `{"values":["stable",{"$knEnv":"/values/1"},null]}` plus the one overlay entry at
+`/values/1`. This does not move the stable sibling or erase the unannotated null. Multiple
+marked indices retain their original indices. An annotation on the whole values array selects
+that outer array once; no conflicting descendant entries are created.
+
+Hydration validates the closed file representation/manifest first; requires a one-to-one match
+between declared env placeholders and overlay entries for each selected item; replaces only
+those exact existing positions once; resolves declared sidecars (including within overlay
+payloads); then validates the logical08 item schema and natural key. It never appends/inserts
+array elements, materializes absent arbitrary object paths, applies duplicate pointers or
+recursively treats an authored marker-shaped object outside a declared annotation as a marker.
+An authored marker-shaped JSON value inside an env subtree is stored as ordinary overlay data
+and restored once, not interpreted recursively. Environment extraction precedes sidecar
+externalization. Rehydrated files equal the original08 content exactly, including empty
+containers, array order, nested null and property presence.08's original top-level null-elision
+is retained; no raw-database null/absence distinction is invented.
 
 Canonical digest is SHA256 over a versioned domain and sorted length-prefixed `(path,UTF8bytes)`
 for all emitted files including manifest; no self digest inside manifest. API resource id is
@@ -97,13 +125,29 @@ transport headers do not enter the digest.
 ### Proposed API and CLI
 
 `POST /api/admin/config/exports` receives JSON:API `data.type:config-exports`, no client id;
-attributes `{environment?:string, roots?:[{type,key}], closure?:exact|dependencies|dependants|both,
+attributes `{environment?:string, roots?:[{type,key}], closure?:exact|dependencies|dependants|dependants-with-dependencies,
 excludeTypes?:string[]}`. Omitted roots=whole tree; roots[] = intentional empty; explicit roots
-defaultclosure exact; whole tree rejects nonsensical closure overrides. A collection-focused
-job uses a collection natural-key root with closure both; it follows registered graph edges
-rather than Java-specific collectionNames/type lists. Excluded/non-tree dependencies remain
-explicit requirements. This changes selection shape intentionally; assess reverse-edge closure
-against cycles and independent UI/menu/jobs so it doesn't unexpectedly export the whole tenant.
+defaultclosure exact; an existing but non-inTree explicit root fails with a reviewed
+ROOT_NOT_EXPORTABLE client error rather than ignoring it or exporting personal/package content; whole tree rejects nonsensical closure overrides. A collection-focused
+job uses a collection natural-key root with `dependants-with-dependencies`: first take reverse
+transitive closure from explicit roots; freeze that set; then add its forward dependency
+closure. **Never restart reverse traversal from added dependencies.** Traverse selected inTree
+nodes; non-tree dependencies become explicit authorized external requirements and are not
+reverse-traversal bridges. Exact/dependencies/dependants modes mean only their named directed
+phase. Excludes are applied explicitly; removed dependencies remain requirements. This preserves
+collection-related jobs with generic schema edges rather than Java type-specific lists.
+
+Concrete source-grounded witness from08's published fields schema: A.title→collections/A and
+A.title→field-types/STRING; B.title→collections/B and B.title→field-types/STRING. An undirected
+`both` traversal from A reaches the shared STRING node, B.title and unrelated B. The same fanout
+can occur through a tenant-authored shared global picklist. Two-phase closure first gets A's
+own fields, then their STRING/picklist dependencies; it does not add B by reversing from those
+new dependencies. Existing08 graph tests and generated x-kn-ref declarations establish these
+edge meanings; this is a source-grounded graph witness, **not a newly run live graph capture**.
+The revised real API case creates A/B sharing STRING **and an actual tenant-authored global
+picklist**, requires the shared inTree picklist is included and B stays absent; this tests the
+two-phase rule beyond simply refusing traversal through unedited catalog nodes. Root must
+review this result before any product question about the partial-selection UX.
 
 Success200 `config-exports` resource id digest, attributes `{formatVersion:1,digest,files:[{path,
 content,bytes,sha256}]}`. File records sorted by path; content UTF8 text, including raw sidecars;
@@ -160,18 +204,24 @@ No user question is ready until the format/contracts below get independent revie
 choices, when concrete: **Q1** keep reference export permission CUSTOMIZE_APPLICATION plus
 VIEW_SETUP/currentread (recommended) or offer separately delegated read-only export? Never
 infer full-tree export from ordinary record READ. **Q2** retain partial collection-focused
-exports via explicit generic graph closure (recommended), noting graphs may follow more links
-than Java's hand-kept dependant list; confirm resulting user scope/UX before treating as parity.
+exports via the explicit two-phase directed graph closure (recommended), using the concrete shared-STRING
+witness above; confirm resulting partial-selection UX after technical review, not a vague
+undirected graph promise.
 Approved Q2 tree membership/canonical JSON/environment overlay/secrets exclusion are settled,
 not to reask. Bundle names/versions/apply authorization are out of scope.
 
 Technical blockers before approval: precise long-key path/chunk/size vectors and atomic
 no-overwrite filesystem publication on supported OSes; sidecar annotation ownership and real
-producer fields; exact overlay collision/presence/array semantics; bounded whole-snapshot API
+producer fields; review the explicit placeholder overlay presence/array semantics and codec vectors; bounded whole-snapshot API
 limits and current14 authorization snapshot/projection; nested UUID→key codec versus read
 fallback; compile-time system-schema freshness/schema-from consistency. Profile setting scope
 and credentials type do not exist just because the format admits them: tests for future types
 must be implemented by those slices, with20 generic conformance tests automatically expanding.
+Draft data-only codec vectors are in `fixtures/20-export-codec-vectors.json`: later-chunk
+device names, escape-boundary splits, Unicode, array-index/null/root env positions, overlapping
+annotations and literal marker-shaped JSON. They are specification data, not a fake codec or
+a passing runtime model. A later implementer must run them through the actual shared codec.
+
 No tests or source read establishes full support until these are resolved and independently
 reviewed. This extractor must never implement20Rust after reading Java.
 
