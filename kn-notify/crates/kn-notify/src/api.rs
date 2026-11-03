@@ -1,0 +1,657 @@
+//! Public JSON:API send/log and the constant-time-authenticated internal send port.
+use crate::{
+    admission, core_client, email_log, locale, metrics,
+    settings::{NotifySettings, Values},
+    store, template,
+};
+use axum::{
+    body::{Bytes, to_bytes},
+    extract::{Path, Request, State},
+    http::{HeaderValue, StatusCode, header, request::Parts},
+    response::{IntoResponse, Response},
+};
+use core_api::{ApiError, Context};
+use kn_config::Secret;
+use kn_db::{Db, TenantId};
+use kn_jsonapi::{LinkBuilder, Policy, QueryParams, Source};
+use kn_nats::EventContext;
+use kn_outbox::Outbox;
+use kn_service::{RequestId, Routes, assertion::Verifier};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use uuid::Uuid;
+/// Public API audience and executable service name.
+pub const SERVICE_NAME: &str = "kn-notify";
+/// Email log query families; no compound documents or implementation parameters.
+pub const LIST: Policy = Policy::new().fields().sort().page().filter();
+/// A singleton accepts exactly its sparse fieldset.
+pub const GET: Policy = Policy::new().fields();
+/// Sends accept no query parameters.
+pub const NONE: Policy = Policy::NONE;
+/// Shared handler dependencies, with no Debug/Serialize path for secrets.
+pub struct Api {
+    db: Db,
+    outbox: Outbox,
+    core: core_client::Client,
+    settings: NotifySettings,
+    verifier: Verifier,
+    token: Secret<String>,
+}
+impl Api {
+    /// Wires one coherent source graph; startup loads/checks dependencies separately.
+    pub fn new(
+        db: Db,
+        outbox: Outbox,
+        core: core_client::Client,
+        settings: NotifySettings,
+        verifier: Verifier,
+        token: Secret<String>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            db,
+            outbox,
+            core,
+            settings,
+            verifier,
+            token,
+        })
+    }
+    /// Live shared request-body reader for the service wrapper, including tenant overrides.
+    pub fn body_limit(self: &Arc<Self>) -> kn_service::BodyLimit {
+        let api = self.clone();
+        kn_service::BodyLimit::per_request(move |parts| {
+            let api = api.clone();
+            let tenant = api
+                .verifier
+                .verify(&parts.headers, &parts.method, &parts.uri)
+                .ok()
+                .and_then(|assertion| TenantId::from_uuid(assertion.tenant).ok());
+            async move {
+                match tenant {
+                    Some(tenant) => api
+                        .settings
+                        .tenant(tenant)
+                        .await
+                        .map(|values| values.body_bytes())
+                        .unwrap_or_else(|_| api.settings.platform().body_bytes()),
+                    None => api.settings.platform().body_bytes(),
+                }
+            }
+        })
+    }
+    async fn caller(
+        &self,
+        parts: &Parts,
+        slug: &str,
+        permission: &str,
+    ) -> Result<Caller, ApiError> {
+        let assertion = self
+            .verifier
+            .verify(&parts.headers, &parts.method, &parts.uri)
+            .map_err(|_| ApiError::unauthorized())?;
+        let tenant_id =
+            TenantId::from_uuid(assertion.tenant).map_err(|_| ApiError::unauthorized())?;
+        let user = assertion.subject.ok_or_else(ApiError::unauthorized)?;
+        let tenant = self
+            .core
+            .tenant(assertion.tenant, self.settings.platform().core_timeout())
+            .await
+            .map_err(|_| unavailable())?
+            .ok_or_else(tenant_missing)?;
+        if tenant.slug != slug {
+            return Err(ApiError::unauthorized());
+        }
+        if tenant.status != "ACTIVE" {
+            return Err(tenant_missing());
+        }
+        let values = self
+            .settings
+            .tenant(tenant_id)
+            .await
+            .map_err(|_| unavailable())?;
+        let principal = self
+            .core
+            .principal(tenant.id, user, values.core_timeout())
+            .await
+            .map_err(|_| unavailable())?
+            .ok_or_else(forbidden)?;
+        if principal.status != "ACTIVE"
+            || !principal
+                .system_permissions
+                .iter()
+                .any(|held| held == permission)
+        {
+            return Err(forbidden());
+        }
+        Ok(Caller {
+            tenant_id,
+            tenant,
+            user,
+            values,
+        })
+    }
+    async fn render(
+        &self,
+        send: &admission::Send,
+        tenant: &core_client::Tenant,
+        values: &Values,
+    ) -> Result<(String, i64, template::Rendered), ApiError> {
+        let candidates = locale::candidates(
+            send.locale.as_deref(),
+            &values.user_locale(),
+            &values.default_locale(),
+        )
+        .map_err(|_| unknown_template())?;
+        let variants = self
+            .core
+            .templates(tenant.id, &send.key, &candidates, values.core_timeout())
+            .await
+            .map_err(|_| unavailable())?
+            .ok_or_else(unknown_template)?;
+        let selected = locale::choose(
+            variants.iter().map(|variant| variant.locale.as_str()),
+            send.locale.as_deref(),
+            &values.user_locale(),
+            &values.default_locale(),
+        )
+        .map_err(|_| unavailable())?
+        .ok_or_else(unknown_template)?;
+        let variant = variants
+            .iter()
+            .find(|variant| variant.locale == selected)
+            .ok_or_else(unavailable)?;
+        if variant.variables.get("type") != Some(&Value::String("object".to_owned()))
+            || !core_catalogs::json_schema::check_schema(&variant.variables, values.regex_limit())
+                .is_empty()
+        {
+            return Err(unavailable());
+        }
+        admission::variables(
+            &variant.variables,
+            send.variables.expose(),
+            values.regex_limit(),
+        )?;
+        let rendered = template::render(
+            template::Sources {
+                subject: &variant.subject,
+                html: &variant.html,
+                text: variant.text.as_deref(),
+            },
+            template::Context {
+                tenant_name: &tenant.name,
+                tenant_slug: &tenant.slug,
+                recipient: &send.recipient,
+                variables: send.variables.expose(),
+            },
+            kn_template::Limits {
+                fuel: values.fuel(),
+                max_bytes: values.message_bytes(),
+            },
+        )
+        .map_err(|error| {
+            let part = match error {
+                template::Error::Part {
+                    part: kn_template::Part::Subject,
+                    ..
+                } => "subject",
+                template::Error::Part {
+                    part: kn_template::Part::Html,
+                    ..
+                } => "html",
+                template::Error::Part {
+                    part: kn_template::Part::Text,
+                    ..
+                } => "text",
+                _ => "subject",
+            };
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "TEMPLATE_RENDER_FAILED",
+                "Template rendering failed",
+            )
+            .with_source(Source::Pointer("/data/attributes/templateKey".to_owned()))
+            .with_meta(serde_json::Map::from_iter([(
+                "part".to_owned(),
+                part.into(),
+            )]))
+        })?;
+        Ok((variant.locale.clone(), variant.version, rendered))
+    }
+}
+struct Caller {
+    tenant_id: TenantId,
+    tenant: core_client::Tenant,
+    user: Uuid,
+    values: Values,
+}
+fn unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "SERVICE_UNAVAILABLE",
+        "Notification dependency unavailable",
+    )
+}
+fn forbidden() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "FORBIDDEN",
+        "The active user must hold the required email permission",
+    )
+}
+fn tenant_missing() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "TENANT_NOT_FOUND",
+        "Active tenant not found",
+    )
+}
+fn unknown_template() -> ApiError {
+    ApiError::new(
+        StatusCode::BAD_REQUEST,
+        "UNKNOWN_TEMPLATE",
+        "No matching template locale exists",
+    )
+    .with_source(Source::Pointer("/data/attributes/templateKey".to_owned()))
+}
+fn not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "NOT_FOUND",
+        "Email message not found",
+    )
+}
+fn context(parts: &Parts, slug: &str) -> Context {
+    Context {
+        request_id: parts
+            .extensions
+            .get::<RequestId>()
+            .cloned()
+            .unwrap_or_else(RequestId::generate),
+        path: parts
+            .uri
+            .path()
+            .strip_prefix(&format!("/{slug}"))
+            .unwrap_or(parts.uri.path())
+            .to_owned(),
+        links: LinkBuilder::new(slug),
+        retry_after_secs: 1,
+    }
+}
+fn error(context: &Context, error: ApiError) -> Response {
+    let mut response = context.error(error);
+    if response.status() == StatusCode::SERVICE_UNAVAILABLE {
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+    }
+    response
+}
+async fn bytes(body: axum::body::Body, max: u64) -> Result<Bytes, ApiError> {
+    to_bytes(body, usize::try_from(max).unwrap_or(usize::MAX))
+        .await
+        .map_err(|_| ApiError::payload_too_large(max))
+}
+/// Public routes include a module fallback so an all-in-one Core generic collection route
+/// cannot accidentally receive a request whose assertion audience is kn-notify.
+pub fn public(state: Arc<Api>) -> Routes {
+    Routes::new()
+        .get_api("/{slug}/api/notify/email-messages", &LIST, list)
+        .post_api("/{slug}/api/notify/email-messages", &NONE, send)
+        .get_api("/{slug}/api/notify/email-messages/{id}", &GET, get)
+        .get_api("/{slug}/api/notify", &NONE, missing)
+        .post_api("/{slug}/api/notify", &NONE, missing)
+        .patch_api("/{slug}/api/notify", &NONE, missing)
+        .delete_api("/{slug}/api/notify", &NONE, missing)
+        .get_api("/{slug}/api/notify/{*path}", &NONE, missing)
+        .post_api("/{slug}/api/notify/{*path}", &NONE, missing)
+        .patch_api("/{slug}/api/notify/{*path}", &NONE, missing)
+        .delete_api("/{slug}/api/notify/{*path}", &NONE, missing)
+        .method_not_allowed_fallback(method_not_allowed)
+        .with_state(state)
+}
+/// The internal port never accepts a signed public assertion as internal authorization.
+pub fn internal(state: Arc<Api>) -> Routes {
+    Routes::new()
+        .post("/internal/notify/send", internal_send)
+        .with_state(state)
+}
+async fn list(
+    State(api): State<Arc<Api>>,
+    Path(slug): Path<String>,
+    params: QueryParams,
+    request: Request,
+) -> Response {
+    let (parts, _) = request.into_parts();
+    let context = context(&parts, &slug);
+    let result = async {
+        let caller = api.caller(&parts, &slug, "VIEW_EMAIL_LOG").await?;
+        let (default, max) = caller.values.page_sizes();
+        let query = email_log::Query::parse(&params, default, max)?;
+        let scope = store::scope(caller.tenant_id);
+        let mut tx = api
+            .db
+            .begin_tenant(&scope)
+            .await
+            .map_err(|_| unavailable())?;
+        let document = email_log::page(&mut tx, &context.links, &query).await?;
+        tx.commit().await.map_err(|_| unavailable())?;
+        Ok::<_, ApiError>(document)
+    }
+    .await;
+    match result {
+        Ok(document) => context.document(StatusCode::OK, &document),
+        Err(failure) => error(&context, failure),
+    }
+}
+async fn get(
+    State(api): State<Arc<Api>>,
+    Path((slug, id)): Path<(String, String)>,
+    params: QueryParams,
+    request: Request,
+) -> Response {
+    let (parts, _) = request.into_parts();
+    let context = context(&parts, &slug);
+    let result = async {
+        let caller = api.caller(&parts, &slug, "VIEW_EMAIL_LOG").await?;
+        let id = Uuid::parse_str(&id).map_err(|_| not_found())?;
+        let scope = store::scope(caller.tenant_id);
+        let mut tx = api
+            .db
+            .begin_tenant(&scope)
+            .await
+            .map_err(|_| unavailable())?;
+        let document = email_log::one(&mut tx, id, &context.links, &params)
+            .await?
+            .ok_or_else(not_found)?;
+        tx.commit().await.map_err(|_| unavailable())?;
+        Ok::<_, ApiError>(document)
+    }
+    .await;
+    match result {
+        Ok(document) => context.document(StatusCode::OK, &json!({"data":document})),
+        Err(failure) => error(&context, failure),
+    }
+}
+async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let context = context(&parts, &slug);
+    let result = async {
+        let assertion = api
+            .verifier
+            .verify(&parts.headers, &parts.method, &parts.uri)
+            .map_err(|_| ApiError::unauthorized())?;
+        if assertion.subject.is_none() {
+            return Err(ApiError::unauthorized());
+        }
+        let typed = TenantId::from_uuid(assertion.tenant).map_err(|_| ApiError::unauthorized())?;
+        let admission_values = api
+            .settings
+            .tenant(typed)
+            .await
+            .map_err(|_| unavailable())?;
+        let input = admission::public(
+            &bytes(body, admission_values.body_bytes()).await?,
+            admission_values.variable_bytes(),
+        )?;
+        let caller = api.caller(&parts, &slug, "SEND_EMAIL").await?;
+        let scope = store::scope(caller.tenant_id);
+        let mut tx = api
+            .db
+            .begin_tenant(&scope)
+            .await
+            .map_err(|_| unavailable())?;
+        store::lock(&mut tx).await.map_err(|_| unavailable())?;
+        if let Some(delay) = store::rate_delay(&mut tx, caller.values.hourly_limit())
+            .await
+            .map_err(|_| unavailable())?
+        {
+            tx.rollback().await.map_err(|_| unavailable())?;
+            let mut response = error(
+                &context,
+                ApiError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "SEND_LIMIT_EXCEEDED",
+                    "Public email send limit exceeded",
+                ),
+            );
+            response.headers_mut().insert(
+                header::RETRY_AFTER,
+                HeaderValue::from(delay.as_secs().max(1)),
+            );
+            return Ok(response);
+        }
+        let (locale, version, rendered) =
+            api.render(&input, &caller.tenant, &caller.values).await?;
+        let id = Uuid::now_v7();
+        let (_, pending) = store::enqueue(
+            &mut tx,
+            &api.outbox,
+            store::New {
+                id,
+                recipient: &input.recipient,
+                template_key: &input.key,
+                locale: &locale,
+                version,
+                rendered: &rendered,
+                source: "api",
+                idempotency_key: None,
+                record: input
+                    .record
+                    .as_ref()
+                    .map(|record| (record.kind.as_str(), record.id)),
+                sent_by: Some(caller.user),
+            },
+            &EventContext {
+                correlation_id: Some(context.request_id.as_str().to_owned()),
+                user_id: Some(caller.user),
+            },
+        )
+        .await
+        .map_err(|_| unavailable())?;
+        let document = email_log::one(&mut tx, id, &context.links, &QueryParams::default())
+            .await?
+            .ok_or_else(unavailable)?;
+        api.outbox
+            .commit(tx, vec![pending])
+            .await
+            .map_err(|_| unavailable())?;
+        metrics::transition("api", "QUEUED");
+        let mut response = context.document(StatusCode::CREATED, &json!({"data":document}));
+        let location = context
+            .links
+            .path(&["notify", "email-messages", &id.to_string()]);
+        response.headers_mut().insert(
+            header::LOCATION,
+            HeaderValue::from_str(&location).map_err(|_| unavailable())?,
+        );
+        Ok::<_, ApiError>(response)
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(failure) => error(&context, failure),
+    }
+}
+fn internal_error(context: &Context, failure: ApiError) -> Response {
+    let mut status = StatusCode::BAD_REQUEST;
+    let objects: Vec<_> = failure
+        .errors()
+        .into_iter()
+        .map(|value| {
+            let current = value["status"]
+                .as_str()
+                .and_then(|status| status.parse::<u16>().ok())
+                .and_then(|status| StatusCode::from_u16(status).ok())
+                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            status = current;
+            let mut object = kn_jsonapi::ErrorObject::new(
+                current,
+                value["code"].as_str().unwrap_or("INTERNAL_ERROR"),
+                value["detail"]
+                    .as_str()
+                    .unwrap_or("Notification request failed"),
+            )
+            .with_title(value["title"].as_str().unwrap_or("Error"));
+            if let Some(pointer) = value["source"]["pointer"].as_str() {
+                let pointer = pointer.strip_prefix("/data/attributes").unwrap_or(pointer);
+                object = object.with_source(Source::Pointer(pointer.to_owned()));
+            }
+            if let Some(meta) = value["meta"].as_object() {
+                object = object.with_meta_map(meta.clone());
+            }
+            object
+        })
+        .collect();
+    let mut response = kn_jsonapi::errors(
+        status,
+        &objects,
+        &kn_jsonapi::ErrorMeta {
+            request_id: Some(context.request_id.as_str()),
+            path: Some(&context.path),
+        },
+    )
+    .into_response();
+    if status == StatusCode::SERVICE_UNAVAILABLE {
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+    }
+    response
+}
+async fn internal_send(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    if !kn_service::is_internal_caller(&parts.headers, &api.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let context = context(&parts, "");
+    let result = async {
+        let input = admission::internal(
+            &bytes(body, api.settings.platform().body_bytes()).await?,
+            api.settings.platform().variable_bytes(),
+        )?;
+        let tenant = api
+            .core
+            .tenant(input.tenant, api.settings.platform().core_timeout())
+            .await
+            .map_err(|_| unavailable())?
+            .ok_or_else(tenant_missing)?;
+        if tenant.status != "ACTIVE" {
+            return Err(tenant_missing());
+        }
+        let typed = TenantId::from_uuid(tenant.id).map_err(|_| tenant_missing())?;
+        let values = api
+            .settings
+            .tenant(typed)
+            .await
+            .map_err(|_| unavailable())?;
+        let scope = store::scope(typed);
+        let mut tx = api
+            .db
+            .begin_tenant(&scope)
+            .await
+            .map_err(|_| unavailable())?;
+        store::lock(&mut tx).await.map_err(|_| unavailable())?;
+        if let Some(key) = &input.idempotency {
+            if let Some(summary) = store::replay(&mut tx, &input.source, key.expose())
+                .await
+                .map_err(|_| unavailable())?
+            {
+                tx.commit().await.map_err(|_| unavailable())?;
+                return Ok((StatusCode::OK, axum::Json(summary)).into_response());
+            }
+        }
+        let (locale, version, rendered) = api.render(&input.send, &tenant, &values).await?;
+        let (summary, pending) = store::enqueue(
+            &mut tx,
+            &api.outbox,
+            store::New {
+                id: Uuid::now_v7(),
+                recipient: &input.send.recipient,
+                template_key: &input.send.key,
+                locale: &locale,
+                version,
+                rendered: &rendered,
+                source: &input.source,
+                idempotency_key: input.idempotency.as_ref().map(|key| key.expose().as_str()),
+                record: input
+                    .send
+                    .record
+                    .as_ref()
+                    .map(|record| (record.kind.as_str(), record.id)),
+                sent_by: None,
+            },
+            &EventContext {
+                correlation_id: Some(context.request_id.as_str().to_owned()),
+                user_id: None,
+            },
+        )
+        .await
+        .map_err(|_| unavailable())?;
+        api.outbox
+            .commit(tx, vec![pending])
+            .await
+            .map_err(|_| unavailable())?;
+        metrics::transition(&input.source, "QUEUED");
+        Ok::<_, ApiError>((StatusCode::CREATED, axum::Json(summary)).into_response())
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(failure) => internal_error(&context, failure),
+    }
+}
+async fn missing(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, _) = request.into_parts();
+    let slug = parts.uri.path().split('/').nth(1).unwrap_or_default();
+    let context = context(&parts, slug);
+    if let Err(failure) =
+        kn_jsonapi::negotiate::check(&parts.method, &parts.headers, parts.uri.query(), &NONE)
+    {
+        return error(&context, ApiError::of(failure));
+    }
+    if api
+        .verifier
+        .verify(&parts.headers, &parts.method, &parts.uri)
+        .is_err()
+    {
+        return error(&context, ApiError::unauthorized());
+    }
+    error(
+        &context,
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "NOT_FOUND",
+            "Notification route not found",
+        ),
+    )
+}
+async fn method_not_allowed(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let fallback = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .is_some_and(|path| {
+            path.as_str() == "/{slug}/api/notify" || path.as_str().ends_with("/{*path}")
+        });
+    if fallback {
+        return missing(State(api), request).await;
+    }
+    let (parts, _) = request.into_parts();
+    let slug = parts.uri.path().split('/').nth(1).unwrap_or_default();
+    let context = context(&parts, slug);
+    if let Err(failure) =
+        kn_jsonapi::negotiate::check(&parts.method, &parts.headers, parts.uri.query(), &NONE)
+    {
+        return error(&context, ApiError::of(failure));
+    }
+    error(
+        &context,
+        ApiError::new(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "METHOD_NOT_ALLOWED",
+            "Method not allowed",
+        ),
+    )
+}
+
+#[cfg(test)]
+mod tests;

@@ -51,3 +51,4 @@ core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "411e676f4c
 kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
 axum = "0.8"
 jiff = { version = "0.2", features = ["serde"] }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
