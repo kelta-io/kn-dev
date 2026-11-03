@@ -1,3 +1,4 @@
+import { newCapturedContext } from '../../support/ui';
 /** Draft P2/17 R15. Proposed roles/text are reviewable UI contracts, not shipped behavior.
  * Actions use shared record-action menus/dialogs in setup MFE; no secret link is rendered.
  * Fixture first-password handoff uses existing real Identity APIs, never a mocked credential.
@@ -63,7 +64,7 @@ async function establishCredential(page: import('@playwright/test').Page, browse
   await expect(dialog).toHaveCount(0);
   const password = `Kq7${randomBytes(18).toString('hex')}Zx`;
   registerRunSecret(password);
-  const recipient = await browser.newContext({ storageState: SIGNED_OUT });
+  const recipient = await newCapturedContext(browser, { storageState: SIGNED_OUT });
   try {
     const claim = await recipient.newPage();
     // The real claim.js populates this hidden field from the fragment. Keep that
@@ -166,7 +167,7 @@ test.describe('P2.17 setup delivery actions', forSlice('p2/17'), () => {
     const email = uniqueEmail('p217-member');
     data.trackUser(email);
     const id = await createTarget(request, email);
-    const context = await browser.newContext({ storageState: STORAGE.member });
+    const context = await newCapturedContext(browser, { storageState: STORAGE.member });
     try {
       for (const cookie of await context.cookies()) {
         if (/^(?:__Secure-)?kn_rt$/.test(cookie.name) && cookie.value) registerRunSecret(cookie.value);
