@@ -8,3 +8,5 @@ pub mod settings;
 pub mod smtp;
 pub mod store;
 pub mod template;
+
+pub mod config;
