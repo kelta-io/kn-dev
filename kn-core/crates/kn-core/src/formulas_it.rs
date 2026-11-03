@@ -64,6 +64,25 @@ async fn formula_projection_is_read_only_and_sparse(pool: PgPoolOptions, connect
         let (status, body) = h.call(Method::GET, &format!("formula_invoices?{query}"), None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
+    h.define(
+        "formula_lines",
+        None,
+        json!([
+            {"name":"invoice","type":"LOOKUP","reference":{"collection":"formula_invoices"}}
+        ]),
+        true,
+    )
+    .await;
+    let line = h
+        .create_document(
+            "formula_lines",
+            linked(json!({}), &[("invoice", "formula_invoices", Some(id))]),
+        )
+        .await;
+    let include_path = format!("formula_lines/{}?include=invoice", line["id"].as_str().unwrap());
+    let (status, included) = h.call(Method::GET, &include_path, None).await;
+    assert_eq!(status, StatusCode::OK, "{included}");
+    assert_eq!(included["included"][0]["attributes"]["total"], json!(42));
     h.rules.lock().unwrap().fields.insert(
         "formula_invoices".to_owned(),
         BTreeSet::from(["id".to_owned(), "total".to_owned()]),
@@ -71,6 +90,16 @@ async fn formula_projection_is_read_only_and_sparse(pool: PgPoolOptions, connect
     let (status, hidden) = h.call(Method::GET, &path, None).await;
     assert_eq!(status, StatusCode::OK, "{hidden}");
     assert!(hidden["data"]["attributes"].get("total").is_none(), "{hidden}");
+    let (status, included) = h.call(Method::GET, &include_path, None).await;
+    assert_eq!(status, StatusCode::OK, "{included}");
+    assert!(
+        included["included"][0]["attributes"].get("total").is_none(),
+        "{included}"
+    );
+    assert!(
+        included["included"][0]["meta"].get("formulaErrors").is_none(),
+        "{included}"
+    );
     h.stop().await;
 }
 
@@ -229,5 +258,91 @@ async fn formula_definition_edits_validate_the_prospective_graph_atomically(
     assert_eq!(status, StatusCode::OK, "{current}");
     assert_eq!(current["data"]["attributes"]["total"], json!(42));
     drop(admin);
+    h.stop().await;
+}
+
+#[derive(Debug)]
+struct SetupSnapshot(Arc<core_query::MetadataSnapshot>, TenantId);
+impl core_query::CollectionSnapshotSource for SetupSnapshot {
+    fn snapshot(&self, tenant: TenantId) -> Option<Arc<core_query::MetadataSnapshot>> {
+        (tenant == self.1).then(|| self.0.clone())
+    }
+}
+#[derive(Debug)]
+struct SetupEvidence(TenantId, Uuid, core_model::AuthorizationVersion);
+impl core_metadata::UserAuthorization for SetupEvidence {
+    fn tenant(&self) -> TenantId {
+        self.0
+    }
+    fn user(&self) -> Uuid {
+        self.1
+    }
+    fn platform_admin(&self) -> bool {
+        false
+    }
+    fn authorization_version(&self) -> core_model::AuthorizationVersion {
+        self.2
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn setup_snapshot_requires_matching_evidence_and_durable_rr_revision(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let mut tx = h.db.begin_tenant_read(&h.scope).await.unwrap();
+    let revision: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
+        .bind(h.scope.id().as_uuid())
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    let version = core_model::AuthorizationVersion {
+        follower_epoch: 3,
+        generation: u64::try_from(revision).unwrap(),
+        input_hash: [7; 32],
+    };
+    let source = SetupSnapshot(
+        Arc::new(core_query::MetadataSnapshot {
+            version,
+            collections: BTreeMap::new(),
+        }),
+        h.scope.id(),
+    );
+    let engine = h.engine.clone().with_metadata_source(Arc::new(source));
+    let evidence = SetupEvidence(h.scope.id(), h.admin, version);
+    assert!(engine.verify_setup_snapshot(&mut tx, Some(&evidence)).await.is_ok());
+    assert!(engine.verify_setup_snapshot(&mut tx, None).await.is_err());
+    for wrong in [
+        core_model::AuthorizationVersion {
+            follower_epoch: 4,
+            ..version
+        },
+        core_model::AuthorizationVersion {
+            input_hash: [8; 32],
+            ..version
+        },
+    ] {
+        assert!(
+            engine
+                .verify_setup_snapshot(&mut tx, Some(&SetupEvidence(h.scope.id(), h.admin, wrong)))
+                .await
+                .is_err()
+        );
+    }
+    tx.commit().await.unwrap();
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE authz_revision SET revision = revision + 1 WHERE tenant_id = $1")
+        .bind(h.scope.id().as_uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let mut tx = h.db.begin_tenant_read(&h.scope).await.unwrap();
+    assert!(
+        engine.verify_setup_snapshot(&mut tx, Some(&evidence)).await.is_err(),
+        "old installed evidence cannot bridge a newer durable snapshot"
+    );
+    tx.commit().await.unwrap();
     h.stop().await;
 }
