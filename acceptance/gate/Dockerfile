@@ -1,6 +1,6 @@
 # The Phase 1 gate's runner image (kn-dev spec p1/12, "The runner container"): every suite of the
 # gate list with its node_modules, the probes' tools, and the verdict. kn-dev's scripts/gate.sh
-# builds it from the kn-dev root (the context is only acceptance/: Dockerfile.dockerignore) and
+# builds it from the kn-dev root (acceptance plus verification tools: Dockerfile.dockerignore) and
 # never pushes it:
 #
 #   docker build -f acceptance/gate/Dockerfile --build-arg PLAYWRIGHT_IMAGE=<distribution.yaml gate.playwright> .

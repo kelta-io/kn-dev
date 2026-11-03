@@ -1,6 +1,9 @@
 """Portable private-custody canaries; no candidate package or live application is executed."""
 import copy
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -109,6 +112,16 @@ class BundleTest(unittest.TestCase):
         (self.output / 'extra').unlink()
         (self.output / 'receipt.json').unlink()
         with self.assertRaises(Problem): self.run_prepared()
+        self.assertEqual(self.calls, [])
+
+    def test_fifo_is_refused_without_waiting_for_a_writer(self):
+        fifo = self.root / 'fifo'
+        os.mkfifo(fifo, 0o600)
+        source = "from pathlib import Path; from node_sdk_bundle import read_private; from distribution import Problem; import sys\ntry: read_private(Path(sys.argv[1]), 1024)\nexcept Problem: sys.exit(0)\nsys.exit(1)"
+        result = subprocess.run([sys.executable, '-c', source, str(fifo)],
+                                env={**os.environ, 'PYTHONPATH': str(Path(__file__).parent)},
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        self.assertEqual(result.returncode, 0)
         self.assertEqual(self.calls, [])
 
     def test_host_refusal_never_creates_an_executable_success_bundle(self):
