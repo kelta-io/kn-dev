@@ -235,8 +235,8 @@ client beyond generic records transport; @kn/formula is the compute package, not
 
 Implementer updates core metadata/query/formula docs, protocol schemas/OpenAPI, SDK/WASM build
 and editor docs, native/WASM conformance CI, inventory completion after deployed checks, suite
-README and this status. Native tests must not be called WASM proof. No tags/releases until
-Phase 2 completes. Craig reviews this spec before a different session implements it.
+README and this status. Native tests must not be called WASM proof. Larger completed milestones may be tagged/released after their integration tests pass,
+per Craig’s updated 2026-11-03 decision. Craig reviews this spec before a different session implements it.
 
 ## 9. Merged implementation evidence — 2026-11-03
 
@@ -265,9 +265,22 @@ validation [Core #86](https://github.com/kelta-io/kn-core/pull/86) merged as
 prerequisite [SDK #31](https://github.com/kelta-io/kn-sdk-web/pull/31) merged as
 `16161f9a016c239bd3da98e658762ec98694584c` after clean applicable CI.
 
-Runtime read/write projection and the check endpoint remain in draft
-[Core #87](https://github.com/kelta-io/kn-core/pull/87), with native CI repairs pending after the first complete run exposed nine failures. It is
-not eligible to merge while required checks fail or remain pending.
+Runtime read/write/include/revert projection, setup check API and transactional graph validation
+[Core #87](https://github.com/kelta-io/kn-core/pull/87) merged as
+`82cd5ed9ab372cb87059d272d0b7a53455bce36c`, preserving reviewed head
+`c7155fa7309477cfedd968774b904920d5d089df`, after every applicable check passed.
+Native [CI41645687625](https://github.com/kelta-io/kn-core/actions/runs/41645687625)
+passed774 tests (one existing skip); exact WASM conformance passed365 vectors. Actual
+PostgreSQL tests cover sparse/includes and query refusal, no computed columns/overrides,
+prospective definition rollback, current metadata revision binding, empty/runtime-error Check
+previews, and successful write-only create/PATCH without computed disclosure. The two remaining
+snapshot failures in the preceding run were repaired using actual generator output from the
+merged diagnostic helper #88; the final required run passed.
+
+Generated [protocol #71](https://github.com/kelta-io/kn-protocol/pull/71) merged as
+`ff66c8e3135c8a9c995251c7d6c48c45bbadf609`. Its five schema copies match that actual
+Core merge source. It also makes standalone compound-schema compilation register only embedded
+local resources; strict validation and nested negative/unresolved-reference tests remain.
 
 The shared controlled editor [SDK #32](https://github.com/kelta-io/kn-sdk-web/pull/32)
 merged as `372b9fb13bc34cb07d8652456565335183c6d443` after
@@ -285,8 +298,44 @@ that same source. Its TypeScript/image/aggregate CI passed. Local verification p
 tests,17 bundle/catalog checks, startup tests, frozen install and production builds; the checked
 end-user graph is733295/750000 bytes. This adds shared wiring/catalog, not field setup.
 
-Field setup integration, computed-value display/diagnostics and deployed slice acceptance
-remain outstanding. The cumulative Phase 2
+Computed display/read-only/query affordances and draft-mode editing
+[SDK #33](https://github.com/kelta-io/kn-sdk-web/pull/33) merged as
+`87fcedca6204835629a93376805e1a70b2578e0c` after
+[CI41645984971](https://github.com/kelta-io/kn-sdk-web/actions/runs/41645984971)
+passed477 unit and26 browser tests plus types/lint/build/aggregate. Exact decimal strings are
+not coerced through Number, nullable diagnostics remain distinct from legitimate null, computed
+values do not enter writes, and computed filter/sort controls are absent. The version checker
+now verifies unreleased descriptors' actual first-parent introduction/history, preserving1.0.0
+introduction and required contract increments instead of weakening those checks.
+
+The four-package [shell #31](https://github.com/kelta-io/kn-shell/pull/31) pin merged as
+`d412a2c9ef019eb686c8f3cde2f1cbc3f1a93bf8`. Field authoring
+[shell #32](https://github.com/kelta-io/kn-shell/pull/32) merged as
+`d134022e6140487fca7af391847c6bddaf534865` after clean TypeScript/image/aggregate CI.
+Its frozen-source local verification passed357 unit tests,17 bundle/catalog tests, startup,
+types/lint and production builds. Bundle invariants pass at746708/750000 end-user bytes.
+The wizard creates no hidden collection for checks; existing fields use actual IDs, immutable
+return types and explicit samples with recursive numeric precision-loss rejection.
+
+[SDK #34](https://github.com/kelta-io/kn-sdk-web/pull/34) merged as
+`8baf111a13ada248ca4c11b1013670ed36190e84` after clean CI, including 486 unit tests,
+generated contracts, typed resource metadata and decimal control/formatter precision fixes.
+Its catalog is unchanged from SDK33; its older verified WASM remains explicitly intermediate.
+[Protocol #72](https://github.com/kelta-io/kn-protocol/pull/72) merged the actual Shell32
+component snapshot as `e3511a1eb69566307b9c6b769b6b923a4109d0bf`;
+[Core #89](https://github.com/kelta-io/kn-core/pull/89) merged as
+`c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1` after clean CI.
+[Protocol #73](https://github.com/kelta-io/kn-protocol/pull/73) copies back the generated
+package example at `b479aebdc9a4fcfc8f4c3ed438ff7f51a89f9cbc`.
+All 69 catalog entries agree across these selected sources.
+Core main native run 41657705063 and exact-WASM run 41657704483 succeeded (774 native
+passes plus one existing skip; 365 WASM vectors). The strict Core artifact reader verified
+artifact 13240337819 against that exact main commit. This proves artifact origin, not final
+SDK packaging: refresh and independently compare the six committed SDK files, align the
+remaining consumer pins, then run real deployed API/UI acceptance. [Dev #225](https://github.com/kelta-io/kn-dev/pull/225) merged three real UI cases as
+`90fbb89ba344504e88298734f20e75bf2183a8a9` after clean type/discovery CI,
+including currency-companion precision preservation; typechecks/discovery do not prove runtime.
+ The cumulative Phase 2
 gate has not run. Final source candidates must be verified again at their selected commits;
 this evidence does not authorize tags or releases.
 
@@ -326,3 +375,12 @@ absence is a failing selected test, never a feature/fixture skip. These tests do
 backend/schema/WASM consumer alignment, live rendering or either-topology acceptance. Final
 candidate still requires both topologies, genuine credentials/current14 authority, CSP-compatible
 actual WASM, zero selected skips and the unchanged cumulative source-candidate gate39.
+[SDK #35](https://github.com/kelta-io/kn-sdk-web/pull/35) merged as
+`9b2d5117a33ff8c0eec5ce83dfdf8009ad6bf9ca` after clean CI (486 unit and 27 browser tests).
+Root independently reran the strict artifact reader and six committed-file comparison against
+Core c2822a1 / run 41657704483 / artifact 13240337819 before merge.
+[Shell #33](https://github.com/kelta-io/kn-shell/pull/33) merged as
+`6f1483689228c12dd72593058985de3a738beeef` after clean TypeScript, image and aggregate CI.
+All four SDK packages pin that exact SDK merge commit. Frozen installed checks passed
+357 unit tests and 17 script tests; bundle size was 748100/750000 bytes, with unchanged
+69-component catalog. These source/package checks do not establish deployed acceptance.
