@@ -271,6 +271,45 @@ impl TenantPolicies {
         }
     }
 
+    /// Initial lifecycle prerequisite: Core exports a usable tenant document only after
+    /// its historical outbox drain and that tenant's complete bundle initialization. Check before
+    /// subscribing so already-incorporated bootstrap events cannot queue behind our first
+    /// reload and close admission after Ready. These documents never install or authorize;
+    /// the subsequent subscribed full reload still owns all publication. Only the maximum
+    /// observed revision survives as the normal invalidation watermark across retries.
+    pub async fn core_initialized(&self) -> Result<(), CallError> {
+        self.follower_lost();
+        for tenant in self
+            .core
+            .tenants()
+            .await?
+            .into_iter()
+            .filter(|tenant| tenant.is_routable())
+        {
+            let minimum = self
+                .state
+                .read()
+                .map_err(refused)?
+                .tenants
+                .get(&tenant.id)
+                .map_or(0, |entry| {
+                    entry
+                        .minimum
+                        .max(entry.compiled.as_ref().map_or(0, |doc| doc.generation))
+                });
+            let document = self.core.tenant_edge_route_policies(tenant.id, minimum).await?;
+            let compiled = Compiled::compile(tenant.id, document)?;
+            if compiled.generation < minimum {
+                return Err(refused(
+                    "Core initialization reply below observed authorization revision",
+                ));
+            }
+            // Retain only the monotonic revision, never this preflight's policies/entities.
+            self.invalidate(tenant.id, compiled.generation)?;
+        }
+        Ok(())
+    }
+
     /// Explicit production wiring. Rebinding closes all existing admission first.
     pub fn bind_transport(&self, nats: Nats) {
         self.follower_lost();
@@ -615,6 +654,76 @@ mod tests {
             assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
         });
         assert!(logs.contains("tenant policy transport disconnected"));
+    }
+
+    #[tokio::test]
+    async fn empty_core_preflight_never_admits_a_future_tenant_before_its_lifecycle_load() {
+        let core = Arc::new(FakeCore::default());
+        let policies = TenantPolicies::new(core.clone());
+        policies.set_test_connected(true);
+        policies.core_initialized().await.unwrap();
+        policies.load_all().await.unwrap();
+        let tenant = core.add_tenant("future", "ACTIVE");
+        let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let principal = core.principal(tenant, user).await.unwrap();
+        let platform = Policies::new(core);
+        platform.load().await.unwrap();
+        let route = testing::route("core.api", "/api/**");
+        assert!(policies.check(&platform, &route, &principal, "oidc").is_err());
+        policies
+            .apply(&kn_nats::testing::config_delivery(
+                "tenants",
+                None,
+                tenant,
+                kn_nats::config::ConfigChange::Created,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(policies.check(&platform, &route, &principal, "oidc"), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn refused_core_preflight_keeps_prior_documents_unusable() {
+        let fixture = Fixture::new().await;
+        let mut refused = fixture.doc(2, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+        refused.input_hash = "invalid".into();
+        fixture.core.set_tenant_policy_document(fixture.tenant, refused);
+        assert!(fixture.policies.core_initialized().await.is_err());
+        assert!(
+            fixture.check().is_err(),
+            "preflight cannot reopen the retained old snapshot"
+        );
+    }
+
+    #[tokio::test]
+    async fn preflight_revision_survives_retry_and_rejects_older_then_installs_only_current_revocation() {
+        let fixture = Fixture::new().await;
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(5, &["API_ACCESS", "SYNTHETIC_ROUTE"]));
+        fixture.policies.core_initialized().await.unwrap();
+        assert!(fixture.check().is_err(), "preflight never opens admission");
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(4, &["API_ACCESS", "SYNTHETIC_ROUTE"]));
+        assert!(
+            fixture.policies.core_initialized().await.is_err(),
+            "retry must request the observed minimum"
+        );
+        assert!(
+            fixture.policies.load_all().await.is_err(),
+            "the subscribed load cannot go backwards either"
+        );
+        assert!(fixture.check().is_err());
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(6, &[]));
+        fixture.policies.load_all().await.unwrap();
+        assert_eq!(fixture.policies.version(fixture.tenant).unwrap().0, 6);
+        assert_eq!(
+            fixture.check(),
+            Err(EdgeError::InsufficientPermissions("API_ACCESS".into()))
+        );
     }
 
     struct Fixture {

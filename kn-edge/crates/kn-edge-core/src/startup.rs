@@ -275,6 +275,10 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
                 nats.wait_connected(NATS_CONNECT_WAIT).await?;
                 // A retry keeps the subscriptions it already made.
                 if is_empty(&config_slot) {
+                    // Core's usable export follows its historical relay drain. Establish
+                    // that prerequisite before creating this consumer, then subscribe before
+                    // the authoritative ALL load. No request can fill or reopen a snapshot.
+                    edge.tenant_policies().core_initialized().await?;
                     let subscription = edge
                         .dispatcher()
                         .subscribe(&nats, CONFIG_CONSUMER, broadcast(&edge), &config_token)
@@ -502,14 +506,17 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
-    use kn_nats::NatsOptions;
+    use futures::StreamExt as _;
     use kn_nats::buckets::CORE_BUCKETS;
-    use kn_nats::streams::CORE_STREAMS;
+    use kn_nats::config::{ConfigChange, ConfigChanged};
+    use kn_nats::streams::{CORE_STREAMS, KN_CONFIG};
     use kn_nats::testing::NatsServer;
+    use kn_nats::{EventContext, NatsOptions, PlatformEvent, event_types};
     use kn_service::{BuildInfo, Exit, Process, Readiness, Routes, SignalSender, Signals};
     use serde_json::json;
 
     use super::*;
+    use crate::clients::CoreApi as _;
     use crate::settings::PROXY_SENDERS;
     use crate::testing::{self, EdgeBuilder};
 
@@ -616,6 +623,124 @@ mod tests {
 
     const HELD: Duration = Duration::from_millis(1_500);
     const SETTLE: Duration = Duration::from_secs(20);
+
+    #[tokio::test]
+    async fn core_initialization_precedes_subscription_and_initial_snapshot_without_hiding_live_revocation() {
+        let (_server, nats) = provisioned(true, true).await;
+        let builder = EdgeBuilder::new();
+        let (observed, release) = builder.core.pause_next_tenant_policy();
+        let edge = builder.build();
+        let running = Running::start(&edge, &nats).await;
+        tokio::time::timeout(SETTLE, observed.notified()).await.unwrap();
+        assert!(!running.readiness.is_ready());
+        let mut stream = nats.jetstream().get_stream(KN_CONFIG.name).await.unwrap();
+        assert_eq!(
+            stream.consumer_names().count().await,
+            0,
+            "Core's initialization must finish before the config consumer exists"
+        );
+        assert_eq!(
+            builder.core.route_calls(),
+            0,
+            "the final subscribed inputs have not loaded yet"
+        );
+        let tenant = kn_db::TenantId::from_uuid(builder.tenant).unwrap();
+        let publish = |collection: &str, record_id, version, outbox_seq: u64| {
+            let event = PlatformEvent::new(
+                event_types::CONFIG_CHANGED,
+                Some(builder.tenant),
+                &EventContext::default(),
+                ConfigChanged {
+                    collection: collection.to_owned(),
+                    record_id,
+                    version,
+                    change: ConfigChange::Updated,
+                    changed_fields: Vec::new(),
+                    parents: Default::default(),
+                },
+            );
+            let subject = kn_nats::config::subject(collection, Some(tenant));
+            let bytes = event.to_bytes().unwrap();
+            let tenant_header = tenant.to_string();
+            assert!(matches!(
+                kn_nats::config::check_config_message(&subject, Some(&tenant_header), &bytes),
+                kn_nats::Verdict::Accept(_)
+            ));
+            let mut headers = async_nats::HeaderMap::new();
+            headers.insert(kn_nats::headers::TENANT_ID, tenant_header.as_str());
+            headers.insert(kn_nats::headers::MSG_ID, event.event_id.to_string().as_str());
+            headers.insert(kn_nats::headers::OUTBOX_SEQ, outbox_seq.to_string().as_str());
+            let js = nats.jetstream();
+            async move {
+                js.publish_with_headers(subject, headers, bytes.into())
+                    .await
+                    .unwrap()
+                    .await
+                    .unwrap();
+            }
+        };
+        // Models a committed historical input already incorporated by the blocked Core export.
+        publish("fields", uuid::Uuid::now_v7(), None, 1).await;
+        assert_eq!(stream.info().await.unwrap().state.last_sequence, 1);
+        release.notify_one();
+        assert!(running.ready_within(SETTLE).await);
+        assert_eq!(
+            builder.core.tenant_policy_calls(),
+            2,
+            "preflight plus the subscribed complete snapshot"
+        );
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        for _ in 0..2 {
+            assert!(matches!(
+                edge.decide(&head, crate::pipeline::Phase::Ready).await,
+                crate::pipeline::Decision::Forward(_)
+            ));
+        }
+        assert_eq!(
+            builder.core.tenant_policy_calls(),
+            2,
+            "ordinary requests cannot fetch policies"
+        );
+        // A real post-subscription change still reaches the follower and revokes API access.
+        builder.core.set_tenant_policy_document(
+            builder.tenant,
+            crate::tenant_policies::test_document(
+                builder.tenant,
+                2,
+                std::collections::BTreeMap::from([(
+                    builder
+                        .core
+                        .principal(builder.tenant, builder.user)
+                        .await
+                        .unwrap()
+                        .profile_id
+                        .unwrap(),
+                    Default::default(),
+                )]),
+            ),
+        );
+        publish("authz-generations", builder.tenant, Some(2), 2).await;
+        tokio::time::timeout(SETTLE, async {
+            while edge
+                .tenant_policies()
+                .version(builder.tenant)
+                .is_none_or(|version| version.0 != 2)
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let crate::pipeline::Decision::Reply(reply) = edge.decide(&head, crate::pipeline::Phase::Ready).await else {
+            panic!("the live revoked generation must deny the request");
+        };
+        assert_eq!(reply.status, http::StatusCode::FORBIDDEN);
+        let body: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(body["errors"][0]["code"], "FORBIDDEN");
+        assert!(body["errors"][0]["detail"].as_str().unwrap().contains("API_ACCESS"));
+        assert_eq!(builder.core.tenant_policy_calls(), 3);
+        running.stop().await;
+    }
 
     #[tokio::test]
     async fn tasks_register_before_listeners_serve() {

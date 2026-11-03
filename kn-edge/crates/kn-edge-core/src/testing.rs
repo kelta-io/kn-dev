@@ -416,6 +416,7 @@ pub struct FakeCore {
     principal_pause: Mutex<Option<PrincipalPause>>,
     tenant_policy_pause: Mutex<Option<PrincipalPause>>,
     tenant_calls: AtomicUsize,
+    tenant_policy_calls: AtomicUsize,
     pat_calls: AtomicUsize,
 }
 
@@ -444,6 +445,7 @@ impl Default for FakeCore {
             principal_pause: Mutex::new(None),
             tenant_policy_pause: Mutex::new(None),
             tenant_calls: AtomicUsize::new(0),
+            tenant_policy_calls: AtomicUsize::new(0),
             pat_calls: AtomicUsize::new(0),
         }
     }
@@ -613,6 +615,11 @@ impl FakeCore {
         self.principal_calls.load(Ordering::SeqCst)
     }
 
+    /// Lifecycle document fetches; request decisions must not increment this counter.
+    pub fn tenant_policy_calls(&self) -> usize {
+        self.tenant_policy_calls.load(Ordering::SeqCst)
+    }
+
     pub fn tenant_calls(&self) -> usize {
         self.tenant_calls.load(Ordering::SeqCst)
     }
@@ -683,6 +690,7 @@ impl CoreApi for FakeCore {
         tenant: Uuid,
         minimum: u64,
     ) -> BoxFuture<'_, Result<crate::tenant_policies::TenantPolicyDoc, CallError>> {
+        self.tenant_policy_calls.fetch_add(1, Ordering::SeqCst);
         let answer = self.down("tenant-policies").and_then(|()| {
             let state = self.state();
             let doc = state.tenant_policy_docs.get(&tenant).cloned().unwrap_or_else(|| {
