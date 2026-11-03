@@ -208,6 +208,7 @@ dependencies = [
  "tower",
  "tower-layer",
  "tower-service",
+ "tracing",
 ]
 
 [[package]]
@@ -226,6 +227,7 @@ dependencies = [
  "sync_wrapper",
  "tower-layer",
  "tower-service",
+ "tracing",
 ]
 
 [[package]]
@@ -2212,10 +2214,16 @@ name = "kn-notify"
 version = "0.1.0"
 dependencies = [
  "async-nats",
+ "axum",
+ "core-api",
+ "core-catalogs",
+ "core-metadata",
  "futures",
+ "jiff",
  "kn-config",
  "kn-core",
  "kn-db",
+ "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
  "kn-service",
@@ -4415,6 +4423,7 @@ dependencies = [
  "tokio",
  "tower-layer",
  "tower-service",
+ "tracing",
 ]
 
 [[package]]
