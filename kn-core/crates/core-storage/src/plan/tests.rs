@@ -43,6 +43,8 @@ fn column_types_follow_the_storage_type() {
     for (key, expected) in [
         ("STRING", ColumnType::Text),
         ("TEXT", ColumnType::Text),
+        ("PICKLIST", ColumnType::Text),
+        ("MULTI_PICKLIST", ColumnType::TextArray),
         ("INTEGER", ColumnType::Integer),
         ("LONG", ColumnType::BigInt),
         ("DOUBLE", ColumnType::DoublePrecision),

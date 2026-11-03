@@ -1675,7 +1675,7 @@ async fn all_or_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert!(!f.table_exists("tasks").await);
     // A document error.
     let error = f
-        .define(document("tasks", json!([{"name": "title", "type": "PICKLIST"}])))
+        .define(document("tasks", json!([{"name": "title", "type": "VECTOR"}])))
         .await
         .unwrap_err();
     assert_eq!(
