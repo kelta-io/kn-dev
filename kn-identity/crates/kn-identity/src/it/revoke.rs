@@ -374,16 +374,18 @@ async fn markers_cover_every_live_access_token(pool: PgPoolOptions, connect: PgC
         assert_eq!(answer.status, 200);
         token = answer.json()["refresh_token"].as_str().unwrap().to_owned();
     }
-    // Generation 0 expired 121 s ago (past the margin), generation 1 60 s ago (inside it).
+    // One generation is outside the shared bucket margin, another is inside it.
+    let margin = kn_nats::buckets::REVOCATION_MARGIN;
+    let margin_ms = i64::try_from(margin.as_millis()).unwrap();
     let mut admin = s.tdb.admin().await;
-    for (generation, ago) in [(0, 121), (1, 60)] {
+    for (generation, ago) in [(0, margin.as_secs_f64() + 1.0), (1, margin.as_secs_f64() / 2.0)] {
         sqlx::query(
             "UPDATE identity.grant_token SET access_expires_at = now() - make_interval(secs => $3) \
              WHERE grant_id = $1 AND generation = $2",
         )
         .bind(seeded.grant)
         .bind(generation)
-        .bind(f64::from(ago))
+        .bind(ago)
         .execute(&mut admin)
         .await
         .unwrap();
@@ -402,15 +404,18 @@ async fn markers_cover_every_live_access_token(pool: PgPoolOptions, connect: PgC
     for q in &queued {
         let row = rows.iter().find(|r| marker_subject(r.jti) == q.subject).unwrap();
         // The token's `exp` in milliseconds (the database rounds the microseconds).
-        let exp_ms = q.payload["expiresAtMs"].as_i64().unwrap() - 120_000;
+        let exp_ms = q.payload["expiresAtMs"].as_i64().unwrap() - margin_ms;
         assert!((exp_ms - row.access_expires_us / 1000).abs() <= 1, "{q:?}: {row:?}");
         let revoked_at = q.payload["revokedAtMs"].as_i64().unwrap();
         assert!((Timestamp::now().as_millisecond() - revoked_at).abs() < 60_000, "{q:?}");
         let ttl = q.headers.to_string();
-        let expected_ttl = (exp_ms + 120_000 - revoked_at + 999).div_euclid(1000).max(1);
+        let expected_ttl = (exp_ms + margin_ms - revoked_at + 999).div_euclid(1000).max(1);
         assert!(ttl.contains(&format!("\"{expected_ttl}s\"")), "{ttl} / {expected_ttl}");
         assert!(ttl.contains("Nats-TTL"), "{ttl}");
-        assert!((1..=3600 + 120).contains(&expected_ttl), "{expected_ttl}");
+        assert!(
+            (1..=3600 + margin_ms.div_euclid(1000)).contains(&expected_ttl),
+            "{expected_ttl}"
+        );
     }
 }
 
