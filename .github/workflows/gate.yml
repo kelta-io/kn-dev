@@ -91,7 +91,7 @@ jobs:
           path = Path(os.environ['KN_GATE_DISTRIBUTION'])
           if path.is_absolute() or '..' in path.parts or path.is_symlink():
               raise SystemExit('unsafe distribution path')
-          if not path.is_file() or not path.resolve().is_relative_to(root):
+          if not path.is_file() or root not in path.resolve().parents:
               raise SystemExit('distribution must exist inside this checkout')
           subprocess.run(['git', 'ls-files', '--error-unmatch', '--', str(path)], check=True)
           phase = os.environ['KN_GATE_PHASE']
