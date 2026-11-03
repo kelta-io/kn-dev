@@ -10,4 +10,6 @@ pub mod store;
 pub mod template;
 
 pub mod config;
+pub mod metrics;
 pub mod queue;
+pub mod worker;

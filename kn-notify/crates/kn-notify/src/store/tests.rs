@@ -7,14 +7,14 @@ use kn_db::{
 use kn_outbox::QueueSchema;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
-struct Stack {
-    tdb: TestDatabase,
-    db: Db,
-    outbox: Outbox,
-    a: TenantScope,
-    b: TenantScope,
+pub(crate) struct Stack {
+    pub(crate) tdb: TestDatabase,
+    pub(crate) db: Db,
+    pub(crate) outbox: Outbox,
+    pub(crate) a: TenantScope,
+    pub(crate) b: TenantScope,
 }
-async fn setup(pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
+pub(crate) async fn setup(pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
     let tdb = TestDatabase::provision(pool, connect).await;
     kn_db::migrate::run(
         &tdb.database(),
@@ -58,7 +58,12 @@ fn rendered() -> Rendered {
         text: Some(Secret::new("SECRET-TOKEN".to_owned())),
     }
 }
-async fn add(stack: &Stack, scope: &TenantScope, source: &str, key: Option<&str>) -> Uuid {
+pub(crate) async fn add(
+    stack: &Stack,
+    scope: &TenantScope,
+    source: &str,
+    key: Option<&str>,
+) -> Uuid {
     let id = Uuid::now_v7();
     let rendered = rendered();
     let recipient = Secret::new("ada@example.com".to_owned());
@@ -350,7 +355,7 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
     let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
     assert!(matches!(
         claim(&mut tx, exhausted, lease, 1).await.unwrap(),
-        Claim::Ack
+        Claim::Exhausted { .. }
     ));
     tx.commit().await.unwrap();
     let (attempts,error,html):(i32,String,Option<Vec<u8>>) = sqlx::query_as("SELECT attempts,last_error,body_html FROM notify.email_message WHERE id=$1 AND status='FAILED'")
