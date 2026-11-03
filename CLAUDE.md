@@ -845,3 +845,20 @@ forwards every pinned variable. Partial or failed container enumeration/inspecti
 write a provenance receipt. `test_gate_producers.py` executes the actual functions with
 failing/partial producers and inherited-pin canaries. Phase2 runners also receive KN_PHASE
 and the disposable MAILPIT_URL; selected mail cases must never rely on missing-fixture skips.
+
+## Formula WASM source proof (p2/16, p2/39)
+
+`scripts/candidate_formula.py` verifies a successful exact-source Core main-push Formula
+WASM job, its current attempt and actual checkout, plus the source's native main CI. It
+requires artifact creation inside that job attempt, strict bounded ZIP membership, the
+pinned toolchain/engine/tzdb, code hashes and all365 frozen conformance vectors. It then
+reads the six generated assets/proofs from regular Git blobs at a clean exact kn-sdk-web
+commit and compares every byte. Disk overrides, PR producer runs, old-attempt artifacts,
+partial corpora or hash-only SDK claims cannot substitute for the producer evidence.
+
+Run with `--core-commit FULL_SHA --run RUN_ID --artifact ARTIFACT_ID --sdk-checkout PATH
+--sdk-commit FULL_SHA`. The checker reads private Core Actions with KN_GATE_GH_TOKEN (Dev
+only), GITHUB_TOKEN when appropriately scoped, or the existing local gh credential; it
+never copies credentials to SDK-Web. SDK CI separately runs the shipped-WASM vectors and
+installed Node/browser checks. Require both before merging the facade, then include that
+exact SDK source in candidate integration. No npm publication or Git version tag is needed.

@@ -48,6 +48,14 @@ class Actions:
         self.log = LOG
         self.history = []
         self.downloads = 0
+        self.source_ci = True
+
+    def verify(self, commit, checks):
+        if not self.source_ci:
+            raise Problem('native source CI unavailable')
+        if commit != COMMIT or checks != {'ci / Rust'}:
+            raise AssertionError((commit, checks))
+        return {'commit': commit, 'runId': 321}
 
     def main_history(self, commit):
         self.history.append(commit)
@@ -106,6 +114,13 @@ class FormulaTest(unittest.TestCase):
                 with self.assertRaises(Problem):
                     f.read(actions, COMMIT, 123, 55)
                 self.assertEqual(actions.downloads, 0)
+
+    def test_formula_success_cannot_replace_unavailable_native_main_source_ci(self):
+        actions = Actions()
+        actions.source_ci = False
+        with self.assertRaisesRegex(Problem, 'native source CI'):
+            f.read(actions, COMMIT, 123, 55)
+        self.assertEqual(actions.downloads, 0)
 
     def test_missing_or_wrong_actual_checkout_is_not_replaced_by_head_metadata(self):
         for log in ('', LOG.replace(COMMIT, 'b'*40)):

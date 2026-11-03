@@ -104,6 +104,7 @@ def read(actions, commit, run_id, artifact_id):
         type(run.get('run_attempt')) is not int or run['run_attempt'] < 1):
         raise Problem('formula artifact requires successful exact-source trusted main-push conformance')
     actions.main_history(commit)
+    source_ci = actions.verify(commit, {'ci / Rust'})
     attempt = run['run_attempt']
     jobs = actions.pages(f'actions/runs/{run_id}/attempts/{attempt}/jobs', 'jobs')
     if not jobs or any(job.get('status') != 'completed' or job.get('conclusion') not in ('success', 'skipped') for job in jobs):
@@ -136,7 +137,7 @@ def read(actions, commit, run_id, artifact_id):
     files = unpack(actions.get(f'actions/artifacts/{artifact_id}/zip', binary=True), FILES)
     proof = verify_bundle(files, commit)
     proof.update(repository=REPOSITORY, runId=run_id, runAttempt=attempt, artifactId=artifact_id,
-                 check=CHECK, workflow=WORKFLOW)
+                 check=CHECK, workflow=WORKFLOW, sourceCi=source_ci)
     return files, proof
 
 

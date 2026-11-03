@@ -244,3 +244,15 @@ preflight, prepare, runs and report; new runner image variables come from the pi
 set. These are tooling checks; the complete Phase2 suite and deployed gate remain unrun.
 Regression tests: `scripts/test_distribution_phase.py` exercises historical validation,
 mandatory Phase2 service/infrastructure pins, later-phase isolation and malformed markers.
+
+### Formula artifact and SDK freshness
+
+`candidate_formula.py` binds the fixed365-vector WASM artifact to the successful Core
+main job/attempt and native source CI, then compares its four generated code/type files
+and two proof reports byte-for-byte with a clean committed SDK source. The seven-file Core
+ZIP additionally requires its private ESM wrapper. SDK producer access stays external: Dev
+or the local reviewer uses existing read credentials, rather than granting SDK CI new
+private-Core access. Tests cover PR/wrong-source/failed/old attempts, timestamps, hashes,
+corpus completeness, duplicate JSON keys, altered SDK proofs, dirty/wrong Git sources and
+symlink assets. A successful local fixture is not actual source freshness; the final Core
+main artifact and final SDK commit must pass the live comparison before facade merge.
