@@ -275,12 +275,13 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
                 .send()
                 .await?
                 .error_for_status()?
-                .json::<Value>()
+                .text()
                 .await
         })
         .await
         .ok()
-        .and_then(Result::ok);
+        .and_then(Result::ok)
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
         let effective = layers.as_ref().map(|layers| {
             let value = |key: &str| {
                 layers["values"].as_array().and_then(|values| values.iter().find(|v| v["scope"] == "platform" && v["key"] == key)).and_then(|v| v.get("value")).cloned()
