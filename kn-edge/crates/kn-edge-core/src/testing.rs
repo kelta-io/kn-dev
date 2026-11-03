@@ -472,7 +472,6 @@ impl FakeCore {
                 slug: slug.to_owned(),
                 status: status.to_owned(),
                 status_changed_at: Timestamp::UNIX_EPOCH,
-                profile_id: Some(Uuid::now_v7()),
             },
         );
         id
