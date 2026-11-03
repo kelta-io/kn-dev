@@ -23,8 +23,8 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
-kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
+kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -35,21 +35,22 @@ futures = "0.3"
 tokio = { version = "1", features = ["time", "rt-multi-thread", "macros", "net", "io-util"] }
 url = "2"
 lettre = { version = "0.11.23", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros"] }
-kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "411e676f4cd37a29b596ed5ca9cb3bd8c11c7179" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "dbc761372d0b617d966a17897c68722253faf538" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 tokio-util = { version = "0.7", features = ["rt"] }
 opentelemetry = "0.33"
-core-api = { git = "https://github.com/kelta-io/kn-core", rev = "411e676f4cd37a29b596ed5ca9cb3bd8c11c7179" }
-core-catalogs = { git = "https://github.com/kelta-io/kn-core", rev = "411e676f4cd37a29b596ed5ca9cb3bd8c11c7179" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "411e676f4cd37a29b596ed5ca9cb3bd8c11c7179" }
-kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
+core-api = { git = "https://github.com/kelta-io/kn-core", rev = "dbc761372d0b617d966a17897c68722253faf538" }
+core-catalogs = { git = "https://github.com/kelta-io/kn-core", rev = "dbc761372d0b617d966a17897c68722253faf538" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "dbc761372d0b617d966a17897c68722253faf538" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 axum = "0.8"
 jiff = { version = "0.2", features = ["serde"] }
-kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "8df38e5d879b6698ed789ca94fa6378d8bc89801" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "add9b975b25d374346dbe9fd3a7587af504ff13c" }
 insta = "1"
+core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "dbc761372d0b617d966a17897c68722253faf538" }
