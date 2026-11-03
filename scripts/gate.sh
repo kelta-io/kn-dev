@@ -244,7 +244,7 @@ cmd_preflight() {
   say "the gate tooling's tests and the gate list"
   (cd "$GATE_DIR" && timeout -k 30 "$(limit preflight)" npm ci --no-audit --no-fund --silent \
     && timeout -k 30 "$(limit preflight)" npm test --silent \
-    && timeout -k 30 "$(limit preflight)" node "$ROOT/$RUN_CLI" validate --list "$LIST") >&2
+    && timeout -k 30 "$(limit preflight)" node "${RUN_CLI##*/}" validate --list "$LIST") >&2
   say "preflight passed"
 }
 
