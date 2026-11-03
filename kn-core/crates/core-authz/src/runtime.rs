@@ -29,6 +29,7 @@ struct Bundle {
 #[derive(Debug)]
 pub struct TenantAuthorization {
     db: Db,
+    nats: kn_nats::Nats,
     registry: SystemCollectionRegistry,
     snapshots: Snapshots<Bundle>,
 }
@@ -39,9 +40,10 @@ fn refused(error: impl std::fmt::Display) -> Refused {
 
 impl TenantAuthorization {
     /// Explicit service wiring; construction begins closed until follower resynchronization.
-    pub fn new(db: Db, registry: SystemCollectionRegistry) -> Self {
+    pub fn new(db: Db, registry: SystemCollectionRegistry, nats: kn_nats::Nats) -> Self {
         Self {
             db,
+            nats,
             registry,
             snapshots: Snapshots::default(),
         }
@@ -50,11 +52,6 @@ impl TenantAuthorization {
     /// Observed disconnect, gap, or failed resynchronization closes admission synchronously.
     pub fn follower_lost(&self) {
         self.snapshots.follower_lost();
-    }
-
-    /// Enables new lifecycle builds without restoring old bundles.
-    pub fn follower_resynchronized(&self) {
-        self.snapshots.follower_resynchronized();
     }
 
     /// Called before any asynchronous handler work, including ordinary metadata events
@@ -100,10 +97,19 @@ impl TenantAuthorization {
     /// tenant's current scope. It never publishes a partial tenant bundle.
     pub async fn load_all(&self) -> Result<(), Refused> {
         self.follower_lost();
+        let ticket = self
+            .snapshots
+            .recovery_ticket()
+            .ok_or_else(|| refused("authorization follower exhausted"))?;
+        if !self.nats.is_connected() {
+            return Err(refused("authorization transport disconnected"));
+        }
         let mut tx = self.db.begin_platform("authz-resynchronize").await.map_err(refused)?;
         let tenants = core_tenancy::registry::read_all(&mut tx).await.map_err(refused)?;
         tx.commit().await.map_err(refused)?;
-        self.follower_resynchronized();
+        if !self.nats.is_connected() || !self.snapshots.resume(ticket) {
+            return Err(refused("authorization transport changed during resynchronization"));
+        }
         for tenant in tenants {
             if !self.rebuild(&tenant.scope()).await? && tenant.is_routable() {
                 return Err(refused(
