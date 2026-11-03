@@ -23,10 +23,12 @@ field-types delete-guard reference-guard
 field-types delete-guard tenant-field-types
 fields access ddl-lock-first
 fields normalize user-definitions
+fields normalize formulas
 fields defaults user-definitions
 fields validator system-definition-guard
 fields validator picklists
 fields validator user-definitions
+fields validator formulas
 fields validator reference-guard
 fields effect user-definitions
 fields delete-guard system-definition-guard
