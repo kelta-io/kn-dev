@@ -179,7 +179,7 @@ where
         let descriptor = served
             .get(&collection)
             .and_then(|c| c.fields.iter().find(|f| f.name() == name))
-            .map(|field| serde_json::to_value(&field.spec))
+            .map(|field| serde_json::to_value(json!({"spec": field.spec, "type": field.entry})))
             .transpose()
             .map_err(refused)?;
         fields.insert(id, json!({"stored": metadata, "served": descriptor}));
