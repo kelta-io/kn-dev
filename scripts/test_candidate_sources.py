@@ -3,6 +3,8 @@
 import json
 import unittest
 
+import yaml
+
 import candidate_sources as c
 import distribution as d
 from test_distribution import FakeSources
@@ -122,6 +124,49 @@ class GraphTest(unittest.TestCase):
         sources, services = world()
         services["kn-sdk-rust"] = {"repo": SDK, "commit": C}
         self.assertTrue(any("expected " + C in p for p in c.inspect(services, sources).problems))
+
+
+class NpmLockTest(unittest.TestCase):
+    def setUp(self):
+        self.ref = f"git+ssh://git@github.com/kelta-io/kn-sdk-web.git#{A}&path:/packages/sdk"
+        self.manifests = {"package.json": json.dumps({"dependencies": {"@kn/sdk": self.ref}})}
+        self.lock = {
+            "lockfileVersion": "9.0",
+            "importers": {".": {"dependencies": {"@kn/sdk": {"specifier": self.ref, "version": self.ref + "(react@19.0.0)"}}}},
+            "packages": {"@kn/sdk@" + self.ref: {"resolution": {"type": "git", "repo": "git@github.com:kelta-io/kn-sdk-web.git", "commit": A, "path": "/packages/sdk"}}},
+        }
+
+    def check(self):
+        return c.npm_lock_problems(self.manifests, yaml.safe_dump(self.lock))
+
+    def test_exact_subdirectory_and_peer_lock(self):
+        self.assertEqual(self.check(), [])
+
+    def test_stale_importer_version_is_rejected(self):
+        self.lock["importers"]["."]["dependencies"]["@kn/sdk"]["version"] = self.ref.replace(A, B)
+        self.assertTrue(any("version differs" in p for p in self.check()))
+
+    def test_stale_package_resolution_is_rejected(self):
+        next(iter(self.lock["packages"].values()))["resolution"]["commit"] = B
+        self.assertTrue(any("unexpected Git package resolution" in p for p in self.check()))
+
+    def test_stale_nested_peer_is_rejected(self):
+        self.lock["snapshots"] = {"a": {"dependencies": {"nested": "package(" + self.ref.replace(A, B) + ")"}}}
+        self.assertTrue(any("stale nested Git ref" in p for p in self.check()))
+
+    def test_wrong_subdirectory_is_rejected(self):
+        next(iter(self.lock["packages"].values()))["resolution"]["path"] = "/packages/ui"
+        self.assertTrue(self.check())
+
+    def test_missing_lock_and_missing_resolution_fail(self):
+        self.assertTrue(c.npm_lock_problems(self.manifests, ""))
+        self.lock["packages"] = {}
+        self.assertTrue(any("missing Git package resolution" in p for p in self.check()))
+
+    def test_workspace_importer_and_github_shorthand(self):
+        self.manifests = {"packages/setup/package.json": json.dumps({"dependencies": {"@kn/sdk": f"github:kelta-io/kn-sdk-web#{A}&path:/packages/sdk"}})}
+        self.lock["importers"] = {"packages/setup": self.lock["importers"]["."]}
+        self.assertEqual(self.check(), [])
 
 
 if __name__ == "__main__":

@@ -7,11 +7,93 @@ Released distributions continue through distribution.discover's tag-only path.
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlsplit
 
+import yaml
+
 import distribution as d
+
+NPM_GIT = re.compile(r"github\.com[:/]+(kelta-io/[A-Za-z0-9._-]+?)(?:\.git)?#([^&()\s]+)(?:&path:([^()\s]+))?")
+
+
+def npm_ref(value: str):
+    return NPM_GIT.search(value.replace("github:kelta-io/", "github.com/kelta-io/"))
+
+
+def npm_lock_problems(manifests: dict[str, str], lock: str) -> list[str]:
+    """Verify pnpm importer refs, resolved commits and subdirectories against manifests.
+
+    Inspect nested peer/snapshot references too: checking only importer specifiers would
+    miss a stale SDK source inside a UI or blocks peer graph.
+    """
+    problems = []
+    expected: dict[tuple[str, str], tuple[str, str, str]] = {}
+    for path, text in manifests.items():
+        doc = json.loads(text)
+        importer = path.removesuffix("/package.json") if "/" in path else "."
+        for section in ("dependencies", "devDependencies", "optionalDependencies"):
+            for name, spec in (doc.get(section) or {}).items():
+                match = npm_ref(spec) if isinstance(spec, str) else None
+                if match:
+                    repo, commit, subdir = match.groups()
+                    if not d.SHA.fullmatch(commit):
+                        problems.append(f"{path}: {name} requires a full Git commit")
+                    expected[(importer, name)] = (repo, commit, subdir or "")
+    if not expected:
+        return problems
+    data = yaml.safe_load(lock) or {}
+    if not isinstance(data, dict) or str(data.get("lockfileVersion")) != "9.0":
+        return problems + ["pnpm-lock.yaml: expected a pnpm v9 lock with Git provenance"]
+    commits: dict[str, set[str]] = {}
+    wanted = set(expected.values())
+    for repo, commit, _ in wanted:
+        commits.setdefault(repo, set()).add(commit)
+    for (importer, name), identity in expected.items():
+        dependencies = (data.get("importers") or {}).get(importer, {})
+        entry = next((dependencies.get(section, {}).get(name) for section in
+                      ("dependencies", "devDependencies", "optionalDependencies")
+                      if name in dependencies.get(section, {})), {})
+        for key in ("specifier", "version"):
+            match = npm_ref(str(entry.get(key, "")))
+            actual = (match[1], match[2], match[3] or "") if match else None
+            if actual != identity:
+                problems.append(f"pnpm-lock.yaml: {importer}/{name} {key} differs from its manifest")
+    resolved = set()
+    for key, package in (data.get("packages") or {}).items():
+        resolution = package.get("resolution") or {}
+        repo = d._repo_of(str(resolution.get("repo", "")))
+        if repo in commits:
+            identity = (repo, str(resolution.get("commit", "")), resolution.get("path", ""))
+            resolved.add(identity)
+            if identity not in wanted:
+                problems.append(f"pnpm-lock.yaml: unexpected Git package resolution {identity}")
+            match = NPM_GIT.search(key)
+            if not match or (match[1], match[2], match[3] or "") != identity:
+                problems.append(f"pnpm-lock.yaml: package key disagrees with Git resolution {identity}")
+    for identity in sorted(wanted - resolved):
+        problems.append(f"pnpm-lock.yaml: missing Git package resolution {identity}")
+
+    def scan(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                scan(key)
+                scan(item)
+        elif isinstance(value, list):
+            for item in value:
+                scan(item)
+        elif isinstance(value, str):
+            for match in NPM_GIT.finditer(value):
+                if match[1] in commits and match[2] not in commits[match[1]]:
+                    problems.append(f"pnpm-lock.yaml: stale nested Git ref for {match[1]}: {match[2]}")
+
+    scan(data)
+    for repo, refs in commits.items():
+        if len(refs) != 1:
+            problems.append(f"pnpm manifests: mixed Git commits for {repo}: {sorted(refs)}")
+    return problems
 
 
 @dataclass(frozen=True, order=True)
@@ -138,6 +220,15 @@ def inspect(services: dict[str, dict], sources: d.Sources) -> Graph:
                     entry["tag"] = dep.ref
                 graph.libraries[dep.repo.split("/")[1]] = entry
             visit(dep.repo, resolved)
+
+        npm_manifests = {
+            path.removeprefix(prefix.rstrip("/") + "/") if prefix else path:
+            sources.read(repo, commit, path) or "{}"
+            for path in paths if path.endswith("package.json")
+        }
+        lock_path = (prefix.rstrip("/") + "/" if prefix else "") + "pnpm-lock.yaml"
+        for problem in npm_lock_problems(npm_manifests, sources.read(repo, commit, lock_path) or ""):
+            graph.problems.append(f"{repo}@{commit}: {problem}")
 
         cargo_paths = [path for path in paths if path.endswith("Cargo.toml")]
         if not cargo_paths:
