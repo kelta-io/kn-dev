@@ -181,3 +181,7 @@ expression, with diagnostics and optional preview. It has no GET/list/history/pe
 Location or event, and returns Cache-Control:no-store. Generated types and the JSON:API
 operation inventory include this contract. Native/WASM/stack validation remains implementation
 work; publishing these contracts is not an execution pass.
+
+The package and field-type metadata schemas are the exact Core85 generator output. Generated
+config type copies for the new kernel attributes will follow the actual runtime Core producer;
+they are not edited by hand in this contract increment.
