@@ -1,6 +1,6 @@
 # P2.15 — Picklists
 
-> **Status:** 🟡 Spec reviewed — Craig approved the recommended design on 2026-11-02; not built.
+> **Status:** 🟡 Implementation merged — Core #69, Rust SDK #36, SDK-Web #27/#28, shell #27/#28 and protocol #60/#62. Core final PR CI: 660 passed, one existing skip; image/wiring passed. Exact-source integration, nine deployed slice cases and full Phase 2 gate remain pending. No new tags/releases.
 > **Repos:** kn-core, kn-protocol, kn-sdk-web · **Extractor session:** Phase 2 orchestration, 2026-11-02 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — code at this SHA takes precedence.
 
