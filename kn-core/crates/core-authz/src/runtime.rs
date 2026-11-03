@@ -51,6 +51,13 @@ impl TenantAuthorization {
         }
     }
 
+    /// Test-only successful-install count, including retained closed entries. This is
+    /// diagnostic instrumentation; no production request or admission path reads it.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn publication_count(&self, tenant: TenantId) -> Option<u64> {
+        self.snapshots.publication_count(tenant)
+    }
+
     /// Observed disconnect, gap, or failed resynchronization closes admission synchronously.
     pub fn follower_lost(&self) {
         self.snapshots.follower_lost();

@@ -70,8 +70,9 @@ A request-local Pipeline/Engine clone can carry immutable verified user evidence
 hooks. Actor::User and Request stay unchanged; this evidence cannot elevate an ordinary API
 actor or skip read-only/protected metadata guards. The shared pipeline retains no caller facts.
 An interleaved-user fixture asserts that each clone retains only its own identity/admin fact.
-These seams are not yet wired into production; missing/mismatched evidence enforcement and
-full controller/realtime integration remain required before P2/14 completion.
+The runtime candidates now wire these seams into production. Actual forged/missing/mismatched
+evidence, concurrent caller and read-only guard tests are implemented and await exact CI;
+full controller/realtime integration remains required before P2/14 completion.
 
 ## Complete approved-spec test map
 
@@ -152,3 +153,35 @@ send guard. Actual loss/gap always requests resync. Required403/404 controls are
 including in a capacity-one queue where resync waits for the next free slot. Existing exact
 realtime error/event assertions remain unchanged, with added bounded-queue and missed-event
 regressions. Latest prior full run:666 passed,4 failed,1 existing skip; current CI pending.
+
+## Runtime fault regression candidate
+
+`authz_it::tenant_documents::tenant_policy_rpc_requires_token_minimum_and_current_authoritative_head`
+uses actual Core HTTP to check token-before-parse, minGeneration validation/ahead refusal,
+no request-side fill, authoritative revision and suspension checks, and unaffected tenant admission.
+`authz_it::runtime_faults::two_core_replicas_close_on_observed_loss_and_recover_to_committed_revoke`
+starts two production-wired Core processes on the same PostgreSQL/NATS graph, warms reads,
+stops NATS, requires unavailable reads before a durable revocation, restarts NATS and rejects
+any temporary successful read during recovery until both replicas enforce the revoked grant.
+Both are implemented candidates awaiting their exact full CI results; the combined two-edge
+and active realtime stream outage row remains pending.
+
+`authz_it::lifecycle_builds::actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoked_snapshot_builds`
+pauses two real repeatable-read loaders using a PostgreSQL relation lock after each revision
+read. It runs the actual config dispatcher handlers, verifies exact pending-duplicate events
+do not cancel their own builds, commits a revocation, observes a newer invalidation and
+requires both obsolete snapshot builds to fail publication. Both metadata sources stay
+closed until the new builds install; cached principal permission booleans cannot restore
+revoked read decisions in their report maps. This fixture is implemented, CI pending.
+
+The strengthened lifecycle-race fixture runs two actual ConfigSubscriptions and real
+committed config outbox receipts. Test-only instrumentation increments at the successful
+snapshot install point under the existing lock; it never influences admission or scheduling
+and is absent from normal production builds. After obsolete completion, both served sources
+must remain unavailable, counters must show no transient stale publication, retained stamps
+cannot authorize, and actual successful-resync callbacks must remain at zero. Releasing the
+queued genuine revision event permits exactly one new revoked-generation install per replica;
+all four actions remain denied even with cached old principal permission booleans. A genuine
+subsequent broker restart must invoke the real resync callbacks and retain that revoked
+revision/hash. These stronger assertions replace delivery-return-value coupling; exact CI
+and live combined topology acceptance are still pending.
