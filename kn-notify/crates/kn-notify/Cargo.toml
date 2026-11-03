@@ -32,6 +32,7 @@ kn-service.workspace = true
 tokio-util.workspace = true
 opentelemetry.workspace = true
 core-api.workspace = true
+core-settings.workspace = true
 core-catalogs.workspace = true
 core-metadata.workspace = true
 kn-jsonapi.workspace = true
