@@ -619,10 +619,12 @@ OCI index/manifest/config chain for an explicit platform and checks the runnable
 and revision labels, retaining all selected digests. `scripts/candidate_ci.py` verifies successful
 trusted main-push CI, every requested runtime job and the actual full checkout commits recorded
 by checkout in those jobs. PR head statuses and skipped jobs are insufficient. These helpers do
-not yet publish candidates or enable candidate CLI mode; trusted-main reachability and the
-publisher still need integration. `scripts/candidate_actions.py` reads authoritative run/job
-metadata and actual checkout logs, with bounded responses and pagination. Its main-only manual
-`source-verification.yml` workflow uses the existing `KN_GATE_GH_TOKEN` Actions-read credential;
+not yet publish candidates or enable candidate CLI mode; the publisher still needs integration.
+`scripts/candidate_actions.py` first proves the exact commit is reachable from current main
+using the candidate-to-main merge base, then reads authoritative run/job metadata and actual
+checkout logs, with bounded responses and pagination. Historical main CI alone is insufficient
+after a force push. Its main-only manual `source-verification.yml` workflow uses the existing
+`KN_GATE_GH_TOKEN` credential with Actions-read and Contents-read permissions;
 that credential needs access to every selected private source repository. The local CLI may use
 the existing gh credential. No credential value is printed or extracted. This is source-CI
 evidence, not a full candidate/gate verdict. `LiveSources.image_provenance` connects
