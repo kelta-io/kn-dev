@@ -257,8 +257,17 @@ is 2,581,441 bytes; conformance covers 365 vectors with engine `1.0.0` and tzdb 
 SDK PR CI passed TypeScript, browser and aggregate checks; its image job was inapplicable.
 SDK #30 merged as `ed65edf652488de477ea133feb72362911ab11f5`.
 
-This establishes the engine/package boundary. Computed metadata and dependency validation
-are still draft work in Core #85/#86. Runtime read/write responses, editor/check API,
-field controls and deployed slice acceptance remain outstanding. The cumulative Phase 2
+Computed metadata [Core #85](https://github.com/kelta-io/kn-core/pull/85) merged as
+`73cfd373295bb6e1924469411b9485110449f496`; prospective AST schema and dependency
+validation [Core #86](https://github.com/kelta-io/kn-core/pull/86) merged as
+`29b3f66b0a90f5b3a4ebcc856ac2a7df641fc64b`. The strict check API contract merged in
+[protocol #68](https://github.com/kelta-io/kn-protocol/pull/68). The blocks formula-peer
+prerequisite [SDK #31](https://github.com/kelta-io/kn-sdk-web/pull/31) merged as
+`16161f9a016c239bd3da98e658762ec98694584c` after clean applicable CI.
+
+Runtime read/write projection and the check endpoint remain in draft
+[Core #87](https://github.com/kelta-io/kn-core/pull/87), with CI pending. The shared editor
+is local work, including passing local unit and targeted browser checks; it is not a merged
+shell feature. Field setup integration and deployed slice acceptance remain outstanding. The cumulative Phase 2
 gate has not run. Final source candidates must be verified again at their selected commits;
 this evidence does not authorize tags or releases.
