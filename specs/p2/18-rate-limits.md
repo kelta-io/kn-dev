@@ -8,6 +8,14 @@
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 > Historical acceptance: `kn-acceptance` `222d884`, `platform/tests/rate-limits.spec.ts`.
 
+**Technical hold:** independent review found unresolved cold-key/paired-credit availability
+and permitted-policy timing limits in the background-reservation proposal below. It is not
+ready for implementation approval. See [architecture alternatives and executed counterexamples](18-admission-alternatives.md).
+The diagnostic is not fleet acceptance and does not weaken the existing oracle. Synchronous
+shared admission changes the no-hot-quota-RPC requirement; routed ownership changes request
+topology and still needs a durable failover proof. These tradeoffs require an explicit design
+decision rather than silently omitting refusals or narrowing supported policy bounds.
+
 Abbreviations: `G/` = reference `kelta-gateway/src/main/java/io/kelta/gateway/`;
 `A/` = `kelta-auth/src/main/java/io/kelta/auth/`. Reference paths below are evidence of jobs,
 not compatibility requirements. Next inputs: spike `h-no-redis/RESULT.md` §4/Recommendations;
