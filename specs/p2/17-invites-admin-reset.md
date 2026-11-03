@@ -179,6 +179,25 @@ the proposed design, not passing implementation evidence:
   deadline, including tightening during hashing. Missing/malformed policy or clock cannot
   relax enforcement. Test both lock-wait expiry and target-policy isolation.
 
+The second independent Next-only review requires a sealed completed preparation contract:
+ordinary hooks cannot supply an arbitrary labelled PlatformTx plus a target UUID to narrow.
+The Core-private preparation and SDK mechanism must jointly verify the completed declared
+lock/read phase, TxId and exact target, exposing neither PlatformConn nor create_scope to
+ordinary hooks. Missing/incomplete/consumed proofs fail. The SDK must reset to the validated
+application session role (NOINHERIT, NOBYPASSRLS, non-owner), restore target binding and
+statement/idle/lock/search-path settings before exposing the tenant executor, and make commit
+impossible on failure or cancellation. A reusable public arbitrary-conversion API is not the
+proposed boundary. Final API ownership must be reviewed without moving Core table SQL or
+business authorization into the generic SDK.
+
+Additional proof obligations: prepared statements first used under the privileged stage must
+obey tenant RLS after narrowing; rollback/savepoint cleanup must not restore an earlier
+privileged role after the narrowed handle escapes. No executor borrow survives consumption.
+Test subsequent pool borrowers after success, rollback and cancellation for role/binding
+cleanup. Exercise actual existing GrantHolders and grant/last-admin production hooks under
+pool1, not just new synthetic projection helpers. A footprint discovered after row locking
+must roll back/replan outside the transaction, never acquire another late guard.
+
 Still required before approval: verify the restricted DDL/write-plan envelope against actual
 Core workflows, finish the queue/delivery barrier, complete the executable test map and obtain
 the required independent security/spec review. No same-session Rust implementation is allowed.
