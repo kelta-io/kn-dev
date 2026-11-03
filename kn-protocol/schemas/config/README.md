@@ -115,3 +115,26 @@ schema of each type; a config tree's manifest records the `$id` of each type it 
    are `derived`.
 3. Publish the generated schema here under `types/`.
 4. A writable type adds its builder to kn-dev's `acceptance/metadata-contract/`.
+
+### Picklists (p2/15)
+
+`fields.picklist` embeds `metadata/picklist-options.v1`: either ordered local `values`
+with optional `restricted`, or a tenant natural-key `global` reference to `global-picklists`.
+Global sources allow no local overrides. Labels default to machine values, `active` and
+`restricted` default true. Option machine values are exact, case-sensitive and unique;
+config validation enforces uniqueness and source/dependency membership. Config edits do
+not rewrite records. Record updates may retain their own inactive selections but cannot
+newly select inactive values. Dependency checks use the merged record and reject a
+controller-only change atomically if dependent selections would become invalid.
+
+`x-kn-ref.within` also accepts `{ "attribute": "collectionId" }`: resolve that reference
+attribute of the owning item to the first natural-key part of the target, then combine
+with the supplied final part using the target's key composer. Never split composed keys.
+Only tenant references by key allow `within`; package validation verifies the named
+attribute references the first key part's type. Existing `within: "self"` is unchanged.
+
+`PICKLIST` uses string storage (`picklist` alias/renderer, exact search).
+`MULTI_PICKLIST` uses string storage with `storageConfig.many: true`
+(`multi_picklist` alias/renderer, exact search), retaining array order and rejecting
+nonstring or duplicate record items. Its operator/operand matrix is published on field
+descriptors and documented in `openapi/core/records.yaml`.

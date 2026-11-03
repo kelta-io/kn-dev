@@ -139,6 +139,23 @@ export type CollectionSchema = {
 };
 
 /**
+ * Field picklist options v1
+ *
+ * Source: `schemas/metadata/picklist-options.v1.schema.json`.
+ */
+export type PicklistOptions = {
+  /** Display order. Machine values must be unique by exact case-sensitive equality; no normalization. */
+  values?: PicklistOptionsOption[];
+  restricted?: boolean;
+  global?: string;
+  /** Controller is an active scalar PICKLIST of this collection; chains allowed, cycles forbidden. Keys/items exist in their sources, including inactive values. Missing controller or mapping allows no nonempty dependent choice. */
+  dependency?: {
+    field: string;
+    mapping: { [key: string]: string[] };
+  };
+} & (unknown | unknown);
+
+/**
  * JSON:API 1.1 document
  *
  * Every document an API route answers (kn-dev spec p2/40 → The rule, as checks): JSON:API 1.1 (https://jsonapi.org/format/1.1/) as Kelta Next serves it, always `Content-Type: application/vnd.api+json` with no parameter. Top level: `data` or `errors`, never both; optional `meta` and `links`; `included` only with `data`; `jsonapi` `{"version": "1.1"}` on every document; no other member. A resource has string `type` and `id`, and `links.self` unless it has no read URL (an operation with `x-kn-no-location`); no attribute or relationship is named `type` or `id`, and no name is both an attribute and a relationship (the conformance checker tests that rule, which JSON Schema cannot express). Links are strings: path-absolute references with the tenant slug (`/{slug}/api/…`), percent-encoded. An OpenAPI response under `/api/**` `$ref`s or `allOf`s `$defs/resourceDocument`, `$defs/collectionDocument` or `$defs/errorDocument` (`scripts/jsonapi-lint.mjs`).
@@ -490,7 +507,7 @@ export type RecordListLinks = {
  *
  * Source: `openapi/core/records.yaml#/components/schemas/filter-operator`.
  */
-export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "contains" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "in";
+export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "contains" | "containsAny" | "containsAll" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "in";
 
 /**
  * Realtime client message v1
@@ -809,6 +826,13 @@ export type CollectionSchemaField = {
     relationshipType: "LOOKUP" | "MASTER_DETAIL";
     relationshipName: string | null;
   };
+  /** Resolved source options (global source included) for record users without setup-list permission. */
+  picklist?: PicklistOptions;
+  /** Generated supported filter operators and operands, from the server operator matrix. */
+  operators?: ({
+    name: string;
+    operand: "value" | "boolean" | "string" | "string-array" | "values";
+  })[];
 };
 
 /** Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/resource`. */
@@ -858,6 +882,22 @@ export type CollectionSchemaDocument = JsonApiDocumentResourceDocument & {
   data?: CollectionSchemaResource;
   [key: string]: unknown;
 };
+
+/** Source: `schemas/metadata/picklist-options.v1.schema.json#/$defs/option`. */
+export type PicklistOptionsOption = {
+  value: string;
+  /** Defaults to value. */
+  label?: string;
+  active?: boolean;
+  color?: string;
+};
+
+/**
+ * Display order. Machine values must be unique by exact case-sensitive equality; no normalization.
+ *
+ * Source: `schemas/metadata/picklist-options.v1.schema.json#/$defs/values`.
+ */
+export type PicklistOptionsValues = PicklistOptionsOption[];
 
 /**
  * The `jsonapi` member: version 1.1, no extension or profile applied.
