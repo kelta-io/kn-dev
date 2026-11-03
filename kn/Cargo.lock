@@ -2594,7 +2594,7 @@ dependencies = [
 [[package]]
 name = "kn-identity"
 version = "0.6.0"
-source = "git+https://github.com/kelta-io/kn-identity?rev=7df234e3faafe74a316fc4aa4eeaeeb7b41d3448#7df234e3faafe74a316fc4aa4eeaeeb7b41d3448"
+source = "git+https://github.com/kelta-io/kn-identity?rev=32a9f323843bb937cc87f6bd2596a58bed29a524#32a9f323843bb937cc87f6bd2596a58bed29a524"
 dependencies = [
  "argon2",
  "async-nats",
@@ -2635,7 +2635,7 @@ dependencies = [
 [[package]]
 name = "kn-identity-admin"
 version = "0.6.0"
-source = "git+https://github.com/kelta-io/kn-identity?rev=7df234e3faafe74a316fc4aa4eeaeeb7b41d3448#7df234e3faafe74a316fc4aa4eeaeeb7b41d3448"
+source = "git+https://github.com/kelta-io/kn-identity?rev=32a9f323843bb937cc87f6bd2596a58bed29a524#32a9f323843bb937cc87f6bd2596a58bed29a524"
 dependencies = [
  "clap",
  "core-authz",
