@@ -173,6 +173,7 @@ mod tests {
         // `ui_route` and `ui_setup_category` are tenant tables. Spec p2/06's `quota_usage` is a
         // tenant table. Spec p2/09's `component` is a tenant table too.
         let tables = [
+            "authz_revision",
             "collection",
             "component",
             "edge_route",
