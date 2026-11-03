@@ -42,3 +42,9 @@ lexical spelling. A missing/null nonnullable schema field is a redacted type err
 a successful null contradicting inferred nullability. Opaque JSON traversal uses an explicit
 stack and a portable hard depth bound before cloning. Reader failures preserve LIMIT and
 DEPENDENCY_ERROR; arbitrary source messages never cross the diagnostic boundary.
+
+Canonical opaque-JSON text normalizes numeric lexical forms losslessly: `1`, `1.0` and `1e0`
+all render as `1`. Keys are sorted and numeric coefficients are never routed through f64.
+Very large exponents use normalized scientific notation without allocating exponent-sized
+zero padding; long lexical inputs and generated text consume the shared budgets. This JSON
+number normalization is separate from TEXT's plain normalized decimal scalar convention.

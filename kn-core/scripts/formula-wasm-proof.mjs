@@ -100,6 +100,8 @@ const cyclic = {}; cyclic.self = cyclic;
 const payload = objectHandle('TEXT(Payload)');
 assert.equal(JSON.parse(runtime.evaluateObject(payload, { Payload: cyclic }, JSON.stringify(environment), JSON.stringify(limits))).error.code, 'TYPE');
 assert.equal(result(runtime.evaluateObject(payload, { Payload: { z: [1, '𝄞'], a: true } }, JSON.stringify(environment), JSON.stringify(limits))), '{"a":true,"z":[1,"𝄞"]}');
+assert.equal(result(runtime.evaluate(payload, '{"Payload":{"n":1.0,"big":1e+100}}', JSON.stringify(environment), JSON.stringify(limits))), '{"big":1e100,"n":1}');
+assert.equal(result(runtime.evaluateObject(payload, { Payload: { n: 1, big: 1e100 } }, JSON.stringify(environment), JSON.stringify(limits))), '{"big":1e100,"n":1}');
 const numericObject = objectHandle('Amount + 1', { Amount: { type: 'NUMBER', nullable: false } });
 assert.equal(result(runtime.evaluateObject(numericObject, { Amount: '9007199254740993' }, JSON.stringify(environment), JSON.stringify(limits))), '9007199254740994');
 const primitive = objectHandle('Amount', { Amount: { type: 'NUMBER', nullable: false } });

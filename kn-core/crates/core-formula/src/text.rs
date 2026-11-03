@@ -101,6 +101,11 @@ pub(crate) fn canonical_json(value: &Json, budget: &mut Budget) -> Result<String
                 if depth > 512 {
                     return Err(exceeded());
                 }
+                if let Json::Number(number) = value {
+                    let text = crate::json_number::canonical(number, writer.budget)?;
+                    writer.write_all(text.as_bytes()).map_err(|_| exceeded())?;
+                    continue;
+                }
                 if let Json::String(text) = value {
                     writer.budget.work(text.len())?;
                 }

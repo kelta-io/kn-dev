@@ -11,6 +11,7 @@ mod env;
 mod error;
 #[cfg(any(test, feature = "conformance"))]
 mod evaluator;
+mod json_number;
 mod limits;
 mod parser;
 mod program;
