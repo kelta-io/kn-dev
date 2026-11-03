@@ -1506,6 +1506,9 @@ mod tests {
             &[("authorization", &format!("Bearer {token}"))],
         );
         assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 401);
+        // The authorization follower reloads the changed profile grants. The request
+        // must consult this current document even if the principal cache remains warm.
+        edge.tenant_policies().load_all().await.unwrap();
         // 12: the active user without API_ACCESS is 403.
         let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
         assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 403);
@@ -2277,8 +2280,8 @@ mod tests {
         dispatcher
             .deliver(kn_nats::testing::config_delivery(
                 TENANTS,
-                Some(TenantId::from_uuid(builder.tenant).unwrap()),
-                Uuid::now_v7(),
+                None,
+                builder.tenant,
                 kn_nats::config::ConfigChange::Updated,
             ))
             .await
