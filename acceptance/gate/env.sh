@@ -66,6 +66,7 @@ fi
 case "$suite" in
   kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract)
     [[ -z "$script" ]] || usage ;;
+  kn-sdk-node) [[ "$script" == sdk-node.sh ]] || usage ;;
   kn-probes)
     case "$script" in
       package-rows.sh | provisioning.sh | reconcile.sh | user-tables.sh | identity-bootstrap.sh | identity-startup.sh | identity-sessions.sh) ;;
@@ -255,6 +256,9 @@ case "$suite" in
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
     export UI_MEMBER_USERNAME="$GATE_MEMBER_USERNAME" UI_MEMBER_PASSWORD="$GATE_MEMBER_PASSWORD"
     export UI_NO_API_USERNAME="$GATE_MINIMUM_USERNAME" UI_NO_API_PASSWORD="$GATE_MINIMUM_PASSWORD" ;;
+  kn-sdk-node)
+    export API_BASE_URL="$A_BASE"
+    admin_a ;;
   kn-probes)
     probe_common
     case "$script" in
