@@ -220,3 +220,11 @@ count for the current UTC day. A refused request does not count.
   event), not logged as an error. A client that closes in the middle of its request head is
   still logged by Pingora at `ERROR` (docs/pingora.md → Residuals).
 - Upstream failures log one `warn` with the route id and the failure kind.
+
+
+P2/13: `edge.robots-txt` changes the next robots response; `edge.upstream.dns-ttl-seconds`
+controls reuse of resolved upstream addresses (zero resolves each new connection). Settings
+HTTP requests use `edge.internal-call.timeout-ms`, including after a live change. Shutdown's
+NATS drain is bounded by the process's remaining deadline. `bootstrap::VARS` is the source of
+edge-specific environment declarations for both split edge and kn; unknown KN_* names fail.
+API-prefix ownership validation uses kn-routes' embedded contract in both topologies.

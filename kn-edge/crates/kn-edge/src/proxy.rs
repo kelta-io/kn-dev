@@ -52,8 +52,6 @@ use crate::trace;
 
 /// The largest health or info answer the adapter copies.
 const HEALTH_BODY_LIMIT: usize = 64 * 1024;
-/// How long a resolved upstream address is reused.
-const RESOLVE_TTL: Duration = Duration::from_secs(10);
 
 /// What a downstream connection tells each of its requests, through Pingora's connection user
 /// context ([`ProxyHttp::on_connection_reuse`] runs once the request head is read).
@@ -97,21 +95,21 @@ impl RequestCtx {
 }
 
 /// Upstream addresses, resolved off the request path's blocking pool and reused for
-/// [`RESOLVE_TTL`].
+/// the current `edge.upstream.dns-ttl-seconds` setting.
 #[derive(Default)]
 struct Resolver {
     cache: Mutex<HashMap<String, (SocketAddr, Instant)>>,
 }
 
 impl Resolver {
-    async fn resolve(&self, authority: &str, timeout: Duration) -> Option<SocketAddr> {
+    async fn resolve(&self, authority: &str, timeout: Duration, ttl: Duration) -> Option<SocketAddr> {
         if let Ok(address) = authority.parse::<SocketAddr>() {
             return Some(address);
         }
         {
             let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some((address, at)) = cache.get(authority)
-                && at.elapsed() < RESOLVE_TTL
+                && at.elapsed() < ttl
             {
                 return Some(*address);
             }
@@ -406,7 +404,15 @@ impl ProxyHttp for EdgeProxy {
         let Some(plan) = ctx.plan.as_ref() else {
             return Err(Error::explain(ErrorType::InternalError, "no forward plan"));
         };
-        let Some(address) = self.resolver.resolve(&plan.upstream, plan.timeouts.connect).await else {
+        let Some(address) = self
+            .resolver
+            .resolve(
+                &plan.upstream,
+                plan.timeouts.connect,
+                self.edge.settings().platform().seconds(kn_edge_core::settings::DNS_TTL),
+            )
+            .await
+        else {
             ctx.failure = Some(Failure::ConnectRefused);
             return Err(Error::new_up(ErrorType::ConnectError));
         };
@@ -729,5 +735,48 @@ mod tests {
         assert_eq!(up(ErrorType::ConnectionClosed), Some(Failure::Reset));
         assert_eq!(up(ErrorType::InvalidHTTPHeader), Some(Failure::Reset));
         assert_eq!(upstream_failure(&Error::new_down(ErrorType::ReadTimedout)), None);
+    }
+
+    #[tokio::test]
+    async fn upstream_is_resolved_again_after_the_ttl() {
+        let resolver = Resolver::default();
+        let cached: SocketAddr = "127.0.0.1:9".parse().unwrap();
+        resolver
+            .cache
+            .lock()
+            .unwrap()
+            .insert("localhost:80".to_owned(), (cached, Instant::now()));
+        assert_eq!(
+            resolver
+                .resolve("localhost:80", Duration::from_secs(2), Duration::from_secs(10))
+                .await,
+            Some(cached)
+        );
+        resolver.cache.lock().unwrap().get_mut("localhost:80").unwrap().1 = Instant::now() - Duration::from_secs(2);
+        assert_eq!(
+            resolver
+                .resolve("localhost:80", Duration::from_secs(2), Duration::from_secs(1))
+                .await
+                .unwrap()
+                .port(),
+            80
+        );
+    }
+
+    #[tokio::test]
+    async fn ttl_zero_resolves_every_connection() {
+        let resolver = Resolver::default();
+        resolver.cache.lock().unwrap().insert(
+            "localhost:80".to_owned(),
+            ("127.0.0.1:9".parse().unwrap(), Instant::now()),
+        );
+        assert_eq!(
+            resolver
+                .resolve("localhost:80", Duration::from_secs(2), Duration::ZERO)
+                .await
+                .unwrap()
+                .port(),
+            80
+        );
     }
 }

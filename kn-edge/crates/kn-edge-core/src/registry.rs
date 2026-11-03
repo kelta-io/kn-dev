@@ -106,9 +106,8 @@ impl CompiledTable {
 
     /// Validates and compiles `routes`.
     pub fn from_routes(version: i64, routes: Vec<Route>, upstreams: &Upstreams) -> Result<Self, Refused> {
-        // The api-prefixes list of spec p1/08 is not published yet: empty refuses every route of
-        // another service under `/{slug}/api/` (fail closed).
-        let mut problems = match validate(&routes, &ApiPrefixes::default()) {
+        // Edge and migrate share the published ownership contract (p2/13).
+        let mut problems = match validate(&routes, ApiPrefixes::contract()) {
             Ok(()) => Vec::new(),
             Err(Refused(problems)) => problems,
         };
