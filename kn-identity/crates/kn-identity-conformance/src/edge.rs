@@ -365,7 +365,7 @@ mod tests {
 
     fn tenants() -> serde_json::Value {
         serde_json::json!({ "tenants": [{
-            "id": TENANT, "slug": "acme", "status": "ACTIVE",
+            "id": TENANT, "slug": "acme", "name": "Tenant acme", "status": "ACTIVE",
             "statusChangedAt": "2026-11-01T00:00:00Z"
         }]})
     }
