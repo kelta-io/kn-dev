@@ -887,4 +887,6 @@ The new Dev build credential is additive `KN_NOTIFY_DEPLOY_KEY`, appended in mem
 existing opaque deploy-key pack. Preserve existing keys/secrets and never log their values.
 Producer green checks and trusted main source evidence precede final pins. Deployed Mailpit
 acceptance in both topologies and the full Phase 2 gate remain required; these wiring changes
-alone do not establish completion. No tags or releases before Phase 2 is complete.
+alone do not establish completion. Completed coherent milestones may be tagged or released only
+after their actual integration tests pass; source CI alone is not release evidence. The official
+complete Phase 2 gate remains separate.

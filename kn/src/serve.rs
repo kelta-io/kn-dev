@@ -113,15 +113,15 @@ fn problem(variable: &str, problem: impl Into<String>) -> ConfigErrors {
     }])
 }
 
-/// The three configs of `kn serve`, from the same variables:
+/// The four configs of `kn serve`, from the same variables:
 ///
 /// - kn-edge's [`EdgeConfig`] (all-in-one: the upstream addresses are not read);
 /// - [`Bootstrap`], which accepts the `KN_*` names of [`crate::DECLARED_VARS`] (kn-identity's and
 ///   kn-edge's) and still refuses any other unknown one, with `KN_ASSERTION_PUBLIC_KEYS` set to
 ///   the public half of the edge's signing key when it is unset;
-/// - [`IdentityConfig`], which reads only its own.
+/// - [`IdentityConfig`] and Notify config, each reading only its own values.
 ///
-/// Every problem of all three, never a value.
+/// Every problem of all four, never a value.
 pub fn config_from<I, K, V>(vars: I) -> Result<ServeConfig, Vec<ConfigErrors>>
 where
     I: IntoIterator<Item = (K, V)>,
@@ -253,7 +253,7 @@ impl Listeners {
     }
 }
 
-/// The services `kn` runs: core and identity on the loopback listener (identity in the
+/// The services `kn` runs: Core, Identity and Notify on the loopback listener (identity in the
 /// all-in-one topology: its internal route joins core's `/internal/**`), and the edge on the
 /// public listener, its upstreams on the loopback listener. Call it inside a tokio runtime: the
 /// database pools and NATS connect lazily.
