@@ -30,6 +30,10 @@ jobs:
         with:
           ref: ${{ inputs.source_commit }}
           fetch-depth: 0
+      - name: Verify checked out commit
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: '[ "$(git rev-parse HEAD)" = "$SOURCE_COMMIT" ]'
       - name: Private crate access
         timeout-minutes: 2
         env:
@@ -92,6 +96,11 @@ jobs:
           git rev-parse HEAD > diagnostic-artifacts/source-commit.txt
           # New generated schemas are not in git diff; include them without staging anything.
           cp -R schemas diagnostic-artifacts/schemas
+          find crates -type f \( -name '*.snap' -o -name '*.snap.new' \) -print0 |
+            while IFS= read -r -d '' snapshot; do
+              mkdir -p "diagnostic-artifacts/$(dirname "$snapshot")"
+              cp "$snapshot" "diagnostic-artifacts/$snapshot"
+            done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
