@@ -317,15 +317,22 @@ types/lint and production builds. Bundle invariants pass at746708/750000 end-use
 The wizard creates no hidden collection for checks; existing fields use actual IDs, immutable
 return types and explicit samples with recursive numeric precision-loss rejection.
 
-Remaining: validate/merge [SDK #34](https://github.com/kelta-io/kn-sdk-web/pull/34)'s actual
-generated consumer, typed resource metadata and decimal currency-control fixes (CI pending).
+[SDK #34](https://github.com/kelta-io/kn-sdk-web/pull/34) merged as
+`8baf111a13ada248ca4c11b1013670ed36190e84` after clean CI, including 486 unit tests,
+generated contracts, typed resource metadata and decimal control/formatter precision fixes.
 Its catalog is unchanged from SDK33; its older verified WASM remains explicitly intermediate.
 [Protocol #72](https://github.com/kelta-io/kn-protocol/pull/72) merged the actual Shell32
-component snapshot as `e3511a1eb69566307b9c6b769b6b923a4109d0bf`; its installed Core
-consumer [#89](https://github.com/kelta-io/kn-core/pull/89) is awaiting clean native CI. After that source alignment,
-refresh the six WASM files from the selected coherent Core main source with successful native
-and exact-WASM runs and independent byte/provenance proof. Align the remaining consumers and
-run real deployed API/UI acceptance. [Dev #225](https://github.com/kelta-io/kn-dev/pull/225) merged three real UI cases as
+component snapshot as `e3511a1eb69566307b9c6b769b6b923a4109d0bf`;
+[Core #89](https://github.com/kelta-io/kn-core/pull/89) merged as
+`c2822a14c2fd00a645e62150ee7d2a8de6f7f3f1` after clean CI.
+[Protocol #73](https://github.com/kelta-io/kn-protocol/pull/73) copies back the generated
+package example at `b479aebdc9a4fcfc8f4c3ed438ff7f51a89f9cbc`.
+All 69 catalog entries agree across these selected sources.
+Core main native run 41657705063 and exact-WASM run 41657704483 succeeded (774 native
+passes plus one existing skip; 365 WASM vectors). The strict Core artifact reader verified
+artifact 13240337819 against that exact main commit. This proves artifact origin, not final
+SDK packaging: refresh and independently compare the six committed SDK files, align the
+remaining consumer pins, then run real deployed API/UI acceptance. [Dev #225](https://github.com/kelta-io/kn-dev/pull/225) merged three real UI cases as
 `90fbb89ba344504e88298734f20e75bf2183a8a9` after clean type/discovery CI,
 including currency-companion precision preservation; typechecks/discovery do not prove runtime.
  The cumulative Phase 2
