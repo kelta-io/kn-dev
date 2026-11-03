@@ -410,3 +410,24 @@ Run each once per topology: split and all-in-one (`kn`).
   `identity.password.lockout-threshold` (bounds 3–10); before the gate it skips while core
   answers 404 for that key (spec 09a §9, item 2). Every refused attempt takes at least
   `MIN_FAILURE_MS`.
+
+## Draft P2.17 invitations and administrator reset
+
+`tests/invitation-commands.spec.ts` and `tests/invitation-delivery.spec.ts` are extractor cases
+for the unapproved draft `specs/p2/17-invites-admin-reset.md`. They are tagged p2/17; typecheck
+and discovery pass, but no deployed run or implementation is claimed. Do not treat this
+partial suite as complete slice acceptance or run it against an ordinary deployment.
+
+The delivery cases require the disposable `MAILPIT_URL`, current tenant administrator/user
+creation credentials and `ALLOW_MUTATION=1`. They temporarily set the tenant's
+`identity.auto-invite-on-create`, restore its exact prior override (or absence), create unique
+users and deactivate them during cleanup. The sink must be the same one used by Notify;
+missing sink/configuration is a failure when these cases are selected. They read real mail
+with Node fetch rather than retaining credential-bearing mail bodies in Playwright traces.
+Never attach the returned links or message bodies to logs, traces or test reports. The full
+retained-evidence secret scan remains required, including browser/redemption artifacts.
+
+Six draft cases cover anonymous/missing-target boundaries, automatic first-password email
+and single-use sign-in, and explicit resend invalidation. Reset/forced-change/revocation,
+permission/tenant/grant-holder cases, automatic-invite off, provisioning/bootstrap, status
+changes, concurrent/fault delivery and setup actions remain to be extracted and reviewed.
