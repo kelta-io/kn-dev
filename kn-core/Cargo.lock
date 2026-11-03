@@ -607,7 +607,7 @@ dependencies = [
  "kn-settings",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.1",
  "sqlx",
  "tracing",
  "uuid",
