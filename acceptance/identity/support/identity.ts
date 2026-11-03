@@ -66,6 +66,7 @@
  *   SETTLE_MS          optional. How long a change may take to reach every replica and the edge
  *                      (default 2000).
  */
+import { registerRunSecret } from './run-secrets';
 import {
   createHash,
   createHmac,
@@ -234,7 +235,9 @@ export function s256(verifier: string): string {
  * random letters and digits only, so it holds no dictionary word in practice.
  */
 export function newPassword(): string {
-  return `Kq7${randomBytes(18).toString('base64url').replace(/[-_]/g, 'x')}`;
+  const password = `Kq7${randomBytes(18).toString('base64url').replace(/[-_]/g, 'x')}`;
+  registerRunSecret(password);
+  return password;
 }
 
 /** An email no other run uses, at the reserved `example.com` domain (RFC 2606). */
@@ -646,6 +649,7 @@ export async function codeFlow(
   expect(result.callback, `no redirect to the client; last page ${result.last.status}: ${result.last.text.slice(0, 300)}`).not.toBeNull();
   const callback = result.callback as URL;
   const code = callback.searchParams.get('code');
+  if (code) registerRunSecret(code);
   expect(code, `callback without a code: ${callback.search}`).not.toBeNull();
   return { params, verifier, callback, code: code as string, sawForm: result.sawForm };
 }
@@ -657,7 +661,7 @@ export async function tokenRequest(
   headers: Record<string, string> = {},
 ): Promise<Fetched> {
   const { document } = await getDiscovery(request, issuer);
-  return fetched(
+  const result = await fetched(
     await request.post(reach(document.token_endpoint, issuer), {
       form,
       headers: { Accept: 'application/json', ...headers },
@@ -665,6 +669,11 @@ export async function tokenRequest(
       maxRedirects: 0,
     }),
   );
+  for (const key of ['access_token', 'id_token', 'refresh_token']) {
+    const value: unknown = result.json[key];
+    if (typeof value === 'string' && value) registerRunSecret(value);
+  }
+  return result;
 }
 
 /**

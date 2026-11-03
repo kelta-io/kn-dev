@@ -7,6 +7,7 @@ import {
 } from '../support/sessions';
 import { withAutoInvite } from '../support/invitation-fixtures';
 import { forSlice } from '../support/slices';
+import { registerRunSecret } from '../support/run-secrets';
 
 const commands = ['user-invitations', 'admin-password-resets'] as const;
 async function invoke(request: APIRequestContext, api: ApiClient, command: string, attributes: Record<string, string>) {
@@ -78,6 +79,7 @@ test.describe('P2.17 explicit management permission and tenant boundary', forSli
       expect(minted.status, 'OIDC administrator can mint its owned PAT fixture').toBe(201);
       const attrs = isRecord(data.attributes) ? data.attributes : {};
       if (typeof attrs.token !== 'string') throw new Error('PAT fixture response omitted the secret credential');
+      registerRunSecret(attrs.token);
       const pat = { ...admin, token: attrs.token, label: 'administrator PAT fixture' };
       const permissions = await call(request, pat, 'GET', '/api/me/permissions');
       expect(permissions.status, 'PAT is valid for ordinary authenticated API access').toBe(200);

@@ -1,6 +1,7 @@
 /** Mailpit-only test driver. Node fetch keeps emailed credentials outside Playwright network
  * traces. Never attach these message bodies or links to reports or error messages. */
 import assert from 'node:assert/strict';
+import { registerRunSecret } from './run-secrets';
 
 function endpoint(path: string): string {
   const base = process.env.MAILPIT_URL;
@@ -50,6 +51,7 @@ export async function nextInvitationLink(email: string, previous: readonly strin
       if (unique.length === 0) continue;
       assert.equal(unique.length, 1, 'message has one distinct issuer-bound fragment claim link');
       const token = new URL(unique[0]).hash.slice(1);
+      registerRunSecret(token);
       assert.ok(!String(message.Subject ?? '').includes(token), 'secret action token must not appear in subject');
       // SMTP delivery is at least once: a retry of an old intent can arrive after
       // resend. Exclude its credential, and deduplicate copies of the new intent.
