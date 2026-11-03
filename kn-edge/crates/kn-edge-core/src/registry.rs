@@ -62,8 +62,7 @@ pub fn address(upstreams: &Upstreams, service: Service) -> Option<&UpstreamUrl> 
         Service::Core => upstreams.core.as_ref(),
         Service::Identity => upstreams.identity.as_ref(),
         Service::Shell => upstreams.shell.as_ref(),
-        // Notify's upstream/CLI wiring belongs to p2/07; no route may silently target Core.
-        Service::Notify => None,
+        Service::Notify => upstreams.notify.as_ref(),
     }
 }
 
@@ -355,6 +354,23 @@ mod tests {
         assert_eq!(table.version(), 7);
         assert!(table.routes().any(|r| r.route.id == "core.api"));
         assert!(table.routes().any(|r| r.route.id == "edge.robots"));
+    }
+
+    #[test]
+    fn notify_contract_requires_its_own_address_and_never_falls_back_to_core() {
+        let feed = testing::notify_route_feed(8);
+        let addresses = upstreams();
+        let table = CompiledTable::compile(&feed, &addresses).unwrap();
+        assert_eq!(table.routes().filter(|r| r.route.owner == "kn-notify").count(), 4);
+        assert_eq!(
+            address(&addresses, Service::Notify).unwrap().authority(),
+            "127.0.0.1:18084"
+        );
+        let mut missing = addresses;
+        missing.notify = None;
+        let refused = CompiledTable::compile(&feed, &missing).unwrap_err();
+        assert!(refused.to_string().contains("kn-notify has no address"));
+        assert!(address(&missing, Service::Core).is_some());
     }
 
     #[test]

@@ -19,6 +19,8 @@ use url::Url;
 pub const ISSUER_URI: &str = "KELTA_AUTH_ISSUER_URI";
 /// Core's address: its routes and its internal API.
 pub const CORE_URL: &str = "KN_CORE_URL";
+/// kn-notify's public listener.
+pub const NOTIFY_URL: &str = "KN_NOTIFY_URL";
 /// kn-identity's public listener.
 pub const IDENTITY_URL: &str = "KN_IDENTITY_URL";
 /// kn-identity's internal listener (`GET /internal/jwks`).
@@ -41,9 +43,10 @@ pub const SIGNING_KEY_FILE: &str = "KN_EDGE_ASSERTION_SIGNING_KEY_FILE";
 pub const SIGNING_KEY: &str = "KN_EDGE_ASSERTION_SIGNING_KEY";
 
 /// Every variable this crate reads that `kn_config::SCHEMA` does not list.
-pub const NAMES: [&str; 12] = [
+pub const NAMES: [&str; 13] = [
     ISSUER_URI,
     CORE_URL,
+    NOTIFY_URL,
     IDENTITY_URL,
     IDENTITY_INTERNAL_URL,
     SHELL_URL,
@@ -69,6 +72,13 @@ pub const VARS: ServiceVars = ServiceVars {
         },
         VarSpec {
             name: CORE_URL,
+            required: true,
+            default: None,
+            secret: false,
+            format: "http:// upstream; required in split topology, supplied in-process by kn",
+        },
+        VarSpec {
+            name: NOTIFY_URL,
             required: true,
             default: None,
             secret: false,
@@ -150,11 +160,11 @@ pub const VARS: ServiceVars = ServiceVars {
 /// Which binary runs the edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Topology {
-    /// `kn-edge serve`: `KN_CORE_URL`, `KN_IDENTITY_URL` and `KN_IDENTITY_INTERNAL_URL` are
+    /// `kn-edge serve`: `KN_CORE_URL`, `KN_NOTIFY_URL`, `KN_IDENTITY_URL` and `KN_IDENTITY_INTERNAL_URL` are
     /// required, and an unknown `KN_*` variable is an error.
     Split,
     /// `kn serve`: `main()` hands the in-process services' loopback addresses to the edge, so
-    /// those three are not read; `kn_config::Bootstrap` reports unknown `KN_*` variables.
+    /// those four are not read; `kn_config::Bootstrap` reports unknown `KN_*` variables.
     AllInOne,
 }
 
@@ -338,6 +348,8 @@ impl UpstreamUrl {
 pub struct Upstreams {
     /// Core: its routes and its internal API. In the all-in-one binary `main()` sets it.
     pub core: Option<UpstreamUrl>,
+    /// kn-notify's public listener. In the all-in-one binary `main()` sets it.
+    pub notify: Option<UpstreamUrl>,
     /// kn-identity's public listener. In the all-in-one binary `main()` sets it.
     pub identity: Option<UpstreamUrl>,
     /// kn-identity's internal listener. In the all-in-one binary `main()` sets it.
@@ -506,10 +518,12 @@ impl<'a> Reader<'a> {
             });
         }
         let core = self.required(CORE_URL, UpstreamUrl::parse);
+        let notify = self.required(NOTIFY_URL, UpstreamUrl::parse);
         let identity = self.required(IDENTITY_URL, UpstreamUrl::parse);
         let identity_internal = self.required(IDENTITY_INTERNAL_URL, UpstreamUrl::parse);
         Some(Upstreams {
             core: Some(core?),
+            notify: Some(notify?),
             identity: Some(identity?),
             identity_internal: Some(identity_internal?),
             shell: shell?,
@@ -698,6 +712,7 @@ mod tests {
             (ISSUER_URI, "https://auth.example.test".to_owned()),
             (SIGNING_KEY, testing::signing_key_pem()),
             (CORE_URL, "http://core.internal:8080".to_owned()),
+            (NOTIFY_URL, "http://notify.internal:8080".to_owned()),
             (IDENTITY_URL, "http://identity.internal:8080".to_owned()),
             (IDENTITY_INTERNAL_URL, "http://identity.internal:8081".to_owned()),
         ]
@@ -759,13 +774,31 @@ mod tests {
     }
 
     #[test]
+    fn split_notify_address_is_required_and_invalid_values_are_not_echoed() {
+        let missing = without(split(), &[NOTIFY_URL]);
+        assert!(problem(&missing, Topology::Split, NOTIFY_URL).contains("required"));
+        let invalid = with(split(), &[(NOTIFY_URL, "http://user:SECRET@notify.internal:8080")]);
+        let errors = EdgeConfig::from_vars(&invalid, Topology::Split)
+            .unwrap_err()
+            .to_string();
+        assert!(errors.contains(NOTIFY_URL));
+        assert!(!errors.contains("SECRET"));
+        let config = EdgeConfig::from_vars(&split(), Topology::Split).unwrap();
+        assert_eq!(
+            config.upstreams.notify.as_ref().unwrap().authority(),
+            "notify.internal:8080"
+        );
+    }
+
+    #[test]
     fn all_in_one_reads_no_upstream_address_but_the_shell() {
         let vars = with(
-            without(split(), &[CORE_URL, IDENTITY_URL, IDENTITY_INTERNAL_URL]),
+            without(split(), &[CORE_URL, NOTIFY_URL, IDENTITY_URL, IDENTITY_INTERNAL_URL]),
             &[(SHELL_URL, "http://shell.internal:8080")],
         );
         let config = EdgeConfig::from_vars(&vars, Topology::AllInOne).unwrap();
         assert_eq!(config.upstreams.core, None);
+        assert_eq!(config.upstreams.notify, None);
         assert_eq!(
             config.upstreams.shell.map(|u| u.authority()),
             Some("shell.internal:8080".to_owned())
@@ -932,7 +965,7 @@ mod tests {
     fn split_refuses_unknown_kn_variables_and_all_in_one_leaves_that_to_bootstrap() {
         let vars = with(split(), &[("KN_EDGE_THREADZ", "4")]);
         assert!(problem(&vars, Topology::Split, "KN_EDGE_THREADZ").contains("not a known"));
-        let all_in_one = without(vars, &[CORE_URL, IDENTITY_URL, IDENTITY_INTERNAL_URL]);
+        let all_in_one = without(vars, &[CORE_URL, NOTIFY_URL, IDENTITY_URL, IDENTITY_INTERNAL_URL]);
         assert!(EdgeConfig::from_vars(&all_in_one, Topology::AllInOne).is_ok());
         let schema_var = with(split(), &[("KN_ASSERTION_PUBLIC_KEYS", "x")]);
         assert!(EdgeConfig::from_vars(&schema_var, Topology::Split).is_ok());

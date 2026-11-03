@@ -39,7 +39,7 @@ const SPKI_P256_PREFIX: [u8; 26] = [
 /// The claims of one assertion.
 #[derive(Clone, Copy, Debug)]
 pub struct Claims<'a> {
-    /// `aud`: the route's service (`kn-core`, `kn-identity`, `kn-shell`).
+    /// `aud`: the route's service (`kn-core`, `kn-identity`, `kn-notify`, `kn-shell`).
     pub audience: &'a str,
     /// `tid`: the resolved tenant.
     pub tenant: Uuid,

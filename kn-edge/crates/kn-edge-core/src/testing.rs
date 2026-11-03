@@ -223,6 +223,7 @@ pub fn upstreams() -> Upstreams {
     let url = |port: u16| Some(UpstreamUrl::parse(&format!("http://127.0.0.1:{port}")).unwrap());
     Upstreams {
         core: url(18080),
+        notify: url(18084),
         identity: url(18081),
         identity_internal: url(18082),
         shell: url(18083),
@@ -279,6 +280,18 @@ pub fn route_feed(version: i64) -> Value {
             "responseHeaders": "shell"}),
     ]);
     json!({"version": version, "routes": routes})
+}
+
+/// The exact Notify route contract from protocol source ea1b39d, appended to the ordinary feed.
+pub fn notify_route_feed(version: i64) -> Value {
+    let mut feed = route_feed(version);
+    let package: Value = serde_json::from_str(include_str!("../fixtures/notify-routes.json")).unwrap();
+    for route in package["routes"].as_array().unwrap() {
+        let mut route = route.clone();
+        route["owner"] = package["owner"].clone();
+        feed["routes"].as_array_mut().unwrap().push(route);
+    }
+    feed
 }
 
 /// A request head from a loopback peer over HTTP/1.1; `Host` defaults to [`APP_HOST`].
