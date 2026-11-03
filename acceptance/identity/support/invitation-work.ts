@@ -7,10 +7,11 @@ import type { AutoInviteObservation } from './invitation-fixtures';
 export async function awaitSuppressedCreation(
   request: APIRequestContext,
   api: ApiClient,
-  user: { id: string; identityWorkId?: string },
+  user: { id: string; identityWorkId?: string; identityWorkGeneration?: string },
   setting: AutoInviteObservation,
 ): Promise<void> {
   assert.ok(user.identityWorkId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.identityWorkId), 'create response must supply committed work identity');
+  assert.ok(user.identityWorkGeneration, 'create response must supply its authoritative subject generation');
   const issuer = issuerOf(api);
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
@@ -34,8 +35,10 @@ export async function awaitSuppressedCreation(
         'decision', 'reason', 'intentId', 'messageId', 'deliveryState', 'autoInviteSetting']);
       assert.ok(Object.keys(attrs).every(key => allowed.has(key)), 'work exposes only the closed safe projection');
       assert.ok(attrs.userId === user.id, 'work belongs to the created user');
+      assert.ok(attrs.expectedGeneration === user.identityWorkGeneration, 'work is bound to this creation generation');
       if (attrs.decision !== 'PENDING') {
         assert.equal(attrs.decision, 'SUPPRESSED_AUTO_DISABLED', 'this source work must commit the no-send branch');
+        assert.ok(attrs.decidedGeneration === user.identityWorkGeneration, 'no-send decision belongs to the current creation generation');
         assert.ok(attrs.intentId === undefined && attrs.messageId === undefined, 'suppressed work cannot claim a mail intent/acceptance');
         assert.ok(isRecord(attrs.autoInviteSetting), 'decision records its actual policy observation');
         const observed = attrs.autoInviteSetting;

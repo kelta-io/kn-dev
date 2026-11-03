@@ -934,7 +934,7 @@ export async function createUser(
   request: APIRequestContext,
   api: ApiClient,
   profile = 'Standard User',
-): Promise<{ id: string; email: string; identityWorkId?: string }> {
+): Promise<{ id: string; email: string; identityWorkId?: string; identityWorkGeneration?: string }> {
   const profiles = await call(request, api, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent(profile)}`);
   expect(profiles.status, JSON.stringify(profiles.body)).toBe(200);
   const rows = profiles.body.data;
@@ -954,7 +954,8 @@ export async function createUser(
   const meta = isRecord(data) && isRecord(data.meta) ? data.meta : {};
   const work = isRecord(meta.identityWork) ? meta.identityWork : {};
   return { id: String(isRecord(data) ? data.id : ''), email,
-    ...(typeof work.id === 'string' ? { identityWorkId: work.id } : {}) };
+    ...(typeof work.id === 'string' ? { identityWorkId: work.id } : {}),
+    ...(typeof work.subjectGeneration === 'string' ? { identityWorkGeneration: work.subjectGeneration } : {}) };
 }
 
 export async function setUserStatus(request: APIRequestContext, api: ApiClient, id: string, status: string): Promise<ApiResult> {
