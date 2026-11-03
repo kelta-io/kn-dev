@@ -555,14 +555,13 @@ async fn internal_send(State(api): State<Arc<Api>>, request: Request) -> Respons
             .await
             .map_err(|_| unavailable())?;
         store::lock(&mut tx).await.map_err(|_| unavailable())?;
-        if let Some(key) = &input.idempotency {
-            if let Some(summary) = store::replay(&mut tx, &input.source, key.expose())
+        if let Some(key) = &input.idempotency
+            && let Some(summary) = store::replay(&mut tx, &input.source, key.expose())
                 .await
                 .map_err(|_| unavailable())?
-            {
-                tx.commit().await.map_err(|_| unavailable())?;
-                return Ok((StatusCode::OK, axum::Json(summary)).into_response());
-            }
+        {
+            tx.commit().await.map_err(|_| unavailable())?;
+            return Ok((StatusCode::OK, axum::Json(summary)).into_response());
         }
         let (locale, version, rendered) = api.render(&input.send, &tenant, &values).await?;
         let (summary, pending) = store::enqueue(
