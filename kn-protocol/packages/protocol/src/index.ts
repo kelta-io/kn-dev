@@ -2,39 +2,6 @@
 // Regenerate with `npm run generate`; `npm run check` fails when this file is stale.
 
 /**
- * UI route v1
- *
- * The attributes of a `ui-routes` record (spec p1/11 → `ui-routes` and `ui-setup-categories`): one route of a tenant's shell, its natural key `name`. Core's package seeds the Phase 1 rows (`examples`), read-only until Phase 2's route editing. The record API serves an unset optional field as `null` and adds the four audit attributes (`openapi/core/records.yaml` `resource`). The shell reads the enabled rows with `GET /api/ui-routes` at boot and builds its router from them, ordered by `sortOrder`, then `name`.
- *
- * Source: `schemas/ui/ui-route.v1.schema.json`.
- */
-export type UiRoute = {
-  /** The natural key: what pages and redirects refer to. The first segment names the package (`core.`, `<module id>.`). */
-  name: string;
-  /** Relative to `/{slug}`: `/`, or segments that are each a literal or a `:parameter`; no trailing slash, no `*`. The first segment is not `api`, `auth`, `login`, `ui` or `ws`: the edge and the shell use them under the slug. */
-  path: string;
-  /** Who the route is for. Phase 2 adds `portal` and `public`. */
-  area: "setup" | "app";
-  /** The frame around the page. */
-  chrome: "setup" | "app" | "none";
-  target: UiRouteTarget;
-  /** Plain text in Phase 1: the page title and the setup hub entry. */
-  title?: string | null;
-  /** Shown on the setup hub. */
-  description?: string | null;
-  /** A name of the catalog's icon set; an unknown name renders the default icon. */
-  icon?: string | null;
-  /** System permissions, any of which opens the route; empty or absent means none. Every `area: setup` row has at least one. The server still enforces every call. */
-  permissions?: string[] | null;
-  /** A `ui-setup-categories` name: the route is a setup hub entry. */
-  setupCategory?: string | null;
-  /** A disabled row is not routed. */
-  enabled?: boolean;
-  /** Order on the hub and in collisions. */
-  sortOrder?: number;
-};
-
-/**
  * UI route target v1
  *
  * What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{"$route": "<parameter>"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. Phase 2 adds the kinds `view` and `external`.
@@ -48,25 +15,6 @@ export type UiRouteTarget = {
   /** The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. */
   params?: { [key: string]: UiRouteTargetValue };
 } & unknown & unknown;
-
-/**
- * UI setup category v1
- *
- * The attributes of a `ui-setup-categories` record (spec p1/11): a group of setup hub entries. Core's package seeds the Phase 1 rows (`examples`); later slices add theirs with their routes. The record API serves an unset optional field as `null` and adds the four audit attributes.
- *
- * Source: `schemas/ui/ui-setup-category.v1.schema.json`.
- */
-export type UiSetupCategory = {
-  /** The natural key: what a route row names in `setupCategory`. */
-  name: string;
-  displayName: string;
-  description?: string | null;
-  icon?: string | null;
-  /** The setup hub's filter tabs: one per group present. */
-  group: string;
-  /** Order on the hub. */
-  sortOrder?: number | null;
-};
 
 /**
  * Shell config v1
@@ -410,18 +358,18 @@ export type Tier = {
 /** Source: `openapi/core/settings.yaml#/components/schemas/EffectiveSettingList`. */
 export type EffectiveSettingList = JsonApiDocumentCollectionDocument & {
   data?: EffectiveSetting[];
-  included?: SettingValueResource[];
+  included?: AdminSettingValueResource[];
   [key: string]: unknown;
 };
 
 /**
- * Setting value v1
+ * Admin setting value v1
  *
  * The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `tier` with its `tier` code, `platform`); tenant values live in the tenant table `setting_value`, tier and platform values in platform tables. The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.
  *
- * Source: `schemas/settings/setting-value.v1.schema.json`.
+ * Source: `schemas/settings/admin-setting-value.v1.schema.json`.
  */
-export type SettingValue = {
+export type AdminSettingValue = {
   /** Immutable. `profile` and `user` join with their values (spec p1/04 Q29). */
   scope: "tenant" | "tier" | "platform";
   /** Immutable. A defined key whose `allowedScopes` holds `scope`. */
@@ -671,7 +619,25 @@ export type UiManifestManifest = {
 export type UiManifestRoute = {
   type: "ui-routes";
   id: string;
-  attributes: UiRoute & unknown;
+  attributes: ({
+    /** Who the route is for. */
+    area: "setup" | "app";
+    /** The frame around the page. */
+    chrome: "setup" | "app" | "none";
+    description?: (string | null);
+    enabled?: (boolean | null);
+    icon?: (string | null);
+    /** The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.). */
+    name: string;
+    /** Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui or ws. */
+    path: string;
+    permissions?: (unknown | null);
+    setupCategory?: (string | null);
+    sortOrder?: (number | null);
+    /** What the route renders: {kind: component | redirect, ref, params?} (kn-protocol ui-route-target.v1). */
+    target: UiRouteTarget;
+    title?: (string | null);
+  }) & unknown;
   links: UiManifestLinks;
 };
 
@@ -679,7 +645,17 @@ export type UiManifestRoute = {
 export type UiManifestSetupCategory = {
   type: "ui-setup-categories";
   id: string;
-  attributes: UiSetupCategory;
+  attributes: {
+    description?: (string | null);
+    /** Label. */
+    displayName: string;
+    /** The setup hub's filter tabs: one per group present. */
+    group: string;
+    icon?: (string | null);
+    /** The natural key that a route row names in setupCategory. */
+    name: string;
+    sortOrder?: (number | null);
+  };
   links: UiManifestLinks;
 };
 
@@ -1217,11 +1193,11 @@ export type TierUpdate = {
   [key: string]: unknown;
 };
 
-/** Source: `schemas/settings/setting-value.v1.schema.json#/$defs/resource`. */
-export type SettingValueResource = {
+/** Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/resource`. */
+export type AdminSettingValueResource = {
   type: "setting-values";
   id: string;
-  attributes: SettingValue;
+  attributes: AdminSettingValue;
   links: {
     self: string;
     [key: string]: unknown;
@@ -1231,9 +1207,9 @@ export type SettingValueResource = {
 /**
  * `POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier) is `409` `CONFLICT` with `meta.id`.
  *
- * Source: `schemas/settings/setting-value.v1.schema.json#/$defs/create`.
+ * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/create`.
  */
-export type SettingValueCreate = {
+export type AdminSettingValueCreate = {
   data: {
     type: "setting-values";
     attributes: {
@@ -1250,9 +1226,9 @@ export type SettingValueCreate = {
 /**
  * `PATCH /api/admin/setting-values/{id}`: `value` only. `data.type` and `data.id` must equal the URL's (`409` `TYPE_CONFLICT` / `ID_CONFLICT`).
  *
- * Source: `schemas/settings/setting-value.v1.schema.json#/$defs/update`.
+ * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/update`.
  */
-export type SettingValueUpdate = {
+export type AdminSettingValueUpdate = {
   data: {
     type: "setting-values";
     id: string;
@@ -1264,19 +1240,19 @@ export type SettingValueUpdate = {
   [key: string]: unknown;
 };
 
-/** Source: `schemas/settings/setting-value.v1.schema.json#/$defs/document`. */
-export type SettingValueDocument = JsonApiDocumentResourceDocument & {
-  data?: SettingValueResource;
+/** Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/document`. */
+export type AdminSettingValueDocument = JsonApiDocumentResourceDocument & {
+  data?: AdminSettingValueResource;
   [key: string]: unknown;
 };
 
 /**
  * Not paged: one value per key and scope at most.
  *
- * Source: `schemas/settings/setting-value.v1.schema.json#/$defs/list`.
+ * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/list`.
  */
-export type SettingValueList = JsonApiDocumentCollectionDocument & {
-  data?: SettingValueResource[];
+export type AdminSettingValueList = JsonApiDocumentCollectionDocument & {
+  data?: AdminSettingValueResource[];
   [key: string]: unknown;
 };
 
