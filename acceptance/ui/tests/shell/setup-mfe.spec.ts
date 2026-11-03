@@ -83,7 +83,7 @@ async function expectAppStillWorks(page: Page): Promise<void> {
 }
 
 async function collectionFor(data: DataFactory): Promise<Collection> {
-  return data.titledCollection();
+  return data.titledCollection({canRead: true, canCreate: true});
 }
 
 test.describe('Setup MFE (member)', forSlice('p2/09a'), () => {

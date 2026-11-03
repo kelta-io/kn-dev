@@ -353,6 +353,26 @@ production. It never substitutes inherited images on exporter failure or pulls a
 list. Failed container enumeration/inspection prevents a provenance receipt. Phase2 runners
 receive `MAILPIT_URL=http://mailpit:8025` alongside their exact pinned image environment.
 
+### Ordinary record fixtures on P2/14
+
+`acceptance/support/owned-record-access.ts` prepares only explicitly requested capabilities for
+an owned positive fixture. It resolves the beneficiary's real `/api/me` profile, verifies the
+normal admin's profile/collection metadata, creates one `profile-object-permissions` row, and
+checks returned and persisted bindings and capability bits. Missing flags are false. The helper
+is inactive on P1, and generic collection creation never grants record access. Grant IDs are
+tracked and removed before the owned collection through normal APIs. Negative authorization
+cases retain their ungranted state. No new environment opt-in or implicit server grant exists.
+
+P2's collection wizard record check has an explicit authorization prerequisite after definition
+creation, so it does not claim adjacent-public-HTTP atomicity. P1 retains that adjacency. Native
+Core `create_collection_then_record`, `failed_ddl_rolls_back_the_definition`, and
+`failed_definition_write_rolls_back_the_ddl` cover database/pipeline atomicity and rollback
+(Core c2822a14, successful main run 41657705063); these are distinct from unrun deployed checks.
+
+The selected Notify cases require Mailpit and include actual numeric rendering/comparisons plus
+create/list/get JSON:API negotiation and error envelopes. The new picklist UI cases use real
+controls. Local typecheck, discovery and helper canaries do not establish deployed acceptance.
+
 ## Separate milestone evidence
 
 [Completed-source milestones](../milestones/README.md) reuse evaluator/runner primitives

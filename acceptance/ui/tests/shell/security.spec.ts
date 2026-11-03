@@ -109,14 +109,14 @@ test.describe('Shell serving and headers', () => {
     test.skip(!slicesBuilt('07'), runsWhen('07'));
     test.setTimeout(180_000);
     const violations = await watchCsp(page);
-    const target = await data.titledCollection();
+    const target = await data.titledCollection({canRead: true, canCreate: true, canDelete: true});
     const referring = await data.defineCollection({
       displayField: 'title',
       fields: [
         { name: 'title', displayName: 'Title', type: 'STRING', required: true },
         { name: 'link', displayName: 'Link', type: 'LOOKUP', referenceTarget: target.name },
       ],
-    });
+    }, {recordAccess: {canRead: true, canCreate: true}});
     await data.createRecord(target, { title: 'Reference target' });
     const doomed = await data.createRecord(target, { title: 'To delete' });
 

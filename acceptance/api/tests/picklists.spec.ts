@@ -27,10 +27,10 @@ test.describe('P2.15 picklists', forSlice('p2/15'), () => {
       { name: 'state', type: 'PICKLIST', picklist: { values: options } },
       { name: 'tags', type: 'MULTI_PICKLIST', picklist: { values: options } },
       { name: 'notes', type: 'STRING' },
-    ], { name: uniqueName('acc_p215') });
+    ], { name: uniqueName('acc_p215') }, {recordAccess: {canRead: true, canCreate: true, canEdit: true}});
   });
   test.afterEach(async ({ request }) => {
-    if (collection) await deleteCollection(request, tenantA, collection.id);
+    if (collection) await deleteCollection(request, tenantA, collection);
     for (const id of globals.splice(0)) await call(request, tenantA, 'DELETE', `/api/global-picklists/${id}`);
   });
   async function global(request: Request) {
@@ -128,7 +128,8 @@ test.describe('P2.15 picklists', forSlice('p2/15'), () => {
     globals.splice(globals.indexOf(source.id), 1);
   });
   test('tenant isolation and setup write permission', async ({ request }) => {
-    test.skip(member === null || tenantB === null, 'needs MEMBER_TOKEN and TENANT_B credentials');
+    expect(member, 'selected milestone requires MEMBER_TOKEN').not.toBeNull();
+    expect(tenantB, 'selected milestone requires tenant B credentials').not.toBeNull();
     const source = await global(request);
     const foreign = await call(request, tenantB!, 'GET', `/api/global-picklists/${source.id}`);
     expect(foreign.status).toBe(404);

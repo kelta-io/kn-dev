@@ -106,7 +106,7 @@ test.describe('Profiles', forSlice('p2/04'), () => {
 
   test("an admin sets a profile's object permissions", async ({ page, request, data }) => {
     // R16: four checkboxes per collection; clearing every flag deletes the grant
-    const collection = await data.defineCollection({ fields: [{ name: 'title', type: 'STRING' }] });
+    const collection = await data.defineCollection({ fields: [{ name: 'title', type: 'STRING' }] }, {deferRecordRouteUntilAuthorized: true});
     const id = await createProfileThroughApi(request, randomName('Acc profile'));
     const editor = new ProfileEditor(page);
     await editor.goto(id);
@@ -132,7 +132,7 @@ test.describe('Profiles', forSlice('p2/04'), () => {
         { name: 'title', type: 'STRING' },
         { name: 'secret', displayName: 'Secret', type: 'STRING' },
       ],
-    });
+    }, {deferRecordRouteUntilAuthorized: true});
     const id = await createProfileThroughApi(request, randomName('Acc profile'));
     const editor = new ProfileEditor(page);
     await editor.goto(id);
@@ -152,7 +152,7 @@ test.describe('Profiles', forSlice('p2/04'), () => {
 
   test('a built-in profile is read-only except its object and field permissions', async ({ page, request, data }) => {
     // R13, C5: no Edit or Delete, system permissions disabled; object grants still save
-    const collection = await data.defineCollection();
+    const collection = await data.defineCollection({}, {deferRecordRouteUntilAuthorized: true});
     const id = await profileIdOf(request, 'Standard User');
     const editor = new ProfileEditor(page);
     await editor.goto(id);

@@ -13,25 +13,6 @@ function rows(body: Record<string, unknown>): Record<string, unknown>[] {
   return Array.isArray(body.data) ? body.data.filter(isRecord) : [];
 }
 
-/**14 deliberately has no implicit custom-collection access. Grant only this new collection. */
-async function grantCurrentProfile(request: APIRequestContext, collection: Collection): Promise<void> {
-  const me = await api(request, 'GET', '/api/me');
-  expect(me.status, 'current authenticated principal').toBe(200);
-  const data = isRecord(me.body.data) ? me.body.data : {};
-  const relationships = isRecord(data.relationships) ? data.relationships : {};
-  const profile = isRecord(relationships.profile) && isRecord(relationships.profile.data) ? relationships.profile.data : {};
-  expect(typeof profile.id, 'real current profile relationship').toBe('string');
-  const grant = await api(request, 'POST', '/api/profile-object-permissions', { data: {
-    type: 'profile-object-permissions', attributes: { canRead: true, canCreate: true, canEdit: true, canDelete: true },
-    relationships: {
-      profileId: { data: { type: 'profiles', id: profile.id } },
-      collectionId: { data: { type: 'collections', id: collection.id } },
-    },
-  } });
-  expect(grant.status, 'ordinary current-profile object grant for owned collection').toBe(201);
-  await expect.poll(async () => (await api(request, 'GET', `/api/${collection.name}?page[size]=1`)).status).toBe(200);
-}
-
 async function fields(request: APIRequestContext, collection: Collection): Promise<Record<string, unknown>[]> {
   const result = await api(request, 'GET', `/api/fields?filter[collectionId][eq]=${collection.id}&page[size]=100`);
   expect(result.status).toBe(200);
@@ -116,8 +97,7 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
   });
 
   test('existing field editor preserves invalid drafts and checks exact decimal samples with real WASM preview', async ({ page, request, data }) => {
-    const collection = await data.defineCollection({ fields: [{ name: 'quantity', displayName: 'Quantity', type: 'DOUBLE' }] }, { deferRecordRouteUntilAuthorized: true });
-    await grantCurrentProfile(request, collection);
+    const collection = await data.defineCollection({ fields: [{ name: 'quantity', displayName: 'Quantity', type: 'DOUBLE' }] }, { recordAccess: {canRead: true} });
     const detail = new CollectionDetailPage(page);
     await detail.goto(collection.id);
     await detail.addFieldButton.click();
@@ -181,8 +161,7 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
       { name: 'denominator', displayName: 'Denominator', type: 'INTEGER' },
       { name: 'total', displayName: 'Total', type: 'FORMULA', formula: { expression: 'amount * 3', returnType: 'NUMBER' } },
       { name: 'ratio', displayName: 'Ratio', type: 'FORMULA', formula: { expression: '1 / denominator', returnType: 'NUMBER' } },
-    ] }, { deferRecordRouteUntilAuthorized: true });
-    await grantCurrentProfile(request, collection);
+    ] }, { recordAccess: {canRead: true, canCreate: true, canEdit: true} });
     const id = await data.createRecord(collection, { name: 'Formula acceptance', amount: '1234567890123456.12', amount_currency_code: 'USD', denominator: 0 });
     const read = await api(request, 'GET', `/api/${collection.name}/${id}`);
     expect(read.status).toBe(200);

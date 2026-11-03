@@ -9,7 +9,7 @@ test.describe('Error states', () => {
   requireSlices('07');
 
   test('a failing list shows error-message with the request id and Retry', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true});
     const pattern = new RegExp(`/api/${collection.name}(\\?|$)`);
     await page.route(pattern, (route) =>
       route.request().method() === 'GET'

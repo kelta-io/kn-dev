@@ -34,6 +34,8 @@ import { randomBytes } from 'node:crypto';
 import { captureAuthSecrets, type AuthSecretCapture } from '../../identity/support/auth-secret-capture';
 import { registerRunSecret } from '../../identity/support/run-secrets';
 import type { Browser, BrowserContext } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, awaitFixtureMetadata, type RecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from './slices';
 import {
   expect,
   test as base,
@@ -429,6 +431,8 @@ export interface FieldInput {
   readonly displayName?: string;
   readonly type: string;
   readonly required?: boolean;
+  /** Approved15 field configuration, sent unchanged to the ordinary definition API. */
+  readonly picklist?: Record<string, unknown>;
   /** p2/16: prospective computed definition, carried by the common collection-definitions body. */
   readonly formula?: { readonly expression: string; readonly returnType: 'TEXT' | 'NUMBER' | 'BOOLEAN' };
   /** LOOKUP and MASTER_DETAIL: the target collection's name (sent as `reference.collection`). */
@@ -453,6 +457,8 @@ export interface DefineInput {
 export class DataFactory {
   private readonly collections: string[] = [];
   private readonly userEmails: string[] = [];
+  private readonly recordAccessGrants: string[] = [];
+  private readonly globalPicklists: string[] = [];
 
   constructor(private readonly request: APIRequestContext) {}
 
@@ -463,7 +469,7 @@ export class DataFactory {
    */
   async defineCollection(
     input: DefineInput = {},
-    options: { readonly deferRecordRouteUntilAuthorized?: boolean } = {},
+    options: { readonly deferRecordRouteUntilAuthorized?: boolean; readonly recordAccess?: RecordAccess } = {},
   ): Promise<Collection> {
     const name = input.name ?? uniqueName('c');
     const displayName = input.displayName ?? `Acc ${name}`;
@@ -492,14 +498,18 @@ export class DataFactory {
     const collection = isRecord(relationships) && isRecord(relationships.collection) ? relationships.collection.data : undefined;
     const id = String(isRecord(collection) ? collection.id : '');
     this.collections.push(id);
+    const grant = await grantOwnedRecordAccess((method, path, body) => api(this.request, method, path, body), eventually, sliceBuilt('p2/14'), {id,name}, options.recordAccess);
+    if (grant !== undefined) this.recordAccessGrants.push(grant);
     if (input.active === false) {
       await eventually(`inactive collection ${name}`, async () => {
         const reply = await api(this.request, 'GET', `/api/collections/${id}`);
         const data = reply.body.data;
         return reply.status === 200 && isRecord(data) && isRecord(data.attributes) && data.attributes.active === false;
       });
-    } else if (!options.deferRecordRouteUntilAuthorized) {
+    } else if (!(sliceBuilt('p2/14') && options.deferRecordRouteUntilAuthorized)) {
       await this.waitForRecordRoute(name);
+    } else {
+      await eventually(`definition metadata ${name}`, async () => (await api(this.request, 'GET', `/api/collections/${id}`)).status === 200);
     }
     //14 callers may need to create an object grant first. Such tests must explicitly
     // await real admitted record access after the grant; this is not a skipped test.
@@ -507,11 +517,11 @@ export class DataFactory {
   }
 
   /** A collection with a required STRING `title` as its display field (the record suites). */
-  async titledCollection(): Promise<Collection> {
+  async titledCollection(recordAccess?: RecordAccess): Promise<Collection> {
     return this.defineCollection({
       displayField: 'title',
       fields: [{ name: 'title', displayName: 'Title', type: 'STRING', required: true }],
-    });
+    }, {recordAccess});
   }
 
   /** Registers a collection the UI created, so it is removed after the test. */
@@ -526,6 +536,9 @@ export class DataFactory {
       }
     }
   }
+
+  /** A global picklist this test created; remove only after its owned collections. */
+  trackGlobalPicklist(id: string): void { this.globalPicklists.push(id); }
 
   /** A user the UI creates, by email: set INACTIVE after the test (users are never deleted, spec 06 C12). */
   trackUser(email: string): void {
@@ -569,8 +582,20 @@ export class DataFactory {
 
   /** Force-deletes every collection this test made (any status: cleanup); deactivates its users. */
   async cleanUp(): Promise<void> {
+    const grantFailures: unknown[] = [];
+    for (const id of this.recordAccessGrants.splice(0).reverse()) {
+      try { await releaseOwnedRecordAccess((method, path, body) => api(this.request, method, path, body), eventually, id); }
+      catch (failure) { grantFailures.push(failure); }
+    }
     for (const id of this.collections.splice(0).reverse()) {
-      await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+      if (sliceBuilt('p2/14')) await awaitFixtureMetadata((method, path, body) => api(this.request, method, path, body), eventually);
+      const removed = await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+      if (sliceBuilt('p2/14')) expect([204, 404], 'owned collection cleanup').toContain(removed.status);
+    }
+    for (const id of this.globalPicklists.splice(0).reverse()) {
+      if (sliceBuilt('p2/14')) await awaitFixtureMetadata((method, path, body) => api(this.request, method, path, body), eventually);
+      const deleted = await api(this.request, 'DELETE', `/api/global-picklists/${id}`);
+      expect(deleted.status, 'owned global picklist cleanup').toBe(204);
     }
     for (const email of this.userEmails.splice(0)) {
       const found = await api(this.request, 'GET', `/api/users?filter[email][eq]=${encodeURIComponent(email)}`);
@@ -580,6 +605,7 @@ export class DataFactory {
         });
       }
     }
+    if (grantFailures.length > 0) throw new AggregateError(grantFailures, 'owned fixture grant cleanup failed');
   }
 }
 

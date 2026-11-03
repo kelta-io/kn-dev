@@ -68,7 +68,7 @@ test.describe('Routes from data', () => {
   });
 
   test('every enabled seeded route renders without the unknown-component placeholder', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     const record = await data.createRecord(collection, { title: 'Route check' });
     const users = await api(page.request, 'GET', '/api/users?page[size]=1');
     const userId = Array.isArray(users.body.data) && isRecord(users.body.data[0]) ? String(users.body.data[0].id) : '';

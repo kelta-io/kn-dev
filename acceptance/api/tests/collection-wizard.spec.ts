@@ -10,6 +10,7 @@
 import { expect, test } from '@playwright/test';
 import {
   AUDIT_FIELDS,
+  eventually,
   call,
   createUserCollection,
   deleteCollection,
@@ -28,6 +29,7 @@ import {
   uniqueName,
   type UserCollection,
 } from '../support/collections';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { sliceBuilt } from '../support/slices';
 
 function define(attributes: Record<string, unknown>): Record<string, unknown> {
@@ -38,14 +40,18 @@ test.describe('P1.07 collection wizard API', () => {
   gateOnCollectionSlices();
 
   const made: string[] = [];
+  const grants: string[] = [];
   const targets: UserCollection[] = [];
 
   test.afterEach(async ({ request }) => {
+    for (const id of grants.splice(0).reverse()) {
+      await releaseOwnedRecordAccess((method, path, body) => call(request, tenantA, method, path, body), eventually, id);
+    }
     for (const id of [...made].reverse()) {
       await deleteCollection(request, tenantA, id);
     }
     for (const target of targets) {
-      await deleteCollection(request, tenantA, target.id);
+      await deleteCollection(request, tenantA, target);
     }
     made.length = 0;
     targets.length = 0;
@@ -58,7 +64,7 @@ test.describe('P1.07 collection wizard API', () => {
   }
 
   test('one call creates collection, fields and table', async ({ request }) => {
-    const accounts = await createUserCollection(request, tenantA, [{ name: 'label', type: 'STRING' }]);
+    const accounts = await createUserCollection(request, tenantA, [{ name: 'label', type: 'STRING' }], {}, {recordAccess: {canRead: true, canCreate: true}});
     targets.push(accounts);
     const name = uniqueName();
     const created = await call(request, tenantA, 'POST', '/api/collection-definitions', define({
@@ -95,7 +101,13 @@ test.describe('P1.07 collection wizard API', () => {
     const title = fields.find((field) => field.attributes.name === 'title');
     expect(collection === undefined ? null : relatedId(collection, 'displayFieldId')).toBe(title?.id);
 
-    // The table exists in the same commit: no wait before the first record.
+    // P1 retains adjacent HTTP writes. P2/14 requires explicit authorization after the
+    // definition; this barrier does not prove HTTP adjacency. Native Core tests
+    // create_collection_then_record / failed_ddl_rolls_back_the_definition /
+    // failed_definition_write_rolls_back_the_ddl prove transaction/rollback atomicity.
+    const grant = await grantOwnedRecordAccess((method, path, body) => call(request, tenantA, method, path, body),
+      eventually, sliceBuilt('p2/14'), { id: String(collectionId), name }, { canRead: true, canCreate: true });
+    if (grant !== undefined) grants.push(grant);
     const parent = await postRecord(request, tenantA, accounts.name, { label: 'parent' });
     expect(parent.status, show(parent)).toBe(201);
     const record = await postRecord(request, tenantA, name, { title: 'First', budget: 12.5 }, {
@@ -167,7 +179,7 @@ test.describe('P1.07 collection wizard API', () => {
   });
 
   test('a taken name creates nothing', async ({ request }) => {
-    const existing = await createUserCollection(request, tenantA);
+    const existing = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     targets.push(existing);
     const refused = await call(request, tenantA, 'POST', '/api/collection-definitions', define({
       name: existing.name,
