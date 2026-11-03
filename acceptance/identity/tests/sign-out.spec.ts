@@ -213,7 +213,7 @@ test('end-session without a post-logout URI shows the signed-out page and clears
     const page = await endSession(browser, [['id_token_hint', tokens.idToken], ['state', randomToken()]]);
     // C7
     expect(page.status, page.text.slice(0, 300)).toBe(200);
-    expect(page.text).toContain('<h1>Signed out</h1>');
+    expect(page.text).toContain('<h1>Signed out — Kelta Platform</h1>');
     expect(page.headers['cache-control'] ?? '').toContain('no-store');
     expect(page.headers['set-cookie'] ?? '').toContain(`${cookie?.name ?? ''}=`);
     expect(await browser.sessionCookie(), 'the session cookie is cleared').toBeNull();
@@ -360,7 +360,7 @@ test.describe('sign-out confirmation', () => {
       const form = confirmation(await endSession(laptop, [], 'POST'));
       const page = await confirm(laptop, form);
       expect(page.status, page.text.slice(0, 300)).toBe(200);
-      expect(page.text).toContain('<h1>Signed out</h1>');
+      expect(page.text).toContain('<h1>Signed out — Kelta Platform</h1>');
       expect(page.text).toContain('You are signed out.');
       expect(await laptop.sessionCookie(), 'the session cookie is cleared').toBeNull();
       // C5: this browser's grant ends with its session
@@ -436,7 +436,7 @@ test.describe('sign-out confirmation', () => {
       // ...and the refusal spent nothing: the victim's own confirmation still works
       const page = await confirm(victim, form);
       expect(page.status, page.text.slice(0, 300)).toBe(200);
-      expect(page.text).toContain('<h1>Signed out</h1>');
+      expect(page.text).toContain('<h1>Signed out — Kelta Platform</h1>');
     } finally {
       await victim.dispose();
       await elsewhere.dispose();
