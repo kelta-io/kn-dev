@@ -4,7 +4,8 @@ import { call, eventually, getSetting, isRecord, type ApiClient } from './identi
 
 const key = 'identity.auto-invite-on-create';
 const values = '/api/admin/setting-values';
-export async function withAutoInvite(request: APIRequestContext, api: ApiClient, enabled: boolean, run: () => Promise<void>) {
+export interface AutoInviteObservation { readonly id: string; readonly etag: string }
+export async function withAutoInvite(request: APIRequestContext, api: ApiClient, enabled: boolean, run: (setting: AutoInviteObservation) => Promise<void>) {
   const before = await call(request, api, 'GET', `${values}?filter%5Bkey%5D=${key}&filter%5Bscope%5D=tenant`);
   expect(before.status, 'read original tenant setting override').toBe(200);
   expect(Array.isArray(before.body.data), 'setting override list').toBe(true);
@@ -21,11 +22,19 @@ export async function withAutoInvite(request: APIRequestContext, api: ApiClient,
     expect([200, 201], 'write explicit tenant auto-invite setting').toContain(result.status);
     expect(isRecord(result.body.data), 'stored setting has resource id').toBe(true);
     id = String(isRecord(result.body.data) ? result.body.data.id : '');
+    return id;
   };
   try {
     await write(enabled);
     await eventually('configured auto-invite is visible', async () => (await getSetting(request, api, key)) === enabled);
-    await run();
+    const current = await call(request, api, 'GET', `/api/setting-values/${id}`);
+    expect(current.status, 'read actual stored setting revision').toBe(200);
+    const data = isRecord(current.body.data) ? current.body.data : {};
+    const attrs = isRecord(data.attributes) ? data.attributes : {};
+    expect(attrs.value, 'stored override matches the fixture').toBe(enabled);
+    const etag = current.headers.etag;
+    if (!id || !etag || etag.startsWith('W/')) throw new Error('auto-invite fixture requires a strong stored setting revision');
+    await run({ id, etag });
   } finally {
     if (original) await write(oldValue);
     else if (id) expect((await call(request, api, 'DELETE', `${values}/${id}`)).status).toBe(204);

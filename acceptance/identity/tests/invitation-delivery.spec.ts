@@ -6,6 +6,7 @@ import {
 } from '../support/identity';
 import { invitationMailIds, nextInvitationLink } from '../support/invitation-mail';
 import { withAutoInvite } from '../support/invitation-fixtures';
+import { awaitSuppressedCreation } from '../support/invitation-work';
 import { forSlice } from '../support/slices';
 
 test.describe('P2.17 actual invitation email', forSlice('p2/17'), () => {
@@ -62,14 +63,11 @@ test.describe('P2.17 actual invitation email', forSlice('p2/17'), () => {
   });
   test('automatic invite off suppresses creation mail while an authorized explicit invite still works', async ({ request }) => {
     const api = adminForMutation();
-    await withAutoInvite(request, api, false, async () => {
+    await withAutoInvite(request, api, false, async (setting) => {
       const user = await createUser(request, api);
       try {
-        const deadline = Date.now() + 2000;
-        do {
-          expect((await invitationMailIds(user.email)).length, 'disabled automatic invitation sends no mail').toBe(0);
-          await new Promise(resolve => setTimeout(resolve, 200));
-        } while (Date.now() < deadline);
+        await awaitSuppressedCreation(request, api, user, setting);
+        expect((await invitationMailIds(user.email)).length, 'no credential mail after the committed no-send decision').toBe(0);
         const issuer = issuerOf(api);
         const response = await request.post(reach(`${issuer}/user-invitations`, issuer), {
           headers: { Authorization: `Bearer ${api.token}`, Accept: 'application/vnd.api+json', 'Content-Type': 'application/vnd.api+json' },

@@ -241,7 +241,7 @@ The Next-only delivery review confirms there is no existing end-to-end queue-pro
 Outbox commit receipts, relay startup drain, queue depth, broker sequence/ack floors or a
 later unrelated marker do not prove that this creation reached Identity and Notify. Recommend
 a real operator-facing causal work resource rather than a privileged test drain endpoint.
-Core's committed creation response exposes an opaque server-created `meta.identityWork.id`
+Core's committed user resource exposes an opaque server-created `data.meta.identityWork.id`
 from its same-transaction ID-only trigger. Offline bootstrap remains explicitly excluded.
 Emit that creation trigger even when auto-invite may be false, so Identity can commit a
 durable no-send decision; Core never writes Identity tables. First-admin and ordinary-create
@@ -282,11 +282,11 @@ terminal receipt; duplicate/reordered events, sequence gaps and unrelated marker
 satisfy it. Add rollback, duplicate-creation, lost-Notify-response and post-SMTP crash tests.
 Keep one unchanged bounded deadline over a fixed set of work IDs. No SQL-inserted terminal
 rows, arbitrary publish, force-send, ACK-all or fixture-only progress endpoint is acceptable.
-The current auto-off browser case still needs conversion to this contract before review.
+The draft auto-off browser case now requires that causal receipt and exact stored false-setting id/strong ETag, exposed as `autoInviteSetting: {id,etag,value:false,scope:"tenant"}`. The fixture reads the committed setting resource revision before creation and keeps the override through the decision. These fields are proposed contracts; the production endpoint and its fault proofs do not exist yet.
 
 Node Mailpit fetch alone is insufficient secret protection: redemption requests/reports may contain newly generated credentials. The draft now registers generated passwords, emailed action tokens, command-test PATs, authorization codes and token-endpoint access/ID/refresh values in the runner's private `.minted` inventory. Its writer rejects symlinks, hard links and unsafe ownership/modes; the file is never copied into artifacts. Local file-safety canaries and identity typecheck passed. Retained ZIP/gzip inspection with ten compressed-content canaries merged separately in [Dev #219](https://github.com/kelta-io/kn-dev/pull/219) after clean CI, including all136 Linux gate-tooling tests; its merge is991cfae87b595550799bb1012aaac2e9f608acf5. HTML reports/traces are currently excluded from retained output; enabling HTML with embedded compressed/base64 payloads would require additional inspection first. These local checks are not a deployed gate result.
 
-Mail retrieval now deduplicates the same credential across SMTP copies and excludes a previous credential when waiting for resend, allowing07's at-least-once delivery. First-message polling and the two-second auto-off observation still do not prove a durable consumer barrier or eventual logical uniqueness. Add logical-intent/Notify acceptance evidence plus a real queue/consumer progress barrier and bounded final mailbox observation. These remain known test gaps, not proof of R7/R12/R16.
+Mail retrieval now deduplicates the same credential across SMTP copies and excludes a previous credential when waiting for resend, allowing07's at-least-once delivery. First-message polling still does not prove eventual logical uniqueness. The former two-second auto-off guess has been replaced by the draft causal work/setting-revision requirement, but actual producer/consumer fault tests remain unimplemented. Add logical-intent/Notify acceptance evidence plus a real queue/consumer progress barrier and bounded final mailbox observation. These remain known test gaps, not proof of R7/R12/R16.
 
 ## 8. Docs to update
 
