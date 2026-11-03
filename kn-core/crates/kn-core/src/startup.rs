@@ -102,18 +102,43 @@ mod tests {
     use crate::schema::MIGRATE_COMMAND;
     use crate::testing::{Running, bare_nats, migrate, migrated, nats};
 
+    // Read checked-in filenames independently of the production migrator, retaining the
+    // exact full diagnostic assertion when parallel slices add migrations.
+    fn checked_in_versions() -> String {
+        let mut versions: Vec<u64> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"))
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.unwrap().file_name();
+                let name = name.to_str().unwrap();
+                if !name.ends_with(".sql") || name.ends_with(".down.sql") {
+                    return None;
+                }
+                Some(name.split_once('_').unwrap().0.parse().unwrap())
+            })
+            .collect();
+        versions.sort_unstable();
+        versions
+            .into_iter()
+            .map(|version| format!("{version:04}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     #[sqlx::test(migrations = false)]
     async fn schema_behind_keeps_process_not_ready(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = TestDatabase::provision(pool, connect).await;
         let error = check(&tdb.db(), MIGRATE_COMMAND).await.unwrap_err();
         assert_eq!(
             error.to_string(),
-            "schema behind: run `kn-core migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0011, 0012, 0013, 0014, 0015)"
+            format!(
+                "schema behind: run `kn-core migrate` (missing {})",
+                checked_in_versions()
+            )
         );
         let error = check(&tdb.db(), "kn migrate").await.unwrap_err();
         assert_eq!(
             error.to_string(),
-            "schema behind: run `kn migrate` (missing 0001, 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0011, 0012, 0013, 0014, 0015)"
+            format!("schema behind: run `kn migrate` (missing {})", checked_in_versions())
         );
 
         let (_server, nats) = nats().await;
