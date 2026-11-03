@@ -511,6 +511,12 @@ pub async fn define(
         Ok(attributes) if errors.is_empty() => attributes,
         _ => return Err(WriteError::Validation(errors)),
     };
+    let list: Vec<Map<String, Value>> = attributes
+        .get("fields")
+        .and_then(Value::as_array)
+        .map(|l| l.iter().filter_map(|f| f.as_object().cloned()).collect())
+        .unwrap_or_default();
+    let order = formula_order(&list)?;
     let collections = registry
         .get(COLLECTIONS)
         .ok_or_else(|| WriteError::Internal("no collections collection".into()))?;
@@ -531,12 +537,7 @@ pub async fn define(
     pending.extend(created.pending);
     let id_value = created.record.get("id").cloned().unwrap_or(Value::Null);
     let id = uuid(&created.record, "id").ok_or_else(|| WriteError::Internal("a collection without an id".into()))?;
-    let list: Vec<Map<String, Value>> = attributes
-        .get("fields")
-        .and_then(Value::as_array)
-        .map(|l| l.iter().filter_map(|f| f.as_object().cloned()).collect())
-        .unwrap_or_default();
-    for index in formula_order(&list)? {
+    for index in order {
         let field = &list[index];
         let written = pipeline
             .create(tx, request, fields, field_body(&id_value, index, field))

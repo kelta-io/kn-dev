@@ -135,3 +135,84 @@ async fn formula_check_is_nonpersistent_and_setup_only(pool: PgPoolOptions, conn
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     h.stop().await;
 }
+
+#[sqlx::test(migrations = false)]
+async fn formula_definition_edits_validate_the_prospective_graph_atomically(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let collection = h
+        .define(
+            "formula_graph",
+            None,
+            json!([
+                {"name":"amount","type":"DOUBLE"},
+                {"name":"total","type":"FORMULA","formula":{"expression":"amount * 2","returnType":"NUMBER"}}
+            ]),
+            true,
+        )
+        .await;
+    let mut admin = h.tdb.admin().await;
+    let total: Uuid =
+        sqlx::query_scalar("SELECT id FROM field WHERE tenant_id = $1 AND collection_id = $2 AND name = 'total'")
+            .bind(h.scope.id().as_uuid())
+            .bind(collection)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    let amount: Uuid =
+        sqlx::query_scalar("SELECT id FROM field WHERE tenant_id = $1 AND collection_id = $2 AND name = 'amount'")
+            .bind(h.scope.id().as_uuid())
+            .bind(collection)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    let created = h.create("formula_graph", json!({"amount":21})).await;
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox WHERE tenant_id = $1")
+        .bind(h.scope.id().as_uuid())
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    for formula in [
+        json!({"expression":"total + 1","returnType":"NUMBER"}),
+        json!({"expression":"missing + 1","returnType":"NUMBER"}),
+        json!({"expression":"'changed'","returnType":"TEXT"}),
+    ] {
+        let (status, body) = h
+            .call(
+                Method::PATCH,
+                &format!("fields/{total}"),
+                Some(document(json!({"formula":formula}))),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(code(&body), "FORMULA_INVALID", "{body}");
+    }
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &format!("fields/{amount}"),
+            Some(document(json!({"active":false}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(code(&body), "FORMULA_INVALID", "{body}");
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox WHERE tenant_id = $1")
+        .bind(h.scope.id().as_uuid())
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(after, before, "invalid graph edits must roll back metadata and events");
+    let (status, current) = h
+        .call(
+            Method::GET,
+            &format!("formula_graph/{}", created["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{current}");
+    assert_eq!(current["data"]["attributes"]["total"], json!(42));
+    drop(admin);
+    h.stop().await;
+}
