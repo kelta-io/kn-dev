@@ -434,6 +434,20 @@ mod tests {
     async fn serve_writes_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = TestDatabase::provision(pool, connect).await;
         migrate(&tdb).await;
+        // P2/14 requires pending migration events to reach the stream before startup's
+        // subscription/snapshot barrier. Prepare that ordinary relay work while writable;
+        // the startup assertion itself still permits no writes on any fresh connection.
+        let (_server, nats) = nats().await;
+        let db = tdb.db();
+        let outbox = kn_outbox::Outbox::connect(&db).await.unwrap();
+        let relay = kn_outbox::Relay::new(
+            &db,
+            outbox,
+            std::sync::Arc::new(nats.clone()),
+            kn_outbox::RelaySettings::default(),
+        );
+        let barrier = relay.capture_startup().await.unwrap();
+        relay.drain_startup(barrier).await.unwrap();
         let mut admin = tdb.admin().await;
         sqlx::raw_sql(
             "DO $$ BEGIN \
@@ -450,7 +464,6 @@ mod tests {
             .unwrap();
         assert_eq!(read_only, "on");
 
-        let (_server, nats) = nats().await;
         let running = Running::start(tdb.db(), nats).await;
         running.wait_ready().await;
         assert_eq!(running.stop().await, Exit::Clean);

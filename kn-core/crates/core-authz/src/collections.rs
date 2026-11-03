@@ -132,10 +132,23 @@ pub(crate) async fn define(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let caller = state.auth.signed_in(&head).await?;
+    let state = state.for_caller(&caller)?;
     let Some(collections) = state.pipeline.registry().get(COLLECTIONS) else {
         return Err(ApiError::internal(&"the collections collection is missing"));
     };
-    if !may_define(collections, &caller) {
+    let allowed = if let Some(authorization) = &state.authorization {
+        let evidence = crate::records::verified_evidence(authorization, &caller.principal)
+            .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
+        authorization.allowed(
+            &caller.principal,
+            evidence.authorization_version(),
+            collections,
+            crate::access::Action::Create,
+        )
+    } else {
+        may_define(collections, &caller)
+    };
+    if !allowed {
         return Err(ApiError::forbidden(&forbidden_detail("create", COLLECTIONS)));
     }
     resource_object(&bytes, Target::Create(RESOURCE_TYPE))?;
@@ -211,10 +224,23 @@ pub(crate) async fn definition(
 ) -> Result<Response, ApiError> {
     let (with_collection, with_fields) = includes(&params)?;
     let caller = state.auth.signed_in(&head).await?;
+    let state = state.for_caller(&caller)?;
     let registry = state.pipeline.registry();
     let (Some(collections), Some(fields)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
         return Err(ApiError::internal(&"the collections or fields collection is missing"));
     };
+    if let Some(authorization) = &state.authorization {
+        let evidence = crate::records::verified_evidence(authorization, &caller.principal)
+            .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
+        if !authorization.allowed(
+            &caller.principal,
+            evidence.authorization_version(),
+            collections,
+            crate::access::Action::Read,
+        ) {
+            return Err(ApiError::forbidden(&forbidden_detail("read", COLLECTIONS)));
+        }
+    }
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
     let read = async {
         let Some(schema) = collection_schema::schema(&mut Tx::Tenant(&mut tx), registry, &name).await? else {
@@ -429,10 +455,23 @@ pub(crate) async fn definitions(
         .map(|(kind, set)| (kind.to_owned(), set.into_iter().map(str::to_owned).collect()))
         .collect();
     let caller = state.auth.signed_in(&head).await?;
+    let state = state.for_caller(&caller)?;
     let registry = state.pipeline.registry();
     let (Some(collections), Some(fields)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
         return Err(ApiError::internal(&"the collections or fields collection is missing"));
     };
+    if let Some(authorization) = &state.authorization {
+        let evidence = crate::records::verified_evidence(authorization, &caller.principal)
+            .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
+        if !authorization.allowed(
+            &caller.principal,
+            evidence.authorization_version(),
+            collections,
+            crate::access::Action::Read,
+        ) {
+            return Err(ApiError::forbidden(&forbidden_detail("read", COLLECTIONS)));
+        }
+    }
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
     let read = collection_schema::all(&mut Tx::Tenant(&mut tx), registry).await;
     let mut all = match read {

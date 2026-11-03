@@ -267,7 +267,11 @@ impl TenantRegistry {
         if delivery.collection() != Some(TENANTS) {
             return Ok(());
         }
-        let Some(id) = delivery.tenant() else {
+        let Some(id) = delivery.tenant().or_else(|| {
+            delivery
+                .changed()
+                .and_then(|change| TenantId::from_uuid(change.record_id).ok())
+        }) else {
             return Ok(());
         };
         registry

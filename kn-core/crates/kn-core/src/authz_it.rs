@@ -66,7 +66,8 @@ struct Harness {
     b: T,
     running: Running,
     http: reqwest::Client,
-    _server: NatsServer,
+    nats: kn_nats::Nats,
+    _server: Arc<NatsServer>,
 }
 
 fn record(value: Value) -> Record {
@@ -119,7 +120,7 @@ impl Harness {
         let granted = grant_platform_admin(&emitter, &mut tx, a.id, a.admin).await.unwrap();
         emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
         let (server, nats) = nats().await;
-        let running = Running::start(db.clone(), nats).await;
+        let running = Running::start(db.clone(), nats.clone()).await;
         running.wait_ready().await;
         Self {
             tdb,
@@ -132,7 +133,8 @@ impl Harness {
             b,
             running,
             http: reqwest::Client::new(),
-            _server: server,
+            nats,
+            _server: Arc::new(server),
         }
     }
 
@@ -1700,14 +1702,25 @@ async fn define_needs_the_collections_write_permission(pool: PgPoolOptions, conn
     let (status, body) = h.get(&definitions_path(&h.b, Some("projects")), &h.b, member).await;
     assert_eq!(status, StatusCode::OK, "metadata reads need no permission: {body}");
 
-    let profile = h.profile(&h.b, "Standard User").await;
-    h.execute(
-        "INSERT INTO profile_system_permission (id, tenant_id, profile_id, permission_name, updated_at) \
-         VALUES (gen_random_uuid(), $2, $1, 'MODIFY_ALL_DATA', now())",
-        profile,
-        h.b.uuid(),
-    )
-    .await;
+    let (status, body) = h
+        .post(&h.b, h.b.admin, "profiles", json!({"name": "Metadata customizer"}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    for permission in ["API_ACCESS", "MODIFY_ALL_DATA"] {
+        let (status, body) = h
+            .post(
+                &h.b,
+                h.b.admin,
+                "profile-system-permissions",
+                json!({"profileId": profile, "permissionName": permission}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    h.write_user(&h.b, &PLATFORM, Some(member), json!({"profileId": profile}))
+        .await
+        .unwrap();
     let tasks = definition("tasks", json!([{"name": "title", "type": "STRING"}]));
     let (status, body) = h.call(Method::POST, &path, &h.b, Some(member), Some(tasks)).await;
     assert_eq!(status, StatusCode::CREATED, "MODIFY_ALL_DATA defines too: {body}");
@@ -1799,7 +1812,40 @@ async fn anonymous_is_401_on_a_user_collection(pool: PgPoolOptions, connect: PgC
         .await;
     assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
 
-    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let (status, body) = h
+        .post(&h.b, h.b.admin, "profiles", json!({"name": "Project author"}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    assert_eq!(
+        h.post(
+            &h.b,
+            h.b.admin,
+            "profile-system-permissions",
+            json!({"profileId": profile, "permissionName": "API_ACCESS"})
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    let mut metadata = h.tdb.admin().await;
+    let collection: Uuid = sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'projects'")
+        .bind(h.b.uuid())
+        .fetch_one(&mut metadata)
+        .await
+        .unwrap();
+    assert_eq!(
+        h.post(
+            &h.b,
+            h.b.admin,
+            "profile-object-permissions",
+            json!({"profileId": profile, "collectionId": collection, "canCreate": true, "canRead": true})
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Project author").await;
     let title = json!({"data": {"type": "projects", "attributes": {"title": "Roadmap"}}});
     let (status, body) = h
         .call(
@@ -2560,3 +2606,10 @@ async fn config_read_api(pool: PgPoolOptions, connect: PgConnectOptions) {
 mod pats;
 
 mod revisions;
+
+mod tenant_documents;
+
+mod request_evidence;
+mod runtime_faults;
+
+mod lifecycle_builds;

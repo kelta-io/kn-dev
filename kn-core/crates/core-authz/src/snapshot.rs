@@ -51,6 +51,10 @@ pub struct BuildTicket {
     build_epoch: u64,
 }
 
+/// Captured loss epoch before authoritative reload and transport verification.
+#[derive(Clone, Copy, Debug)]
+pub struct RecoveryTicket(u64);
+
 impl BuildTicket {
     /// The local follower epoch captured before asynchronous work. Metadata provenance and
     /// realtime scopes retain it so recovery cannot reuse a pre-loss authorization lease.
@@ -72,6 +76,8 @@ struct TenantState<T> {
     usable: bool,
     installed: Option<Installed<T>>,
     served_metadata: Option<MetadataVersion>,
+    #[cfg(any(test, feature = "testing"))]
+    publications: u64,
 }
 
 impl<T> Default for TenantState<T> {
@@ -82,6 +88,8 @@ impl<T> Default for TenantState<T> {
             usable: false,
             installed: None,
             served_metadata: None,
+            #[cfg(any(test, feature = "testing"))]
+            publications: 0,
         }
     }
 }
@@ -125,6 +133,25 @@ impl<T> Snapshots<T> {
                 tenant.usable = false;
             }
         }
+    }
+
+    /// Captures the current observed-loss epoch. The lifecycle must verify a connected,
+    /// subscribed transport after capturing this ticket and before resuming builds.
+    pub fn recovery_ticket(&self) -> Option<RecoveryTicket> {
+        let state = self.state.read().ok()?;
+        (state.epoch != u64::MAX).then_some(RecoveryTicket(state.epoch))
+    }
+
+    /// Resumes builds only if no loss was observed during authoritative resynchronization.
+    pub fn resume(&self, ticket: RecoveryTicket) -> bool {
+        let Ok(mut state) = self.state.write() else {
+            return false;
+        };
+        if state.epoch == u64::MAX || state.epoch != ticket.0 {
+            return false;
+        }
+        state.follower_ready = true;
+        true
     }
 
     /// Opens compilation after the transport has resynchronized. This never makes old
@@ -221,7 +248,19 @@ impl<T> Snapshots<T> {
             value: Arc::new(value),
         });
         tenant.usable = true;
+        #[cfg(any(test, feature = "testing"))]
+        {
+            tenant.publications = tenant.publications.saturating_add(1);
+        }
         true
+    }
+
+    /// Test-only observation at the actual successful install point. It never changes
+    /// admission, tickets, retry timing or publication order, and observes closed entries too.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn publication_count(&self, tenant: TenantId) -> Option<u64> {
+        let state = self.state.read().ok()?;
+        Some(state.tenants.get(&tenant)?.publications)
     }
 
     /// Reads a usable complete bundle without request-side filling. Intended to extract
@@ -317,6 +356,20 @@ mod tests {
         install(&snapshots, tenant, current, false);
         assert!(!snapshots.publish(slow, old, true));
         assert_eq!(snapshots.with_current(tenant, current, |v| *v), Some(false));
+    }
+
+    #[test]
+    fn loss_during_recovery_cannot_be_undone_by_old_reload_completion() {
+        let snapshots = Snapshots::<bool>::default();
+        let old = snapshots.recovery_ticket().unwrap();
+        snapshots.follower_lost();
+        assert!(!snapshots.resume(old));
+        let tenant = tenant();
+        snapshots.invalidate(tenant, Generation::default());
+        assert!(snapshots.begin_build(tenant).is_none());
+        let current = snapshots.recovery_ticket().unwrap();
+        assert!(snapshots.resume(current));
+        assert!(snapshots.begin_build(tenant).is_some());
     }
 
     #[test]

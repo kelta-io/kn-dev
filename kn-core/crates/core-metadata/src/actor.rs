@@ -9,7 +9,7 @@ use crate::history::ChangeSource;
 /// Immutable evidence bound by the verified HTTP caller to its request's pipeline clone.
 /// Not serialized, persisted, parsed from caller JSON or used to choose a trusted actor.
 /// Implementations belong to the authentication gate; hooks must verify tenant/user binding.
-pub trait UserAuthorization: std::fmt::Debug + Send + Sync {
+pub trait UserAuthorization: std::any::Any + std::fmt::Debug + Send + Sync {
     /// The authenticated user's tenant.
     fn tenant(&self) -> TenantId;
     /// The authenticated user.

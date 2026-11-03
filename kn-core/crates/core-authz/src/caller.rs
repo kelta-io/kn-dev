@@ -43,6 +43,7 @@ pub struct Authenticator {
     verifier: Arc<Verifier>,
     tenants: TenantRegistry,
     db: Db,
+    authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
 }
 
 impl std::fmt::Debug for Authenticator {
@@ -64,7 +65,14 @@ impl Authenticator {
             verifier: Arc::new(verifier),
             tenants,
             db,
+            authorization: None,
         }
+    }
+
+    /// Production current-grant source and request-evidence binding for the settings API.
+    pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
+        self.authorization = Some(authorization);
+        self
     }
 
     /// Steps 1 to 3: the verified assertion and the URL's routable tenant.
@@ -113,6 +121,42 @@ impl Authenticator {
 
 /// The settings API's caller (spec p1/04 → `PrincipalSource`).
 impl PrincipalSource for Authenticator {
+    fn authenticated<'a>(
+        &'a self,
+        head: &'a RequestHead,
+    ) -> BoxFuture<'a, Result<core_settings::api::Authenticated, Refusal>> {
+        Box::pin(async move {
+            let caller = self.signed_in(head).await?;
+            let (permissions, authorization) = if let Some(source) = &self.authorization {
+                let evidence = crate::records::verified_evidence(source, &caller.principal)
+                    .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
+                let permissions = source
+                    .with_input(caller.tenant.id, |input| {
+                        caller
+                            .principal
+                            .profile_id
+                            .and_then(|id| input.profiles.get(&id))
+                            .map(|profile| profile.permissions.clone())
+                            .unwrap_or_default()
+                    })
+                    .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
+                (permissions, Some(evidence))
+            } else {
+                (caller.principal.granted().map(str::to_owned).collect(), None)
+            };
+            Ok(core_settings::api::Authenticated {
+                principal: authz::Principal {
+                    tenant: caller.tenant.scope(),
+                    user_id: caller.principal.user_id,
+                    permissions,
+                    platform_admin: caller.principal.platform_admin,
+                    portal: caller.principal.user_type == "PORTAL",
+                },
+                authorization,
+            })
+        })
+    }
+
     fn principal<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<authz::Principal, Refusal>> {
         Box::pin(async move {
             let caller = self.signed_in(head).await?;

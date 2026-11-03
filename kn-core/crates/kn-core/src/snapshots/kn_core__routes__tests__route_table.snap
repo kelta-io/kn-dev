@@ -17,6 +17,7 @@ GET /internal/pats/{tenantId}/{sha256}
 POST /internal/pats/last-used
 GET /internal/edge-routes
 GET /internal/edge-route-policies
+GET /internal/tenants/{id}/edge-route-policies
 GET /{slug}/api/me
 GET /{slug}/api/me/permissions
 GET /{slug}/api/ui/manifest

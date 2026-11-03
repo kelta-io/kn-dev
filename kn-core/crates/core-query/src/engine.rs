@@ -356,7 +356,7 @@ impl Engine {
             .map(|source| {
                 source
                     .snapshot(tx.tenant())
-                    .ok_or_else(|| EngineError::Write(WriteError::Forbidden("Access denied".into())))
+                    .ok_or_else(|| EngineError::Busy("authorization snapshot unavailable".into()))
             })
             .transpose()?;
         if let Some(collection) = registry.get(name) {

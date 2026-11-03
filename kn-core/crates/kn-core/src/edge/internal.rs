@@ -7,19 +7,23 @@
 //! one snapshot. Before `migrate` first wrote a table (no version row) it answers `503`: an edge
 //! must not become ready on a table nobody wrote.
 
-use axum::extract::{FromRef, State};
+use axum::extract::{FromRef, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use kn_config::Secret;
 use kn_db::{Db, DbError};
 use kn_service::{Routes, is_internal_caller};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 /// `GET` path of the route table.
 pub const ROUTES_PATH: &str = "/internal/edge-routes";
 
 /// `GET` path of the route policies.
 pub const POLICIES_PATH: &str = "/internal/edge-route-policies";
+
+/// The lifecycle-only tenant policy document feed (never publicly routed).
+pub const TENANT_POLICIES_PATH: &str = "/internal/tenants/{id}/edge-route-policies";
 
 /// The label of the reads' `PlatformTx`.
 const READ_TX: &str = "internal-edge";
@@ -29,6 +33,7 @@ const READ_TX: &str = "internal-edge";
 pub struct EdgeState {
     db: Db,
     token: Secret<String>,
+    authorization: Option<Arc<core_authz::runtime::TenantAuthorization>>,
 }
 
 impl std::fmt::Debug for EdgeState {
@@ -40,7 +45,17 @@ impl std::fmt::Debug for EdgeState {
 impl EdgeState {
     /// Reads `db` for callers that present `token`.
     pub fn new(db: Db, token: Secret<String>) -> Self {
-        Self { db, token }
+        Self {
+            db,
+            token,
+            authorization: None,
+        }
+    }
+
+    /// Serves documents from the same usable authorization/metadata bundle as record routes.
+    pub fn with_authorization(mut self, authorization: Arc<core_authz::runtime::TenantAuthorization>) -> Self {
+        self.authorization = Some(authorization);
+        self
     }
 }
 
@@ -53,6 +68,7 @@ where
     routes
         .get(ROUTES_PATH, edge_routes)
         .get(POLICIES_PATH, edge_route_policies)
+        .get(TENANT_POLICIES_PATH, tenant_edge_route_policies)
 }
 
 /// The route table: its version (`None` before the first write) and every stored route document,
@@ -118,5 +134,78 @@ pub async fn edge_route_policies(State(state): State<EdgeState>, headers: Header
         }
         Ok(None) => never_written("edge route policies"),
         Err(error) => unavailable(&error),
+    }
+}
+
+fn minimum_generation(query: Option<&str>) -> Option<core_authz::snapshot::Generation> {
+    let pairs: Vec<_> = url::form_urlencoded::parse(query?.as_bytes()).collect();
+    let [(name, value)] = pairs.as_slice() else {
+        return None;
+    };
+    if name != "minGeneration" || value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    core_authz::snapshot::Generation::new(value.parse().ok()?)
+}
+
+/// Internal-token verification precedes identifier/query parsing and every database read.
+pub async fn tenant_edge_route_policies(
+    State(state): State<EdgeState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    if !is_internal_caller(&headers, &state.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(minimum) = minimum_generation(query.as_deref()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok(tenant) = id.parse::<kn_db::TenantId>() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let tenant = match core_tenancy::reads::tenant(&state.db, tenant).await {
+        Ok(Some(tenant)) => tenant,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(error) => {
+            tracing::warn!(%error, "read tenant authorization scope");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    let Some(authorization) = state.authorization else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    match authorization.edge_document(&tenant.scope(), minimum).await {
+        Ok(Some(document)) => axum::Json(document).into_response(),
+        Ok(None) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Err(error) => {
+            tracing::warn!(%error, "read tenant authorization document");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tenant_policy_tests {
+    use super::*;
+
+    #[test]
+    fn min_generation_is_required_bounded_and_unambiguous() {
+        for query in [
+            None,
+            Some(""),
+            Some("minGeneration=-1"),
+            Some("minGeneration=9007199254740992"),
+            Some("minGeneration=1&minGeneration=2"),
+            Some("minGeneration=1&other=2"),
+            Some("minGeneration=1.0"),
+        ] {
+            assert!(minimum_generation(query).is_none(), "{query:?}");
+        }
+        assert_eq!(minimum_generation(Some("minGeneration=0")).map(|g| g.value()), Some(0));
+        assert_eq!(
+            minimum_generation(Some("minGeneration=9007199254740991")).map(|g| g.value()),
+            Some(9_007_199_254_740_991)
+        );
     }
 }
