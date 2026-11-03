@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use futures::future::BoxFuture;
@@ -38,6 +39,9 @@ pub(crate) struct StubCore {
     tenants: Mutex<HashMap<Uuid, TenantDoc>>,
     principals: Mutex<HashMap<(Uuid, Uuid), Principal>>,
     failing: Mutex<bool>,
+    principal_delay_ms: AtomicUsize,
+    principal_active: AtomicUsize,
+    principal_peak: AtomicUsize,
     failing_principals: Mutex<HashSet<Uuid>>,
     logins: Mutex<Vec<(Uuid, Uuid)>>,
     lookups: Mutex<HashMap<(Uuid, String), Option<Uuid>>>,
@@ -48,6 +52,15 @@ pub(crate) struct StubCore {
 type Names = (Option<String>, Option<String>);
 
 impl StubCore {
+    pub(crate) fn track_principal_reads(&self, delay_ms: usize) {
+        self.principal_peak.store(0, Ordering::SeqCst);
+        self.principal_delay_ms.store(delay_ms, Ordering::SeqCst);
+    }
+
+    pub(crate) fn peak_principal_reads(&self) -> usize {
+        self.principal_peak.load(Ordering::SeqCst)
+    }
+
     /// Adds an `ACTIVE` tenant; answers its id.
     pub(crate) fn add_tenant(&self, slug: &str) -> Uuid {
         let id = Uuid::now_v7();
@@ -187,6 +200,13 @@ impl CoreApi for StubCore {
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>> {
         Box::pin(async move {
             self.check()?;
+            let active = self.principal_active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.principal_peak.fetch_max(active, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(
+                self.principal_delay_ms.load(Ordering::SeqCst) as u64,
+            ))
+            .await;
+            self.principal_active.fetch_sub(1, Ordering::SeqCst);
             if self.failing_principals.lock().unwrap().contains(&user) {
                 return Err(CoreError::Unavailable("stub failing for this user".to_owned()));
             }

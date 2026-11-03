@@ -466,3 +466,30 @@ async fn tenant_rule_reports_progress_per_user(pool: PgPoolOptions, connect: PgC
         "the listing, then each of two users"
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn principal_reads_follow_the_setting(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    for email in ["one@example.test", "two@example.test", "three@example.test"] {
+        signed_in(&s, email).await;
+    }
+    for limit in [2, 1] {
+        s.h.layers.update_platform(|layers| {
+            layers.values.retain(|value| value.key != crate::settings::SWEEP_READS);
+            layers.values.push(kn_settings::PlatformValue {
+                scope: kn_settings::Scope::Platform,
+                tier_id: None,
+                key: crate::settings::SWEEP_READS.to_owned(),
+                value: json!(limit),
+            });
+        });
+        s.h.state
+            .settings
+            .apply(&kn_nats::testing::reloaded_delivery())
+            .await
+            .unwrap();
+        s.h.core.track_principal_reads(40);
+        assert_eq!(sweeps::gap_sweep(&s.h.state).await.failed, 0);
+        assert_eq!(s.h.core.peak_principal_reads(), limit);
+    }
+}
