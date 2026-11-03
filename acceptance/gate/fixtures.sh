@@ -55,6 +55,7 @@ shopt -s inherit_errexit
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLATFORM_DIR="${KN_GATE_PLATFORM_DIR:-$HERE/../platform}"
+source "$HERE/../platform/secret-inventory.sh"
 HTTP_TIMEOUT="${HTTP_TIMEOUT:-30}"
 SETTLE_SECONDS="${KN_GATE_SETTLE_SECONDS:-30}"
 
@@ -101,6 +102,13 @@ secrets_dir="$(dirname "$KN_GATE_SECRETS")"
 [[ "$(stat -f -c %T "$secrets_dir")" == tmpfs ]] || die "$secrets_dir is not on a tmpfs: the secrets must never reach a disk"
 [[ ! -e "$KN_GATE_SECRETS" ]] || die "$KN_GATE_SECRETS exists: each run writes a new one"
 
+# Keep a pending inventory boundary over the entire initial fixture transaction, including
+# ambiguous claim mint failures before a reply can be decoded. Only this child sets the guard.
+if [[ "${KN_GATE_FIXTURE_CAPTURE_ACTIVE:-}" != 1 ]]; then
+  export KN_GATE_FIXTURE_CAPTURE_ACTIVE=1
+  exec node "$HERE/register-secret.mjs" supervise bash "$0" "$@"
+fi
+
 umask 077
 WORK="$(mktemp -d -p "$secrets_dir" .fixtures.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -134,7 +142,7 @@ errors_of() { jq -c '.errors // empty' "$1" 2>/dev/null | head -c 300 || true; }
 token() {
   local name="$1" issuer="$2" username="$3" password="${!4}" client="${5:-kelta-cli}"
   ISSUER="$issuer" USERNAME="$username" PASSWORD="$password" CLIENT_ID="$client" \
-    "$PLATFORM_DIR/identity-token.sh" >"$WORK/$name.tokens" 2>"$WORK/$name.err" \
+    node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-token.sh" >"$WORK/$name.tokens" 2>"$WORK/$name.err" \
     || die "$username could not sign in at $issuer with $client: $(tail -n 1 "$WORK/$name.err")"
   printf 'Authorization: Bearer %s\n' "$(sed -n 's/^ACCESS_TOKEN=//p' "$WORK/$name.tokens")" >"$WORK/$name.h"
 }
@@ -207,7 +215,8 @@ exp_of() {
 first_access() {
   local prefix="$1" slug="${2:-}" password out
   password="$(new_password)"
-  out="$(OIDC_PASSWORD="$password" TENANT_SLUG="$slug" "$PLATFORM_DIR/identity-first-access.sh" 2>"$WORK/first-access.err")" \
+  remember_secret "$password"
+  out="$(OIDC_PASSWORD="$password" TENANT_SLUG="$slug" node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-first-access.sh" 2>"$WORK/first-access.err")" \
     || die "first access${slug:+ for $slug}: $(tail -n 1 "$WORK/first-access.err")"
   printf -v "${prefix}_ISSUER" '%s' "$(sed -n 's/^OIDC_ISSUER=//p' <<<"$out")"
   printf -v "${prefix}_USERNAME" '%s' "$(sed -n 's/^OIDC_USERNAME=//p' <<<"$out")"
@@ -220,10 +229,13 @@ first_access() {
 # by tenant A's admin and redeemed as the claim page's form posts it.
 claim() {
   local issuer="$1" user_id="$2" password="${!3}" status link claim_url action origin title
+  remember_secret "$password"
   status="$(api a "$WORK/link" POST "$issuer" /claim-links \
     "$(jq -cn --arg u "$user_id" '{data: {type: "claim-links", attributes: {userId: $u}}}')")"
   [[ "$status" == 201 ]] || die "minting a claim link answered $status $(errors_of "$WORK/link")"
   link="$(jq -r '.data.attributes.url // empty' "$WORK/link")"
+  remember_secret "$link"
+  remember_secret "${link#*#}"
   rm -f "$WORK/link"
   [[ "$link" =~ ^(https?://[^/]+)(/.*)?/claim#[A-Za-z0-9_-]+$ ]] || die "the claim-link answer holds no claim link"
   origin="${BASH_REMATCH[1]}"
@@ -353,7 +365,7 @@ tenant_user SECOND "$SECOND_EMAIL" "System Administrator"
 step "the forced-change accounts"
 FORCED_PASSWORD="$(new_password)"
 out="$(FORCED_PASSWORD="$FORCED_PASSWORD" ISSUER_BASE="$ISSUER_BASE" DIRECT_LOGIN=1 \
-  OIDC_REDIRECT_URI="$A_REDIRECT_URI" "$PLATFORM_DIR/identity-sessions.sh" 2>"$WORK/forced.err")" \
+  OIDC_REDIRECT_URI="$A_REDIRECT_URI" node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-sessions.sh" 2>"$WORK/forced.err")" \
   || die "identity-sessions.sh: $(grep -m1 '^FAIL' <<<"$out" || tail -n 1 "$WORK/forced.err")"
 forced() { sed -n "s/^$1=//p" <<<"$out"; }
 FORCED_ISSUER="$(forced FORCED_ISSUER)" FORCED_USERNAME="$(forced FORCED_USERNAME)"

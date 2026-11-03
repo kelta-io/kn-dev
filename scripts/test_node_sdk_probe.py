@@ -28,7 +28,7 @@ class InstalledNodeProbeTest(unittest.TestCase):
                     'GITHUB_TOKEN': 'private-actions-canary', 'NODE_OPTIONS': '--import=untrusted',
                     'NPM_TOKEN': 'private-npm-canary', 'NODE_PATH': '/untrusted/workspace'}
         for name in ['acceptance/metadata-contract/node_modules/typescript/bin/tsc',
-                     'acceptance/sdk-node/probe.mjs', 'acceptance/identity/support/run-secrets.ts']:
+                     'acceptance/sdk-node/probe.mjs', 'acceptance/support/run-secrets.mjs']:
             file = self.root / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text('// controlled unit seam; no package code is executed')

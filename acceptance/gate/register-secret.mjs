@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+// Native probes send one generated value on stdin, never in argv or diagnostics.
+import { spawn } from "node:child_process";
+import { credentialVariants } from "../support/credential-values.mjs";
+import {
+  beginRunSecretCapture,
+  markRunSecretCaptureIncomplete,
+  registerRunSecret,
+} from "../support/run-secrets.mjs";
+const mode = process.argv[2];
+let complete;
+const fail = () => {
+  markRunSecretCaptureIncomplete();
+  process.stderr.write("credential inventory incomplete\n");
+  process.exit(1);
+};
+try {
+  complete = beginRunSecretCapture();
+  if (mode === "record") {
+    const timer = setTimeout(fail, 5000);
+    let total = 0;
+    const chunks = [];
+    try {
+      for await (const chunk of process.stdin) {
+        total += chunk.length;
+        if (total > 64 * 1024) throw new Error("limit");
+        chunks.push(chunk);
+      }
+      const value = new TextDecoder("utf-8", { fatal: true }).decode(
+        Buffer.concat(chunks),
+      );
+      for (const variant of credentialVariants(value))
+        registerRunSecret(variant);
+      complete();
+    } finally {
+      clearTimeout(timer);
+    }
+  } else if (mode === "supervise" && process.argv.length > 3) {
+    const child = spawn(process.argv[3], process.argv.slice(4), {
+      stdio: "inherit",
+      detached: true,
+    });
+    const stop = () => {
+      markRunSecretCaptureIncomplete();
+      if (child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          /* Closed. */
+        }
+      }
+    };
+    const timer = setTimeout(stop, 600000);
+    try {
+      const code = await new Promise((resolve, reject) => {
+        child.once("error", () => reject(new Error("command failed")));
+        child.once("close", resolve);
+      });
+      if (code !== 0) throw new Error("command failed");
+      complete();
+    } finally {
+      clearTimeout(timer);
+    }
+  } else throw new Error("usage");
+} catch {
+  fail();
+}

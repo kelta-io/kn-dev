@@ -105,7 +105,7 @@ mint() {
   local out err
   err="$(mktemp -p "$(dirname "$file")" .env.XXXXXX)"
   out="$(ISSUER="$2" USERNAME="$3" PASSWORD="${!4}" CLIENT_ID="$GATE_TOKEN_CLIENT" \
-    "$PLATFORM_DIR/identity-token.sh" 2>"$err")" || { local why; why="$(tail -n 1 "$err")"; rm -f "$err"; die "$3 could not sign in at $2: $why"; }
+    node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-token.sh" 2>"$err")" || { local why; why="$(tail -n 1 "$err")"; rm -f "$err"; die "$3 could not sign in at $2: $why"; }
   rm -f "$err"
   printf -v "$1" '%s' "$(sed -n 's/^ACCESS_TOKEN=//p' <<<"$out")"
   [[ -n "${!1}" ]] || die "$3 got no access token at $2"
@@ -308,5 +308,8 @@ if [[ "$suite" == kn-identity-direct-login-off ]]; then
   trap - TERM INT
   direct_login true
   exit "$rc"
+fi
+if [[ "$suite" == kn-probes && ( "$script" == identity-bootstrap.sh || "$script" == identity-sessions.sh ) ]]; then
+  exec node "$HERE/register-secret.mjs" supervise "$@"
 fi
 exec "$@"

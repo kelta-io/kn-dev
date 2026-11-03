@@ -99,7 +99,11 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          dirs=$( { node verdict.mjs plan --topology all-in-one; node verdict.mjs plan --topology split; } |
+          official_aio=$(node verdict.mjs plan --topology all-in-one)
+          official_split=$(node verdict.mjs plan --topology split)
+          milestone_aio=$(node milestone.mjs plan --list ../milestones/implemented-platform-cohort.yaml --topology all-in-one)
+          milestone_split=$(node milestone.mjs plan --list ../milestones/implemented-platform-cohort.yaml --topology split)
+          dirs=$(printf '%s\n' "$official_aio" "$official_split" "$milestone_aio" "$milestone_split" |
             jq -r '.[] | select(.kind == "playwright") | .dir' | sort -u)
           for dir in $dirs; do
             echo "npm ci in $dir"
@@ -108,6 +112,9 @@ jobs:
       - name: Every entry's cases equal playwright test --list
         timeout-minutes: 5
         run: node verdict.mjs counts
+      - name: Named milestone cases equal exact frozen discovery
+        timeout-minutes: 5
+        run: node milestone.mjs counts --list ../milestones/implemented-platform-cohort.yaml
 
   suites:
     name: types (${{ matrix.suite }})

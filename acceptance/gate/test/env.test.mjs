@@ -364,6 +364,8 @@ describe("env.sh", () => {
     writeFileSync(log, "claim\tgate-member@example.test\tanother-password-000000\n");
     const { code, stderr } = await envOf(split, ["kn-api"], { STUB_LOG: log });
     assert.equal(code, 1);
-    assert.match(stderr, /^env: gate-member@example\.test could not sign in at http:\/\/auth\.app\.localhost:8080\/gate-a: stub: wrong password/m);
+    assert.match(stderr, /^env: gate-member@example\.test could not sign in at http:\/\/auth\.app\.localhost:8080\/gate-a: credential inventory incomplete/m);
+    assert.match(readFileSync(`${split}.minted.incomplete`, "utf8"), /capture incomplete/);
+    assert(!stderr.includes("another-password-000000"));
   });
 });

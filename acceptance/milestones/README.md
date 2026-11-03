@@ -40,9 +40,21 @@ manifest/discovery, run/topology, cohort and the exact evaluation hash. A missin
 The official verdict CLI rejects both result kinds,
 the wrapper, and milestone resolved cases. No intermediate `kind: run` result is retained.
 
-The generic runner is prepared first. Final checked selection/discovery is held until the
-picklist UI and Notify conformance/fixture producers are complete. No integration has run
-and no pass or release is claimed by the tooling change.
+The checked `implemented-platform-cohort.yaml` and its exact case snapshot are discovered from
+merged fixture/transport sources. They contain 1,005 unique Playwright case IDs with no
+cross-pass duplication; combined UI runs its110 P1 (including two setup) and 41 P2 cases once.
+The reviewed eligible Playwright counts are 1,002 all-in-one / 1,003 split, plus 64 declared native
+probe cases per topology (including the 11-case user-tables probe and installed Node probe).
+Final qualified source-candidate selection and actual fresh both-topology execution remain
+pending. No integration pass or release is claimed by discovery or tooling checks.
+
+One exact existing P1 conditional deferral remains: the setup group-filter case needs a later
+slice to seed a second group (P1 spec 11); the current production composition still seeds only
+`core`. This behavior is not runtime-certified here. Shell source `8f7e37c`'s
+`mfe/setup/src/SetupHub.test.tsx:106` has the native two-group filter test; its source CI is
+supporting native evidence, not a substituted deployed pass. All twelve actual 09a MFE jobs stay
+selected. The future prerequisite is a genuine later package/category contribution; no fixture
+variant, SQL seed, read-only relaxation or phantom production category is introduced.
 
 The [official execution-ordering follow-up](../../specs/p2/milestones/official-gate-execution-seal-followup.md)
 remains required for Phase39/full-phase acceptance; milestone sealing does not fix it silently.

@@ -13,7 +13,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { registerRunSecret } from '../../identity/support/run-secrets';
+import { registerRunSecret } from '../../support/run-secrets.mjs';
 
 import { EDGE_SLICES, WAITS, admin, isRecord, need, noApiAccess, optional, runsWhen, send, slicesBuilt, tenantB } from '../support/edge';
 import { PAT_TOKEN, PROTOCOL, acceptOf, bearer, firstError, handshake, socketTarget } from '../support/realtime';

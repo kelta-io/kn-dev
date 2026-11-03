@@ -1,7 +1,7 @@
 /** Bounded real public-PKCE fixture command. No Playwright runtime dependency or token logs. */
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { beginRunSecretCapture, markRunSecretCaptureIncomplete, registerRunSecret } from '../identity/support/run-secrets';
+import { beginRunSecretCapture, markRunSecretCaptureIncomplete, registerRunSecret } from './run-secrets.mjs';
 
 export interface PublicToken { readonly accessToken: string; readonly idToken: string }
 export async function mintPublicToken(input: {
