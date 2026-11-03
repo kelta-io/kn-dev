@@ -301,7 +301,10 @@ focus, server-refused invalid save with draft retained, quoted exact NUMBER samp
 and an actual lazily fetched WASM preview, immutable existing returnType and save/reload; and
 record list/detail exact high-precision decimal (ordinary CURRENCY write is quoted text,
 authoritative GET body and raw HTTP token both verify every source digit), typed null with DIVISION_BY_ZERO diagnostic,
-no computed form/inline-edit/sort/filter controls and actual server query refusal.
+no computed form/inline-edit/sort/filter controls and actual server query refusal. The same
+record case changes only the real currency-code companion USD→EUR through RecordForm, saves
+an actual PATCH and verifies raw/parsed source amount, computed total and formatted source
+digits remain exact. This is the existing05/16 precision contract, not a new product semantic.
 
 The UI fixture creates ordinary current-profile object grants for each owned custom collection
 and waits for real admitted200 access. It does not assume implicit14 custom-collection READ.

@@ -217,6 +217,23 @@ test.describe('P2.16 formula fields', forSlice('p2/16'), () => {
     await expect(page.getByTestId('field-total')).toHaveCount(0);
     await expect(page.getByTestId('field-ratio')).toHaveCount(0);
     await expect(page.getByTestId('field-name')).toBeVisible();
+    await expect(page.getByTestId('field-amount')).toHaveValue('1234567890123456.12');
+    const currency = page.getByTestId('field-amount-currency_code');
+    await expect(currency).toHaveValue('USD');
+    const changed = page.waitForResponse(r => r.request().method() === 'PATCH' && new URL(r.url()).pathname.endsWith(`/api/${collection.name}/${id}`));
+    // Actual common compound control: edit only its catalog companion, not amount.
+    await currency.fill('EUR');
+    await form.saveButton.click();
+    expect((await changed).status(), 'companion-only real UI PATCH succeeds').toBe(200);
+    const preserved = await api(request, 'GET', `/api/${collection.name}/${id}`);
+    expect(preserved.status).toBe(200);
+    expect(attributes(preserved.body).amount, 'common form never resends rounded source pennies').toBe('1234567890123456.12');
+    expect(/"amount"\s*:\s*"1234567890123456\.12"/.test(preserved.text), 'actual source wire remains exact after companion-only edit').toBe(true);
+    expect(attributes(preserved.body).amount_currency_code).toBe('EUR');
+    expect(attributes(preserved.body).total).toBe('3703703670370368.36');
+    await detail.goto(collection.name, id);
+    await expect(detailValue(page, 'Total')).toHaveText('3703703670370368.36');
+    expect((await detailValue(page, 'Amount').innerText()).replace(/[^0-9]/g, ''), 'currency formatter retains every source digit').toBe('123456789012345612');
     const schema = await api(request, 'GET', `/api/collection-definitions/${collection.name}`);
     expect(schema.status).toBe(200);
     const definitions = attributes(schema.body).fields;
