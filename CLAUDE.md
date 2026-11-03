@@ -540,7 +540,13 @@ Missing/unsafe phase inputs or mismatched list/suite `KN_PHASE` values fail befo
 Every host/container verdict command receives the selected list and fixtures receive the
 phase. Later phases use separate compose project/output defaults; Phase 1 keeps its paths.
 The complete Phase 2 list is not supplied by this foundation: it remains unavailable until
-its suites/fixtures are ready. Workflow/artifact and parity parameterization are separate work.
+its suites/fixtures are ready. Workflow/artifact parameterization remains separate work.
+
+Parity reporting accepts `inventory/gen/parity.py --phase n`: frozen inputs/output use that
+phase's filenames, rows and visible spec changes accumulate through n, and later-phase mappings
+must identify the exact kn-dev tests commit. The default Phase 1 report remains byte-stable.
+The parity workflow checks every committed phase report/gate and rejects an orphan report.
+This does not create Phase 2 gate evidence; its full gate remains pending.
 
 The Phase 1 gate (spec p1/12): the gate list `acceptance/gate/p1.yaml` against
 `distribution.yaml`'s platform, both topologies, twice in a row each. The suites are this
