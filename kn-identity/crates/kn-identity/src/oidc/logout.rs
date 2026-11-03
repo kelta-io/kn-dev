@@ -364,11 +364,11 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     };
     let values = state.settings.platform();
     if raw.len() > values.max_request_bytes() {
-        return state.pages.sign_out_error(NOT_VALID);
+        return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(NOT_VALID);
     }
     let checked = match check(state, &ctx, pairs(raw)) {
         Ok(checked) => checked,
-        Err(message) => return state.pages.sign_out_error(message),
+        Err(message) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(message),
     };
     let spec = cookie_spec(state, &ctx, &values);
     let raw_cookie = session::read_cookie(headers, &spec.name);
@@ -379,7 +379,7 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     let cookie = raw_cookie.as_deref().and_then(session::parse);
     if let Err(error) = end(state, &ctx, &request, cookie.as_ref()).await {
         tracing::warn!(tenant_id = %ctx.id(), user_id = %request.user, %error, "end-session did not finish");
-        return state.pages.sign_out_unfinished();
+        return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished();
     }
     let clear = clears_cookies(cookie.as_ref(), request.user);
     finished(
@@ -413,7 +413,7 @@ fn finished(
             security_headers(response.headers_mut());
             response
         }
-        None => state.pages.signed_out(),
+        None => state.pages.for_tenant(&ctx.tenant.name).signed_out(),
     };
     if clear {
         set_cookie(&mut response, &spec.set("", Duration::ZERO));
@@ -459,8 +459,8 @@ async fn ask(
         .await
     {
         Ok(_) => {}
-        Err(KvError::TooLarge) => return state.pages.sign_out_error(NOT_VALID),
-        Err(_) => return state.pages.sign_out_unfinished(),
+        Err(KvError::TooLarge) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(NOT_VALID),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished(),
     }
     let action = ctx.path("/connect/logout/confirm");
     let origin = ticket.post_logout_redirect_uri.as_deref().map(origin_of);
@@ -468,7 +468,10 @@ async fn ask(
         action: &action,
         logout_request: &id,
     };
-    let mut response = state.pages.sign_out_confirm(&form, origin.as_deref());
+    let mut response = state
+        .pages
+        .for_tenant(&ctx.tenant.name)
+        .sign_out_confirm(&form, origin.as_deref());
     if anonymous {
         set_cookie(&mut response, &spec.set(&cookie_value, ttl));
     }
@@ -495,7 +498,7 @@ pub async fn confirm(
     };
     let values = state.settings.platform();
     if body.len() > values.max_request_bytes() {
-        return state.pages.sign_out_error(NOT_VALID);
+        return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(NOT_VALID);
     }
     let mut fields = pairs(&body);
     drop(body);
@@ -503,7 +506,7 @@ pub async fn confirm(
     drop(fields);
     let key = match ticket {
         Ok(Some(ticket)) if !ticket.expose().is_empty() => sign_out_key(ticket.expose()),
-        _ => return state.pages.sign_out_error(CONFIRM_INVALID),
+        _ => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(CONFIRM_INVALID),
     };
     let read = match state
         .kv
@@ -511,18 +514,18 @@ pub async fn confirm(
         .await
     {
         Ok(Some(read)) if read.value.tenant_id == ctx.id() => read,
-        Ok(_) => return state.pages.sign_out_error(CONFIRM_INVALID),
-        Err(_) => return state.pages.sign_out_unfinished(),
+        Ok(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(CONFIRM_INVALID),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished(),
     };
     let spec = cookie_spec(&state, &ctx, &values);
     let raw_cookie = session::read_cookie(&headers, &spec.name);
     if raw_cookie.as_deref().map(session::binding).as_deref() != Some(read.value.binding.as_str()) {
-        return state.pages.sign_out_error(OTHER_BROWSER);
+        return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(OTHER_BROWSER);
     }
     match state.kv.take(Bucket::Tickets, &key, read.revision).await {
         Ok(()) => {}
-        Err(KvError::Conflict) => return state.pages.sign_out_error(CONFIRM_INVALID),
-        Err(_) => return state.pages.sign_out_unfinished(),
+        Err(KvError::Conflict) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(CONFIRM_INVALID),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished(),
     }
     let ticket = read.value;
     let cookie = raw_cookie.as_deref().and_then(session::parse);
@@ -537,7 +540,7 @@ pub async fn confirm(
         };
         if let Err(error) = end(&state, &ctx, &request, cookie.as_ref()).await {
             tracing::warn!(tenant_id = %ctx.id(), user_id = %user, %error, "end-session did not finish");
-            return state.pages.sign_out_unfinished();
+            return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished();
         }
     } else {
         // An anonymous cookie: no session to end.

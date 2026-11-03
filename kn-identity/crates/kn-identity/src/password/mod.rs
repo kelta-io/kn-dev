@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kn_config::Secret;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 
 use crate::settings::Argon2Params;
@@ -78,10 +78,36 @@ struct Dummies {
     argon2: Arc<str>,
 }
 
+#[derive(Debug)]
+struct Workers {
+    limit: usize,
+    debt: usize,
+}
+
+struct HashPermit {
+    permit: Option<OwnedSemaphorePermit>,
+    workers: Arc<Mutex<Workers>>,
+}
+
+impl Drop for HashPermit {
+    fn drop(&mut self) {
+        let mut state = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(permit) = self.permit.take() {
+            if state.debt > 0 {
+                state.debt -= 1;
+                permit.forget();
+            } else {
+                drop(permit);
+            }
+        }
+    }
+}
+
 /// The hashing pool.
 #[derive(Clone)]
 pub struct Hasher {
     permits: Arc<Semaphore>,
+    workers: Arc<Mutex<Workers>>,
     waiting: Arc<AtomicUsize>,
     dummies: Arc<Mutex<Option<Dummies>>>,
     bcrypt_dummy: Arc<str>,
@@ -91,7 +117,10 @@ pub struct Hasher {
 impl std::fmt::Debug for Hasher {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Hasher")
-            .field("workers", &self.permits.available_permits())
+            .field(
+                "workers",
+                &self.workers.lock().unwrap_or_else(PoisonError::into_inner).limit,
+            )
             .field("waiting", &self.waiting.load(Ordering::SeqCst))
             .finish_non_exhaustive()
     }
@@ -103,17 +132,40 @@ pub fn default_workers() -> usize {
 }
 
 impl Hasher {
-    /// A pool of `workers` hashing threads.
+    /// A pool of `workers` hashing threads; zero uses half the CPUs, at least one.
     pub fn new(workers: usize) -> Self {
+        let workers = if workers == 0 { default_workers() } else { workers };
         let dummy = crate::util::b64url(&crate::util::random_bytes::<18>());
         let bcrypt_dummy = verify::bcrypt_hash(dummy.as_bytes()).unwrap_or_default();
         Self {
-            permits: Arc::new(Semaphore::new(workers.max(1))),
+            permits: Arc::new(Semaphore::new(workers)),
+            workers: Arc::new(Mutex::new(Workers {
+                limit: workers,
+                debt: 0,
+            })),
             waiting: Arc::new(AtomicUsize::new(0)),
             dummies: Arc::new(Mutex::new(None)),
             bcrypt_dummy: Arc::from(bcrypt_dummy),
             counts: Arc::new(Counts::default()),
         }
+    }
+
+    /// Resizes the pool after a settings load/change. Running hashes finish; when shrinking,
+    /// their excess permits are retired before a queued hash can start.
+    pub fn set_workers(&self, workers: usize) {
+        let limit = if workers == 0 { default_workers() } else { workers };
+        let mut state = self.workers.lock().unwrap_or_else(PoisonError::into_inner);
+        if limit > state.limit {
+            let increase = limit - state.limit;
+            let cancel_debt = state.debt.min(increase);
+            state.debt -= cancel_debt;
+            self.permits.add_permits(increase - cancel_debt);
+        } else {
+            let decrease = state.limit - limit;
+            let removed = self.permits.forget_permits(decrease);
+            state.debt += decrease - removed;
+        }
+        state.limit = limit;
     }
 
     /// The verification counters.
@@ -152,6 +204,10 @@ impl Hasher {
             return Err(Busy);
         }
         let permit = self.permits.clone().acquire_owned().await.map_err(|_| Busy)?;
+        let permit = HashPermit {
+            permit: Some(permit),
+            workers: self.workers.clone(),
+        };
         let joined = tokio::task::spawn_blocking(move || {
             let out = work();
             drop(permit);
@@ -254,6 +310,57 @@ mod tests {
 
     fn s(v: &str) -> Secret<String> {
         Secret::new(v.to_owned())
+    }
+
+    #[test]
+    fn zero_workers_uses_half_the_cpus() {
+        let hasher = Hasher::new(0);
+        assert_eq!(hasher.permits.available_permits(), default_workers());
+        hasher.set_workers(1);
+        assert_eq!(hasher.permits.available_permits(), 1);
+        hasher.set_workers(0);
+        assert_eq!(hasher.permits.available_permits(), default_workers());
+    }
+
+    #[tokio::test]
+    async fn lowering_workers_retires_running_permits_before_queued_work() {
+        let hasher = Hasher::new(3);
+        let first = HashPermit {
+            permit: Some(hasher.permits.clone().acquire_owned().await.unwrap()),
+            workers: hasher.workers.clone(),
+        };
+        let second = HashPermit {
+            permit: Some(hasher.permits.clone().acquire_owned().await.unwrap()),
+            workers: hasher.workers.clone(),
+        };
+        hasher.set_workers(1);
+        assert_eq!(hasher.permits.available_permits(), 0);
+        assert!(hasher.permits.try_acquire().is_err());
+        drop(first);
+        assert_eq!(hasher.permits.available_permits(), 0);
+        drop(second);
+        assert_eq!(hasher.permits.available_permits(), 1);
+        hasher.set_workers(3);
+        assert_eq!(hasher.permits.available_permits(), 3);
+    }
+
+    #[tokio::test]
+    async fn increasing_workers_cancels_retirement_debt() {
+        let hasher = Hasher::new(2);
+        let held = HashPermit {
+            permit: Some(hasher.permits.clone().acquire_owned().await.unwrap()),
+            workers: hasher.workers.clone(),
+        };
+        let held_again = HashPermit {
+            permit: Some(hasher.permits.clone().acquire_owned().await.unwrap()),
+            workers: hasher.workers.clone(),
+        };
+        hasher.set_workers(1);
+        hasher.set_workers(3);
+        assert_eq!(hasher.permits.available_permits(), 1);
+        drop(held);
+        drop(held_again);
+        assert_eq!(hasher.permits.available_permits(), 3);
     }
 
     /// R11, C7: unknown, no credential, locked, wrong, right, bcrypt and argon2 users each run

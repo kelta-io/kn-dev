@@ -19,6 +19,7 @@ use kn_settings::{BACKSTOP_DEFAULT, BACKSTOP_KEY, CONFIG_NAMES, View};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
+use crate::password::Hasher;
 use crate::registry::{TENANTS, Tenants};
 use crate::settings::IdentitySettings;
 use crate::store::kv::NatsKv;
@@ -46,9 +47,6 @@ pub const OUTBOX_RELAY: &str = "identity outbox relay";
 /// The config broadcast consumer's name.
 pub const CONFIG_CONSUMER: &str = "kn-identity-config";
 /// The bound of each call to core's settings layers endpoint (rule 8).
-pub const SETTINGS_CALL_TIMEOUT: Duration = Duration::from_secs(5);
-
-const NATS_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn millis(view: &View, key: &str, fallback: Duration) -> Duration {
     view.millis_or(key, fallback)
@@ -106,7 +104,12 @@ pub fn push_telemetry(settings: &IdentitySettings) {
 /// The config handlers (rule 3): the tenant registry on `tenants`, the settings on every
 /// settings name. A `reloaded` delivery, once the registry has reloaded, also wakes the tenant
 /// sweep through `reloaded` to run the tenant part of the gap sweep (spec 09b → Missed events).
-pub fn dispatcher(settings: &IdentitySettings, tenants: &Tenants, reloaded: Arc<Notify>) -> ConfigDispatcher {
+pub fn dispatcher(
+    settings: &IdentitySettings,
+    tenants: &Tenants,
+    reloaded: Arc<Notify>,
+    hasher: &Hasher,
+) -> ConfigDispatcher {
     let registry = tenants.clone();
     let mut dispatcher = ConfigDispatcher::new().on(TENANTS, move |delivery| {
         let (registry, reloaded) = (registry.clone(), reloaded.clone());
@@ -120,10 +123,13 @@ pub fn dispatcher(settings: &IdentitySettings, tenants: &Tenants, reloaded: Arc<
     });
     for name in CONFIG_NAMES {
         let settings = settings.clone();
+        let hasher = hasher.clone();
         dispatcher = dispatcher.on(name, move |delivery| {
             let settings = settings.clone();
+            let hasher = hasher.clone();
             async move {
                 settings.apply(&delivery).await?;
+                hasher.set_workers(settings.platform().hash_workers());
                 push_telemetry(&settings);
                 Ok(())
             }
@@ -141,19 +147,21 @@ pub fn settings_tasks(
     settings: IdentitySettings,
     tenants: Tenants,
     dispatcher: ConfigDispatcher,
+    hasher: Hasher,
 ) -> (StartupTask, BackgroundTask) {
     let slot: Slot = Arc::new(Mutex::new(None));
     let subscribed = CancellationToken::new();
     let load = {
-        let (slot, subscribed, settings) = (slot.clone(), subscribed.clone(), settings.clone());
+        let (slot, subscribed, settings, hasher) = (slot.clone(), subscribed.clone(), settings.clone(), hasher.clone());
         StartupTask::new(SETTINGS_LOAD, move || {
-            let (slot, subscribed, settings, tenants, nats, dispatcher) = (
+            let (slot, subscribed, settings, tenants, nats, dispatcher, hasher) = (
                 slot.clone(),
                 subscribed.clone(),
                 settings.clone(),
                 tenants.clone(),
                 nats.clone(),
                 dispatcher.clone(),
+                hasher.clone(),
             );
             async move {
                 // A retry after a failed load keeps the subscription it already made.
@@ -168,6 +176,7 @@ pub fn settings_tasks(
                 tenants.load().await?;
                 settings.settings().load().await?;
                 settings.observe();
+                hasher.set_workers(settings.platform().hash_workers());
                 push_telemetry(&settings);
                 Ok::<(), BoxError>(())
             }
@@ -308,8 +317,11 @@ pub fn nats_health(nats: Nats) -> HealthCheck {
 /// Drain NATS, then close the pool.
 pub fn shutdown_steps(db: Db, nats: Nats) -> [ShutdownStep; 2] {
     [
-        ShutdownStep::new("nats", ShutdownPhase::Messaging, move || async move {
-            if let Err(error) = nats.drain(NATS_DRAIN_TIMEOUT).await {
+        ShutdownStep::with_deadline("nats", ShutdownPhase::Messaging, move |deadline| async move {
+            if let Err(error) = nats
+                .drain(deadline.saturating_duration_since(tokio::time::Instant::now()))
+                .await
+            {
                 tracing::warn!(%error, "NATS drain failed");
             }
         }),

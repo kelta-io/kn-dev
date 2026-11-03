@@ -204,3 +204,21 @@ gate stacks run it; `distribution.yaml` pins it by digest.
 docker build --ssh default -t kn-identity .
 GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-identity .
 ```
+
+## Phase 2 live operational settings
+
+`identity.password.hash-workers` resizes the shared FIFO hashing pool after each settings
+load/change; zero selects half the available CPUs, at least one. Running hashes finish when
+the pool shrinks. Sweep read concurrency and failed-message retry delay come from
+`identity.sweep.principal-reads-in-flight` and `identity.sweep.retry-delay-ms`.
+Internal HTTP calls, including settings loads, use the live timeout. Shutdown drains NATS
+within the process deadline. Access-token revocation selection uses the shared bucket margin.
+
+The service-wide body limit uses `edge.request.max-body-bytes` with URL-tenant settings and
+returns JSON:API 413 with no-store and Connection: close before OAuth/page dispatch.
+Known-tenant HTML pages use only the committed tenant display name as their escaped title;
+tenantless pages keep their generic purpose title. Claim links fall back from `ui.base-url`
+to `platform.public-base-url`.
+
+Admin environment entry points accept service declarations through `main_with` and
+`Config::from_env_with`/`from_vars_with`; `run` continues to consume an already parsed Config.

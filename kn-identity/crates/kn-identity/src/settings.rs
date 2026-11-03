@@ -10,6 +10,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use kn_config::Live;
 use kn_db::TenantId;
 use kn_nats::config::ConfigDelivery;
 use kn_settings::{Definition, Registry, Settings, SettingsError, View};
@@ -27,8 +28,9 @@ pub const PACKAGE_JSON: &str = include_str!("../package/package.json");
 pub const OWNER: &str = "module:kn-identity";
 /// The prefixes kn-identity reads from core's layers: its own keys, plus the service, cache and
 /// telemetry knobs every process reads (spec p1/04), and the config subscription's knobs.
-pub const PREFIXES: [&str; 7] = [
+pub const PREFIXES: [&str; 8] = [
     "identity.",
+    "edge.request.",
     "platform.",
     "service.",
     "cache.",
@@ -37,6 +39,16 @@ pub const PREFIXES: [&str; 7] = [
     "events.subscribe.",
 ];
 
+/// `identity.password.hash-workers` (zero uses half the available CPUs).
+pub const HASH_WORKERS: &str = "identity.password.hash-workers";
+/// `identity.sweep.principal-reads-in-flight`.
+pub const SWEEP_READS: &str = "identity.sweep.principal-reads-in-flight";
+/// `identity.sweep.retry-delay-ms`.
+pub const SWEEP_RETRY: &str = "identity.sweep.retry-delay-ms";
+/// The shared request body limit owned by the edge.
+pub const MAX_BODY_BYTES: &str = "edge.request.max-body-bytes";
+/// Core's fallback public link base.
+pub const PUBLIC_BASE_URL: &str = "platform.public-base-url";
 /// `identity.clients`.
 pub const CLIENTS: &str = "identity.clients";
 /// `identity.cors.allowed-origins`.
@@ -191,6 +203,7 @@ impl std::fmt::Debug for IdentitySettings {
 struct Observed {
     clients: Option<Value>,
     direct_login: Option<bool>,
+    bounds_registry: Option<Arc<Registry>>,
 }
 
 /// The effective values of one context (the platform, or one tenant).
@@ -225,7 +238,40 @@ impl Values {
     }
 
     fn get_u64(&self, key: &str) -> u64 {
-        self.get::<u64>(key)
+        let value = self.get::<u64>(key);
+        let Some(definition) = self.compiled.definition(key) else {
+            return value;
+        };
+        let min = definition.schema.get("minimum").and_then(Value::as_u64).unwrap_or(0);
+        let max = definition
+            .schema
+            .get("maximum")
+            .and_then(Value::as_u64)
+            .unwrap_or(u64::MAX);
+        if (min..=max).contains(&value) {
+            value
+        } else {
+            definition.default.as_u64().unwrap_or_default()
+        }
+    }
+
+    /// Current hashing-pool setting; zero means the CPU-derived default.
+    pub fn hash_workers(&self) -> usize {
+        usize::try_from(self.get_u64(HASH_WORKERS)).unwrap_or(0)
+    }
+    /// The concurrency bound of the next principal gap sweep.
+    pub fn sweep_reads(&self) -> usize {
+        usize::try_from(self.get_u64(SWEEP_READS)).unwrap_or(1).max(1)
+    }
+    /// The redelivery delay of the next failed event.
+    pub fn sweep_retry(&self) -> Duration {
+        self.millis(SWEEP_RETRY)
+    }
+    /// The effective edge body limit, with the shared service fallback before layers load.
+    pub fn max_body_bytes(&self) -> u64 {
+        self.view
+            .get::<u64>(MAX_BODY_BYTES)
+            .unwrap_or(kn_service::body_limit::MAX_BODY_BYTES)
     }
 
     fn millis(&self, key: &str) -> Duration {
@@ -399,13 +445,15 @@ impl Values {
         }
     }
 
-    /// Core's `platform.ui-base-url`, when set and not blank.
+    /// UI link base, falling back to the public platform base; blank means no link.
     pub fn ui_base_url(&self) -> Option<String> {
-        self.view
-            .get::<String>(UI_BASE_URL)
-            .ok()
-            .map(|v| v.trim().trim_end_matches('/').to_owned())
-            .filter(|v| !v.is_empty())
+        [UI_BASE_URL, PUBLIC_BASE_URL].into_iter().find_map(|key| {
+            self.view
+                .get::<String>(key)
+                .ok()
+                .map(|value| value.trim().trim_end_matches('/').to_owned())
+                .filter(|value| !value.is_empty())
+        })
     }
 }
 
@@ -430,6 +478,15 @@ impl IdentitySettings {
             view: self.settings.platform(),
             compiled: self.compiled.clone(),
         }
+    }
+
+    /// A weak platform reader for configuring the settings source's own timeout.
+    pub fn live_platform(&self) -> Live<Values> {
+        let compiled = self.compiled.clone();
+        self.settings.live_platform().map(move |view| Values {
+            view,
+            compiled: compiled.clone(),
+        })
     }
 
     /// `tenant`'s effective values (tenant, tier, platform, default).
@@ -458,6 +515,27 @@ impl IdentitySettings {
         let direct = platform.direct_login_enabled();
         let mut observed = self.observed.lock().unwrap_or_else(PoisonError::into_inner);
         let mut lines = Vec::new();
+        let registry = self.settings.registry();
+        if observed
+            .bounds_registry
+            .as_ref()
+            .is_none_or(|previous| !Arc::ptr_eq(previous, &registry))
+        {
+            for definition in definitions() {
+                if let Ok(value) = platform.view.get::<u64>(&definition.key) {
+                    let min = definition.schema.get("minimum").and_then(Value::as_u64).unwrap_or(0);
+                    let max = definition
+                        .schema
+                        .get("maximum")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(u64::MAX);
+                    if !(min..=max).contains(&value) {
+                        tracing::warn!(setting = %definition.key, "out-of-schema integer; compiled default applies");
+                    }
+                }
+            }
+            observed.bounds_registry = Some(registry);
+        }
         if let Some(before) = &observed.clients
             && *before != clients
         {
@@ -568,6 +646,35 @@ pub(crate) mod tests {
         let settings = IdentitySettings::new(Settings::new(source, fallback_registry()));
         settings.settings().load().await.unwrap();
         settings
+    }
+
+    #[test]
+    fn live_knobs_use_defaults_and_clamp_legacy_out_of_bounds_values() {
+        let defaults = values_with(&[]);
+        assert_eq!(defaults.hash_workers(), 0);
+        assert_eq!(defaults.sweep_reads(), 8);
+        assert_eq!(defaults.sweep_retry(), Duration::from_millis(1000));
+        let changed = values_with(&[
+            (HASH_WORKERS, json!(3)),
+            (SWEEP_READS, json!(4)),
+            (SWEEP_RETRY, json!(2500)),
+            (MAX_REQUEST_BYTES, json!(8192)),
+        ]);
+        assert_eq!(changed.hash_workers(), 3);
+        assert_eq!(changed.sweep_reads(), 4);
+        assert_eq!(changed.sweep_retry(), Duration::from_millis(2500));
+        assert_eq!(changed.get_u64(MAX_REQUEST_BYTES), 4096);
+    }
+
+    #[test]
+    fn public_base_url_is_used_only_when_ui_base_url_is_blank() {
+        let fallback = values_with(&[(PUBLIC_BASE_URL, json!("https://public.test/"))]);
+        assert_eq!(fallback.ui_base_url().as_deref(), Some("https://public.test"));
+        let explicit = values_with(&[
+            (PUBLIC_BASE_URL, json!("https://public.test")),
+            (UI_BASE_URL, json!("https://ui.test/")),
+        ]);
+        assert_eq!(explicit.ui_base_url().as_deref(), Some("https://ui.test"));
     }
 
     #[test]

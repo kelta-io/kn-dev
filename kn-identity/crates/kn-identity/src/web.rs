@@ -284,6 +284,58 @@ pub fn create_attributes(body: &str, kind: &str) -> Result<Map<String, Value>, E
     }
 }
 
+/// The shared edge limit, using the URL tenant's effective settings when readable.
+pub fn body_limit(state: &AppState) -> kn_service::BodyLimit {
+    let state = state.clone();
+    kn_service::BodyLimit::per_request(move |parts| {
+        let tenant = parts
+            .uri
+            .path()
+            .strip_prefix('/')
+            .and_then(|path| path.split('/').next())
+            .and_then(|slug| state.tenants.by_slug(slug))
+            .and_then(|tenant| TenantId::from_uuid(tenant.id).ok());
+        let settings = state.settings.clone();
+        async move {
+            if let Some(tenant) = tenant {
+                if let Ok(values) = settings.tenant(tenant).await {
+                    return values.max_body_bytes();
+                }
+            }
+            settings.platform().max_body_bytes()
+        }
+    })
+}
+
+/// The service-wide 413 is JSON:API even for OAuth and HTML routes, before route dispatch.
+pub fn payload_too_large(
+    state: &Identity,
+    too_large: kn_service::PayloadTooLarge,
+    request_id: RequestId,
+    uri: &Uri,
+) -> Response {
+    let path = uri.path();
+    let path = path
+        .strip_prefix('/')
+        .and_then(|rest| rest.split_once('/'))
+        .and_then(|(slug, rest)| state.tenants.by_slug(slug).map(|_| format!("/{rest}")))
+        .unwrap_or_else(|| path.to_owned());
+    let mut response = api_error(
+        &request_id,
+        &path,
+        ErrorObject::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "PAYLOAD_TOO_LARGE",
+            format!("The request body is larger than {} bytes", too_large.max_bytes),
+        )
+        .with_title("Payload Too Large"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    response
+}
+
 /// A JSON:API error document with `status`, through kn-jsonapi's one renderer: every error
 /// carries `meta.requestId`, and one without a `source` also `meta.path`. The answer is
 /// `no-store`; kn-service's request-id layer sends `X-Request-Id`.

@@ -224,7 +224,7 @@ async fn reloaded_applies_the_tenant_rule(pool: PgPoolOptions, connect: PgConnec
         tokio::spawn(async move { sweeps::run_tenant_sweep(&state, &jetstream, reloaded, cancel).await })
     };
     s.h.core.set_status(s.tenant, "SUSPENDED");
-    let dispatcher = crate::wiring::dispatcher(&s.h.state.settings, &s.h.state.tenants, reloaded);
+    let dispatcher = crate::wiring::dispatcher(&s.h.state.settings, &s.h.state.tenants, reloaded, &s.h.state.hasher);
     dispatcher.deliver(kn_nats::testing::reloaded_delivery()).await.unwrap();
     assert!(
         !s.h.state.tenants.by_id(s.tenant).unwrap().is_routable(),

@@ -40,13 +40,13 @@ pub const PASSWORD_CHANGED_MEANWHILE: &str = "Your password changed meanwhile. T
 /// The end-session error page's title (spec p1/09b → End-session).
 pub const SIGN_OUT_ERROR: &str = "Sign-out error";
 /// The signed-out page's title.
-pub const SIGNED_OUT: &str = "Signed out — Kelta Platform";
+pub const SIGNED_OUT: &str = "Signed out";
 /// The signed-out page's text.
 pub const SIGNED_OUT_TEXT: &str = "You are signed out.";
 /// The text of a sign-out whose purge or commit failed (`503`, Q12).
 pub const SIGN_OUT_UNFINISHED: &str = "Sign-out did not finish. Try again.";
 /// The sign-out confirmation's title (spec p1/09b → Sign-out confirmation, C20).
-pub const SIGN_OUT_CONFIRM: &str = "Sign out — Kelta Platform";
+pub const SIGN_OUT_CONFIRM: &str = "Sign out";
 /// The sign-out confirmation's question.
 pub const SIGN_OUT_QUESTION: &str = "Do you want to sign out?";
 
@@ -62,7 +62,7 @@ pub enum FormAction {
 }
 
 /// The templates, parsed once, and the CSP hashes of the inline style and script.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Pages {
     env: Environment<'static>,
     style: &'static str,
@@ -145,6 +145,14 @@ impl Pages {
             script,
             script_hash: csp_hash(script),
         }
+    }
+
+    /// A request-local template view of a known tenant's display name. The environment
+    /// clones share parsed templates but globals stay local; HTML autoescaping remains on.
+    pub fn for_tenant(&self, name: &str) -> Self {
+        let mut pages = self.clone();
+        pages.env.add_global("tenant_name", name.to_owned());
+        pages
     }
 
     fn csp(&self, script: bool, action: &FormAction) -> String {
@@ -424,6 +432,27 @@ mod tests {
         ] {
             assert!(claim.contains(needle), "missing {needle}");
         }
+    }
+
+    #[tokio::test]
+    async fn tenant_titles_are_escaped_and_request_local() {
+        let pages = Pages::new();
+        let tenant = pages.for_tenant("Acme <script>& Co");
+        for response in [
+            tenant.sign_in(&SignInForm::default(), "https://app.test"),
+            tenant.claim(StatusCode::OK, "/acme/claim", "", &[]),
+            tenant.signed_out(),
+            tenant.sign_out_confirm(&SignOutForm::default(), None),
+        ] {
+            let html = body(response).await;
+            assert!(html.contains("<title>Acme &lt;script&gt;&amp; Co</title>"), "{html}");
+            assert!(!html.contains("<script>"));
+        }
+        let generic = body(pages.sign_in(&SignInForm::default(), "https://app.test")).await;
+        assert!(generic.contains("<title>Sign in</title>"));
+        let other = body(pages.for_tenant("Other tenant").signed_out()).await;
+        assert!(other.contains("<title>Other tenant</title>"));
+        assert!(!other.contains("Acme"));
     }
 
     /// R8, finding 19: `login_hint` reaches the page only escaped.

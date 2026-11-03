@@ -29,6 +29,8 @@ pub struct TenantDoc {
     pub id: Uuid,
     /// Its slug.
     pub slug: String,
+    /// Tenant display name for identity page titles.
+    pub name: String,
     /// `PROVISIONING`, `ACTIVE`, `SUSPENDED`, `DECOMMISSIONED`.
     pub status: String,
     /// When `status` last changed (spec 09b X17).
@@ -299,7 +301,7 @@ mod tests {
         let answer = if path == "/internal/tenants" {
             r#"{"tenants":[]}"#.to_owned()
         } else if path.starts_with("/internal/tenants/") {
-            r#"{"id":"00000000-0000-7000-8000-000000000001","slug":"a","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
+            r#"{"id":"00000000-0000-7000-8000-000000000001","slug":"a","name":"Tenant A","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
         } else if path.starts_with("/internal/principals/") {
             r#"{"userId":"00000000-0000-7000-8000-000000000002","tenantId":"00000000-0000-7000-8000-000000000001","email":"a@x.test","userType":"INTERNAL","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z","systemPermissions":[],"platformAdmin":false}"#.to_owned()
         } else if path == "/internal/users/lookup" {

@@ -409,7 +409,10 @@ pub async fn page(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    state.pages.claim(StatusCode::OK, &ctx.path("/claim"), "", &[])
+    state
+        .pages
+        .for_tenant(&ctx.tenant.name)
+        .claim(StatusCode::OK, &ctx.path("/claim"), "", &[])
 }
 
 /// `POST I/claim`: steps 1 to 5 of the claim page.
@@ -431,11 +434,11 @@ pub async fn redeem(
     let (new_password, confirm) = (field("newPassword"), field("confirmPassword"));
     let action = ctx.path("/claim");
     let (Some(scope), Some(tenant_id)) = (ctx.scope(), ctx.tenant_id()) else {
-        return state.pages.unavailable();
+        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
     // Step 1: the open link.
     let Some(hash) = hash_of(&token) else {
-        return state.pages.link_expired();
+        return state.pages.for_tenant(&ctx.tenant.name).link_expired();
     };
     let link = async {
         let mut tx = state.db.begin_tenant(&scope).await.ok()?;
@@ -445,20 +448,20 @@ pub async fn redeem(
     }
     .await;
     let Some(link) = link else {
-        return state.pages.unavailable();
+        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
     let Some(link) = link else {
-        return state.pages.link_expired();
+        return state.pages.for_tenant(&ctx.tenant.name).link_expired();
     };
     // Step 2: the password rules.
     let values = match state.settings.tenant(tenant_id).await {
         Ok(v) => v,
-        Err(_) => return state.pages.unavailable(),
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     let principal = match state.core.principal(ctx.id(), link.user_id).await {
         Ok(p) => Some(p),
         Err(CoreError::NotFound) => None,
-        Err(CoreError::Unavailable(_)) => return state.pages.unavailable(),
+        Err(CoreError::Unavailable(_)) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     let display_name = principal.as_ref().map(|p| p.name().to_owned()).unwrap_or_default();
     let mut errors = Vec::new();
@@ -472,7 +475,10 @@ pub async fn redeem(
         &display_name,
     ));
     if !errors.is_empty() {
-        return state.pages.claim(StatusCode::BAD_REQUEST, &action, &token, &errors);
+        return state
+            .pages
+            .for_tenant(&ctx.tenant.name)
+            .claim(StatusCode::BAD_REQUEST, &action, &token, &errors);
     }
     // Step 3: the user still matches the link.
     let reason = match &principal {
@@ -489,7 +495,7 @@ pub async fn redeem(
         }
         .await;
         if revoked.is_none() {
-            return state.pages.unavailable();
+            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
         }
         audit(
             "claim_link.refused",
@@ -499,7 +505,7 @@ pub async fn redeem(
             None,
             Some(reason),
         );
-        return state.pages.link_expired();
+        return state.pages.for_tenant(&ctx.tenant.name).link_expired();
     }
     // Step 4: the credential, once.
     let hashed = match state
@@ -508,7 +514,7 @@ pub async fn redeem(
         .await
     {
         Ok(Some(hash)) => hash,
-        Ok(None) | Err(_) => return state.pages.unavailable(),
+        Ok(None) | Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     let stored = async {
         let mut tx = state.db.begin_tenant(&scope).await.ok()?;
@@ -529,13 +535,16 @@ pub async fn redeem(
     }
     .await;
     match stored {
-        None => state.pages.unavailable(),
-        Some(false) => state.pages.link_expired(),
+        None => state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Some(false) => state.pages.for_tenant(&ctx.tenant.name).link_expired(),
         Some(true) => {
             audit("claim_link.redeemed", link.id, ctx.id(), link.user_id, None, None);
             // Step 5.
             let sign_in = values.ui_base_url().map(|base| format!("{base}/{}", ctx.tenant.slug));
-            state.pages.password_set(sign_in.as_deref())
+            state
+                .pages
+                .for_tenant(&ctx.tenant.name)
+                .password_set(sign_in.as_deref())
         }
     }
 }
@@ -653,7 +662,7 @@ pub async fn run_revocations(
             .map(|v| v.as_str().to_owned());
         let handled =
             crate::sweeps::on_principal_event(state, &message.subject, header.as_deref(), &message.payload).await;
-        crate::sweeps::settle(&message, handled).await?;
+        crate::sweeps::settle(&message, handled, state.settings.platform().sweep_retry()).await?;
     }
 }
 

@@ -62,6 +62,7 @@ impl StubCore {
             TenantDoc {
                 id,
                 slug: slug.to_owned(),
+                name: format!("Tenant {slug}"),
                 status: "ACTIVE".to_owned(),
                 status_changed_at: Timestamp::now() - jiff::SignedDuration::from_hours(1),
             },
