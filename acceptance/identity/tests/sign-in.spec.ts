@@ -464,7 +464,8 @@ test.describe('P2.13 tenant display name', forSlice('p2/13'), () => {
     const tenant = tenants.find((entry) => entry.attributes.slug === slug);
     expect(tenant).toBeDefined();
     const name = tenant!.attributes.name;
-    const escaped = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const escaped = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#x27;').replace(/\//g, '&#x2f;');
     const browser = await Browser.open(playwright);
     try {
       expect((await openForm(browser)).page.title).toBe(escaped);
