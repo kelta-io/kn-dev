@@ -294,4 +294,54 @@ mod tests {
         assert_eq!(stream.info().await.unwrap().state.messages, 0);
         client.drain().await.unwrap();
     }
+    #[tokio::test]
+    async fn lowering_stream_capacity_retains_accepted_work_above_the_new_limit() {
+        let server = NatsServer::start();
+        let client = async_nats::connect(server.url()).await.unwrap();
+        let js = jetstream::new(client.clone());
+        provision(&js, 2_097_152).await.unwrap();
+        for _ in 0..2 {
+            js.publish("kn.notify.email.queued.test", vec![b'x'; 600 * 1024].into())
+                .await
+                .unwrap()
+                .await
+                .unwrap();
+        }
+        let mut stream = js.get_stream(NAME).await.unwrap();
+        assert!(stream.info().await.unwrap().state.bytes > 1_048_576);
+        provision(&js, 1_048_576).await.unwrap();
+        check(&js, 1_048_576).await.unwrap();
+        assert_eq!(
+            stream.info().await.unwrap().state.messages,
+            2,
+            "migrate must not evict pending deliveries"
+        );
+        assert!(
+            js.publish("kn.notify.email.queued.test", vec![b'y'; 1024].into())
+                .await
+                .unwrap()
+                .await
+                .is_err()
+        );
+        let consumer = consumer(&js, Duration::from_secs(120)).await.unwrap();
+        let mut messages = consumer
+            .fetch()
+            .max_messages(2)
+            .expires(Duration::from_secs(2))
+            .messages()
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            messages
+                .next()
+                .await
+                .unwrap()
+                .unwrap()
+                .double_ack()
+                .await
+                .unwrap();
+        }
+        assert_eq!(stream.info().await.unwrap().state.messages, 0);
+        client.drain().await.unwrap();
+    }
 }
