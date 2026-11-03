@@ -305,3 +305,13 @@ The merged `gate.json` is `reports/p1-gate.json`, and the parity report generate
 [`reports/p1-parity.md`](../../reports/p1-parity.md)
 (all 42 Phase 1 rows green on both topologies); the merge commit is tagged `phase-1`. The record of
 every attempt is spec p1/12 §9 → Gate attempts.
+
+### Source-candidate workflow selection (P2.39)
+
+The manual `gate` workflow accepts `phase` (1 or 2) and a tracked `distribution` path
+(`distribution.yaml` or `candidates/*.yaml`). Push-triggered runs retain Phase 1 defaults.
+The selected complete checked list must exist; Phase 2 is unavailable until its cumulative
+suites and fixtures are ready. Selecting a phase does not create missing acceptance.
+Artifacts use `p<n>-gate-*`, later-phase runs use `out/p<n>/`, and report downloads retain
+that phase across attempts. Candidate preflight uses Rust 1.99.1 for actual locked metadata,
+`KN_GATE_GH_TOKEN` for private source metadata, and the job's own token for registry reads.

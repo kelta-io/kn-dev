@@ -548,7 +548,12 @@ Missing/unsafe phase inputs or mismatched list/suite `KN_PHASE` values fail befo
 Every host/container verdict command receives the selected list and fixtures receive the
 phase. Later phases use separate compose project/output defaults; Phase 1 keeps its paths.
 The complete Phase 2 list is not supplied by this foundation: it remains unavailable until
-its suites/fixtures are ready. Workflow/artifact parameterization remains separate work.
+its suites/fixtures are ready. The manual workflow accepts a phase and a tracked
+`distribution.yaml` or `candidates/*.yaml`; push-triggered released checks retain Phase 1.
+Workflow artifacts/output paths follow the phase, including reuse of topology pairs across
+attempts. Candidate preflight installs Rust 1.99.1 for actual locked Cargo metadata and uses
+`KN_GATE_GH_TOKEN` for private source Actions reads, separately from its own registry token.
+A missing complete phase list fails before credentials, image pulls or stack work.
 
 Parity reporting accepts `inventory/gen/parity.py --phase n`: frozen inputs/output use that
 phase's filenames, rows and visible spec changes accumulate through n, and later-phase mappings
