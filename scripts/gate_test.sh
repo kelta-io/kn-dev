@@ -244,6 +244,24 @@ check "a phase without a checked list is a usage error" code_is 2
 phase_root="$T/phase-root"
 mkdir -p "$phase_root/scripts" "$phase_root/acceptance/gate"
 cp "$GATE" "$phase_root/scripts/gate.sh"
+cp "$ROOT/scripts/distribution.py" "$phase_root/scripts/"
+cp "$T/distribution.yaml" "$T/distribution.p1.yaml"
+"$REAL_PY" - "$T/distribution.yaml" <<'PYTHON'
+import sys, yaml
+from pathlib import Path
+path = Path(sys.argv[1])
+data = yaml.safe_load(path.read_text())
+data['phase'] = 2
+data['services']['kn-notify'] = {'repo': 'kelta-io/kn-notify', 'commit': 'a'*40,
+                                'image': 'ghcr.io/kelta-io/kn-notify@sha256:' + 'c'*64}
+path.write_text(yaml.safe_dump(data))
+PYTHON
+for file in compose.yaml compose.test.yaml compose.gate.yaml compose.split.yaml compose.split.test.yaml compose.split.gate.yaml; do
+  printf 'services: {}\n' > "$phase_root/$file"
+done
+for file in compose.p2.yaml compose.split.p2.yaml compose.p2.gate.yaml; do
+  printf 'x-kn-phase: 2\nservices: {}\n' > "$phase_root/$file"
+done
 "$REAL_PY" - "$ROOT/acceptance/gate/p1.yaml" "$phase_root/acceptance/gate/p2.yaml" <<'PY'
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))
@@ -273,6 +291,13 @@ check "  resolve uses phase two" has "verdict.mjs resolve --list acceptance/gate
 check "  verdict uses phase two" has "verdict.mjs verdict --list acceptance/gate/p2.yaml"
 check "  fixtures receive phase two" has "-e KN_PHASE=2"
 check "  compose projects are isolated by phase" has "kn-gate-p2-split"
+check "  shared phase overlay is selected" has "-f $phase_root/compose.p2.yaml"
+check "  split phase overlay is selected" has "-f $phase_root/compose.split.p2.yaml"
+check "  phase gate overlay is last" has "-f $phase_root/compose.p2.gate.yaml"
+check "  new platform images reach the runner without a hardcoded allowlist" has "-e KN_NOTIFY_IMAGE"
+cp "$T/distribution.p1.yaml" "$T/distribution.yaml"
+EXTRA='KN_GATE_PHASE=2' gate preflight
+check "a phase one distribution cannot pass phase two preflight" code_is 2
 GATE="$original_gate"
 
 rm -rf "$T/out"

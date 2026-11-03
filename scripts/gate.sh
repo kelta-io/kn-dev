@@ -80,6 +80,11 @@ if [[ "$PHASE" != 1 ]]; then
 fi
 
 dist() { "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" "$@"; }
+phase_matches() {
+  local selected
+  selected="$(dist get phase)" || die "cannot read distribution phase" 2
+  [[ "$selected" == "$PHASE" ]] || die "distribution phase $selected differs from gate phase $PHASE" 2
+}
 
 # --- the gate list -------------------------------------------------------------------------------
 
@@ -127,9 +132,11 @@ limit() {
 # local run keeps its own.
 export_images() {
   local line name
+  IMAGE_ENV=()
   while IFS= read -r line; do
     name="${line#export }"
     name="${name%%=*}"
+    IMAGE_ENV+=(-e "$name")
     if [[ "$LOCAL" == 1 && -n "${!name:-}" ]]; then
       continue
     fi
@@ -172,6 +179,7 @@ acceptance_tree() {
 
 cmd_preflight() {
   acceptance
+  phase_matches
   say "distribution.yaml: check"
   timeout -k 30 "$(limit preflight)" "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" check
   say "the gate tooling's tests and the gate list"
@@ -185,6 +193,7 @@ cmd_preflight() {
 
 cmd_prepare() {
   acceptance
+  phase_matches
   local image
   if [[ "$LOCAL" == 1 ]]; then
     say "local images: no pull"
@@ -207,10 +216,7 @@ cmd_prepare() {
 # --- one run -------------------------------------------------------------------------------------
 
 stack_files() {
-  case "$1" in
-    all-in-one) printf '%s\n' compose.yaml compose.test.yaml compose.gate.yaml ;;
-    split) printf '%s\n' compose.split.yaml compose.split.test.yaml compose.split.gate.yaml ;;
-  esac
+  dist stack-files "$1" --phase "$PHASE"
 }
 
 edge_service() {
@@ -310,6 +316,7 @@ cmd_run() {
   [[ "$run" =~ ^[1-9][0-9]*$ ]] || usage
   [[ "$LOCAL" != 1 || -z "${GITHUB_ACTIONS:-}" ]] || die "KN_GATE_LOCAL_IMAGES is for runs off CI" 2
   acceptance
+  phase_matches
   export_images
   KN_GATE_POSTGRES_INIT="$(cat "$ROOT/compose/postgres/10-kelta-next.sh")"
   KN_GATE_EDGE_SIGNING_KEY="$(cat "$ROOT/compose/kn/edge-assertion-signing-key.test-only.pem")"
@@ -317,8 +324,9 @@ cmd_run() {
 
   PROJECT="$PREFIX-$topology"
   RUNNER="$PROJECT-runner"
-  local files=() file
-  while IFS= read -r file; do files+=("$file"); done < <(stack_files "$topology")
+  local files=() file selected_stack
+  selected_stack="$(stack_files "$topology")" || die "cannot resolve the phase gate stack" 2
+  mapfile -t files <<<"$selected_stack"
   COMPOSE=(-p "$PROJECT" --project-directory "$ROOT")
   local in_runner_compose="docker compose -p $PROJECT --project-directory $IN_RUNNER"
   for file in "${files[@]}"; do
@@ -363,13 +371,16 @@ cmd_run() {
   timeout -k 30 "$(limit up)" docker run -d --name "$RUNNER" --network "$network" \
     --add-host app.localhost:127.0.0.1 --add-host auth.app.localhost:127.0.0.1 \
     --tmpfs /run/kn-gate:mode=0700 -v "$SOCKET:/var/run/docker.sock" \
-    -e KN_IMAGE -e KN_CORE_IMAGE -e KN_IDENTITY_IMAGE -e KN_EDGE_IMAGE -e KN_SHELL_IMAGE \
+    "${IMAGE_ENV[@]}" \
     -e KN_GATE_POSTGRES_INIT -e KN_GATE_EDGE_SIGNING_KEY \
     "$(runner_image)" node acceptance/gate/loopback.mjs --target "$edge:8080" >/dev/null
   # The stack files, copied: on kn-runner the daemon cannot see this checkout.
   timeout -k 30 "$(limit up)" docker exec "$RUNNER" mkdir -p "$IN_RUNNER/scripts" "$RUN_OUT"
+  local -A copied=()
   for file in compose.yaml compose.test.yaml compose.gate.yaml compose.split.yaml \
-      compose.split.test.yaml compose.split.gate.yaml compose.split.authz-faults.yaml compose scripts/stack-origin.sh; do
+      compose.split.test.yaml compose.split.gate.yaml compose.split.authz-faults.yaml compose scripts/stack-origin.sh "${files[@]}"; do
+    [[ -z "${copied[$file]:-}" ]] || continue
+    copied[$file]=1
     timeout -k 30 "$(limit up)" docker cp "$ROOT/$file" "$RUNNER:$IN_RUNNER/$file"
   done
   timeout -k 30 "$(limit up)" docker cp "$stage/meta.json" "$RUNNER:$RUN_OUT/meta.json"
@@ -515,6 +526,7 @@ cmd_pair() {
 cmd_merge() {
   (($# >= 2)) || usage
   acceptance
+  phase_matches
   local out="$1"
   shift
   (cd "$GATE_DIR" && timeout -k 30 "$(limit report)" npm ci --no-audit --no-fund --silent) >&2

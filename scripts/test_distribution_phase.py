@@ -12,6 +12,10 @@ class ComposePhaseTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        for name in ('compose.test.yaml', 'compose.gate.yaml', 'compose.split.yaml', 'compose.split.test.yaml', 'compose.split.gate.yaml'):
+            (self.root / name).write_text('services: {}\n')
+        for name in ('compose.split.p2.yaml', 'compose.p2.gate.yaml'):
+            (self.root / name).write_text('x-kn-phase: 2\nservices: {}\n')
         (self.root / 'compose.yaml').write_text('services:\n  kn:\n    image: ${KN_IMAGE}\n')
         (self.root / 'compose.p2.yaml').write_text(
             'x-kn-phase: 2\nservices:\n  kn-notify:\n    image: ${KN_NOTIFY_IMAGE}\n'
@@ -59,3 +63,25 @@ class ComposePhaseTest(unittest.TestCase):
                     d.distribution_phase({'phase': phase})
                 with self.assertRaises(d.Problem):
                     d.compose_services(self.root, phase)
+
+    def test_gate_overlay_order_is_explicit_for_both_topologies(self):
+        self.assertEqual(d.gate_stack_files(self.root, 'all-in-one', 1),
+                         ['compose.yaml', 'compose.test.yaml', 'compose.gate.yaml'])
+        self.assertEqual(d.gate_stack_files(self.root, 'all-in-one', 2)[3:],
+                         ['compose.p2.yaml', 'compose.p2.gate.yaml'])
+        self.assertEqual(d.gate_stack_files(self.root, 'split', 2)[3:],
+                         ['compose.p2.yaml', 'compose.split.p2.yaml', 'compose.p2.gate.yaml'])
+
+    def test_missing_or_wrong_phase_overlay_never_falls_back_to_phase_one(self):
+        overlay = self.root / 'compose.p2.gate.yaml'
+        overlay.unlink()
+        with self.assertRaisesRegex(d.Problem, 'unavailable'):
+            d.gate_stack_files(self.root, 'split', 2)
+        overlay.write_text('x-kn-phase: 1\nservices: {}\n')
+        with self.assertRaisesRegex(d.Problem, 'must declare'):
+            d.gate_stack_files(self.root, 'split', 2)
+
+    def test_get_phase_preserves_legacy_default_and_candidate_default(self):
+        self.assertEqual(d.get({}, 'phase'), 1)
+        self.assertEqual(d.get({'mode': 'source-candidate'}, 'phase'), 2)
+        self.assertEqual(d.get({'phase': 3}, 'phase'), 3)

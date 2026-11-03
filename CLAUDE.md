@@ -824,3 +824,11 @@ record `phase: 2`. Optional explicit distribution `phase` selects its cumulative
 and infrastructure set. A Phase2 overlay's image variable/literal infrastructure must be
 pinned in that candidate; filtering overlays never permits an unpinned Phase2 service.
 This discovery foundation does not supply the complete Phase2 gate list or acceptance.
+
+`distribution.py --file <file> get phase` reports this effective phase; `stack-files <topology>
+--phase n` refuses a different distribution phase and prints the ordered gate stack. Phase2
+requires `compose.p2.yaml`, split additionally `compose.split.p2.yaml`, and finally
+`compose.p2.gate.yaml`, each explicitly marked phase2. Missing overlays never fall back to
+Phase1. Gate preflight/prepare/run/report bind the distribution and list phase. Every pinned
+platform image variable is forwarded to the runner dynamically; overlay files are copied
+with the existing project-scoped stack files. This does not add a complete Phase2 list.

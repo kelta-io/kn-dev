@@ -345,6 +345,34 @@ def compose_services(root: Path, phase: int = 1) -> dict[str, dict[str, Any]]:
     return found
 
 
+def gate_stack_files(root: Path, topology: str, phase: int) -> list[str]:
+    """One ordered gate stack, cumulative overlays, with no missing phase2 fallback."""
+    if topology not in ("all-in-one", "split") or type(phase) is not int or phase < 1:
+        raise Problem("gate stack requires a known topology and positive phase")
+    prefix = "compose" if topology == "all-in-one" else "compose.split"
+    files = [f"{prefix}.yaml", f"{prefix}.test.yaml", f"{prefix}.gate.yaml"]
+    for minimum in range(2, phase + 1):
+        overlays = [f"compose.p{minimum}.yaml"]
+        if topology == "split":
+            overlays.append(f"compose.split.p{minimum}.yaml")
+        overlays.append(f"compose.p{minimum}.gate.yaml")
+        for name in overlays:
+            path = root / name
+            if not path.exists() and minimum > 2:
+                continue
+            if not path.is_file() or path.is_symlink():
+                raise Problem(f"phase{minimum} gate overlay is unavailable: {name}")
+            document = yaml.load(path.read_text(), Loader=_ComposeLoader) or {}
+            marker = document.get("x-kn-phase")
+            if type(marker) is not int or marker != minimum:
+                raise Problem(f"{name}: gate overlay must declare x-kn-phase: {minimum}")
+            files.append(name)
+    for name in files:
+        if not (root / name).is_file() or (root / name).is_symlink():
+            raise Problem(f"gate stack file is unavailable: {name}")
+    return files
+
+
 def compose_infrastructure(root: Path, phase: int = 1) -> tuple[dict[str, str], list[str]]:
     """The literal images of services that build nothing, by service name, and conflicts."""
     images: dict[str, str] = {}
@@ -996,6 +1024,8 @@ def pin(
 
 
 def get(data: Any, key: str) -> Any:
+    if key == "phase" and isinstance(data, dict):
+        return distribution_phase(data)
     for part in key.split("."):
         if not isinstance(data, dict) or part not in data:
             raise SystemExit(f"distribution: no {key}")
@@ -1019,10 +1049,23 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("env", help="export one <NAME>_IMAGE per service")
     p_get = sub.add_parser("get", help="print one value by dotted key")
     p_get.add_argument("key")
+    p_stack = sub.add_parser("stack-files", help="print the phase-bound gate compose files")
+    p_stack.add_argument("topology", choices=("all-in-one", "split"))
+    p_stack.add_argument("--phase", required=True, type=int)
     args = parser.parse_args(argv)
 
     if args.command == "candidate" and not args.file.resolve().is_relative_to(ROOT / "candidates"):
         parser.error("candidate writes require --file under this checkout's candidates/ directory")
+
+    if args.command == "stack-files":
+        try:
+            if distribution_phase(load_file(args.file)) != args.phase:
+                raise Problem("distribution phase differs from the selected gate phase")
+            print("\n".join(gate_stack_files(ROOT, args.topology, args.phase)))
+        except Problem as error:
+            print(f"distribution: {error}", file=sys.stderr)
+            return 1
+        return 0
 
     if args.command == "env":
         try:

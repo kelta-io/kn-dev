@@ -315,3 +315,14 @@ suites and fixtures are ready. Selecting a phase does not create missing accepta
 Artifacts use `p<n>-gate-*`, later-phase runs use `out/p<n>/`, and report downloads retain
 that phase across attempts. Candidate preflight uses Rust 1.99.1 for actual locked metadata,
 `KN_GATE_GH_TOKEN` for private source metadata, and the job's own token for registry reads.
+
+### Phase-aware stack resolution
+
+Distribution files may record `phase`; historical released files default to1 and source
+candidates default to2. Every command binds that phase to the selected checked list. The
+offline `distribution.py --file <file> stack-files split --phase 2` prints the ordered base
+stack followed by shared Phase2, split Phase2 and Phase2 gate overlays. The final overlay
+removes development-only host ports. All Phase2 overlays require `x-kn-phase: 2`; missing
+files fail rather than running a Phase1 stack. Discovery includes every selected platform
+image and infrastructure image, and the runner receives every exported image variable.
+A Phase2 candidate/list is still unavailable until all required services and suites are ready.

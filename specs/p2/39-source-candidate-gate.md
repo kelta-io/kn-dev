@@ -239,7 +239,8 @@ To retain the frozen Phase1 distribution while introducing Notify/Mailpit, use e
 Phase2 compose overlays marked `x-kn-phase: 2`. Distribution discovery validates these
 markers and includes all files through the selected phase; source candidates record phase2,
 while historical releases retain their phase1 default. Every selected platform image and
-literal infrastructure image remains mandatory. Phase-aware gate overlay selection and
-distribution/list phase binding must be integrated before this can run the Phase2 gate.
+literal infrastructure image remains mandatory. The phase-aware gate selector and distribution/list binding enforce the same selection in
+preflight, prepare, runs and report; new runner image variables come from the pinned service
+set. These are tooling checks; the complete Phase2 suite and deployed gate remain unrun.
 Regression tests: `scripts/test_distribution_phase.py` exercises historical validation,
 mandatory Phase2 service/infrastructure pins, later-phase isolation and malformed markers.
