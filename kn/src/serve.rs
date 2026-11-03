@@ -49,6 +49,7 @@ pub const HEALTH_LISTENER: &str = "edge-health-listener";
 pub struct ServeConfig {
     bootstrap: Bootstrap,
     identity: IdentityConfig,
+    notify: kn_notify::config::Config,
     edge: EdgeConfig,
     /// `KN_CORE_URL` is set: identity calls core there instead of on the loopback listener.
     core_url_set: bool,
@@ -79,11 +80,21 @@ impl ServeConfig {
         identity
     }
 
+    /// Notify's Core address uses the same explicit override or shared loopback as Identity.
+    fn notify_on(&self, loopback: &UpstreamUrl) -> kn_notify::config::Config {
+        let mut notify = self.notify.clone();
+        if !self.core_url_set {
+            notify.core_url = loopback.url().clone();
+        }
+        notify
+    }
+
     /// The edge's config with every in-process upstream on the loopback listener. The shell
     /// (`KN_SHELL_URL`) never runs in `kn` and keeps its own address.
     fn edge_on(&self, loopback: &UpstreamUrl) -> EdgeConfig {
         let mut edge = self.edge.clone();
         edge.upstreams.core = Some(loopback.clone());
+        edge.upstreams.notify = Some(loopback.clone());
         edge.upstreams.identity = Some(loopback.clone());
         edge.upstreams.identity_internal = Some(loopback.clone());
         edge
@@ -125,12 +136,14 @@ where
     let ignored: Vec<ConfigError> = [
         kn_edge_core::bootstrap::IDENTITY_URL,
         kn_edge_core::bootstrap::IDENTITY_INTERNAL_URL,
+        kn_edge_core::bootstrap::NOTIFY_URL,
+        "KN_NOTIFY_INTERNAL_URL",
     ]
     .into_iter()
     .filter(|name| raw(&all, name).is_some())
     .map(|name| ConfigError {
         variable: name.to_owned(),
-        problem: "is not read by kn serve: the edge reaches kn-identity in the same process".to_owned(),
+        problem: "is not read by kn serve: module services run in the same process".to_owned(),
     })
     .collect();
     if !ignored.is_empty() {
@@ -176,19 +189,23 @@ where
     // A placeholder that only satisfies the reader: `services` sets core's real address, the
     // loopback listener, unless KN_CORE_URL is set.
     let placeholder = Url::parse(&format!("http://{}", LOOPBACK.ip())).ok();
-    let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder);
-    match (bootstrap, identity, edge, trust) {
-        (Ok(bootstrap), Ok(identity), Ok(edge), Ok(())) => Ok(ServeConfig {
+    let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder.clone());
+    let notify = kn_notify::config::Config::from_vars(&all, kn_notify::config::Topology::AllInOne, port, placeholder);
+    match (bootstrap, identity, notify, edge, trust) {
+        (Ok(bootstrap), Ok(identity), Ok(notify), Ok(edge), Ok(())) => Ok(ServeConfig {
             bootstrap,
             identity,
+            notify,
             edge,
             core_url_set,
         }),
-        (bootstrap, identity, edge, trust) => Err([bootstrap.err(), identity.err(), edge.err(), trust.err()]
-            .into_iter()
-            .flatten()
-            .filter(|errors| !errors.0.is_empty())
-            .collect()),
+        (bootstrap, identity, notify, edge, trust) => {
+            Err([bootstrap.err(), identity.err(), notify.err(), edge.err(), trust.err()]
+                .into_iter()
+                .flatten()
+                .filter(|errors| !errors.0.is_empty())
+                .collect())
+        }
     }
 }
 
@@ -243,6 +260,7 @@ impl Listeners {
 pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Service>, BoxError> {
     let loopback = UpstreamUrl::parse(&format!("http://{}", listeners.loopback))?;
     let identity = config.identity_on(&loopback);
+    let notify = config.notify_on(&loopback);
     let edge_config = config.edge_on(&loopback);
     let edge = Edge::from_config(&edge_config)?;
     // The in-process verifiers trust the key this edge signs with (config_from put it there).
@@ -270,6 +288,13 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
             &config.bootstrap,
             &identity,
             Topology::AllInOne,
+            BUILD.name,
+            MIGRATE_COMMAND,
+        )?,
+        kn_notify::service(
+            &config.bootstrap,
+            &notify,
+            kn_notify::config::Topology::AllInOne,
             BUILD.name,
             MIGRATE_COMMAND,
         )?,
@@ -440,6 +465,8 @@ pub(crate) mod tests {
         for name in [
             kn_edge_core::bootstrap::IDENTITY_URL,
             kn_edge_core::bootstrap::IDENTITY_INTERNAL_URL,
+            kn_edge_core::bootstrap::NOTIFY_URL,
+            "KN_NOTIFY_INTERNAL_URL",
         ] {
             let mut vars = serve_vars();
             vars.push((name, "http://identity:8080".to_owned()));
@@ -455,12 +482,14 @@ pub(crate) mod tests {
         let edge = config.edge_on(&loopback());
         for upstream in [
             &edge.upstreams.core,
+            &edge.upstreams.notify,
             &edge.upstreams.identity,
             &edge.upstreams.identity_internal,
         ] {
             assert_eq!(upstream.as_ref(), Some(&loopback()));
         }
         assert_eq!(edge.upstreams.shell, None);
+        assert_eq!(config.notify_on(&loopback()).core_url, loopback().url().clone());
         assert_eq!(
             config.identity_on(&loopback()).core_url.as_str(),
             "http://127.0.0.1:41000/"
@@ -508,6 +537,7 @@ pub(crate) mod tests {
             "GET /internal/edge-route-policies",
             "GET /internal/principals/{tenantId}/{userId}",
             "GET /internal/jwks",
+            "POST /internal/notify/send",
         ] {
             assert!(table.iter().any(|r| r == call), "{call} is not served: {table:?}");
         }

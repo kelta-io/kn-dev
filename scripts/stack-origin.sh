@@ -54,6 +54,8 @@ HTTP_TIMEOUT="${HTTP_TIMEOUT:-30}"
 
 die() { printf 'stack-origin: %s\n' "$1" >&2; exit 1; }
 say() { printf 'stack-origin: %s\n' "$1" >&2; }
+KN_PHASE="${KN_PHASE:-1}"
+[[ "$KN_PHASE" =~ ^[1-9][0-9]*$ ]] || die "KN_PHASE must be a positive phase number"
 
 [[ -n "${ADMIN_PASSWORD:-}" ]] || die "set ADMIN_PASSWORD: the platform admin's password"
 [[ "$STACK_ORIGIN" =~ ^https?://[^/?#*@]+$ ]] || die "STACK_ORIGIN '$STACK_ORIGIN' is not an origin"
@@ -218,6 +220,16 @@ if ! jq -e --arg origin "$STACK_ORIGIN" '.data.attributes.value == $origin' "$WO
   jq -n --arg origin "$STACK_ORIGIN" '$origin' >"$WORK/public-base.next"
   write_setting platform.public-base-url "$WORK/public-base.next"
   say "set platform.public-base-url to $STACK_ORIGIN"
+fi
+
+if [[ "$KN_PHASE" != 1 ]]; then
+# Disposable development mail sink; production relay configuration remains an operator setting.
+for pair in 'notify.smtp.host="mailpit"' 'notify.smtp.port=1025' 'notify.smtp.tls="none"' 'notify.from.address="notifications@example.com"'; do
+  key="${pair%%=*}"
+  printf '%s\n' "${pair#*=}" >"$WORK/notify-value"
+  write_setting "$key" "$WORK/notify-value"
+done
+say "configured the disposable Mailpit notification sink"
 fi
 
 # 4. kn-identity has the redirect once its authorize endpoint redirects instead of the 400 page.

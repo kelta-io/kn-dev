@@ -35,19 +35,38 @@ pub const EDGE_SERVICE_NAMES: &[&str] = &[kn_edge::BUILD.name];
 /// The `KN_*` names `kn`'s commands accept besides kn-sdk-rust's own: kn-identity's and
 /// kn-edge's, so `serve`, `migrate`, `outbox` and `streams` all run with the `kn` container's
 /// environment. Any other unknown `KN_*` name still exits `78`.
-pub const DECLARED_VARS: &[ServiceVars] = &[kn_identity::config::VARS, kn_edge_core::bootstrap::VARS];
+pub const DECLARED_VARS: &[ServiceVars] = &[
+    kn_identity::config::VARS,
+    kn_notify::config::VARS,
+    kn_edge_core::bootstrap::VARS,
+    ServiceVars {
+        service: "kn",
+        vars: &[kn_config::VarSpec {
+            name: "KN_NOTIFY_INTERNAL_URL",
+            required: false,
+            default: None,
+            secret: false,
+            format: "not accepted by kn serve; Notify is in process",
+        }],
+    },
+];
 
 /// Every split binary and the services it runs. `kn` runs their union ([`services`]).
 pub const SPLIT_BINARIES: &[(&str, &[&str])] = &[
     (kn_core::BUILD.name, kn_core::SERVICE_NAMES),
     (kn_identity::BUILD.name, kn_identity::SERVICE_NAMES),
+    (kn_notify::BUILD.name, kn_notify::SERVICE_NAMES),
     (kn_edge::BUILD.name, EDGE_SERVICE_NAMES),
 ];
 
 /// Every service's migrations, in dependency order: core first, then each module, whose
 /// migrations may reference core tables but never the reverse (spec p1/02, Q7).
 pub fn migrations() -> Vec<Migrations> {
-    vec![kn_core::schema::migrations(), kn_identity::migrate::migrations()]
+    vec![
+        kn_core::schema::migrations(),
+        kn_identity::migrate::migrations(),
+        kn_notify::migrate::migrations(),
+    ]
 }
 
 /// Every service's post-migrate steps, in the same order as [`migrations`], on the NATS servers
@@ -59,7 +78,8 @@ pub fn migrations() -> Vec<Migrations> {
 /// (kn-core vendors the kn-edge package) and provision `KN_REVOCATIONS` (spec p1/10).
 pub fn steps(nats: kn_config::Nats, segments: CoreSegments) -> Vec<Step> {
     let mut steps = kn_core::migrate::steps(nats.clone(), BUILD.name, segments);
-    steps.extend(kn_identity::migrate::steps(nats, BUILD.name));
+    steps.extend(kn_identity::migrate::steps(nats.clone(), BUILD.name));
+    steps.extend(kn_notify::migrate::steps(nats, BUILD.name));
     steps
 }
 
@@ -116,7 +136,11 @@ mod tests {
     #[test]
     fn migrations_start_with_core_and_name_each_repo_once() {
         let repos: Vec<&str> = migrations().iter().map(Migrations::repo).collect();
-        assert_eq!(repos.first(), Some(&"core"), "core migrates first: {repos:?}");
+        assert_eq!(
+            repos,
+            ["core", "identity", "notify"],
+            "module migration order: {repos:?}"
+        );
         assert_eq!(
             repos.iter().collect::<BTreeSet<_>>().len(),
             repos.len(),
