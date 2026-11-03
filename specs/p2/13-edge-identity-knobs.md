@@ -1,15 +1,16 @@
 # P2.13 — Edge and identity knobs (security): settings, declared variables, API prefixes, identity's `413`, tokio
 
-> **Status:** Implementation in progress; contract increment kn-protocol#52 is merged, shared SDK prefix increment kn-sdk-rust#31 is under CI. No tags/releases until Phase 2 completion.
+> **Status:** Implementation in progress. kn-protocol#52/#55/#59, kn-sdk-rust#31 and kn-edge#17 are merged green. kn-core#65, kn-identity#28 and kn-dev#183 are under CI; final-source conformance and both-topology acceptance remain required. No tags/releases until Phase 2 completion.
 > Security slice (README → Security slices; agent guide rule 10). The security paths are kn-edge
 > (its settings reads, bootstrap and route-table validation), kn-identity (its settings reads, body
 > limit and pages), kn-sdk-rust `kn-routes` (the validator both the edge and `migrate` run), and
 > kn-dev `kn/src/identity_commands.rs` and `kn/src/serve.rs` (declared variables). During Phase 2
-> their PRs merge with squash auto-merge once green (rule 10's Phase 2 exception); each PR body
+> their PRs may merge once green (rule 10's Phase 2 exception); preserve exact source commits
+> used by candidate consumers with a merge commit. Each PR body
 > names the paths it touches. This spec gets the reviewer bot.
 > **Repos:** kn-edge, kn-identity, kn-sdk-rust, kn-core, kn-protocol, kn-dev (`kn`, `scripts/`,
 > `acceptance/`) · **Extractor session:** subagent of the kn-dev orchestrator session, 2026-11-02 ·
-> **Implementer session:** —
+> **Implementer session:** parallel edge_identity_knobs agent, 2026-11-02
 > **Reference:** none: today's Kelta is not a reference here (compatibility dropped, Craig
 > 2026-11-02). The code read is Kelta Next at kn-edge `cd1be4e` (`v0.1.5`), kn-identity `4f1a515`,
 > kn-sdk-rust `b5d4fb2` (`v0.11.5`), kn-core `e3d25b9`, kn-protocol `8cc130f`.
