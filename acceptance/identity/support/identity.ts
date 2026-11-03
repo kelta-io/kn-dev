@@ -934,6 +934,7 @@ export async function createUser(
   request: APIRequestContext,
   api: ApiClient,
   profile = 'Standard User',
+  options: { userType?: 'INTERNAL' | 'PORTAL' } = {},
 ): Promise<{ id: string; email: string; identityWorkId?: string; identityWorkGeneration?: string }> {
   const profiles = await call(request, api, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent(profile)}`);
   expect(profiles.status, JSON.stringify(profiles.body)).toBe(200);
@@ -945,7 +946,7 @@ export async function createUser(
     // spec p2/40 D6: a reference field is a relationship only
     data: {
       type: 'users',
-      attributes: { email, firstName: 'Acceptance', lastName: 'User' },
+      attributes: { email, firstName: 'Acceptance', lastName: 'User', ...options },
       relationships: { profileId: { data: { type: 'profiles', id: profileId } } },
     },
   });
@@ -1006,10 +1007,16 @@ export async function mintClaimLink(
 
 /** The `url` attribute of a mint answer. */
 export function claimUrlOf(result: ApiResult): string {
-  expect(result.status, JSON.stringify(result.body)).toBe(201);
   const data = result.body.data;
   const url = isRecord(data) && isRecord(data.attributes) ? data.attributes.url : undefined;
-  expect(typeof url, JSON.stringify(result.body)).toBe('string');
+  if (typeof url === 'string') {
+    let token: string;
+    try { token = new URL(url).hash.slice(1); }
+    catch { throw new Error('claim response has an invalid action URL'); }
+    if (token) registerRunSecret(token);
+  }
+  expect(result.status, 'claim mint must succeed without printing its credential-bearing body').toBe(201);
+  expect(typeof url, 'claim mint returns a URL attribute').toBe('string');
   return String(url);
 }
 
@@ -1025,6 +1032,7 @@ export async function redeemClaimLink(
 ): Promise<{ page: Page; form: Page }> {
   const url = new URL(claimUrl);
   const token = url.hash.replace(/^#/, '');
+  if (token) registerRunSecret(token);
   url.hash = '';
   const form = await browser.get(url.toString());
   expect(form.status, form.text.slice(0, 300)).toBe(200);
