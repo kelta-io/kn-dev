@@ -32,6 +32,7 @@ RUN --mount=type=secret,id=github_token,required=false \
     --mount=type=ssh,id=kn-core,target=/run/kn-ssh/kn-core,required=false \
     --mount=type=ssh,id=kn-identity,target=/run/kn-ssh/kn-identity,required=false \
     --mount=type=ssh,id=kn-edge,target=/run/kn-ssh/kn-edge,required=false \
+    --mount=type=ssh,id=kn-notify,target=/run/kn-ssh/kn-notify,required=false \
     --mount=type=tmpfs,target=/run/kn-git \
     --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
