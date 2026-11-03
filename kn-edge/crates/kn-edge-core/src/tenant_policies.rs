@@ -588,13 +588,19 @@ mod tests {
     #[tokio::test]
     async fn closed_admission_logs_bounded_state_without_principal_or_policy_contents() {
         let fixture = Fixture::new().await;
-        fixture.policies.invalidate(fixture.tenant, 2).unwrap();
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(5, &["API_ACCESS", "SYNTHETIC_ROUTE"]));
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert_eq!(fixture.policies.version(fixture.tenant).unwrap().0, 5);
+        assert_eq!(fixture.check(), Ok(()));
+        fixture.policies.invalidate(fixture.tenant, 6).unwrap();
         let logs = testing::capture_logs(|| {
             assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
         });
         assert!(logs.contains("authz.error"));
         assert!(logs.contains("tenant policy snapshot unusable"));
-        assert!(logs.contains("installed=0, minimum=2"));
+        assert!(logs.contains("installed=5, minimum=6"));
         for excluded in [
             fixture.tenant.to_string(),
             fixture.profile.to_string(),
