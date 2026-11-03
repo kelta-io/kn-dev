@@ -63,4 +63,45 @@ test.describe('P2.17 explicit management permission and tenant boundary', forSli
       }
     });
   });
+  test('a valid administrator PAT cannot issue invitation or reset credentials', async ({ request }) => {
+    const admin = adminForMutation();
+    const name = `p2-17-no-credential-${randomUUID()}`;
+    let id: string | undefined;
+    try {
+      const minted = await call(request, admin, 'POST', '/api/me/tokens', {
+        data: { type: 'personal-access-tokens', attributes: {
+          name, expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        } },
+      });
+      const data = isRecord(minted.body.data) ? minted.body.data : {};
+      if (typeof data.id === 'string') id = data.id;
+      expect(minted.status, 'OIDC administrator can mint its owned PAT fixture').toBe(201);
+      const attrs = isRecord(data.attributes) ? data.attributes : {};
+      if (typeof attrs.token !== 'string') throw new Error('PAT fixture response omitted the secret credential');
+      const pat = { ...admin, token: attrs.token, label: 'administrator PAT fixture' };
+      const permissions = await call(request, pat, 'GET', '/api/me/permissions');
+      expect(permissions.status, 'PAT is valid for ordinary authenticated API access').toBe(200);
+      const principal = isRecord(permissions.body.data) ? permissions.body.data : {};
+      const attributes = isRecord(principal.attributes) ? principal.attributes : {};
+      const system = isRecord(attributes.systemPermissions) ? attributes.systemPermissions : {};
+      expect(system.MANAGE_USERS, 'PAT owner really holds management authority').toBe(true);
+      for (const command of commands) {
+        expect((await invoke(request, pat, command, { userId: randomUUID() })).status(),
+          'PAT credential-issuance prohibition applies before target lookup').toBe(403);
+      }
+    } finally {
+      // Retain an owned-name fallback if a malformed mint result omits its resource id.
+      if (!id) {
+        const listed = await call(request, admin, 'GET', '/api/me/tokens');
+        expect(listed.status, 'find owned PAT fixture for cleanup').toBe(200);
+        const rows = Array.isArray(listed.body.data) ? listed.body.data.filter(isRecord) : [];
+        const owned = rows.filter(row => isRecord(row.attributes) && row.attributes.name === name);
+        expect(owned.length, 'owned PAT name is unique').toBeLessThanOrEqual(1);
+        if (owned.length && typeof owned[0].id === 'string') id = owned[0].id;
+      }
+      if (id) expect((await call(request, admin, 'DELETE', `/api/me/tokens/${id}`)).status,
+        'revoke owned PAT fixture').toBe(204);
+    }
+  });
+
 });

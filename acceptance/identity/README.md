@@ -428,7 +428,13 @@ with Node fetch rather than retaining credential-bearing mail bodies in Playwrig
 Never attach the returned links or message bodies to logs, traces or test reports. The full
 retained-evidence secret scan remains required, including browser/redemption artifacts.
 
-Twelve draft cases cover anonymous/missing-target boundaries, automatic first-password email
+Thirteen draft cases cover anonymous/missing-target boundaries, automatic first-password email
 and single-use sign-in, explicit resend invalidation, and recommended mailed reset with two-session/refresh revocation, forced change and stale-ticket refusal. Automatic-invite off and cross-tenant emailed-token redemption are also covered. Cross-tenant commands and actual low-permission member refusals are covered. Remaining
 current-permission-change/grant-holder command cases, provisioning/bootstrap, status
 changes, concurrent/fault delivery and setup actions remain to be extracted and reviewed.
+
+The PAT regression first proves an owned administrator PAT works for ordinary API access
+and retains MANAGE_USERS, then requires403 on both credential-issuance commands. This
+preserves approved01; reset does not implicitly revoke PATs or invent new token scopes.
+Dynamic credential pattern registration/compressed trace scanning remains a known review
+requirement before this draft can be approved or run as retained gate evidence.
