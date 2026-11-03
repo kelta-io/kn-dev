@@ -19,7 +19,7 @@ use kn_config::{Database, Live};
 use kn_db::{Db, DbOptions};
 use kn_nats::streams::StreamValues;
 use kn_nats::{BroadcastSettings, Nats, StreamDecl};
-use kn_outbox::{Outbox, RelaySettings};
+use kn_outbox::{Outbox, Relay, RelaySettings};
 use kn_service::{BackgroundTask, BodyLimit, BoxError, StartupTask, Timings};
 use kn_settings::{BACKSTOP_DEFAULT, BACKSTOP_KEY, CONFIG_NAMES, Registry, Settings, View};
 use tokio_util::sync::CancellationToken;
@@ -350,6 +350,13 @@ pub fn tasks(
     tasks_with_authorization(nats, settings, tenants, collections, quotas, dispatcher, None)
 }
 
+/// Production startup resources for the supervised authorization follower.
+#[derive(Clone)]
+pub struct AuthorizationStartup {
+    pub authorization: Arc<core_authz::runtime::TenantAuthorization>,
+    pub relay: Arc<Relay>,
+}
+
 /// The optional authorization controller is present in production. The caller registers the
 /// returned follower with Service::before_ready_task so cross-service startup can converge.
 pub fn tasks_with_authorization(
@@ -359,16 +366,22 @@ pub fn tasks_with_authorization(
     collections: UserCollections,
     quotas: Quotas,
     dispatcher: ConfigDispatcher,
-    authorization: Option<Arc<core_authz::runtime::TenantAuthorization>>,
+    authorization: Option<AuthorizationStartup>,
 ) -> (StartupTask, BackgroundTask) {
     let slot: Slot = Arc::new(Mutex::new(None));
     let subscribed = CancellationToken::new();
     let loaded = CancellationToken::new();
+    let initial_dispatch = CancellationToken::new();
+    let drained = CancellationToken::new();
     let load = {
+        let initial_dispatch = initial_dispatch.clone();
+        let drained = drained.clone();
         let (loaded, authorization) = (loaded.clone(), authorization.clone());
         let (slot, subscribed, settings) = (slot.clone(), subscribed.clone(), settings.clone());
         StartupTask::new(SETTINGS_LOAD, move || {
             let (loaded, authorization) = (loaded.clone(), authorization.clone());
+            let initial_dispatch = initial_dispatch.clone();
+            let drained = drained.clone();
             let (slot, subscribed, settings, tenants, collections, quotas, nats, dispatcher) = (
                 slot.clone(),
                 subscribed.clone(),
@@ -380,6 +393,15 @@ pub fn tasks_with_authorization(
                 dispatcher.clone(),
             );
             async move {
+                if let Some(startup) = &authorization
+                    && !drained.is_cancelled()
+                {
+                    let barrier = startup.relay.capture_startup().await?;
+                    startup.relay.drain_startup(barrier).await?;
+                    drained.cancel();
+                }
+                // Subscribe before the repeatable authorization snapshot. Queue sequence
+                // heads are not a commit fence; later commits need the live subscription.
                 // A retry after a failed load keeps the subscription it already made.
                 let missing = slot.lock().unwrap_or_else(PoisonError::into_inner).is_none();
                 if missing {
@@ -387,9 +409,11 @@ pub fn tasks_with_authorization(
                         .subscribe(&nats, CONFIG_CONSUMER, broadcast(&settings), &subscribed)
                         .await?;
                     let subscription = subscription.with_backstop(backstop(&settings));
+                    let initial = initial_dispatch.clone();
+                    let subscription = subscription.with_resynchronized(Arc::new(move || initial.cancel()));
                     let subscription = match &authorization {
                         Some(authorization) => {
-                            let authorization = authorization.clone();
+                            let authorization = authorization.authorization.clone();
                             subscription.with_invalidation(Arc::new(move || authorization.follower_lost()))
                         }
                         None => subscription,
@@ -400,10 +424,13 @@ pub fn tasks_with_authorization(
                 settings.load().await?;
                 quotas.load().await?;
                 collections.load().await?;
-                if let Some(authorization) = authorization {
-                    authorization.load_all().await?;
-                }
+                // Start the already-supervised follower after legacy initial inputs exist.
+                // Its first complete Reloaded dispatch owns authz initialization; readiness
+                // cannot race a second initial reload that closes the just-loaded bundle.
                 loaded.cancel();
+                if authorization.is_some() {
+                    initial_dispatch.cancelled().await;
+                }
                 push_telemetry(&settings);
                 Ok::<(), BoxError>(())
             }

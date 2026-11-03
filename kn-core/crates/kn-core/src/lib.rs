@@ -256,7 +256,10 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         collections,
         quotas,
         dispatcher,
-        Some(authorization),
+        Some(settings::AuthorizationStartup {
+            authorization,
+            relay: relay.clone(),
+        }),
     );
     let (realtime_startup, realtime_background) = realtime.tasks(nats.clone(), settings::broadcast(&settings));
     let fallback_settings = settings.clone();
