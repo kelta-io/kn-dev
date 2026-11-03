@@ -213,6 +213,19 @@ impl SettingsService {
         }
     }
 
+    /// A request-local service/pipeline clone. Global service state never retains a caller's
+    /// evidence; nested writes use the same verified immutable identity.
+    pub fn with_user_authorization(&self, authorization: Option<Arc<dyn core_metadata::UserAuthorization>>) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                db: self.inner.db.clone(),
+                settings: self.inner.settings.clone(),
+                pipeline: self.inner.pipeline.with_user_authorization(authorization),
+                dispatcher: self.inner.dispatcher.clone(),
+            }),
+        }
+    }
+
     /// The settings it reads.
     pub fn settings(&self) -> &Settings {
         &self.inner.settings

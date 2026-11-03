@@ -19,7 +19,7 @@ use kn_config::{Database, Live};
 use kn_db::{Db, DbOptions};
 use kn_nats::streams::StreamValues;
 use kn_nats::{BroadcastSettings, Nats, StreamDecl};
-use kn_outbox::{Outbox, RelaySettings};
+use kn_outbox::{Outbox, Relay, RelaySettings};
 use kn_service::{BackgroundTask, BodyLimit, BoxError, StartupTask, Timings};
 use kn_settings::{BACKSTOP_DEFAULT, BACKSTOP_KEY, CONFIG_NAMES, Registry, Settings, View};
 use tokio_util::sync::CancellationToken;
@@ -229,8 +229,17 @@ pub fn push_telemetry(settings: &Settings) {
 /// settings handler on every name settings follow, then the telemetry push. Later slices add
 /// their handlers here.
 pub fn dispatcher(settings: &Settings, tenants: &TenantRegistry, collections: &UserCollections) -> ConfigDispatcher {
+    dispatcher_on(ConfigDispatcher::new(), settings, tenants, collections)
+}
+
+fn dispatcher_on(
+    mut dispatcher: ConfigDispatcher,
+    settings: &Settings,
+    tenants: &TenantRegistry,
+    collections: &UserCollections,
+) -> ConfigDispatcher {
     let registry = tenants.clone();
-    let mut dispatcher = ConfigDispatcher::new().on(TENANTS, move |delivery| {
+    dispatcher = dispatcher.on(TENANTS, move |delivery| {
         let registry = registry.clone();
         async move {
             registry.apply(&delivery).await?;
@@ -256,6 +265,57 @@ pub fn dispatcher(settings: &Settings, tenants: &TenantRegistry, collections: &U
             async move {
                 settings.apply(&delivery).await?;
                 push_telemetry(&settings);
+                Ok(())
+            }
+        });
+    }
+    dispatcher
+}
+
+/// Registers synchronous authorization invalidation before every matching legacy handler.
+pub fn authorization_dispatcher(
+    settings: &Settings,
+    tenants: &TenantRegistry,
+    collections: &UserCollections,
+    authorization: &Arc<core_authz::runtime::TenantAuthorization>,
+    realtime: &crate::realtime::CoreRealtime,
+) -> ConfigDispatcher {
+    let mut dispatcher = ConfigDispatcher::new();
+    for name in core_authz::runtime::TenantAuthorization::INPUT_NAMES {
+        let authorization = authorization.clone();
+        let realtime = realtime.clone();
+        dispatcher = dispatcher.on(name, move |delivery| {
+            let authorization = authorization.clone();
+            let realtime = realtime.clone();
+            async move {
+                // Only the first registered name handles a full reload (the dispatcher
+                // hands it to every name); its bundle owns the actually served metadata.
+                if !delivery.is_reloaded() || name == core_events::authz::AUTHZ_GENERATIONS {
+                    realtime.suspend_config(&delivery);
+                    authorization.observe(&delivery)?;
+                }
+                Ok(())
+            }
+        });
+    }
+    dispatcher_on(dispatcher, settings, tenants, collections)
+}
+
+/// Appends compilation after matching legacy metadata handlers and before realtime scope
+/// recomputation. Full reloads compile once from authoritative SQL, independently of legacy
+/// registry state: record Engine serves this complete bundle's own immutable metadata.
+pub fn follow_authorization(
+    mut dispatcher: ConfigDispatcher,
+    authorization: &Arc<core_authz::runtime::TenantAuthorization>,
+) -> ConfigDispatcher {
+    for name in core_authz::runtime::TenantAuthorization::INPUT_NAMES {
+        let authorization = authorization.clone();
+        dispatcher = dispatcher.on(name, move |delivery| {
+            let authorization = authorization.clone();
+            async move {
+                if !delivery.is_reloaded() || name == core_events::authz::AUTHZ_GENERATIONS {
+                    authorization.apply(&delivery).await?;
+                }
                 Ok(())
             }
         });
@@ -291,11 +351,45 @@ pub fn tasks(
     quotas: Quotas,
     dispatcher: ConfigDispatcher,
 ) -> (StartupTask, BackgroundTask) {
+    tasks_with_authorization(nats, settings, tenants, collections, quotas, dispatcher, None)
+}
+
+/// Production startup resources for the supervised authorization follower.
+#[derive(Clone)]
+pub struct AuthorizationStartup {
+    /// The complete record/metadata authorization bundle controller.
+    pub authorization: Arc<core_authz::runtime::TenantAuthorization>,
+    /// The ordinary relay whose captured historical prefix startup drains before subscribing.
+    pub relay: Arc<Relay>,
+    /// Active scopes and queued notifications close at the same observed loss transition.
+    pub realtime: crate::realtime::CoreRealtime,
+}
+
+/// The optional authorization controller is present in production. The caller registers the
+/// returned follower with Service::before_ready_task so cross-service startup can converge.
+pub fn tasks_with_authorization(
+    nats: Nats,
+    settings: Settings,
+    tenants: TenantRegistry,
+    collections: UserCollections,
+    quotas: Quotas,
+    dispatcher: ConfigDispatcher,
+    authorization: Option<AuthorizationStartup>,
+) -> (StartupTask, BackgroundTask) {
     let slot: Slot = Arc::new(Mutex::new(None));
     let subscribed = CancellationToken::new();
+    let loaded = CancellationToken::new();
+    let initial_dispatch = CancellationToken::new();
+    let drained = CancellationToken::new();
     let load = {
+        let initial_dispatch = initial_dispatch.clone();
+        let drained = drained.clone();
+        let (loaded, authorization) = (loaded.clone(), authorization.clone());
         let (slot, subscribed, settings) = (slot.clone(), subscribed.clone(), settings.clone());
         StartupTask::new(SETTINGS_LOAD, move || {
+            let (loaded, authorization) = (loaded.clone(), authorization.clone());
+            let initial_dispatch = initial_dispatch.clone();
+            let drained = drained.clone();
             let (slot, subscribed, settings, tenants, collections, quotas, nats, dispatcher) = (
                 slot.clone(),
                 subscribed.clone(),
@@ -307,28 +401,65 @@ pub fn tasks(
                 dispatcher.clone(),
             );
             async move {
+                if let Some(startup) = &authorization
+                    && !drained.is_cancelled()
+                {
+                    let barrier = startup.relay.capture_startup().await?;
+                    startup.relay.drain_startup(barrier).await?;
+                    drained.cancel();
+                }
+                // Subscribe before the repeatable authorization snapshot. Queue sequence
+                // heads are not a commit fence; later commits need the live subscription.
                 // A retry after a failed load keeps the subscription it already made.
                 let missing = slot.lock().unwrap_or_else(PoisonError::into_inner).is_none();
                 if missing {
                     let subscription = dispatcher
                         .subscribe(&nats, CONFIG_CONSUMER, broadcast(&settings), &subscribed)
                         .await?;
-                    *slot.lock().unwrap_or_else(PoisonError::into_inner) =
-                        Some(subscription.with_backstop(backstop(&settings)));
+                    let subscription = subscription.with_backstop(backstop(&settings));
+                    let subscription = if authorization.is_some() {
+                        subscription.with_initial_reload()
+                    } else {
+                        subscription
+                    };
+                    let initial = initial_dispatch.clone();
+                    let subscription = subscription.with_resynchronized(Arc::new(move || initial.cancel()));
+                    let subscription = match &authorization {
+                        Some(authorization) => {
+                            let authorization = authorization.clone();
+                            subscription.with_invalidation(Arc::new(move || {
+                                authorization.authorization.follower_lost();
+                                authorization.realtime.suspend_all();
+                            }))
+                        }
+                        None => subscription,
+                    };
+                    *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(subscription);
                 }
                 tenants.load().await?;
                 settings.load().await?;
                 quotas.load().await?;
                 collections.load().await?;
+                // Start the already-supervised follower after legacy initial inputs exist.
+                // Its first complete Reloaded dispatch owns authz initialization; readiness
+                // cannot race a second initial reload that closes the just-loaded bundle.
+                loaded.cancel();
+                if authorization.is_some() {
+                    initial_dispatch.cancelled().await;
+                }
                 push_telemetry(&settings);
                 Ok::<(), BoxError>(())
             }
         })
     };
     let run = BackgroundTask::critical(SETTINGS_EVENTS, move |cancel| {
-        let (slot, subscribed) = (slot.clone(), subscribed.clone());
+        let (slot, subscribed, loaded) = (slot.clone(), subscribed.clone(), loaded.clone());
         async move {
             let _stop = subscribed.drop_guard();
+            tokio::select! {
+                () = loaded.cancelled() => {},
+                () = cancel.cancelled() => return Ok(()),
+            }
             let subscription = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
             match subscription {
                 Some(subscription) => {

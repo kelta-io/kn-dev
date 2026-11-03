@@ -72,3 +72,83 @@ actor or skip read-only/protected metadata guards. The shared pipeline retains n
 An interleaved-user fixture asserts that each clone retains only its own identity/admin fact.
 These seams are not yet wired into production; missing/mismatched evidence enforcement and
 full controller/realtime integration remain required before P2/14 completion.
+
+## Complete approved-spec test map
+
+This ledger covers every row in spec14 §6, including fault fixtures. `Observed pass` is scoped
+to the named test/run; it never means the unfinished runtime or public acceptance passed.
+
+| Spec rules | Repository evidence | Remaining integration / public gate |
+|---|---|---|
+| R1/R2/C4 | Compiler full action/flag oracle observed pass in Core68 required CI. | All verbs through Cedar-wired HTTP; public no-grant/independent-flags cases. |
+| R3/C3/C4 | Oracle covers all catalog action masks, system positive grants, read-only and permission-list precedence. | Actual metadata-defined global permissions/system-object/read-only requests. |
+| R4 | Same compiler decision is available for current system/object report maps. | Request-versus-me parity after sync, no-profile/admin and empty-list API cases. |
+| R5/R11 | Transactional revisions/outbox merged Core67; loader concurrency fixture observed pass in Core73's failed run. | Grant/revoke/new-collection convergence on two Core and two edge replicas. |
+| R6 | Compiler foreign/missing-profile tests and tenant-bound loader fixture observed pass. | Identical-name/resource-ID cross-tenant HTTP and edge cache-key integration. |
+| R7/C2 | Constant partial/direct oracle observed pass. Existing query scopes remain the sole SQL seam. | Cedar-bound list/get/count/aggregate/include/history/diff/version and realtime reads. |
+| R8 | Core67 transactional revision tests passed; data/log revision assertion added to pipeline fixture. | Nested/cascade/define/revert deny must preserve record/history/outbox; forged/missing evidence and protected/read-only API guards. |
+| R9/C7 | Edge18 principal epoch/profile-move and refresh-failure fixtures merged green (306 tests). Core-generated tenant document stale-name/mismatch unit observed pass in Core73. | Edge current-profile API_ACCESS + matched route permission + platform policy/PAT checks, existing-token public cases. |
+| R10/C1/C5 | Diagnostic-Allow, residual, missing entity/profile, integer-bound and state-machine fail-closed tests observed pass. | Inject invalid/rebuilding documents and follower loss through actual Core/edge request paths. |
+| R11/C1/C5 | Core67 row-lock/revision/outbox and pure old-build/watermark/tenant-isolation tests passed. | Real config-handler duplicate/order/new-tenant/gap/reconnect and two-replica delayed-build tests. |
+| R12 | No Cedar realtime acceptance claim. | Existing subscription revoke, immediate observed-loss suspension, failed/obsolete recompute and current-scope recovery. |
+| C6 | Full catalog/flag oracle compares direct and partial decisions; diagnostic/residual denials observed pass. | Production ReadScope wiring and route-level assertions. |
+
+| Mandatory fault/race row | Actual fixture / state |
+|---|---|
+| `revision_is_transactional_and_serializes_writers` | Core `authz_it::revisions`: initialization/rollback/dedup, concurrent writer serialization, exhaustion/settings exclusion and all compiler inputs; merged green67. Installer outbox counts assert matching revision notifications. API/apply/cascade path-specific revision assertions still required. |
+| `compiler_reads_one_revision_and_matching_metadata` | `core_authz::loader::tests::compiler_reads_one_revision_and_matching_metadata_during_concurrent_revoke` and tenant isolation observed pass in73 run41578775363; full loader72 gate pending. Complete-bundle atomic publication unit observed pass in the same failed73 run. |
+| `older_build_cannot_reopen_revoked_generation` | Pure snapshot delayed-build, unknown-watermark cancellation, follower-epoch and atomic metadata tests observed pass. Actual paused lifecycle builds on two Core replicas pending. |
+| `out_of_order_snapshot_replies_never_lower_watermark` | Edge tenant policy client/registry delayed-reply fixture pending. |
+| `current_grants_override_cached_permission_names` | Core-generated tenant document unit observed pass in73; actual edge platform-and-tenant evaluation with warm cached names pending. |
+| `profile_move_rejects_pre_invalidation_rpc_answer` | Edge18 fake Core pauses real principal RPC; epoch-guard rejects old profile and failed refresh. Merged all required green. |
+| `disconnect_before_revoke_denies_until_resync` | SDK33 direct observed-loss callback outage regression merged green; pure Core loss/epoch test passed. Actual two-Core/two-edge grants, requests and active realtime stream outage/reconnect/gap fixture pending. |
+
+Public cases remain the 14 executable specs in kn-dev acceptance/authz; none is claimed passing
+for P2/14 yet. No settle budget, deadline, route/body/tenant assertion or denied case is relaxed.
+No production fault/debug API is added. Final source-graph exact-commit CI and the joint04+14
+distribution gate remain mandatory; no Phase2 release/tag is created here.
+
+The integration candidate explicitly wires the production Core record Engine, access stage,
+common user-write hook, collection definition API, settings API evidence bridge, permission
+reports and internal tenant edge-document feed to one controller. The existing settings
+subscription starts as a supervised before-ready follower after its own initial-load latch;
+it invalidates synchronously on observed loss and before relevant config handlers. Recovery
+captures the local loss epoch before checking the connected transport and authoritative SQL,
+so a later disconnect cannot be undone by an old reload completion. The tenant policy feed
+checks internal-token authentication before parsing/querying and requires an unambiguous,
+bounded minGeneration plus the authoritative revision head. This candidate still needs full
+CI and the edge/realtime/two-replica integration rows above; it is not an acceptance result.
+
+## Combined runtime candidate
+
+Core76 now includes the request, metadata, current document and realtime enforcement together.
+Normal row-event builders superseded by a newer observation discard publication without
+reporting a global reload failure; the tenant remains closed until newer work publishes.
+Full reload failures and compiler diagnostics still fail closed and cannot signal readiness.
+Committed authorized write responses are built from their own committed record, with no
+post-commit authorization recheck. New requests use the current epoch.
+
+P2 startup waits for the bounded pending outbox prefix before subscribing and taking the
+initial snapshot. The strict readonly startup fixture first drains migration-produced events
+through the actual Relay/NATS while writable, then turns every new DB session readonly and
+keeps its existing readiness/clean-exit assertions. No pending row is deleted as fixture
+cleanup. Ordinary relay catch-up is the explicit P2 startup prerequisite; registry/metadata
+initialization still performs no writes.
+
+P1 anonymous/realtime control fixtures now create explicit custom profile/object grants
+through production API transactions. Built-in profiles remain fixed; absence of an object
+grant is never treated as read/create access merely to make an unrelated fixture pass.
+
+The combined-runtime follow-up preserves anonymous unknown-collection404 ordering while
+access to an existing protected collection still requires a caller. Tenant lifecycle input
+accepts the production pipeline's matching tenant-bound resource identity, as well as explicit
+platform delivery, and rejects a foreign tenant/record mismatch. This keeps a different
+tenant's lifecycle transition from spuriously closing the whole follower.
+
+Realtime queue entries now distinguish protocol controls from record notifications by type.
+Known input/principal suspension closes the same epoch immediately and drops queued records;
+resync is requested when a record was discarded, arrives while suspended, or fails its final
+send guard. Actual loss/gap always requests resync. Required403/404 controls are retained,
+including in a capacity-one queue where resync waits for the next free slot. Existing exact
+realtime error/event assertions remain unchanged, with added bounded-queue and missed-event
+regressions. Latest prior full run:666 passed,4 failed,1 existing skip; current CI pending.

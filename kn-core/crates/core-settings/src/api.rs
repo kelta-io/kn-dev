@@ -42,6 +42,25 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
 pub trait PrincipalSource: Send + Sync + 'static {
     /// The signed-in caller of a request, or why it is refused.
     fn principal<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Principal, Refusal>>;
+
+    /// Verified caller plus request-local write evidence. Existing framework sources retain
+    /// their explicit principal contract; production core supplies evidence at its gate.
+    fn authenticated<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Authenticated, Refusal>> {
+        Box::pin(async move {
+            Ok(Authenticated {
+                principal: self.principal(head).await?,
+                authorization: None,
+            })
+        })
+    }
+}
+
+/// Typed authentication result; evidence is neither serialized nor supplied by a request body.
+pub struct Authenticated {
+    /// The settings API's verified principal.
+    pub principal: Principal,
+    /// Immutable authorization evidence for this request's pipeline clone.
+    pub authorization: Option<Arc<dyn core_metadata::UserAuthorization>>,
 }
 
 /// The parts of a request a [`PrincipalSource`] reads: the assertion binds the method and the
@@ -329,6 +348,7 @@ impl Request {
 pub(crate) struct Call {
     pub(crate) request: Request,
     pub(crate) principal: Principal,
+    pub(crate) authorization: Option<Arc<dyn core_metadata::UserAuthorization>>,
 }
 
 impl Call {
@@ -371,8 +391,12 @@ pub(crate) fn request_id(headers: &HeaderMap) -> String {
 /// Check 1: signed in.
 pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) -> Result<Call, Errors> {
     let request = Request::of(head, slug);
-    match state.principals.principal(head).await {
-        Ok(principal) => Ok(Call { request, principal }),
+    match state.principals.authenticated(head).await {
+        Ok(authenticated) => Ok(Call {
+            request,
+            principal: authenticated.principal,
+            authorization: authenticated.authorization,
+        }),
         Err(Refusal::Unauthorized) => Err(request.fail(unauthorized())),
         Err(Refusal::TenantNotFound(slug)) => Err(request.fail(error(
             StatusCode::NOT_FOUND,
@@ -989,6 +1013,7 @@ async fn create_value(
     let actor = actor(&call.principal, &target);
     state
         .service
+        .with_user_authorization(call.authorization.clone())
         .put(&actor, Some(&call.request.request_id), &key, &target, value)
         .await
         .map_err(|f| call.fail_all(errors_of(f)))?;
@@ -1029,6 +1054,7 @@ async fn update_value(
     let actor = actor(&call.principal, &target);
     state
         .service
+        .with_user_authorization(call.authorization.clone())
         .put(&actor, Some(&call.request.request_id), &stored.key, &target, value)
         .await
         .map_err(|f| call.fail_all(errors_of(f)))?;
@@ -1053,6 +1079,7 @@ async fn delete_value(
     let actor = actor(&call.principal, &target);
     state
         .service
+        .with_user_authorization(call.authorization.clone())
         .delete(&actor, Some(&call.request.request_id), &stored.key, &target)
         .await
         .map_err(|f| call.fail_all(errors_of(f)))?;

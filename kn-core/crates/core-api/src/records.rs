@@ -129,6 +129,11 @@ pub trait Gate: Send + Sync + 'static {
     /// `API_ACCESS` re-check, spec p2/02 → Scope changes).
     fn holds(&self, caller: &Self::Caller, permission: &str) -> bool;
 
+    /// Keeps temporary authorization unavailability distinct from a current permission deny.
+    fn permission_result(&self, caller: &Self::Caller, permission: &str) -> Result<bool, ApiError> {
+        Ok(self.holds(caller, permission))
+    }
+
     /// The verified identity's user; `None` for an anonymous caller.
     fn subject(&self, identity: &Self::Identity) -> Option<Uuid>;
 
@@ -139,6 +144,27 @@ pub trait Gate: Send + Sync + 'static {
     /// The actor the caller's writes stamp; `None` for a caller who may not write at all (an
     /// anonymous caller an access hook admitted for a read), which answers `401`.
     fn actor(&self, caller: &Self::Caller) -> Option<Actor>;
+
+    /// Refreshes independently verified identity facts before opening a read transaction
+    /// (realtime recomputation must not retain a revoked platform-admin fact).
+    fn refresh_identity<'a>(
+        &'a self,
+        _identity: &'a Self::Identity,
+    ) -> BoxFuture<'a, Result<Option<Self::Identity>, ApiError>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Whether a previously admitted immutable read scope still belongs to a usable bundle.
+    /// Called again before realtime notification delivery; it performs no I/O/cache fill.
+    fn current(&self, _identity: &Self::Identity, _collection: &Collection) -> bool {
+        true
+    }
+
+    /// Immutable evidence constructed by the verified authentication gate for this caller.
+    /// Framework gates without a user authorization stage return none.
+    fn authorization(&self, _caller: &Self::Caller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
+        None
+    }
 }
 
 /// Counts of record-request attempts and stale-definition retries (C21).
@@ -451,13 +477,15 @@ pub async fn read_decisions<G: Gate>(
     names: &[String],
     permission: &str,
 ) -> Result<ReadDecisions, ApiError> {
+    let refreshed = gate.refresh_identity(identity).await?;
+    let identity = refreshed.as_ref().unwrap_or(identity);
     let scope = gate.scope(identity);
     let mut answers: Vec<Option<Result<ReadDecision, ApiError>>> = names.iter().map(|_| None).collect();
     let mut holds = false;
     for fresh in [Fresh::Registry, Fresh::Database { lock: false }] {
         let mut tx = db.begin_tenant_read(&scope).await.map_err(db_error)?;
         let caller = gate.caller(identity, &mut tx).await?;
-        holds = gate.holds(&caller, permission);
+        holds = gate.permission_result(&caller, permission)?;
         for (name, answer) in names.iter().zip(answers.iter_mut()) {
             if answer.is_some() {
                 continue;
@@ -529,8 +557,21 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     .await?;
     let collection = &resolved.collection;
     let actor = state.gate.actor(&caller);
+    // Evidence lives only in this attempt's private engine/pipeline clone. Nested writes
+    // inherit it; the global state and other concurrent callers never retain it.
+    let mut request_state = state.clone();
+    request_state.engine = state.engine.with_user_authorization(state.gate.authorization(&caller));
+    let request_call = Call {
+        state: &request_state,
+        ctx,
+        head: call.head,
+        identity,
+        view: call.view,
+        name: call.name,
+        op,
+    };
     // 8 to 10.
-    let done = match perform(call, &mut tx, collection, &caller, actor.as_ref(), &scope).await {
+    let done = match perform(&request_call, &mut tx, collection, &caller, actor.as_ref(), &scope).await {
         Ok(done) => done,
         Err(failure) => return Err(explain(state, &mut tx, &resolved, failure).await),
     };

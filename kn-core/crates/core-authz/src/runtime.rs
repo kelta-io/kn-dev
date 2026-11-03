@@ -21,7 +21,7 @@ struct Bundle {
     input: Input,
     metadata: Arc<MetadataSnapshot>,
     edge: PolicyDocument,
-    served: BTreeMap<Uuid, core_model::Collection>,
+    served: BTreeMap<String, (Uuid, core_model::Collection)>,
 }
 
 /// The same gate owns policies, grants, and the exact served metadata. No request can fill
@@ -29,8 +29,10 @@ struct Bundle {
 #[derive(Debug)]
 pub struct TenantAuthorization {
     db: Db,
+    nats: kn_nats::Nats,
     registry: SystemCollectionRegistry,
     snapshots: Snapshots<Bundle>,
+    deliveries: kn_nats::config::ConfigRegistry<()>,
 }
 
 fn refused(error: impl std::fmt::Display) -> Refused {
@@ -39,11 +41,13 @@ fn refused(error: impl std::fmt::Display) -> Refused {
 
 impl TenantAuthorization {
     /// Explicit service wiring; construction begins closed until follower resynchronization.
-    pub fn new(db: Db, registry: SystemCollectionRegistry) -> Self {
+    pub fn new(db: Db, registry: SystemCollectionRegistry, nats: kn_nats::Nats) -> Self {
         Self {
             db,
+            nats,
             registry,
             snapshots: Snapshots::default(),
+            deliveries: kn_nats::config::ConfigRegistry::new(()),
         }
     }
 
@@ -52,15 +56,113 @@ impl TenantAuthorization {
         self.snapshots.follower_lost();
     }
 
-    /// Enables new lifecycle builds without restoring old bundles.
-    pub fn follower_resynchronized(&self) {
-        self.snapshots.follower_resynchronized();
-    }
-
     /// Called before any asynchronous handler work, including ordinary metadata events
     /// whose durable revision notification has not yet arrived (minimum zero).
     pub fn invalidate(&self, tenant: TenantId, minimum: Generation) {
         self.snapshots.invalidate(tenant, minimum);
+    }
+
+    /// Names followed explicitly by service wiring. Only the first name handles a full
+    /// reload, because the shared dispatcher delivers reload to every registered handler.
+    pub const INPUT_NAMES: [&'static str; 10] = [
+        "authz-generations",
+        "tenants",
+        "profiles",
+        "profile-system-permissions",
+        "profile-object-permissions",
+        "permissions",
+        "collections",
+        "fields",
+        "field-types",
+        "global-picklists",
+    ];
+
+    /// Closes the affected tenant synchronously before SQL work in any config handler.
+    /// Malformed authorization notifications close the follower and cannot reopen it.
+    pub fn observe(&self, delivery: &core_events::ConfigDelivery) -> Result<(), Refused> {
+        if delivery.is_reloaded() {
+            self.follower_lost();
+            return Ok(());
+        }
+        match target(delivery) {
+            Ok(Some((tenant, minimum))) => {
+                if !self.deliveries.has_applied_or_pending(delivery) {
+                    self.invalidate(tenant, minimum);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.follower_lost();
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    /// Startup/full resynchronization reads the authoritative tenant list, including each
+    /// tenant's current scope. It never publishes a partial tenant bundle.
+    pub async fn load_all(&self) -> Result<(), Refused> {
+        self.follower_lost();
+        let ticket = self
+            .snapshots
+            .recovery_ticket()
+            .ok_or_else(|| refused("authorization follower exhausted"))?;
+        if !self.nats.is_connected() {
+            return Err(refused("authorization transport disconnected"));
+        }
+        let mut tx = self.db.begin_platform("authz-resynchronize").await.map_err(refused)?;
+        let tenants = core_tenancy::registry::read_all(&mut tx).await.map_err(refused)?;
+        tx.commit().await.map_err(refused)?;
+        if !self.nats.is_connected() || !self.snapshots.resume(ticket) {
+            return Err(refused("authorization transport changed during resynchronization"));
+        }
+        for tenant in tenants {
+            if !tenant.is_routable() {
+                self.invalidate(tenant.id, Generation::default());
+                continue;
+            }
+            if !self.rebuild(&tenant.scope()).await? && tenant.is_routable() {
+                return Err(refused(
+                    "authorization publication invalidated during resynchronization",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Config lifecycle rebuild after other handlers. Independently validates notifications,
+    /// since the dispatcher continues calling handlers after an earlier handler fails.
+    pub async fn apply(&self, delivery: &core_events::ConfigDelivery) -> Result<(), Refused> {
+        // Validate before the duplicate check: malformed notifications always fail closed.
+        target(delivery).inspect_err(|_| self.follower_lost())?;
+        self.deliveries
+            .apply(delivery, |_, _| async { self.apply_delivery(delivery).await })
+            .await?;
+        Ok(())
+    }
+
+    async fn apply_delivery(&self, delivery: &core_events::ConfigDelivery) -> Result<(), Refused> {
+        if delivery.is_reloaded() {
+            return self.load_all().await;
+        }
+        let Some((tenant, _)) = target(delivery).inspect_err(|_| self.follower_lost())? else {
+            return Ok(());
+        };
+        let current = core_tenancy::reads::tenant(&self.db, tenant).await.map_err(refused)?;
+        if let Some(tenant) = current {
+            if !tenant.is_routable() {
+                self.invalidate(tenant.id, Generation::default());
+                return Ok(());
+            }
+            if !self.rebuild(&tenant.scope()).await? {
+                // A newer observation superseded this normal row delivery. Discard the
+                // obsolete publication and leave the tenant closed for that newer work.
+                // This is not a compiler/reload failure: triggering global loss here could
+                // close a newer successful local-echo build after its write already committed.
+                tracing::debug!(tenant = %tenant.id, "discarded superseded authorization delivery");
+            }
+        }
+        Ok(())
     }
 
     /// Loads and validates one complete bundle. An invalidation during either await or pure
@@ -102,13 +204,45 @@ impl TenantAuthorization {
                 input: loaded.input,
                 metadata,
                 edge,
-                served,
+                served: served
+                    .into_iter()
+                    .map(|(id, collection)| (collection.name().to_owned(), (id, collection)))
+                    .collect(),
             },
         ))
     }
 
     /// A decision is covered by the invalidation read lock and checks the immutable stamp
     /// carried by the resolved collection, including the local follower epoch.
+    pub fn decision(
+        &self,
+        principal: &Principal,
+        stamp: AuthorizationVersion,
+        collection: &core_model::Collection,
+        action: Action,
+    ) -> Option<bool> {
+        let Some(generation) = i64::try_from(stamp.generation).ok().and_then(Generation::new) else {
+            return Some(false);
+        };
+        let metadata = MetadataVersion {
+            generation,
+            input_hash: crate::snapshot::InputHash(stamp.input_hash),
+        };
+        self.snapshots.with_current(principal.tenant_id, metadata, |bundle| {
+            bundle.metadata.version == stamp
+                && bundle.served.get(collection.name()).is_some_and(|(id, expected)| {
+                    same_metadata(expected, collection)
+                        && if matches!(action, Action::Read) {
+                            bundle.compiled.read_allowed(principal, *id).unwrap_or(false)
+                        } else {
+                            bundle.compiled.allowed(principal, *id, action).unwrap_or(false)
+                        }
+                })
+        })
+    }
+
+    /// A fail-closed write/metadata predicate; read scopes use decision to preserve temporary
+    /// unavailability separately from a stable deny during realtime recomputation.
     pub fn allowed(
         &self,
         principal: &Principal,
@@ -116,6 +250,15 @@ impl TenantAuthorization {
         collection: &core_model::Collection,
         action: Action,
     ) -> bool {
+        self.decision(principal, stamp, collection, action).unwrap_or(false)
+    }
+
+    /// A realtime read scope was already admitted at this immutable bundle. Invalidation,
+    /// loss, a new fingerprint or a changed field definition ends that admission lease.
+    pub fn current(&self, tenant: TenantId, collection: &core_model::Collection) -> bool {
+        let Some(stamp) = collection.authorization_version else {
+            return false;
+        };
         let Some(generation) = i64::try_from(stamp.generation).ok().and_then(Generation::new) else {
             return false;
         };
@@ -124,16 +267,12 @@ impl TenantAuthorization {
             input_hash: crate::snapshot::InputHash(stamp.input_hash),
         };
         self.snapshots
-            .with_current(principal.tenant_id, metadata, |bundle| {
+            .with_current(tenant, metadata, |bundle| {
                 bundle.metadata.version == stamp
-                    && bundle.served.iter().any(|(id, expected)| {
-                        same_metadata(expected, collection)
-                            && if matches!(action, Action::Read) {
-                                bundle.compiled.read_allowed(principal, *id).unwrap_or(false)
-                            } else {
-                                bundle.compiled.allowed(principal, *id, action).unwrap_or(false)
-                            }
-                    })
+                    && bundle
+                        .served
+                        .get(collection.name())
+                        .is_some_and(|(_, expected)| same_metadata(expected, collection))
             })
             .unwrap_or(false)
     }
@@ -142,6 +281,55 @@ impl TenantAuthorization {
     /// bags are never the report's grant source.
     pub fn with_input<R>(&self, tenant: TenantId, read: impl FnOnce(&Input) -> R) -> Option<R> {
         self.snapshots.with_usable(tenant, |bundle, _| read(&bundle.input))
+    }
+
+    /// Current system/object maps are decisions from this same usable compiled bundle.
+    /// Field grant reporting retains p2/04's display contract until the separate FLS slice.
+    pub fn permissions(
+        &self,
+        principal: &Principal,
+        fields: serde_json::Map<String, serde_json::Value>,
+    ) -> Option<serde_json::Value> {
+        self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
+            let mut current = principal.clone();
+            current.system_permissions = principal
+                .profile_id
+                .and_then(|id| bundle.input.profiles.get(&id))
+                .map(|profile| profile.permissions.iter().map(|name| (name.clone(), true)).collect())
+                .unwrap_or_default();
+            let mut objects = serde_json::Map::new();
+            let mut fields = fields;
+            for collection in &bundle.input.collections {
+                let allowed = |action| {
+                    bundle
+                        .compiled
+                        .allowed(&current, collection.id, action)
+                        .unwrap_or(false)
+                };
+                let read = bundle.compiled.read_allowed(&current, collection.id).unwrap_or(false);
+                objects.insert(
+                    collection.access.name.clone(),
+                    crate::access::Crud {
+                        create: allowed(Action::Create),
+                        read,
+                        edit: allowed(Action::Edit),
+                        delete: allowed(Action::Delete),
+                    }
+                    .to_json(),
+                );
+                if !read {
+                    fields.remove(&collection.access.name);
+                }
+            }
+            let grantable: Vec<_> = bundle
+                .input
+                .catalog
+                .iter()
+                .filter(|entry| !entry.platform_only)
+                .map(|entry| entry.name.as_str())
+                .collect();
+            core_identity_data::me::permissions(&current, &grantable, objects, fields)
+        })
     }
 
     /// The internal lifecycle RPC checks the authoritative revision head, rather than using
@@ -203,4 +391,68 @@ fn same_metadata(expected: &core_model::Collection, actual: &core_model::Collect
             _ => false,
         }
     })
+}
+
+fn target(delivery: &core_events::ConfigDelivery) -> Result<Option<(TenantId, Generation)>, Refused> {
+    let Some(changed) = delivery.changed() else {
+        return Ok(None);
+    };
+    if changed.collection == core_tenancy::TENANTS {
+        let tenant = TenantId::from_uuid(changed.record_id).map_err(refused)?;
+        if delivery.tenant().is_some_and(|bound| bound != tenant) {
+            return Err(refused("tenant lifecycle notification binding mismatch"));
+        }
+        return Ok(Some((tenant, Generation::default())));
+    }
+    if changed.collection == core_events::authz::AUTHZ_GENERATIONS {
+        let tenant = delivery
+            .tenant()
+            .ok_or_else(|| refused("authorization revision missing tenant binding"))?;
+        if changed.record_id != tenant.as_uuid() {
+            return Err(refused("authorization revision tenant mismatch"));
+        }
+        let generation = changed
+            .version
+            .and_then(Generation::new)
+            .ok_or_else(|| refused("invalid authorization revision notification"))?;
+        return Ok(Some((tenant, generation)));
+    }
+    if core_events::authz::compiler_input(&changed.collection) {
+        let tenant = delivery
+            .tenant()
+            .ok_or_else(|| refused("authorization input missing tenant binding"))?;
+        return Ok(Some((tenant, Generation::default())));
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod notification_tests {
+    use super::*;
+    use kn_nats::config::ConfigChange;
+
+    #[test]
+    fn tenant_lifecycle_requires_matching_explicit_binding() {
+        let tenant = TenantId::generate();
+        let foreign = TenantId::generate();
+        for envelope in [Some(tenant), None] {
+            let delivery = kn_nats::testing::config_delivery(
+                core_tenancy::TENANTS,
+                envelope,
+                tenant.as_uuid(),
+                ConfigChange::Updated,
+            );
+            assert_eq!(target(&delivery).unwrap(), Some((tenant, Generation::default())));
+        }
+        let mismatched = kn_nats::testing::config_delivery(
+            core_tenancy::TENANTS,
+            Some(tenant),
+            foreign.as_uuid(),
+            ConfigChange::Updated,
+        );
+        assert!(
+            target(&mismatched).is_err(),
+            "foreign record identity cannot invalidate or restore a tenant"
+        );
+    }
 }
