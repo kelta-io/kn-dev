@@ -42,7 +42,7 @@
       "name": "values",
       "type": "JSON",
       "required": true,
-      "schema": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json#/$defs/values"
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json#/properties/values"
     },
     {
       "name": "restricted",

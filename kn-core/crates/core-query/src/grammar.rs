@@ -306,7 +306,7 @@ fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Resul
         .at(group.field)
     })?;
     let op = group.op;
-    // A many-valued column (`TEXT[]`) has no Phase 1 field type and no array operators (C25).
+    // The shared scalar/many-string matrix is also published in collection metadata (p2/15).
     if !op.applies_to_column(field.storage, field.config.many) {
         return Err(QueryError::new(
             parameter,

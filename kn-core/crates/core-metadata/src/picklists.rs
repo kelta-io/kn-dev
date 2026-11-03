@@ -85,7 +85,12 @@ fn collection_error(fields: &[Record], globals: &BTreeMap<String, Record>) -> Re
         let Some(config) = config else {
             continue;
         };
-        let config = resolve(parse(config)?, globals)?;
+        let config = parse(config)?;
+        // Missing references belong to the generic p2/08 guard and its nested pointer/code.
+        if config.global.as_ref().is_some_and(|name| !globals.contains_key(name)) {
+            return Ok(());
+        }
+        let config = resolve(config, globals)?;
         if let Some(default) = field.get("defaultValue").filter(|v| !v.is_null())
             && let Some(error) = config.selection_error(
                 default,
@@ -137,17 +142,6 @@ fn collection_error(fields: &[Record], globals: &BTreeMap<String, Record>) -> Re
                 return Err("Picklist dependency cycle".into());
             }
             current = next;
-        }
-        if let Some(default) = fields
-            .iter()
-            .find(|f| text(f, "name") == Some(name.as_str()))
-            .and_then(|f| f.get("defaultValue"))
-            .filter(|v| !v.is_null())
-        {
-            let controller_default = controller.get("defaultValue").unwrap_or(&Value::Null);
-            if !config.dependency_allows(controller_default, default) {
-                return Err("Picklist default violates its dependency".into());
-            }
         }
     }
     Ok(())

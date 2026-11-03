@@ -7,11 +7,11 @@ expression: "lines.join(\"\\n\")"
   parameter: filter[nope][eq]
   field: nope
 [("filter[name][like]", "a")]
-  detail: unknown filter operator 'like'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in
+  detail: unknown filter operator 'like'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in, containsAny, containsAll
   parameter: filter[name][like]
   field: -
 [("filter[name][]", "a")]
-  detail: filter operator is required; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in
+  detail: filter operator is required; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in, containsAny, containsAll
   parameter: filter[name][]
   field: -
 [("filter[name][eq][x]", "a")]
