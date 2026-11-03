@@ -537,6 +537,14 @@ class LiveSources:
                 return None, NO_IMAGE
         return None, refused
 
+    def image_provenance(self, image: str, repo: str, commit: str, platform: str) -> dict[str, Any]:
+        """Candidate-only immutable platform evidence; never use the released log fallback."""
+        from candidate_images import verify
+        from candidate_registry import Registry
+
+        registry = Registry(image_name(image), self._user_token())
+        return verify(registry.fetch, image, repo, commit, platform)
+
 
 # --- discovery ------------------------------------------------------------------------------
 

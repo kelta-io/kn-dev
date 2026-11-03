@@ -611,8 +611,11 @@ OCI index/manifest/config chain for an explicit platform and checks the runnable
 and revision labels, retaining all selected digests. `scripts/candidate_ci.py` verifies successful
 trusted main-push CI, every requested runtime job and the actual full checkout commits recorded
 by checkout in those jobs. PR head statuses and skipped jobs are insufficient. These helpers do
-not yet publish candidates or enable candidate CLI mode; registry/GitHub transport, trusted-main
-reachability and the publisher still need integration. `scripts/candidate_node.py` checks the
+not yet publish candidates or enable candidate CLI mode; GitHub transport, trusted-main
+reachability and the publisher still need integration. `LiveSources.image_provenance` connects
+the OCI verifier to `scripts/candidate_registry.py`: bounded GHCR metadata reads by digest,
+scoped pull authentication and HTTPS redirects that strip credentials. An unreadable registry
+fails; the released push-log fallback is never candidate provenance. `scripts/candidate_node.py` checks the
 private SDK archive checksum, clean exact-source provenance and private package marker without
 extracting/executing it, rejecting duplicate/unsafe paths and links. The existing installed Node
 regressions still run in SDK CI; archive inspection does not replace them. Tests run in
@@ -626,7 +629,7 @@ result with that consumer's lock, without a crate-name allowlist. The pnpm check
 workspace importer refs, package Git resolutions/subdirectories and nested peer/snapshot refs
 against declared full-commit sources. Its regressions run alongside the released-distribution
 tests. This foundation does not enable a candidate CLI, prove image provenance or pass the
-Phase 2 gate; publisher, phase/list/report and registry checks still need integration. The
+Phase 2 gate; publisher, phase/list/report and complete candidate checks still need integration. The
 default released path remains tag-only.
 
 `distribution.yaml` is one releasable platform (spec p1/12, ROADMAP → Repos): every service by

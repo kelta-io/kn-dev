@@ -4,6 +4,7 @@ import json
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import candidate_node as c
@@ -60,6 +61,11 @@ class NodeProvenanceTest(unittest.TestCase):
             archive.addfile(link)
         checksum = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
         with self.assertRaisesRegex(Problem, "links or special files"):
+            c.verify(path, COMMIT, checksum)
+
+    def test_physical_unpacked_stream_is_bounded(self):
+        path, checksum = self.archive()
+        with patch.object(c, "MAX_UNPACKED", 1024), self.assertRaisesRegex(Problem, "unpacked size limit"):
             c.verify(path, COMMIT, checksum)
 
 
