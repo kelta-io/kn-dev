@@ -309,6 +309,21 @@
             "string",
             "null"
           ]
+        },
+        "sidecar": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "extension"
+          ],
+          "properties": {
+            "extension": {
+              "type": "string",
+              "pattern": "^[a-z0-9]{1,12}$",
+              "maxLength": 12
+            }
+          },
+          "description": "P2/20 sidecar annotation for resolved authored string values only. Always externalize strings including empty; null is not a string. Never changes08 logical validation. Owner emits matching x-kn-sidecar; codec validates declaration after schema-from/branch resolution."
         }
       },
       "required": [

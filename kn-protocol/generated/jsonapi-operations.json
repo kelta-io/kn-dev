@@ -41,6 +41,20 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/exports",
+      "operationId": "exportConfigTree",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-exports.yaml",
+      "noLocation": true
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/admin/config/graph",
       "operationId": "getConfigGraph",

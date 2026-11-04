@@ -13,6 +13,36 @@
 # spec p2/40 C15) and `header`. No error carries database internals (`meta.sqlState`, SQL text,
 # constraint names).
 codes:
+  - code: EXPORT_LIMIT_EXCEEDED
+    status: 503
+    title: Service Unavailable
+    detail: "Configuration export exceeds a configured limit"
+    since: p2/20
+    description: Whole export refused; meta.limit is only the allowlisted export.* limit name, never a key/value/reference. No data/files or partial successful result.
+  - code: EXPORT_REFERENCE_UNRESOLVED
+    status: 422
+    title: Unprocessable Content
+    detail: "Configuration export contains an unresolved portable reference"
+    since: p2/20
+    description: Only after current complete disclosure admission; no hidden target labels, UUID fallback or secret values.
+  - code: EXPORT_PATH_UNREPRESENTABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "Configuration export path is not representable"
+    since: p2/20
+    description: Whole selection refused before output; no natural-key hashing/truncation or forbidden key/path disclosure.
+  - code: EXPORT_INCOMPLETE_VISIBILITY
+    status: 403
+    title: Forbidden
+    detail: "Complete configuration export is not permitted"
+    since: p2/20
+    description: Current selected content/required metadata cannot be completely disclosed; never return a masked tree as complete. No item names, counts or target values.
+  - code: ROOT_NOT_EXPORTABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The selected configuration root is not exportable"
+    since: p2/20
+    description: Only for an existing currently authorized root outside inTree. Missing/foreign/hidden roots retain current authorization/existence behavior; this code must never become an existence oracle.
   - code: PRECONDITION_REQUIRED
     status: 428
     title: Precondition Required

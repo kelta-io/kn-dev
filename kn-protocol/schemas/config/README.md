@@ -140,3 +140,87 @@ attribute references the first key part's type. Existing `within: "self"` is unc
 (`multi_picklist` alias/renderer, exact search), retaining array order and rejecting
 nonstring or duplicate record items. Its operator/operand matrix is published on field
 descriptors and documented in `openapi/core/records.yaml`.
+
+
+## P2/20 configuration export wire (runtime pending)
+
+`config-export.v1.schema.json` publishes the approved20 operation result, request, manifest,
+file records, env overlays/placeholders and effective annotation plan. It does NOT implement
+snapshot admission, codec, CLI or publication. `openapi/core/config-exports.yaml` pins the
+authenticated POST; current active nonportal VIEW_SETUP AND CUSTOMIZE_APPLICATION AND all
+selected READ/exposure/field authority are required. No complete visibility means whole
+refusal. Current missing/foreign/hidden root behavior remains authoritative;422
+ROOT_NOT_EXPORTABLE applies ONLY to an existing already-disclosable non-tree root.
+
+Request closure is absent when roots is omitted (whole tree); explicit roots[] means none.
+Explicit roots default exact. Canonical Manifest.selection always records the effective
+closure, environment(default `default`), sorted excludes and roots when explicit; no extra
+root expansion from shared dependencies. dependants-with-dependencies freezes reverse closure
+from roots FIRST, then adds forward closure; never reverse again from newly added shared
+nodes. Missing/deferred package dependencies become authorized externalRequirements. No
+undeclared type enum or UUID fallback; future registered CONFIG types use the same mechanism.
+
+Manifest fields are CLOSED: formatVersion, selection, types(type→{schemaId,schemaHash}),
+items(type,key,file), externalRequirements(type,key), files(path,bytes,sha256), annotations.
+No tenant/source-instance UUID, timestamps, aggregate digest or own-file metadata is portable.
+Data inventory excludes config-tree.json; aggregate digest INCLUDES it once. Manifest-only is
+semantic empty export, not an empty frame. API id==attributes.digest. Files are complete UTF8
+texts including manifest, sorted unsigned UTF8 path bytes, bytes count actual UTF8 octets;
+raw sidecars preserve CRLF/empty strings. Generic JSON Schema cannot enforce cross-file byte
+counts/digests, exact inventory, uniqueness/case-fold/prefix collisions, graph closure or
+annotation resolution: the production strict codec MUST, before response/CLI publication.
+
+Digest: SHA256(exact ASCII `kn-config-tree` NUL `v1` NUL, BE-u64 filecount, then per sorted file
+BE-u64 path-byte-length/pathbytes + BE-u64 content-byte-length/contentbytes). Hash raw bytes,
+not hashes/hex or JSON:API wrapper. No normalization, newline conversion, locale ordering,
+second decoding or checked-integer overflow. The copied20-export-codec-vectors.json is BYTE
+IDENTICAL to approved Dev224: its digest vectors prove hash framing ONLY, not semantic trees.
+20-sidecar-hash-vectors.json separately binds ASCII `kn-config-sidecar` NUL `v1` NUL then three
+BE-u64-length/UTF8 fields(type,key,pointer). No hashed natural item key substitutes.
+
+Paths follow approved `<type>/k~<key>.json`, maximal180-byte encoded token chunks and
+`<type>/k~<chunk1>/.../k~<chunkN>/item.json`, every chunk prefixed, max8192 ASCII bytes/64chunks.
+Only lowercase ASCII/digits/_/- stay literal in keys; every other UTF8 byte uppercase%HH;
+never split an escape, normalize Unicode or permit a device/traversal alias. Type directories
+also need reserved-name validation. Env leaf `environments/e~<label>.json`, label lowercase
+`[a-z][a-z0-9-]{0,62}`. Sidecars `sidecars/s~<64lowerhex>.EXT`, EXT lowercasealnum1..12.
+The coarse wire path regex alone is NOT canonical-path or filesystem admission.
+
+FieldSpec.sidecar:{extension} and generated x-kn-sidecar use the SAME bounded annotation.
+Only resolved authored string values externalize, ALWAYS including empty; actual null is not
+a string. Core owns actual template html→html/text→txt and formula.expression→formula producer
+annotations plus generated-schema conformance in the same implementation change; current
+unmodified generated config types do not falsely claim that producer already exists. No
+per-type exporter switch, content-length heuristic, rendered template/Cedar or future engine.
+Schema-from/conditional branches are resolved on ORIGINAL logical values. First extract
+outermost x-kn-env preserving root/array/property presence, then sidecar externalization;
+literal marker-shaped data outside the declared plan remains data. Hydrate exact existing
+positions once, restore env before sidecars inside it, never invent array slots/object paths
+or recursively interpret restored marker-shaped authored JSON.
+
+Annotation {type,key,pointer,kind:'env'|'sidecar',schemaHash,resolvedSources,sidecarPath?} is
+closed. sidecarPath exists IFF kind=sidecar. Both kinds at one pointer are allowed in env→
+sidecar order, same-kind duplicates refuse. schemaHash is DISTINCT from static08 types[type]
+.schemaHash: SHA256 over08 canonical compact {typeSchemaHash,resolvedSources}. Sources contain
+closed(type,key,pointer,schemaHash,contentHash) entries sorted unsigned UTF8 tuple, complete
+same-snapshot bounded transitive closure, no duplicates/cycles/unauthorized source; contentHash
+hashes canonical logical source JSON. Rehydrate then validate08 logical schema/natural key,
+recompute the identical effective hash and plan; changing source annotations cannot reuse an
+old plan. No raw server-only data or UUID lookup fallback. No change to08 top-level null elision.
+
+Eight `export.*` platform-only definitions are published in `packages/core/platform/setting-definitions.json`
+with a Core manifest namespace excerpt (not an invented system module or replacement full manifest); they
+match approved20 minimum/default/ceiling exactly and introduce no authority. Runtime must
+count bounded source/graph/schema/item/file work and final JSON-escaped response, not fetch_all
+then truncate; limit failures503 EXPORT_LIMIT_EXCEEDED with only safe limit key. Typed errors
+also include422 unresolved-reference/path and403 incomplete-visibility, never hidden labels
+or partial files. New definitions/Protocol do not claim current Core runtime reads them.
+
+The CLI must verify whole file set before ONE exclusive same-volume native publication,
+using anchored handles/private container+inner tree and identity-safe cleanup. Linux/macOS/
+Windows remain REQUIRED; NEW safe Windows capability/dependency work and native race/flush/
+reparse/long-path/ambiguous-outcome proof are pending. No existing-destination replacement,
+path-joined fallback, recursive cleanup of substituted path, secret args or retry of ambiguous
+publication. SDK purpose-scoped RO-RR/no-query-before-utility-guards/current-field authority
+and universal all-writer/destructive ACCESS EXCLUSIVE prefix remain mandatory prerequisites;
+these wire schemas do not implement or dilute X01–X12/PG/PgBouncer/pool1/deployed proofs.

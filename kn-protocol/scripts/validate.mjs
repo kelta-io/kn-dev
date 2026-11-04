@@ -262,7 +262,8 @@ for (const file of walk(packagesDir, (p) => p.endsWith('/routes.json'))) {
     routeIds.add(route.id)
   }
 }
-for (const file of walk(packagesDir, (p) => p.endsWith('/platform/setting-definitions.json'))) {
+// Core-owned and module-owned package examples use the same definition/namespace contract.
+for (const file of walk(join(root, 'packages'), (p) => p.endsWith('/platform/setting-definitions.json'))) {
   counts.packageFiles++
   const doc = readData(file)
   const manifest = readData(join(dirname(dirname(file)), 'package.json'))
