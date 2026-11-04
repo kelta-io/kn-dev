@@ -120,7 +120,7 @@ fn reload_diagnostics_redact_known_values_opaque_runs_and_policy_text() {
     assert!(redact_diagnostic(&"a ".repeat(1000), &[]).chars().count() <= 512);
 }
 
-fn redacted_core_errors(serve: &mut Serve, secrets: &[&str]) -> Vec<String> {
+fn redacted_follower_errors(serve: &mut Serve, secrets: &[&str]) -> Vec<String> {
     let _ = serve.authorization_diagnostics();
     serve
         .seen
@@ -129,12 +129,19 @@ fn redacted_core_errors(serve: &mut Serve, secrets: &[&str]) -> Vec<String> {
         .filter_map(|line| {
             let value: Value = serde_json::from_str(line).ok()?;
             let fields = value.get("fields").unwrap_or(&value);
-            if fields.get("consumer")?.as_str()? != "core-config"
-                || fields.get("message")?.as_str()? != "broadcast handler failed; it reloads next"
-            {
+            let message = fields.get("message")?.as_str()?;
+            if !matches!(
+                message,
+                "broadcast handler failed; it reloads next"
+                    | "broadcast consumer recreates itself"
+                    | "config backstop reload failed; the next one retries"
+            ) {
                 return None;
             }
-            let error = fields.get("error")?.as_str()?;
+            // Include both followers: the empty Core-only list did not identify which
+            // lifecycle transition closed admission. Export only bounded/redacted causes.
+            let consumer = fields.get("consumer").and_then(Value::as_str).unwrap_or("backstop");
+            let error = fields.get("error").or_else(|| fields.get("why"))?.as_str()?;
             let mut known = secrets.to_vec();
             known.extend([
                 common::ADMIN_PASSWORD,
@@ -146,7 +153,7 @@ fn redacted_core_errors(serve: &mut Serve, secrets: &[&str]) -> Vec<String> {
                 "later-one",
                 "later-two",
             ]);
-            Some(redact_diagnostic(error, &known))
+            Some(redact_diagnostic(&format!("{consumer}: {message}: {error}"), &known))
         })
         .take(5)
         .collect()
@@ -269,11 +276,11 @@ async fn new_tenants_converge_without_stranding_existing_admin_authorization(
         }
         assert!(
             Instant::now() < deadline,
-            "live tenant authorization did not converge: Core statuses={statuses:?}, admin={admin}; first={:?}; second={:?}; first Core={:?}; second Core={:?}",
+            "live tenant authorization did not converge: Core statuses={statuses:?}, admin={admin}; first={:?}; second={:?}; first follower={:?}; second follower={:?}",
             closed_causes(&mut first),
             closed_causes(&mut second),
-            redacted_core_errors(&mut first, &[&access, &token, &url]),
-            redacted_core_errors(&mut second, &[&access, &token, &url]),
+            redacted_follower_errors(&mut first, &[&access, &token, &url]),
+            redacted_follower_errors(&mut second, &[&access, &token, &url]),
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
