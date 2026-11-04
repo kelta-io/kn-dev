@@ -98,11 +98,13 @@ The shared UI defaults to a compact enterprise workbench: 13px working text, 32p
 
 ## Phase 2 SDK entries
 
-The shared SDK subdirectory packages use exact source `87fcedca6204835629a93376805e1a70b2578e0c`,
-including the required formula peer, shared draft-capable FormulaEditor and computed-value display/readonly/diagnostics. All four packages (ui, blocks,
-sdk and formula) use this one source. The prior private Node candidate remains an older
-cohort and must be rebuilt for final integration. This prerequisite does not yet add the editor
-to field setup.
+All four shared SDK subdirectory packages (ui, blocks, sdk and formula) use exact source
+`d2c4e3a941fe43c236ebd6265bc39b0aec3a7cf6`, including the formula peer, shared FormulaEditor and
+computed-value display/readonly/diagnostics. Its shipped WASM is verified against Core
+`4970ac4bbabed6e16631aac14dc1ed0b91921486`. Each candidate needs a new clean installed Node
+archive for this exact SDK source; an older archive cannot qualify the current cohort.
+The current69-component repair cohort is separate from the unfinished71-component
+invitation/reset cohort.
 The frozen lock's importer, package and nested peer identities all use the same SDK commit.
 
 The main-only manual `source-candidate.yml` caller pins the shared publisher workflow and
@@ -116,8 +118,8 @@ Import client/types/helpers from `@kn/sdk`; context/hooks and `recordKeys` from 
 `useCollectionDefinition` replaces `useCollectionSchema`. Both SDK entries have host facades;
 the setup MFE takes the React entry from the import map so its context matches the host.
 All four SDK package dependencies use one exact source commit until a tested release cohort
-replaces these pins. Larger coherent milestones may be tagged and released after their
-integration tests pass (Craig’s updated 2026-11-03 instruction).
+replaces these pins. All new version tags and releases remain held until whole Phase2
+completion and its complete cumulative gate twice on both topologies.
 The opt-in sibling SDK preview aliases both entries explicitly.
 
 React record hooks take structured `CollectionQuery` inputs and preserve generated record/write
