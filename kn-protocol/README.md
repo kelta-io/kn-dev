@@ -93,7 +93,7 @@ Built so far:
 | `openapi/identity/internal.yaml` | `GET /internal/jwks` on kn-identity's internal listener, the edge's key feed (spec p1/10 X8); `KN_INTERNAL_TOKEN` |
 | `errors.yaml` | The error catalog (`schemas/errors/error-catalog.v1.schema.json`): codes, field-error constraints and `meta` keys, each with the slice that added it, and `notServed`: today's codes Kelta Next never answers |
 | `asyncapi/realtime.v1.yaml` | The realtime socket `/{slug}/ws/realtime` (spec p2/02): the handshake (the subprotocol `kn.realtime.v1`; the token as the `kn.bearer.<token>` subprotocol entry or in `Authorization`, never both, never in the URL; the edge's refusals), the messages, authorization and delivery rules, liveness and the close codes. External contract: a change needs Craig |
-| `schemas/realtime/realtime-client-message.v1.schema.json`, `realtime-server-message.v1.schema.json` | The socket's messages (spec p2/02), each named by its `type`: `subscribe`, `unsubscribe`; `subscribed`, `unsubscribed`, `error` (`code`, `detail`, `collection`), `record.changed` (no record data) and `resync` |
+| `schemas/realtime/realtime-client-message.v1.schema.json`, `realtime-server-message.v1.schema.json` | The socket's messages (spec p2/02), each named by its `type`: `subscribe`, `unsubscribe`; `subscribed`, `unsubscribed`, `error` (`code`, `detail`, `collection`), `record.changed` (no record data) and `resync`; P2/29 adds closed `view.subscribe`/`view.unsubscribe` requests and `view.subscribed`, `view.invalidated`, `view.denied`, `view.unavailable` lease frames. No definition or record payload; every close requires a fresh admitted view before repaint |
 | `asyncapi/internal.v1.yaml` | Internal NATS subjects, headers (`Kelta-Outbox-Seq` included) and delivery guarantees, and the `KN_REVOCATIONS` markers kn-identity's own outbox relay publishes (`Nats-TTL`; spec p1/09b) and core's (`pat.`, spec p2/01). None is public |
 
 `npm ci && npm run check` validates every schema, its embedded examples, the event catalog and its
@@ -194,3 +194,16 @@ P2/17 invitation/reset contracts are published in `schemas/identity`,
 `schemas/internal/identity-security.v1.schema.json` and `openapi/internal/identity-security.yaml`.
 Their runtime implementation and deployed acceptance are tracked separately in kn-dev;
 contract validation does not establish mail delivery or Phase 2 completion.
+
+## P2/29 view-watch contract foundation
+
+The approved view-runtime design adds typed, independently authorized view watches to the existing
+OIDC-only realtime socket. UUID lease identities and exact positive signed-i64 decimal sequences
+are invalidation bindings, never authorization capabilities. All invalidation reasons, unavailable
+admission, disconnect and credential loss close the rendering gate and retire old completions.
+The client must obtain both a fresh watch and fresh fenced HTTP admission before displaying a view.
+
+This repository defines the wire grammar and generated TypeScript types. Core hub registration,
+SDK/Shell runtime handling and G01–G20 native/deployed proofs remain implementation work. Legacy
+collection messages retain their behavior; an old server without view-watch support cannot safely
+serve live views. No tags/releases are created by this contract change.

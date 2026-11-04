@@ -747,20 +747,20 @@ export type FilterOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnul
 /**
  * Realtime client message v1
  *
- * A message a client sends on the realtime socket `/{slug}/ws/realtime` with the subprotocol `kn.realtime.v1` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame, named by its `type`. The server ignores members it does not know. A frame that is not a JSON object is answered with an `error` of code `INVALID_MESSAGE` (`Message must be a JSON object`); a missing or non-string `type` with `Member type must be a string`; a `subscribe` or `unsubscribe` whose `collection` is missing, not a string or empty with `Member collection must be a non-empty string`; any other `type` with `UNKNOWN_TYPE` (`Unknown message type: <type>`). A binary frame closes the socket with 1003; a frame over `realtime.socket.max-message-bytes` with 1009.
+ * A message a client sends on the realtime socket `/{slug}/ws/realtime` with the subprotocol `kn.realtime.v1` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame, named by its `type`. The server ignores members it does not know. A frame that is not a JSON object is answered with an `error` of code `INVALID_MESSAGE` (`Message must be a JSON object`); a missing or non-string `type` with `Member type must be a string`; a `subscribe` or `unsubscribe` whose `collection` is missing, not a string or empty with `Member collection must be a non-empty string`; any other `type` with `UNKNOWN_TYPE` (`Unknown message type: <type>`). A binary frame closes the socket with 1003; a frame over `realtime.socket.max-message-bytes` with 1009. P2/29 adds closed view.subscribe and view.unsubscribe frames; only the existing collection frames ignore unknown members. View watches require current OIDC socket authority and fresh fenced per-view admission, not collection or setup permission. Unknown/unsupported view-watch capability leaves the view unavailable; never fall back to polling or a cached tree.
  *
  * Source: `schemas/realtime/realtime-client-message.v1.schema.json`.
  */
-export type RealtimeClientMessage = (RealtimeClientMessageSubscribe | RealtimeClientMessageUnsubscribe);
+export type RealtimeClientMessage = (RealtimeClientMessageSubscribe | RealtimeClientMessageUnsubscribe | RealtimeClientMessageViewSubscribe | RealtimeClientMessageViewUnsubscribe);
 
 /**
  * Realtime server message v1
  *
- * A message the server sends on the realtime socket `/{slug}/ws/realtime` with the subprotocol `kn.realtime.v1` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame, named by its `type`. Events carry no record data (spec p2/02 C2): a client refetches what it shows (invalidation only). New members and new `type` values may be added within v1; a client ignores members and `type` values it does not know.
+ * A message the server sends on the realtime socket `/{slug}/ws/realtime` with the subprotocol `kn.realtime.v1` (spec p2/02; AsyncAPI `asyncapi/realtime.v1.yaml`): one JSON object per WebSocket text frame, named by its `type`. Events carry no record data (spec p2/02 C2): a client refetches what it shows (invalidation only). New members and new `type` values may be added within v1; a client ignores members and `type` values it does not know. P2/29 view-watch frames are closed, invalidation-only and contain no view or record payload. Every invalidation reason and view.unavailable closes the gate; old collection resync also closes all view gates. Socket close/token expiry/revocation clears views immediately. A fresh subscription ID, watch generation and fresh fenced HTTP render are required before repaint.
  *
  * Source: `schemas/realtime/realtime-server-message.v1.schema.json`.
  */
-export type RealtimeServerMessage = (RealtimeServerMessageSubscribed | RealtimeServerMessageUnsubscribed | RealtimeServerMessageError | RealtimeServerMessageRecordChanged | RealtimeServerMessageResync);
+export type RealtimeServerMessage = (RealtimeServerMessageSubscribed | RealtimeServerMessageUnsubscribed | RealtimeServerMessageError | RealtimeServerMessageRecordChanged | RealtimeServerMessageResync | RealtimeServerMessageViewSubscribed | RealtimeServerMessageViewInvalidated | RealtimeServerMessageViewDenied | RealtimeServerMessageViewUnavailable);
 
 /**
  * Personal access token v1 (the personal-access-tokens resource)
@@ -1913,6 +1913,30 @@ export type RealtimeClientMessageUnsubscribe = {
   [key: string]: unknown;
 };
 
+/** Source: `schemas/realtime/realtime-client-message.v1.schema.json#/$defs/viewWatchId`. */
+export type RealtimeClientMessageViewWatchId = string;
+
+/**
+ * Request a current authorized watch by view natural key. subscriptionId is fresh for every admission attempt and must not be reused within this socket. Register the closed watch before fenced current admission; acknowledge only after serialized epoch revalidation. Record and view watches share the existing subscription/byte ceilings. No title, definition or record data is returned.
+ *
+ * Source: `schemas/realtime/realtime-client-message.v1.schema.json#/$defs/viewSubscribe`.
+ */
+export type RealtimeClientMessageViewSubscribe = {
+  type: "view.subscribe";
+  subscriptionId: RealtimeClientMessageViewWatchId;
+  view: string;
+};
+
+/**
+ * Retire this watch. Unknown or already retired IDs are harmless; no separate acknowledgment is emitted. The client retires the ID and clears pending work immediately, ignoring all later frames/completions for it.
+ *
+ * Source: `schemas/realtime/realtime-client-message.v1.schema.json#/$defs/viewUnsubscribe`.
+ */
+export type RealtimeClientMessageViewUnsubscribe = {
+  type: "view.unsubscribe";
+  subscriptionId: RealtimeClientMessageViewWatchId;
+};
+
 /** Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/collection`. */
 export type RealtimeServerMessageCollection = string;
 
@@ -1964,6 +1988,66 @@ export type RealtimeServerMessageRecordChanged = {
  */
 export type RealtimeServerMessageResync = {
   type: "resync";
+};
+
+/** Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/viewWatchId`. */
+export type RealtimeServerMessageViewWatchId = string;
+
+/**
+ * Canonical positive decimal integer through signed-i64 maximum, compared without lossy JavaScript-number coercion. Monotone per watch; overflow closes/restarts admission rather than wrapping. Not a permission or bearer capability.
+ *
+ * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/viewWatchSequence`.
+ */
+export type RealtimeServerMessageViewWatchSequence = string;
+
+/**
+ * The watch is registered and admitted under current socket and fenced view authority. Before first paint the client must bind this fresh lease to a fresh admitted HTTP render; the lease is not a cached definition or capability.
+ *
+ * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/viewSubscribed`.
+ */
+export type RealtimeServerMessageViewSubscribed = {
+  type: "view.subscribed";
+  subscriptionId: RealtimeServerMessageViewWatchId;
+  watchGeneration: RealtimeServerMessageViewWatchId;
+  sequence: RealtimeServerMessageViewWatchSequence;
+};
+
+/**
+ * Every reason closes the rendering gate. Retire the subscription ID, cancel obsolete reads/actions, clear tree/state/dialogs and ignore old completions before scheduling a fresh watch and admitted render. Refresh is never permission to keep a forbidden or stale tree visible.
+ *
+ * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/viewInvalidated`.
+ */
+export type RealtimeServerMessageViewInvalidated = {
+  type: "view.invalidated";
+  subscriptionId: RealtimeServerMessageViewWatchId;
+  watchGeneration: RealtimeServerMessageViewWatchId;
+  sequence: RealtimeServerMessageViewWatchSequence;
+  reason: "refresh" | "access" | "resync";
+};
+
+/**
+ * Identical denial for missing, foreign, inactive, unpublished and stable permission-denied views. Close and clear all content; do not reveal title, restriction or protected-target facts. Fresh unusable authorization remains unavailable, not a stable denial.
+ *
+ * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/viewDenied`.
+ */
+export type RealtimeServerMessageViewDenied = {
+  type: "view.denied";
+  subscriptionId: RealtimeServerMessageViewWatchId;
+  watchGeneration: RealtimeServerMessageViewWatchId;
+  sequence: RealtimeServerMessageViewWatchSequence;
+  code: "VIEW_NOT_FOUND";
+};
+
+/**
+ * Admission cannot prove a usable current snapshot, lifecycle lost synchronization or the view exceeds current bounds. Close and clear all content and require fresh watch plus HTTP admission before display; no polling, request-fill grace or last-good fallback.
+ *
+ * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/viewUnavailable`.
+ */
+export type RealtimeServerMessageViewUnavailable = {
+  type: "view.unavailable";
+  subscriptionId: RealtimeServerMessageViewWatchId;
+  watchGeneration: RealtimeServerMessageViewWatchId;
+  sequence: RealtimeServerMessageViewWatchSequence;
 };
 
 /**

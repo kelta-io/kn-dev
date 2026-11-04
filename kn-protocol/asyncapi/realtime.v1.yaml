@@ -38,6 +38,26 @@ info:
     collection when its `subscribed` reply arrives. `resync` asks for the same refetch without
     a reconnect.
 
+    **View watches (P2/29).** Closed `view.subscribe`/`view.unsubscribe` frames use a fresh
+    nonnil canonical UUID subscriptionId per admission attempt. A watch is provisionally
+    registered CLOSED before current fenced view admission, then acknowledged only after
+    serialized scope/follower epoch revalidation. Current OIDC socket credential authority
+    remains mandatory; a live DB subject never revives a revoked credential. Record and view
+    holds count together against existing socket subscription/byte ceilings.
+
+    `view.subscribed` binds a server-owned nonnil UUID watchGeneration and positive decimal
+    signed-i64 sequence. Sequences increase per lease without wrapping; IDs are never bearer
+    capabilities. All `view.invalidated` reasons (`refresh`, `access`, `resync`), `view.denied`,
+    `view.unavailable`, legacy `resync`, disconnect and credential loss close the rendering gate.
+    Retire the old subscription ID, abort pending work and clear the tree/state/dialogs before
+    any repaint. Ignore retired IDs and late completions. Reopening requires a fresh watch and
+    fresh fenced HTTP render; unsupported/unknown view-watch capability stays unavailable.
+    No fallback polling, collection subscription to admin metadata, request-fill grace or
+    last-good tree is permitted. Unknown/missing and stable access-denied views share only
+    `VIEW_NOT_FOUND`; unusable current authorization is `view.unavailable`. Frames never carry
+    title, definition, records, permissions, credentials or raw error details. Unsubscribe
+    retires the lease without an acknowledgment; unknown/retired IDs are harmless.
+
     **Liveness.** The server pings every `realtime.socket.ping-interval-ms` (30 s) and drops a
     socket that answered no ping for two intervals.
 
@@ -77,6 +97,10 @@ channels:
         $ref: '#/components/messages/subscribe'
       unsubscribe:
         $ref: '#/components/messages/unsubscribe'
+      viewSubscribe:
+        $ref: '#/components/messages/viewSubscribe'
+      viewUnsubscribe:
+        $ref: '#/components/messages/viewUnsubscribe'
       serverMessage:
         $ref: '#/components/messages/serverMessage'
     bindings:
@@ -102,14 +126,16 @@ operations:
     messages:
       - $ref: '#/channels/realtime/messages/subscribe'
       - $ref: '#/channels/realtime/messages/unsubscribe'
-    description: The client subscribes to or unsubscribes from a collection's changes.
+      - $ref: '#/channels/realtime/messages/viewSubscribe'
+      - $ref: '#/channels/realtime/messages/viewUnsubscribe'
+    description: The client manages collection subscriptions and independently authorized view watches.
   receiveServerMessage:
     action: receive
     channel:
       $ref: '#/channels/realtime'
     messages:
       - $ref: '#/channels/realtime/messages/serverMessage'
-    description: Replies, errors, `record.changed` and `resync`.
+    description: Replies, errors, record invalidations and closed view-watch lease invalidations.
 components:
   messages:
     subscribe:
@@ -122,8 +148,18 @@ components:
       title: unsubscribe
       payload:
         $ref: '../schemas/realtime/realtime-client-message.v1.schema.json#/$defs/unsubscribe'
+    viewSubscribe:
+      name: view.subscribe
+      title: Request a current authorized view watch
+      payload:
+        $ref: '../schemas/realtime/realtime-client-message.v1.schema.json#/$defs/viewSubscribe'
+    viewUnsubscribe:
+      name: view.unsubscribe
+      title: Retire a view watch
+      payload:
+        $ref: '../schemas/realtime/realtime-client-message.v1.schema.json#/$defs/viewUnsubscribe'
     serverMessage:
       name: serverMessage
-      title: subscribed, unsubscribed, error, record.changed, resync
+      title: Collection messages and view.subscribed, view.invalidated, view.denied, view.unavailable
       payload:
         $ref: '../schemas/realtime/realtime-server-message.v1.schema.json'
