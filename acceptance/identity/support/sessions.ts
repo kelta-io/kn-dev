@@ -569,6 +569,8 @@ export interface CreatedTenant {
   readonly slug: string;
   readonly adminUserId: string;
   readonly adminEmail: string;
+  readonly adminIdentityWorkId?: string;
+  readonly adminIdentityWorkGeneration?: string;
 }
 
 /** Creates a tenant through the platform tenant API (spec 06), as ../../api/support/tenancy.ts does. */
@@ -582,7 +584,10 @@ export async function createTenant(request: APIRequestContext, api: ApiClient): 
   const data = isRecord(result.body.data) ? result.body.data : {};
   const meta = isRecord(result.body.meta) ? result.body.meta : {};
   expect(typeof meta.adminUserId, JSON.stringify(result.body)).toBe('string');
-  return { id: String(data.id), slug, adminUserId: String(meta.adminUserId), adminEmail };
+  const work = isRecord(meta.adminIdentityWork) ? meta.adminIdentityWork : {};
+  return { id: String(data.id), slug, adminUserId: String(meta.adminUserId), adminEmail,
+    adminIdentityWorkId: typeof work.id === 'string' ? work.id : undefined,
+    adminIdentityWorkGeneration: typeof work.subjectGeneration === 'string' ? work.subjectGeneration : undefined };
 }
 
 export async function setTenantStatus(request: APIRequestContext, api: ApiClient, id: string, status: string): Promise<ApiResult> {

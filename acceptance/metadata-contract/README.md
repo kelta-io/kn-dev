@@ -122,3 +122,7 @@ roundtrip was run. Filename/sidecar/overlay codec vectors, current-authority coh
 limits and filesystem publication still need technical contract review.31 owns apply/roundtrip,
 36 bundles/download UI,37 managed-checkout/Git workflow. Do not map all packages inventory jobs
 to complete because these draft cases exist.
+Positive metadata builders and collection-schema fixture setup use a five-second owned-definition
+GET barrier between collection/field writes, matching exact UUIDs and names. Transient
+fail-closed 403/404/503 may be polled only here; writes and assertion reads are never retried.
+The exported collection-schema `createField` remains immediate for schemaHash assertions.

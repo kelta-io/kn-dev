@@ -1,3 +1,4 @@
+import { waitForOwnedDefinition } from '../../support/owned-definition';
 /**
  * P2.08 — one builder per writable config type (kn-dev spec p2/08 → Adding a config type, step
  * 4). A builder prepares what a valid create of its type needs (the items it references) and
@@ -22,13 +23,20 @@ export interface Builder {
   prepare(request: APIRequestContext): Promise<Prepared | null>;
 }
 
+const ownedCollections = new WeakMap<APIRequestContext, Map<string, { id: string; name: string; fields: Record<string, string> }>>();
+
 /** POST /api/collections with a new user collection; returns its id. */
 export async function createCollection(request: APIRequestContext, name = uniqueName()): Promise<string> {
   const created = await call(request, 'POST', '/api/collections', {
     data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } },
   });
   expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
-  return resourceOf(created).id;
+  const id = resourceOf(created).id;
+  const owned = { id, name, fields: {} };
+  if (!ownedCollections.has(request)) ownedCollections.set(request, new Map());
+  ownedCollections.get(request)!.set(id, owned);
+  await waitForOwnedDefinition((path, timeout) => call(request, 'GET', path, undefined, undefined, timeout), owned);
+  return id;
 }
 
 /** POST /api/fields on `collectionId`; returns its id. */
@@ -38,6 +46,8 @@ export async function createField(
   attributes: Record<string, unknown>,
   relationships?: Record<string, unknown>,
 ): Promise<string> {
+  const owned = ownedCollections.get(request)?.get(collectionId);
+  if (!owned) throw new Error('createField requires a collection owned by this fixture');
   // `type` is the attribute `fieldType` and `collectionId` a relationship (spec p2/40 D6, A4).
   const { type: fieldType, ...rest } = attributes;
   const data: Record<string, unknown> = {
@@ -47,7 +57,10 @@ export async function createField(
   };
   const created = await call(request, 'POST', '/api/fields', { data });
   expect(created.status, `create field ${String(attributes.name)}: ${show(created)}`).toBe(201);
-  return resourceOf(created).id;
+  const id = resourceOf(created).id;
+  owned.fields[String(attributes.name)] = id;
+  await waitForOwnedDefinition((path, timeout) => call(request, 'GET', path, undefined, undefined, timeout), owned, owned.fields);
+  return id;
 }
 
 /** Deletes a collection, confirmed; any status is accepted (cleanup). */
