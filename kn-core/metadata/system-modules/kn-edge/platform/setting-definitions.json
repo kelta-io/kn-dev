@@ -110,7 +110,7 @@
     {
       "key": "edge.pat.cache-ttl-seconds",
       "label": "PAT cache TTL",
-      "description": "How long the edge caches a personal access token read from core (spec p2/01 → Edge). A revocation marker evicts an entry at once. Its maximum plus edge.internal-call.timeout-ms stays below KN_REVOCATIONS' max_age, so a marker outlives every cached entry.",
+      "description": "How long the edge caches a personal access token read from core (spec p2/01 \u2192 Edge). A revocation marker evicts an entry at once. Its maximum plus edge.internal-call.timeout-ms stays below KN_REVOCATIONS' max_age, so a marker outlives every cached entry.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -126,7 +126,7 @@
     {
       "key": "edge.pat.negative-ttl-seconds",
       "label": "PAT cache negative TTL",
-      "description": "How long the edge caches core's 404 for a personal access token (spec p2/01 → Edge).",
+      "description": "How long the edge caches core's 404 for a personal access token (spec p2/01 \u2192 Edge).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -142,7 +142,7 @@
     {
       "key": "edge.pat.cache-max-entries",
       "label": "PAT cache capacity",
-      "description": "The most personal access tokens the edge caches (spec p2/01 → Edge).",
+      "description": "The most personal access tokens the edge caches (spec p2/01 \u2192 Edge).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -158,7 +158,7 @@
     {
       "key": "edge.pat.last-used-window-seconds",
       "label": "PAT last-used window",
-      "description": "How often the edge reports the personal access tokens it admitted, in one batched POST /internal/pats/last-used (spec p2/01 → Edge, C11). A changed value applies at once.",
+      "description": "How often the edge reports the personal access tokens it admitted, in one batched POST /internal/pats/last-used (spec p2/01 \u2192 Edge, C11). A changed value applies at once.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -174,7 +174,7 @@
     {
       "key": "edge.pat.last-used-max-tokens",
       "label": "PAT last-used batch size",
-      "description": "The most tokens one last-used report carries; a larger window is sent in several calls (spec p2/01 → Edge).",
+      "description": "The most tokens one last-used report carries; a larger window is sent in several calls (spec p2/01 \u2192 Edge).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -190,7 +190,7 @@
     {
       "key": "edge.quota.usage-window-seconds",
       "label": "Quota usage window",
-      "description": "How often the edge reports the API calls it forwarded per tenant and UTC day, in batched POST /internal/quota-usage calls (spec p2/06 → Usage). A changed value applies at once.",
+      "description": "How often the edge reports the API calls it forwarded per tenant and UTC day, in batched POST /internal/quota-usage calls (spec p2/06 \u2192 Usage). A changed value applies at once.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -685,7 +685,7 @@
     {
       "key": "edge.audit.coalesce-seconds",
       "label": "Audit coalescing window",
-      "description": "How long the edge folds repeats of one access.denied event (same tenant, user or client address, route and permission) into the first one; the window's last event carries the count (spec p2/11 → Coalescing). A changed value applies to windows opened after it.",
+      "description": "How long the edge folds repeats of one access.denied event (same tenant, user or client address, route and permission) into the first one; the window's last event carries the count (spec p2/11 \u2192 Coalescing). A changed value applies to windows opened after it.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -701,7 +701,7 @@
     {
       "key": "edge.audit.flush-ms",
       "label": "Audit report interval",
-      "description": "How often the edge sends its buffered audit events to core in one POST /internal/audit-events (spec p2/11 → Edge reports). A changed value applies at once.",
+      "description": "How often the edge sends its buffered audit events to core in one POST /internal/audit-events (spec p2/11 \u2192 Edge reports). A changed value applies at once.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -717,7 +717,7 @@
     {
       "key": "edge.audit.batch-max",
       "label": "Audit report batch size",
-      "description": "The most audit events in one report; a full batch is sent at once (spec p2/11 → Edge reports).",
+      "description": "The most audit events in one report; a full batch is sent at once (spec p2/11 \u2192 Edge reports).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -733,7 +733,7 @@
     {
       "key": "edge.audit.buffer-max",
       "label": "Audit report buffer",
-      "description": "The most audit events the edge holds while core does not answer; a denial that finds the buffer full is dropped and counted (kn_edge_audit_dropped_total, spec p2/11 → Edge reports).",
+      "description": "The most audit events the edge holds while core does not answer; a denial that finds the buffer full is dropped and counted (kn_edge_audit_dropped_total, spec p2/11 \u2192 Edge reports).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -772,6 +772,22 @@
         "maximum": 300
       },
       "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.tenant-policies.retry-delay-ms",
+      "label": "Tenant policy catch-up retry delay",
+      "description": "Delay between tenant-policy503 catch-up reads inside one existing bounded internal-call deadline. No request-side fetch, stale fallback or extended timeout. Other failures do not retry.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 25,
       "allowedScopes": [
         "platform"
       ],

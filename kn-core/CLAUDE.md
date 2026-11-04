@@ -575,3 +575,7 @@ checks. Full startup/reload/loss recovery always reload and compile. The install
 sound only because Pipeline/Loader compiler-input writes transactionally bump authz_revision;
 never replace this with a row event version or compiler-input-hash memo of served metadata.
 See docs/authorization.md and authz_it/lifecycle_builds.rs for the event-storm/catch-up proof.
+
+The vendored kn-edge settings catalog includes the P2/14 bounded tenant-policy catch-up
+retry delay from Protocol75/Edge29. Core must seed it so operators can change it through
+the ordinary platform settings API; Edge fallback alone does not establish configurability.
