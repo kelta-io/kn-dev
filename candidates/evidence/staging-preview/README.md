@@ -54,6 +54,6 @@ operator to resume with their new password; no password was requested in chat.
 
 **Not yet established:** completed browser sign-in/admin use, staging SMTP configuration
 or a delivered message, live new-tenant convergence, either twice-fresh topology pair, or
-the full Phase2 gate. Core's later metadata fix #93 and pending authorization fix #94 are
+the full Phase2 gate. Core's later metadata fix #93 and authorization fix #94 are
 not in this deployed graph. New source changes require refreshed linked consumers and
 exact-source qualification before claiming new integrated results.
