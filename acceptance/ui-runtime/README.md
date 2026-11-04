@@ -1,8 +1,8 @@
 # Declarative view-runtime acceptance — draft P2/29
 
-These are **unapproved draft contracts**, not evidence that P2/29 is built. See
-[the spec](../../specs/p2/29-view-runtime.md), especially open Q1–Q3 and technical security
-review blockers. All cases use `forSlice('p2/29')`; selecting the slice against an older
+Craig approved **Q1/Q2/Q3 on 2026-11-03**. These remain draft technical contracts, not evidence
+that P2/29 is Built. See [the spec](../../specs/p2/29-view-runtime.md) for the settled choices
+and independent security review, which remains OPEN. All cases use `forSlice('p2/29')`; selecting the slice against an older
 stack fails. No mocks, spinner-as-success, mutation retries or missing-env capability skips.
 
 This suite is intentionally outside Phase1 and the CLOSED implemented-platform cohort. Its
@@ -38,7 +38,7 @@ reads solely for themselves, while declared bounded controls may run to decide v
 Consumer visibility dependencies, control→consumer edges and source/enablement cycles are refused.
 
 The tests encode **recommended** JSON:API render/validation endpoints and definition grammar.
-Once product/security review resolves the contract, update schema/corpus and these fixtures
+Once technical/security review resolves the contract, update schema/corpus and these fixtures
 in the same reviewed change before implementation; do not patch fixtures to hide runtime bugs.
 Server/browser races, unknown-major rendering, exception boundaries, adapter invocation,
 static package view targets and major upgraders additionally require the precise internal and

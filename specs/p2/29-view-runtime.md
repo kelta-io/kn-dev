@@ -1,6 +1,6 @@
 # P2.29 — Authorized declarative view runtime
 
-> **Status:** Draft; product choices and independent security review OPEN. No runtime implementation or deployed acceptance claimed.
+> **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent security review OPEN. Not Built. No runtime implementation or deployed acceptance claimed.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev.
 > **Extractor:** invitation_spec_closure, 2026-11-03; this session has read the reference and MUST NOT implement Rust for this slice. **Implementer:** separate session, not assigned.
 > **Reference:** `kelta-io/kelta` `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
@@ -65,7 +65,7 @@ this slice cannot silently invent a second record-query API inside that block.
 | R17 | Validation and runtime enforce documented finite byte/node/depth/source/action/expression/query limits with bounded work. Boundary values accepted, over-limit rejected with413 or422 and exact pointer; no silent truncation, dropped sources or pagination widening. Runtime enforces limits again on skewed/malformed server data. |
 | R18 | View route targets compose with existing route permissions (intersection). This slice supplies a generic seeded custom-page entry and target schema/resolution; route administration, arbitrary route writes, external targets and live navigation editing remain33. Views do not add a second router or bypass shell boot. |
 
-## 3. Recommended concrete contract (DRAFT, depends on §5 approval)
+## 3. Concrete contract draft (product choices approved; technical/security review open)
 
 ### Metadata, admission and render
 
@@ -319,8 +319,8 @@ principal switch vs late source and late mutation response, conditional GET vs r
 Proposed major compatibility: retain old catalog key/major and compiled renderer; new breaking
 major gets a distinct key (for example generic `kn.section.v2`, not a tenant/app special case).
 Node's componentVersion records authored version; only same-major compatible descriptors may
-render it, never silently latest-major. Exact policy and storage of multi-major descriptors is
-Q3, still open. Pure packaged upgraders transform definition JSON only, bounded/no I/O/no eval;
+render it, never silently latest-major. Craig approved the distinct-key retained-major policy in Q3 on 2026-11-03. Exact protocol
+encoding and operational retained-major bounds remain technical review obligations. Pure packaged upgraders transform definition JSON only, bounded/no I/O/no eval;
 preview returns new definition+diagnostics, applying uses ordinary ui-views PATCH+If-Match,
 validated and recorded in history. Builder35 consumes this API, not a parallel migration engine.
 
@@ -339,16 +339,18 @@ Not ported: reference bare-envelope/whole-config duplication, arbitrary JS expre
 permissive unresolved-reference publish behavior, weak custom-page e2e accepting perpetual spinner.
 Evidence E1–E6; these are explicit behavior changes, not parity omissions hidden as success.
 
-## 5. Open product choices and review blockers
+## 5. Resolved product decisions and open technical/security review
 
-These are recommendations, NOT approvals. Do not implement runtime until settled and independent
-security review is recorded. Approved17 decisions are unrelated and are not reopened.
+Craig approved all three selected recommendations on **2026-11-03** via the async review
+response. These choices are settled and are not reopened. Independent security review remains
+OPEN; no runtime implementation or deployed acceptance is implied. This extractor remains
+prohibited from implementing Rust for29. Approved17 decisions are unchanged.
 
-| Question | Recommendation / reason | Alternative / consequence |
-|---|---|---|
-| Q1 Publishing and permission | Keep explicit draft/published+active and one optional existing system permission; unrestricted still authenticated. Render denied404; drafts unresolved allowed but cannot publish. This preserves reference jobs with minimal authority surface. | Per-view profile/role ACL model adds a new policy/config graph and revocation matrix; defer to a separately approved need. |
-| Q2 Extensibility/first deliverable | Ship collection+record reads and local/form actions now, typed registered module/service/flow invocation only when owning capability installed. Flow execution is explicit action, not on-load source. Every unsupported adapter is validation error when publishing and visible failclosed on skew. | Requiring all roadmap adapters before29 blocks34/35 on Phase4; auto flow-on-load creates mutation and authority ambiguity. Recommendation narrows delivery sequencing, not silently deleting jobs. |
-| Q3 Compatibility/upgrades | Preserve old majors by distinct component key and compiled implementation, explicit pure upgrade preview+ETag PATCH; no automatic persisted upgrades. | Versioned compound catalog identity would alter09 natural-key/reference design and require a broader protocol migration. Exact key/semver and retained-major operational budget need reviewer agreement. |
+| Decision | Approved choice / reason | Alternative not selected / technical consequence | Status |
+|---|---|---|---|
+| Q1 Publishing and permission | Keep explicit draft/published+active and one optional existing system permission; unrestricted still authenticated. Render denied404; drafts unresolved allowed but cannot publish. This preserves reference jobs with minimal authority surface. | Per-view profile/role ACL model adds a new policy/config graph and revocation matrix; defer to a separately approved need. | Approved by Craig, 2026-11-03 |
+| Q2 Extensibility/first deliverable | Ship collection+record reads and local/form actions now, typed registered module/service/flow invocation only when owning capability installed. Flow execution is explicit action, not on-load source. Every unsupported adapter is validation error when publishing and visible failclosed on skew. | Requiring all roadmap adapters before29 blocks34/35 on Phase4; auto flow-on-load creates mutation and authority ambiguity. Recommendation narrows delivery sequencing, not silently deleting jobs. | Approved by Craig, 2026-11-03 |
+| Q3 Compatibility/upgrades | Preserve old majors by distinct component key and compiled implementation, explicit pure upgrade preview+ETag PATCH; no automatic persisted upgrades. | Versioned compound catalog identity would alter09 natural-key/reference design and require a broader protocol migration. Exact key/semver and retained-major operational budget need reviewer agreement. | Approved by Craig, 2026-11-03 |
 
 Technical review closure needed before build: protocol JSON Schemas/OpenAPI/error registry and
 cross-language golden validation corpus; Core per-view admission on published raw/config reads
@@ -390,7 +392,7 @@ browser route mock can count as deployed authorization evidence.
 | R9,R10,R11,C3,C5 | `runtime.spec.ts`: typed-state event/visibility, explicit control-read enabled guard versus hidden consumer no-fetch, constant formula visibility, denied-source no data escalation; SDK cancellation/dependency-race suite required |
 | R12,R13 | `runtime.spec.ts`: keyboard state event action, no mount mutation, metadata URL/eval rejection in contracts |
 | R15,R18 | `runtime.spec.ts`: deep link/refresh stable node identities, keyboard/focus, dense responsive layout; packaged static view-target fixture needed before Built |
-| R16,C6 | catalog major coexistence/upgrader preview/concurrent apply: SDK/Core protocol golden and integration tests required before Built; blocked onQ3 |
+| R16,C6 | catalog major coexistence/upgrader preview/concurrent apply: SDK/Core protocol golden and integration tests required before Built; Q3 approved 2026-11-03; technical contracts/tests remain |
 
 Internal required tests (names are required implementation obligations, not existing tests):
 Core `view_render_denied_equals_missing`, `view_render_admission_snapshot_races`,

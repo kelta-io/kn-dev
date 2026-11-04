@@ -3168,7 +3168,7 @@
     - "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts"
   notes: |
     planned: slice p2/29
-    Draft contract and 40 unrun black-box cases: specs/p2/29-view-runtime.md; product and security review open, no runtime implementation or acceptance pass.
+    Draft contract and 40 unrun black-box cases: specs/p2/29-view-runtime.md; Q1/Q2/Q3 approved by Craig, 2026-11-03; independent security review open, no runtime implementation or acceptance pass.
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"
@@ -3189,7 +3189,7 @@
   notes: |
     Becomes a `ui-routes` row targeting a view.
     planned: slice p2/29
-    Draft contract and 40 unrun black-box cases: specs/p2/29-view-runtime.md; product and security review open, no runtime implementation or acceptance pass.
+    Draft contract and 40 unrun black-box cases: specs/p2/29-view-runtime.md; Q1/Q2/Q3 approved by Craig, 2026-11-03; independent security review open, no runtime implementation or acceptance pass.
 
 - id: core.ui-meta.translations
   name: "Tenant UI translations (i18n overlay)"

@@ -901,7 +901,8 @@ complete Phase 2 gate remains separate.
 
 ### Draft view-runtime contracts (P2/29)
 
-`acceptance/ui-runtime/` holds unapproved view admission/validation/browser cases. CI typechecks
+`acceptance/ui-runtime/` holds draft view admission/validation/browser cases; Craig approved
+Q1/Q2/Q3 on 2026-11-03, while independent security review remains open. CI typechecks
 and lists them; no implementation or deployed pass is implied. They are not in the closed
 implemented-platform cohort or its frozen identity. Read `specs/p2/29-view-runtime.md` for
 product Q1–Q3, protocol/security prerequisites, and the separate implementer boundary.
