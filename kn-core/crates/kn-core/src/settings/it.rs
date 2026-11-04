@@ -91,19 +91,12 @@ async fn pipeline(db: &Db, registry: &Arc<SystemCollectionRegistry>, settings: &
 }
 
 /// A new `PROFESSIONAL` tenant with core's package installed (as slice p1/06 will provision it).
-async fn add_tenant(tdb: &TestDatabase, db: &Db, registry: &Arc<SystemCollectionRegistry>, slug: &str) -> TenantScope {
+async fn add_tenant(_tdb: &TestDatabase, db: &Db, registry: &Arc<SystemCollectionRegistry>, slug: &str) -> TenantScope {
     let id = TenantId::generate();
     let schema = format!("t_{slug}");
-    crate::testing::security_fixture_sql(
-        tdb,
-        &[id],
-        &format!(
-            "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
-         VALUES ('{}', '{slug}', '{schema}', 'Tenant {slug}', 'PROFESSIONAL', 'ACTIVE', now())",
-            id.as_uuid()
-        ),
-    )
-    .await;
+    let mut tx = crate::testing::security_fixture_tx(db, &[id]).await;
+    sqlx::query("INSERT INTO tenant(id,slug,data_schema,name,edition,status,updated_at) VALUES($1,$2,$3,$4,'PROFESSIONAL','ACTIVE',now())").bind(id.as_uuid()).bind(slug).bind(&schema).bind(format!("Tenant {slug}")).execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
     let loader = Loader::new(registry.clone(), emitter(db).await);
     let mut tx = db.begin_platform("package-install").await.unwrap();
     let pending = loader.install(&mut tx, id, &mut Vec::new()).await.unwrap();
@@ -116,16 +109,10 @@ async fn add_admin(tdb: &TestDatabase, tenant: &TenantScope) -> Uuid {
     let id = Uuid::now_v7();
     let tenant_id = tenant.id();
     let tenant_id = tenant_id.as_uuid();
-    crate::testing::security_fixture_sql(
-        tdb,
-        &[tenant.id()],
-        &format!(
-            "INSERT INTO platform_user (id, tenant_id, email, user_type, status, profile_id, updated_at) \
-         SELECT '{id}', '{tenant_id}', 'admin@example.test', 'INTERNAL', 'ACTIVE', p.id, now() \
-         FROM profile p WHERE p.tenant_id = '{tenant_id}' AND p.name = 'System Administrator'"
-        ),
-    )
-    .await;
+    let db = tdb.db();
+    let mut tx = crate::testing::security_fixture_tx(&db, &[tenant.id()]).await;
+    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,profile_id,updated_at) SELECT $1,$2,'admin@example.test','INTERNAL','ACTIVE',p.id,now() FROM profile p WHERE p.tenant_id=$2 AND p.name='System Administrator'").bind(id).bind(tenant_id).execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
     id
 }
 
@@ -1345,16 +1332,9 @@ async fn api_pipeline_refusal_is_403(pool: PgPoolOptions, connect: PgConnectOpti
     let f = Fixture::new(pool, connect).await;
     let tenant_id = f.a.id();
     let tenant_id = tenant_id.as_uuid();
-    crate::testing::security_fixture_sql(
-        &f.tdb,
-        &[f.a.id()],
-        &format!(
-            "UPDATE platform_user SET profile_id = (SELECT id FROM profile \
-             WHERE tenant_id = '{tenant_id}' AND name = 'Standard User') WHERE id = '{}'",
-            f.admin_a
-        ),
-    )
-    .await;
+    let mut tx = crate::testing::security_fixture_tx(&f.db, &[f.a.id()]).await;
+    sqlx::query("UPDATE platform_user SET profile_id=(SELECT id FROM profile WHERE tenant_id=$1 AND name='Standard User') WHERE tenant_id=$1 AND id=$2").bind(tenant_id).bind(f.admin_a).execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
     let api = Api::serve(&f).await;
     let (status, body) = api.create("admin", PAGE, "tenant", None, json!(50)).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");

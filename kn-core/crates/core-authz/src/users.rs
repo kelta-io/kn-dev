@@ -145,7 +145,7 @@ impl AccessHook for GrantHolders {
                         .or_else(|| stored.get("profileId"))
                         .and_then(Value::as_str)
                         .and_then(|s| Uuid::parse_str(s).ok());
-                    let usable_profile:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=$1 AND p.id=$2 AND s.permission_name='API_ACCESS')").bind(tenant.as_uuid()).bind(next_profile).fetch_one(t.conn()).await?;
+                    let usable_profile:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=$1 AND p.id=$2 AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only))").bind(tenant.as_uuid()).bind(next_profile).fetch_one(t.conn()).await?;
                     if protected && (next_status != Some("ACTIVE") || next_kind != Some("INTERNAL") || !usable_profile)
                     {
                         // Existing labelled platform operations must prehold this global guard

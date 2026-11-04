@@ -61,9 +61,34 @@ pub struct Request<'a> {
     pub correlation_id: Option<&'a str>,
 }
 
+/// Evidence minted only after this pipeline creates the exact tenant record. It cannot be
+/// deserialized, publicly constructed or transferred to another physical transaction.
+/// ```compile_fail
+/// use core_metadata::pipeline::CreationIdentity;
+/// let forged = CreationIdentity {};
+/// ```
+/// ```compile_fail
+/// use core_metadata::pipeline::CreationIdentity;
+/// fn serialize_evidence(value: &CreationIdentity) { let _ = serde_json::to_value(value); }
+/// ```
+#[derive(Debug)]
+pub struct CreationIdentity {
+    tenant: kn_db::TenantId,
+    transaction: kn_db::TxId,
+    collection: String,
+    id: Uuid,
+}
+impl CreationIdentity {
+    /// Test exact source identity without exposing an authority/grantee bag.
+    pub fn identifies(&self, tenant: kn_db::TenantId, transaction: kn_db::TxId, collection: &str, id: Uuid) -> bool {
+        self.tenant == tenant && self.transaction == transaction && self.collection == collection && self.id == id
+    }
+}
+
 /// The outcome of a write.
 #[derive(Debug)]
 pub struct Written {
+    creation: Option<CreationIdentity>,
     /// The stored record; the record as it was, for a delete.
     pub record: Record,
     /// The metadata version the write added.
@@ -72,6 +97,13 @@ pub struct Written {
     pub pending: Vec<PendingReceipt>,
     /// Whether a tracked attribute changed (always on create and delete).
     pub changed: bool,
+}
+
+impl Written {
+    /// Actual source-generated identity, present only on a tenant record creation.
+    pub fn creation_identity(&self) -> Option<&CreationIdentity> {
+        self.creation.as_ref()
+    }
 }
 
 /// The write pipeline, shared by every write path.
@@ -608,6 +640,15 @@ impl Pipeline {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
         }
+        let creation = tx.tenant().map(|tenant| CreationIdentity {
+            tenant,
+            transaction: match tx {
+                Tx::Tenant(t) => t.id(),
+                Tx::PlatformFor(t, _) | Tx::Platform(t) => t.id(),
+            },
+            collection: collection.name().to_owned(),
+            id,
+        });
         let changed = history::created_fields(collection, &stored);
         self.finish(
             tx,
@@ -621,6 +662,7 @@ impl Pipeline {
         .map(|(version, mut pending)| {
             pending.extend(effects);
             Written {
+                creation,
                 record: stored,
                 version,
                 pending,
@@ -694,6 +736,7 @@ impl Pipeline {
         if changed.is_empty() {
             // Nothing tracked changed: no version and no event (spec p1/05 R8).
             return Ok(Written {
+                creation: None,
                 record: stored,
                 version: None,
                 pending: effects,
@@ -717,6 +760,7 @@ impl Pipeline {
             .await?;
         pending.extend(effects);
         Ok(Written {
+            creation: None,
             record: stored,
             version,
             pending,
@@ -786,6 +830,7 @@ impl Pipeline {
             .await?;
         prepared.extend(pending);
         Ok(Written {
+            creation: None,
             record: deleted,
             version,
             pending: prepared,
@@ -813,6 +858,7 @@ impl Pipeline {
         let differs = body.iter().any(|(k, v)| current.get(k) != Some(v));
         if !differs {
             return Ok(Written {
+                creation: None,
                 record: current,
                 version: None,
                 pending: Vec::new(),

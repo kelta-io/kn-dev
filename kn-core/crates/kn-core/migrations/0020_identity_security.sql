@@ -197,6 +197,9 @@ DECLARE t uuid;
 BEGIN
  IF TG_OP='UPDATE' AND ROW(NEW.name,NEW.platform_only,NEW.data_actions) IS NOT DISTINCT FROM
                        ROW(OLD.name,OLD.platform_only,OLD.data_actions) THEN RETURN NEW; END IF;
+ IF (TG_OP<>'DELETE' AND NEW.name='API_ACCESS') OR (TG_OP<>'INSERT' AND OLD.name='API_ACCESS') THEN
+  IF TG_OP<>'INSERT' THEN PERFORM kn_identity_require_admin_guard(); END IF;
+ END IF;
  t:=CASE WHEN TG_OP='DELETE' THEN OLD.tenant_id ELSE NEW.tenant_id END;
  UPDATE identity_tenant_security SET tenant_epoch=tenant_epoch+1,tenant_xid=pg_current_xact_id()
  WHERE tenant_id=t AND tenant_xid IS DISTINCT FROM pg_current_xact_id();

@@ -184,6 +184,18 @@ pub trait Gate: Send + Sync + 'static {
         None
     }
 
+    /// Same-transaction source protection proof. Default denies; runtime Core combines
+    /// the actual creation marker with its private prepared non-grantee snapshot.
+    fn invitation_source_unprotected(
+        &self,
+        _tx: &TenantTx<'_>,
+        _evidence: Option<&dyn core_metadata::UserAuthorization>,
+        _created: &core_metadata::pipeline::CreationIdentity,
+        _user: Uuid,
+    ) -> bool {
+        false
+    }
+
     /// Verified request-local user authorization; framework gates may return none.
     fn authorization(&self, _caller: &Self::Caller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
         None
@@ -618,6 +630,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     let actor = state.gate.actor(&caller);
     // Evidence lives only in this attempt's private engine/pipeline clone. Nested writes
     // inherit it; the global state and other concurrent callers never retain it.
+    let source_evidence = prepared_evidence.clone();
     let mut request_state = state.clone();
     request_state.engine = state
         .engine
@@ -704,6 +717,15 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             .and_then(Value::as_str)
             .and_then(|id| Uuid::parse_str(id).ok())
             .ok_or_else(|| ApiError::internal(&"created user has no identity"))?;
+        let created = written
+            .creation_identity()
+            .ok_or_else(|| ApiError::busy("runtime creation identity unavailable"))?;
+        if !state
+            .gate
+            .invitation_source_unprotected(&tx, source_evidence.as_deref(), created, user)
+        {
+            return Err(ApiError::busy("runtime creation protection proof unavailable").into());
+        }
         let target = core_identity_data::security::target(&mut tx, user)
             .await
             .map_err(|e| ApiError::internal(&e))?

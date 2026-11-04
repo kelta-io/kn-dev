@@ -41,7 +41,7 @@ const GRANTS_OF_ACTIVE_TENANTS: &str = "SELECT pa.id, pa.grantee_tenant_id, pa.g
      WHERE pa.revoked_at IS NULL AND t.status = 'ACTIVE'";
 
 /// The `ACTIVE` users among `$2` in tenant `$1`.
-const ACTIVE_USERS: &str = "SELECT u.id FROM platform_user u WHERE u.tenant_id = $1 AND u.id = ANY($2) AND u.status = 'ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS')";
+const ACTIVE_USERS: &str = "SELECT u.id FROM platform_user u WHERE u.tenant_id = $1 AND u.id = ANY($2) AND u.status = 'ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only))";
 
 /// Every grant not revoked.
 const LIST: &str = "SELECT id, grantee_tenant_id, grantee_user_id, \
@@ -492,7 +492,7 @@ pub(crate) async fn ensure_one_remains_on(
     exclude_tenant: Option<Uuid>,
     exclude_user: Option<Uuid>,
 ) -> Result<(), ApiError> {
-    let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS') AND ($1::uuid IS NULL OR g.id<>$1) AND ($2::uuid IS NULL OR g.grantee_tenant_id<>$2 OR ($3::uuid IS NOT NULL AND g.grantee_user_id<>$3)))")
+    let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only)) AND ($1::uuid IS NULL OR g.id<>$1) AND ($2::uuid IS NULL OR g.grantee_tenant_id<>$2 OR ($3::uuid IS NOT NULL AND g.grantee_user_id<>$3)))")
  .bind(exclude_grant).bind(exclude_tenant).bind(exclude_user).fetch_one(tx.conn()).await?;
     if !remains {
         return Err(ApiError::new(

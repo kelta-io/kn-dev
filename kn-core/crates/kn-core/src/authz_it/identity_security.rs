@@ -63,6 +63,48 @@ async fn subject_epochs_reject_aba_and_rollback_without_pool_nesting(pool: PgPoo
         stamp(&db, &scope, u).await,
         "away-and-back is a newer semantic identity"
     );
+    let committed = stamp(&db, &scope, u).await;
+    let mut tx = db.begin_tenant(&scope).await.unwrap();
+    tx.security_metadata_exclusive(scope.id()).await.unwrap();
+    sqlx::query("UPDATE identity_user_security SET user_epoch=9223372036854775807 WHERE tenant_id=$1 AND user_id=$2")
+        .bind(scope.id().as_uuid())
+        .bind(u)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    let overflow = sqlx::query("UPDATE platform_user SET email='exhausted@example.test' WHERE tenant_id=$1 AND id=$2")
+        .bind(scope.id().as_uuid())
+        .bind(u)
+        .execute(tx.conn())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        overflow.as_database_error().and_then(|e| e.code()).as_deref(),
+        Some("22003")
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        committed,
+        stamp(&db, &scope, u).await,
+        "epoch exhaustion rolls back the source/counter transaction"
+    );
+    let mut tx = db
+        .begin_platform("test: quiescent restore incarnation rotation")
+        .await
+        .unwrap();
+    tx.security_metadata_exclusive(scope.id()).await.unwrap();
+    sqlx::query("UPDATE identity_tenant_security SET incarnation=$2,revision=revision+1 WHERE tenant_id=$1")
+        .bind(scope.id().as_uuid())
+        .bind(Uuid::now_v7())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_ne!(
+        committed,
+        stamp(&db, &scope, u).await,
+        "restored capabilities cannot retain a rotated incarnation"
+    );
 }
 #[sqlx::test(migrations = false)]
 async fn profile_and_grant_epochs_are_transactional_and_unrelated_user_edits_do_not_expire_links(
@@ -163,6 +205,22 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["target"]["resource"], collection["target"]["resource"]);
+    for unexpected in [json!(Uuid::now_v7()), Value::Null] {
+        let mut malformed = collection.clone();
+        malformed["target"]["resource"]["workId"] = unexpected;
+        assert_eq!(
+            h.internal(
+                Method::POST,
+                "/internal/identity-security/admissions",
+                Some(TOKEN),
+                Some(malformed)
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST,
+            "collection proof must reject unknown fields, including null"
+        );
+    }
     collection["action"] = json!("ADMIN_RESET");
     let (status, _) = h
         .internal(
@@ -549,4 +607,670 @@ async fn parallel_two_of_two_profile_removals_leave_one_usable_administrator(
     let mut admin = h.tdb.admin().await;
     let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=p.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS')").fetch_one(&mut admin).await.unwrap();
     assert_eq!(remaining, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn subjects_return_conservative_facts_for_ineligible_targets_and_missing_epochs_fail_closed(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    let mut tx =
+        h.db.begin_platform("test: current ineligible subject facts")
+            .await
+            .unwrap();
+    tx.security_metadata_exclusive(h.b.id).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE platform_user SET status='INACTIVE',user_type='PORTAL',profile_id=NULL WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(h.b.uuid())
+    .bind(h.b.admin)
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE tenant SET status='SUSPENDED' WHERE id=$1")
+        .bind(h.b.uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let request = json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"tenantId":h.b.uuid(),"userId":h.b.admin});
+    let (status, body) = h
+        .internal(
+            Method::POST,
+            "/internal/identity-security/subjects",
+            Some(TOKEN),
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["platformAdmin"],
+        json!(true),
+        "ineligibility cannot erase target protection"
+    );
+    assert!(security::generation_matches(
+        body["subjectGeneration"].as_str().unwrap(),
+        h.b.uuid(),
+        h.b.admin
+    ));
+    for key in ["email", "firstName", "status", "userType"] {
+        assert!(body.get(key).is_none());
+    }
+    let mut tx = h.db.begin_platform("test: missing semantic state").await.unwrap();
+    tx.security_metadata_exclusive(h.b.id).await.unwrap();
+    sqlx::query("DELETE FROM identity_user_security WHERE tenant_id=$1 AND user_id=$2")
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (status, body) = h
+        .internal(
+            Method::POST,
+            "/internal/identity-security/subjects",
+            Some(TOKEN),
+            Some(request),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    let mut admin = h.tdb.admin().await;
+    let remaining: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity_user_security WHERE tenant_id=$1 AND user_id=$2")
+            .bind(h.b.uuid())
+            .bind(h.b.admin)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(remaining, 0, "an observation cannot manufacture missing security state");
+}
+
+#[sqlx::test(migrations = false)]
+async fn malformed_creation_receipts_never_become_authoritative_observations(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    for attack in ["encoding", "foreign-target", "nil-initiator"] {
+        let user = Uuid::now_v7();
+        let operation = Uuid::now_v7();
+        let generation = match attack {
+            "encoding" => "A".repeat(130),
+            "foreign-target" => {
+                security::generation(Uuid::now_v7(), h.a.uuid(), user, 1, 1, Uuid::nil(), 0, 1).unwrap()
+            }
+            _ => security::generation(Uuid::now_v7(), h.b.uuid(), user, 1, 1, Uuid::nil(), 0, 1).unwrap(),
+        };
+        let actor = if attack == "nil-initiator" {
+            Uuid::nil()
+        } else {
+            h.a.admin
+        };
+        let initiator = json!({"credentialKind":"OIDC","tenantId":h.a.uuid(),"userId":actor});
+        let mut tx =
+            h.db.begin_platform("test: malformed stored causal proof")
+                .await
+                .unwrap();
+        sqlx::query("INSERT INTO identity_creation_receipt(id,tenant_id,user_id,subject_generation,origin,initiator) VALUES($1,$2,$3,$4,'RUNTIME_USER',$5::jsonb)").bind(operation).bind(h.b.uuid()).bind(user).bind(generation).bind(initiator.to_string()).execute(tx.conn()).await.unwrap();
+        tx.commit().await.unwrap();
+        let(status,body)=h.internal(Method::POST,"/internal/identity-security/creation-receipts",Some(TOKEN),Some(json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"tenantId":h.b.uuid(),"userId":user,"operationId":operation}))).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{attack}: {body}");
+        assert!(body.get("subjectGeneration").is_none());
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn subject_observation_waits_for_writer_then_reads_committed_rc_generation(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let scope = h.scope(&h.b).await;
+    let before = stamp(&h.db, &scope, h.b.admin).await;
+    let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    writer.security_metadata_exclusive(scope.id()).await.unwrap();
+    sqlx::query("UPDATE platform_user SET email='waited-subject@example.test' WHERE tenant_id=$1 AND id=$2")
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .execute(writer.conn())
+        .await
+        .unwrap();
+    let read = h.internal(
+        Method::POST,
+        "/internal/identity-security/subjects",
+        Some(TOKEN),
+        Some(json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"tenantId":h.b.uuid(),"userId":h.b.admin})),
+    );
+    let release = async {
+        let mut admin = h.tdb.admin().await;
+        tokio::time::timeout(Duration::from_secs(5),async {
+            loop {
+                let waits:i64=sqlx::query_scalar("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND classid=1802400621::oid AND objsubid=2 AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").fetch_one(&mut admin).await.unwrap();
+                if waits>0 {break;} tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        writer.commit().await.unwrap();
+    };
+    let ((status, body), ()) = tokio::join!(read, release);
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_ne!(body["subjectGeneration"], json!(before));
+    assert_eq!(body["subjectGeneration"], json!(stamp(&h.db, &scope, h.b.admin).await));
+}
+
+#[sqlx::test(migrations = false)]
+async fn warm_admission_denies_profile_reassignment_and_delayed_api_access_revocation(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let request = json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":h.b.uuid(),"userId":h.b.admin,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":h.b.uuid(),"resource":{"kind":"USER","userId":Uuid::now_v7()}}});
+    let path = "/internal/identity-security/admissions";
+    assert_eq!(
+        h.internal(Method::POST, path, Some(TOKEN), Some(request.clone()))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let original = h.profile(&h.b, "System Administrator").await;
+    let standard = h.profile(&h.b, "Standard User").await;
+    let mut tx =
+        h.db.begin_platform("test: principal cache remains warm across profile edit")
+            .await
+            .unwrap();
+    tx.security_metadata_exclusive(h.b.id).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE platform_user SET profile_id=$3 WHERE tenant_id=$1 AND id=$2")
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .bind(standard)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        h.internal(Method::POST, path, Some(TOKEN), Some(request.clone()))
+            .await
+            .0,
+        StatusCode::FORBIDDEN,
+        "current profile must override a warm principal/bundle"
+    );
+    let mut tx =
+        h.db.begin_platform("test: restore current caller profile")
+            .await
+            .unwrap();
+    tx.security_metadata_exclusive(h.b.id).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE platform_user SET profile_id=$3 WHERE tenant_id=$1 AND id=$2")
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .bind(original)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        h.internal(Method::POST, path, Some(TOKEN), Some(request.clone()))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    // Hold actual relay partition rows: no fictitious public fault API or cached-policy fill.
+    let mut relay =
+        h.db.begin_platform("test: pause admission revocation notification")
+            .await
+            .unwrap();
+    sqlx::query("SELECT partition FROM outbox_partition ORDER BY partition FOR UPDATE")
+        .execute(relay.conn())
+        .await
+        .unwrap();
+    let mut writer =
+        h.db.begin_platform("test: committed API_ACCESS revoke before A")
+            .await
+            .unwrap();
+    writer.security_metadata_exclusive(h.b.id).await.unwrap();
+    let access:Uuid=sqlx::query_scalar("SELECT id FROM profile_system_permission WHERE tenant_id=$1 AND profile_id=$2 AND permission_name='API_ACCESS'").bind(h.b.uuid()).bind(original).fetch_one(writer.conn()).await.unwrap();
+    let actor = Actor::Platform("test-security-revoke");
+    let write = h
+        .pipeline
+        .delete(
+            &mut Tx::PlatformFor(&mut writer, h.b.id),
+            &Request {
+                actor: &actor,
+                correlation_id: None,
+            },
+            h.registry.get("profile-system-permissions").unwrap(),
+            access,
+            true,
+        )
+        .await
+        .unwrap();
+    h.emitter.outbox().commit_platform(writer, write.pending).await.unwrap();
+    let (status, body) = h.internal(Method::POST, path, Some(TOKEN), Some(request)).await;
+    assert_eq!(
+        status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "SQL head must fence locally usable old grants: {body}"
+    );
+    assert!(body.get("caller").is_none());
+    relay.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn simultaneous_user_disable_and_grant_revoke_preserve_one_usable_administrator(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    let grant = {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM platform_admin WHERE grantee_tenant_id=$1 AND grantee_user_id=$2 AND revoked_at IS NULL",
+        )
+        .bind(h.b.uuid())
+        .bind(h.b.admin)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+    };
+    let mut barrier =
+        h.db.begin_platform("test: hold last-admin serialization point")
+            .await
+            .unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(barrier.conn())
+        .await
+        .unwrap();
+    let first_id = h.a.admin.to_string();
+    let remove = h.patch(&h.a, h.a.admin, "users", &first_id, json!({"status":"INACTIVE"}));
+    let revoke = h.grants.revoke(&PLATFORM, grant);
+    let release = async {
+        let mut admin = h.tdb.admin().await;
+        tokio::time::timeout(Duration::from_secs(5),async{loop{
+            let waits:i64=sqlx::query_scalar("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND classid=1802395489::oid AND objid=1684892014::oid AND objsubid=1 AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())").fetch_one(&mut admin).await.unwrap();
+            if waits>=2{break;}tokio::task::yield_now().await;
+        }}).await.unwrap();
+        barrier.rollback().await.unwrap();
+    };
+    let (first, second, ()) = tokio::join!(remove, revoke, release);
+    let outcomes = [
+        first.0,
+        second
+            .as_ref()
+            .map(|_| StatusCode::NO_CONTENT)
+            .unwrap_or_else(|e| e.status()),
+    ];
+    assert_eq!(
+        outcomes.iter().filter(|s| **s == StatusCode::CONFLICT).count(),
+        1,
+        "{first:?} {second:?}"
+    );
+    assert_eq!(
+        outcomes.iter().filter(|s| s.is_success()).count(),
+        1,
+        "{first:?} {second:?}"
+    );
+    let mut admin = h.tdb.admin().await;
+    let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=p.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS')").fetch_one(&mut admin).await.unwrap();
+    assert_eq!(remaining, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn public_pat_and_oidc_creations_preserve_verified_origin_for_user_and_first_admin(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    for amr in ["pat", "oidc"] {
+        for first_admin in [false, true] {
+            let (tenant, actor, path, document) = if first_admin {
+                (
+                    &h.a,
+                    h.a.admin,
+                    format!("/{}/api/admin/tenants", h.a.slug),
+                    json!({"data":{"type":"tenants","attributes":{"slug":format!("origin-{amr}"),"name":"Origin proof","adminEmail":format!("first-{amr}@origin.example.test")}}}),
+                )
+            } else {
+                (
+                    &h.b,
+                    h.b.admin,
+                    format!("/{}/api/users", h.b.slug),
+                    json!({"data":{"type":"users","attributes":{"email":format!("user-{amr}@origin.example.test")}}}),
+                )
+            };
+            let now = jiff::Timestamp::now().as_second();
+            let assertion=h.running.signer.sign_claims(&json!({"iss":kn_service::assertion::ISSUER,"aud":crate::AUDIENCE,"iat":now,"exp":now+30,"tid":tenant.uuid(),"sub":actor,"amr":amr,"htm":"POST","htu":path}));
+            let response = h
+                .http
+                .post(h.running.url(&path))
+                .header(kn_service::assertion::HEADER, assertion)
+                .header("content-type", "application/vnd.api+json")
+                .body(document.to_string())
+                .send()
+                .await
+                .unwrap();
+            let (status, body) = read(response).await;
+            assert_eq!(status, StatusCode::CREATED, "{amr} firstAdmin={first_admin}: {body}");
+            let (target, user, work) = if first_admin {
+                (
+                    body["data"]["id"].clone(),
+                    body["meta"]["adminUserId"].clone(),
+                    &body["meta"]["adminIdentityWork"],
+                )
+            } else {
+                (
+                    json!(h.b.uuid()),
+                    body["data"]["id"].clone(),
+                    &body["data"]["meta"]["identityWork"],
+                )
+            };
+            let(status,receipt)=h.internal(Method::POST,"/internal/identity-security/creation-receipts",Some(TOKEN),Some(json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"tenantId":target,"userId":user,"operationId":work["id"]}))).await;
+            assert_eq!(status, StatusCode::OK, "{receipt}");
+            assert_eq!(receipt["initiator"]["credentialKind"], json!(amr.to_ascii_uppercase()));
+            assert_eq!(receipt["initiator"]["tenantId"], json!(tenant.uuid()));
+            assert_eq!(receipt["initiator"]["userId"], json!(actor));
+            assert_eq!(
+                receipt["origin"],
+                json!(if first_admin {
+                    "RUNTIME_FIRST_ADMIN"
+                } else {
+                    "RUNTIME_USER"
+                })
+            );
+            assert_eq!(receipt["subjectGeneration"], work["subjectGeneration"]);
+            let target_tenant = TenantId::from_uuid(Uuid::parse_str(target.as_str().unwrap()).unwrap()).unwrap();
+            let target_user = Uuid::parse_str(user.as_str().unwrap()).unwrap();
+            let mut observation =
+                h.db.begin_platform_read("test: final source generation after profile effects")
+                    .await
+                    .unwrap();
+            observation.security_metadata_shared(target_tenant).await.unwrap();
+            let current = security::target_in_platform(&mut observation, target_tenant, target_user)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                work["subjectGeneration"],
+                json!(current.subject_generation),
+                "all legitimate profile/package effects precede source generation"
+            );
+            observation.rollback().await.unwrap();
+            assert!(receipt.get("email").is_none());
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn actual_prepared_user_write_rejects_late_footprint_and_rolls_back_prior_effects(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use core_api::Gate as _;
+    let h = Harness::new(pool, connect).await;
+    let scope = h.scope(&h.b).await;
+    let before = stamp(&h.db, &scope, h.b.admin).await;
+    let tenants = TenantRegistry::new(h.db.clone());
+    tenants.load().await.unwrap();
+    let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    authorization.load_all().await.unwrap();
+    let auth = core_authz::caller::Authenticator::new(
+        kn_service::assertion::Verifier::new(h.running.signer.keys(), crate::AUDIENCE),
+        tenants,
+        h.db.clone(),
+    )
+    .with_authorization(authorization.clone());
+    let gate = core_authz::RecordGate::new(auth, h.db.clone())
+        .with_authorization(authorization)
+        .with_security_preparation(Arc::new(h.db.security_preparation_for_testing()));
+    let target = h.b.admin.to_string();
+    let path = format!("/{}/api/users/{target}", h.b.slug);
+    let mut head = core_settings::api::RequestHead {
+        method: Method::PATCH,
+        uri: path.parse().unwrap(),
+        headers: Default::default(),
+    };
+    head.headers.insert(
+        kn_service::assertion::HEADER,
+        h.running
+            .assertion(h.b.uuid(), Some(h.b.admin), "PATCH", &path)
+            .parse()
+            .unwrap(),
+    );
+    let identity = gate.identify(&head).await.unwrap();
+    let (mut tx, evidence) = gate
+        .begin_write(&h.db, &identity, scope.clone(), "users", Some(&target))
+        .await
+        .unwrap();
+    let pipeline = h.pipeline.with_user_authorization(evidence);
+    let actor = Actor::User {
+        tenant_id: h.b.id,
+        user_id: h.b.admin,
+    };
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    pipeline
+        .update(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            h.registry.get(USERS).unwrap(),
+            h.b.admin,
+            record(json!({"email":"must-rollback@example.test"})),
+        )
+        .await
+        .unwrap();
+    let late = pipeline
+        .update(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            h.registry.get(USERS).unwrap(),
+            Uuid::now_v7(),
+            record(json!({"email":"unknown-footprint@example.test"})),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(&late, WriteError::Internal(_)), "{late:?}");
+    assert!(late.to_string().contains("expanded its prepared footprint"));
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        before,
+        stamp(&h.db, &scope, h.b.admin).await,
+        "late plan expansion rolls back prior source/counter effects"
+    );
+    let mut admin = h.tdb.admin().await;
+    let changed:i64=sqlx::query_scalar("SELECT count(*) FROM platform_user WHERE tenant_id=$1 AND email IN ('must-rollback@example.test','unknown-footprint@example.test')").bind(h.b.uuid()).fetch_one(&mut admin).await.unwrap();
+    assert_eq!(changed, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn package_cannot_make_the_last_administrators_api_access_ungrantable(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let before = stamp(&h.db, &h.scope(&h.a).await, h.a.admin).await;
+    let mut files: Vec<(String, String)> = core_model::package::CORE_FILES
+        .iter()
+        .map(|(path, text)| ((*path).into(), (*text).into()))
+        .collect();
+    let permissions = files
+        .iter_mut()
+        .find(|(path, _)| path == "records/permissions.json")
+        .unwrap();
+    let mut records: Value = serde_json::from_str(&permissions.1).unwrap();
+    records["records"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["name"] == "API_ACCESS")
+        .unwrap()["platformOnly"] = json!(true);
+    permissions.1 = records.to_string();
+    let grants = files
+        .iter_mut()
+        .find(|(path, _)| path == "records/profile-system-permissions.json")
+        .unwrap();
+    let mut records: Value = serde_json::from_str(&grants.1).unwrap();
+    records["records"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["permissionName"] != "API_ACCESS");
+    grants.1 = records.to_string();
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    let package = core_model::Package::parse(
+        &refs,
+        &core_model::kernel::collections(),
+        core_model::package::CORE_VERSION,
+    )
+    .unwrap();
+    let resources = h
+        .registry
+        .platform_resources()
+        .map(|(resource, _)| resource.clone())
+        .collect();
+    let registry = SystemCollectionRegistry::build(
+        package,
+        resources,
+        &[],
+        core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    let loader = Loader::new(Arc::new(registry), h.emitter.clone());
+    let mut tx =
+        h.db.begin_platform("test: package API_ACCESS catalogue restriction")
+            .await
+            .unwrap();
+    let error = loader.install(&mut tx, h.a.id, &mut Vec::new()).await.unwrap_err();
+    assert!(
+        matches!(&error,WriteError::Conflict{code,..} if *code==LAST),
+        "{error:?}"
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(before, stamp(&h.db, &h.scope(&h.a).await, h.a.admin).await);
+    let mut admin = h.tdb.admin().await;
+    let restricted: bool =
+        sqlx::query_scalar("SELECT platform_only FROM permission WHERE tenant_id=$1 AND name='API_ACCESS'")
+            .bind(h.a.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert!(
+        !restricted,
+        "catalogue/profile changes must not strand the final administrator"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_tenant(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use core_api::Gate as _;
+    let h = Harness::new(pool, connect).await;
+    let scope = h.scope(&h.a).await;
+    let foreign = h.scope(&h.b).await;
+    let tenants = TenantRegistry::new(h.db.clone());
+    tenants.load().await.unwrap();
+    let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    authorization.load_all().await.unwrap();
+    let auth = core_authz::caller::Authenticator::new(
+        kn_service::assertion::Verifier::new(h.running.signer.keys(), crate::AUDIENCE),
+        tenants,
+        h.db.clone(),
+    )
+    .with_authorization(authorization.clone());
+    let gate = core_authz::RecordGate::new(auth, h.db.clone())
+        .with_authorization(authorization)
+        .with_security_preparation(Arc::new(h.db.security_preparation_for_testing()));
+    let path = format!("/{}/api/users", h.a.slug);
+    let mut head = core_settings::api::RequestHead {
+        method: Method::POST,
+        uri: path.parse().unwrap(),
+        headers: Default::default(),
+    };
+    head.headers.insert(
+        kn_service::assertion::HEADER,
+        h.running
+            .assertion(h.a.uuid(), Some(h.a.admin), "POST", &path)
+            .parse()
+            .unwrap(),
+    );
+    let identity = gate.identify(&head).await.unwrap();
+    let (mut tx, evidence) = gate
+        .begin_write(&h.db, &identity, scope.clone(), USERS, None)
+        .await
+        .unwrap();
+    let pipeline = h.pipeline.with_user_authorization(evidence.clone());
+    let actor = Actor::User {
+        tenant_id: h.a.id,
+        user_id: h.a.admin,
+    };
+    let written = pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &Request {
+                actor: &actor,
+                correlation_id: None,
+            },
+            h.registry.get(USERS).unwrap(),
+            record(json!({"email":"bound-source@example.test"})),
+        )
+        .await
+        .unwrap();
+    let user = Uuid::parse_str(written.record["id"].as_str().unwrap()).unwrap();
+    let created = written.creation_identity().unwrap();
+    assert!(gate.invitation_source_unprotected(&tx, evidence.as_deref(), created, user));
+    assert!(
+        !gate.invitation_source_unprotected(&tx, evidence.as_deref(), created, h.a.admin),
+        "a protected existing user is not the source-generated target"
+    );
+    assert!(!gate.invitation_source_unprotected(&tx, None, created, user));
+    let forbidden = sqlx::query("INSERT INTO platform_admin(id,grantee_tenant_id,grantee_user_id) VALUES($1,$2,$3)")
+        .bind(Uuid::now_v7())
+        .bind(h.a.uuid())
+        .bind(user)
+        .execute(tx.conn())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        forbidden.as_database_error().and_then(|e| e.code()).as_deref(),
+        Some("42501"),
+        "narrowed source cannot gain same-Tx platform protection"
+    );
+    tx.rollback().await.unwrap();
+    let mut wrong_tx = h.db.begin_tenant(&scope).await.unwrap();
+    wrong_tx.security_metadata_shared(scope.id()).await.unwrap();
+    assert!(!gate.invitation_source_unprotected(&wrong_tx, evidence.as_deref(), created, user));
+    wrong_tx.rollback().await.unwrap();
+    let mut wrong_tenant = h.db.begin_tenant(&foreign).await.unwrap();
+    wrong_tenant.security_metadata_shared(foreign.id()).await.unwrap();
+    assert!(!gate.invitation_source_unprotected(&wrong_tenant, evidence.as_deref(), created, user));
+    wrong_tenant.rollback().await.unwrap();
 }

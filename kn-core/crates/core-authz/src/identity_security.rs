@@ -146,7 +146,7 @@ pub(crate) async fn admit(
         .authorization
         .as_ref()
         .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
-    let mut tx = state.db.begin_platform("identity-security-admission").await?;
+    let mut tx = state.db.begin_platform_read("identity-security-admission").await?;
     let mut footprint = vec![caller_tenant, target_tenant];
     footprint.sort_by_key(|t| t.as_uuid());
     footprint.dedup();
@@ -157,7 +157,8 @@ pub(crate) async fn admit(
         return Err(ApiError::unauthorized());
     }
     let caller = security::target_in_platform(&mut tx, caller_tenant, r.actor.user_id)
-        .await?
+        .await
+        .map_err(|_| ApiError::busy(&"identity caller generation unavailable"))?
         .ok_or_else(ApiError::unauthorized)?;
     if !eligible(&caller) {
         return Err(ApiError::unauthorized());
@@ -165,9 +166,15 @@ pub(crate) async fn admit(
     let head: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id=$1")
         .bind(caller_tenant.as_uuid())
         .fetch_one(tx.conn())
-        .await?;
+        .await
+        .map_err(|_| ApiError::busy(&"authorization head unavailable"))?;
     let (stamp, manage_users, api_access) = authorization
-        .identity_admission(caller_tenant, caller.profile_id.ok_or_else(ApiError::unauthorized)?)
+        .identity_admission(
+            caller_tenant,
+            caller
+                .profile_id
+                .ok_or_else(|| ApiError::busy(&"caller profile unavailable"))?,
+        )
         .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
     if i64::try_from(stamp.generation.value()).ok() != Some(head) {
         return Err(ApiError::busy(&"authorization revision is not current"));
@@ -201,17 +208,14 @@ pub(crate) async fn subject(
     let r: SubjectRequest = parse(&bytes)?;
     valid(r.schema_version, &[r.request_id, r.tenant_id, r.user_id])?;
     let tenant = tenant(r.tenant_id)?;
-    let mut tx = state.db.begin_platform("identity-security-subject").await?;
+    let mut tx = state.db.begin_platform_read("identity-security-subject").await?;
     tx.security_metadata_shared(tenant).await?;
-    if !live(&mut tx, tenant).await? {
-        return Err(ApiError::not_found("Identity subject not found"));
-    }
     let p = security::target_in_platform(&mut tx, tenant, r.user_id)
-        .await?
+        .await
+        .map_err(|_| ApiError::busy(&"identity subject generation unavailable"))?
         .ok_or_else(|| ApiError::not_found("Identity subject not found"))?;
-    if !eligible(&p) {
-        return Err(ApiError::invalid("Identity subject is not eligible"));
-    }
+    // Facts are not issuance authority. B checks current tenant/user eligibility after
+    // acquiring its own metadata/user locks; cleanup also needs facts for inactive targets.
     let platform_admin = grant(&mut tx, tenant, r.user_id).await?;
     let (observed_at, expires_at) = times(&mut tx).await?;
     let response = json!({"schemaVersion":1,"requestId":r.request_id,"tenantId":r.tenant_id,"userId":r.user_id,
@@ -258,7 +262,7 @@ pub(crate) async fn creation_receipt(
         r.schema_version,
         &[r.request_id, r.tenant_id, r.user_id, r.operation_id],
     )?;
-    let mut tx = state.db.begin_platform("identity-creation-receipt").await?;
+    let mut tx = state.db.begin_platform_read("identity-creation-receipt").await?;
     let row:Option<(String,String,String)>=sqlx::query_as("SELECT subject_generation,origin,initiator::text FROM identity_creation_receipt WHERE tenant_id=$1 AND user_id=$2 AND id=$3")
   .bind(r.tenant_id).bind(r.user_id).bind(r.operation_id).fetch_optional(tx.conn()).await?;
     let Some((subject_generation, origin, initiator)) = row else {
@@ -266,7 +270,14 @@ pub(crate) async fn creation_receipt(
     };
     let initiator: core_events::invitations::Initiator =
         serde_json::from_str(&initiator).map_err(|_| ApiError::busy(&"creation provenance unavailable"))?;
-    if !matches!(origin.as_str(), "RUNTIME_USER" | "RUNTIME_FIRST_ADMIN") {
+    let initiator_valid = match &initiator {
+        core_events::invitations::Initiator::Oidc { tenant_id, user_id }
+        | core_events::invitations::Initiator::Pat { tenant_id, user_id } => !tenant_id.is_nil() && !user_id.is_nil(),
+    };
+    if !initiator_valid
+        || !security::generation_matches(&subject_generation, r.tenant_id, r.user_id)
+        || !matches!(origin.as_str(), "RUNTIME_USER" | "RUNTIME_FIRST_ADMIN")
+    {
         return Err(ApiError::busy(&"creation provenance unavailable"));
     }
     let (observed_at, expires_at) = times(&mut tx).await?;

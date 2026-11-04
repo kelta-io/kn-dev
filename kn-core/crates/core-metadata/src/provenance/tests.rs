@@ -150,8 +150,7 @@ mod db {
         .unwrap()
     }
 
-    async fn sql(tdb: &TestDatabase, tenant: TenantId, statement: &str) {
-        let db = tdb.db();
+    async fn fixture_tx(db: &kn_db::Db, tenant: TenantId) -> kn_db::PlatformTx<'_> {
         let mut tx = db.begin_platform("test: declared provenance fixture").await.unwrap();
         tx.security_metadata_exclusive(tenant).await.unwrap();
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
@@ -159,11 +158,7 @@ mod db {
             .execute(tx.conn())
             .await
             .unwrap();
-        sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
-            .execute(tx.conn())
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
+        tx
     }
 
     /// R28: an absent record is created and recorded `CREATED` with the hash of the row as read
@@ -187,17 +182,10 @@ mod db {
         );
 
         let b = tenant(&tdb, "globex").await;
-        sql(
-            &tdb,
-            b,
-            &format!(
-                "INSERT INTO profile (id, tenant_id, name, description, is_system, updated_at) \
-                 VALUES ('{}', '{}', '{STANDARD}', 'Ours', true, now())",
-                uuid::Uuid::now_v7(),
-                b.as_uuid()
-            ),
-        )
-        .await;
+        let db = tdb.db();
+        let mut tx = fixture_tx(&db, b).await;
+        sqlx::query("INSERT INTO profile(id,tenant_id,name,description,is_system,updated_at) VALUES($1,$2,$3,'Ours',true,now())").bind(uuid::Uuid::now_v7()).bind(b.as_uuid()).bind(STANDARD).execute(tx.conn()).await.unwrap();
+        tx.commit().await.unwrap();
         let items = install(&tdb.db(), base(), b).await;
         assert!(actions(&items, "profiles").contains(&(STANDARD.into(), "ADOPT")));
         let (ownership, hash) = provenance(&tdb, b).await;
@@ -231,12 +219,15 @@ mod db {
         let tdb = database(pool, connect).await;
         let a = tenant(&tdb, "acme").await;
         install(&tdb.db(), base(), a).await;
-        sql(
-            &tdb,
-            a,
-            &format!("UPDATE profile SET description = 'Edited' WHERE name = '{STANDARD}'"),
-        )
-        .await;
+        let db = tdb.db();
+        let mut tx = fixture_tx(&db, a).await;
+        sqlx::query("UPDATE profile SET description='Edited' WHERE tenant_id=$1 AND name=$2")
+            .bind(a.as_uuid())
+            .bind(STANDARD)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
         let items = install(&tdb.db(), upgraded("New text"), a).await;
         assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "KEEP_MODIFIED")]);
         assert_eq!(description(&tdb, a).await.as_deref(), Some("Edited"));
@@ -248,7 +239,15 @@ mod db {
         let tdb = database(pool, connect).await;
         let a = tenant(&tdb, "acme").await;
         install(&tdb.db(), base(), a).await;
-        sql(&tdb, a, &format!("DELETE FROM profile WHERE name = '{STANDARD}'")).await;
+        let db = tdb.db();
+        let mut tx = fixture_tx(&db, a).await;
+        sqlx::query("DELETE FROM profile WHERE tenant_id=$1 AND name=$2")
+            .bind(a.as_uuid())
+            .bind(STANDARD)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
         let items = install(&tdb.db(), upgraded("New text"), a).await;
         assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "KEEP_DELETED")]);
         assert_eq!(description(&tdb, a).await, None);

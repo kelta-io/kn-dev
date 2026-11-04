@@ -73,6 +73,58 @@ pub fn generation(
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+/// Validate stored causal provenance without comparing it to today's subject generation.
+/// Historical receipts stay immutable, but malformed/cross-target tuples are never authority.
+pub fn generation_matches(value: &str, tenant: Uuid, user: Uuid) -> bool {
+    let Ok(bytes) = URL_SAFE_NO_PAD.decode(value) else {
+        return false;
+    };
+    if bytes.len() != 97 || bytes[0] != 1 {
+        return false;
+    }
+    let id = |start| Uuid::from_slice(&bytes[start..start + 16]).ok();
+    let epoch = |start| {
+        <[u8; 8]>::try_from(&bytes[start..start + 8])
+            .map(i64::from_be_bytes)
+            .ok()
+    };
+    let (
+        Some(incarnation),
+        Some(encoded_tenant),
+        Some(encoded_user),
+        Some(profile),
+        Some(tenant_epoch),
+        Some(user_epoch),
+        Some(profile_epoch),
+        Some(grant_epoch),
+    ) = (
+        id(1),
+        id(17),
+        id(33),
+        id(65),
+        epoch(49),
+        epoch(57),
+        epoch(81),
+        epoch(89),
+    )
+    else {
+        return false;
+    };
+    encoded_tenant == tenant
+        && encoded_user == user
+        && generation(
+            incarnation,
+            encoded_tenant,
+            encoded_user,
+            tenant_epoch,
+            user_epoch,
+            profile,
+            profile_epoch,
+            grant_epoch,
+        )
+        .is_ok_and(|canonical| canonical == value)
+}
+
 /// Read current eligibility and generation. The caller must take metadata guard BEFORE its
 /// user lock; checking SDK's transaction-owned evidence here never acquires a late lock.
 pub async fn target(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<TargetProjection>, sqlx::Error> {
@@ -122,7 +174,7 @@ async fn read<'a>(
     );
     let row: Option<Row> = sqlx::query_as(
         "SELECT u.email,u.first_name,u.last_name,u.status,u.user_type,(eligibility.status='ACTIVE'),u.profile_id, \
-      t.incarnation,t.revision,t.tenant_epoch,s.user_epoch,p.profile_epoch,s.grant_epoch \
+      t.incarnation,t.revision,t.tenant_epoch,s.user_epoch,CASE WHEN live.id IS NOT NULL THEN p.profile_epoch END,s.grant_epoch \
       FROM platform_user u JOIN tenant eligibility ON eligibility.id=u.tenant_id LEFT JOIN identity_tenant_security t ON t.tenant_id=u.tenant_id \
       LEFT JOIN identity_user_security s ON s.tenant_id=u.tenant_id AND s.user_id=u.id \
       LEFT JOIN profile live ON live.tenant_id=u.tenant_id AND live.id=u.profile_id \
@@ -212,5 +264,23 @@ mod tests {
         assert_eq!(URL_SAFE_NO_PAD.decode(absent).unwrap().len(), 97);
         assert!(generation(ids[0], ids[1], ids[2], 1, 1, Uuid::nil(), 1, 1).is_err());
         assert!(generation(ids[0], ids[1], ids[2], 1, 1, ids[3], 0, 1).is_err());
+    }
+    #[test]
+    fn stored_generation_validation_is_canonical_target_bound_and_rejects_partial_pairs() {
+        let tenant = Uuid::now_v7();
+        let user = Uuid::now_v7();
+        let value = generation(Uuid::now_v7(), tenant, user, 1, 1, Uuid::now_v7(), 1, 1).unwrap();
+        assert!(generation_matches(&value, tenant, user));
+        assert!(!generation_matches(&value, Uuid::now_v7(), user));
+        assert!(!generation_matches(&value, tenant, Uuid::now_v7()));
+        assert!(!generation_matches(&format!("{value}="), tenant, user));
+        assert!(!generation_matches(&value[..129], tenant, user));
+        for range in [1..17, 49..57, 57..65, 65..81, 81..89, 89..97] {
+            let mut raw = URL_SAFE_NO_PAD.decode(&value).unwrap();
+            raw[range].fill(0);
+            assert!(!generation_matches(&URL_SAFE_NO_PAD.encode(raw), tenant, user));
+        }
+        let absent = generation(Uuid::now_v7(), tenant, user, 1, 1, Uuid::nil(), 0, 1).unwrap();
+        assert!(generation_matches(&absent, tenant, user));
     }
 }

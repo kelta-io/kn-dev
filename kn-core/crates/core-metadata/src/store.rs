@@ -73,7 +73,7 @@ impl<'db> Tx<'_, 'db> {
         }
         let administrator_footprint = matches!(
             collection,
-            "users" | "tenants" | "profiles" | "profile-system-permissions"
+            "users" | "tenants" | "profiles" | "profile-system-permissions" | "permissions"
         );
         match self {
             Tx::Tenant(tx) => {

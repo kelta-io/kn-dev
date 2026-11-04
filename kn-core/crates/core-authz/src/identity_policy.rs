@@ -166,7 +166,7 @@ pub(crate) async fn automatic(
     let r: AutomaticRequest = parse(&bytes)?;
     valid(r.schema_version, &[r.request_id, r.tenant_id])?;
     let tenant = tenant(r.tenant_id)?;
-    let mut tx = state.db.begin_platform("identity-automatic-policy").await?;
+    let mut tx = state.db.begin_platform_read("identity-automatic-policy").await?;
     if !live(&mut tx, tenant).await? {
         return Err(ApiError::not_found("Policy tenant not found"));
     }
@@ -197,7 +197,7 @@ pub(crate) async fn password(
     let r: PolicyRequest = parse(&bytes)?;
     valid(r.schema_version, &[r.request_id, r.tenant_id])?;
     let tenant = tenant(r.tenant_id)?;
-    let mut tx = state.db.begin_platform("identity-password-policy").await?;
+    let mut tx = state.db.begin_platform_read("identity-password-policy").await?;
     let (values, sources) = observe(&mut tx, tenant, &PASSWORD).await?;
     let (observed_at, expires_at) = times(&mut tx).await?;
     tx.commit().await?;

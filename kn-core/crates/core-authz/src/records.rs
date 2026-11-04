@@ -215,7 +215,7 @@ impl Gate for RecordGate {
                     .await
                     .map_err(|e| ApiError::internal(&e))?;
                 let protected:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=$1 AND grantee_user_id=$2 AND revoked_at IS NULL)").bind(scope.id().as_uuid()).bind(target).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
-                let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS') AND (g.grantee_tenant_id<>$1 OR g.grantee_user_id<>$2)").bind(scope.id().as_uuid()).bind(target).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
+                let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only)) AND (g.grantee_tenant_id<>$1 OR g.grantee_user_id<>$2)").bind(scope.id().as_uuid()).bind(target).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
                 (protected, remaining)
             } else {
                 (false, 0)
@@ -227,7 +227,7 @@ impl Gate for RecordGate {
             .fetch_all(preparing.conn())
             .await
             .map_err(|e| ApiError::internal(&e))?;
-            let other_usable:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS') AND g.grantee_tenant_id<>$1").bind(scope.id().as_uuid()).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
+            let other_usable:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only)) AND g.grantee_tenant_id<>$1").bind(scope.id().as_uuid()).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
             let tx_id = preparing.id();
             let completed = CompletedUserWrite {
                 preparing,
@@ -385,6 +385,25 @@ impl Gate for RecordGate {
         }
     }
 
+    fn invitation_source_unprotected(
+        &self,
+        tx: &TenantTx<'_>,
+        evidence: Option<&dyn core_metadata::UserAuthorization>,
+        created: &core_metadata::pipeline::CreationIdentity,
+        user: Uuid,
+    ) -> bool {
+        let Some(plan) = evidence.and_then(user_write_plan) else {
+            return false;
+        };
+        !plan.profile_write
+            && plan.target.is_none()
+            && plan.tx_id == tx.id()
+            && plan.tenant == tx.tenant()
+            && tx.has_security_metadata_guard()
+            && created.identifies(tx.tenant(), tx.id(), "users", user)
+            && !plan.grantees.contains(&user)
+    }
+
     fn authorization(&self, caller: &RecordCaller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
         let RecordCaller::User(principal) = caller else {
             return None;
@@ -503,7 +522,7 @@ impl core_metadata::UserAuthorization for VerifiedUser {
             if !plan.enforce_minimum {
                 return Ok(());
             }
-            let local:i64=sqlx::query_scalar("SELECT count(*) FROM platform_user u JOIN tenant t ON t.id=u.tenant_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE u.tenant_id=$1 AND u.id=ANY($2) AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND t.status='ACTIVE' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS')").bind(plan.tenant.as_uuid()).bind(&plan.grantees).fetch_one(tx.conn()).await?;
+            let local:i64=sqlx::query_scalar("SELECT count(*) FROM platform_user u JOIN tenant t ON t.id=u.tenant_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE u.tenant_id=$1 AND u.id=ANY($2) AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND t.status='ACTIVE' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only))").bind(plan.tenant.as_uuid()).bind(&plan.grantees).fetch_one(tx.conn()).await?;
             if local + plan.other_usable == 0 {
                 return Err(WriteError::Conflict {
                     code: crate::grant::LAST_PLATFORM_ADMIN,

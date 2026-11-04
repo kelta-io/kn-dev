@@ -201,7 +201,7 @@ impl AuthzState {
         // The registry/raw grant read is not effective global authority after a tenant or
         // profile edit. Admit current facts under one actor guard before target disclosure.
         let tenant = caller.principal.tenant_id;
-        let mut tx = self.db.begin_platform("platform-caller-admission").await?;
+        let mut tx = self.db.begin_platform_read("platform-caller-admission").await?;
         tx.security_metadata_shared(tenant).await?;
         let current:Option<(Option<Uuid>,bool,i64)>=sqlx::query_as("SELECT u.profile_id,EXISTS(SELECT 1 FROM platform_admin g WHERE g.grantee_tenant_id=u.tenant_id AND g.grantee_user_id=u.id AND g.revoked_at IS NULL),a.revision FROM platform_user u JOIN tenant t ON t.id=u.tenant_id JOIN authz_revision a ON a.tenant_id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2 AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND t.status='ACTIVE'").bind(tenant.as_uuid()).bind(caller.principal.user_id).fetch_optional(tx.conn()).await?;
         let Some((Some(profile), held, head)) = current else {
@@ -708,6 +708,25 @@ fn optional_text(attributes: &Map<String, Value>, name: &str) -> Option<String> 
         .map(str::to_owned)
 }
 
+// Source-only invariant, not a reusable protected-target authorization. All source effects
+// finish first; no later security mutation may occur before receipt/outbox commit.
+async fn require_unprotected_creation_source(
+    tx: &mut kn_db::PlatformTx<'_>,
+    tenant: TenantId,
+    user: Uuid,
+) -> Result<(), ApiError> {
+    if !tx.has_security_metadata_guard(tenant) {
+        return Err(ApiError::busy(&"creation source guard unavailable"));
+    }
+    let protected:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=$1 AND grantee_user_id=$2 AND revoked_at IS NULL)").bind(tenant.as_uuid()).bind(user).fetch_one(tx.conn()).await.map_err(|e|ApiError::busy(&e))?;
+    if protected {
+        return Err(ApiError::busy(
+            &"protected creation source requires reviewed authority proof",
+        ));
+    }
+    Ok(())
+}
+
 async fn create_tenant(
     State(state): State<AuthzState>,
     head: RequestHead,
@@ -759,6 +778,7 @@ async fn create_tenant(
         correlation_id: None,
         user_id: None,
     };
+    require_unprotected_creation_source(&mut tx, target_tenant, done.admin_user_id).await?;
     done.pending.push(
         core_events::invitations::emit_platform(
             state.pipeline.emitter(),
@@ -876,7 +896,7 @@ async fn update_tenant(
         check_transition(from, to).map_err(|e| invalid_transition(e.to_string()))?;
     }
     if target.is_some_and(|to| current_status == "ACTIVE" && to != TenantStatus::Active) {
-        let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.grantee_tenant_id<>$1 AND g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS'))").bind(uuid).fetch_one(prepared.conn()).await?;
+        let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.grantee_tenant_id<>$1 AND g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only)))").bind(uuid).fetch_one(prepared.conn()).await?;
         if !remains {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
@@ -1038,5 +1058,62 @@ mod tests {
         assert_eq!((p.number, p.size, p.requested), (1, 200, Some(500)));
         let p = page(&query(&[]), 300, 200);
         assert_eq!((p.size, p.requested), (200, None), "a clamped default says nothing");
+    }
+    #[sqlx::test(migrations = false)]
+    async fn source_protection_check_rejects_unbound_and_protected_first_admins(
+        pool: sqlx::postgres::PgPoolOptions,
+        connect: sqlx::postgres::PgConnectOptions,
+    ) {
+        let tdb = kn_db::testing::TestDatabase::provision(pool, connect).await;
+        let migrations = kn_db::migrate::Migrations::new("core", sqlx::migrate!("../kn-core/migrations"));
+        kn_db::migrate::run(&tdb.database(), &[migrations], &[], &kn_db::DbOptions::default())
+            .await
+            .unwrap();
+        let db = tdb.db();
+        let tenant = TenantId::generate();
+        let user = Uuid::now_v7();
+        let mut tx = db
+            .begin_platform("test: same-transaction source protection")
+            .await
+            .unwrap();
+        tx.security_metadata_exclusive(tenant).await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(0x6b6e_5f61_646d_696e_i64)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO tenant(id,slug,data_schema,name,edition,status,updated_at) VALUES($1,$2,$3,'Source','PROFESSIONAL','ACTIVE',now())").bind(tenant.as_uuid()).bind(format!("t-{}",tenant.as_uuid().simple())).bind(format!("t_{}",tenant.as_uuid().simple())).execute(tx.conn()).await.unwrap();
+        sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'source@example.test','INTERNAL','ACTIVE',now())").bind(user).bind(tenant.as_uuid()).execute(tx.conn()).await.unwrap();
+        require_unprotected_creation_source(&mut tx, tenant, user)
+            .await
+            .unwrap();
+        assert_eq!(
+            require_unprotected_creation_source(&mut tx, TenantId::generate(), user)
+                .await
+                .unwrap_err()
+                .status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        sqlx::query("INSERT INTO platform_admin(id,grantee_tenant_id,grantee_user_id) VALUES($1,$2,$3)")
+            .bind(Uuid::now_v7())
+            .bind(tenant.as_uuid())
+            .bind(user)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        assert_eq!(
+            require_unprotected_creation_source(&mut tx, tenant, user)
+                .await
+                .unwrap_err()
+                .status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM identity_creation_receipt WHERE tenant_id=$1")
+            .bind(tenant.as_uuid())
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+        assert_eq!(receipts, 0);
+        tx.rollback().await.unwrap();
     }
 }
