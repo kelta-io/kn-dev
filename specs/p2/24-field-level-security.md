@@ -26,7 +26,7 @@ visibility map, a client renderer, or post-serialization redaction for a server 
 | R1 | No explicit restriction means VISIBLE; READ_ONLY allows read and denies caller writes; HIDDEN denies read and write. A field grant cannot confer collection access. | CerbosPolicyGenerator.java:115–188; Next04 field-permissions contract. |
 | R2 | Apply a resource's own collection/field policy to primary and every included resource, with typed relationship identity; never infer included policy from the URL parent. A hidden relationship exposes no linkage, related link, count or included traversal. | CerbosFieldSecurityAdvice.java:108–181 and stripDenied; reference authz field-security/included-resources cases. |
 | R3 | Hidden fields are absent, not null/masked placeholders, on list/get/create/update responses and sparse fieldsets. Server-only21 is always absent regardless of profile or platform-admin status. | CerbosFieldSecurityAdvice.stripDenied; Next21 draft ceiling. |
-| R4 | Caller write admission applies to create and patch, attributes and relationships, and normalizes aliases before testing supplied fields. An allowed object write does not authorize a restricted field. Denial is atomic: no other value, history, schema change, outbox event or quota counter commits. | CerbosFieldWriteSecurityAdvice.java:36–145; deliberate C1 below replaces stripping. |
+| R4 | Caller write admission applies to create and patch, attributes and relationships, and normalizes aliases before testing supplied fields. An allowed object write does not authorize a restricted field. Denial is atomic: no other value, history, schema change, outbox event or transactional storage-quota effect commits. Request-attempt/API-call accounting and conservative admission burns remain governed by06/18. | CerbosFieldWriteSecurityAdvice.java:36–145; deliberate C1 below replaces stripping. |
 | R5 | Hidden fields cannot be predicates, sort keys, group keys, aggregate inputs, latest-value selectors, relationship traversal, display-label fallbacks or query diagnostics. Read-only fields remain usable for these operations when otherwise allowed. | Reference field-security.spec.ts hidden filter/sort quarantined gap; Next03 includes/aggregate; C2 fixes leakage. |
 | R6 | All caller-driven query-engine users use one policy-bound read scope/write admission, including internal service callers that carry a caller, config19/20 projections, check APIs and metadata history/diff/revert. No controller-only advice or missing-caller allow fallback. | Inventory finding: service QueryEngine callers bypass advice; Next14/19/20/21. |
 | R7 | System-maintained fields are caller read-only even for an administrator, SERVICE principal or PAT. Only an explicit typed platform writer may update them; absence of a principal or a raw JSON flag is not authority. Ordinary field policy still controls disclosure. | DefaultQueryEngine.java:775–813; C3 replaces implicit no-CallerContext trust. |
@@ -103,6 +103,16 @@ Required-field failures for defaults/missing restricted fields must not disclose
 values or produce partially committed rows. Fix ordering/error precedence in protocol tests
 before implementation rather than guessing between FLS and system-maintained failures.
 
+Current Next audit: `Pipeline::screen` accepts/removes create-null and equal normalized PATCH
+values for system-maintained fields. `Actor::is_api_caller` currently matches User, while
+PlatformAdmin bypasses that screen; the pipeline already requires an Actor, so it does not
+have a literal callerless fallback. C3 therefore changes existing Next behavior as well as
+reference behavior. Privileged settings writes, platform-tenant operations, definition writes
+and package installation must each have an enumerated purpose; do not replace their Actor
+with a generic privileged HTTP flag. Q3's compatibility cost is now concrete. System-maintained,
+computed, FLS, unknown-field and read-only collection error precedence remains a blocking
+protocol decision; no HTTP system-maintained case is claimed until it is fixed.
+
 Platform writes require a sealed crate-owned capability tied to a purpose and tenant
 transaction. Package installs, maintenance and future flows have explicit entry points with
 their own validated field set; HTTP routes cannot mint or deserialize that capability.
@@ -155,8 +165,8 @@ Product decisions after that review: **Q1** recommend atomic refusal C1 rather t
 silent stripping. **Q2** recommend explicit restrictions also constrain a platform admin's
 ordinary record session; administrative grant editing is a separate authorized action. **Q3**
 recommend every supplied system-maintained value is rejected, even an equal value or null,
-instead of full-record round-trip comparison. Existing Next system-field behavior must be
-audited before presenting Q3 as a migration cost. Server-only ceilings and no callerless
+instead of full-record round-trip comparison. The Next system-field audit above establishes Q3 changes
+create-null, equal-PATCH and PlatformAdmin behavior; those costs must be presented explicitly. Server-only ceilings and no callerless
 bypass are security requirements, not optional product choices.
 
 ## 6. Test map

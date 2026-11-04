@@ -63,13 +63,17 @@ test.describe('field security draft', forSlice('p2/24'), () => {
   test('a patch containing a hidden or read-only field fails as a whole', async ({ playwright, request }) => {
     const f = await fixture(playwright, request);
     try {
+      const allowed = await patch(request, f.client, f.collection.name, f.id, { title: 'allowed-control' });
+      expect(allowed.status, show(allowed)).toBe(200);
+      expect(resourceOf(allowed).attributes).toMatchObject({ title: 'allowed-control', fixed: 'fixed-control' });
+      expect(resourceOf(allowed).attributes).not.toHaveProperty('hidden');
       for (const key of ['hidden', 'fixed']) {
         const reply = await patch(request, f.client, f.collection.name, f.id, { title: 'must-not-commit', [key]: 'forbidden' });
         expect(reply.status, show(reply)).toBe(403);
         expect(reply.body).not.toHaveProperty('data');
         const stored = await call(request, admin, 'GET', `/api/${f.collection.name}/${f.id}`);
         expect(stored.status, show(stored)).toBe(200);
-        expect(resourceOf(stored).attributes).toMatchObject({ title: 'control', hidden: 'private-control', fixed: 'fixed-control' });
+        expect(resourceOf(stored).attributes).toMatchObject({ title: 'allowed-control', hidden: 'private-control', fixed: 'fixed-control' });
       }
     } finally { await f.cleanup(); }
   });
@@ -77,6 +81,10 @@ test.describe('field security draft', forSlice('p2/24'), () => {
   test('a create containing a restricted field never commits its allowed sibling', async ({ playwright, request }) => {
     const f = await fixture(playwright, request);
     try {
+      const allowed = await post(request, f.client, f.collection.name, { title: 'allowed-create' });
+      expect(allowed.status, show(allowed)).toBe(201);
+      expect(resourceOf(allowed).attributes.title).toBe('allowed-create');
+      expect(resourceOf(allowed).attributes).not.toHaveProperty('hidden');
       const created = await post(request, f.client, f.collection.name, { title: 'must-not-exist', fixed: 'forbidden' });
       expect(created.status, show(created)).toBe(403);
       const listed = await call(request, admin, 'GET', `/api/${f.collection.name}?filter[title][eq]=must-not-exist`);
@@ -103,6 +111,9 @@ test.describe('field security draft', forSlice('p2/24'), () => {
   test('a field grant change affects the current caller without a new login', async ({ playwright, request }) => {
     const f = await fixture(playwright, request);
     try {
+      const before = await call(request, f.client, 'GET', `/api/${f.collection.name}/${f.id}`);
+      expect(before.status, show(before)).toBe(200);
+      expect(resourceOf(before).attributes.fixed).toBe('fixed-control');
       const changed = await patch(request, admin, 'profile-field-permissions', f.readOnly, { visibility: 'HIDDEN' });
       expect(changed.status, show(changed)).toBe(200);
       await eventually('changed field projection is current', async () => {
