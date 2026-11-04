@@ -204,6 +204,29 @@ Record linkage is `{type:"users",id:targetUserUUID}` for all four notices. Notif
 as opaque linkage and does not read users. Optional recipient firstName is omitted when
 absent; no null template variable. The sealed request must pass current Notify admission.
 
+Intent expiry follows purpose, independently of public work visibility and quarantine capacity.
+FIRST_PASSWORD and ADMIN_RESET require the fixed captured link expiry. PASSWORD_CHANGED and
+ACCOUNT_LOCKED are linkless facts about an actual committed transition and have no automatic
+expiry (`expires_at` is null); neither work-retention, claim-link TTL, changedAt nor unlockAt
+supplies an invented notice TTL. An account-lock notice does not require the historical lock
+still to be active when a retry finally reaches Notify. Retry never rebuilds its captured
+recipient, timestamp or bytes.
+
+All four purposes still compare the captured credential epoch and complete current subject
+identity before dispatch. A later actual credential mutation cancels older pending linkless
+notices as well as credential-bearing intents in its same transaction, preserving known or
+ambiguous prior acceptance evidence. Current tenant/user/email/generation changes and
+supersession also cancel; dependency or decryption failure retains retryable evidence.
+Confirmed acceptance and cancellation erase ciphertext through the existing durable boundary.
+Queue capacity remains bounded with preserving backpressure; absence of notice expiry does
+not permit eviction or a successful settlement before durable work/quarantine.
+
+Required native proof covers a committed password/lock transition whose first private Notify
+call is unavailable, later identical-byte acceptance with no notice expiry (including after
+unlockAt), and a newer committed credential transition canceling an older pending notice
+before HTTP. These tests complement the atomic once-per-transition writer tests; helper or
+source checks do not establish deployed acceptance or completion of P2/17.
+
 Key: HKDF-SHA256, IKM decoded32-byte master, salt UTF8 `kn-identity/delivery-intent/v1`,
 info UTF8 `aes-256-gcm`, output32 bytes. Encrypt AES-256-GCM with fresh CSPRNG12-byte nonce;
 tag16 bytes. A production nonce is never taken from these public fixtures or entity IDs.
