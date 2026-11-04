@@ -64,7 +64,7 @@ test.skip(!slicesBuilt('08'), runsWhen('08'));
 let fixture: Fixture | null = null;
 
 test.beforeEach(async ({ request }) => {
-  fixture = await createFixture(request, tenantA);
+  fixture = await createFixture(request, tenantA, undefined, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
 });
 
 test.afterEach(async ({ request }) => {

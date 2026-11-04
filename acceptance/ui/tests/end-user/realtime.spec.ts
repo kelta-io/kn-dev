@@ -81,7 +81,7 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
   requireSlices();
 
   test('an open record page shows a change made elsewhere', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true, canEdit: true});
     const id = await data.createRecord(collection, { title: `Before ${Date.now()}` });
 
     const subscribed = waitForSubscribed(page, collection.name);
@@ -95,7 +95,7 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
   });
 
   test('an open list shows a record created elsewhere', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
 
     const subscribed = waitForSubscribed(page, collection.name);
     await RecordListPage.app(page, collection.name).goto();
@@ -108,8 +108,8 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
 
   test('one socket serves the tab across pages', async ({ page, data }) => {
     // spec S1: one socket per tab; pages add and drop subscriptions on it
-    const first = await data.titledCollection();
-    const second = await data.titledCollection();
+    const first = await data.titledCollection({canRead: true});
+    const second = await data.titledCollection({canRead: true});
     const tap = await SocketTap.on(page);
 
     const firstSubscribed = waitForSubscribed(page, first.name);
@@ -125,7 +125,7 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
 
   test('after a gap the list shows a record created while the socket was down', async ({ page, data }) => {
     // spec S3, C13: on reconnect the provider resubscribes and refetches what it subscribes to
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     const tap = await SocketTap.on(page);
 
     const subscribed = waitForSubscribed(page, collection.name);
@@ -146,7 +146,7 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
 
   test('after a 4001 close the provider reconnects with a fresh token', async ({ page, data }) => {
     // spec S4: 4001 means re-authenticate; the provider refreshes the access token first
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true});
     const tap = await SocketTap.on(page);
 
     const subscribed = waitForSubscribed(page, collection.name);

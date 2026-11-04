@@ -6,6 +6,7 @@
  * slice p2/05). Every case waits for p2/05 (`forSlice('p2/05')`, ../support/slices.ts). Environment: see ../support/collections.ts.
  */
 import { expect, test } from '@playwright/test';
+import type { RecordAccess } from '../../support/owned-record-access';
 import {
   call,
   createUserCollection,
@@ -53,7 +54,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
 
   test.afterEach(async ({ request }) => {
     for (const collection of made.reverse()) {
-      await deleteCollection(request, tenantA, collection.id);
+      await deleteCollection(request, tenantA, collection);
     }
     made.length = 0;
     for (const id of types.reverse()) {
@@ -65,8 +66,9 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
   async function collection(
     request: Parameters<typeof createUserCollection>[0],
     fields: Parameters<typeof createUserCollection>[2] = [],
+    recordAccess?: RecordAccess,
   ): Promise<UserCollection> {
-    const created = await createUserCollection(request, tenantA, fields);
+    const created = await createUserCollection(request, tenantA, fields, {}, {recordAccess, deferRecordRouteUntilAuthorized: recordAccess === undefined});
     made.push(created);
     return created;
   }
@@ -126,7 +128,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
     const owner = await collection(request, [
       { name: 'short', type: 'EMAIL', constraints: { maxLength: 12 } },
       { name: 'loose', type: 'EMAIL', constraints: { pattern: '.*' } },
-    ]);
+    ], {canRead: true, canCreate: true});
     const long = await postRecord(request, tenantA, owner.name, { short: 'someone@example.test' });
     expect(long.status, show(long)).toBe(400);
     expect(errorAt(long, 'short', 'maxLength').detail).toBe('Length must be <= 12');
@@ -143,7 +145,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
       { name: 'mail', type: 'EMAIL' },
       { name: 'site', type: 'URL' },
       { name: 'ext', type: 'EXTERNAL_ID' },
-    ]);
+    ], {canRead: true, canCreate: true});
     const cases: ReadonlyArray<readonly [string, unknown, string]> = [
       ['amount', 1e17, 'CURRENCY'],
       ['amount', '12345678901234567', 'CURRENCY'],
@@ -164,7 +166,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
   });
 
   test('the currency code is written when sent alone, on create and on PATCH', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'amount', type: 'CURRENCY' }]);
+    const owner = await collection(request, [{ name: 'amount', type: 'CURRENCY' }], {canRead: true, canCreate: true, canEdit: true});
     const codeOnly = await record(request, owner, { amount_currency_code: 'GBP' });
     expect(await readAttributes(request, tenantA, owner.name, codeOnly)).toMatchObject({
       amount: null,
@@ -185,7 +187,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
   });
 
   test('the currency code is three capital letters or empty', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'amount', type: 'CURRENCY' }]);
+    const owner = await collection(request, [{ name: 'amount', type: 'CURRENCY' }], {canRead: true, canCreate: true});
     for (const code of ['eur', 'EURO', 12, true]) {
       expectTypeError(
         await postRecord(request, tenantA, owner.name, { amount: 1, amount_currency_code: code }),
@@ -201,7 +203,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
     const owner = await collection(request, [
       { name: 'amount', type: 'CURRENCY' },
       { name: 'label', type: 'STRING' },
-    ]);
+    ], {canRead: true, canCreate: true});
     await record(request, owner, { amount: 1, amount_currency_code: 'USD', label: 'a' });
     await record(request, owner, { amount: 2, amount_currency_code: 'EUR', label: 'b' });
 
@@ -225,7 +227,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
   });
 
   test('GEOLOCATION checks its range and members', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'geo', type: 'GEOLOCATION' }]);
+    const owner = await collection(request, [{ name: 'geo', type: 'GEOLOCATION' }], {canRead: true, canCreate: true});
     for (const geo of [
       { latitude: 90.5, longitude: 0 },
       { latitude: 0, longitude: -180.5 },
@@ -242,7 +244,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
   });
 
   test('a GEOLOCATION record serves no longitude attribute', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'geo', type: 'GEOLOCATION' }]);
+    const owner = await collection(request, [{ name: 'geo', type: 'GEOLOCATION' }], {canRead: true, canCreate: true});
     const unset = await record(request, owner, {});
     const set = await record(request, owner, { geo: { latitude: 1, longitude: 2 } });
     for (const id of [unset, set]) {
@@ -257,7 +259,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
   });
 
   test('ARRAY filters use the JSON operators', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'tags', type: 'ARRAY' }]);
+    const owner = await collection(request, [{ name: 'tags', type: 'ARRAY' }], {canRead: true, canCreate: true});
     await record(request, owner, { tags: ['one', 'two'] });
     await record(request, owner, { tags: ['three'] });
     const contains = await call(request, tenantA, 'GET', `/api/${owner.name}?filter[tags][contains]=two`);
@@ -327,7 +329,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
     const owner = await collection(request, [
       { name: 'account', type: iban },
       { name: 'weight', type: quantity },
-    ]);
+    ], {canRead: true, canCreate: true});
     const id = await record(request, owner, { account: 'NL91ABNA0417164300', weight: '1.23456', weight_unit: 'kg' });
     expect(await readAttributes(request, tenantA, owner.name, id)).toMatchObject({
       account: 'NL91ABNA0417164300',
@@ -425,7 +427,7 @@ test.describe('P2.05 field types', forSlice('p2/05'), () => {
     const type = resourceOf(created);
     types.push(type.id);
     const key = String(type.attributes.key);
-    const owner = await collection(request, [{ name: 'before', type: key }]);
+    const owner = await collection(request, [{ name: 'before', type: key }], {canRead: true, canCreate: true});
     const off = await patchFieldType(request, tenantA, type.id, { active: false });
     expect(off.status, show(off)).toBe(200);
     const refused = await postField(request, tenantA, owner.id, { name: 'after', type: key });

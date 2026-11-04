@@ -11,6 +11,8 @@
  * 08 lands. Environment: see support/events.ts.
  */
 import { expect, test } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from '../support/slices';
 import {
   type Captured,
   type Fixture,
@@ -24,6 +26,7 @@ import {
   changeTypeOf,
   collect,
   createFixture,
+  fixtureSettle,
   createRecord,
   dataOf,
   deleteFixture,
@@ -56,7 +59,7 @@ let tenantId = '';
 
 test.beforeAll(async ({ request }) => {
   tenantId = await ownTenantId(request, tenantA);
-  fixture = await createFixture(request, tenantA);
+  fixture = await createFixture(request, tenantA, undefined, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
 });
 
 test.afterAll(async ({ request }) => {
@@ -246,7 +249,22 @@ test.describe('record-change events (kept behavior)', () => {
 
 test.describe('record-change events (deliberate changes)', () => {
   test('userId is the acting user', async ({ request }) => {
-    test.skip(secondUser === null, 'needs SECOND_TOKEN');
+    if (sliceBuilt('p2/14')) expect(secondUser, 'selected P2 fixture requires SECOND_TOKEN').not.toBeNull();
+    else test.skip(secondUser === null, 'needs SECOND_TOKEN');
+    const operator = (method: 'GET' | 'POST' | 'DELETE', path: string, body?: Record<string, unknown>) => call(request, tenantA, method, path, body);
+    let grant: string | undefined;
+    if (sliceBuilt('p2/14')) {
+      const owner = resourceOf(await call(request, tenantA, 'GET', '/api/me'));
+      const actor = resourceOf(await call(request, secondUser!, 'GET', '/api/me'));
+      const ownerProfile = relatedId(owner, 'profile');
+      const actorProfile = relatedId(actor, 'profile');
+      expect(typeof ownerProfile).toBe('string');
+      expect(typeof actorProfile).toBe('string');
+      if (ownerProfile !== actorProfile) grant = await grantOwnedRecordAccess(operator, fixtureSettle, true, fx(),
+        {canRead: true, canEdit: true, canDelete: true},
+        (method, path, body) => call(request, secondUser!, method, path, body));
+    }
+    try {
     const start = await nextSeq(RECORDS_STREAM);
     const created = resourceOf(await createRecord(request, tenantA, fx(), { name: 'eta', note: 'n0', code: 'c-eta' }));
     const creator = relatedId(created, 'createdBy');
@@ -265,6 +283,9 @@ test.describe('record-change events (deliberate changes)', () => {
     expect(messages[0].body.userId, 'create event names the creator (spec C7)').toBe(creator);
     expect(messages[1].body.userId, 'update event names the editor, not the creator (spec C7)').toBe(editor);
     expect(messages[2].body.userId, 'delete event names the deleting user (spec C7)').toBe(editor);
+    } finally {
+      if (grant !== undefined) await releaseOwnedRecordAccess(operator, fixtureSettle, grant);
+    }
   });
 
   test('correlationId is set', async ({ request }) => {

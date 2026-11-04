@@ -11,6 +11,7 @@
  * and a destructive delete is confirmed with `?confirmDestructive=true` (A25, C19).
  */
 import { expect, test } from '@playwright/test';
+import type { RecordAccess } from '../../support/owned-record-access';
 import {
   call,
   createUserCollection,
@@ -78,13 +79,13 @@ test.describe('P1.07 fields', () => {
 
   test.afterEach(async ({ request }) => {
     for (const collection of made.reverse()) {
-      await deleteCollection(request, tenantA, collection.id);
+      await deleteCollection(request, tenantA, collection);
     }
     made.length = 0;
   });
 
-  async function collection(request: Parameters<typeof createUserCollection>[0], fields: Parameters<typeof createUserCollection>[2] = []): Promise<UserCollection> {
-    const created = await createUserCollection(request, tenantA, fields);
+  async function collection(request: Parameters<typeof createUserCollection>[0], fields: Parameters<typeof createUserCollection>[2] = [], recordAccess?: RecordAccess): Promise<UserCollection> {
+    const created = await createUserCollection(request, tenantA, fields, {}, {recordAccess, deferRecordRouteUntilAuthorized: recordAccess === undefined});
     made.push(created);
     return created;
   }
@@ -281,7 +282,7 @@ test.describe('P1.07 fields', () => {
   });
 
   test('deleting a field with values needs confirmation', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'note', type: 'STRING' }]);
+    const owner = await collection(request, [{ name: 'note', type: 'STRING' }], {canRead: true, canCreate: true});
     const record = await postRecord(request, tenantA, owner.name, { note: 'old value' });
     expect(record.status, show(record)).toBe(201);
     const recordPath = `/api/${owner.name}/${resourceOf(record).id}`;
@@ -307,7 +308,7 @@ test.describe('P1.07 fields', () => {
   });
 
   test('deleting an empty field drops its column', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'title', type: 'STRING' }, { name: 'unused', type: 'STRING' }]);
+    const owner = await collection(request, [{ name: 'title', type: 'STRING' }, { name: 'unused', type: 'STRING' }], {canRead: true, canCreate: true});
     const record = await postRecord(request, tenantA, owner.name, { title: 'has a title only' });
     expect(record.status, show(record)).toBe(201);
     const deleted = await call(request, tenantA, 'DELETE', `/api/fields/${owner.fieldIds.unused}`);
@@ -315,7 +316,7 @@ test.describe('P1.07 fields', () => {
   });
 
   test('an inactive field is not served and keeps its values', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'note', type: 'STRING' }]);
+    const owner = await collection(request, [{ name: 'note', type: 'STRING' }], {canRead: true, canCreate: true});
     const record = await postRecord(request, tenantA, owner.name, { note: 'kept' });
     expect(record.status, show(record)).toBe(201);
     const recordPath = `/api/${owner.name}/${resourceOf(record).id}`;
@@ -336,7 +337,7 @@ test.describe('P1.07 fields', () => {
   });
 
   test('turning unique on with duplicates is refused', async ({ request }) => {
-    const owner = await collection(request, [{ name: 'code', type: 'STRING' }]);
+    const owner = await collection(request, [{ name: 'code', type: 'STRING' }], {canRead: true, canCreate: true, canEdit: true});
     const first = await postRecord(request, tenantA, owner.name, { code: 'same' });
     const second = await postRecord(request, tenantA, owner.name, { code: 'same' });
     expect([first.status, second.status], `${show(first)} ${show(second)}`).toEqual([201, 201]);
@@ -360,7 +361,7 @@ test.describe('P1.07 fields', () => {
   test('a new field is writable at once', async ({ request }) => {
     // Through the edge, each call may land on any replica; none may drop the new value (spec
     // R15, C2; storage contract item 10; Q10). No wait between the field add and the write.
-    const owner = await collection(request);
+    const owner = await collection(request, [], {canRead: true, canCreate: true});
     for (let round = 1; round <= WRITE_ROUNDS; round += 1) {
       const name = `f${round}`;
       const added = await postField(request, tenantA, owner.id, { name, type: 'STRING' });

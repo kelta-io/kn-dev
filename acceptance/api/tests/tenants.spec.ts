@@ -92,6 +92,8 @@ test.afterAll(async ({ request }) => {
   }
 });
 
+test.use({trace: 'off'});
+
 test.describe('the tenants collection', () => {
   test('tenants is read-only through the generic API', async ({ request }) => {
     // spec C2: every write answers 403 READ_ONLY_COLLECTION, platform admins included

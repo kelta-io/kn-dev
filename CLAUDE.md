@@ -261,7 +261,7 @@ process for dev, CI and small installs. It wires the same `service()` values as 
 binaries; `kn::services()` is the only list, and a test asserts it equals the union of
 `kn::SPLIT_BINARIES`. A new service crate joins both lists in the same PR. Dependencies are
 pinned git tags of the `kn-*` repos (the versions `distribution.yaml` will list); CI reads them
-with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core, kn-identity and kn-edge). The
+with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core, kn-identity and kn-edge; Phase 2 adds a separate read-only Notify key). The
 Pingora fork `kelta-io/pingora` is public: `kn/Cargo.toml` carries kn-edge's `[patch.crates-io]`
 table (`[patch]` applies only in a workspace root), and `kn/tests/pingora_fork.rs` fails unless
 `Cargo.lock` takes every Pingora crate from the fork (spec p1/10 → Pingora), under the one
@@ -617,6 +617,14 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   client-visible §3 changes). The `parity` workflow regenerates it and fails on a hand edit, on
   a gate that did not pass, or on a red or untested row.
 
+Candidate dependency references (p2/39): `scripts/candidate_sources.py` accepts a full Git
+revision or an already-existing exact upstream tag, peeled with `Sources.peel` to the selected
+full commit. Cargo tag/rev/URL identities must stay uniform through every consumer and actual
+metadata result. For pnpm, only the declared importer specifier may retain the exact tag;
+resolved versions, package keys/resolutions and all nested peer/snapshot refs require the peeled
+full SHA and declared package subdirectory. Released-mode validation is unchanged. See
+[`candidate upstream-tag validation`](specs/p2/milestones/candidate-upstream-tag-validation.md).
+
 ## `distribution.yaml`
 
 Candidate provenance helpers (p2/39): `scripts/candidate_images.py` verifies the content-addressed
@@ -862,3 +870,31 @@ only), GITHUB_TOKEN when appropriately scoped, or the existing local gh credenti
 never copies credentials to SDK-Web. SDK CI separately runs the shipped-WASM vectors and
 installed Node/browser checks. Require both before merging the facade, then include that
 exact SDK source in candidate integration. No npm publication or Git version tag is needed.
+## Phase 2 Notify integration
+
+`kn` also composes `kn_notify::service`, declared module variables, private schema migrations,
+`provision-notify-stream` after Identity's migration step and the Notify outbox relay. The
+`outbox dead` operator includes `notify.outbox_dead`. Every SDK dependency across the combined
+Cargo graph must retain one exact source reference. Never publish a candidate from mixed SDK
+or Core sources.
+
+Notify's public and internal routes join the shared loopback listener in `kn`; the edge receives
+that loopback as `Upstreams.notify`. Explicit `KN_NOTIFY_URL`, `KN_NOTIFY_INTERNAL_URL` and
+`KN_NOTIFY_INTERNAL_PORT` are refused by the combined serve command. Split Notify has a distinct
+internal listener on 8081 and trusts the edge's assertion key plus the shared internal token.
+
+Released Phase 1 compose files retain their original images and service set. Phase 2 adds
+`compose.p2.yaml` (Mailpit, both topologies), `compose.split.p2.yaml` (Notify and its migration,
+plus the Edge URL) and `compose.p2.gate.yaml` (no Mailpit host port). Every overlay declares
+`x-kn-phase: 2`; source-candidate discovery and gate selection must include all applicable
+overlays. Dev Mailpit binds only `127.0.0.1:${KN_DEV_MAILPIT_PORT:-8025}`; neither gate topology
+publishes it. `KN_PHASE=2` makes stack-origin/fixtures configure the disposable Mailpit SMTP
+sink with an `example.com` sender. The Phase 1 default never writes Notify settings.
+
+The new Dev build credential is additive `KN_NOTIFY_DEPLOY_KEY`, appended in memory to the
+existing opaque deploy-key pack. Preserve existing keys/secrets and never log their values.
+Producer green checks and trusted main source evidence precede final pins. Deployed Mailpit
+acceptance in both topologies and the full Phase 2 gate remain required; these wiring changes
+alone do not establish completion. Completed coherent milestones may be tagged or released only
+after their actual integration tests pass; source CI alone is not release evidence. The official
+complete Phase 2 gate remains separate.

@@ -38,7 +38,7 @@ async fn a_request_through_the_edge_reaches_core_as_the_user(pool: PgPoolOptions
         .parse()
         .unwrap();
 
-    let serve = Serve::ready(&url, &nats, port);
+    let mut serve = Serve::ready(&url, &nats, port);
     let client = Client::new(port);
     client.claim(&token).await;
     let (access, claims) = client.sign_in().await;
@@ -46,7 +46,13 @@ async fn a_request_through_the_edge_reaches_core_as_the_user(pool: PgPoolOptions
     let me = format!("/{}/api/me", common::SLUG);
 
     let answer = client.get_as(&access, &me).await;
-    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(
+        answer.status,
+        200,
+        "{}; authorization audit: {:?}",
+        answer.body,
+        serve.authorization_diagnostics()
+    );
     let caller = |body: &str| serde_json::from_str::<Value>(body).unwrap()["data"]["id"].clone();
     assert_eq!(caller(&answer.body), user.as_str(), "core sees another caller");
 

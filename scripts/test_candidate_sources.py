@@ -62,6 +62,52 @@ class IdentityTest(unittest.TestCase):
 
 
 class GraphTest(unittest.TestCase):
+    def external_world(self, transitive=False):
+        sources, services = world()
+        fork = 'kelta-io/pingora'
+        tag = '0.9.0-kn.4'
+        identity = f'git+https://github.com/{fork}?tag={tag}#{C}'
+        dep = f'[dependencies]\nproxy = {{git="https://github.com/{fork}", tag="{tag}"}}\n'
+        sources.tags[(fork, tag)] = C
+        sources.trees[(fork, C)] = {'Cargo.toml': manifest() if transitive else '[package]\nname="proxy"'}
+        sources.trees[('kelta-io/kn-core', B)] = {'Cargo.toml': dep,
+                                                         'Cargo.lock': lock(identity, source()) if transitive else lock(identity)}
+        return sources, services, fork, identity, dep
+
+    def test_external_library_without_development_lock_uses_exact_consumer_pin(self):
+        sources, services, fork, _, _ = self.external_world()
+        graph = c.inspect(services, sources)
+        self.assertEqual(graph.problems, [])
+        self.assertEqual(graph.libraries['pingora'], {'repo': fork, 'commit': C, 'tag': '0.9.0-kn.4'})
+
+    def test_lockless_external_library_requires_actual_consuming_lock_entry(self):
+        sources, services, _, _, _ = self.external_world()
+        sources.trees[('kelta-io/kn-core', B)]['Cargo.lock'] = 'version=4'
+        self.assertTrue(any('lacks a consuming Cargo.lock source pin' in p for p in c.inspect(services, sources).problems))
+
+    def test_external_transitive_git_closure_must_be_in_every_consuming_lock(self):
+        sources, services, _, identity, dep = self.external_world(transitive=True)
+        self.assertEqual(c.inspect(services, sources).problems, [])
+        edge = 'kelta-io/kn-edge'
+        services['kn-edge'] = {'repo': edge, 'commit': 'd' * 40}
+        sources.trees[(edge, 'd' * 40)] = {'Cargo.toml': dep, 'Cargo.lock': lock(identity)}
+        self.assertTrue(any('absent from consuming Cargo.lock ' + edge in p for p in c.inspect(services, sources).problems))
+        sources.trees[(edge, 'd' * 40)]['Cargo.lock'] = lock(identity, source())
+        self.assertEqual(c.inspect(services, sources).problems, [])
+
+    def test_external_present_lock_is_still_validated_and_service_lock_required(self):
+        sources, services, fork, _, _ = self.external_world(transitive=True)
+        sources.trees[(fork, C)]['Cargo.lock'] = lock(source(C, ref=A))
+        self.assertTrue(any('locks ' + C in p for p in c.inspect(services, sources).problems))
+        del sources.trees[(fork, C)]['Cargo.lock']
+        sources.trees[(fork, C)]['Cargo.toml'] = '[package]\nname="proxy"'
+        self.assertTrue(any('missing Cargo.lock' in p for p in c.inspect({'proxy': {'repo': fork, 'commit': C}}, sources).problems))
+
+    def test_first_party_library_still_requires_its_own_lock(self):
+        sources, services = world()
+        del sources.trees[(SDK, A)]['Cargo.lock']
+        self.assertTrue(any(SDK + '@' + A + ': missing Cargo.lock' in p for p in c.inspect(services, sources).problems))
+
     def test_recursive_exact_graph(self):
         sources, services = world()
         graph = c.inspect(services, sources)
@@ -75,6 +121,48 @@ class GraphTest(unittest.TestCase):
         sources.tags[(SDK, "v1")] = A
         sources.trees[("kelta-io/kn-core", B)]["Cargo.lock"] = lock(source(), source(kind="tag", ref="v1"))
         self.assertTrue(any("mixed Cargo SourceIDs" in p for p in c.inspect(services, sources).problems))
+
+    def test_existing_first_party_tag_preserves_exact_source_identity(self):
+        sources, services = world()
+        sources.tags[(SDK, "v1")] = A
+        tree = sources.trees[("kelta-io/kn-core", B)]
+        tree["Cargo.toml"] = manifest().replace('rev="' + A + '"', 'tag="v1"')
+        tree["Cargo.lock"] = lock(source(kind="tag", ref="v1"))
+        graph = c.inspect(services, sources)
+        self.assertEqual(graph.problems, [])
+        self.assertEqual(graph.libraries["kn-sdk-rust"], {"repo": SDK, "tag": "v1", "commit": A})
+        # The unchanged released path still understands this tag-only graph.
+        self.assertEqual(d.discover(services, sources).problems, [])
+        del sources.trees[(SDK, A)]["Cargo.lock"]
+        self.assertTrue(any("missing Cargo.lock" in p for p in c.inspect(services, sources).problems))
+
+    def test_missing_moved_short_and_branch_first_party_refs_fail(self):
+        for kind, ref, peeled in (("tag", "v1", None), ("tag", "v1", C),
+                                  ("tag", "v1", "abc123"), ("branch", "main", A)):
+            with self.subTest(kind=kind, peeled=peeled):
+                sources, services = world()
+                sources.tags[(SDK, ref)] = peeled
+                sources.trees[("kelta-io/kn-core", B)] = {
+                    "Cargo.toml": manifest().replace('rev="' + A + '"', kind + '="' + ref + '"'),
+                    "Cargo.lock": lock(source(kind=kind, ref=ref)),
+                }
+                self.assertTrue(c.inspect(services, sources).problems)
+
+    def test_tagged_service_link_must_match_selected_service_and_every_consumer(self):
+        sources, services = world()
+        sources.tags[(SDK, "v1")] = A
+        tree = sources.trees[("kelta-io/kn-core", B)]
+        tree["Cargo.toml"] = manifest().replace('rev="' + A + '"', 'tag="v1"')
+        tree["Cargo.lock"] = lock(source(kind="tag", ref="v1"))
+        services["sdk"] = {"repo": SDK, "commit": C}
+        self.assertTrue(any("expected " + C in p for p in c.inspect(services, sources).problems))
+        services["sdk"]["commit"] = A
+        self.assertEqual(c.inspect(services, sources).problems, [])
+        services["edge"] = {"repo": "kelta-io/kn-edge", "commit": C}
+        sources.trees[("kelta-io/kn-edge", C)] = {"Cargo.toml": manifest(), "Cargo.lock": lock(source())}
+        problems = c.inspect(services, sources).problems
+        self.assertTrue(any("mixed manifest identities" in p for p in problems))
+        self.assertTrue(any("mixed Cargo SourceIDs" in p for p in problems))
 
     def test_stale_locked_commit_is_rejected(self):
         sources, services = world()
@@ -141,6 +229,92 @@ class NpmLockTest(unittest.TestCase):
 
     def test_exact_subdirectory_and_peer_lock(self):
         self.assertEqual(self.check(), [])
+
+    def tagged(self):
+        self.sources = FakeSources()
+        self.sources.tags[("kelta-io/kn-sdk-web", "v1")] = A
+        tag = self.ref.replace(A, "v1")
+        self.manifests["package.json"] = json.dumps({"dependencies": {"@kn/sdk": tag}})
+        self.lock["importers"]["."]["dependencies"]["@kn/sdk"]["specifier"] = tag
+        return tag
+
+    def tagged_check(self):
+        return c.npm_lock_problems(self.manifests, yaml.safe_dump(self.lock), self.sources)
+
+    def test_tagged_importer_binds_tag_to_full_commit_in_all_resolved_places(self):
+        tag = self.tagged()
+        self.lock["snapshots"] = {"ui(" + self.ref + ")": {"dependencies": {"@kn/sdk": self.ref}}}
+        self.assertEqual(self.tagged_check(), [])
+        # Resolution authority is mandatory, not inferred from a convenient lock commit.
+        self.assertTrue(c.npm_lock_problems(self.manifests, yaml.safe_dump(self.lock)))
+        for ref in (None, B, "abc123"):
+            self.sources.tags[("kelta-io/kn-sdk-web", "v1")] = ref
+            self.assertTrue(self.tagged_check())
+
+    def test_all_three_sdk_packages_share_one_tag_and_peeled_commit_with_nested_peers(self):
+        self.tagged()
+        dependencies = {}
+        importer = {}
+        packages = {}
+        for package in ("sdk", "ui", "blocks"):
+            declared = self.ref.replace(A, "v1").replace("/packages/sdk", "/packages/" + package)
+            resolved = self.ref.replace("/packages/sdk", "/packages/" + package)
+            name = "@kn/" + package
+            dependencies[name] = declared
+            importer[name] = {"specifier": declared, "version": resolved + "(@kn/sdk@" + self.ref + ")"}
+            packages[name + "@" + resolved] = {"resolution": {
+                "type": "git", "repo": "git@github.com:kelta-io/kn-sdk-web.git", "commit": A, "path": "/packages/" + package}}
+        self.manifests["package.json"] = json.dumps({"dependencies": dependencies})
+        self.lock["importers"]["."]["dependencies"] = importer
+        self.lock["packages"] = packages
+        self.lock["snapshots"] = {"sdk(" + self.ref + ")": {"dependencies": {"@kn/sdk": self.ref}}}
+        self.assertEqual(self.tagged_check(), [])
+        importer["@kn/blocks"]["version"] = importer["@kn/blocks"]["version"].replace(A, B)
+        self.assertTrue(self.tagged_check())
+
+    def test_tag_is_never_accepted_in_resolved_versions_keys_or_nested_peers(self):
+        for place in ("version", "package-key", "snapshot-key", "snapshot-value", "specifier-peer", "shorthand-peer"):
+            with self.subTest(place=place):
+                self.setUp()
+                tag = self.tagged()
+                entry = self.lock["importers"]["."]["dependencies"]["@kn/sdk"]
+                if place == "version":
+                    entry["version"] = tag
+                elif place == "package-key":
+                    self.lock["packages"] = {"@kn/sdk@" + tag: next(iter(self.lock["packages"].values()))}
+                elif place == "snapshot-key":
+                    self.lock["snapshots"] = {"ui(" + tag + ")": {}}
+                elif place == "snapshot-value":
+                    self.lock["snapshots"] = {"ui": {"dependencies": {"@kn/sdk": tag}}}
+                elif place == "shorthand-peer":
+                    self.lock["snapshots"] = {"ui": {"dependencies": {"@kn/sdk": "github:kelta-io/kn-sdk-web#v1&path:/packages/sdk"}}}
+                else:
+                    entry["specifier"] = tag + "(ui@" + tag + ")"
+                self.assertTrue(self.tagged_check())
+
+    def test_tag_specifier_cannot_change_or_mix_with_a_rev_even_at_same_commit(self):
+        tag = self.tagged()
+        entry = self.lock["importers"]["."]["dependencies"]["@kn/sdk"]
+        for specifier in (self.ref, tag.replace("v1", "v2")):
+            entry["specifier"] = specifier
+            self.assertTrue(any("specifier differs" in p for p in self.tagged_check()))
+        entry["specifier"] = tag
+        self.manifests["ui/package.json"] = json.dumps({"dependencies": {"@kn/sdk": self.ref}})
+        self.lock["importers"]["ui"] = {"dependencies": {"@kn/sdk": {"specifier": self.ref, "version": self.ref}}}
+        self.assertTrue(any("mixed Git references" in p for p in self.tagged_check()))
+
+    def test_full_sha_wrong_subdirectory_nested_ref_is_also_rejected(self):
+        self.lock["snapshots"] = {"ui": {"dependencies": {"nested": self.ref.replace("/packages/sdk", "/packages/other")}}}
+        self.assertTrue(any("stale nested Git ref" in p for p in self.check()))
+
+    def test_branch_range_and_unresolved_npm_refs_cannot_use_the_locked_commit_as_authority(self):
+        for ref in ("main", "semver:^1", "abc123"):
+            self.setUp()
+            self.manifests["package.json"] = json.dumps({"dependencies": {"@kn/sdk": self.ref.replace(A, ref)}})
+            self.lock["importers"]["."]["dependencies"]["@kn/sdk"]["specifier"] = self.ref.replace(A, ref)
+            self.sources = FakeSources()
+            self.sources.main["kelta-io/kn-sdk-web"] = [A]
+            self.assertTrue(self.tagged_check())
 
     def test_stale_importer_version_is_rejected(self):
         self.lock["importers"]["."]["dependencies"]["@kn/sdk"]["version"] = self.ref.replace(A, B)

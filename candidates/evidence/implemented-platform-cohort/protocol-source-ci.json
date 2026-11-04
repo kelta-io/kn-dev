@@ -1,0 +1,24 @@
+{
+  "kind": "protocol-contract-validation",
+  "repository": "kelta-io/kn-protocol",
+  "commit": "b479aebdc9a4fcfc8f4c3ed438ff7f51a89f9cbc",
+  "workflow": ".github/workflows/ci.yaml",
+  "runId": 41658316366,
+  "attempt": 1,
+  "event": "push",
+  "branch": "main",
+  "mainHistory": {
+    "repository": "kelta-io/kn-protocol",
+    "commit": "b479aebdc9a4fcfc8f4c3ed438ff7f51a89f9cbc",
+    "ref": "refs/heads/main",
+    "status": "identical",
+    "merge_base": "b479aebdc9a4fcfc8f4c3ed438ff7f51a89f9cbc"
+  },
+  "job": {
+    "id": 125994498912,
+    "name": "Validate schemas and examples",
+    "checkoutCommit": "b479aebdc9a4fcfc8f4c3ed438ff7f51a89f9cbc",
+    "npmCi": "success",
+    "npmCheck": "success"
+  }
+}

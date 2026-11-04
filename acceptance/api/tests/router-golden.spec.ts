@@ -132,7 +132,7 @@ interface Fixture {
  */
 async function createFixture(request: APIRequestContext, prefix: string): Promise<Fixture> {
   const make = (name: FixtureCollection, fields: Parameters<typeof createNamedCollection>[3]) =>
-    createNamedCollection(request, tenantA, `${prefix}_${name}`, fields);
+    createNamedCollection(request, tenantA, `${prefix}_${name}`, fields, true, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
   const regions = await make('regions', [{ name: 'name', type: 'STRING' }]);
   const companies = await make('companies', [{ name: 'name', type: 'STRING' }]);
   const accounts = await make('accounts', [
@@ -158,7 +158,7 @@ async function deleteFixture(request: APIRequestContext, fx: Fixture | null): Pr
     return;
   }
   for (const name of ['notes', 'contacts', 'accounts', 'companies', 'regions'] as FixtureCollection[]) {
-    await deleteCollection(request, tenantA, fx.collections[name].id);
+    await deleteCollection(request, tenantA, fx.collections[name]);
   }
 }
 

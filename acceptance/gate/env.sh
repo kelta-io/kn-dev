@@ -64,8 +64,9 @@ fi
 
 # The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
 case "$suite" in
-  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime)
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract)
     [[ -z "$script" ]] || usage ;;
+  kn-sdk-node) [[ "$script" == sdk-node.sh ]] || usage ;;
   kn-probes)
     case "$script" in
       package-rows.sh | provisioning.sh | reconcile.sh | user-tables.sh | identity-bootstrap.sh | identity-startup.sh | identity-sessions.sh) ;;
@@ -104,7 +105,7 @@ mint() {
   local out err
   err="$(mktemp -p "$(dirname "$file")" .env.XXXXXX)"
   out="$(ISSUER="$2" USERNAME="$3" PASSWORD="${!4}" CLIENT_ID="$GATE_TOKEN_CLIENT" \
-    "$PLATFORM_DIR/identity-token.sh" 2>"$err")" || { local why; why="$(tail -n 1 "$err")"; rm -f "$err"; die "$3 could not sign in at $2: $why"; }
+    node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-token.sh" 2>"$err")" || { local why; why="$(tail -n 1 "$err")"; rm -f "$err"; die "$3 could not sign in at $2: $why"; }
   rm -f "$err"
   printf -v "$1" '%s' "$(sed -n 's/^ACCESS_TOKEN=//p' <<<"$out")"
   [[ -n "${!1}" ]] || die "$3 got no access token at $2"
@@ -199,6 +200,9 @@ case "$suite" in
   kn-api)
     export API_BASE_URL="$A_BASE" EDGE_URL="$ORIGIN" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; member; minimum; platform; tenant_b ;;
+  kn-metadata-contract)
+    export API_BASE_URL="$A_BASE" ALLOW_MUTATION=1
+    admin_a; member ;;
   kn-authz | kn-authz-runtime)
     export API_BASE_URL="$A_BASE" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; platform; tenant_b
@@ -237,6 +241,10 @@ case "$suite" in
     export NATS_URL="$GATE_NATS_URL" API_BASE_URL="$A_BASE" LARGE_EVENT=1 ALLOW_MUTATION=1
     admin_a; export ADMIN_TOKEN="$API_TOKEN"
     member; platform; tenant_b
+    if [[ "${KN_PHASE:-1}" == 2 ]]; then
+      export REALTIME_ISSUER="$GATE_A_ISSUER" REALTIME_USERNAME="$GATE_A_USERNAME" REALTIME_PASSWORD="$GATE_A_PASSWORD"
+      export REALTIME_CLIENT_ID="$GATE_TOKEN_CLIENT" REALTIME_EXPIRING_CLIENT_ID="$GATE_EXPIRING_CLIENT"
+    fi
     mint SECOND_TOKEN "$GATE_A_ISSUER" "$GATE_SECOND_USERNAME" GATE_SECOND_PASSWORD
     # The fault cases (README "Fault cases"): kill one writer replica and start it again; stop
     # NATS without deleting its store and start it again.
@@ -248,6 +256,9 @@ case "$suite" in
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
     export UI_MEMBER_USERNAME="$GATE_MEMBER_USERNAME" UI_MEMBER_PASSWORD="$GATE_MEMBER_PASSWORD"
     export UI_NO_API_USERNAME="$GATE_MINIMUM_USERNAME" UI_NO_API_PASSWORD="$GATE_MINIMUM_PASSWORD" ;;
+  kn-sdk-node)
+    export API_BASE_URL="$A_BASE"
+    admin_a ;;
   kn-probes)
     probe_common
     case "$script" in
@@ -297,5 +308,8 @@ if [[ "$suite" == kn-identity-direct-login-off ]]; then
   trap - TERM INT
   direct_login true
   exit "$rc"
+fi
+if [[ "$suite" == kn-probes && ( "$script" == identity-bootstrap.sh || "$script" == identity-sessions.sh ) ]]; then
+  exec node "$HERE/register-secret.mjs" supervise "$@"
 fi
 exec "$@"

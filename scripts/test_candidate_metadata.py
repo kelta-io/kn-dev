@@ -1,4 +1,6 @@
 import json
+import io
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +10,31 @@ from distribution import Problem
 
 
 class MetadataTest(unittest.TestCase):
+    def test_failure_categories_are_bounded_static_and_do_not_reflect_credentials(self):
+        cases = [(b'Permission denied (publickey) https://private-canary@github.com/repo', 'git-auth'),
+                 (b'lock file needs to be updated but --locked was passed', 'locked-resolution'),
+                 (b'failed to fetch https://private-canary@github.com/repo', 'dependency-fetch'),
+                 (b'package requires rustc 1.99', 'toolchain'),
+                 (b'private-canary: unknown error', 'command')]
+        for raw, expected in cases:
+            stream = io.BytesIO(raw)
+            stream.seek(0, 2)
+            self.assertEqual(c.failure_stage(stream), expected)
+        stream = io.BytesIO(b'Permission denied (publickey)' + b'x' * (64 * 1024 + 1))
+        stream.seek(0, 2)
+        self.assertEqual(c.failure_stage(stream), 'command')
+
+    def test_real_failed_command_retains_only_static_category(self):
+        with self.assertRaises(Problem) as raised:
+            c.command([sys.executable, '-c', "import sys; sys.stderr.write('Permission denied: private-canary'); sys.exit(101)"], self.root)
+        self.assertEqual(str(raised.exception), 'candidate metadata command failed (exit 101; stage: git-auth)')
+        self.assertNotIn('private-canary', str(raised.exception))
+
+    def test_candidate_workflows_explicitly_use_authenticated_git_cli_transport(self):
+        for name in ['distribution.yml', 'milestone.yml', 'gate.yml']:
+            text = (Path(__file__).resolve().parents[1] / '.github/workflows' / name).read_text()
+            self.assertIn('CARGO_NET_GIT_FETCH_WITH_CLI: "true"', text)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

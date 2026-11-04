@@ -11,7 +11,7 @@ test.describe('Record CRUD', () => {
   requireSlices('07');
 
   test('creates a new record via form', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
 
     const form = new RecordFormPage(page);
     await form.gotoNew(collection.name);
@@ -24,7 +24,7 @@ test.describe('Record CRUD', () => {
   });
 
   test('views record detail page', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     const id = await data.createRecord(collection, { title: `Detail ${Date.now()}` });
 
     const detail = new RecordDetailPage(page);
@@ -36,7 +36,7 @@ test.describe('Record CRUD', () => {
   });
 
   test('edits an existing record', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true, canEdit: true});
     const id = await data.createRecord(collection, { title: `Edit ${Date.now()}` });
     const updated = `Updated ${Date.now()}`;
 
@@ -51,7 +51,7 @@ test.describe('Record CRUD', () => {
   });
 
   test('inline field edit commits and stays on the detail page', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true, canEdit: true});
     const id = await data.createRecord(collection, { title: `Inline ${Date.now()}` });
 
     const detail = new RecordDetailPage(page);
@@ -73,7 +73,7 @@ test.describe('Record CRUD', () => {
   });
 
   test('deletes a record with confirmation', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true, canDelete: true});
     const id = await data.createRecord(collection, { title: `Delete ${Date.now()}` });
 
     const detail = new RecordDetailPage(page);
@@ -85,7 +85,7 @@ test.describe('Record CRUD', () => {
   });
 
   test('a concurrent edit opens the conflict prompt', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true, canEdit: true});
     const id = await data.createRecord(collection, { title: 'Before' });
 
     const form = new RecordFormPage(page);

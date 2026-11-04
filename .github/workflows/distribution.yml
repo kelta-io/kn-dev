@@ -11,6 +11,12 @@ name: distribution
 # repo, in the same format. The job's own token reads the GHCR packages (packages: read).
 
 on:
+  workflow_dispatch:
+    inputs:
+      candidate_request:
+        description: Closed JSON service commits/publisher IDs and Node artifact IDs
+        type: string
+        required: true
   pull_request:
     paths:
       - distribution.yaml
@@ -37,6 +43,9 @@ on:
       - .github/actions/publish-candidate/**
       - .github/workflows/distribution.yml
       - .github/workflows/gate.yml
+      - .github/workflows/milestone.yml
+      - scripts/test_milestone_host_authority.py
+      - scripts/test_early_workflow_paths.py
   push:
     branches: [main]
     paths:
@@ -64,11 +73,16 @@ on:
       - .github/actions/publish-candidate/**
       - .github/workflows/distribution.yml
       - .github/workflows/gate.yml
+      - .github/workflows/milestone.yml
+      - scripts/test_milestone_host_authority.py
+      - scripts/test_early_workflow_paths.py
 
 permissions:
   contents: read
 
 env:
+  # Cargo must use the same per-repository SSH deploy-key aliases as Git.
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   # uv 0.13.1 (astral-sh/uv release asset), by checksum; it installs Python 3.12 and the hashed
   # requirements.
   UV_VERSION: 0.13.1
@@ -78,11 +92,17 @@ jobs:
   distribution:
     name: distribution
     runs-on: kn-runner
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: read
     steps:
+      - name: Manual preparation boundary
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]
       - uses: actions/checkout@v7
         with:
           # `pin` and `check` read kn's commit and origin/main's history from this checkout.
@@ -90,14 +110,19 @@ jobs:
       - name: Private repo access
         timeout-minutes: 2
         env:
-          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+          KN_DEPLOY_KEYS: |
+            ${{ secrets.KN_DEPLOY_KEYS }}
+            ${{ secrets.KN_NOTIFY_DEPLOY_KEY != '' && 'kn-notify' || '' }}
+            ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
           KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
+          KN_NOTIFY_DEPLOY_KEY: ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
         run: |
           set -euo pipefail
           # One read-only key per repo; git reaches each repo through its own SSH host alias.
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          printf '%s\n%s\n' "${KN_DEPLOY_KEYS:-}" "${KN_GATE_DEPLOY_KEYS:-}" | awk -v dir="$HOME/.ssh" '
+          { printf '%s\n%s\n' "${KN_DEPLOY_KEYS:-}" "${KN_GATE_DEPLOY_KEYS:-}";
+            if [[ -n "${KN_NOTIFY_DEPLOY_KEY:-}" ]]; then printf 'kn-notify\n%s\n' "$KN_NOTIFY_DEPLOY_KEY"; fi; } | awk -v dir="$HOME/.ssh" '
             /^-----BEGIN / { in_key = 1 }
             !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
             in_key         { print >> file }
@@ -130,7 +155,41 @@ jobs:
         timeout-minutes: 3
         # scripts/gate.sh against stubs of docker, timeout and curl (spec p1/12 → Test map).
         run: KN_GATE_TEST_PYTHON=python scripts/gate_test.sh
+      - name: Candidate metadata Rust toolchain
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          "$HOME/.cargo/bin/rustup" toolchain install 1.99.1 --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo 'RUSTUP_TOOLCHAIN=1.99.1' >> "$GITHUB_ENV"
+      - name: Prepare verified candidate
+        id: candidate
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 25
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN }}
+          KN_CANDIDATE_REQUEST: ${{ inputs.candidate_request }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
+          directory=$(mktemp -d "$RUNNER_TEMP/verified-candidate.XXXXXXXX")
+          python scripts/candidate_request.py --output "$directory"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+      - name: Retain verified preparation
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.candidate.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 30
       - name: Check distribution.yaml
+        if: github.event_name != 'workflow_dispatch'
         timeout-minutes: 12
         env:
           GITHUB_TOKEN: ${{ github.token }}

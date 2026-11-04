@@ -284,3 +284,5 @@ COMMIT;
 SQL
 }
 on_exit remove_fixture_tenants
+
+source "$(dirname "${BASH_SOURCE[0]}")/secret-inventory.sh"

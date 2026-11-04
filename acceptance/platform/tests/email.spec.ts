@@ -1,3 +1,4 @@
+import { registerGeneratedSecret } from '../../support/credential-results';
 /**
  * P2.07 — kn-notify: templated email over SMTP, the email log, message templates
  * (spec: kn-dev/specs/p2/07-notify-minimal.md, §6).
@@ -12,6 +13,7 @@
  * it to the package's version before it ends.
  */
 import { randomUUID } from 'node:crypto';
+import { checkAnswer, describe as describeViolations, JSON_API, type Answer } from '../../api/support/jsonapi';
 import { expect, test } from '@playwright/test';
 
 import {
@@ -30,7 +32,7 @@ import {
   waitForMail,
   waitForStatus,
 } from '../support/email';
-import { SETTLE_MS, admin, call, expectError, member, resourceOf, resourcesOf, tenantB } from '../support/settings';
+import { SETTLE_MS, admin, call, expectError, isRecord, member, resourceOf, resourcesOf, tenantB } from '../support/settings';
 import { forSlice } from '../support/slices';
 
 /** A template with one required plain variable and one optional one. */
@@ -48,8 +50,10 @@ function greeting(key: string) {
   };
 }
 
+test.use({trace: 'off'});
+
 test.describe('Email', forSlice('p2/07'), () => {
-  test.skip(MAILPIT_URL === null, WAITS.mailpit);
+  test.beforeAll(() => { expect(MAILPIT_URL, WAITS.mailpit).not.toBeNull(); });
 
   const created: string[] = [];
   test.afterEach(async ({ request }) => {
@@ -73,6 +77,81 @@ test.describe('Email', forSlice('p2/07'), () => {
     expect(mail.text).toContain('Hi Ada, your code is A-17.');
     expect(mail.from, 'the From address is notify.from.address').not.toBe('');
     expect(mail.headers['auto-submitted']).toEqual(['auto-generated']);
+  });
+
+  test('Notify public create list and get negotiate JSON API and retain resource and error contracts', async ({ request }) => {
+    const key = freshKey();
+    created.push(await createTemplate(request, admin, greeting(key)));
+    const to = freshRecipient();
+    const payload = {data:{type:'email-messages',attributes:{to,templateKey:key,variables:{firstName:'Ada',code:'contract'}}}};
+    expect(admin.token, 'selected conformance requires an actual admin token').toBeTruthy();
+    const slug = new URL(admin.base).pathname.split('/').filter(Boolean).at(-1);
+    if (!slug) throw new Error('selected conformance requires a tenant base');
+    const context={slug};
+    async function raw(method: 'GET' | 'POST', path: string, accept = JSON_API, contentType = JSON_API, body?: unknown): Promise<Answer> {
+      const response = await request.fetch(`${admin.base}${path}`, {method, failOnStatusCode:false,
+        headers:{Authorization:`Bearer ${admin.token}`,Accept:accept,...(body === undefined ? {} : {'Content-Type':contentType})},
+        ...(body === undefined ? {} : {data:JSON.stringify(body)}),
+      });
+      const text=await response.text();
+      return {status:response.status(),headers:response.headers(),body:text === '' ? null : JSON.parse(text)};
+    }
+    function conform(answer: Answer, status: number) {
+      expect(answer.status, JSON.stringify(answer.body)).toBe(status);
+      const violations=checkAnswer(answer,context);
+      expect(violations,describeViolations(violations)).toEqual([]);
+    }
+    const made=await raw('POST',MESSAGES,JSON_API,JSON_API,payload); conform(made,201);
+    const document=made.body;
+    if (!isRecord(document) || !isRecord(document.data)) throw new Error('created resource required');
+    const id=String(document.data.id);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(document.data.type).toBe('email-messages');
+    expect(isRecord(document.data.attributes) ? document.data.attributes.status : null).toBe('QUEUED');
+    expect(made.headers.location).toBeTruthy();
+    const location=new URL(made.headers.location!,admin.base);
+    expect(location.origin).toBe(new URL(admin.base).origin);
+    expect(location.pathname).toBe(`${new URL(admin.base).pathname}${MESSAGES}/${id}`);
+    const self=isRecord(document.data.links)?document.data.links.self:undefined;
+    expect(typeof self).toBe('string'); expect(new URL(String(self),admin.base).pathname).toBe(location.pathname);
+    const item=await raw('GET',`${MESSAGES}/${id}`); conform(item,200);
+    expect(isRecord(item.body)&&isRecord(item.body.data)?item.body.data.id:null).toBe(id);
+    const listed=await raw('GET',`${MESSAGES}?filter[to]=${encodeURIComponent(to)}&page[size]=1`); conform(listed,200);
+    if (!isRecord(listed.body)) throw new Error('list document required');
+    expect(Array.isArray(listed.body.data)?listed.body.data.filter(isRecord).map(row=>row.id):null).toEqual([id]);
+    const meta=isRecord(listed.body.meta)&&isRecord(listed.body.meta.page)?listed.body.meta.page:{};
+    expect(meta).toMatchObject({number:1,size:1,total:1,totalPages:1});
+    for(const [method,path,body] of [['POST',MESSAGES,payload],['GET',MESSAGES,undefined],['GET',`${MESSAGES}/${id}`,undefined]] as const) {
+      const refused=await raw(method,path,`${JSON_API}; charset=utf-8`,JSON_API,body); conform(refused,406);
+      expect(isRecord(refused.body)?refused.body.errors:null).toEqual(expect.arrayContaining([expect.objectContaining({status:'406',code:'NOT_ACCEPTABLE',source:{header:'Accept'}})]));
+    }
+    const wrongMedia=await raw('POST',MESSAGES,JSON_API,'application/json',payload); conform(wrongMedia,415);
+    expect(isRecord(wrongMedia.body)?wrongMedia.body.errors:null).toEqual(expect.arrayContaining([expect.objectContaining({status:'415',code:'UNSUPPORTED_MEDIA_TYPE',source:{header:'Content-Type'}})]));
+    const wrongType=await raw('POST',MESSAGES,JSON_API,JSON_API,{data:{...payload.data,type:'other-messages'}}); conform(wrongType,409);
+    expect(isRecord(wrongType.body)?wrongType.body.errors:null).toEqual(expect.arrayContaining([expect.objectContaining({status:'409',code:'TYPE_CONFLICT',source:{pointer:'/data/type'}})]));
+    await waitForMail(request,to);
+    expect((await waitForStatus(request,admin,id,['SENT','FAILED'])).status).toBe('SENT');
+  });
+
+  test('numeric variables retain scalar comparisons and render in every mail part', async ({ request }) => {
+    const key = freshKey();
+    const condition = '{% if count == 3 and amount > 1 %}numeric{% else %}wrong{% endif %}';
+    created.push(await createTemplate(request, admin, {
+      key, subject: `Count {{ count }} amount {{ amount }} ${condition}`,
+      html: `<p>Count <b>{{ count }}</b> amount <i>{{ amount }}</i> ${condition}</p>`,
+      text: `Count {{ count }} amount {{ amount }} ${condition}`,
+      variables: {type: 'object', required: ['count', 'amount'], properties: {
+        count: {type: 'integer'}, amount: {type: 'number'},
+      }},
+    }));
+    const to = freshRecipient();
+    const sent = await send(request, admin, {to, templateKey: key, variables: {count: 3, amount: 1.25}});
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    const mail = await waitForMail(request, to);
+    expect(mail.subject).toBe('Count 3 amount 1.25 numeric');
+    expect(mail.html).toContain('<p>Count <b>3</b> amount <i>1.25</i> numeric</p>');
+    expect(mail.text.trimEnd()).toBe('Count 3 amount 1.25 numeric');
+    expect((await waitForStatus(request, admin, resourceOf(sent).id, ['SENT', 'FAILED'])).status).toBe('SENT');
   });
 
   test('variable values are escaped in the HTML part only', async ({ request }) => {
@@ -195,6 +274,7 @@ test.describe('Email', forSlice('p2/07'), () => {
     );
     const to = freshRecipient();
     const secret = `https://example.com/claim/${randomUUID()}`;
+    registerGeneratedSecret(secret);
 
     const sent = await send(request, admin, { to, templateKey: key, variables: { link: secret } });
     expect(sent.status, JSON.stringify(sent.body)).toBe(201);
@@ -212,7 +292,7 @@ test.describe('Email', forSlice('p2/07'), () => {
   });
 
   test("another tenant's message is not found", async ({ request }) => {
-    test.skip(tenantB === null, WAITS.tenantB);
+    expect(tenantB, WAITS.tenantB).not.toBeNull();
     const key = freshKey();
     created.push(await createTemplate(request, admin, greeting(key)));
     const sent = await send(request, admin, { to: freshRecipient(), templateKey: key, variables: { firstName: 'Ada', code: '4' } });
@@ -231,9 +311,8 @@ test.describe('Email permissions', forSlice('p2/07'), () => {
     const to = freshRecipient();
     const sent = await send(request, member, { to, templateKey: 'user.password_changed', variables: { changedAt: 'now' } });
     expectError(sent, 403, 'FORBIDDEN');
-    if (MAILPIT_URL !== null) {
-      await expectNoMail(request, to, SETTLE_MS);
-    }
+    expect(MAILPIT_URL, WAITS.mailpit).not.toBeNull();
+    await expectNoMail(request, to, SETTLE_MS);
   });
 
   test('a member cannot read the log', async ({ request }) => {
@@ -250,7 +329,7 @@ test.describe('Email templates', forSlice('p2/07'), () => {
   });
 
   test("the recipient's locale, then its language, then the default", async ({ request }) => {
-    test.skip(MAILPIT_URL === null, WAITS.mailpit);
+    expect(MAILPIT_URL, WAITS.mailpit).not.toBeNull();
     const key = freshKey();
     const variables = { type: 'object', properties: {} };
     created.push(await createTemplate(request, admin, { key, locale: 'en', subject: 'English', html: '<p>en</p>', variables }));
@@ -272,7 +351,7 @@ test.describe('Email templates', forSlice('p2/07'), () => {
   });
 
   test('a tenant edit of a package template is used, and a revert restores it', async ({ request }) => {
-    test.skip(MAILPIT_URL === null, WAITS.mailpit);
+    expect(MAILPIT_URL, WAITS.mailpit).not.toBeNull();
     const row = await templateRow(request, admin, 'user.password_changed', 'en');
     const original = String(row.attributes.subject);
     const edited = `Edited ${randomUUID().slice(0, 8)}`;
