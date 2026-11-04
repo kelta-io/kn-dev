@@ -60,6 +60,9 @@ fn closed_causes(serve: &mut Serve) -> Vec<&'static str> {
         "unknown system-grant profile",
         "unknown object-grant profile",
         "missing user collection definition",
+        "profile references an unknown or ungrantable compiler input",
+        "duplicate collection name or identity",
+        "duplicate permission catalog identity",
         "authorization follower unavailable",
         "authorization input missing tenant binding",
         "tenant policy snapshot unusable",
@@ -113,6 +116,36 @@ async fn new_tenants_converge_without_stranding_existing_admin_authorization(
         2,
         "both committed tenants have durable authorization revisions"
     );
+    let Ok(registry) = kn_core::wiring::registry() else {
+        panic!("canonical Core registry invalid");
+    };
+    for (tenant, _) in &revisions {
+        let invalid_grants: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM profile_system_permission g \
+             LEFT JOIN permission p ON p.tenant_id=g.tenant_id AND p.name=g.permission_name \
+             WHERE g.tenant_id=$1::uuid AND (p.name IS NULL OR coalesce(p.platform_only, false) OR g.permission_name='MANAGE_TENANTS')",
+        )
+        .bind(tenant)
+        .fetch_one(&mut tdb.admin().await)
+        .await
+        .unwrap();
+        assert_eq!(
+            invalid_grants, 0,
+            "new tenant seed contains ungrantable system permissions"
+        );
+        let system_names: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM collection WHERE tenant_id=$1::uuid AND coalesce(active, true) AND system_collection",
+        )
+        .bind(tenant)
+        .fetch_all(&mut tdb.admin().await)
+        .await
+        .unwrap();
+        let unserved = system_names.iter().filter(|name| registry.get(name).is_none()).count();
+        assert_eq!(
+            unserved, 0,
+            "new tenant seed contains system metadata outside the served registry"
+        );
+    }
     let http = reqwest::Client::new();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
