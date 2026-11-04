@@ -75,3 +75,13 @@ hardening. Delivery-action tests use the captured manual-context factory. UI and
 TypeScript checks pass; actual UI discovery is154 (main150 plus these four proposed cases).
 The official Phase1 UI selection remains108 all-in-one/109 split through the gate parser.
 These checks do not establish invitation delivery, runtime work progression or spec approval.
+
+## Review closure refresh — 2026-11-03
+
+Integrated main4196c92 (official execution seals255 and status256). Current discovery is
+Identity144 and UI158; Phase1 selections remain Identity121 and UI108/109. The implemented
+milestone explicitly excludes the new p2/17 UI cases while preserving its frozen identity
+snapshot. Shared UI setup credential capture is already implemented; the new setup canary
+protects its import/issuance boundary. These are tooling checks, not provision/mail proofs.
+The [concrete security review packet](17-security-review-contract.md) now supplies policy
+admission, sealed envelope, fault ownership and the consolidated Q1/Q2/Q3 decision table.

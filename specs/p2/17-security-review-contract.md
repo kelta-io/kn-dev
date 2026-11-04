@@ -118,3 +118,18 @@ support/ui, whose automatic capture registers issuance and refresh cookies; pres
 boundary with the gate canary. Required remaining work is executable barrier/fault cases,
 reviewed protocol schemas and independent security review, followed by Craig's Q1/Q2/Q3
 choices. Do not mark the spec approved, implement runtime or merge the draft from this annex.
+
+## Consolidated product decision packet
+
+| Decision | Recommended choice and user outcome | Alternative and consequence |
+|---|---|---|
+| Q1 reset mail | Purpose-bound single-use ADMIN_RESET link plus immediate force-change/session revocation. A user who forgot the old password can finish the administrator-assisted reset; no anonymous recovery is added. | Guidance-only mail and existing forced-change login. Users who forgot their password still need another explicitly specified assisted credential path. |
+| Q2 ordinary auto-invite default | Seed true as a runtime tenant boolean. Eligible ordinary runtime user creation sends first access; tenant administrators can turn it off; explicit invitation remains available. | Seed false. Each tenant must enable automatic first access or explicitly invite users. Neither choice changes eligibility, failure handling or deduplication. |
+| Q3 first-admin with ordinary auto-invite false | Runtime first-admin first access is independent of the ordinary switch, because provisioning deliberately supplies a real administrator email and needs a usable first entry. Record the explicit first-admin policy/origin and one canonical work identity. | Apply ordinary false to first-admin too. Commit SUPPRESSED_AUTO_DISABLED with exact policy revision; a platform operator later explicitly invites. Provision201 still commits and returns the same canonical work reference. |
+
+These three choices are independent. Q1 alters purpose/redemption policy; Q2 selects a seeded
+setting default; Q3 selects one trusted origin's policy. Approval of scope or clean CI approves
+none of them. Both Q3 outcomes preserve offline claim-file/password bootstrap and permanent
+platform-admin grants. Ask Craig this single packet after independent security/spec review;
+record each answer explicitly before implementation and remove the unselected branch from
+acceptance expectations only then.

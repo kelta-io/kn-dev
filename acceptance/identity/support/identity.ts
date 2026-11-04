@@ -929,7 +929,8 @@ export async function createUser(
   request: APIRequestContext,
   api: ApiClient,
   profile = 'Standard User',
-): Promise<{ id: string; email: string }> {
+  options: { userType?: 'INTERNAL' | 'PORTAL' } = {},
+): Promise<{ id: string; email: string; identityWorkId?: string; identityWorkGeneration?: string }> {
   const profiles = await call(request, api, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent(profile)}`);
   expect(profiles.status, JSON.stringify(profiles.body)).toBe(200);
   const rows = profiles.body.data;
@@ -940,13 +941,17 @@ export async function createUser(
     // spec p2/40 D6: a reference field is a relationship only
     data: {
       type: 'users',
-      attributes: { email, firstName: 'Acceptance', lastName: 'User' },
+      attributes: { email, firstName: 'Acceptance', lastName: 'User', ...options },
       relationships: { profileId: { data: { type: 'profiles', id: profileId } } },
     },
   });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const data = created.body.data;
-  return { id: String(isRecord(data) ? data.id : ''), email };
+  const meta = isRecord(data) && isRecord(data.meta) ? data.meta : {};
+  const work = isRecord(meta.identityWork) ? meta.identityWork : {};
+  return { id: String(isRecord(data) ? data.id : ''), email,
+    ...(typeof work.id === 'string' ? { identityWorkId: work.id } : {}),
+    ...(typeof work.subjectGeneration === 'string' ? { identityWorkGeneration: work.subjectGeneration } : {}) };
 }
 
 export async function setUserStatus(request: APIRequestContext, api: ApiClient, id: string, status: string): Promise<ApiResult> {
