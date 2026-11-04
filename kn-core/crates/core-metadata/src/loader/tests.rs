@@ -189,6 +189,240 @@ async fn definition_rows_follow_the_projection(pool: PgPoolOptions, connect: PgC
     );
 }
 
+/// Reconstruct a historical Next package install through the loader's create/history/outbox
+/// paths. The registry intentionally only exposes today's kernel; this fixture projects one
+/// earlier API name on its unchanged physical column, without modifying the installed rows
+/// or their history after creation.
+async fn historical_field_install(
+    tdb: &TestDatabase,
+    registry: Arc<SystemCollectionRegistry>,
+    tenant: TenantId,
+    collection_name: &str,
+    current_name: &str,
+    historical_name: &str,
+) -> Uuid {
+    let db = tdb.db();
+    let loader = Loader::new(registry.clone(), emitter(&db).await);
+    let mut tx = db.begin_platform("historical-package-fixture").await.unwrap();
+    let mut changed = Vec::new();
+    let mut ids = BTreeMap::new();
+    let mut historical_id = None;
+    {
+        let mut tx = Tx::PlatformFor(&mut tx, tenant);
+        let collections = registry.get(COLLECTIONS).unwrap();
+        let fields = registry.get(FIELDS).unwrap();
+        for collection in registry.collections() {
+            let row = create(&mut tx, collections, &collection_row(collection)).await.unwrap();
+            let id = id_of(&row).unwrap();
+            ids.insert(collection.name().to_owned(), id);
+            changed.push(Changed {
+                collection: COLLECTIONS.into(),
+                id,
+                before: None,
+                after: row,
+            });
+        }
+        for collection in registry.collections() {
+            for (order, field) in collection.fields.iter().enumerate() {
+                let mut wanted = field_row(ids[collection.name()], order, field, &ids);
+                let historical = collection.name() == collection_name && field.name() == current_name;
+                if historical {
+                    wanted.insert("name".into(), json!(historical_name));
+                }
+                let row = create(&mut tx, fields, &wanted).await.unwrap();
+                let id = id_of(&row).unwrap();
+                if historical {
+                    historical_id = Some(id);
+                }
+                changed.push(Changed {
+                    collection: FIELDS.into(),
+                    id,
+                    before: None,
+                    after: row,
+                });
+            }
+        }
+        loader
+            .records(&mut tx, tenant, &mut Vec::new(), &mut changed)
+            .await
+            .unwrap();
+    }
+    let pending = loader.publish(&mut tx, tenant, changed).await.unwrap();
+    Emitter::outbox(&emitter(&db).await)
+        .commit_platform(tx, pending)
+        .await
+        .unwrap();
+    historical_id.unwrap()
+}
+
+/// Upgrade the actual former Next kernel metadata shape: fields.type -> fields.fieldType,
+/// retaining UUID, original history, audit values and a real foreign-key reference.
+#[sqlx::test(migrations = false)]
+async fn kernel_field_api_rename_preserves_identity_history_and_references(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let tdb = database(pool, connect).await;
+    let tenant = tenant(&tdb, "upgrade").await;
+    let registry = test_registry();
+    let id = historical_field_install(&tdb, registry.clone(), tenant, FIELDS, "fieldType", "type").await;
+    let db = tdb.db();
+    let mut tx = db.begin_platform("historical-field-reference").await.unwrap();
+    sqlx::query("UPDATE collection SET display_field_id = $1 WHERE tenant_id = $2 AND name = 'fields'")
+        .bind(id)
+        .bind(tenant.as_uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut admin = tdb.admin().await;
+    let original: (Value, String) = sqlx::query_as(
+        "SELECT v.snapshot, f.created_at::text FROM record_version v JOIN field f ON f.id = v.record_id \
+         WHERE v.record_id = $1 AND v.version_number = 1",
+    )
+    .bind(id)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(original.0["name"], "type");
+    let before_count = count(&tdb, "SELECT count(*) FROM field").await;
+    let items = install(&db, registry.clone(), tenant).await;
+    assert_eq!(actions(&items), [(FIELDS.into(), "fields.fieldType".into(), "UPDATE")]);
+    let row: (Uuid, String, bool, bool, String) = sqlx::query_as(
+        "SELECT f.id, f.name, f.active, c.display_field_id = f.id, f.created_at::text \
+         FROM field f JOIN collection c ON c.id = f.collection_id \
+         WHERE f.tenant_id = $1 AND c.name = 'fields' AND f.column_name = 'type'",
+    )
+    .bind(tenant.as_uuid())
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(row, (id, "fieldType".into(), true, true, original.1));
+    assert_eq!(count(&tdb, "SELECT count(*) FROM field").await, before_count);
+    let versions: Vec<(i32, String, Value, Value)> = sqlx::query_as(
+        "SELECT version_number, change_type, snapshot, changed_fields FROM record_version WHERE record_id = $1 ORDER BY version_number",
+    ).bind(id).fetch_all(&mut admin).await.unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].2, original.0, "the historical snapshot is immutable");
+    assert_eq!(versions[1].0, 2);
+    assert_eq!(versions[1].1, "UPDATED");
+    assert_eq!(versions[1].2["name"], "fieldType");
+    assert_eq!(versions[1].3, json!(["name"]));
+    let updates: Vec<_> = events(&tdb)
+        .await
+        .into_iter()
+        .filter(|(_, event)| event["payload"]["recordId"] == id.to_string() && event["payload"]["version"] == 2)
+        .collect();
+    assert_eq!(updates.len(), 1, "one update event for the original field UUID");
+    let version_count = count(&tdb, "SELECT count(*) FROM record_version").await;
+    let event_count = events(&tdb).await.len();
+    assert!(install(&db, registry, tenant).await.is_empty());
+    assert_eq!(count(&tdb, "SELECT count(*) FROM record_version").await, version_count);
+    assert_eq!(events(&tdb).await.len(), event_count, "second install is idempotent");
+}
+
+/// This is a generic canonical system-field rename, not a fields.fieldType special case.
+#[sqlx::test(migrations = false)]
+async fn package_field_api_rename_uses_unchanged_column(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let tenant = tenant(&tdb, "upgrade").await;
+    install(&tdb.db(), test_registry(), tenant).await;
+    let mut admin = tdb.admin().await;
+    let original: Uuid = sqlx::query_scalar(
+        "SELECT f.id FROM field f JOIN collection c ON c.id = f.collection_id WHERE c.name = 'tools' AND f.name = 'code'",
+    ).fetch_one(&mut admin).await.unwrap();
+    let tools = tools_with(|tools| {
+        tools["fields"][1]["name"] = json!("publicCode");
+        tools["fields"][1]["column"] = json!("code");
+        tools["immutableFields"] = json!(["publicCode"]);
+    });
+    let mut files = TEST_FILES.to_vec();
+    files[0] = ("collections/tools.json", &tools);
+    let registry = registry_of(&files, Vec::new());
+    let items = install(&tdb.db(), registry.clone(), tenant).await;
+    assert_eq!(actions(&items), [(FIELDS.into(), "tools.publicCode".into(), "UPDATE")]);
+    let row: (Uuid, String, bool) = sqlx::query_as("SELECT id, name, active FROM field WHERE id = $1")
+        .bind(original)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(row, (original, "publicCode".into(), true));
+    assert!(install(&tdb.db(), registry, tenant).await.is_empty());
+}
+
+#[test]
+fn api_rename_cannot_adopt_a_still_declared_fields_column() {
+    let registry = test_registry();
+    let tools = registry.get("tools").unwrap();
+    let serial = tools.field("serial").unwrap();
+    let rows = BTreeMap::from([("serial".into(), field_row(Uuid::nil(), 0, serial, &BTreeMap::new()))]);
+    let mut proposed = tools.field("code").unwrap().clone();
+    proposed.spec.name = "newCode".into();
+    proposed.column = serial.column.clone();
+    assert!(definition_field(tools, &proposed, &rows).is_err());
+}
+
+/// An existing canonical API name and a different row owning its column are ambiguous:
+/// reject and roll back, instead of stealing identity, deactivating a row or deleting history.
+#[sqlx::test(migrations = false)]
+async fn conflicting_field_name_and_column_identities_reject_upgrade(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let tenant = tenant(&tdb, "upgrade").await;
+    let registry = test_registry();
+    let historical = historical_field_install(&tdb, registry.clone(), tenant, FIELDS, "fieldType", "type").await;
+    let db = tdb.db();
+    let loader = Loader::new(registry.clone(), emitter(&db).await);
+    let mut tx = db.begin_platform("conflicting-field-fixture").await.unwrap();
+    let collection_id: Uuid = sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'fields'")
+        .bind(tenant.as_uuid())
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    let wanted = Record::from_iter([
+        ("collectionId".into(), json!(collection_id)),
+        ("name".into(), json!("fieldType")),
+        ("fieldType".into(), json!("STRING")),
+        ("columnName".into(), json!("different_column")),
+        ("active".into(), json!(true)),
+    ]);
+    let row = create(
+        &mut Tx::PlatformFor(&mut tx, tenant),
+        registry.get(FIELDS).unwrap(),
+        &wanted,
+    )
+    .await
+    .unwrap();
+    let conflicting = id_of(&row).unwrap();
+    tx.commit().await.unwrap();
+    let before_count = count(&tdb, "SELECT count(*) FROM field").await;
+    let before_history = count(&tdb, "SELECT count(*) FROM record_version").await;
+    let mut tx = db.begin_platform("package-install").await.unwrap();
+    let error = loader.install(&mut tx, tenant, &mut Vec::new()).await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("conflicting API-name/physical-column identity"),
+        "{error}"
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(count(&tdb, "SELECT count(*) FROM field").await, before_count);
+    assert_eq!(count(&tdb, "SELECT count(*) FROM record_version").await, before_history);
+    let mut admin = tdb.admin().await;
+    let rows: Vec<(Uuid, String, String, bool)> =
+        sqlx::query_as("SELECT id, name, column_name, active FROM field WHERE id = ANY($1) ORDER BY name")
+            .bind(vec![historical, conflicting])
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (conflicting, "fieldType".into(), "different_column".into(), true),
+            (historical, "type".into(), "type".into(), true),
+        ]
+    );
+}
+
 /// C4: a changed attribute is updated, with one version and one `ConfigChanged` per changed
 /// row; a removed field is deactivated.
 #[sqlx::test(migrations = false)]

@@ -340,6 +340,39 @@ fn field_row(collection_id: Uuid, order: usize, field: &Field, ids: &BTreeMap<St
     row
 }
 
+/// System definitions keep their identity when an API name changes but its physical column
+/// does not. Never adopt a column still claimed by another current field, or choose between
+/// disagreeing name and column identities. The caller retains the row id/history/references.
+fn definition_field<'r>(
+    collection: &Collection,
+    field: &Field,
+    rows: &'r BTreeMap<String, Record>,
+) -> Result<Option<&'r Record>, WriteError> {
+    let named = rows.get(field.name());
+    let mut columns = rows
+        .values()
+        .filter(|row| text(row, "columnName") == Some(field.column.as_str()));
+    let column = columns.next();
+    let conflict = || {
+        WriteError::Internal(format!(
+            "system field {}.{}: conflicting API-name/physical-column identity for {}",
+            collection.name(),
+            field.name(),
+            field.column
+        ))
+    };
+    if columns.next().is_some() {
+        return Err(conflict());
+    }
+    if let Some(column) = column {
+        let previous_name = text(column, "name").ok_or_else(conflict)?;
+        if previous_name != field.name() && (named.is_some() || collection.field(previous_name).is_some()) {
+            return Err(conflict());
+        }
+    }
+    Ok(named.or(column))
+}
+
 fn id_of(record: &Record) -> Result<Uuid, WriteError> {
     record
         .get("id")
@@ -594,10 +627,11 @@ impl Loader {
         for collection in self.registry.collections() {
             let collection_id = ids[collection.name()];
             let rows = by_collection.remove(&collection_id.to_string()).unwrap_or_default();
+            let mut matched = BTreeSet::new();
             for (order, field) in collection.fields.iter().enumerate() {
                 let key = format!("{}.{}", collection.name(), field.name());
                 let wanted = field_row(collection_id, order, field, &ids);
-                match rows.get(field.name()) {
+                match definition_field(collection, field, &rows)? {
                     None => {
                         let row = create(tx, fields, &wanted).await?;
                         items.push(Item::tenant(tenant, FIELDS, key, Action::Create));
@@ -609,6 +643,12 @@ impl Loader {
                         });
                     }
                     Some(row) => {
+                        let id = id_of(row)?;
+                        if !matched.insert(id) {
+                            return Err(WriteError::Internal(format!(
+                                "system field {key}: more than one definition claims the same stored field"
+                            )));
+                        }
                         let diff = differences(fields, row, &wanted);
                         if !diff.is_empty() {
                             let id = id_of(row)?;
@@ -625,7 +665,7 @@ impl Loader {
                 }
             }
             for (name, row) in &rows {
-                if collection.field(name).is_some() || row.get("active").and_then(Value::as_bool) == Some(false) {
+                if matched.contains(&id_of(row)?) || row.get("active").and_then(Value::as_bool) == Some(false) {
                     continue;
                 }
                 let id = id_of(row)?;

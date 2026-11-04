@@ -439,6 +439,13 @@ Always pass `migrations = false`: without it sqlx applies `migrations/` itself, 
 loaded, a `SettingsService`); the API tests serve `core_settings::api::routes` on a loopback
 port with a test `PrincipalSource` (`x-test-caller` header). `testing::Running` exposes `addr`.
 
+The package loader treats a system field's unchanged physical column as stable identity across
+API-name changes when its previous name is no longer declared. It updates the existing UUID
+through normal history/events, preserving references; conflicting name/column identities fail
+the tenant install and roll back. Loader upgrade tests cover the historical `fields.type` →
+`fields.fieldType` projection and generic package fields; no storage-type bypass or DB repair
+is required.
+
 `core-metadata`'s database tests use `testing::Fixture` (a migrated database, the test package
 `tools`/`gadgets`/`entries` from `tests/fixtures/test_tables.sql`, one tenant with the package
 installed). `store::tests::every_statement_carries_the_tenant` runs every store statement and
