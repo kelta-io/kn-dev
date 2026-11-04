@@ -345,3 +345,9 @@ Profileless target clarification: existing optional users.profileId remains supp
 technical annex pins the paired nil-profile/zero-profileEpoch encoding within the existing
 97-byte tuple, without relaxing required caller profile/current-bundle admission or trusted
 platform protection. No new product behavior or Built/runtime evidence is claimed.
+
+Automatic event provenance also requires the authoritative immutable Core creation receipt
+specified in the technical annex: current PlatformEvent has no authenticated producer field.
+Identity validates the event's exact causal receipt outside B before recognition/issuance;
+no claimed producer/header or absent amr supplies authority. Verified signed assertion.amr
+is credential origin; Assertion.credential is separate websocket lifetime metadata.

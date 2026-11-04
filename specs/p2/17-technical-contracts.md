@@ -290,3 +290,30 @@ userEpoch, so absence→profile→absence never restores an older capability. Th
 derived encoding clarification, not a new product eligibility rule. Caller admission still
 requires a current profile and usable bundle; strict required platform protection never
 comes from profile absence. Core tests cover the positive absence and malformed partial pairs.
+
+### Authoritative automatic creation receipt —2026-11-03
+
+The current SDK PlatformEvent has eventId/type/tenant/correlation/user/timestamp/payload,
+without an authenticated producer field. A subject, body origin, claimed producer or invented
+header cannot establish issuance authority. Core must persist immutable operationId,
+tenant/user, final creation generation, origin and verified initiating credential in a private
+creation-receipt row in the same source transaction as user and ID-only outbox. Retain the
+receipt alongside the user security tombstone, with no user-delete cascade, import/revert or
+public mutation API. Verified assertion.amr (OIDC/PAT), not the separate websocket
+Assertion.credential metadata, supplies authenticated runtime provenance before Actor loses it.
+
+Before Identity recognizes automatic work, its authenticated internal client calls
+`POST /internal/identity-security/creation-receipts` outside B with required closed v1
+`{schemaVersion,requestId,tenantId,userId,operationId}`. Response is flat: the exact stored
+event payload fields plus requestId, observedAt and expiresAt. Require an exact match of
+operation/tenant/user/generation/origin/initiator against the event; unknown/mismatch/malformed
+proof is quarantined, never treated as OIDC, suppression success or permission to issue.
+Unavailable Core retains pending transport/retry without issuance. Core supplies a fresh DB
+clock maximum30-second observation; Identity shortens it to its original command/decision
+deadline. A subject-facts observation still supplies no automatic authority on its own.
+
+This closes a concrete Next transport source gap without adding producer headers or anonymous
+capabilities. Receipt validation does not replace B/current subject-generation and credential
+epoch checks. Required implementation tests cover forged PAT→OIDC event relabeling, wrong
+origin/operation/tenant/user/generation, absent receipt, SQL rollback, outbox deletion after
+publish, immutable receipt refusal, expired observation and exact successful causal replay.
