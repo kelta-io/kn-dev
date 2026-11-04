@@ -1223,6 +1223,10 @@ impl Edge {
             return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
         }
         self.inner
+            .tenant_policies
+            .settled(doc.id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
+            .await?;
+        self.inner
             .principals
             .authorize(doc.id, token.user, platform, |principal| {
                 // Status freshness and route admission use the same authenticated binding epoch.
@@ -1282,6 +1286,10 @@ impl Edge {
         if doc.expires_at <= Timestamp::now() {
             return Err(refused(pat::Refusal::Expired, EdgeError::TokenExpired));
         }
+        self.inner
+            .tenant_policies
+            .settled(tenant.id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
+            .await?;
         self.inner
             .principals
             .authorize(tenant.id, doc.user_id, platform, |principal| {

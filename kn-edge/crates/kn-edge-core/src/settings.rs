@@ -67,6 +67,8 @@ pub const JWKS_MIN_REFRESH: &str = "edge.jwks.min-refresh-interval-seconds";
 pub const INTERNAL_CALL_TIMEOUT: &str = "edge.internal-call.timeout-ms";
 /// Delay between actual tenant-policy503 catch-up reads within one internal-call budget.
 pub const TENANT_POLICY_RETRY_DELAY: &str = "edge.tenant-policies.retry-delay-ms";
+/// How long a request waits for a pending tenant policy refresh before `503` (spec p2/14 → convergence window).
+pub const TENANT_POLICY_REFRESH_WAIT: &str = "edge.tenant-policies.refresh-wait-ms";
 /// `edge.upstream.connect-timeout-ms`.
 pub const CONNECT_TIMEOUT: &str = "edge.upstream.connect-timeout-ms";
 /// `edge.upstream.response-timeout-ms`.

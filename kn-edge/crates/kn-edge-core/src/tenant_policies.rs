@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use cedar_policy::{Context, Entities, Entity, PolicySet, Request, RestrictedExpression};
 use kn_nats::Nats;
@@ -249,6 +250,8 @@ pub struct TenantPolicies {
     core: Arc<dyn CoreApi>,
     state: RwLock<State>,
     transport: RwLock<Option<Nats>>,
+    /// Woken by every publication and every follower loss: the refresh wait re-reads state.
+    changed: tokio::sync::Notify,
     #[cfg(any(test, feature = "testing"))]
     test_connected: std::sync::atomic::AtomicBool,
 }
@@ -266,6 +269,7 @@ impl TenantPolicies {
             core,
             state: RwLock::new(State::default()),
             transport: RwLock::new(None),
+            changed: tokio::sync::Notify::new(),
             #[cfg(any(test, feature = "testing"))]
             test_connected: std::sync::atomic::AtomicBool::new(false),
         }
@@ -354,6 +358,7 @@ impl TenantPolicies {
                 entry.usable = false;
             }
         }
+        self.changed.notify_waiters();
     }
 
     /// Raises the durable watermark and cancels work even when a standard config event does
@@ -410,6 +415,8 @@ impl TenantPolicies {
         }
         entry.compiled = Some(compiled);
         entry.usable = true;
+        drop(state);
+        self.changed.notify_waiters();
         true
     }
 
@@ -487,6 +494,48 @@ impl TenantPolicies {
             Ok(tenant) if tenant.is_routable() => self.reload(tenant.id).await,
             Ok(_) | Err(CallError::NotFound) => Ok(()),
             Err(error) => Err(error),
+        }
+    }
+
+    /// True while the tenant's snapshot is closed only because a refresh is pending: the
+    /// follower is ready and connected, the entry is known, and it is not usable or is below
+    /// its minimum. Every other state answers at once through [`Self::check`].
+    fn refresh_pending(&self, tenant: Uuid) -> bool {
+        if !self.connected() {
+            return false;
+        }
+        let Ok(state) = self.state.read() else {
+            return false;
+        };
+        state.ready
+            && state.tenants.get(&tenant).is_some_and(|entry| {
+                !entry.usable || entry.compiled.as_ref().is_none_or(|doc| doc.generation < entry.minimum)
+            })
+    }
+
+    /// Spec p2/14 → convergence window. Waits at most `wait` for the pending refresh of
+    /// `tenant` to publish, then returns so the unchanged [`Self::check`] decides on the
+    /// published snapshot. It fetches nothing and serves no old snapshot. Expiry while the
+    /// refresh is still pending is `503` with `Retry-After`, never `403` and never an allow.
+    pub async fn settled(&self, tenant: Uuid, wait: Duration) -> Result<(), EdgeError> {
+        if wait.is_zero() {
+            return Ok(());
+        }
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if !self.refresh_pending(tenant) {
+                return Ok(());
+            }
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                return if self.refresh_pending(tenant) {
+                    Err(EdgeError::ServiceUnavailable { retry_after: Some(1) })
+                } else {
+                    Ok(())
+                };
+            }
         }
     }
 
@@ -771,6 +820,112 @@ mod tests {
             self.policies
                 .check(&self.platform, &self.route, &self.principal, "oidc")
         }
+    }
+
+    async fn warm(fixture: &Fixture, generation: u64) {
+        fixture.core.set_tenant_policy_document(
+            fixture.tenant,
+            fixture.doc(generation, &["API_ACCESS", "SYNTHETIC_ROUTE"]),
+        );
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn request_waits_for_pending_refresh_then_checks_the_published_snapshot() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.invalidate(fixture.tenant, 6).unwrap();
+        assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+        let waiting = tokio::spawn({
+            let policies = fixture.policies.clone();
+            let tenant = fixture.tenant;
+            async move { policies.settled(tenant, Duration::from_secs(5)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!waiting.is_finished(), "the refresh has not published");
+        warm(&fixture, 6).await;
+        assert_eq!(waiting.await.unwrap(), Ok(()));
+        assert_eq!(fixture.check(), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn wait_expiry_is_503_retry_after_never_403_or_allow() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.invalidate(fixture.tenant, 6).unwrap();
+        assert_eq!(
+            fixture
+                .policies
+                .settled(fixture.tenant, Duration::from_millis(60))
+                .await,
+            Err(EdgeError::ServiceUnavailable { retry_after: Some(1) })
+        );
+        assert_eq!(
+            fixture.check(),
+            Err(EdgeError::AccessDenied),
+            "the old grant is never served"
+        );
+    }
+
+    #[tokio::test]
+    async fn revoke_published_during_wait_denies() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.invalidate(fixture.tenant, 6).unwrap();
+        let waiting = tokio::spawn({
+            let policies = fixture.policies.clone();
+            let tenant = fixture.tenant;
+            async move { policies.settled(tenant, Duration::from_secs(5)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(6, &[]));
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert_eq!(waiting.await.unwrap(), Ok(()));
+        assert!(fixture.check().is_err(), "the published revoke is a deny, not an allow");
+    }
+
+    #[tokio::test]
+    async fn zero_wait_keeps_the_immediate_answer() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.invalidate(fixture.tenant, 6).unwrap();
+        assert_eq!(fixture.policies.settled(fixture.tenant, Duration::ZERO).await, Ok(()));
+        assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+    }
+
+    #[tokio::test]
+    async fn follower_loss_ends_the_wait() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.invalidate(fixture.tenant, 6).unwrap();
+        let waiting = tokio::spawn({
+            let policies = fixture.policies.clone();
+            let tenant = fixture.tenant;
+            async move { policies.settled(tenant, Duration::from_secs(30)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        fixture.policies.follower_lost();
+        let ended = tokio::time::timeout(Duration::from_secs(2), waiting).await;
+        assert_eq!(ended.unwrap().unwrap(), Ok(()));
+        assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+    }
+
+    #[tokio::test]
+    async fn unknown_tenant_and_usable_snapshot_do_not_wait() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        let started = tokio::time::Instant::now();
+        assert_eq!(
+            fixture.policies.settled(fixture.tenant, Duration::from_secs(5)).await,
+            Ok(())
+        );
+        assert_eq!(
+            fixture.policies.settled(Uuid::now_v7(), Duration::from_secs(5)).await,
+            Ok(())
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[tokio::test]
