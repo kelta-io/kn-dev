@@ -132,8 +132,13 @@ async fn new_tenants_converge_without_stranding_existing_admin_authorization(
                         let status = response.status().as_u16();
                         statuses.push(status);
                         if status == 200 {
-                            let document: Value = response.json().await.unwrap();
-                            assert_eq!(document["tenantId"].as_str(), Some(tenant.as_str()));
+                            let Ok(document) = response.json::<Value>().await else {
+                                panic!("invalid internal tenant policy document");
+                            };
+                            assert!(
+                                document["tenantId"].as_str() == Some(tenant.as_str()),
+                                "document tenant binding mismatch"
+                            );
                             assert!(document["generation"].as_u64().unwrap() >= u64::try_from(*minimum).unwrap());
                         }
                     }
