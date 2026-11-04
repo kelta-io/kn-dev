@@ -31,6 +31,8 @@ pub struct TargetProjection {
     pub status: String,
     /// Current INTERNAL/PORTAL/SERVICE classification.
     pub user_type: String,
+    /// Current tenant eligibility read on this same guarded connection.
+    pub tenant_active: bool,
     /// Current profile identity.
     pub profile_id: Option<Uuid>,
     /// Commit bridge for privileged facts read outside this transaction.
@@ -109,6 +111,7 @@ async fn read<'a>(
         Option<String>,
         String,
         String,
+        bool,
         Option<Uuid>,
         Option<Uuid>,
         Option<i64>,
@@ -118,9 +121,9 @@ async fn read<'a>(
         Option<i64>,
     );
     let row: Option<Row> = sqlx::query_as(
-        "SELECT u.email,u.first_name,u.last_name,u.status,u.user_type,u.profile_id, \
+        "SELECT u.email,u.first_name,u.last_name,u.status,u.user_type,(eligibility.status='ACTIVE'),u.profile_id, \
       t.incarnation,t.revision,t.tenant_epoch,s.user_epoch,p.profile_epoch,s.grant_epoch \
-      FROM platform_user u LEFT JOIN identity_tenant_security t ON t.tenant_id=u.tenant_id \
+      FROM platform_user u JOIN tenant eligibility ON eligibility.id=u.tenant_id LEFT JOIN identity_tenant_security t ON t.tenant_id=u.tenant_id \
       LEFT JOIN identity_user_security s ON s.tenant_id=u.tenant_id AND s.user_id=u.id \
       LEFT JOIN profile live ON live.tenant_id=u.tenant_id AND live.id=u.profile_id \
       LEFT JOIN identity_profile_security p ON p.tenant_id=u.tenant_id AND p.profile_id=u.profile_id \
@@ -136,6 +139,7 @@ async fn read<'a>(
         last_name,
         status,
         user_type,
+        tenant_active,
         profile_id,
         incarnation,
         revision,
@@ -169,6 +173,7 @@ async fn read<'a>(
         first_name: first_name.filter(|s| !s.trim().is_empty()),
         status,
         user_type,
+        tenant_active,
         profile_id,
         coordination: Coordination {
             incarnation,

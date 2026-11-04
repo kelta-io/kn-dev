@@ -116,7 +116,7 @@ pub(crate) fn no_store(mut response: Response) -> Response {
     response
 }
 fn eligible(p: &TargetProjection) -> bool {
-    p.status == "ACTIVE" && p.user_type == "INTERNAL"
+    p.tenant_active && p.status == "ACTIVE" && p.user_type == "INTERNAL"
 }
 
 pub(crate) async fn admit(
