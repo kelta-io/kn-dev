@@ -116,6 +116,18 @@ pub(crate) fn no_store(mut response: Response) -> Response {
         .insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
     response
 }
+/// Every observation response, including auth/parser/currentness failures, is uncacheable.
+pub(crate) fn uncached<H, T, S>(handler: H) -> impl axum::handler::Handler<T, S>
+where
+    H: axum::handler::Handler<T, S>,
+    T: 'static,
+    S: Clone + Send + Sync + 'static,
+{
+    handler.layer(axum::middleware::map_response(|response: Response| async move {
+        no_store(response)
+    }))
+}
+
 fn eligible(p: &TargetProjection) -> bool {
     p.tenant_active && p.status == "ACTIVE" && p.user_type == "INTERNAL"
 }

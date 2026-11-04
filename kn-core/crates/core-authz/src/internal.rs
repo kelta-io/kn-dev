@@ -72,23 +72,23 @@ where
     routes
         .post(
             "/internal/identity-security/creation-receipts",
-            crate::identity_security::creation_receipt,
+            crate::identity_security::uncached(crate::identity_security::creation_receipt),
         )
         .post(
             "/internal/identity-security/automatic-policy",
-            crate::identity_policy::automatic,
+            crate::identity_security::uncached(crate::identity_policy::automatic),
         )
         .post(
             "/internal/identity-security/password-policy",
-            crate::identity_policy::password,
+            crate::identity_security::uncached(crate::identity_policy::password),
         )
         .post(
             "/internal/identity-security/admissions",
-            crate::identity_security::admit,
+            crate::identity_security::uncached(crate::identity_security::admit),
         )
         .post(
             "/internal/identity-security/subjects",
-            crate::identity_security::subject,
+            crate::identity_security::uncached(crate::identity_security::subject),
         )
         .get("/internal/tenants", list_tenants)
         .get("/internal/tenants/{id}", get_tenant)

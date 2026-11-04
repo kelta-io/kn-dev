@@ -168,6 +168,28 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
     connect: PgConnectOptions,
 ) {
     let h = Harness::new(pool, connect).await;
+    for suffix in [
+        "admissions",
+        "subjects",
+        "creation-receipts",
+        "automatic-policy",
+        "password-policy",
+    ] {
+        let response = h
+            .http
+            .post(h.running.url(&format!("/internal/identity-security/{suffix}")))
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            response.headers().get("cache-control").unwrap(),
+            "no-store",
+            "auth failures must not be cached: {suffix}"
+        );
+    }
     let request_id = Uuid::now_v7();
     let request = json!({"schemaVersion":1,"requestId":request_id,"actor":{"tenantId":h.a.uuid(),"userId":h.a.admin,"credentialKind":"OIDC"},"action":"ADMIN_RESET","target":{"tenantId":h.b.uuid(),"resource":{"kind":"USER","userId":h.b.admin}}});
     let (status, _) = h
@@ -1104,85 +1126,92 @@ async fn actual_prepared_user_write_rejects_late_footprint_and_rolls_back_prior_
 }
 
 #[sqlx::test(migrations = false)]
-async fn package_cannot_make_the_last_administrators_api_access_ungrantable(
+async fn package_cannot_invalidate_the_last_administrators_system_grants(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
     let h = Harness::new(pool, connect).await;
-    let before = stamp(&h.db, &h.scope(&h.a).await, h.a.admin).await;
-    let mut files: Vec<(String, String)> = core_model::package::CORE_FILES
-        .iter()
-        .map(|(path, text)| ((*path).into(), (*text).into()))
-        .collect();
-    let permissions = files
-        .iter_mut()
-        .find(|(path, _)| path == "records/permissions.json")
-        .unwrap();
-    let mut records: Value = serde_json::from_str(&permissions.1).unwrap();
-    records["records"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|row| row["name"] == "API_ACCESS")
-        .unwrap()["platformOnly"] = json!(true);
-    permissions.1 = records.to_string();
-    let grants = files
-        .iter_mut()
-        .find(|(path, _)| path == "records/profile-system-permissions.json")
-        .unwrap();
-    let mut records: Value = serde_json::from_str(&grants.1).unwrap();
-    records["records"]
-        .as_array_mut()
-        .unwrap()
-        .retain(|row| row["permissionName"] != "API_ACCESS");
-    grants.1 = records.to_string();
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(path, text)| (path.as_str(), text.as_str()))
-        .collect();
-    let package = core_model::Package::parse(
-        &refs,
-        &core_model::kernel::collections(),
-        core_model::package::CORE_VERSION,
-    )
-    .unwrap();
-    let resources = h
-        .registry
-        .platform_resources()
-        .map(|(resource, _)| resource.clone())
-        .collect();
-    let registry = SystemCollectionRegistry::build(
-        package,
-        resources,
-        &[],
-        core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
-    )
-    .unwrap();
-    let loader = Loader::new(Arc::new(registry), h.emitter.clone());
-    let mut tx =
-        h.db.begin_platform("test: package API_ACCESS catalogue restriction")
-            .await
+    for permission in ["API_ACCESS", "MANAGE_USERS"] {
+        let before = stamp(&h.db, &h.scope(&h.a).await, h.a.admin).await;
+        let mut files: Vec<(String, String)> = core_model::package::CORE_FILES
+            .iter()
+            .map(|(path, text)| ((*path).into(), (*text).into()))
+            .collect();
+        let permissions = files
+            .iter_mut()
+            .find(|(path, _)| path == "records/permissions.json")
             .unwrap();
-    let error = loader.install(&mut tx, h.a.id, &mut Vec::new()).await.unwrap_err();
-    assert!(
-        matches!(&error,WriteError::Conflict{code,..} if *code==LAST),
-        "{error:?}"
-    );
-    tx.rollback().await.unwrap();
-    assert_eq!(before, stamp(&h.db, &h.scope(&h.a).await, h.a.admin).await);
-    let mut admin = h.tdb.admin().await;
-    let restricted: bool =
-        sqlx::query_scalar("SELECT platform_only FROM permission WHERE tenant_id=$1 AND name='API_ACCESS'")
-            .bind(h.a.uuid())
-            .fetch_one(&mut admin)
-            .await
+        let mut records: Value = serde_json::from_str(&permissions.1).unwrap();
+        records["records"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|row| row["name"] == permission)
+            .unwrap()["platformOnly"] = json!(true);
+        permissions.1 = records.to_string();
+        let grants = files
+            .iter_mut()
+            .find(|(path, _)| path == "records/profile-system-permissions.json")
             .unwrap();
-    assert!(
-        !restricted,
-        "catalogue/profile changes must not strand the final administrator"
-    );
+        let mut records: Value = serde_json::from_str(&grants.1).unwrap();
+        records["records"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|row| row["permissionName"] != permission);
+        grants.1 = records.to_string();
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        let package = core_model::Package::parse(
+            &refs,
+            &core_model::kernel::collections(),
+            core_model::package::CORE_VERSION,
+        )
+        .unwrap();
+        let resources = h
+            .registry
+            .platform_resources()
+            .map(|(resource, _)| resource.clone())
+            .collect();
+        let registry = SystemCollectionRegistry::build(
+            package,
+            resources,
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
+        let loader = Loader::new(Arc::new(registry), h.emitter.clone());
+        let mut tx =
+            h.db.begin_platform("test: package API_ACCESS catalogue restriction")
+                .await
+                .unwrap();
+        let result = loader.install(&mut tx, h.a.id, &mut Vec::new()).await;
+        assert!(
+            result.is_err(),
+            "accepted catalogue with retained ungrantable {permission} rows"
+        );
+        let error = result.unwrap_err();
+        assert!(
+            matches!(&error,WriteError::Conflict{code,..} if *code==LAST),
+            "{error:?}"
+        );
+        tx.rollback().await.unwrap();
+        assert_eq!(before, stamp(&h.db, &h.scope(&h.a).await, h.a.admin).await);
+        let mut admin = h.tdb.admin().await;
+        let restricted: bool =
+            sqlx::query_scalar("SELECT platform_only FROM permission WHERE tenant_id=$1 AND name=$2")
+                .bind(h.a.uuid())
+                .bind(permission)
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        assert!(
+            !restricted,
+            "catalogue/profile changes must not strand the final administrator"
+        );
+    }
 }
-
 #[sqlx::test(migrations = false)]
 async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_tenant(
     pool: PgPoolOptions,

@@ -51,8 +51,12 @@ production hook/last-admin races and schema/protocol checks. Cross-service capab
 actual delivery/redemption, fault recovery and both deployed candidate topologies belong to
 Identity/Notify/Dev integration and remain separate evidence from a passing Core unit suite.
 
-The minimum usable-administrator predicate includes a live profile granting API_ACCESS, not
-just a retained grant plus active user/tenant. User/profile assignment, profile permission,
+The minimum usable-administrator predicate includes a live profile granting a currently
+grantable API_ACCESS, not just a retained grant plus active user/tenant.14 rejects a complete
+tenant bundle if any retained system grant names an unknown/platform-only permission or
+MANAGE_TENANTS; prospective counts exclude that invalid tenant input too. A package cannot
+strand the last administrator by making another retained grant ungrantable while leaving its
+API_ACCESS row intact. User/profile assignment, profile permission,
 profile deletion, grant and tenant/user lifecycle writers serialize metadata→global→rows.
 Private preparation captures the current tenant's grantees and other tenants' usable count;
 a final same-TenantTx check evaluates the complete prospective local profile/user state.
