@@ -33,6 +33,8 @@ pub struct TenantAuthorization {
     registry: SystemCollectionRegistry,
     snapshots: Snapshots<Bundle>,
     deliveries: kn_nats::config::ConfigRegistry<()>,
+    #[cfg(any(test, feature = "testing"))]
+    full_builds: std::sync::Mutex<BTreeMap<TenantId, u64>>,
 }
 
 fn refused(error: impl std::fmt::Display) -> Refused {
@@ -48,6 +50,8 @@ impl TenantAuthorization {
             registry,
             snapshots: Snapshots::default(),
             deliveries: kn_nats::config::ConfigRegistry::new(()),
+            #[cfg(any(test, feature = "testing"))]
+            full_builds: Default::default(),
         }
     }
 
@@ -56,6 +60,16 @@ impl TenantAuthorization {
     #[cfg(any(test, feature = "testing"))]
     pub fn publication_count(&self, tenant: TenantId) -> Option<u64> {
         self.snapshots.publication_count(tenant)
+    }
+
+    /// Actual full SQL-load/compiler attempts; revalidation never increments this.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn full_build_count(&self, tenant: TenantId) -> u64 {
+        self.full_builds
+            .lock()
+            .ok()
+            .and_then(|counts| counts.get(&tenant).copied())
+            .unwrap_or(0)
     }
 
     /// Observed disconnect, gap, or failed resynchronization closes admission synchronously.
@@ -161,7 +175,7 @@ impl TenantAuthorization {
                 self.invalidate(tenant.id, Generation::default());
                 return Ok(());
             }
-            if !self.rebuild(&tenant.scope()).await? {
+            if !self.rebuild_delivery(&tenant.scope()).await? {
                 // A newer observation superseded this normal row delivery. Discard the
                 // obsolete publication and leave the tenant closed for that newer work.
                 // This is not a compiler/reload failure: triggering global loss here could
@@ -172,6 +186,24 @@ impl TenantAuthorization {
         Ok(())
     }
 
+    async fn rebuild_delivery(&self, scope: &TenantScope) -> Result<bool, Refused> {
+        self.invalidate(scope.id(), Generation::default());
+        let ticket = self
+            .snapshots
+            .begin_build(scope.id())
+            .ok_or_else(|| refused("authorization follower unavailable"))?;
+        let (head, status) = crate::loader::head(&self.db, scope).await?;
+        if !status.is_routable() {
+            return Ok(false);
+        }
+        if self.snapshots.revalidate_complete(ticket, head) {
+            return Ok(true);
+        }
+        // A mismatch is not permission to reuse an old bundle. The existing full build
+        // captures its own ticket and publishes only complete authoritative SQL inputs.
+        self.rebuild(scope).await
+    }
+
     /// Loads and validates one complete bundle. An invalidation during either await or pure
     /// compilation makes the captured ticket obsolete and prevents publication.
     pub async fn rebuild(&self, scope: &TenantScope) -> Result<bool, Refused> {
@@ -180,6 +212,13 @@ impl TenantAuthorization {
             .snapshots
             .begin_build(scope.id())
             .ok_or_else(|| refused("authorization follower unavailable"))?;
+        #[cfg(any(test, feature = "testing"))]
+        {
+            if let Ok(mut counts) = self.full_builds.lock() {
+                let count = counts.entry(scope.id()).or_default();
+                *count = count.saturating_add(1);
+            }
+        }
         let loaded = crate::loader::load(&self.db, scope, &self.registry).await?;
         if !loaded.status.is_routable() {
             return Ok(false);

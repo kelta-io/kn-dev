@@ -67,6 +67,8 @@ impl BuildTicket {
 struct Installed<T> {
     metadata: MetadataVersion,
     value: Arc<T>,
+    epoch: u64,
+    complete: bool,
 }
 
 #[derive(Debug)]
@@ -246,7 +248,43 @@ impl<T> Snapshots<T> {
         tenant.installed = Some(Installed {
             metadata,
             value: Arc::new(value),
+            epoch: ticket.epoch,
+            complete,
         });
+        tenant.usable = true;
+        #[cfg(any(test, feature = "testing"))]
+        {
+            tenant.publications = tenant.publications.saturating_add(1);
+        }
+        true
+    }
+
+    /// Ordinary config lifecycle only: reopen the identical complete value after an
+    /// authoritative same-head read. This never moves a bundle across follower epochs.
+    /// Full recovery must use publish_complete after loading all inputs again.
+    pub(crate) fn revalidate_complete(&self, ticket: BuildTicket, head: Generation) -> bool {
+        let Ok(mut state) = self.state.write() else {
+            return false;
+        };
+        if !state.follower_ready || state.epoch != ticket.epoch {
+            return false;
+        }
+        let Some(tenant) = state.tenants.get_mut(&ticket.tenant) else {
+            return false;
+        };
+        let Some(installed) = tenant.installed.as_ref() else {
+            return false;
+        };
+        if ticket.build_epoch != tenant.build_epoch
+            || head < ticket.watermark
+            || head < tenant.watermark
+            || installed.metadata.generation != head
+            || installed.epoch != ticket.epoch
+            || !installed.complete
+            || tenant.served_metadata != Some(installed.metadata)
+        {
+            return false;
+        }
         tenant.usable = true;
         #[cfg(any(test, feature = "testing"))]
         {
@@ -475,5 +513,59 @@ mod tests {
         let current = metadata(5, 2);
         install(&snapshots, tenant, current, false);
         assert_eq!(snapshots.with_current(tenant, current, |v| *v), Some(false));
+    }
+    #[test]
+    fn same_head_revalidation_preserves_complete_value_and_rejects_stale_tickets() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        let pair = metadata(4, 1);
+        snapshots.invalidate(tenant, pair.generation);
+        let first = snapshots.begin_build(tenant).unwrap();
+        assert!(snapshots.publish_complete(first, pair, vec![1u8, 2]));
+        let pointer = snapshots.with_current(tenant, pair, |v| v.as_ptr()).unwrap();
+        snapshots.invalidate(tenant, Generation::default());
+        let ticket = snapshots.begin_build(tenant).unwrap();
+        assert!(!snapshots.revalidate_complete(ticket, Generation::new(5).unwrap()));
+        assert!(!snapshots.revalidate_complete(ticket, Generation::new(3).unwrap()));
+        assert_eq!(snapshots.with_current(tenant, pair, |_| ()), None);
+        assert!(snapshots.revalidate_complete(ticket, pair.generation));
+        assert_eq!(snapshots.with_current(tenant, pair, |v| v.as_ptr()), Some(pointer));
+        snapshots.invalidate(tenant, pair.generation);
+        assert!(!snapshots.revalidate_complete(ticket, pair.generation));
+        let pending = snapshots.begin_build(tenant).unwrap();
+        snapshots.invalidate(tenant, Generation::new(5).unwrap());
+        assert!(!snapshots.revalidate_complete(pending, pair.generation));
+        let current = snapshots.begin_build(tenant).unwrap();
+        assert!(!snapshots.revalidate_complete(current, pair.generation));
+    }
+
+    #[test]
+    fn reuse_cannot_cross_loss_or_restore_partial_or_changed_metadata() {
+        let snapshots = Snapshots::default();
+        snapshots.follower_resynchronized();
+        let tenant = tenant();
+        let pair = metadata(4, 1);
+        snapshots.invalidate(tenant, pair.generation);
+        let first = snapshots.begin_build(tenant).unwrap();
+        assert!(!snapshots.revalidate_complete(first, pair.generation));
+        assert!(snapshots.publish_complete(first, pair, true));
+        snapshots.invalidate(tenant, pair.generation);
+        let before_loss = snapshots.begin_build(tenant).unwrap();
+        snapshots.follower_lost();
+        assert!(!snapshots.revalidate_complete(before_loss, pair.generation));
+        let recovery = snapshots.recovery_ticket().unwrap();
+        assert!(snapshots.resume(recovery));
+        let after_loss = snapshots.begin_build(tenant).unwrap();
+        assert!(!snapshots.revalidate_complete(after_loss, pair.generation));
+        assert!(snapshots.publish_complete(after_loss, pair, true));
+        snapshots.metadata_served(tenant, metadata(4, 2));
+        assert!(!snapshots.revalidate_complete(after_loss, pair.generation));
+        snapshots.metadata_served(tenant, pair);
+        assert!(snapshots.publish(after_loss, pair, true));
+        assert!(
+            !snapshots.revalidate_complete(after_loss, pair.generation),
+            "partial publication is not complete"
+        );
     }
 }

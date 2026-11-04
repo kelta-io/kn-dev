@@ -185,3 +185,32 @@ all four actions remain denied even with cached old principal permission boolean
 subsequent broker restart must invoke the real resync callbacks and retain that revoked
 revision/hash. These stronger assertions replace delivery-return-value coupling; exact CI
 and live combined topology acceptance are still pending.
+
+### Ordinary event bursts at one committed head
+
+Provisioning/package installs commit many config rows at one durable authorization revision.
+Normal config lifecycle still invalidates synchronously for each relevant delivery. Before
+recompiling it reads tenant status and authz_revision in one authoritative RR read transaction.
+Only an installed **complete** bundle at that exact head, with the same follower epoch and
+unchanged ticket/build epoch/watermark/served metadata, can be atomically reopened. It retains
+the identical immutable bundle, including full served user definitions; this is not a compiler
+input-hash memo or a request-side fill. Missing/invalid head, SQL errors and unroutable status
+leave admission closed. Different head performs the full SQL load and strict compilation.
+Startup, explicit full rebuild, full reload and loss recovery always load/compile all inputs;
+a pre-loss installed bundle cannot be reused in a new follower epoch.
+
+This relies on the existing transactional writer contract: Pipeline Config writes and package
+Loader publication bump authz_revision once and enqueue its invalidation in the same SQL
+transaction. Collections/fields, profile/system/object grants, permission catalog, custom
+field types and global picklists participate; definition and cascading effects run through
+those owning writes. User profile membership/platform grants remain fresh principal facts.
+Direct SQL repair or migration is not an ordinary same-head notification contract and must
+use a full lifecycle reload/restart. No grace window, ignored event, weakened minimum revision
+or stale authorization fallback is introduced.
+
+Regression coverage includes the actual post-readiness provisioning/public policy feed with
+its five-second deadline and authoritative SQL oracle; committed provisioning receipt replay
+with a test-only full-build counter; real Pipeline revision/outbox commit and rollback; pure
+obsolete-ticket/higher-head/loss/partial/metadata guards; and missing-head/current-status SQL
+reads. Native PostgreSQL/NATS CI is required; formatting or metadata inspection alone is not
+runtime acceptance evidence.

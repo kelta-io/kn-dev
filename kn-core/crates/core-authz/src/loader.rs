@@ -48,6 +48,23 @@ const FIELDS: &str = "SELECT f.id, f.collection_id, f.name, jsonb_build_object(\
     'referenceCollectionId', f.reference_collection_id, 'relationshipName', f.relationship_name, 'inverseName', f.inverse_name) \
     FROM field f WHERE f.tenant_id = $1 ORDER BY f.id";
 
+/// Authoritative lightweight ordinary-lifecycle observation. Missing rows, invalid
+/// revisions and unavailable SQL fail closed. Full builds use the complete loader below.
+pub(crate) async fn head(db: &Db, scope: &TenantScope) -> Result<(Generation, kn_service::TenantStatus), Refused> {
+    let mut tx = db.begin_tenant_read(scope).await.map_err(refused)?;
+    let (revision, status): (i64, String) = sqlx::query_as(
+        "SELECT a.revision, t.status FROM authz_revision a JOIN tenant t ON t.id = a.tenant_id WHERE a.tenant_id = $1",
+    )
+    .bind(scope.id().as_uuid())
+    .fetch_one(tx.conn())
+    .await
+    .map_err(refused)?;
+    let generation = Generation::new(revision).ok_or_else(|| refused("invalid durable authorization revision"))?;
+    let status = status.parse().map_err(refused)?;
+    tx.commit().await.map_err(refused)?;
+    Ok((generation, status))
+}
+
 /// Reads all tenant inputs and matching user registry metadata in one repeatable snapshot.
 /// Called only from startup/config lifecycle, never to fill a request-side cache.
 pub async fn load(db: &Db, scope: &TenantScope, registry: &SystemCollectionRegistry) -> Result<Loaded, Refused> {
@@ -427,5 +444,34 @@ mod tests {
             vec![f.collection]
         );
         assert_eq!(loaded.input.fields.keys().copied().collect::<Vec<_>>(), vec![f.field]);
+    }
+    #[sqlx::test(migrations = false)]
+    async fn lightweight_head_refuses_missing_rows_and_reads_current_status(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        let f = Fixture::new(pool, connect).await;
+        let (generation, status) = head(&f.db, &f.scope).await.unwrap();
+        assert_eq!(generation, Generation::new(1).unwrap());
+        assert!(status.is_routable());
+        let mut tx = f.db.begin_platform("test: suspend authoritative tenant").await.unwrap();
+        sqlx::query("UPDATE tenant SET status = 'SUSPENDED' WHERE id = $1")
+            .bind(f.scope.id().as_uuid())
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(!head(&f.db, &f.scope).await.unwrap().1.is_routable());
+        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        sqlx::query("DELETE FROM authz_revision WHERE tenant_id = $1")
+            .bind(f.scope.id().as_uuid())
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(
+            head(&f.db, &f.scope).await.is_err(),
+            "missing head is never an implicit unchanged revision"
+        );
     }
 }

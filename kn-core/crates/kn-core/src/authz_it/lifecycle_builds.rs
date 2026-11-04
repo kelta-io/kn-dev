@@ -69,11 +69,12 @@ async fn completed(received: &mut UnboundedReceiver<Option<Uuid>>, expected: Uui
     );
 }
 
-async fn wait_for_profile_reads(h: &Harness) {
+async fn wait_for_reads(h: &Harness, head: bool) {
     let mut admin = h.tdb.admin().await;
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let blocked: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query = 'SELECT id FROM profile WHERE tenant_id = $1 ORDER BY id'")
+            let query = if head { "SELECT a.revision, t.status FROM authz_revision a JOIN tenant t ON t.id = a.tenant_id WHERE a.tenant_id = $1" } else { "SELECT id FROM profile WHERE tenant_id = $1 ORDER BY id" };
+            let blocked: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query = $1").bind(query)
                 .fetch_one(&mut admin).await.unwrap();
             // The production process plus both independent subscription/controller replicas.
             if blocked >= 3 { break; }
@@ -161,12 +162,12 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
         h.db.begin_platform("test: pause duplicate snapshot builders")
             .await
             .unwrap();
-    sqlx::query("LOCK TABLE profile IN ACCESS EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE authz_revision IN ACCESS EXCLUSIVE MODE")
         .execute(held.conn())
         .await
         .unwrap();
     let event = signal(&h, grant).await;
-    wait_for_profile_reads(&h).await;
+    wait_for_reads(&h, true).await;
     for replica in &replicas {
         replica.observe(&event).unwrap();
     }
@@ -193,13 +194,22 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
         .iter()
         .map(|replica| replica.publication_count(h.b.id).unwrap())
         .collect();
+    // Force a genuinely newer head so this race exercises the full loader rather
+    // than the same-head fast path. The signal below deliberately controls notification.
+    let mut advance = h.db.begin_tenant(&scope).await.unwrap();
+    sqlx::query("UPDATE authz_revision SET revision = revision + 1 WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .execute(advance.conn())
+        .await
+        .unwrap();
+    advance.commit().await.unwrap();
     let mut held = h.db.begin_platform("test: pause obsolete RR snapshots").await.unwrap();
     sqlx::query("LOCK TABLE profile IN ACCESS EXCLUSIVE MODE")
         .execute(held.conn())
         .await
         .unwrap();
     let old = signal(&h, grant).await;
-    wait_for_profile_reads(&h).await;
+    wait_for_reads(&h, false).await;
     // Keep the real committed revision notification queued until stale completions have
     // been inspected. API/event allocation does not lock these relay partition rows.
     let mut relay =
@@ -313,4 +323,258 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
     for runner in runners {
         runner.await.unwrap();
     }
+}
+
+/// New-tenant commits must reach a follower which has already completed startup. A fresh
+/// controller is only a compiler oracle here; it never repairs the running service's state.
+#[sqlx::test(migrations = false)]
+async fn tenants_provisioned_after_readiness_reach_the_live_policy_feed(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let settings = crate::settings::over(&h.db, &TenantRegistry::new(h.db.clone()));
+    settings.load().await.unwrap();
+    let provisioner = Provisioner::new(
+        h.pipeline.clone(),
+        Loader::new(h.registry.clone(), h.emitter.clone()),
+        settings,
+        Arc::new(CoreSegments::new(None)),
+    );
+    let later = [
+        provision(&h.db, &provisioner, &h.emitter, "later-one").await,
+        provision(&h.db, &provisioner, &h.emitter, "later-two").await,
+    ];
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let oracle = TenantAuthorization::new(h.db.clone(), (*h.registry).clone(), h.nats.clone());
+    oracle
+        .load_all()
+        .await
+        .expect("new tenant seed must compile from authoritative SQL");
+    for tenant in &later {
+        assert!(
+            oracle.snapshot(tenant.id).is_some(),
+            "fresh controller must have a usable new tenant"
+        );
+    }
+    loop {
+        let mut statuses = Vec::new();
+        for tenant in &later {
+            let required = oracle.snapshot(tenant.id).unwrap().version.generation;
+            let path = format!(
+                "/internal/tenants/{}/edge-route-policies?minGeneration={required}",
+                tenant.uuid()
+            );
+            let (status, body) = h.internal(Method::GET, &path, Some(TOKEN), None).await;
+            statuses.push(status);
+            if status == StatusCode::OK {
+                assert_eq!(body["tenantId"], json!(tenant.uuid()));
+                assert!(body["generation"].as_u64().unwrap() >= required);
+            }
+        }
+        let (admin, _) = h.get(&format!("/{}/api/me", h.a.slug), &h.a, h.a.admin).await;
+        if statuses.iter().all(|status| *status == StatusCode::OK) && admin == StatusCode::OK {
+            assert!(
+                tokio::time::Instant::now() <= deadline,
+                "live policy recovery exceeded five seconds"
+            );
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "new tenant SQL compiles but the production follower did not converge: feed={statuses:?}, existing_admin={admin}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(h.running.stop().await, kn_service::Exit::Clean);
+}
+
+/// Replay the real committed provisioning receipts through the ordinary authorization
+/// lifecycle. The live process test above separately covers subscription and public feed.
+#[sqlx::test(migrations = false)]
+async fn committed_seed_event_storm_loads_and_compiles_once_per_head(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let replica = TenantAuthorization::new(h.db.clone(), (*h.registry).clone(), h.nats.clone());
+    replica.load_all().await.unwrap();
+    let settings = crate::settings::over(&h.db, &TenantRegistry::new(h.db.clone()));
+    settings.load().await.unwrap();
+    let provisioner = Provisioner::new(
+        h.pipeline.clone(),
+        Loader::new(h.registry.clone(), h.emitter.clone()),
+        settings,
+        Arc::new(CoreSegments::new(None)),
+    );
+    let mut tx = h.db.begin_platform(PROVISION_TX).await.unwrap();
+    let done = provisioner
+        .provision(
+            &mut tx,
+            &PLATFORM,
+            None,
+            NewTenant {
+                slug: "seed-storm".into(),
+                name: "Seed storm".into(),
+                edition: None,
+                admin_email: "admin@seed-storm.example.com".into(),
+                admin_first_name: None,
+                admin_last_name: None,
+            },
+        )
+        .await
+        .unwrap();
+    let tenant = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
+    let receipts = h.emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+    let mut relevant = 0;
+    for receipt in &receipts {
+        if let Some(delivery) = core_events::local_echo(receipt)
+            && delivery
+                .changed()
+                .is_some_and(|changed| TenantAuthorization::INPUT_NAMES.contains(&changed.collection.as_str()))
+        {
+            replica.observe(&delivery).unwrap();
+            replica.apply(&delivery).await.unwrap();
+            relevant += 1;
+        }
+    }
+    assert!(
+        relevant > 100,
+        "real seed must exercise a large committed input event burst"
+    );
+    assert_eq!(
+        replica.full_build_count(tenant),
+        1,
+        "same committed head must not reload or compile per seed row"
+    );
+    let before = replica.snapshot(tenant).unwrap().version;
+    replica.load_all().await.unwrap();
+    assert_eq!(
+        replica.full_build_count(tenant),
+        2,
+        "full reload always loads and compiles"
+    );
+    let after = replica.snapshot(tenant).unwrap().version;
+    assert_eq!(
+        (before.generation, before.input_hash),
+        (after.generation, after.input_hash)
+    );
+    assert!(after.follower_epoch > before.follower_epoch);
+    assert_eq!(h.running.stop().await, kn_service::Exit::Clean);
+}
+
+#[sqlx::test(migrations = false)]
+async fn real_pipeline_input_write_advances_head_and_rolls_back_atomically(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let scope = h.scope(&h.b).await;
+    let profiles = h.registry.get("profiles").unwrap();
+    let request = Request {
+        actor: &PLATFORM,
+        correlation_id: None,
+    };
+    let revision = |db: Db, scope: TenantScope| async move {
+        let mut tx = db.begin_tenant_read(&scope).await.unwrap();
+        let head: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
+            .bind(scope.id().as_uuid())
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        head
+    };
+    let before = revision(h.db.clone(), scope.clone()).await;
+    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let rollback = h
+        .pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            profiles,
+            record(json!({"name": "Rolled back compiler input"})),
+        )
+        .await
+        .unwrap();
+    assert!(!rollback.pending.is_empty());
+    tx.rollback().await.unwrap();
+    assert_eq!(revision(h.db.clone(), scope.clone()).await, before);
+    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let written = h
+        .pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            profiles,
+            record(json!({"name": "Committed compiler input"})),
+        )
+        .await
+        .unwrap();
+    let receipts = h.emitter.outbox().commit(tx, written.pending).await.unwrap();
+    let after = revision(h.db.clone(), scope).await;
+    assert_eq!(after, before + 1);
+    let versions: Vec<_> = receipts
+        .iter()
+        .filter_map(core_events::local_echo)
+        .filter_map(|delivery| {
+            delivery
+                .changed()
+                .filter(|change| change.collection == core_events::authz::AUTHZ_GENERATIONS)
+                .map(|change| change.version)
+        })
+        .collect();
+    assert_eq!(
+        versions,
+        vec![Some(after)],
+        "actual production writer commits matching revision notification"
+    );
+    assert_eq!(h.running.stop().await, kn_service::Exit::Clean);
+}
+
+#[sqlx::test(migrations = false)]
+async fn ordinary_same_head_delivery_cannot_reopen_suspended_or_unreadable_tenant(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let replica = TenantAuthorization::new(h.db.clone(), (*h.registry).clone(), h.nats.clone());
+    replica.load_all().await.unwrap();
+    assert!(replica.snapshot(h.b.id).is_some());
+    let mut tx = h.db.begin_platform("test: authoritative status refusal").await.unwrap();
+    sqlx::query("UPDATE tenant SET status = 'SUSPENDED' WHERE id = $1")
+        .bind(h.b.uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let suspended =
+        kn_nats::testing::config_delivery(core_tenancy::TENANTS, Some(h.b.id), h.b.uuid(), ConfigChange::Updated);
+    replica.observe(&suspended).unwrap();
+    replica.apply(&suspended).await.unwrap();
+    assert!(
+        replica.snapshot(h.b.id).is_none(),
+        "unchanged head does not override status"
+    );
+    let mut tx =
+        h.db.begin_platform("test: unreadable authoritative head")
+            .await
+            .unwrap();
+    sqlx::query("UPDATE tenant SET status = 'ACTIVE' WHERE id = $1")
+        .bind(h.b.uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM authz_revision WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let unavailable =
+        kn_nats::testing::config_delivery(core_tenancy::TENANTS, Some(h.b.id), h.b.uuid(), ConfigChange::Updated);
+    replica.observe(&unavailable).unwrap();
+    assert!(replica.apply(&unavailable).await.is_err());
+    assert!(
+        replica.snapshot(h.b.id).is_none(),
+        "SQL failure never restores retained policies"
+    );
+    assert_eq!(h.running.stop().await, kn_service::Exit::Clean);
 }

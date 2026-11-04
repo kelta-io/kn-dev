@@ -568,3 +568,10 @@ package token and existing read-only dependency keys, emits a unique candidate t
 and retains current-attempt Cargo/OCI/source evidence privately for 30 days. Select a source
 that includes the `candidate-metadata` Docker target. No version alias, Git tag or release is
 created. Actual hosted publication and full candidate-gate validation remain separate checks.
+
+Ordinary P2/14 config bursts may revalidate the identical complete bundle only after an
+RR authoritative same-head/status read and atomic same-follower/ticket/watermark/metadata
+checks. Full startup/reload/loss recovery always reload and compile. The installed head is
+sound only because Pipeline/Loader compiler-input writes transactionally bump authz_revision;
+never replace this with a row event version or compiler-input-hash memo of served metadata.
+See docs/authorization.md and authz_it/lifecycle_builds.rs for the event-storm/catch-up proof.
