@@ -310,7 +310,7 @@ callbacks, and only a fresh denied generation on both controllers. See Core
 
 | Fault/race rows above | Concrete fixture |
 |---|---|
-| Convergence window | Edge `tenant_policies::tests::request_waits_for_pending_refresh_then_checks_the_published_snapshot`, `::wait_expiry_is_503_retry_after_never_403_or_allow`, `::revoke_published_during_wait_denies`, `::zero_wait_keeps_the_immediate_answer`, `::follower_loss_ends_the_wait`; `pipeline::tests` map the expiry to `503` with `Retry-After`. Dev `acceptance/authz` setup calls after a config write no longer see `403`. |
+| Convergence window | Edge `tenant_policies::tests::request_waits_for_pending_refresh_then_checks_the_published_snapshot`, `::wait_expiry_is_503_retry_after_never_403_or_allow`, `::revoke_published_during_wait_denies`, `::zero_wait_keeps_the_immediate_answer`, `::follower_loss_ends_the_wait`. Dev `acceptance/authz` setup calls after a config write no longer see `403`. |
 | Transaction serialization/rollback | Core `authz_it/revisions.rs`: `revision_is_transactional_and_bumps_once_per_transaction`, `revision_serializes_concurrent_writers_in_commit_order`, and package/input/exhaustion cases |
 | Repeatable input snapshot and obsolete build | Core `authz_it/lifecycle_builds.rs`: `actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoked_snapshot_builds`; real broker/config handlers, paused SQL readers and locked relay partitions |
 | Loss before remote revoke | Core `authz_it/runtime_faults.rs`: `two_core_replicas_close_on_observed_loss_and_recover_to_committed_revoke`; two production HTTP processes and an actual broker restart |
