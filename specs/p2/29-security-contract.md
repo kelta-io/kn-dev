@@ -1,8 +1,8 @@
 # P2/29 — Proposed technical security contract and proof map
 
-> **Status:** Technical proposal; independent security review **OPEN**. Craig approved product
+> **Status:** Technical proposal; independent SPEC security review **CLOSED** (2026-11-03). Craig approved product
 > Q1/Q2/Q3 on 2026-11-03; those choices are settled. This annex is not implementation approval,
-> a Built marker, a completed security review, or runtime/deployed evidence.
+> a Built marker or runtime/deployed evidence. Runtime security proof remains pending.
 > **Owner boundary:** extractor/design only; this session MUST NOT implement Rust for29.
 > Read with [the main contract](29-view-runtime.md), including typed state/control-read semantics.
 
@@ -121,7 +121,7 @@ cover follower loss and lifecycle changes that can occur independently of those 
 ## 3. Selected engineering direction B: distinct bounded read/write preparations
 
 Root selected B on 2026-11-03 as an engineering direction, preserving approved Q1–Q3.
-Independent security review remains OPEN; these are NEW required capabilities, not existing17
+Independent SPEC review closed at the exact head recorded below; these are NEW required capabilities, not existing17
 or20 methods. Two options were compared:
 
 | Option | Source/type boundary | Assessment |
@@ -333,7 +333,7 @@ Wire meta is proposed as `view-renders.meta.viewStamp` containing exact viewId/W
 current subject binding, tenant/global incarnations, R/C/L/G and schema epoch, plus a separate
 complete typed `effectiveLimits` object. New revisions/sequence use canonical decimal strings
 `^[1-9][0-9]{0,18}$`, then range-check≤9223372036854775807; UUIDs are nonnil canonical lower-case.
-R additionally obeys14's tighter existing bound. W follows the existing strong config-version
+R uses14's existing nonnegative range (including zero) and tighter bound; the positive-only rule applies to new counters. W follows the existing strong config-version
 contract, not a new authorization counter. No source schemas, raw rows, global grant list,
 setting values outside the fixed keys or diagnostic raw payloads appear. The client compares
 stamps only for generation consistency; the server always reruns admission.
@@ -463,7 +463,7 @@ private deterministic pause seams may be cfg(test), never public fault/debug end
 
 - **E01 selected B** by Root on 2026-11-03: distinct purpose-scoped RO-RC read and RW-RC
   authoring preparations with the fixed program and mandatory post-narrow proof above.
-  Independent review remains OPEN; no SDK mode is asserted implemented or approved for20.
+  Independent SPEC review closed; no SDK mode is asserted implemented or approved for20.
 - **E02 pinned proposed allocation** knui class0x6b6e7569/key1/two-int; central registration,
   SQL assertions, universal writer plans and real collision/order tests still required.
 - **E03 proposed encodings/defaults:** nonnil UUID watchGeneration, canonical positive decimal
@@ -474,7 +474,9 @@ private deterministic pause seams may be cfg(test), never public fault/debug end
   current-read acknowledgements and complete config/principal/grant/follower invalidation
   coverage, preserving existing record behavior and the measured five-second healthy bound.
 
-Root's independent review remains OPEN until these source audits and proof plans are accepted;
-actual G01–G20 native/deployed evidence is still required before runtime completion. This annex
+Independent reviewer `authz_security_review` completed the SPEC review on 2026-11-03 against
+`7e86ef83890fb82eecc1bc40029ec24fef8d8bb9`: both reported P1 design gaps are closed and no
+further design-level security blocker was found. This records exact-head design review only;
+actual G01–G20 native/PG/PgBouncer/deployed evidence remains pending before runtime completion. This annex
 preserves approved Q1–Q3 and typed state/control scheduling. No frozen milestone list/identity,
 case scope, consumer pin, runtime code, release/tag or deployment is changed by this document.

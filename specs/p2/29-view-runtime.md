@@ -1,8 +1,8 @@
 # P2.29 — Authorized declarative view runtime
 
-> **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent security review OPEN. Not Built. No runtime implementation or deployed acceptance claimed.
+> **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed, 2026-11-03; runtime proof pending. Not Built. No runtime implementation or deployed acceptance claimed.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev.
-> **Security annex:** [current-read, cross-scope inputs, writer order and realtime proof map](29-security-contract.md), independent review OPEN.
+> **Security annex:** [current-read, cross-scope inputs, writer order and realtime proof map](29-security-contract.md), independent SPEC review closed; runtime proof pending.
 > **Extractor:** invitation_spec_closure, 2026-11-03; this session has read the reference and MUST NOT implement Rust for this slice. **Implementer:** separate session, not assigned.
 > **Reference:** `kelta-io/kelta` `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 
@@ -343,8 +343,8 @@ Evidence E1–E6; these are explicit behavior changes, not parity omissions hidd
 ## 5. Resolved product decisions and open technical/security review
 
 Craig approved all three selected recommendations on **2026-11-03** via the async review
-response. These choices are settled and are not reopened. Independent security review remains
-OPEN; no runtime implementation or deployed acceptance is implied. This extractor remains
+response. These choices are settled and are not reopened. Independent SPEC security review closed at `7e86ef83890fb82eecc1bc40029ec24fef8d8bb9` on
+2026-11-03; G01–G20 runtime proof remains pending; no runtime implementation or deployed acceptance is implied. This extractor remains
 prohibited from implementing Rust for29. Approved17 decisions are unchanged.
 
 | Decision | Approved choice / reason | Alternative not selected / technical consequence | Status |
