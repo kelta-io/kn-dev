@@ -1338,6 +1338,7 @@
     - "harness:FieldMaskingPermissionScenarioTest#*"
     - "kn-acc:authz/tests/field-security.spec.ts"
     - "kn-acc:authz/tests/included-resources.spec.ts › Included resources › an included record keeps its own collection's field rules"
+    - "kn-dev:acceptance/authz/tests/field-security.spec.ts"
   notes: |
     finding: zero e2e coverage of FLS (ROADMAP gap list); service-layer QueryEngine callers bypass both advices.
     planned: slice p2/24
