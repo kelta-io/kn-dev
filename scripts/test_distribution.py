@@ -14,6 +14,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -424,6 +425,47 @@ class PartsTest(unittest.TestCase):
         if d.DEFAULT_FILE.exists():
             self.assertEqual(d.schema_problems(d.load_file(d.DEFAULT_FILE)), [])
 
+
+
+class FetchRetryTest(unittest.TestCase):
+    """An intermittently refused SSH connection is retried; other failures are not."""
+
+    def sources(self, outcomes):
+        sources = d.LiveSources(Path("/nonexistent"))
+        calls = []
+
+        def run(args, cwd=None, check=True):
+            calls.append(args)
+            outcome = outcomes[len(calls) - 1]
+            if outcome is not None:
+                raise d.Problem(outcome)
+
+        return sources, calls, run
+
+    def fetch(self, outcomes):
+        sources, calls, run = self.sources(outcomes)
+        with mock.patch.object(d, "_run", run), mock.patch.object(d.time, "sleep") as sleep:
+            try:
+                sources._fetch("o/r", "a" * 40, Path("/x"))
+                error = None
+            except d.Problem as e:
+                error = str(e)
+        return error, len(calls), sleep.call_count
+
+    def test_retries_a_refused_connection_then_succeeds(self):
+        refused = "git fetch -q …: fatal: Could not read from remote repository."
+        self.assertEqual(self.fetch([refused, refused, None]), (None, 3, 2))
+
+    def test_gives_up_after_the_last_attempt_and_names_the_commit(self):
+        refused = "git fetch -q …: fatal: Could not read from remote repository."
+        error, calls, _ = self.fetch([refused] * 4)
+        self.assertEqual(calls, 4)
+        self.assertIn("fetching o/r@aaaaaaaaaaaa failed", error)
+
+    def test_other_failures_are_not_retried(self):
+        error, calls, sleeps = self.fetch(["git fetch -q …: fatal: not our ref"])
+        self.assertEqual((calls, sleeps), (1, 0))
+        self.assertIn("not our ref", error)
 
 if __name__ == "__main__":
     unittest.main()

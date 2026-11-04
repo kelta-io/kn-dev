@@ -59,6 +59,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -481,12 +482,26 @@ class LiveSources:
         if not git_dir.exists():
             _run(["git", "init", "-q", "--bare", str(git_dir)])
         if not self._has(git_dir, commit):
+            self._fetch(repo, commit, git_dir)
+        return git_dir
+
+    FETCH_ATTEMPTS = 4
+    FETCH_BACKOFF = (5, 15, 30)
+
+    def _fetch(self, repo: str, commit: str, git_dir: Path) -> None:
+        """Fetch one exact commit. A deploy key's SSH connection is refused intermittently under
+        CI load ("Could not read from remote repository" with no other cause), so retry with a
+        bounded backoff; any other failure, and the last attempt, is raised at once."""
+        for attempt in range(self.FETCH_ATTEMPTS):
             try:
                 _run(["git", "fetch", "-q", "--depth", "1", self.url(repo), commit], cwd=git_dir)
+                return
             except Problem as e:
-                # Name the repository and commit (public identifiers) so a deploy-key gap is findable.
-                raise Problem(f"fetching {repo}@{commit[:12]} failed: {e}") from None
-        return git_dir
+                transient = "Could not read from remote repository" in str(e)
+                if not transient or attempt == self.FETCH_ATTEMPTS - 1:
+                    # Name the repository and commit (public identifiers) so a key gap is findable.
+                    raise Problem(f"fetching {repo}@{commit[:12]} failed: {e}") from None
+                time.sleep(self.FETCH_BACKOFF[attempt])
 
     def files(self, repo: str, commit: str) -> list[str]:
         return _run(["git", "ls-tree", "-r", "--name-only", commit], cwd=self._git_dir(repo, commit)).stdout.splitlines()
