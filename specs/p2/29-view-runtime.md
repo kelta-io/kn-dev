@@ -70,7 +70,7 @@ this slice cannot silently invent a second record-query API inside that block.
 
 ### Metadata, admission and render
 
-`ui-views` attributes: `name` (existing config-key grammar), `displayName`, `description`
+`ui-views` attributes: `name` (exact existing `ui-routes.name` grammar: `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`, maxLength100), `displayName`, `description`
 (nullable), `active` (defaulttrue), `published` (defaultfalse), `requiredPermission` (nullable
 existing system-permission key), `definition` (object). Use existing audit, ETag, config
 version, graph/provenance and history conventions; do not duplicate them inside definition.

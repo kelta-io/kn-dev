@@ -466,6 +466,11 @@ private deterministic pause seams may be cfg(test), never public fault/debug end
   Independent SPEC review closed; no SDK mode is asserted implemented or approved for20.
 - **E02 pinned proposed allocation** knui class0x6b6e7569/key1/two-int; central registration,
   SQL assertions, universal writer plans and real collision/order tests still required.
+- **E03 source-derived view name:** `ui-views.name` uses exactly the existing
+  `ui-routes.name` schema: `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`, maxLength100;
+  at least two dotted segments, package first. Sources: Core
+  `metadata/system/collections/ui-routes.json` and Protocol
+  `schemas/ui/ui-route.v1.schema.json`. Natural keys in general do not imply this grammar.
 - **E03 proposed encodings/defaults:** nonnil UUID watchGeneration, canonical positive decimal
   signed-i64 strings for new counters/sequence; fixed source keys and complete typed schemas,
   including proposed catalogue bounds above. Validate the pinned proposed protocol/resource ceilings with performance
