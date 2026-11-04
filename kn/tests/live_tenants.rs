@@ -20,7 +20,8 @@ fn loopback(serve: &mut Serve) -> String {
         if let Some(address) = serve.seen.iter().find_map(|line| {
             let value: Value = serde_json::from_str(line).ok()?;
             value
-                .get("fields")?
+                .get("fields")
+                .unwrap_or(&value)
                 .get("loopback_address")?
                 .as_str()
                 .map(str::to_owned)
@@ -91,7 +92,7 @@ async fn new_tenants_converge_without_stranding_existing_admin_authorization(
         common::status(port, "/actuator/health/readiness") == Some(200)
     });
     let other_port = common::free_port();
-    let mut second = Serve::start(&url, &nats, other_port, "info");
+    let mut second = Serve::start_with_issuer(&url, &nats, other_port, port, "info");
     common::wait_for("second replica readiness", Duration::from_secs(90), || {
         common::status(other_port, "/actuator/health/readiness") == Some(200)
     });
