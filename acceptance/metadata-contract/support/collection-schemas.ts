@@ -1,3 +1,4 @@
+import { waitForOwnedDefinition } from '../../support/owned-definition';
 /**
  * P2.10 — the collection schema as the suite sees it (kn-dev spec specs/p2/10-sdk.md → The
  * collection schema, K1–K8). Not a test file.
@@ -296,11 +297,20 @@ const settleGrant = async (description: string, check: () => Promise<boolean>): 
 };
 
 export async function createFixture(request: APIRequestContext): Promise<Fixture> {
+  const getDefinition = (path: string, timeout: number) => call(request, 'GET', path, undefined, undefined, timeout);
   const target = await createCollection(request);
-  await createField(request, target.id, { name: 'name', type: 'STRING' });
+  await waitForOwnedDefinition(getDefinition, target);
+  const targetFields = { name: await createField(request, target.id, { name: 'name', type: 'STRING' }) };
+  await waitForOwnedDefinition(getDefinition, target, targetFields);
   const subject = await createCollection(request);
-  for (const field of SUBJECT_FIELDS) await createField(request, subject.id, field);
-  await createField(request, subject.id, { name: 'account', type: 'LOOKUP', required: true, reference: target.id });
+  await waitForOwnedDefinition(getDefinition, subject);
+  const subjectFields: Record<string, string> = {};
+  for (const field of SUBJECT_FIELDS) {
+    subjectFields[field.name] = await createField(request, subject.id, field);
+    await waitForOwnedDefinition(getDefinition, subject, subjectFields);
+  }
+  subjectFields.account = await createField(request, subject.id, { name: 'account', type: 'LOOKUP', required: true, reference: target.id });
+  await waitForOwnedDefinition(getDefinition, subject, subjectFields);
   // These two positive P2/10 jobs explicitly create and read records. Metadata-only
   // builders and negative authorization cases receive no implicit object grants.
   for (const collection of [target, subject]) {

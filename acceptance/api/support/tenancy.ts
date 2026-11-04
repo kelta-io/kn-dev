@@ -213,6 +213,7 @@ export async function call(
   path: string,
   body?: unknown,
   extraHeaders: Record<string, string> = {},
+  timeout?: number,
 ): Promise<ApiResult> {
   if (client.base === '') {
     throw new Error('API_BASE_URL is required (see ../README.md)');
@@ -232,6 +233,7 @@ export async function call(
     headers,
     data: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     failOnStatusCode: false,
+    timeout,
   }), method);
   const text = await credentialText(response);
   let parsed: unknown = {};
