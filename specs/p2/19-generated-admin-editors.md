@@ -32,8 +32,8 @@ Reference paths below use `UI/` = `kelta-ui/app/src/pages/`, `W/` =
 | R3 | The form uses shared JsonSchemaForm and08's schema vocabulary: enums, required values, nested objects, references by natural key, derived/read-only fields and schema-from settings. It shows field errors at their paths and preserves unsaved input after failed validation/network requests. | Approved08; generic forms are the deliberate replacement for hand-authored editors. |
 | R4 | Read-only types/items cannot be mutated. UI controls reflect capabilities, while every write is independently authorized and validated by the existing server pipeline. A client-modified schema/capability cannot bypass permission, seeded-item or system-field rules. |08 readOnly/provenance;14 authorization. |
 | R5 | Saving/editing/deleting uses the common write pipeline and optimistic concurrency. A stale form or revert is refused without overwriting intervening edits; the UI offers reload and preserves the draft for comparison. Natural keys and foreign references are resolved generically, never by a per-type browser lookup algorithm. | p1/03 write/history contract;08 natural-key item form. |
-| R6 | Per-item history shows actor, committed timestamp, operation and versions newest first. A version comparison displays additions/removals/changes accurately, including actual stored presence/null and arrays, without inventing distinctions lost by08 top-level null-elision. Revert creates a new version through the normal pipeline and never rewrites old history. | p1/03 metadata history/diff/revert. |
-| R7 | Setup audit is a paginated projection of that same metadata history across authorized config collections, not a second best-effort audit writer. Filter by config type/item, actor and bounded time range; default newest first with a stable tie breaker. A successful metadata write and its history are atomic. | W/service/SetupAuditService.java; UI/SetupAuditTrailPage; inventory decision for core.audit.setup-audit-trail. |
+| R6 | Per-item history shows actor, the recorded transaction timestamp of committed history (not a commit-time clock), operation and versions newest first. A version comparison displays additions/removals/changes accurately, including actual stored presence/null and arrays, without inventing distinctions lost by08 top-level null-elision. Revert creates a new version through the normal pipeline and never rewrites old history. | p1/03 metadata history/diff/revert. |
+| R7 | Setup audit is a paginated projection of that same metadata history across authorized config collections, not a second best-effort audit writer. Filter by config type/item, actor and bounded time range; default newest first with an immutable stable tie breaker and live keyset pagination (not a cross-request commit snapshot). Late commits may require Refresh as pinned by the security annex. A successful metadata write and its history are atomic. | W/service/SetupAuditService.java; UI/SetupAuditTrailPage; inventory decision for core.audit.setup-audit-trail. |
 | R8 | History, differences, setup audit and references preserve tenant and current access restrictions. Server-only credentials and newly forbidden fields cannot leak through historical snapshots, labels or diff previews. Deleted items retain authorized history without exposing it to ordinary record readers. | Existing metadata contract and14; anticipated24 must use the same read projection. |
 | R9 | Settings are discovered from setting definitions and rendered by their value schemas, groups, units, documentation and scope/exposure metadata. Show effective value and source separately from this scope's override. Removing an override reveals inherited/default value, rather than storing that inherited value. | p1/04 scope resolution; UI/MapSettingsPage and specialized settings pages. |
 | R10 | Quota settings show actual usage, effective limit and source/tier. Unlimited, zero, unknown/unavailable usage and exceeded limits are distinct states. Do not invent a percentage for unlimited/unknown limits or turn an unavailable usage service into zero. Use06's APIs and permissions. | UI/GovernorLimitsPage; approved06. |
@@ -232,7 +232,7 @@ Types/discovery are tooling evidence; none was run against a deployed19 runtime.
 | R4 | original discovered read-only types; API read-only guesses denied/missing-wildcard preconditions | S03/S04 forged capabilities/current revocation/seeded ownership |
 | R5 | API stable rename, stale row/schema, required validators; UI two actual editors | S04/S05/S06 locked transform/head/source races and pool1 |
 | R6 | API history revert new version/old immutable facts | S07/S08 actual stored-presence diff/current mask/deleted/no resurrection |
-| R7 | API committed write filtered audit/refusal adds nothing; audit rejects unbounded filters | S09 rollback, same timestamp ordering, filter/count/cursor authority |
+| R7 | API committed write filtered audit/refusal adds nothing; audit rejects unbounded filters; existing two-editor browser case traverses actual audit then Refresh requests first page and replaces rows | S09 guarded two-connection late commits on BOTH cursor sides, rollback, immutable tuple/equal timestamps, filter/count/cursor authority and late-client-generation completion |
 | R8 | API ordinary/foreign history denied through legacy paths | S07 historical fields/labels/counts/personal types/current exposure |
 | R9 | API stored override delete reveals inheritance; UI effective source/actual allowed scopes | S10 current protected/platform/tier/other-tenant/scope checks |
 | R10 | UI actual registered quota with controlled finite/zero/unlimited/exceeded/unavailable read responses | S10 actual backend usage/limit authority; UI faults are NOT backend quota proof |
@@ -261,3 +261,14 @@ Protocol must publish the NEW closed routes/shapes/headers/errors, source-closur
 projection validator, presence union and bounded audit queries from the annex before code.
 Current underlying settings, quotas and platform tenant APIs retain their own authority and
 scope semantics; generated UI does not add a new credential or tenant-deletion command.
+
+
+### Audit pagination source correction
+
+`record_version.created_at DEFAULT now()` is transaction-start time; existing history INSERT
+omits created_at. A frozen upper timestamp cannot exclude all later commits. R7 therefore uses
+live descending `(created_at,historyUUID)` keyset pagination, with current authorization each
+page and explicit Refresh for late commits above the cursor. No UUID/sequence commit-clock
+claim or retained cross-request transaction. S09 requires actual paused production SQL writer
+races below and above the cursor, same-timestamp ties, revocation/reload and rollback. Static
+black-box pagination proves ordering/no duplicates only, not that concurrency injection.

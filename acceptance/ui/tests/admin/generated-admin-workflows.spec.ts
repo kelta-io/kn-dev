@@ -23,6 +23,19 @@ test.describe('P2.19 generated administration workflows',forSlice('p2/19'),()=>{
       await expect(other.getByRole('textbox',{name:/^description\b/i})).toHaveValue('retained loser');
       await expect(second.getByRole('alert')).toContainText(/modified|conflict/i);
       const current=await api(request,'GET',`/api/profiles/${id}`);expect(isRecord(current.body.data)&&isRecord(current.body.data.attributes)&&current.body.data.attributes.description==='winner').toBe(true);
+      // Real live audit UI: continuation and Refresh use actual authorized API responses.
+      await page.goto(tenantPath(`/setup-audit?configType=profiles&recordUUID=${id}`));
+      const audit=page.getByTestId('config-audit');
+      await audit.getByLabel(/^page size$/i).selectOption('1');
+      const next=page.waitForResponse(r=>r.request().method()==='GET'&&r.url().includes('/api/admin/config/audit')&&new URL(r.url()).searchParams.has('page[cursor]'));
+      await audit.getByRole('button',{name:/^next page$/i}).click();expect((await next).status()).toBe(200);
+      const refreshed=page.waitForResponse(r=>r.request().method()==='GET'&&r.url().includes('/api/admin/config/audit')&&!new URL(r.url()).searchParams.has('page[cursor]'));
+      await audit.getByRole('button',{name:/^refresh$/i}).click();const freshResponse=await refreshed;expect(freshResponse.status()).toBe(200);
+      const freshBody:unknown=await freshResponse.json();
+      const firstId=isRecord(freshBody)&&Array.isArray(freshBody.data)&&isRecord(freshBody.data[0])?String(freshBody.data[0].id):'';
+      expect(firstId).not.toBe('');await expect(audit.getByTestId('config-audit-entry')).toHaveCount(1);
+      await expect(audit.getByTestId('config-audit-entry')).toHaveAttribute('data-entry-id',firstId);
+
     }finally{await second.close();expect((await api(request,'DELETE',`/api/profiles/${id}`)).status).toBe(204);}
   });
   test('keyboard form errors are associated and canceled navigation retains unsaved input',async({page})=>{

@@ -183,10 +183,28 @@ and `query.page-size.max-http` (currently20/200 defaults, ceiling1000); no new10
 `filter[since]` / `filter[until]` UTC
 RFC3339. Invalid/oversized filters400 INVALID_QUERY. Authorization is applied in SQL BEFORE
 page/count/actor options; no fetch-all then client mask. Cursor is bounded versioned opaque
-query position tied to tenant/current authority/filter hash and frozen upper timestamp. It
-is NOT authority: decode/validate scope and reauthorize every page; changed stamp refuses with
-reload condition. No across-request snapshot promise; committed later rows are excluded by
-upper timestamp, but current revocation may remove earlier rows. No unbounded total count or
+query position tied to tenant/current authority/filter hash, frozen query-time upper filter and
+last returned `(created_at,historyUUID)` tuple, carried in closed `page[cursor]`. Continue with strict tuple `<` in the same DESC
+order, not OFFSET. It is NOT authority: decode/validate scope and reauthorize every page;
+changed authority/schema stamp refuses with reload condition. The upper filter is a timestamp
+predicate ONLY, never a commit watermark or cross-request snapshot. `record_version.created_at`
+currently defaults to PostgreSQL transaction-start `now()` (0003_kernel_metadata.sql; the
+history INSERT omits created_at), not commit time. UUIDv7, version and sequence order are
+not commit order either.
+
+This is LIVE pagination: a transaction begun before page1 can commit afterward with a timestamp
+inside the frozen filter. If its tuple is below the current cursor it may appear on a later
+page; if above the cursor it is not revisited and may be absent from that traversal. A row
+already returned never repeats in one descending traversal because its tuple is immutable.
+All normal writers must append history only; production SQL protections reject UPDATE of
+created_at/id and deletion/reinsertion that could move an existing audit identity. Any future
+retention operation must preserve cursor guarantees or explicitly invalidate affected cursors.
+Current revocation may additionally remove rows or force a reload. Refresh explicitly starts
+a new traversal/current query-time bound and can reveal late commits, subject to current
+filters/authority; UI labels this as live audit, not a complete as-of export or an exact total.
+Each page is one current authorized SQL observation; no retained SQL transaction/pool slot,
+durable reader cut, writer wait/fence or hidden request replay is introduced. Empty terminal
+page is traversal exhaustion, not proof that every commit before a time has been enumerated. No unbounded total count or
 hidden payload in cursor/error. Selected-version, per-version and response bounds use the
 settings below; existing stricter service deadline and registry/walker bounds still win.
 Refusal is503, never truncation. A byte refusal must identify only the safe limit key and
@@ -255,7 +273,7 @@ command receipt into a credential URL. Failures show safe current server status,
 | S06 | Pool1 + PgBouncer + each cancellation/timeout/reset stage proves same TxId/deadline/noDDL/exact target/no privileged state leakage. |
 | S07 | One current history projector across ALL routes, existing CONFIG endpoints included; deleted/personal/field/server-only/exposure denial filters payload/counts/options/labels/cursor. |
 | S08 | Stored missing→null/null→missing/arrays and legacy presence uncertainty, current schema removed fields; no invented historic data or direct-store revert. |
-| S09 | Same-timestamp cross-type history pagination, rollback/no audit row, cursor tampering/current revoke/time/size overflow, bounded SQL before materialization. |
+| S09 | Same-timestamp cross-type descending keyset pagination; actual two-connection writer begins before page1, pauses BEFORE metadata guard while page1 holds SHARED; writer waits EXCLUSIVE, page1 finishes, then actual pipeline history insert/commit: late tuple below cursor appears later, above cursor is absent until Refresh; neither duplicates nor claimed commit cut. Create baseline tuples before/after the paused writer BEGIN to test both cursor sides without bypassing guards; immutable sort-key mutation must fail. Current-stamp change instead forces reload. Rollback/no audit row, cursor tampering/current revoke/time/size overflow and bounded SQL before materialization. |
 | S10 | Current settings scope/protected/platform/tier/other-tenant checks remain authoritative; no generic editor bypass; usage failure is not0. |
 | S11 | Actual registered config fixture type+schema-from descriptor auto-generates editor/routes; current manifest capability denies hidden type, forged descriptor/body cannot grant. |
 | S12 | Keyboard labels/focus/field-error association, two-tab conflict+retained draft, unsaved navigation/scope switch, source invalidation and no mutation retry. Entry/build budget proves setup excluded from shell entry. |
@@ -383,3 +401,30 @@ new FLS semantics;19 does not infer them. S02/S03/S07 must cover schema metadata
 errors as well as stored values. No raw server-only value enters content, schema, ETag input,
 options, history, diff, error or log; opaque row/source versions detect hidden changes without
 hashing hidden business bytes into a public equality oracle.
+
+
+### Actual audit Refresh contract
+
+Register the generated current-history capability as `core.setup-audit` at `/setup-audit`,
+using the same backend admission/filter policy; navigation is not authority. Closed optional
+UI query filters `configType`/`recordUUID` map to the corresponding authorized API filters.
+The `config-audit` region has labelled Page size, Next page and Refresh controls and real
+`config-audit-entry` rows with their returned `data-entry-id`. Refresh discards ALL old cursor,
+upper query bound, pages and displayed rows, increments the client generation and issues one
+fresh first-page GET preserving explicit filters/page size. Late old-generation responses
+cannot append/repaint; no mutation or automatic retry is sent. Current denied/unavailable
+response clears protected rows rather than retaining an old tree. Existing cross-page labels
+state live results; no complete as-of/commit-cut label or exact-total promise.
+
+Required production S09 tests `audit_late_commit_above_cursor_requires_refresh` and
+`audit_late_commit_below_cursor_joins_live_page` use two real pooled connections and real
+pipeline/history routes: BEGIN writer (transaction time anchored), pause before metadata
+exclusive; create committed baseline rows before/after that BEGIN as needed; page1 holds the
+real metadata shared fence and captures tuple; resume writer to wait exclusive; release/return
+page1, then let writer acquire/write/commit. Continue with unchanged authority or explicitly
+assert required reload if the chosen writer changes the bound stamp. Above-cursor history is
+absent from the continuation and present after fresh Refresh; below-cursor history may join
+continuation without duplicates. Include rollback (no row), equal-timestamp UUID tie,
+immutable-sort-key refusal and current revocation. Do not insert before page1 behind a fake
+unfenced read or expose a public timing/fault endpoint. These are mandatory unimplemented
+production tests, not evidence supplied by the static browser traversal.
