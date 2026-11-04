@@ -576,6 +576,10 @@ sound only because Pipeline/Loader compiler-input writes transactionally bump au
 never replace this with a row event version or compiler-input-hash memo of served metadata.
 See docs/authorization.md and authz_it/lifecycle_builds.rs for the event-storm/catch-up proof.
 
+P2/06 tenant edition validation accepts the same64-character tier-code domain as the tier API.
+`maximum_length_tier_code_is_assignable` exercises API creation, actual pipeline assignment,
+persisted edition and effective tier resolution, plus rejection of a65-character code.
+
 The vendored kn-edge settings catalog includes the P2/14 bounded tenant-policy catch-up
 retry delay from Protocol75/Edge29. Core must seed it so operators can change it through
 the ordinary platform settings API; Edge fallback alone does not establish configurability.

@@ -466,6 +466,67 @@ async fn edition_change_drops_snapshot(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(f.view(&f.b).await.u64_or(PAGE, 0), 20, "b keeps its tier");
 }
 
+/// P2/06: every code accepted by the tier API can be assigned to a tenant's edition.
+#[sqlx::test(migrations = false)]
+async fn maximum_length_tier_code_is_assignable(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let api = Api::serve(&f).await;
+    let code = format!("T{}", "X".repeat(63));
+    let body =
+        |value: &str| json!({"data":{"type":"tiers","attributes":{"code":value,"label":"Boundary tier"}}}).to_string();
+    let (status, response) = api
+        .call(Method::POST, "/api/admin/tiers", Some("operator"), Some(body(&code)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{response}");
+    let (status, _) = api
+        .call(
+            Method::POST,
+            "/api/admin/tiers",
+            Some("operator"),
+            Some(body(&format!("{code}X"))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "65-character codes remain invalid");
+
+    let pipeline = pipeline(&f.db, &f.registry, &f.settings).await;
+    let actor = Actor::Platform("provisioning");
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let mut record = Record::new();
+    record.insert("edition".into(), json!(code));
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let written = pipeline
+        .update(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            f.registry.get("tenants").unwrap(),
+            f.a.id().as_uuid(),
+            record,
+        )
+        .await
+        .unwrap();
+    let receipts = pipeline.emitter().outbox().commit(tx, written.pending).await.unwrap();
+    for receipt in &receipts {
+        dispatcher(&f.db, &f.settings).echo(receipt).await.unwrap();
+    }
+    let mut tx = f.db.begin_tenant_read(&f.a).await.unwrap();
+    let stored: String = sqlx::query_scalar("SELECT edition FROM tenant WHERE id = $1")
+        .bind(f.a.id().as_uuid())
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(stored, code);
+    assert_eq!(f.view(&f.a).await.tier().map(|tier| tier.code.clone()), Some(code));
+    assert_eq!(
+        f.view(&f.b).await.tier().map(|tier| tier.code.as_str()),
+        Some("PROFESSIONAL")
+    );
+    api.stop().await;
+}
+
 /// C11: a write whose event is lost (straight to the tables) shows after the backstop period.
 #[sqlx::test(migrations = false)]
 async fn ttl_backstop_reloads_after_lost_event(pool: PgPoolOptions, connect: PgConnectOptions) {

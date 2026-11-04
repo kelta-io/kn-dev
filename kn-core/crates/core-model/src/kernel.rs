@@ -190,7 +190,8 @@ fn tenants() -> CollectionSpec {
                 // registry and fills it from `tenancy.default-tier` (C32, Q24).
                 field("edition", "STRING")
                     .required()
-                    .max(20)
+                    // P2/06 tier codes permit up to64 characters.
+                    .max(64)
                     .describe("Licensed platform edition, which sets the tenant's feature ceiling."),
                 field("status", "STRING")
                     .required()
