@@ -97,3 +97,10 @@ Security follow-up discovery on this branch: Identity146 total, including23 p2/1
 with the four proposed UI cases the slice has27 cases. The earlier144 count above is a
 historical refresh, not the current discovery result. Identity TypeScript and diff checks
 pass; no new invitation runtime or F14/F15 execution is claimed.
+
+CI count correction: the official Identity catalog excludes the separate direct-login-off
+case, so its `p1.yaml` discovery count is145 (146 total discovery minus that one case).
+Actual official count validation passes with Phase1 eligible121/121 unchanged; named
+milestone count validation also passes against the existing exact frozen case identities.
+Current main dfbbea7 is merged; no frozen snapshot or eligibility selector was changed by
+this correction. These remain tooling results, not runtime invitation evidence.
