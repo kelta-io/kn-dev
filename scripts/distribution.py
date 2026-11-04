@@ -485,13 +485,13 @@ class LiveSources:
             self._fetch(repo, commit, git_dir)
         return git_dir
 
-    FETCH_ATTEMPTS = 4
-    FETCH_BACKOFF = (5, 15, 30)
+    FETCH_ATTEMPTS = 8
+    FETCH_BACKOFF = (2, 4, 8, 8, 8, 8, 8)
 
     def _fetch(self, repo: str, commit: str, git_dir: Path) -> None:
         """Fetch one exact commit. A deploy key's SSH connection is refused intermittently under
-        CI load ("Could not read from remote repository" with no other cause), so retry with a
-        bounded backoff; any other failure, and the last attempt, is raised at once."""
+        CI load (measured: roughly half of the connections to one key answer "Permission denied
+        (publickey)"; the next one succeeds), so retry with a bounded backoff; any other failure, and the last attempt, is raised at once."""
         for attempt in range(self.FETCH_ATTEMPTS):
             try:
                 _run(["git", "fetch", "-q", "--depth", "1", self.url(repo), commit], cwd=git_dir)

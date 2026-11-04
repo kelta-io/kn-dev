@@ -458,8 +458,8 @@ class FetchRetryTest(unittest.TestCase):
 
     def test_gives_up_after_the_last_attempt_and_names_the_commit(self):
         refused = "git fetch -q …: fatal: Could not read from remote repository."
-        error, calls, _ = self.fetch([refused] * 4)
-        self.assertEqual(calls, 4)
+        error, calls, _ = self.fetch([refused] * 8)
+        self.assertEqual(calls, 8)
         self.assertIn("fetching o/r@aaaaaaaaaaaa failed", error)
 
     def test_other_failures_are_not_retried(self):
