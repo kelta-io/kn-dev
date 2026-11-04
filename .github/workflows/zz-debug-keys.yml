@@ -19,7 +19,7 @@ jobs:
           KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
           KN_NOTIFY_DEPLOY_KEY: ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
         run: |
-          set -uo pipefail
+          set +e +o pipefail
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
           { printf '%s\n%s\n' "${KN_DEPLOY_KEYS:-}" "${KN_GATE_DEPLOY_KEYS:-}";
