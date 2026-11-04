@@ -1826,6 +1826,12 @@ async fn record_routes_check_the_collection_permissions(pool: PgPoolOptions, con
         (Method::GET, "users".to_owned(), "read on users"),
         (Method::GET, format!("users/{}", h.b.admin), "read on users"),
         (Method::PATCH, format!("users/{member}"), "edit on users"),
+        (Method::POST, "profiles".to_owned(), "create on profiles"),
+        (
+            Method::POST,
+            "profile-system-permissions".to_owned(),
+            "create on profile-system-permissions",
+        ),
     ] {
         let body = (method != Method::GET).then(|| invalid.clone());
         let (status, response) = h

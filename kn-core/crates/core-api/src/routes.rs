@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 
 use axum::extract::FromRef;
-use axum::http::{HeaderValue, header};
+use axum::http::{HeaderValue, Method, header};
 use axum::response::Response;
 use core_settings::api::RequestHead;
 use kn_jsonapi::Policy;
@@ -133,8 +133,9 @@ pub async fn payload_too_large(
 /// `405 METHOD_NOT_ALLOWED` (R3, C3): the routes' method fallback.
 pub async fn method_not_allowed(settings: Settings, request_id: RequestId, head: RequestHead) -> Response {
     let ctx = context(request_id, &head, &settings);
-    // A transient check has no retained resource or GET/list operation, per P2.16.
-    if ctx.path == "/api/formula-checks" {
+    // A transient check has no retained resource or GET/list operation, per P2.16; any other
+    // unsupported method is the 405 of every listed path (spec p2/40 C11).
+    if ctx.path == "/api/formula-checks" && matches!(head.method, Method::GET | Method::HEAD) {
         let mut response = ctx.error(ApiError::no_route(head.method.as_str(), &ctx.path));
         response
             .headers_mut()

@@ -1455,6 +1455,8 @@ async fn api_write_checks_run_in_order(pool: PgPoolOptions, connect: PgConnectOp
         (status, error_of(&body).0.as_str()),
         (StatusCode::NOT_FOUND, "NOT_FOUND")
     );
+    // The key is in the body (spec p2/40 → Settings): the error points at it.
+    assert_eq!(body["errors"][0]["source"]["pointer"], "/data/attributes/key", "{body}");
     let (status, body) = api
         .create("operator", LOCALE, "tier", Some("PROFESSIONAL"), json!("nl_NL"))
         .await;

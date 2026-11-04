@@ -219,6 +219,9 @@ pub(crate) fn forbidden() -> ErrorObject {
     )
 }
 
+/// The title of a constraint a value breaks (spec p1/04 → Errors: one renderer with the records').
+const VALIDATION_ERROR: &str = "Validation Error";
+
 /// A key in the request path that names no setting (spec p1/04 C3: `source.parameter` is `key`).
 pub(crate) fn not_found(key: &str) -> ErrorObject {
     error(StatusCode::NOT_FOUND, "NOT_FOUND", format!("Setting '{key}' not found"))
@@ -271,6 +274,7 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
         )],
         SettingsFailure::UnknownTier { key, code } => vec![setting(
             error(StatusCode::BAD_REQUEST, "enum", format!("{code} names no tier"))
+                .with_title(VALIDATION_ERROR)
                 .with_source(Source::Pointer("/data/attributes/tier".into())),
             &key,
         )],
@@ -279,6 +283,7 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
             .map(|v| {
                 setting(
                     error(StatusCode::BAD_REQUEST, v.code, v.message)
+                        .with_title(VALIDATION_ERROR)
                         .with_source(Source::Pointer(format!("/data/attributes/value{}", v.path))),
                     &key,
                 )
@@ -295,6 +300,7 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
 
 pub(crate) fn field_error(field: &FieldError) -> ErrorObject {
     let mut api = error(StatusCode::BAD_REQUEST, field.code(), field.message.clone())
+        .with_title(VALIDATION_ERROR)
         .with_source(Source::Pointer(field.pointer()));
     if let Some(key) = field.meta.get("setting").and_then(Value::as_str) {
         api = api.with_meta("setting", json!(key));
@@ -827,7 +833,7 @@ pub(crate) fn write_checks(
     let view = state.service.settings().platform();
     // 2. The key exists (and the caller may see it).
     let Some(definition) = view.definition(key).filter(|d| authz::admin_sees(&call.principal, d)) else {
-        return Err(call.fail(not_found(key)));
+        return Err(call.fail(not_found_in_body(key)));
     };
     // 3. The scope is allowed.
     let scope = match level {

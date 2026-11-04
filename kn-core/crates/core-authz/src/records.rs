@@ -203,7 +203,7 @@ impl Gate for RecordGate {
             if !allowed {
                 return Err(ApiError::forbidden(
                     if resource.is_some() { "edit" } else { "create" },
-                    "users",
+                    collection,
                 ));
             }
             let target = resource.and_then(|s| Uuid::parse_str(s).ok());

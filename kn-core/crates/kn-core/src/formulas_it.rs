@@ -169,6 +169,9 @@ async fn formula_check_is_nonpersistent_and_setup_only(pool: PgPoolOptions, conn
     assert_eq!(h.count("formula_samples").await, 0);
     let (status, body) = h.call(Method::GET, "formula-checks", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // Any other method the path does not serve is the 405 of every listed path (spec p2/40 C11).
+    let (status, body) = h.call(Method::PUT, "formula-checks", None).await;
+    assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{body}");
     h.rules
         .lock()
         .unwrap()
