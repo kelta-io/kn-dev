@@ -86,6 +86,16 @@ still mandatory and pending. New version tags/releases remain
 held until whole Phase2 completion. Integration41765559888 remains failed, not a milestone pass.
 
 
+**Current source preparation:** [Dev273](https://github.com/kelta-io/kn-dev/pull/273) merged as
+`e0cc8bc` after all applicable checks passed. Its first native run passed47/48: one NATS
+fixture could not allocate a Docker network. The same-source retry after verified runner
+network headroom passed48/48, zero skips (41780099576 attempt2). Final Core main4970's first
+run passed777/786 with nine identical pre-test network-allocation failures/one existing skip;
+its attempt2 remains pending. No Core-main, publisher or deployed pass is inferred from Dev CI.
+Protocol82 view-watch contracts and Protocol83 generated71-component package examples are
+merged after clean CI. SDK42 RO-RC observations and SDK43 bounded fixture-network allocation
+are separate pending followups; neither changes the current repair cohort before integration.
+
 #### Earlier candidate and implementation evidence
 
 **Previous candidate attempt:** the exact-source `d2` candidate passed strict preparation
@@ -211,11 +221,11 @@ by exact source commits/candidate builds; the order below is the final coordinat
    Preserve the shared SDK before consumer dependency order; ship slices 04 and 14 together.
 3. Run slice acceptance and slice 39's full gate against the same candidate distribution and
    kn-dev commit. Commit gate/parity reports; only passing evidence closes Phase 2.
-4. Per Craig’s updated decision on 2026-11-03, release larger completed coherent milestones
-   after their integration tests pass; individual blockers do not hold unrelated milestones.
-   Coordinate contract/SDK tags first, then consuming services and shell, then all-in-one and
-   split images and distribution tags/digests. Revalidate release pins. Reserve the `phase-2`
-   completion tag for the passing full cumulative gate, then restore the security merge rules.
+4. After whole Phase2 completion and its full cumulative gate, coordinate contract/SDK tags
+   first, then consuming services and shell, then all-in-one and split images and distribution
+   tags/digests. Revalidate release pins and restore the ordinary security merge rules.
+   Individual blockers do not suspend unrelated implementation, review or candidate validation;
+   they do not lift the current hold on every new version tag and release.
 
 At this audit, `distribution.yaml` is still named `phase-1`, with core `v0.24.0`, identity
 `v0.5.2`, edge `v0.2.0`, shell `v0.4.0` and web SDK `v0.3.0`. Newer merged source and releases
@@ -252,7 +262,7 @@ are not evidence that this pinned distribution includes them.
 | 26 | Validation rules: formula-based rules per collection, `422 VALIDATION_RULE_FAILED` with the rule's message, evaluated in the write pipeline and in the browser through `@kn/formula` | kn-core, kn-sdk-web | `core.metadata.validation-rules` | 16 | not yet |
 | 27 | Rollup summary and auto-number: rollup fields over master-detail children (count, sum, min, max), kept current in the child write's transaction; auto-number fields with a per-tenant sequence and format | kn-core | `core.formula.rollup-summary`, `core.formula.auto-number` | 05, 16 | not yet |
 | 28 | List views: list views with an owner (none = shared, a user = that user's saved view), list modes (kanban, calendar, gallery, grouping, column chooser), UI preferences as user settings (slice 23) | kn-core, kn-sdk-web, kn-shell | `core.ui-meta.list-views`, `core.ui-meta.saved-views-favorites`, `shell.list-view-modes` | 09, 15, 23 | not yet |
-| 29 | [View runtime](29-view-runtime.md) (security: the per-view check in core and the shell's boot): `ui-views` (render contract v2 generalized) with its validator, the shell's view runtime (data sources, actions, formula expressions and visibility, an error boundary per component, a visible placeholder for an unknown type), route targets of kind `view`, custom pages in the app, a denied view answers `404`; `ui-runtime/` cases | kn-core, kn-sdk-web, kn-shell, kn-protocol, kn-dev | `core.ui-meta.page-render`, `core.ui-meta.custom-pages-app` | 09, 10, 16 | Q1–Q3 approved 2026-11-03; security review open; not Built |
+| 29 | [View runtime](29-view-runtime.md) (security: the per-view check in core and the shell's boot): `ui-views` (versioned JSON:API render contract) with its validator, the shell's view runtime (data sources, actions, formula expressions and visibility, an error boundary per component, a visible placeholder for an unknown type), route targets of kind `view`, custom pages in the app, a denied view answers `404`; `ui-runtime/` cases | kn-core, kn-sdk-web, kn-shell, kn-protocol, kn-dev | `core.ui-meta.page-render`, `core.ui-meta.custom-pages-app` | 09, 10, 16 | Q1–Q3 approved 2026-11-03; independent SPEC security review closed; Dev267 merged, runtime proof pending; not Built |
 | 30 | Record history (security: history is read through the record's authorization): `/api/record-versions` for user collections, the record page's history tab and the activity timeline, whose sources are data (record versions and emails now; approvals and flow runs join in Phase 3). The retention sweep waits for Phase 3's job types | kn-core, kn-sdk-web, kn-shell | `core.audit.record-versions`, `shell.activity-timeline` | 07, 14 | not yet |
 | 31 | Plan and apply: one engine that diffs a config tree against a tenant's live config and lists creates, updates and deletes in dependency order (destructive DDL flagged, applied only when allowed), then applies them idempotently through the same pipeline, validators and `ConfigChanged` broadcast as the UI, with an apply record in the metadata history; the plan and apply API and `kn config plan` and `kn config apply` (an API client with a PAT); the `metadata-contract/` round trip (export, apply to an empty tenant, export again: byte-identical) for every config type built so far | kn-core, kn-protocol, kn-dev | `core.storage.schema-migrations` | 01, 20 | not yet |
 | 32 | Search: a work consumer (slice 11 builds the first, with `events.consumer.*` and the dead-letter tables, spec p1/05 Q11, Q30), a `tsvector` index behind the search-backend trait (spike k), search behavior from the field-types catalog, `secret` and `sensitive` fields left out, `/api/_search` under row predicates and FLS, reindex and search settings, record results in the command palette | kn-core, kn-shell | `core.search.full-text`, `core.search.search-settings` | 14, 21, 22, 24 | not yet |
