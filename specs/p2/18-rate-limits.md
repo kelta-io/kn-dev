@@ -408,3 +408,7 @@ SDK mechanism docs if extracted. This spec's reviewed/build status, authz14 inte
 platform suite README and inventory delivery notes follow actual merged code and live results.
 Root owns the shared Phase2 delivery table. No distribution update, tag or release is part of
 this draft. Later implementer must be a different session because this extractor read Java.
+
+## Clock source audit (2026-11-03)
+
+See [the clock source/recovery contract](18-clock-source-contract.md) and its exact executable diagnostic. The proposed active max-of-Core-observers clock is rejected even with perfect clocks; its restricted frozen-debt proof is recovery-only and unapproved. A fixed-origin DB-host provider remains a candidate, not approval of a mandatory custom PostgreSQL artifact or loss of supported15+ deployment jobs. Compatibility/installation, active-provider feasibility and independent security review remain OPEN; no runtime/benchmark proof or product D1–D3 approval is recorded. Existing workload, debt-preservation and clock-closure oracles remain unchanged.
