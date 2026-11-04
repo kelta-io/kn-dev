@@ -165,7 +165,10 @@ async fn new_tenants_converge_without_stranding_existing_admin_authorization(
                         let status = response.status().as_u16();
                         statuses.push(status);
                         if status == 200 {
-                            let Ok(document) = response.json::<Value>().await else {
+                            let Ok(body) = response.bytes().await else {
+                                panic!("internal tenant policy body unavailable");
+                            };
+                            let Ok(document) = serde_json::from_slice::<Value>(&body) else {
                                 panic!("invalid internal tenant policy document");
                             };
                             assert!(
