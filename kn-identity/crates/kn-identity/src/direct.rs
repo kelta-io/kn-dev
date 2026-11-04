@@ -78,7 +78,7 @@ pub async fn direct_login(
         Checked::Ok(found, proven) => (found, proven),
         // Spec p1/09b C17: a flagged credential gets no token until its user changes it at the
         // sign-in form. The password was right, so this is not counted as a failure.
-        Checked::MustChange(_) => {
+        Checked::MustChange(_, _) => {
             return json_no_store(
                 StatusCode::FORBIDDEN,
                 &json!({
@@ -103,7 +103,7 @@ pub async fn direct_login(
         mut tx,
         lock,
         db_now: issued_at,
-    } = proven;
+    } = *proven;
     let recorded = async {
         let tokens = issue(
             &state.keys,

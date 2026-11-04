@@ -11,6 +11,7 @@ pub mod cli;
 pub mod clients;
 pub mod config;
 pub mod core_client;
+pub mod delivery;
 pub mod direct;
 pub mod internal;
 pub mod keys;
@@ -125,6 +126,8 @@ pub fn service(
         settings: settings.clone(),
         tenants: tenants.clone(),
         core,
+        delivery_key: delivery::crypto::Key::derive(&bootstrap.encryption_key)?,
+        notify: delivery::notify::Client::new(identity.notify_internal_url.clone(), bootstrap.internal_token.clone())?,
         kv: KvStore::new(nats_kv.clone()),
         db: db.clone(),
         outbox: outbox.clone(),
@@ -159,11 +162,13 @@ pub fn service(
         .startup_task(wiring::schema_check(db.clone(), migrate_command))
         .startup_task(wiring::bucket_check(nats_kv, migrate_command))
         .startup_task(wiring::revocations_check(nats.clone(), migrate_command))
+        .startup_task(wiring::delivery_queue_check(nats.clone(), settings.clone()))
         .startup_task(wiring::outbox_partitions(db.clone(), outbox.clone()))
         .startup_task(settings_load)
         .background_task(settings_events)
         .background_task(wiring::outbox_relay(&db, outbox, nats.clone(), &settings))
         .background_task(wiring::claim_link_revocations(state.clone(), nats.clone()))
+        .background_task(wiring::delivery_worker(state.clone(), nats.clone()))
         .background_task(wiring::tenant_sweep(state.clone(), nats.clone(), reloaded))
         .health_check(wiring::nats_health(nats.clone()))
         .info(wiring::info(&settings, identity.direct_login_allowed));

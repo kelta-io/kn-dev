@@ -53,6 +53,8 @@ pub struct Ticket {
     pub tenant_id: Uuid,
     /// The user whose password must change.
     pub user_id: Uuid,
+    /// Credential mutation epoch captured under the sign-in user lock. Missing old tickets fail closed.
+    pub credential_epoch: i64,
     /// The user's email at sign-in (the lookup of the change form's password check).
     pub login: String,
     /// The pending request the sign-in took; the change finishes it.
@@ -126,13 +128,18 @@ pub(crate) async fn start(
     found: &LoginMatch,
     pending: Pending,
     cookie: &str,
+    credential_epoch: i64,
 ) -> Response {
+    if credential_epoch <= 0 {
+        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+    }
     let now = state.clock.now();
     let ttl = values.pending_ttl();
     let ticket = random_token();
     let value = Ticket {
         tenant_id: ctx.id(),
         user_id: found.user_id,
+        credential_epoch,
         login: found.email.clone(),
         binding: pending.binding.clone(),
         pending,
@@ -188,6 +195,23 @@ pub async fn submit(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
+    let deadline = started + state.settings.platform().delivery().decision_deadline;
+    let tenant_name = ctx.tenant.name.clone();
+    tokio::time::timeout_at(
+        deadline,
+        submit_bounded(state.clone(), ctx, headers, body, started, deadline),
+    )
+    .await
+    .unwrap_or_else(|_| state.pages.for_tenant(&tenant_name).unavailable())
+}
+async fn submit_bounded(
+    state: AppState,
+    ctx: crate::web::TenantCtx,
+    headers: HeaderMap,
+    body: String,
+    started: Instant,
+    deadline: Instant,
+) -> Response {
     let form = ForcedForm::parse(&body);
     drop(body);
     let values = state.settings.platform();
@@ -234,6 +258,13 @@ pub async fn submit(
         Ok(_) | Err(CoreError::NotFound) => None,
         Err(CoreError::Unavailable(_)) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
+    let observed = match found.as_ref() {
+        Some(found) => match state.core.security_subject(ctx.id(), found.user_id, deadline).await {
+            Ok(value) => Some(value),
+            Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        },
+        None => None,
+    };
     let reused = form.new.expose() == form.current.expose();
     let user = found.as_ref().map(|f| f.user_id);
     let current = Secret::new(form.current.expose().clone());
@@ -248,22 +279,24 @@ pub async fn submit(
             return refuse("current-password", CURRENT_PASSWORD_INCORRECT);
         }
     };
+    let Some(observed) = observed else {
+        return refuse("current-password", CURRENT_PASSWORD_INCORRECT);
+    };
     if reused {
         return refuse("reused", PASSWORD_REUSED);
     }
-    let violations = policy::violations(
-        &tenant_values.password_rules(),
-        form.new.expose(),
-        &found.email,
-        &found.display_name,
-    );
+    let admitted = match state.core.password_policy(ctx.id(), deadline).await {
+        Ok(value) => value,
+        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+    };
+    let violations = policy::violations(&admitted.rules(), form.new.expose(), "", "");
     if !violations.is_empty() {
         return refuse("rule", &violations.join("; "));
     }
     let new = Secret::new(form.new.expose().clone());
     let hashed = match state
         .hasher
-        .hash(new, tenant_values.argon2(), tenant_values.hash_queue())
+        .hash(new, admitted.argon2(), tenant_values.hash_queue())
         .await
     {
         Ok(Some(hash)) => hash,
@@ -275,38 +308,88 @@ pub async fn submit(
             .begin_tenant(&scope)
             .await
             .map_err(|_| Unchanged::Unavailable)?;
-        let lock = sql::lock_user(&mut tx, found.user_id)
+        let lock = crate::delivery::fence::lock(&mut tx, found.user_id, deadline)
             .await
             .map_err(|_| Unchanged::Unavailable)?;
-        let credential = &matched.credential;
-        let written = sql::change_password(&mut tx, &lock, credential.id, &credential.password_hash, &hashed)
+        let current = crate::delivery::fence::target(&mut tx, &lock, &observed, deadline)
             .await
-            .map_err(|_| Unchanged::Unavailable)?;
-        if !written {
+            .map_err(|e| match e {
+                crate::delivery::fence::Error::Replan => Unchanged::Conflict,
+                crate::delivery::fence::Error::Unavailable => Unchanged::Unavailable,
+            })?
+            .ok_or(Unchanged::Conflict)?;
+        if !current.active_password_user() {
             return Err(Unchanged::Conflict);
         }
-        match state.kv.take(Bucket::Tickets, &key, read.revision).await {
-            Ok(()) => {}
-            Err(KvError::Conflict) => return Err(Unchanged::TicketUsed),
-            Err(_) => return Err(Unchanged::Unavailable),
+        if !admitted.current(ctx.id(), current.now) {
+            return Err(Unchanged::Unavailable);
         }
-        let mut revocations = Revocations::new();
-        revocations
-            .revoke(&state.outbox, &mut tx, &lock, Selector::User, Reason::PasswordChange)
+        admitted
+            .bind_deadline(&mut tx, current.now, current.clock_started)
+            .map_err(|_| Unchanged::Unavailable)?;
+        if !policy::violations(
+            &admitted.rules(),
+            form.new.expose(),
+            &current.row.email,
+            &current.row.display_name,
+        )
+        .is_empty()
+        {
+            return Err(Unchanged::Conflict);
+        }
+        let effective = admitted
+            .effective_deadline(current.now, current.clock_started)
+            .map_err(|_| Unchanged::Unavailable)?
+            .min(current.deadline);
+        tokio::time::timeout_at(effective, async {
+            let epoch = crate::delivery::store::credential_epoch(&mut tx, &lock)
+                .await
+                .map_err(|_| Unchanged::Unavailable)?;
+            if epoch != ticket.credential_epoch || ticket.credential_epoch <= 0 {
+                return Err(Unchanged::Conflict);
+            }
+            let credential = &matched.credential;
+            let written = sql::change_password(&mut tx, &lock, credential.id, &credential.password_hash, &hashed)
+                .await
+                .map_err(|_| Unchanged::Unavailable)?;
+            if !written {
+                return Err(Unchanged::Conflict);
+            }
+            let changed_at = sql::fresh_now(&mut tx).await.map_err(|_| Unchanged::Unavailable)?;
+            let notice = crate::delivery::notices::enqueue(
+                &state,
+                &mut tx,
+                &lock,
+                &current,
+                crate::delivery::notices::Transition::PasswordChanged(changed_at),
+            )
             .await
             .map_err(|_| Unchanged::Unavailable)?;
-        let sessions = end_sessions(&state, &tx, &lock).await.ok_or(Unchanged::Unavailable)?;
-        let db_now = sql::now(&mut tx).await.map_err(|_| Unchanged::Unavailable)?;
-        // The new session under the same lock, after the purges and before the commit (review
-        // finding 7): a later change or sweep ends it too.
-        let started = start_session(&state, &ctx, &tenant_values, &found, &tx, &lock, db_now)
-            .await
-            .map_err(|_| Unchanged::Unavailable)?;
-        let grants = revocations
-            .commit(&state.outbox, tx)
-            .await
-            .map_err(|_| Unchanged::Unavailable)?;
-        Ok((started, grants.len(), sessions))
+            match state.kv.take(Bucket::Tickets, &key, read.revision).await {
+                Ok(()) => {}
+                Err(KvError::Conflict) => return Err(Unchanged::TicketUsed),
+                Err(_) => return Err(Unchanged::Unavailable),
+            }
+            let mut revocations = Revocations::new();
+            revocations
+                .revoke(&state.outbox, &mut tx, &lock, Selector::User, Reason::PasswordChange)
+                .await
+                .map_err(|_| Unchanged::Unavailable)?;
+            let sessions = end_sessions(&state, &tx, &lock).await.ok_or(Unchanged::Unavailable)?;
+            let db_now = sql::now(&mut tx).await.map_err(|_| Unchanged::Unavailable)?;
+            // The new session under the same lock, after the purges and before the commit (review
+            // finding 7): a later change or sweep ends it too.
+            let started = start_session(&state, &ctx, &tenant_values, &found, &tx, &lock, db_now)
+                .await
+                .map_err(|_| Unchanged::Unavailable)?;
+            let grants = revocations
+                .commit_with(&state.outbox, tx, vec![notice])
+                .await
+                .map_err(|_| Unchanged::Unavailable)?;
+            Ok((started, grants.len(), sessions))
+        })
+        .await
+        .map_err(|_| Unchanged::Unavailable)?
     }
     .await;
     let (started, grants, sessions) = match changed {

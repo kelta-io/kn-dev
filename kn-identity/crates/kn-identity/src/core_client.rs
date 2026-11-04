@@ -2,6 +2,8 @@
 //! a caller, each with `KN_INTERNAL_TOKEN` and bounded by `identity.core-call.timeout-ms`
 //! (rule 8). kn-identity reads and writes no core table.
 
+pub mod security;
+
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -13,12 +15,17 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 5] = [
+pub const ROUTES: [(&str, &str); 10] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
     ("POST", "/internal/users/lookup"),
     ("POST", "/internal/users/{userId}/logins"),
+    ("POST", security::ADMISSIONS),
+    ("POST", security::SUBJECTS),
+    ("POST", security::AUTOMATIC_POLICY),
+    ("POST", security::PASSWORD_POLICY),
+    ("POST", security::CREATION_RECEIPTS),
 ];
 
 /// A tenant of `/internal/tenants`.
@@ -144,6 +151,50 @@ pub enum CoreError {
 
 /// The calls kn-identity makes to core. [`HttpCore`] in production; a stub in tests.
 pub trait CoreApi: Send + Sync + 'static {
+    /// Strict current caller admission, before target locks; missing implementations fail closed.
+    fn security_admit(
+        &self,
+        _request: security::AdmissionRequest,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CallerAdmission, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
+    /// Privileged target observation; it confers no authority to issue a credential.
+    fn security_subject(
+        &self,
+        _tenant: Uuid,
+        _user: Uuid,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::SubjectObservation, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
+    /// Authoritative automatic policy observation, never a cached/default boolean fallback.
+    fn automatic_policy(
+        &self,
+        _tenant: Uuid,
+        _origin: security::Origin,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::AutomaticPolicy, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
+    /// Authoritative target password policy, admitted before hashing.
+    fn password_policy(
+        &self,
+        _tenant: Uuid,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::PasswordPolicy, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
+    /// Durable Core source receipt proving automatic creation provenance before recognition.
+    fn creation_receipt(
+        &self,
+        _tenant: Uuid,
+        _user: Uuid,
+        _operation: Uuid,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
     /// `GET /internal/tenants`.
     fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CoreError>>;
     /// `GET /internal/tenants/{id}`.
@@ -179,6 +230,7 @@ impl HttpCore {
     /// A client of core at `base` (`KN_CORE_URL`), every call bounded by `timeout`.
     pub fn new(base: Url, token: Secret<String>, timeout: impl Into<Live<Duration>>) -> Result<Self, String> {
         let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             // The per-call timeout below is the live setting; this one is its ceiling.
             .timeout(Duration::from_secs(30))
             .build()
@@ -237,6 +289,45 @@ impl HttpCore {
 }
 
 impl CoreApi for HttpCore {
+    fn creation_receipt(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        operation: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
+        Box::pin(security::creation_receipt(self, tenant, user, operation, deadline))
+    }
+    fn security_admit(
+        &self,
+        request: security::AdmissionRequest,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CallerAdmission, security::Error>> {
+        Box::pin(security::admit(self, request, deadline))
+    }
+    fn security_subject(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::SubjectObservation, security::Error>> {
+        Box::pin(security::observe(self, tenant, user, deadline))
+    }
+    fn automatic_policy(
+        &self,
+        tenant: Uuid,
+        origin: security::Origin,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::AutomaticPolicy, security::Error>> {
+        Box::pin(security::automatic_policy(self, tenant, origin, deadline))
+    }
+    fn password_policy(
+        &self,
+        tenant: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::PasswordPolicy, security::Error>> {
+        Box::pin(security::password_policy(self, tenant, deadline))
+    }
     fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CoreError>> {
         Box::pin(async move {
             let list: TenantList = self.get("/internal/tenants", ROUTES[0].1).await?;
@@ -351,6 +442,26 @@ mod tests {
         core.principal(t, u).await.unwrap();
         core.lookup(t, "a@x.test").await.unwrap();
         core.record_login(t, u).await.unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        // The stub deliberately returns no security DTO: every strict parser must refuse it,
+        // while the actual client still proves each declared HTTP method/path was invoked.
+        assert!(
+            security::admit(&core, security::route_test_admission(), deadline)
+                .await
+                .is_err()
+        );
+        assert!(security::observe(&core, t, u, deadline).await.is_err());
+        assert!(
+            security::automatic_policy(&core, t, security::Origin::RuntimeUser, deadline)
+                .await
+                .is_err()
+        );
+        assert!(security::password_policy(&core, t, deadline).await.is_err());
+        assert!(
+            security::creation_receipt(&core, t, u, Uuid::now_v7(), deadline)
+                .await
+                .is_err()
+        );
         let called: BTreeSet<(String, String)> = seen
             .lock()
             .unwrap()

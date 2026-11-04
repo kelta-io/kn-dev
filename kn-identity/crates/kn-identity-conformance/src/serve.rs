@@ -141,7 +141,7 @@ pub fn config_from(vars: Vec<(String, String)>) -> Result<(Bootstrap, IdentityCo
     let bootstrap = Bootstrap::from_vars_with(vars.clone(), &[kn_identity::config::VARS]);
     let port = bootstrap.as_ref().map_or(8080, |b| b.server_port);
     let loopback = Url::parse(&format!("http://127.0.0.1:{port}")).ok();
-    let identity = IdentityConfig::from_vars(&vars, Topology::AllInOne, port, loopback);
+    let identity = IdentityConfig::from_vars(&vars, Topology::AllInOne, port, loopback.clone(), loopback);
     match (bootstrap, identity) {
         (Ok(b), Ok(i)) => Ok((b, i)),
         (b, i) => Err([b.err(), i.err()].into_iter().flatten().collect()),

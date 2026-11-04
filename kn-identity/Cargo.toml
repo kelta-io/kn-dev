@@ -23,23 +23,24 @@ print_stdout = "warn"
 
 [workspace.dependencies]
 # Trusted Phase 2 SDK source, uniform across direct and transitive consumers.
-kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
-kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "486678f65065e994133fbd60824094a40ee2e11b" }
-# Coherent Core source; every Core crate uses this same revision.
-kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "4970ac4bbabed6e16631aac14dc1ed0b91921486" }
-core-authz = { git = "https://github.com/kelta-io/kn-core", rev = "4970ac4bbabed6e16631aac14dc1ed0b91921486" }
-core-identity-data = { git = "https://github.com/kelta-io/kn-core", rev = "4970ac4bbabed6e16631aac14dc1ed0b91921486" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "4970ac4bbabed6e16631aac14dc1ed0b91921486" }
-core-outbox = { git = "https://github.com/kelta-io/kn-core", rev = "4970ac4bbabed6e16631aac14dc1ed0b91921486" }
-core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "4970ac4bbabed6e16631aac14dc1ed0b91921486" }
-core-tenancy = { git = "https://github.com/kelta-io/kn-core", rev = "4970ac4bbabed6e16631aac14dc1ed0b91921486" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
+# DRAFT review source Core97; replace with merged Core SHA before final qualification.
+kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "a5ce08bc4868559efa0de15db3707c7b7d9a7dd5" }
+core-authz = { git = "https://github.com/kelta-io/kn-core", rev = "a5ce08bc4868559efa0de15db3707c7b7d9a7dd5" }
+core-identity-data = { git = "https://github.com/kelta-io/kn-core", rev = "a5ce08bc4868559efa0de15db3707c7b7d9a7dd5" }
+core-events = { git = "https://github.com/kelta-io/kn-core", rev = "a5ce08bc4868559efa0de15db3707c7b7d9a7dd5" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "a5ce08bc4868559efa0de15db3707c7b7d9a7dd5" }
+core-outbox = { git = "https://github.com/kelta-io/kn-core", rev = "a5ce08bc4868559efa0de15db3707c7b7d9a7dd5" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "a5ce08bc4868559efa0de15db3707c7b7d9a7dd5" }
+core-tenancy = { git = "https://github.com/kelta-io/kn-core", rev = "a5ce08bc4868559efa0de15db3707c7b7d9a7dd5" }
 
 kn-identity = { path = "crates/kn-identity" }
 
@@ -58,13 +59,15 @@ form_urlencoded = "1"
 futures = "0.3"
 http = "1"
 jiff = { version = "0.2", features = ["serde"] }
+# The same addr-spec parser Notify uses; no SMTP/client transport features.
+lettre = { version = "=0.11.23", default-features = false }
 # The sign-in, claim and error pages: seeded templates, autoescaped (Q10).
 minijinja = { version = "2", default-features = false, features = ["builtins", "serde"] }
 # Counters of spec 09b → Logs and metrics; the same version as kn-sdk-rust.
 opentelemetry = "0.33"
 reqwest = { version = "0.13", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["raw_value"] }
 # Same version and features as kn-db's: `sqlx::migrate!` embeds the migrations at build time.
 sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
 thiserror = "2.0"

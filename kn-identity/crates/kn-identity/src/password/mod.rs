@@ -103,6 +103,9 @@ impl Drop for HashPermit {
     }
 }
 
+#[cfg(test)]
+type HashPause = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+
 /// The hashing pool.
 #[derive(Clone)]
 pub struct Hasher {
@@ -112,6 +115,8 @@ pub struct Hasher {
     dummies: Arc<Mutex<Option<Dummies>>>,
     bcrypt_dummy: Arc<str>,
     counts: Arc<Counts>,
+    #[cfg(test)]
+    hash_pause: Arc<Mutex<Option<HashPause>>>,
 }
 
 impl std::fmt::Debug for Hasher {
@@ -147,7 +152,19 @@ impl Hasher {
             dummies: Arc::new(Mutex::new(None)),
             bcrypt_dummy: Arc::from(bcrypt_dummy),
             counts: Arc::new(Counts::default()),
+            #[cfg(test)]
+            hash_pause: Arc::new(Mutex::new(None)),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pause_next_hash(&self) -> HashPause {
+        let pair = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        *self.hash_pause.lock().unwrap_or_else(PoisonError::into_inner) = Some(pair.clone());
+        pair
     }
 
     /// Resizes the pool after a settings load/change. Running hashes finish; when shrinking,
@@ -269,6 +286,14 @@ impl Hasher {
         params: Argon2Params,
         queue: usize,
     ) -> Result<Option<Secret<String>>, Busy> {
+        #[cfg(test)]
+        {
+            let pause = self.hash_pause.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some((entered, release)) = pause {
+                entered.notify_one();
+                release.notified().await;
+            }
+        }
         self.run(queue, move || {
             verify::argon2_hash(password.expose().as_bytes(), params).map(Secret::new)
         })

@@ -1,0 +1,74 @@
+//! Atomic linkless transition notices. They carry no authorization link and have no automatic
+//! expiry. Current subject/credential fences still govern every eventual dispatch attempt.
+use super::{
+    crypto::{FrozenRequest, Identity, Purpose},
+    fence::Current,
+    store,
+};
+use crate::store::sql::UserLock;
+use jiff::Timestamp;
+use kn_db::TenantTx;
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+/// One actual committed transition; ACCOUNT_LOCKED never means "still locked at dispatch".
+pub enum Transition {
+    /// The password mutation committed at this fresh database time.
+    PasswordChanged(Timestamp),
+    /// This actual lock transition selected this fixed unlock time.
+    AccountLocked(Timestamp),
+}
+/// Inserts one sealed immutable intent and ID-only wake in the SAME transaction as the actual
+/// password/lock transition. Call only after determining the SQL transition really occurred.
+/// The returned receipt must be committed with the caller's other outbox effects.
+pub async fn enqueue(
+    state: &crate::web::Identity,
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    current: &Current,
+    transition: Transition,
+) -> Result<kn_outbox::PendingReceipt, store::Error> {
+    lock.check(tx)?;
+    if current.row.tenant_id != tx.tenant() || current.row.user_id != lock.user() || !current.active_password_user() {
+        return Err(store::Error::Invalid);
+    }
+    let (purpose, key, at) = match transition {
+        Transition::PasswordChanged(at) => (Purpose::PasswordChanged, "changedAt", at),
+        Transition::AccountLocked(at) => (Purpose::AccountLocked, "unlockAt", at),
+    };
+    let id = Uuid::now_v7();
+    let identity =
+        Identity::new(tx.tenant().as_uuid(), id, lock.user(), None, purpose).map_err(|_| store::Error::Invalid)?;
+    let timestamp = at.to_string();
+    let mut variables = BTreeMap::from([(key, timestamp.as_str())]);
+    if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
+        variables.insert("firstName", name);
+    }
+    let request = FrozenRequest::freeze(
+        identity,
+        &current.row.email,
+        variables,
+        state.settings.platform().delivery().max_request_bytes,
+    )
+    .map_err(|_| store::Error::Invalid)?;
+    let envelope = state
+        .delivery_key
+        .seal(identity, &request)
+        .map_err(|_| store::Error::Invalid)?;
+    let epoch = store::credential_epoch(tx, lock).await?;
+    store::insert_intent(
+        tx,
+        lock,
+        store::NewIntent {
+            identity,
+            work: None,
+            generation: &current.generation,
+            credential_epoch: epoch,
+            protected: current.protected,
+            envelope: &envelope,
+            expires_at: None,
+        },
+    )
+    .await?;
+    super::queue::wake(&state.outbox, tx, lock, id, &kn_nats::EventContext::default()).await
+}

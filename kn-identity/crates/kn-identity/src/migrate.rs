@@ -50,7 +50,7 @@ pub fn provision_buckets(nats: kn_config::Nats, binary: &'static str) -> Step {
         let nats = nats.clone();
         Box::pin(async move {
             let values = Values::of_registry(core_settings::layers::job_registry(db).await);
-            provision(&nats, binary, |bucket| max_bytes(&values, bucket))
+            provision_all(&nats, binary, |bucket| max_bytes(&values, bucket), values.delivery())
                 .await
                 .map_err(|e| failure(&e))
         })
@@ -77,6 +77,16 @@ pub async fn provision(
     binary: &'static str,
     max_bytes: impl Fn(Bucket) -> u64,
 ) -> Result<(), String> {
+    let defaults = Values::of_registry(kn_settings::Registry::fallback(Vec::new()));
+    provision_all(nats, binary, max_bytes, defaults.delivery()).await
+}
+
+async fn provision_all(
+    nats: &kn_config::Nats,
+    binary: &'static str,
+    max_bytes: impl Fn(Bucket) -> u64,
+    delivery: crate::settings::Delivery,
+) -> Result<(), String> {
     let connection = Nats::connect(nats, binary, NatsOptions::default()).map_err(|e| e.to_string())?;
     connection
         .wait_connected(NATS_CONNECT_TIMEOUT)
@@ -91,6 +101,23 @@ pub async fn provision(
             .await
             .map(|_| ())
             .map_err(|e| e.to_string());
+    }
+    if result.is_ok() {
+        result = crate::delivery::queue::provision(
+            connection.jetstream(),
+            u64::try_from(delivery.stream_max_bytes).map_err(|_| "invalid identity work queue bounds".to_owned())?,
+        )
+        .await
+        .map_err(|e| e.to_string());
+    }
+    if result.is_ok() {
+        result = crate::delivery::quarantine::provision(
+            connection.jetstream(),
+            delivery.quarantine_max_bytes,
+            delivery.max_request_bytes,
+        )
+        .await
+        .map_err(|e| e.to_string());
     }
     if let Err(error) = connection.drain(NATS_DRAIN_TIMEOUT).await {
         tracing::warn!(%error, "NATS drain failed");

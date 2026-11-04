@@ -42,6 +42,10 @@ pub struct Identity {
     pub tenants: Tenants,
     /// Core's internal API.
     pub core: Arc<dyn CoreApi>,
+    /// Dedicated HKDF-derived AEAD key; never the raw bootstrap master key.
+    pub delivery_key: crate::delivery::crypto::Key,
+    /// Notify's authenticated private intake, called only outside SQL/locks.
+    pub notify: crate::delivery::notify::Client,
     /// The KV buckets.
     pub kv: KvStore,
     /// The pool.

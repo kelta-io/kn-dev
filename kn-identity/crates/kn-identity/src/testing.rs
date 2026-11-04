@@ -33,6 +33,8 @@ use crate::web::{AppState, Identity};
 /// The internal token of every test.
 pub(crate) const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
 
+type SubjectPause = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+
 /// A core that answers from memory.
 #[derive(Default)]
 pub(crate) struct StubCore {
@@ -46,12 +48,40 @@ pub(crate) struct StubCore {
     logins: Mutex<Vec<(Uuid, Uuid)>>,
     lookups: Mutex<HashMap<(Uuid, String), Option<Uuid>>>,
     names: Mutex<HashMap<(Uuid, Uuid), Names>>,
+    security: Mutex<Option<(Db, std::time::Duration)>>,
+    security_requests: Mutex<Vec<serde_json::Value>>,
+    security_subject_pauses: Mutex<HashMap<Uuid, SubjectPause>>,
+    automatic_value: Mutex<Option<bool>>,
+    automatic_calls: AtomicUsize,
 }
 
 /// A user's first and last name, as the lookup answers them.
 type Names = (Option<String>, Option<String>);
 
 impl StubCore {
+    pub(crate) fn automatic_policy_value(&self, value: bool) {
+        *self.automatic_value.lock().unwrap() = Some(value);
+    }
+    pub(crate) fn automatic_policy_calls(&self) -> usize {
+        self.automatic_calls.load(Ordering::SeqCst)
+    }
+    pub(crate) fn pause_security_subject(&self, user: Uuid) -> SubjectPause {
+        let pair = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        self.security_subject_pauses.lock().unwrap().insert(user, pair.clone());
+        pair
+    }
+    pub(crate) fn security_requests(&self) -> Vec<serde_json::Value> {
+        self.security_requests.lock().unwrap().clone()
+    }
+
+    /// Enables explicit test-double security decisions. The subject projection/clock uses real
+    /// PostgreSQL; permission fixtures remain a mock and are not Core authorization evidence.
+    pub(crate) fn enable_security_fixture(&self, db: Db, ttl: std::time::Duration) {
+        *self.security.lock().unwrap() = Some((db, ttl));
+    }
     pub(crate) fn track_principal_reads(&self, delay_ms: usize) {
         self.principal_peak.store(0, Ordering::SeqCst);
         self.principal_delay_ms.store(delay_ms, Ordering::SeqCst);
@@ -178,6 +208,158 @@ impl StubCore {
 }
 
 impl CoreApi for StubCore {
+    fn security_admit(
+        &self,
+        request: crate::core_client::security::AdmissionRequest,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<crate::core_client::security::CallerAdmission, crate::core_client::security::Error>> {
+        Box::pin(async move {
+            if *self.failing.lock().unwrap() {
+                return Err(crate::core_client::security::Error::Unavailable);
+            }
+
+            use crate::core_client::security::{Error, testing as fixtures};
+            self.security_requests
+                .lock()
+                .unwrap()
+                .push(serde_json::to_value(&request).unwrap());
+            let (db, ttl) = self.security.lock().unwrap().clone().ok_or(Error::Unavailable)?;
+            let (tenant, user) = fixtures::actor(&request);
+            let caller = self
+                .principals
+                .lock()
+                .unwrap()
+                .get(&(tenant, user))
+                .cloned()
+                .ok_or(Error::Unauthorized)?;
+            if !caller.is_active_internal() {
+                return Err(Error::Unauthorized);
+            }
+            if (!caller.platform_admin && !caller.has(crate::claim::MANAGE_USERS))
+                || (fixtures::target(&request) != tenant && !caller.platform_admin)
+            {
+                return Err(Error::Forbidden);
+            }
+            let tenant = kn_db::TenantId::from_uuid(tenant).map_err(|_| Error::Unavailable)?;
+            let scope = crate::store::scope(tenant);
+            let mut tx = tokio::time::timeout_at(deadline, db.begin_tenant(&scope))
+                .await
+                .map_err(|_| Error::Unavailable)?
+                .map_err(|_| Error::Unavailable)?;
+            tx.bound_security_deadline(deadline).map_err(|_| Error::Unavailable)?;
+            tx.security_metadata_shared(tenant)
+                .await
+                .map_err(|_| Error::Unavailable)?;
+            let row = core_identity_data::security::target(&mut tx, user)
+                .await
+                .map_err(|_| Error::Unavailable)?
+                .ok_or(Error::Unauthorized)?;
+            if !row.tenant_active || row.profile_id.is_none() || row.status != "ACTIVE" || row.user_type != "INTERNAL" {
+                return Err(Error::Unauthorized);
+            }
+            let now = crate::store::sql::fresh_now(&mut tx)
+                .await
+                .map_err(|_| Error::Unavailable)?;
+            let admission = fixtures::admission_fixture(request, &row, caller.platform_admin, now, ttl, deadline)?;
+            tx.rollback().await.map_err(|_| Error::Unavailable)?;
+            Ok(admission)
+        })
+    }
+    fn security_subject(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<crate::core_client::security::SubjectObservation, crate::core_client::security::Error>>
+    {
+        Box::pin(async move {
+            if *self.failing.lock().unwrap() {
+                return Err(crate::core_client::security::Error::Unavailable);
+            }
+
+            use crate::core_client::security::{Error, testing as fixtures};
+            let pause = self.security_subject_pauses.lock().unwrap().get(&user).cloned();
+            if let Some((entered, release)) = pause {
+                entered.notify_one();
+                release.notified().await;
+            }
+            let (db, ttl) = self.security.lock().unwrap().clone().ok_or(Error::Unavailable)?;
+            let protected = self
+                .principals
+                .lock()
+                .unwrap()
+                .get(&(tenant, user))
+                .is_some_and(|p| p.platform_admin);
+            let tenant = kn_db::TenantId::from_uuid(tenant).map_err(|_| Error::Unavailable)?;
+            let scope = crate::store::scope(tenant);
+            let mut tx = tokio::time::timeout_at(deadline, db.begin_tenant(&scope))
+                .await
+                .map_err(|_| Error::Unavailable)?
+                .map_err(|_| Error::Unavailable)?;
+            tx.bound_security_deadline(deadline).map_err(|_| Error::Unavailable)?;
+            tx.security_metadata_shared(tenant)
+                .await
+                .map_err(|_| Error::Unavailable)?;
+            let row = core_identity_data::security::target(&mut tx, user)
+                .await
+                .map_err(|_| Error::Unavailable)?
+                .ok_or(Error::NotFound)?;
+            let now = crate::store::sql::fresh_now(&mut tx)
+                .await
+                .map_err(|_| Error::Unavailable)?;
+            let observation = fixtures::subject_fixture(&row, protected, now, ttl, deadline)?;
+            tx.rollback().await.map_err(|_| Error::Unavailable)?;
+            Ok(observation)
+        })
+    }
+    fn automatic_policy(
+        &self,
+        tenant: Uuid,
+        origin: crate::core_client::security::Origin,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<crate::core_client::security::AutomaticPolicy, crate::core_client::security::Error>> {
+        Box::pin(async move {
+            use crate::core_client::security::{Error, testing as fixtures};
+            self.automatic_calls.fetch_add(1, Ordering::SeqCst);
+            if *self.failing.lock().unwrap() {
+                return Err(Error::Unavailable);
+            }
+            let value = self.automatic_value.lock().unwrap().ok_or(Error::Unavailable)?;
+            let (db, ttl) = self.security.lock().unwrap().clone().ok_or(Error::Unavailable)?;
+            let scope = crate::store::scope(kn_db::TenantId::from_uuid(tenant).map_err(|_| Error::Unavailable)?);
+            let mut tx = db.begin_tenant(&scope).await.map_err(|_| Error::Unavailable)?;
+            tx.bound_security_deadline(deadline).map_err(|_| Error::Unavailable)?;
+            let now = crate::store::sql::fresh_now(&mut tx)
+                .await
+                .map_err(|_| Error::Unavailable)?;
+            let result = fixtures::automatic_fixture(tenant, origin, value, now, ttl, deadline)?;
+            tx.rollback().await.map_err(|_| Error::Unavailable)?;
+            Ok(result)
+        })
+    }
+    fn password_policy(
+        &self,
+        tenant: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<crate::core_client::security::PasswordPolicy, crate::core_client::security::Error>> {
+        Box::pin(async move {
+            if *self.failing.lock().unwrap() {
+                return Err(crate::core_client::security::Error::Unavailable);
+            }
+
+            use crate::core_client::security::{Error, testing as fixtures};
+            let (db, ttl) = self.security.lock().unwrap().clone().ok_or(Error::Unavailable)?;
+            let scope = crate::store::scope(kn_db::TenantId::from_uuid(tenant).map_err(|_| Error::Unavailable)?);
+            let mut tx = db.begin_tenant(&scope).await.map_err(|_| Error::Unavailable)?;
+            tx.bound_security_deadline(deadline).map_err(|_| Error::Unavailable)?;
+            let now = crate::store::sql::fresh_now(&mut tx)
+                .await
+                .map_err(|_| Error::Unavailable)?;
+            let result = fixtures::password_fixture(tenant, now, ttl, deadline)?;
+            tx.rollback().await.map_err(|_| Error::Unavailable)?;
+            Ok(result)
+        })
+    }
     fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CoreError>> {
         Box::pin(async move {
             self.check()?;
@@ -371,6 +553,15 @@ pub(crate) async fn harness_with(
     values: Vec<(&str, serde_json::Value)>,
     direct_login_allowed: bool,
 ) -> Harness {
+    harness_with_notify(db, values, direct_login_allowed, None).await
+}
+
+pub(crate) async fn harness_with_notify(
+    db: Db,
+    values: Vec<(&str, serde_json::Value)>,
+    direct_login_allowed: bool,
+    notify: Option<crate::delivery::notify::Client>,
+) -> Harness {
     let core = Arc::new(StubCore::default());
     let source = Arc::new(StaticLayers::new(crate::settings::tests::layers(values)));
     let settings = IdentitySettings::new(Settings::new(source.clone(), fallback_registry()));
@@ -389,6 +580,14 @@ pub(crate) async fn harness_with(
         settings,
         tenants,
         core: core.clone(),
+        delivery_key: crate::delivery::crypto::Key::derive(&Secret::new([9; 32])).unwrap(),
+        notify: notify.unwrap_or_else(|| {
+            crate::delivery::notify::Client::new(
+                url::Url::parse("http://127.0.0.1:1").unwrap(),
+                Secret::new(INTERNAL_TOKEN.to_owned()),
+            )
+            .unwrap()
+        }),
         kv: KvStore::new(kv.clone()),
         db,
         outbox: crate::store::outbox(),

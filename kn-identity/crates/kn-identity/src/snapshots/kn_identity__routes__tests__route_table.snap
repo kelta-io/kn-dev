@@ -31,3 +31,9 @@ GET /{slug}/claim
 POST /{slug}/claim
 POST /{slug}/claim-links
 OPTIONS /{slug}/claim-links
+POST /{slug}/user-invitations
+OPTIONS /{slug}/user-invitations
+POST /{slug}/admin-password-resets
+OPTIONS /{slug}/admin-password-resets
+GET /{slug}/user-delivery-work/{operationId}
+OPTIONS /{slug}/user-delivery-work/{operationId}

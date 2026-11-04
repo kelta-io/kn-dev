@@ -31,10 +31,10 @@ pub use crate::session::SESSION_MAX_BYTES;
 pub enum Checked<'a> {
     /// The password matched: the user, and the open transaction that proved it under the user
     /// lock. The caller writes the session or grant under that lock, then commits.
-    Ok(Box<LoginMatch>, Proven<'a>),
+    Ok(Box<LoginMatch>, Box<Proven<'a>>),
     /// The password matched a credential flagged `force_change` (spec p1/09b → Forced change at
     /// sign-in): no session, no code and no token until the user changes it. Not a failure.
-    MustChange(Box<LoginMatch>),
+    MustChange(Box<LoginMatch>, i64),
     /// Any failure: unknown login, no credential, locked, wrong password.
     Failed,
     /// The check could not run (core, the database, a full hashing queue): `503`, counted
@@ -91,6 +91,7 @@ pub async fn check_credential(
     user: Option<Uuid>,
     password: Secret<String>,
 ) -> CredentialCheck {
+    let deadline = Instant::now() + state.settings.platform().delivery().decision_deadline;
     let credential = async {
         let mut tx = state.db.begin_tenant(scope).await.ok()?;
         let credential = sql::credential(&mut tx, user.unwrap_or(NO_USER)).await.ok()?;
@@ -121,15 +122,56 @@ pub async fn check_credential(
             rehash: checked.rehash,
         }));
     }
-    let counted = async {
+    let counted = tokio::time::timeout_at(deadline, async {
+        // A lock notice needs current recipient/generation/protection facts. Resolve those
+        // outside B; no scarce transaction is held while Core answers.
+        let observed = state
+            .core
+            .security_subject(scope.id().as_uuid(), credential.user_id, deadline)
+            .await
+            .ok()?;
         let mut tx = state.db.begin_tenant(scope).await.ok()?;
+        let lock = crate::delivery::fence::lock(&mut tx, credential.user_id, deadline)
+            .await
+            .ok()?;
+        let current = crate::delivery::fence::target(&mut tx, &lock, &observed, deadline)
+            .await
+            .ok()??;
+        if !current.active_password_user() {
+            return Some(());
+        }
+        let before = sql::credential_for_update(&mut tx, &lock).await.ok()??;
+        let now = sql::fresh_now(&mut tx).await.ok()?;
+        // A stale verification may not update a newer password's failure history. Repeated
+        // attempts during an existing lock do not create another committed transition.
+        if before.id != credential.id || before.password_hash != credential.password_hash || before.is_locked(now) {
+            return Some(());
+        }
         let duration = values.lockout_duration().as_secs();
         sql::count_failure(&mut tx, credential.id, values.lockout_threshold(), duration)
             .await
             .ok()?;
-        tx.commit().await.ok()
-    }
-    .await;
+        let after = sql::credential_for_update(&mut tx, &lock).await.ok()??;
+        let now = sql::fresh_now(&mut tx).await.ok()?;
+        if let Some(unlock_at) = after.locked_until.filter(|until| *until > now) {
+            let notice = crate::delivery::notices::enqueue(
+                state,
+                &mut tx,
+                &lock,
+                &current,
+                crate::delivery::notices::Transition::AccountLocked(unlock_at),
+            )
+            .await
+            .ok()?;
+            state.outbox.commit(tx, vec![notice]).await.ok()?;
+        } else {
+            tx.commit().await.ok()?;
+        }
+        Some(())
+    })
+    .await
+    .ok()
+    .flatten();
     match counted {
         Some(()) => CredentialCheck::Failed,
         None => CredentialCheck::Unavailable,
@@ -195,12 +237,15 @@ pub async fn check_password<'a>(
         return Checked::Unavailable;
     };
     if current.force_change {
+        let Ok(epoch) = crate::delivery::store::credential_epoch(&mut tx, &lock).await else {
+            return Checked::Unavailable;
+        };
         return match tx.commit().await {
-            Ok(()) => Checked::MustChange(Box::new(found)),
+            Ok(()) => Checked::MustChange(Box::new(found), epoch),
             Err(_) => Checked::Unavailable,
         };
     }
-    Checked::Ok(Box::new(found), Proven { tx, lock, db_now })
+    Checked::Ok(Box::new(found), Box::new(Proven { tx, lock, db_now }))
 }
 
 /// The token subject of a lookup match.
@@ -356,7 +401,7 @@ pub async fn submit(
     let password = Secret::new(field("password"));
     let login = field("username");
     let checked = check_password(&state, &ctx, &tenant_values, &login, password).await;
-    let (found, proven) = match checked {
+    let (found, proven, credential_epoch) = match checked {
         Checked::Unavailable => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
         Checked::Failed => {
             pad_failure(started, tenant_values.min_failure()).await;
@@ -374,8 +419,8 @@ pub async fn submit(
                 .for_tenant(&ctx.tenant.name)
                 .sign_in(&form, &origin_of(&pending.value.grant.redirect_uri));
         }
-        Checked::MustChange(found) => (found, None),
-        Checked::Ok(found, proven) => (found, Some(proven)),
+        Checked::MustChange(found, epoch) => (found, None, epoch),
+        Checked::Ok(found, proven) => (found, Some(proven), 0),
     };
     // Taken under the user lock when the password proved a sign-in; a restart or a failure
     // rolls the proof back.
@@ -389,7 +434,8 @@ pub async fn submit(
         Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     }
     match proven {
-        Some(Proven { tx, lock, db_now }) => {
+        Some(proven) => {
+            let Proven { tx, lock, db_now } = *proven;
             let Ok(started) = start_session(&state, &ctx, &tenant_values, &found, &tx, &lock, db_now).await else {
                 return state.pages.for_tenant(&ctx.tenant.name).unavailable();
             };
@@ -409,7 +455,7 @@ pub async fn submit(
         }
         None => {
             let cookie = cookie.as_deref().unwrap_or_default();
-            crate::password::forced::start(&state, &ctx, &values, &found, pending.value, cookie).await
+            crate::password::forced::start(&state, &ctx, &values, &found, pending.value, cookie, credential_epoch).await
         }
     }
 }

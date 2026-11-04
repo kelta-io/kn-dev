@@ -14,15 +14,14 @@ use futures::StreamExt as _;
 use jiff::Timestamp;
 use kn_config::Secret;
 use kn_db::TenantTx;
-use kn_jsonapi::{ErrorObject, Resource, Source};
+use kn_jsonapi::{ErrorObject, Resource};
 use kn_service::RequestId;
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::core_client::{CoreError, Principal};
-use crate::pages::{PASSWORDS_DIFFER, security_headers};
-use crate::password::policy;
-use crate::store::sql::{self, LinkInsertError, NewLink};
+use crate::pages::security_headers;
+use crate::store::sql;
 use crate::util::{b64url, b64url_decode, random_bytes, sha256};
 use crate::web::{
     AppState, Identity, REQUIRED, api_created, api_error, cors, create_attributes, field_error, pairs, resolve, single,
@@ -122,11 +121,9 @@ pub fn audit(action: &str, link: Uuid, tenant: Uuid, user: Uuid, minter: Option<
     );
 }
 
-/// Mints a link for `user` (email `login`) in `tx`: refuses a user with a credential, revokes
-/// the user's open links (`superseded`) and inserts the new one. A concurrent mint's open link
-/// answers [`MintError::Conflict`]: the unique violation ends the transaction, so the caller
-/// retries once in a new one and answers `409 CONFLICT` if that fails too (finding 16). The
-/// caller commits.
+/// Explicit offline/bootstrap mint: captures the current Core semantic generation and
+/// credential epoch under metadata-before-user locks. It creates no runtime work or mail;
+/// the caller commits the one-time file/password handoff transaction.
 pub async fn mint(
     tx: &mut TenantTx<'_>,
     user: Uuid,
@@ -134,42 +131,66 @@ pub async fn mint(
     expires_at: Timestamp,
     minter: Minter,
 ) -> Result<Minted, MintError> {
-    let tenant = tx.tenant().as_uuid();
+    let tenant = tx.tenant();
+    tx.security_metadata_shared(tenant)
+        .await
+        .map_err(|_| sqlx::Error::Protocol("claim metadata guard unavailable".into()))?;
+    let lock = sql::lock_user(tx, user).await?;
+    let current = core_identity_data::security::target(tx, user)
+        .await?
+        .ok_or_else(|| sqlx::Error::Protocol("claim target unavailable".into()))?;
+    if !current.tenant_active || current.status != "ACTIVE" || current.user_type != "INTERNAL" || current.email != login
+    {
+        return Err(MintError::Db(sqlx::Error::Protocol("claim target changed".into())));
+    }
     if sql::has_credential(tx, user).await? {
         return Err(MintError::CredentialExists);
     }
-    for revoked in sql::revoke_open_links(tx, user, "superseded", None).await? {
+    let generation =
+        crate::core_client::security::Generation::parse(&current.subject_generation, tenant.as_uuid(), user)
+            .map_err(|_| sqlx::Error::Protocol("claim generation unavailable".into()))?;
+    let epoch = crate::delivery::store::credential_epoch(tx, &lock)
+        .await
+        .map_err(|_| sqlx::Error::Protocol("claim credential epoch unavailable".into()))?;
+    let token = new_token();
+    let id = Uuid::now_v7();
+    let revoked = crate::delivery::store::insert_link(
+        tx,
+        &lock,
+        crate::delivery::store::NewLink {
+            id,
+            row: sql::NewLink {
+                user_id: user,
+                token_hash: &token.hash,
+                login,
+                expires_at,
+                created_by_tenant_id: minter.caller.map(|v| v.0),
+                created_by_user_id: minter.caller.map(|v| v.1),
+                minted_by_platform_admin: minter.platform_admin,
+            },
+            purpose: crate::delivery::crypto::Purpose::FirstPassword,
+            generation: &generation,
+            credential_epoch: epoch,
+        },
+    )
+    .await
+    .map_err(|_| sqlx::Error::Protocol("claim link storage unavailable".into()))?;
+    for old in revoked {
         audit(
             "claim_link.revoked",
-            revoked,
-            tenant,
+            old,
+            tenant.as_uuid(),
             user,
             minter.caller,
             Some("superseded"),
         );
     }
-    let token = new_token();
-    let link = NewLink {
-        user_id: user,
-        token_hash: &token.hash,
-        login,
+    audit("claim_link.minted", id, tenant.as_uuid(), user, minter.caller, None);
+    Ok(Minted {
+        id,
+        token: token.token,
         expires_at,
-        created_by_tenant_id: minter.caller.map(|c| c.0),
-        created_by_user_id: minter.caller.map(|c| c.1),
-        minted_by_platform_admin: minter.platform_admin,
-    };
-    match sql::insert_link(tx, &link).await {
-        Ok(id) => {
-            audit("claim_link.minted", id, tenant, user, minter.caller, None);
-            Ok(Minted {
-                id,
-                token: token.token,
-                expires_at,
-            })
-        }
-        Err(LinkInsertError::OpenLinkExists) => Err(MintError::Conflict),
-        Err(LinkInsertError::Db(e)) => Err(MintError::Db(e)),
-    }
+    })
 }
 
 /// The URL of a link under the tenant issuer `I`.
@@ -296,102 +317,37 @@ impl Answers<'_> {
 }
 
 async fn mint_answer(state: &Identity, ctx: &crate::web::TenantCtx, body: &str, answers: &Answers<'_>) -> Response {
-    let unavailable = || {
-        answers.error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "SERVICE_UNAVAILABLE",
-            "The service is unavailable",
-        )
-    };
-    let Some(sub) = ctx.assertion.subject else {
+    if ctx.assertion.subject.is_none() {
         return answers.error(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Authentication required");
-    };
+    }
+    if ctx.assertion.amr != Some(kn_service::assertion::Amr::Oidc) {
+        return answers.error(
+            StatusCode::FORBIDDEN,
+            "FORBIDDEN",
+            "A signed-in OIDC session is required",
+        );
+    }
     let request = match parse_body(body) {
         Ok(request) => request,
         Err(error) => return answers.object(error),
     };
-    let caller = match state.core.principal(ctx.id(), sub).await {
-        Ok(p) if p.status == "ACTIVE" => p,
-        Ok(_) | Err(CoreError::NotFound) => {
-            return answers.error(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Authentication required");
-        }
-        Err(CoreError::Unavailable(_)) => return unavailable(),
+    let (minted, issuer) = match crate::delivery::manual::mint(
+        state,
+        ctx,
+        crate::delivery::commands::Target {
+            user: request.user_id,
+            tenant: request.tenant_id,
+        },
+    )
+    .await
+    {
+        Ok(value) => value,
+        Err(error) => return answers.object(error.object()),
     };
-    let target_tenant = request.tenant_id.unwrap_or(ctx.id());
-    if target_tenant != ctx.id() && !caller.platform_admin {
-        return answers.error(StatusCode::FORBIDDEN, "FORBIDDEN", "Platform admin required");
-    }
-    if target_tenant == ctx.id() && !caller.platform_admin && !caller.has(MANAGE_USERS) {
-        return answers.error(StatusCode::FORBIDDEN, "FORBIDDEN", "MANAGE_USERS required");
-    }
-    let not_found = || answers.error(StatusCode::NOT_FOUND, "NOT_FOUND", "User not found");
-    let Some(tenant) = state.tenants.by_id(target_tenant).filter(|t| t.is_routable()) else {
-        return not_found();
-    };
-    let target = match state.core.principal(target_tenant, request.user_id).await {
-        Ok(p) => p,
-        Err(CoreError::NotFound) => return not_found(),
-        Err(CoreError::Unavailable(_)) => return unavailable(),
-    };
-    match decide(&caller, &target) {
-        Decision::Allow => {}
-        Decision::Forbidden(detail) => return answers.error(StatusCode::FORBIDDEN, "FORBIDDEN", detail),
-        Decision::NotEligible => {
-            return answers.object(
-                ErrorObject::new(
-                    StatusCode::BAD_REQUEST,
-                    "INVALID_PAYLOAD",
-                    "The user is not an ACTIVE INTERNAL user",
-                )
-                .with_source(Source::Pointer("/data/attributes/userId".into())),
-            );
-        }
-    }
-    let Ok(tenant_id) = kn_db::TenantId::from_uuid(tenant.id) else {
-        return not_found();
-    };
-    let ttl = match state.settings.tenant(tenant_id).await {
-        Ok(v) => v.claim_link_ttl(),
-        Err(_) => return unavailable(),
-    };
-    let minter = Minter {
-        caller: Some((ctx.id(), sub)),
-        platform_admin: caller.platform_admin,
-    };
-    let expires_at = state.clock.now() + ttl;
-    let scope = crate::store::scope(tenant_id);
-    let mut minted = None;
-    for _ in 0..2 {
-        let Ok(mut tx) = state.db.begin_tenant(&scope).await else {
-            return unavailable();
-        };
-        match mint(&mut tx, target.user_id, &target.email, expires_at, minter).await {
-            Ok(m) => {
-                if tx.commit().await.is_err() {
-                    return unavailable();
-                }
-                minted = Some(m);
-                break;
-            }
-            Err(MintError::CredentialExists) => {
-                return answers.error(
-                    StatusCode::CONFLICT,
-                    "CREDENTIAL_EXISTS",
-                    "The user already has a password",
-                );
-            }
-            Err(MintError::Conflict) => continue,
-            Err(MintError::Db(_)) => return unavailable(),
-        }
-    }
-    let Some(minted) = minted else {
-        return answers.error(StatusCode::CONFLICT, "CONFLICT", "A concurrent request minted a link");
-    };
-    let issuer = state.issuer.tenant_issuer(&tenant.slug);
     let link = url(&issuer, &minted.token);
     let resource = Resource::new(TYPE, minted.id.to_string())
-        .attribute("tenantId", tenant.id.to_string())
-        .attribute("userId", target.user_id.to_string())
+        .attribute("tenantId", request.tenant_id.unwrap_or(ctx.id()).to_string())
+        .attribute("userId", request.user_id.to_string())
         .attribute("url", link.expose().as_str())
         .attribute("expiresAt", minted.expires_at.to_string());
     api_created(answers.request_id, answers.path, resource)
@@ -428,6 +384,7 @@ pub async fn redeem(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
+    let deadline = tokio::time::Instant::now() + state.settings.platform().delivery().decision_deadline;
     let form = pairs(&body);
     let field = |name: &str| single(&form, name).ok().flatten().unwrap_or_default().to_owned();
     let token = field("token");
@@ -440,111 +397,54 @@ pub async fn redeem(
     let Some(hash) = hash_of(&token) else {
         return state.pages.for_tenant(&ctx.tenant.name).link_expired();
     };
-    let link = async {
+    let link = tokio::time::timeout_at(deadline, async {
         let mut tx = state.db.begin_tenant(&scope).await.ok()?;
+        tx.bound_security_deadline(deadline).ok()?;
         let link = sql::open_link(&mut tx, &hash, false).await.ok()?;
         tx.commit().await.ok()?;
         Some(link)
-    }
-    .await;
+    })
+    .await
+    .ok()
+    .flatten();
     let Some(link) = link else {
         return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
     let Some(link) = link else {
         return state.pages.for_tenant(&ctx.tenant.name).link_expired();
     };
-    // Step 2: the password rules.
-    let values = match state.settings.tenant(tenant_id).await {
-        Ok(v) => v,
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
-    };
-    let principal = match state.core.principal(ctx.id(), link.user_id).await {
-        Ok(p) => Some(p),
-        Err(CoreError::NotFound) => None,
-        Err(CoreError::Unavailable(_)) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
-    };
-    let display_name = principal.as_ref().map(|p| p.name().to_owned()).unwrap_or_default();
-    let mut errors = Vec::new();
-    if new_password != confirm {
-        errors.push(PASSWORDS_DIFFER.to_owned());
+    if link.subject_generation.is_none() || link.credential_epoch.is_none() {
+        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     }
-    errors.extend(policy::violations(
-        &values.password_rules(),
-        &new_password,
-        &link.login,
-        &display_name,
-    ));
-    if !errors.is_empty() {
-        return state
-            .pages
-            .for_tenant(&ctx.tenant.name)
-            .claim(StatusCode::BAD_REQUEST, &action, &token, &errors);
-    }
-    // Step 3: the user still matches the link.
-    let reason = match &principal {
-        None => Some("user-changed"),
-        Some(p) if !p.is_active_internal() || p.email != link.login => Some("user-changed"),
-        Some(p) if p.platform_admin && !link.minted_by_platform_admin => Some("grant-holder"),
-        Some(_) => None,
-    };
-    if let Some(reason) = reason {
-        let revoked = async {
-            let mut tx = state.db.begin_tenant(&scope).await.ok()?;
-            sql::revoke_link(&mut tx, link.id, reason).await.ok()?;
-            tx.commit().await.ok()
-        }
-        .await;
-        if revoked.is_none() {
-            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
-        }
-        audit(
-            "claim_link.refused",
-            link.id,
-            ctx.id(),
-            link.user_id,
-            None,
-            Some(reason),
-        );
-        return state.pages.for_tenant(&ctx.tenant.name).link_expired();
-    }
-    // Step 4: the credential, once.
-    let hashed = match state
-        .hasher
-        .hash(Secret::new(new_password), values.argon2(), values.hash_queue())
-        .await
     {
-        Ok(Some(hash)) => hash,
-        Ok(None) | Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
-    };
-    let stored = async {
-        let mut tx = state.db.begin_tenant(&scope).await.ok()?;
-        let Some(open) = sql::open_link(&mut tx, &hash, true).await.ok()? else {
-            return Some(false);
-        };
-        if !sql::insert_credential(&mut tx, open.user_id, &hashed, false)
-            .await
-            .ok()?
+        use crate::delivery::redeem::{self, Outcome};
+        match redeem::apply(
+            &state,
+            tenant_id,
+            &link,
+            &hash,
+            Secret::new(new_password),
+            &confirm,
+            deadline,
+        )
+        .await
         {
-            return Some(false);
-        }
-        if !sql::redeem_link(&mut tx, open.id).await.ok()? {
-            return Some(false);
-        }
-        tx.commit().await.ok()?;
-        Some(true)
-    }
-    .await;
-    match stored {
-        None => state.pages.for_tenant(&ctx.tenant.name).unavailable(),
-        Some(false) => state.pages.for_tenant(&ctx.tenant.name).link_expired(),
-        Some(true) => {
-            audit("claim_link.redeemed", link.id, ctx.id(), link.user_id, None, None);
-            // Step 5.
-            let sign_in = values.ui_base_url().map(|base| format!("{base}/{}", ctx.tenant.slug));
-            state
-                .pages
-                .for_tenant(&ctx.tenant.name)
-                .password_set(sign_in.as_deref())
+            Err(_) => state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+            Ok(Outcome::Expired) => state.pages.for_tenant(&ctx.tenant.name).link_expired(),
+            Ok(Outcome::Invalid(errors)) => {
+                state
+                    .pages
+                    .for_tenant(&ctx.tenant.name)
+                    .claim(StatusCode::BAD_REQUEST, &action, &token, &errors)
+            }
+            Ok(Outcome::Changed(base)) => {
+                audit("claim_link.redeemed", link.id, ctx.id(), link.user_id, None, None);
+                let sign_in = base.map(|base| format!("{base}/{}", ctx.tenant.slug));
+                state
+                    .pages
+                    .for_tenant(&ctx.tenant.name)
+                    .password_set(sign_in.as_deref())
+            }
         }
     }
 }
@@ -669,6 +569,7 @@ pub async fn run_revocations(
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+    use kn_jsonapi::Source;
 
     use super::*;
 

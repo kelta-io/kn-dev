@@ -89,12 +89,21 @@ mod tests {
             ("JWK_SET", jwk_set()),
             ("KN_IDENTITY_HASH_KEY", URL_SAFE_NO_PAD.encode([7_u8; 32])),
             ("KN_CORE_URL", "http://core:8080".to_owned()),
+            ("KN_NOTIFY_INTERNAL_URL", "http://notify:8081".to_owned()),
             ("KN_IDENTITY_INTERNAL_PORT", "8081".to_owned()),
         ];
         let vars: std::collections::BTreeMap<String, String> =
             vars.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
         let bootstrap = Bootstrap::from_vars_with(vars.clone(), &[VARS]).unwrap();
-        let identity = IdentityConfig::from_vars(&vars, topology, bootstrap.server_port, None).unwrap();
+        let mut vars = vars;
+        let notify_loopback = if topology == Topology::AllInOne {
+            vars.remove(crate::config::NOTIFY_INTERNAL_URL);
+            Some(url::Url::parse("http://127.0.0.1:8080").unwrap())
+        } else {
+            None
+        };
+        let identity =
+            IdentityConfig::from_vars(&vars, topology, bootstrap.server_port, None, notify_loopback).unwrap();
         (bootstrap, identity)
     }
 

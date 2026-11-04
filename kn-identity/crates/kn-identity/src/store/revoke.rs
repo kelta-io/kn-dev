@@ -52,6 +52,8 @@ pub enum Reason {
     ClientRevoke,
     /// A password change (self-service or forced).
     PasswordChange,
+    /// Approved administrative reset: revoke OIDC sessions/grants, preserving PATs.
+    AdminReset,
     /// The user left `ACTIVE` (or is gone).
     UserInactive,
     /// The tenant left `ACTIVE`.
@@ -67,6 +69,7 @@ impl Reason {
             Self::CodeReuse => "code-reuse",
             Self::ClientRevoke => "client-revoke",
             Self::PasswordChange => "password-change",
+            Self::AdminReset => "admin-reset",
             Self::UserInactive => "user-inactive",
             Self::TenantInactive => "tenant-inactive",
         }
@@ -212,6 +215,18 @@ impl Revocations {
     ///
     /// # Errors
     ///
+    /// Commits additional same-transaction ID-only delivery wakes alongside all revocation
+    /// markers. SDK receipt ownership rejects receipts from another physical transaction.
+    pub async fn commit_with(
+        mut self,
+        outbox: &Outbox,
+        tx: TenantTx<'_>,
+        additional: Vec<PendingReceipt>,
+    ) -> Result<Vec<RevokedGrant>, RevokeError> {
+        self.pending.extend(additional);
+        self.commit(outbox, tx).await
+    }
+
     /// The commit failed: nothing was revoked.
     pub async fn commit(self, outbox: &Outbox, tx: TenantTx<'_>) -> Result<Vec<RevokedGrant>, RevokeError> {
         let tenant = tx.tenant().as_uuid();

@@ -555,6 +555,12 @@ pub struct MemoryKv {
     fail_session_purges: std::sync::atomic::AtomicBool,
     /// Every call made, as `(operation, bucket, revision, ttl)`.
     calls: Mutex<Vec<MemoryCall>>,
+    #[cfg(test)]
+    pause_session_purges: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    session_purge_attempts: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    session_purge_paused: tokio::sync::Notify,
 }
 
 impl MemoryKv {
@@ -577,6 +583,20 @@ impl MemoryKv {
     /// code is still taken.
     pub fn set_failing_session_purges(&self, fail: bool) {
         self.fail_session_purges.store(fail, Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pause_session_purges_after(&self, completed: usize) {
+        self.pause_session_purges
+            .store(completed.saturating_add(1), Ordering::SeqCst);
+    }
+    #[cfg(test)]
+    pub(crate) async fn wait_for_session_purge_pause(&self) {
+        self.session_purge_paused.notified().await;
+    }
+    #[cfg(test)]
+    pub(crate) fn session_purge_attempts(&self) -> usize {
+        self.session_purge_attempts.load(Ordering::SeqCst)
     }
 
     /// The calls made so far.
@@ -690,6 +710,15 @@ impl Kv for MemoryKv {
     fn purge<'a>(&'a self, bucket: Bucket, key: &'a str, revision: Option<u64>) -> BoxFuture<'a, Result<(), KvError>> {
         Box::pin(async move {
             self.record("purge", bucket, revision, Some(MARKER_TTL))?;
+            #[cfg(test)]
+            if bucket == Bucket::Sessions {
+                let attempt = self.session_purge_attempts.fetch_add(1, Ordering::SeqCst) + 1;
+                let pause = self.pause_session_purges.load(Ordering::SeqCst);
+                if pause > 0 && attempt >= pause {
+                    self.session_purge_paused.notify_one();
+                    std::future::pending::<()>().await;
+                }
+            }
             let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
             let id = (bucket, key.to_owned());
             if let Some(expected) = revision {

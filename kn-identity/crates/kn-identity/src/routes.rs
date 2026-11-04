@@ -23,10 +23,17 @@ use crate::web::AppState;
 use crate::{claim, direct, oidc, preflight};
 
 /// kn-identity's JSON:API routes (spec p2/40 D1): rule 2 of the agent guide covers them.
-pub const JSON_API_PATHS: &[&str] = &["/{slug}/auth/password/change", "/{slug}/claim-links"];
+pub const JSON_API_PATHS: &[&str] = &[
+    "/{slug}/auth/password/change",
+    "/{slug}/claim-links",
+    "/{slug}/user-invitations",
+    "/{slug}/admin-password-resets",
+    "/{slug}/user-delivery-work/{operationId}",
+];
 
 /// Neither JSON:API route takes a query parameter.
 static NO_QUERY: Policy = Policy::NONE;
+static WORK_QUERY: Policy = Policy::NONE.params(&["tenantId"]);
 
 fn table(routes: Routes<AppState>) -> Routes<AppState> {
     routes
@@ -55,6 +62,23 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .post("/{slug}/claim", claim::redeem)
         .post_api("/{slug}/claim-links", &NO_QUERY, claim::mint_route)
         .options("/{slug}/claim-links", preflight::claim_links)
+        .post_api("/{slug}/user-invitations", &NO_QUERY, crate::delivery::commands::invite)
+        .options("/{slug}/user-invitations", preflight::user_invitations)
+        .post_api(
+            "/{slug}/admin-password-resets",
+            &NO_QUERY,
+            crate::delivery::commands::reset,
+        )
+        .options("/{slug}/admin-password-resets", preflight::admin_password_resets)
+        .get_api(
+            "/{slug}/user-delivery-work/{operationId}",
+            &WORK_QUERY,
+            crate::delivery::work::get,
+        )
+        .options(
+            "/{slug}/user-delivery-work/{operationId}",
+            preflight::user_delivery_work,
+        )
 }
 
 /// The public routes over `state`.
@@ -101,7 +125,13 @@ mod tests {
         let table = super::route_table();
         for path in super::JSON_API_PATHS {
             assert!(
-                table.iter().any(|e| e.method == "POST" && e.path == *path),
+                table.iter().any(|e| e.method
+                    == (if *path == "/{slug}/user-delivery-work/{operationId}" {
+                        "GET"
+                    } else {
+                        "POST"
+                    })
+                    && e.path == *path),
                 "{path} is not a route"
             );
         }

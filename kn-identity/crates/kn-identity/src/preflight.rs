@@ -128,6 +128,36 @@ preflight_route!(
     claim_links => CLAIM_LINKS
 );
 
+preflight_route!(
+    /// `OPTIONS /{slug}/user-invitations`.
+    user_invitations => CLAIM_LINKS
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/admin-password-resets`.
+    admin_password_resets => CLAIM_LINKS
+);
+
+/// `OPTIONS I/user-delivery-work/{operationId}`: a read-only progress request.
+pub async fn user_delivery_work(
+    State(state): State<AppState>,
+    Path((slug, _operation)): Path<(String, String)>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    answer(
+        &state,
+        &headers,
+        &method,
+        &uri,
+        &slug,
+        Preflight {
+            methods: "GET",
+            credentials: false,
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -182,6 +212,13 @@ mod tests {
             ("/acme/userinfo", "GET, POST", false),
             ("/acme/auth/password/change", "POST", false),
             ("/acme/claim-links", "POST", false),
+            ("/acme/user-invitations", "POST", false),
+            ("/acme/admin-password-resets", "POST", false),
+            (
+                "/acme/user-delivery-work/00000000-0000-0000-0000-000000000001",
+                "GET",
+                false,
+            ),
         ] {
             let listed = preflight(&h, &served, tenant, path, Some(LISTED), true).await;
             assert_eq!(listed.status(), 204, "{path}");

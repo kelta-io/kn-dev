@@ -894,3 +894,237 @@ async fn negotiation_and_document_checks(pool: PgPoolOptions, connect: PgConnect
     assert_eq!(answer.json()["errors"][0]["source"], json!({"pointer": "/data/id"}));
     assert!(s.signs_in("ada@example.test", PASSWORD).await, "nothing changed");
 }
+
+/// A new administrative reset invalidates an outstanding forced-change ticket even when
+/// the password hash and force-change flag have not changed. The monotone epoch is authority.
+#[sqlx::test(migrations = false)]
+async fn later_admin_reset_invalidates_earlier_forced_change_ticket(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let root = s.flagged_user("reset-epoch@example.test", PASSWORD).await;
+    let mut jar = Jar::default();
+    let ticket = s.ticket(&mut jar, "reset-epoch@example.test").await;
+    let scope = crate::store::scope(s.tenant_id());
+    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let lock = sql::lock_user(&mut tx, root.user_id).await.unwrap();
+    assert!(sql::force_password_change(&mut tx, &lock).await.unwrap());
+    tx.commit().await.unwrap();
+    let refused = s
+        .change_form(&mut jar, &ticket, PASSWORD, NEW_PASSWORD, NEW_PASSWORD)
+        .await;
+    assert_eq!(refused.status, 200);
+    assert!(refused.body.contains(PASSWORD_CHANGED_MEANWHILE));
+    assert!(s.credential(root.user_id).await.unwrap().force_change);
+    assert_eq!(s.failed_attempts(root.user_id).await, 0);
+    // A new real password check captures the new epoch; it is not permanently denied.
+    let current = s.ticket(&mut jar, "reset-epoch@example.test").await;
+    let changed = s
+        .change_form(&mut jar, &current, PASSWORD, NEW_PASSWORD, NEW_PASSWORD)
+        .await;
+    assert_eq!(changed.status, 303);
+}
+
+async fn stale_self_change_after_committed_lifecycle_aba(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+    tenant_lifecycle: bool,
+) {
+    let s = stack_with_pool_max(pool, connect, Vec::new(), false, Some(1)).await;
+    let user = s.user_with_password("lifecycle-aba@example.test", PASSWORD).await;
+    let before = s.credential(user.user_id).await.unwrap().password_hash;
+    let (tokens, _) = s.tokens(&mut Jar::default(), &user.email).await;
+    let access = access_of(&tokens);
+    let (entered, release) = s.h.state.hasher.pause_next_hash();
+    let changing = s.change(Some(&access), PASSWORD, NEW_PASSWORD);
+    let lifecycle = async {
+        // The actual public request has already authenticated its grant and is now paused
+        // before new hashing, outside B. A separate PostgreSQL connection commits both
+        // lifecycle transitions; this harness intentionally runs no asynchronous sweep.
+        tokio::time::timeout(Duration::from_secs(3), entered.notified())
+            .await
+            .unwrap();
+        let mut admin = s.tdb.admin().await;
+        if tenant_lifecycle {
+            for status in ["SUSPENDED", "ACTIVE"] {
+                sqlx::query("UPDATE tenant SET status=$2,status_changed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1")
+                    .bind(s.tenant).bind(status).execute(&mut admin).await.unwrap();
+            }
+        } else {
+            for status in ["INACTIVE", "ACTIVE"] {
+                sqlx::query("UPDATE platform_user SET status=$3,status_changed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2")
+                    .bind(s.tenant).bind(user.user_id).bind(status).execute(&mut admin).await.unwrap();
+            }
+        }
+        let live: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM identity.grant WHERE tenant_id=$1 AND user_id=$2 AND revoked_at IS NULL)",
+        )
+        .bind(s.tenant)
+        .bind(user.user_id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+        assert!(
+            live,
+            "delayed sweep has not materialized revocation; final B must enforce lifecycle"
+        );
+        release.notify_one();
+    };
+    let (answer, ()) = tokio::join!(changing, lifecycle);
+    let unchanged = s.credential(user.user_id).await.unwrap().password_hash == before;
+    assert!(
+        answer.status == 401 && unchanged,
+        "stale lifecycle grant: status={}, password_unchanged={unchanged}",
+        answer.status
+    );
+    let scope = crate::store::scope(s.tenant_id());
+    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity.delivery_intent WHERE tenant_id=$1 AND user_id=$2")
+            .bind(s.tenant)
+            .bind(user.user_id)
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+    assert_eq!(count, 0, "refused lifecycle grant creates no password-change notice");
+    tx.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn self_change_rejects_user_status_aba_after_authentication_before_hash(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    stale_self_change_after_committed_lifecycle_aba(pool, connect, false).await;
+}
+#[sqlx::test(migrations = false)]
+async fn self_change_rejects_tenant_status_aba_after_authentication_before_hash(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    stale_self_change_after_committed_lifecycle_aba(pool, connect, true).await;
+}
+
+async fn stale_forced_ticket_after_committed_metadata_aba(pool: PgPoolOptions, connect: PgConnectOptions, kind: &str) {
+    let s = stack_with_pool_max(pool, connect, Vec::new(), false, Some(1)).await;
+    let user = s.flagged_user("forced-metadata-aba@example.test", PASSWORD).await;
+    let before = s.credential(user.user_id).await.unwrap().password_hash;
+    let mut jar = Jar::default();
+    let ticket = s.ticket(&mut jar, &user.email).await;
+    let (entered, release) = s.h.state.hasher.pause_next_hash();
+    let changing = s.change_form(&mut jar, &ticket, PASSWORD, NEW_PASSWORD, NEW_PASSWORD);
+    let metadata = async {
+        tokio::time::timeout(Duration::from_secs(3), entered.notified())
+            .await
+            .unwrap();
+        let mut admin = s.tdb.admin().await;
+        match kind {
+            "tenant" => {
+                for status in ["SUSPENDED", "ACTIVE"] {
+                    sqlx::query("UPDATE tenant SET status=$2,status_changed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1")
+                    .bind(s.tenant).bind(status).execute(&mut admin).await.unwrap();
+                }
+            }
+            "user" => {
+                for status in ["INACTIVE", "ACTIVE"] {
+                    sqlx::query("UPDATE platform_user SET status=$3,status_changed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2")
+                    .bind(s.tenant).bind(user.user_id).bind(status).execute(&mut admin).await.unwrap();
+                }
+            }
+            "email" => {
+                for email in ["temporary-forced-aba@example.test", user.email.as_str()] {
+                    sqlx::query(
+                        "UPDATE platform_user SET email=$3,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2",
+                    )
+                    .bind(s.tenant)
+                    .bind(user.user_id)
+                    .bind(email)
+                    .execute(&mut admin)
+                    .await
+                    .unwrap();
+                }
+            }
+            _ => panic!("closed metadata fault fixture"),
+        }
+        release.notify_one();
+    };
+    let (answer, ()) = tokio::join!(changing, metadata);
+    let credential = s.credential(user.user_id).await.unwrap();
+    let unchanged = credential.password_hash == before;
+    assert!(
+        answer.status != 303 && unchanged && credential.force_change,
+        "stale forced ticket after {kind} ABA: status={}, password_unchanged={unchanged}, force_change={}",
+        answer.status,
+        credential.force_change
+    );
+    assert_eq!(
+        s.h.kv.len(crate::store::kv::Bucket::Sessions),
+        0,
+        "stale ticket creates no authenticated session"
+    );
+    let scope = crate::store::scope(s.tenant_id());
+    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM identity.delivery_intent WHERE tenant_id=$1 AND user_id=$2")
+            .bind(s.tenant)
+            .bind(user.user_id)
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+    assert_eq!(count, 0, "stale forced ticket creates no password-change notice");
+    tx.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn forced_ticket_rejects_user_status_aba_after_lookup_before_hash(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    stale_forced_ticket_after_committed_metadata_aba(pool, connect, "user").await;
+}
+#[sqlx::test(migrations = false)]
+async fn forced_ticket_rejects_tenant_status_aba_after_lookup_before_hash(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    stale_forced_ticket_after_committed_metadata_aba(pool, connect, "tenant").await;
+}
+#[sqlx::test(migrations = false)]
+async fn forced_ticket_rejects_email_aba_after_lookup_before_hash(pool: PgPoolOptions, connect: PgConnectOptions) {
+    stale_forced_ticket_after_committed_metadata_aba(pool, connect, "email").await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn portal_existing_password_user_keeps_own_self_and_forced_change_flows(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let s = stack_with_pool_max(pool, connect, Vec::new(), false, Some(1)).await;
+    let user = s.user_with_kind("portal-own-password@example.test", "PORTAL").await;
+    let values = s.h.state.settings.platform();
+    let hash =
+        s.h.state
+            .hasher
+            .hash(Secret::new(PASSWORD.to_owned()), values.argon2(), values.hash_queue())
+            .await
+            .unwrap()
+            .unwrap();
+    s.store_hash(user.user_id, &hash).await;
+    let (tokens, _) = s.tokens(&mut Jar::default(), &user.email).await;
+    let access = access_of(&tokens);
+    let changed = s.change(Some(&access), PASSWORD, NEW_PASSWORD).await;
+    assert_eq!(changed.status, 201, "existing PORTAL self-service password mutation");
+    let scope = crate::store::scope(s.tenant_id());
+    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
+    assert!(sql::force_password_change(&mut tx, &lock).await.unwrap());
+    tx.commit().await.unwrap();
+    let mut jar = Jar::default();
+    let form = s.sign_in(&mut jar, &user.email, NEW_PASSWORD).await;
+    assert_eq!(form.status, 200, "existing PORTAL forced-change ticket");
+    let ticket = hidden(&form.body, "change_request");
+    let changed = s
+        .change_form(&mut jar, &ticket, NEW_PASSWORD, THIRD_PASSWORD, THIRD_PASSWORD)
+        .await;
+    assert_eq!(changed.status, 303, "existing PORTAL forced password mutation");
+    assert!(s.signs_in(&user.email, THIRD_PASSWORD).await);
+    assert!(!s.credential(user.user_id).await.unwrap().force_change);
+}

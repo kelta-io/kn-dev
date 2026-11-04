@@ -245,6 +245,27 @@ pub fn revocations_check(nats: Nats, migrate_command: &'static str) -> StartupTa
     })
 }
 
+/// Read-only verification of the migration-owned canonical creation/delivery stream.
+pub fn delivery_queue_check(nats: Nats, settings: IdentitySettings) -> StartupTask {
+    StartupTask::new("identity delivery queue check", move || {
+        let nats = nats.clone();
+        let settings = settings.clone();
+        async move {
+            let delivery = settings.platform().delivery();
+            let limit = u64::try_from(delivery.stream_max_bytes)
+                .map_err(|_| BoxError::from("invalid identity delivery queue bounds"))?;
+            crate::delivery::queue::check(nats.jetstream(), limit).await?;
+            crate::delivery::quarantine::check(
+                nats.jetstream(),
+                delivery.quarantine_max_bytes,
+                delivery.max_request_bytes,
+            )
+            .await?;
+            Ok(())
+        }
+    })
+}
+
 /// kn-identity's relay over its own outbox, publishing on its own NATS connection (a critical
 /// task: a drain loop that ends stops the process, spec 01 C18).
 pub fn outbox_relay(db: &Db, outbox: Outbox, nats: Nats, settings: &IdentitySettings) -> BackgroundTask {
@@ -263,6 +284,18 @@ pub fn claim_link_revocations(state: AppState, nats: Nats) -> BackgroundTask {
         let (state, nats) = (state.clone(), nats.clone());
         async move {
             crate::claim::run_revocations(&state, nats.jetstream(), cancel)
+                .await
+                .map_err(BoxError::from)
+        }
+    })
+}
+
+/// Receipt-bound automatic work, immutable Notify dispatch, and retained intent recovery.
+pub fn delivery_worker(state: AppState, nats: Nats) -> BackgroundTask {
+    BackgroundTask::restartable("identity delivery work", move |cancel| {
+        let (state, nats) = (state.clone(), nats.clone());
+        async move {
+            crate::delivery::worker::run(&state, nats.jetstream(), cancel)
                 .await
                 .map_err(BoxError::from)
         }

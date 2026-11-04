@@ -20,6 +20,30 @@ use serde_json::Value;
 
 use crate::clients::{self, Client};
 
+/// A bounded live snapshot of delivery operational controls. These values are not
+/// credential-issuance policy; policy decisions use the authoritative Core P endpoint.
+#[derive(Clone, Copy, Debug)]
+pub struct Delivery {
+    /// Poll interval for durable pending work.
+    pub poll: Duration,
+    /// Maximum rows per poll.
+    pub batch_size: usize,
+    /// Non-destructive retry delay.
+    pub retry_delay: Duration,
+    /// Maximum one remote call; the original decision deadline can shorten it.
+    pub call_timeout: Duration,
+    /// Public evidence visibility, never canonical tombstone deletion.
+    pub work_retention: Duration,
+    /// Maximum immutable serialized Notify request.
+    pub max_request_bytes: usize,
+    /// One logical decision's transitive budget, including replans.
+    pub decision_deadline: Duration,
+    /// Maximum durable stream bytes.
+    pub stream_max_bytes: i64,
+    /// Independent durable secret-free quarantine capacity; no automatic evidence TTL.
+    pub quarantine_max_bytes: u64,
+}
+
 /// The package's definition file.
 pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
 /// The package manifest.
@@ -252,6 +276,21 @@ impl Values {
             value
         } else {
             definition.default.as_u64().unwrap_or_default()
+        }
+    }
+
+    /// Current bounded worker controls; never reads automatic/password policy.
+    pub fn delivery(&self) -> Delivery {
+        Delivery {
+            poll: self.millis("identity.delivery.poll-ms"),
+            batch_size: usize::try_from(self.get_u64("identity.delivery.batch-size")).unwrap_or(1),
+            retry_delay: self.millis("identity.delivery.retry-delay-ms"),
+            call_timeout: self.millis("identity.delivery.call-timeout-ms"),
+            work_retention: Duration::from_secs(self.get_u64("identity.delivery.work-retention-seconds")),
+            max_request_bytes: usize::try_from(self.get_u64("identity.delivery.max-request-bytes")).unwrap_or(1024),
+            decision_deadline: self.millis("identity.delivery.decision-deadline-ms"),
+            stream_max_bytes: i64::try_from(self.get_u64("identity.delivery.stream-max-bytes")).unwrap_or(1048576),
+            quarantine_max_bytes: self.get_u64("identity.delivery.quarantine-max-bytes"),
         }
     }
 

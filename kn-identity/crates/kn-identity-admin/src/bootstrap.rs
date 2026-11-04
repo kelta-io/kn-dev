@@ -524,6 +524,9 @@ async fn first_access(
 ) -> Result<Access, BootstrapError> {
     let scope = store::scope(tenant);
     let mut tx = db.begin_tenant(&scope).await.map_err(failed("database"))?;
+    tx.security_metadata_shared(tenant)
+        .await
+        .map_err(failed("security metadata guard"))?;
     sql::lock_user(&mut tx, admin.id).await.map_err(failed("user lock"))?;
     if args.reset_admin_credential {
         let Some(path) = &args.claim_link_out else {
@@ -615,7 +618,7 @@ async fn mint_link(
     slug: &str,
     admin: &Admin,
 ) -> Result<Secret<String>, BootstrapError> {
-    let now = sql::now(tx).await.map_err(failed("clock"))?;
+    let now = sql::fresh_now(tx).await.map_err(failed("clock"))?;
     let expires_at = now + values.bootstrap_link_ttl();
     let minter = Minter {
         caller: None,

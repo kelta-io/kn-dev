@@ -1,0 +1,1175 @@
+//! Strict p2/17 observations. Only the private bounded HTTP client can turn an exact
+//! response into caller authority; arbitrary JSON/principal defaults cannot do so.
+
+use std::time::Duration;
+
+use jiff::Timestamp;
+use kn_service::assertion::Amr;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::time::Instant;
+use uuid::Uuid;
+
+use super::HttpCore;
+use crate::web::TenantCtx;
+
+// Translate a fresh DB-clock expiry conservatively: the monotonic anchor precedes the
+// database clock query, so query/CPU stalls shorten the usable lease instead of extending it.
+fn lease_deadline(
+    expires: Timestamp,
+    original: Instant,
+    now: Timestamp,
+    clock_started: Instant,
+) -> Result<Instant, Error> {
+    let micros = expires
+        .as_microsecond()
+        .checked_sub(now.as_microsecond())
+        .filter(|remaining| *remaining > 0)
+        .ok_or(Error::Unavailable)?;
+    let remaining = Duration::from_micros(u64::try_from(micros).map_err(|_| Error::Unavailable)?);
+    let deadline = original.min(clock_started.checked_add(remaining).ok_or(Error::Unavailable)?);
+    if Instant::now() >= deadline {
+        return Err(Error::Unavailable);
+    }
+    Ok(deadline)
+}
+fn bind_lease(
+    tx: &mut kn_db::TenantTx<'_>,
+    expires: Timestamp,
+    original: Instant,
+    now: Timestamp,
+    clock_started: Instant,
+) -> Result<(), Error> {
+    tx.bound_security_deadline(lease_deadline(expires, original, now, clock_started)?)
+        .map_err(|_| Error::Unavailable)
+}
+
+/// Hard protocol ceiling; catalog settings may shorten an individual decision deadline.
+pub const MAX_OBSERVATION_TTL: Duration = Duration::from_secs(30);
+const MAX_OBSERVATION_BYTES: usize = 65536;
+/// Core's strict current-caller admission route.
+pub const ADMISSIONS: &str = "/internal/identity-security/admissions";
+/// Core's strict protected-target observation route.
+pub const SUBJECTS: &str = "/internal/identity-security/subjects";
+/// Core's authoritative automatic invitation policy route.
+pub const AUTOMATIC_POLICY: &str = "/internal/identity-security/automatic-policy";
+/// Core's authoritative target password policy route.
+pub const PASSWORD_POLICY: &str = "/internal/identity-security/password-policy";
+/// Authoritative durable source-creation receipt; ordinary subject facts are not authority.
+pub const CREATION_RECEIPTS: &str = "/internal/identity-security/creation-receipts";
+
+/// Closed, value-free failure vocabulary for the security seam.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    /// Missing/inactive authenticated caller.
+    #[error("authentication required")]
+    Unauthorized,
+    /// Current caller lacks the required permission.
+    #[error("permission denied")]
+    Forbidden,
+    /// Authorized target does not exist.
+    #[error("target not found")]
+    NotFound,
+    /// Missing/stale/malformed facts or an unavailable dependency.
+    #[error("identity security observation unavailable")]
+    Unavailable,
+}
+
+/// One server-selected logical operation; never read from command attributes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Action {
+    /// Invite/reinvite a user with no credential.
+    InviteFirstPassword,
+    /// Force change, revoke sessions and mail a reset link.
+    AdminReset,
+    /// Existing explicit secret handoff, through the same security boundary.
+    ClaimFirstPassword,
+    /// Read one opaque durable work item.
+    ViewDeliveryWork,
+}
+
+/// Typed request target. A work UUID is never interpreted as a user UUID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", deny_unknown_fields)]
+pub enum Resource {
+    /// A target user.
+    #[serde(rename = "USER")]
+    User {
+        /// The exact authorized user UUID.
+        #[serde(rename = "userId")]
+        user_id: Uuid,
+    },
+    /// A canonical creation work identity.
+    #[serde(rename = "DELIVERY_WORK")]
+    DeliveryWork {
+        /// The exact authorized work UUID.
+        #[serde(rename = "workId")]
+        work_id: Uuid,
+    },
+    /// Coarse authorization exclusively for malformed-path unconditional404/no lookup.
+    /// This never authorizes a valid work resource read or any credential issuance.
+    #[serde(rename = "DELIVERY_WORK_COLLECTION")]
+    DeliveryWorkCollection {},
+}
+
+impl Resource {
+    fn id(self) -> Option<Uuid> {
+        match self {
+            Self::User { user_id } => Some(user_id),
+            Self::DeliveryWork { work_id } => Some(work_id),
+            Self::DeliveryWorkCollection {} => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Actor {
+    tenant_id: Uuid,
+    user_id: Uuid,
+    credential_kind: Oidc,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum Oidc {
+    #[serde(rename = "OIDC")]
+    Oidc,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Target {
+    tenant_id: Uuid,
+    resource: Resource,
+}
+
+/// A closed request minted only from the verified issuer context and a private operation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdmissionRequest {
+    schema_version: u8,
+    request_id: Uuid,
+    actor: Actor,
+    action: Action,
+    target: Target,
+}
+
+impl AdmissionRequest {
+    /// PAT/anonymous assertions are refused locally, before privileged lookup. `amr`, not the
+    /// optional WebSocket credential claims, establishes authenticated credential provenance.
+    pub fn for_context(ctx: &TenantCtx, action: Action, tenant: Uuid, resource: Resource) -> Result<Self, Error> {
+        let user = ctx.assertion.subject.ok_or(Error::Unauthorized)?;
+        if ctx.assertion.amr != Some(Amr::Oidc) {
+            return Err(Error::Forbidden);
+        }
+        if user.is_nil()
+            || ctx.id().is_nil()
+            || tenant.is_nil()
+            || resource.id().is_some_and(|id| id.is_nil())
+            || (action == Action::ViewDeliveryWork)
+                != matches!(
+                    resource,
+                    Resource::DeliveryWork { .. } | Resource::DeliveryWorkCollection {}
+                )
+        {
+            return Err(Error::Unavailable);
+        }
+        Ok(Self {
+            schema_version: 1,
+            request_id: Uuid::new_v4(),
+            actor: Actor {
+                tenant_id: ctx.id(),
+                user_id: user,
+                credential_kind: Oidc::Oidc,
+            },
+            action,
+            target: Target {
+                tenant_id: tenant,
+                resource,
+            },
+        })
+    }
+    /// The target tenant; it cannot be rebound after A.
+    pub fn tenant(&self) -> Uuid {
+        self.target.tenant_id
+    }
+    /// The exact resource A covers.
+    pub fn resource(&self) -> Resource {
+        self.target.resource
+    }
+}
+
+/// A coordination observation, not an independently usable grant.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Coordination {
+    /// Nonreusable authority incarnation.
+    pub incarnation: Uuid,
+    /// Canonical positive signed-bigint revision.
+    pub revision: String,
+}
+impl Coordination {
+    fn valid(&self) -> bool {
+        !self.incarnation.is_nil() && decimal(&self.revision, i64::MAX as u64, false).is_some()
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Authorization {
+    revision: String,
+    input_hash: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Caller {
+    tenant_active: bool,
+    user_active_internal: bool,
+    profile_id: Uuid,
+    manage_users: bool,
+    platform_admin: bool,
+    coordination: Coordination,
+    authorization: Authorization,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawAdmission {
+    schema_version: u8,
+    request_id: Uuid,
+    actor: Actor,
+    action: Action,
+    target: Target,
+    admission_id: Uuid,
+    admitted_at: String,
+    expires_at: String,
+    caller: Caller,
+}
+
+/// Nonserializable caller authority bound to one exact request, resource and finite deadline.
+#[derive(Debug)]
+pub struct CallerAdmission {
+    request: AdmissionRequest,
+    id: Uuid,
+    platform_admin: bool,
+    expires_at: Timestamp,
+    deadline: Instant,
+}
+impl CallerAdmission {
+    /// One effective monotonic deadline for the ENTIRE remaining operation, including remote
+    /// session purges. Its anchor must precede the supplied fresh database-clock query.
+    pub fn effective_deadline(&self, now: Timestamp, clock_started: Instant) -> Result<Instant, Error> {
+        lease_deadline(self.expires_at, self.deadline, now, clock_started)
+    }
+
+    /// Narrows the actual SQL transaction/commit budget to both this Core lease and the
+    /// original request deadline. `clock_started` must precede the supplied fresh DB-clock read.
+    pub fn bind_deadline(
+        &self,
+        tx: &mut kn_db::TenantTx<'_>,
+        now: Timestamp,
+        clock_started: Instant,
+    ) -> Result<(), Error> {
+        bind_lease(tx, self.expires_at, self.deadline, now, clock_started)
+    }
+
+    /// The admitted platform fact, never inferred from profile permissions.
+    pub fn platform_admin(&self) -> bool {
+        self.platform_admin
+    }
+    /// The verified initiating tenant/user, for immutable minter provenance.
+    pub fn actor(&self) -> (Uuid, Uuid) {
+        (self.request.actor.tenant_id, self.request.actor.user_id)
+    }
+    /// Admission remains usable only for its original exact action/target and deadline.
+    pub fn current(&self, action: Action, tenant: Uuid, resource: Resource, now: Timestamp) -> bool {
+        self.request.action == action
+            && self.request.target.tenant_id == tenant
+            && self.request.target.resource == resource
+            && !self.id.is_nil()
+            && now < self.expires_at
+            && Instant::now() < self.deadline
+    }
+    /// Protected targets require this separately admitted platform fact.
+    pub fn permits_protection(&self, protected: bool) -> bool {
+        !protected || self.platform_admin
+    }
+}
+
+fn decimal(text: &str, maximum: u64, zero: bool) -> Option<u64> {
+    if text.is_empty() || (text.len() > 1 && text.starts_with('0')) || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u64>()
+        .ok()
+        .filter(|value| *value <= maximum && (zero || *value > 0))
+}
+fn hash(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+fn times(start: &str, end: &str) -> Result<(Timestamp, Timestamp), Error> {
+    if start.len() > 64 || end.len() > 64 || !start.ends_with('Z') || !end.ends_with('Z') {
+        return Err(Error::Unavailable);
+    }
+    let start: Timestamp = start.parse().map_err(|_| Error::Unavailable)?;
+    let end: Timestamp = end.parse().map_err(|_| Error::Unavailable)?;
+    if end <= start || end > start + MAX_OBSERVATION_TTL {
+        return Err(Error::Unavailable);
+    }
+    Ok((start, end))
+}
+fn admission(bytes: &[u8], request: AdmissionRequest, deadline: Instant) -> Result<CallerAdmission, Error> {
+    let raw: RawAdmission = serde_json::from_slice(bytes).map_err(|_| Error::Unavailable)?;
+    if raw.schema_version != 1
+        || raw.request_id != request.request_id
+        || raw.actor != request.actor
+        || raw.action != request.action
+        || raw.target != request.target
+        || raw.admission_id.is_nil()
+        || !raw.caller.tenant_active
+        || !raw.caller.user_active_internal
+        || raw.caller.profile_id.is_nil()
+        || !raw.caller.coordination.valid()
+        || decimal(&raw.caller.authorization.revision, 9007199254740991, true).is_none()
+        || !hash(&raw.caller.authorization.input_hash)
+        || (!raw.caller.platform_admin
+            && (request.actor.tenant_id != request.target.tenant_id || !raw.caller.manage_users))
+        || Instant::now() >= deadline
+    {
+        return Err(Error::Unavailable);
+    }
+    let (_, expires_at) = times(&raw.admitted_at, &raw.expires_at)?;
+    Ok(CallerAdmission {
+        request,
+        id: raw.admission_id,
+        platform_admin: raw.caller.platform_admin,
+        expires_at,
+        deadline,
+    })
+}
+
+/// Exact canonical v1 subject tuple. This is version identity, never caller authority.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Generation {
+    encoded: String,
+    tenant: Uuid,
+    user: Uuid,
+    profile: Option<Uuid>,
+}
+impl Generation {
+    /// Validates all97 bytes, canonical base64url and positive epochs; absent profile is
+    /// represented exclusively by the paired nil profile UUID/zero profile epoch.
+    pub fn parse(encoded: &str, tenant: Uuid, user: Uuid) -> Result<Self, Error> {
+        let bytes = crate::util::b64url_decode(encoded).ok_or(Error::Unavailable)?;
+        if bytes.len() != 97 || bytes[0] != 1 || crate::util::b64url(&bytes) != encoded {
+            return Err(Error::Unavailable);
+        }
+        let uuid = |start| Uuid::from_slice(&bytes[start..start + 16]).map_err(|_| Error::Unavailable);
+        let incarnation = uuid(1)?;
+        let own_tenant = uuid(17)?;
+        let own_user = uuid(33)?;
+        let profile = uuid(65)?;
+        if incarnation.is_nil() || own_tenant.is_nil() || own_user.is_nil() || own_tenant != tenant || own_user != user
+        {
+            return Err(Error::Unavailable);
+        }
+        let profile_epoch = u64::from_be_bytes(bytes[81..89].try_into().map_err(|_| Error::Unavailable)?);
+        if profile_epoch > i64::MAX as u64 || profile.is_nil() != (profile_epoch == 0) {
+            return Err(Error::Unavailable);
+        }
+        for start in [49, 57, 89] {
+            let epoch = u64::from_be_bytes(bytes[start..start + 8].try_into().map_err(|_| Error::Unavailable)?);
+            if epoch == 0 || epoch > i64::MAX as u64 {
+                return Err(Error::Unavailable);
+            }
+        }
+        Ok(Self {
+            encoded: encoded.into(),
+            tenant,
+            user,
+            profile: (!profile.is_nil()).then_some(profile),
+        })
+    }
+    /// Opaque public/reference representation; no authority is inferred from its content.
+    pub fn as_str(&self) -> &str {
+        &self.encoded
+    }
+    /// Current profile identity carried by the exact subject tuple.
+    pub fn profile(&self) -> Option<Uuid> {
+        self.profile
+    }
+    /// Exact target binding.
+    pub fn target(&self) -> (Uuid, Uuid) {
+        (self.tenant, self.user)
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SubjectRequest {
+    schema_version: u8,
+    request_id: Uuid,
+    tenant_id: Uuid,
+    user_id: Uuid,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawSubject {
+    schema_version: u8,
+    request_id: Uuid,
+    tenant_id: Uuid,
+    user_id: Uuid,
+    coordination: Coordination,
+    subject_generation: String,
+    platform_admin: bool,
+    observed_at: String,
+    expires_at: String,
+}
+/// A bounded protected-target fact observation, revalidated against same-connection B.
+#[derive(Debug)]
+pub struct SubjectObservation {
+    tenant: Uuid,
+    user: Uuid,
+    /// Exact epoch bridge.
+    coordination: Coordination,
+    /// Canonical subject identity.
+    generation: Generation,
+    /// Privileged grant fact bound to coordination.
+    platform_admin: bool,
+    expires_at: Timestamp,
+    deadline: Instant,
+}
+impl SubjectObservation {
+    /// One effective monotonic deadline for the ENTIRE remaining operation, including remote
+    /// session purges. Its anchor must precede the supplied fresh database-clock query.
+    pub fn effective_deadline(&self, now: Timestamp, clock_started: Instant) -> Result<Instant, Error> {
+        lease_deadline(self.expires_at, self.deadline, now, clock_started)
+    }
+
+    /// Narrows the actual SQL transaction/commit budget to both this Core lease and the
+    /// original request deadline. `clock_started` must precede the supplied fresh DB-clock read.
+    pub fn bind_deadline(
+        &self,
+        tx: &mut kn_db::TenantTx<'_>,
+        now: Timestamp,
+        clock_started: Instant,
+    ) -> Result<(), Error> {
+        bind_lease(tx, self.expires_at, self.deadline, now, clock_started)
+    }
+
+    /// The privileged protection fact, bound to the immutable coordination observation.
+    pub fn platform_admin(&self) -> bool {
+        self.platform_admin
+    }
+    /// The complete opaque subject generation.
+    pub fn generation(&self) -> &Generation {
+        &self.generation
+    }
+    /// The observation bridge to final same-connection target reads.
+    pub fn coordination(&self) -> &Coordination {
+        &self.coordination
+    }
+
+    /// Checks freshness, target and complete same-connection generation/coordination at B.
+    pub fn current(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        coordination: &Coordination,
+        generation: &str,
+        now: Timestamp,
+    ) -> bool {
+        self.tenant == tenant
+            && self.user == user
+            && self.coordination == *coordination
+            && self.generation.as_str() == generation
+            && now < self.expires_at
+            && Instant::now() < self.deadline
+    }
+}
+fn subject(bytes: &[u8], request: &SubjectRequest, deadline: Instant) -> Result<SubjectObservation, Error> {
+    let raw: RawSubject = serde_json::from_slice(bytes).map_err(|_| Error::Unavailable)?;
+    if raw.schema_version != 1
+        || raw.request_id != request.request_id
+        || raw.tenant_id != request.tenant_id
+        || raw.user_id != request.user_id
+        || !raw.coordination.valid()
+        || Instant::now() >= deadline
+    {
+        return Err(Error::Unavailable);
+    }
+    let (_, expires_at) = times(&raw.observed_at, &raw.expires_at)?;
+    let generation = Generation::parse(&raw.subject_generation, raw.tenant_id, raw.user_id)?;
+    Ok(SubjectObservation {
+        tenant: raw.tenant_id,
+        user: raw.user_id,
+        coordination: raw.coordination,
+        generation,
+        platform_admin: raw.platform_admin,
+        expires_at,
+        deadline,
+    })
+}
+
+/// Trusted canonical creation origin; offline bootstrap has no runtime trigger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Origin {
+    /// Ordinary runtime user create.
+    RuntimeUser,
+    /// Runtime tenant's independently invited first administrator.
+    RuntimeFirstAdmin,
+}
+
+/// Verified initiating credential provenance recorded in the Core source transaction.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "credentialKind", deny_unknown_fields)]
+pub enum Initiator {
+    /// Interactive OIDC caller; IDs came from Core's verified assertion.
+    #[serde(rename = "OIDC")]
+    Oidc {
+        /// Caller tenant.
+        #[serde(rename = "tenantId")]
+        tenant_id: Uuid,
+        /// Caller user.
+        #[serde(rename = "userId")]
+        user_id: Uuid,
+    },
+    /// PAT caller: CRUD is allowed, automatic credential issuance is prohibited.
+    #[serde(rename = "PAT")]
+    Pat {
+        /// Caller tenant.
+        #[serde(rename = "tenantId")]
+        tenant_id: Uuid,
+        /// Caller user.
+        #[serde(rename = "userId")]
+        user_id: Uuid,
+    },
+    /// Explicitly authenticated noninteractive provisioning producer.
+    #[serde(rename = "TRUSTED_PROVISIONER")]
+    Trusted {
+        /// Must be the closed runtime-provisioner identity.
+        producer: String,
+    },
+}
+impl Initiator {
+    /// Checks complete identity and the one explicitly supported trusted producer.
+    pub fn valid(&self) -> bool {
+        match self {
+            Self::Oidc { tenant_id, user_id } | Self::Pat { tenant_id, user_id } => {
+                !tenant_id.is_nil() && !user_id.is_nil()
+            }
+            Self::Trusted { producer } => producer == "runtime-provisioner",
+        }
+    }
+    /// The interactive actor, if this was not the explicit noninteractive producer.
+    pub fn actor(&self) -> Option<(Uuid, Uuid)> {
+        match self {
+            Self::Oidc { tenant_id, user_id } | Self::Pat { tenant_id, user_id } => Some((*tenant_id, *user_id)),
+            _ => None,
+        }
+    }
+    /// Closed provenance name for durable work.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Oidc { .. } => "OIDC",
+            Self::Pat { .. } => "PAT",
+            Self::Trusted { .. } => "TRUSTED_PROVISIONER",
+        }
+    }
+    /// Explicit noninteractive producer, never an absent actor interpreted as privilege.
+    pub fn producer(&self) -> Option<&'static str> {
+        matches!(self, Self::Trusted { .. }).then_some("runtime-provisioner")
+    }
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CreationRequest {
+    schema_version: u8,
+    request_id: Uuid,
+    tenant_id: Uuid,
+    user_id: Uuid,
+    operation_id: Uuid,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawCreation {
+    schema_version: u8,
+    request_id: Uuid,
+    tenant_id: Uuid,
+    user_id: Uuid,
+    operation_id: Uuid,
+    subject_generation: String,
+    origin: Origin,
+    initiator: Initiator,
+    observed_at: String,
+    expires_at: String,
+}
+/// Immutable causal proof read from Core's durable source receipt over its authenticated
+/// private client. A claimed broker producer/header or ordinary subject RPC cannot make one.
+#[derive(Debug)]
+pub struct CreationReceipt {
+    tenant: Uuid,
+    user: Uuid,
+    operation: Uuid,
+    generation: Generation,
+    origin: Origin,
+    initiator: Initiator,
+    expires_at: Timestamp,
+    deadline: Instant,
+}
+impl CreationReceipt {
+    /// Narrows the actual SQL transaction/commit budget to both this Core lease and the
+    /// original request deadline. `clock_started` must precede the supplied fresh DB-clock read.
+    pub fn bind_deadline(
+        &self,
+        tx: &mut kn_db::TenantTx<'_>,
+        now: Timestamp,
+        clock_started: Instant,
+    ) -> Result<(), Error> {
+        bind_lease(tx, self.expires_at, self.deadline, now, clock_started)
+    }
+
+    /// B must still be inside the original bounded receipt observation.
+    pub fn current(&self, now: Timestamp) -> bool {
+        now < self.expires_at && Instant::now() < self.deadline
+    }
+    /// Every event identity/provenance member must equal the actual source-commit receipt.
+    pub fn matches(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        operation: Uuid,
+        generation: &str,
+        origin: Origin,
+        initiator: &Initiator,
+    ) -> bool {
+        self.tenant == tenant
+            && self.user == user
+            && self.operation == operation
+            && self.generation.as_str() == generation
+            && self.origin == origin
+            && self.initiator == *initiator
+    }
+}
+fn creation(bytes: &[u8], request: &CreationRequest, deadline: Instant) -> Result<CreationReceipt, Error> {
+    let raw: RawCreation = serde_json::from_slice(bytes).map_err(|_| Error::Unavailable)?;
+    if raw.schema_version != 1
+        || raw.request_id != request.request_id
+        || raw.tenant_id != request.tenant_id
+        || raw.user_id != request.user_id
+        || raw.operation_id != request.operation_id
+        || !raw.initiator.valid()
+        || Instant::now() >= deadline
+    {
+        return Err(Error::Unavailable);
+    }
+    let generation = Generation::parse(&raw.subject_generation, raw.tenant_id, raw.user_id)?;
+    let (_, expires_at) = times(&raw.observed_at, &raw.expires_at)?;
+    Ok(CreationReceipt {
+        tenant: raw.tenant_id,
+        user: raw.user_id,
+        operation: raw.operation_id,
+        generation,
+        origin: raw.origin,
+        initiator: raw.initiator,
+        expires_at,
+        deadline,
+    })
+}
+
+/// Strong source identity supplied by the authoritative settings reader, never a cache hash.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
+pub enum PolicySource {
+    /// Tenant override.
+    Tenant {
+        /// Resource UUID.
+        id: Uuid,
+        /// Strong ETag.
+        etag: String,
+    },
+    /// Tier override (password rules only).
+    Tier {
+        /// Resource UUID.
+        id: Uuid,
+        /// Strong ETag.
+        etag: String,
+        /// Tier identity.
+        #[serde(rename = "scopeId")]
+        scope_id: Uuid,
+    },
+    /// Platform override.
+    Platform {
+        /// Resource UUID.
+        id: Uuid,
+        /// Strong ETag.
+        etag: String,
+    },
+    /// Immutable packaged default evidence.
+    PackagedDefault {
+        /// Definition key.
+        key: String,
+        /// Package/catalog version.
+        #[serde(rename = "catalogVersion")]
+        catalog_version: String,
+        /// Exact definition hash.
+        #[serde(rename = "definitionHash")]
+        definition_hash: String,
+        /// Admitted value.
+        value: Value,
+    },
+    /// The approved first-admin policy, independent of the ordinary boolean.
+    FirstAdminIndependent {
+        /// Closed policy version.
+        #[serde(rename = "policyVersion")]
+        policy_version: u8,
+        /// Must be true.
+        value: bool,
+    },
+}
+impl PolicySource {
+    fn valid(&self, key: &str, value: &Value) -> bool {
+        let strong = |id: &Uuid, etag: &str| {
+            !id.is_nil()
+                && etag.len() <= 256
+                && etag.len() >= 3
+                && etag.starts_with('"')
+                && etag.ends_with('"')
+                && !etag[1..etag.len() - 1].contains(['"', '\r', '\n'])
+        };
+        match self {
+            Self::Tenant { id, etag } | Self::Platform { id, etag } => strong(id, etag),
+            Self::Tier { id, etag, scope_id } => strong(id, etag) && !scope_id.is_nil(),
+            Self::PackagedDefault {
+                key: own,
+                catalog_version,
+                definition_hash,
+                value: own_value,
+            } => {
+                own == key
+                    && !catalog_version.is_empty()
+                    && catalog_version.len() <= 100
+                    && hash(definition_hash)
+                    && own_value == value
+            }
+            Self::FirstAdminIndependent { policy_version, value } => *policy_version == 1 && *value,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PolicyRequest {
+    schema_version: u8,
+    request_id: Uuid,
+    tenant_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<Origin>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawAutomatic {
+    schema_version: u8,
+    request_id: Uuid,
+    tenant_id: Uuid,
+    origin: Origin,
+    value: bool,
+    source: PolicySource,
+    observed_at: String,
+    expires_at: String,
+}
+/// Bounded immutable automatic policy P, including its actual source revision/default identity.
+#[derive(Debug)]
+pub struct AutomaticPolicy {
+    tenant: Uuid,
+    origin: Origin,
+    /// Actual admitted boolean.
+    value: bool,
+    /// Actual admitted source.
+    source: PolicySource,
+    expires_at: Timestamp,
+    deadline: Instant,
+}
+impl AutomaticPolicy {
+    /// Narrows the actual SQL transaction/commit budget to both this Core lease and the
+    /// original request deadline. `clock_started` must precede the supplied fresh DB-clock read.
+    pub fn bind_deadline(
+        &self,
+        tx: &mut kn_db::TenantTx<'_>,
+        now: Timestamp,
+        clock_started: Instant,
+    ) -> Result<(), Error> {
+        bind_lease(tx, self.expires_at, self.deadline, now, clock_started)
+    }
+
+    /// The actual admitted value; callers cannot mutate the observation.
+    pub fn value(&self) -> bool {
+        self.value
+    }
+
+    /// Freshness checked at B; later configuration edits do not retroactively change P.
+    pub fn current(&self, tenant: Uuid, origin: Origin, now: Timestamp) -> bool {
+        self.tenant == tenant && self.origin == origin && now < self.expires_at && Instant::now() < self.deadline
+    }
+    /// Durable nonsecret evidence of the policy actually admitted.
+    pub fn receipt(&self) -> Value {
+        serde_json::json!({"value":self.value,"source":self.source})
+    }
+    /// Public ordinary setting evidence; first-admin independence is retained privately.
+    pub fn public_receipt(&self) -> Option<Value> {
+        public_automatic_value(self.value, &self.source)
+    }
+}
+fn public_automatic_value(value: bool, source: &PolicySource) -> Option<Value> {
+    match source {
+        PolicySource::Tenant { id, etag } => {
+            Some(serde_json::json!({"scope":"tenant","id":id,"etag":etag,"value":value}))
+        }
+        PolicySource::Platform { id, etag } => {
+            Some(serde_json::json!({"scope":"platform","id":id,"etag":etag,"value":value}))
+        }
+        PolicySource::PackagedDefault {
+            key,
+            catalog_version,
+            definition_hash,
+            ..
+        } => Some(
+            serde_json::json!({"scope":"default","key":key,"catalogVersion":catalog_version,"definitionHash":definition_hash,"value":value}),
+        ),
+        _ => None,
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredAutomaticEvidence {
+    value: bool,
+    source: PolicySource,
+}
+/// Renders immutable historical P evidence only; it creates NO current policy authority.
+/// First-admin independence is private and never fabricated as an ordinary setting source.
+pub fn render_automatic_evidence(stored: &Value, origin: Origin) -> Result<Option<Value>, Error> {
+    let evidence: StoredAutomaticEvidence = serde_json::from_value(stored.clone()).map_err(|_| Error::Unavailable)?;
+    let independent = matches!(evidence.source, PolicySource::FirstAdminIndependent { .. });
+    if independent != (origin == Origin::RuntimeFirstAdmin)
+        || matches!(evidence.source, PolicySource::Tier { .. })
+        || ((independent || matches!(evidence.source, PolicySource::PackagedDefault { .. })) && !evidence.value)
+        || !evidence
+            .source
+            .valid("identity.auto-invite-on-create", &Value::Bool(evidence.value))
+    {
+        return Err(Error::Unavailable);
+    }
+    Ok(public_automatic_value(evidence.value, &evidence.source))
+}
+fn automatic(bytes: &[u8], request: &PolicyRequest, deadline: Instant) -> Result<AutomaticPolicy, Error> {
+    let raw: RawAutomatic = serde_json::from_slice(bytes).map_err(|_| Error::Unavailable)?;
+    let origin = request.origin.ok_or(Error::Unavailable)?;
+    let independent = matches!(raw.source, PolicySource::FirstAdminIndependent { .. });
+    if raw.schema_version != 1
+        || raw.request_id != request.request_id
+        || raw.tenant_id != request.tenant_id
+        || raw.origin != origin
+        || independent != (origin == Origin::RuntimeFirstAdmin)
+        || (independent && !raw.value)
+        || matches!(raw.source, PolicySource::Tier { .. })
+        || (matches!(raw.source, PolicySource::PackagedDefault { .. }) && !raw.value)
+        || !raw
+            .source
+            .valid("identity.auto-invite-on-create", &Value::Bool(raw.value))
+        || Instant::now() >= deadline
+    {
+        return Err(Error::Unavailable);
+    }
+    let (_, expires_at) = times(&raw.observed_at, &raw.expires_at)?;
+    Ok(AutomaticPolicy {
+        tenant: raw.tenant_id,
+        origin,
+        value: raw.value,
+        source: raw.source,
+        expires_at,
+        deadline,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Costs {
+    memory_kib: u32,
+    iterations: u32,
+    parallelism: u32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PasswordValues {
+    #[serde(rename = "identity.password.min-length")]
+    min: u32,
+    #[serde(rename = "identity.password.max-length")]
+    max: u32,
+    #[serde(rename = "identity.password.dictionary-check")]
+    dictionary: bool,
+    #[serde(rename = "identity.password.personal-data-check")]
+    personal: bool,
+    #[serde(rename = "identity.password.argon2")]
+    costs: Costs,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PasswordSources {
+    #[serde(rename = "identity.password.min-length")]
+    min: PolicySource,
+    #[serde(rename = "identity.password.max-length")]
+    max: PolicySource,
+    #[serde(rename = "identity.password.dictionary-check")]
+    dictionary: PolicySource,
+    #[serde(rename = "identity.password.personal-data-check")]
+    personal: PolicySource,
+    #[serde(rename = "identity.password.argon2")]
+    costs: PolicySource,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawPassword {
+    schema_version: u8,
+    request_id: Uuid,
+    tenant_id: Uuid,
+    values: PasswordValues,
+    sources: PasswordSources,
+    observed_at: String,
+    expires_at: String,
+}
+/// The authoritative target password rules admitted before hashing, with no fallback defaults.
+pub struct PasswordPolicy {
+    tenant: Uuid,
+    values: PasswordValues,
+    expires_at: Timestamp,
+    deadline: Instant,
+}
+impl PasswordPolicy {
+    /// Remaining original/P lease budget for the entire final phase, including remote KV.
+    pub fn effective_deadline(&self, now: Timestamp, clock_started: Instant) -> Result<Instant, Error> {
+        lease_deadline(self.expires_at, self.deadline, now, clock_started)
+    }
+
+    /// Narrows the actual SQL transaction/commit budget to both this Core lease and the
+    /// original request deadline. `clock_started` must precede the supplied fresh DB-clock read.
+    pub fn bind_deadline(
+        &self,
+        tx: &mut kn_db::TenantTx<'_>,
+        now: Timestamp,
+        clock_started: Instant,
+    ) -> Result<(), Error> {
+        bind_lease(tx, self.expires_at, self.deadline, now, clock_started)
+    }
+
+    /// Policy expiry is checked after hashing and lock waits at the final B.
+    pub fn current(&self, tenant: Uuid, now: Timestamp) -> bool {
+        self.tenant == tenant && now < self.expires_at && Instant::now() < self.deadline
+    }
+    /// Exact admitted target password rules.
+    pub fn rules(&self) -> crate::password::policy::Rules {
+        crate::password::policy::Rules {
+            min_length: self.values.min as usize,
+            max_length: self.values.max as usize,
+            dictionary_check: self.values.dictionary,
+            personal_data_check: self.values.personal,
+        }
+    }
+    /// Exact admitted Argon2id work parameters.
+    pub fn argon2(&self) -> crate::settings::Argon2Params {
+        crate::settings::Argon2Params {
+            memory_kib: self.values.costs.memory_kib,
+            iterations: self.values.costs.iterations,
+            parallelism: self.values.costs.parallelism,
+        }
+    }
+}
+fn password(bytes: &[u8], request: &PolicyRequest, deadline: Instant) -> Result<PasswordPolicy, Error> {
+    let raw: RawPassword = serde_json::from_slice(bytes).map_err(|_| Error::Unavailable)?;
+    let values = serde_json::from_slice::<Value>(bytes).map_err(|_| Error::Unavailable)?;
+    let keys = [
+        "identity.password.min-length",
+        "identity.password.max-length",
+        "identity.password.dictionary-check",
+        "identity.password.personal-data-check",
+        "identity.password.argon2",
+    ];
+    if raw.schema_version != 1
+        || raw.request_id != request.request_id
+        || raw.tenant_id != request.tenant_id
+        || Instant::now() >= deadline
+        || !(12..=64).contains(&raw.values.min)
+        || !(64..=128).contains(&raw.values.max)
+        || !(19456..=1048576).contains(&raw.values.costs.memory_kib)
+        || !(2..=10).contains(&raw.values.costs.iterations)
+        || !(1..=8).contains(&raw.values.costs.parallelism)
+    {
+        return Err(Error::Unavailable);
+    }
+    for (key, source) in keys.into_iter().zip([
+        &raw.sources.min,
+        &raw.sources.max,
+        &raw.sources.dictionary,
+        &raw.sources.personal,
+        &raw.sources.costs,
+    ]) {
+        if matches!(source, PolicySource::FirstAdminIndependent { .. })
+            || (key == keys[4] && matches!(source, PolicySource::Tenant { .. } | PolicySource::Tier { .. }))
+            || !source.valid(key, &values["values"][key])
+        {
+            return Err(Error::Unavailable);
+        }
+    }
+    let (_, expires_at) = times(&raw.observed_at, &raw.expires_at)?;
+    Ok(PasswordPolicy {
+        tenant: raw.tenant_id,
+        values: raw.values,
+        expires_at,
+        deadline,
+    })
+}
+
+async fn post(
+    core: &HttpCore,
+    route: &'static str,
+    request: &impl Serialize,
+    deadline: Instant,
+) -> Result<Vec<u8>, Error> {
+    let body = serde_json::to_vec(request).map_err(|_| Error::Unavailable)?;
+    let timeout = deadline
+        .checked_duration_since(Instant::now())
+        .ok_or(Error::Unavailable)?
+        .min(core.timeout.get());
+    let call = async {
+        let mut response = core
+            .client
+            .post(core.base.join(route).map_err(|_| Error::Unavailable)?)
+            .header("authorization", format!("Bearer {}", core.token.expose()))
+            .header("content-type", "application/json")
+            .header("cache-control", "no-store")
+            .body(body)
+            .send()
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        match response.status().as_u16() {
+            200 => {}
+            401 => return Err(Error::Unauthorized),
+            403 => return Err(Error::Forbidden),
+            404 => return Err(Error::NotFound),
+            _ => return Err(Error::Unavailable),
+        }
+        if response
+            .content_length()
+            .is_some_and(|size| size > MAX_OBSERVATION_BYTES as u64)
+        {
+            return Err(Error::Unavailable);
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| Error::Unavailable)? {
+            if chunk.len() > MAX_OBSERVATION_BYTES.saturating_sub(bytes.len()) {
+                return Err(Error::Unavailable);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    };
+    tokio::time::timeout(timeout, call)
+        .await
+        .map_err(|_| Error::Unavailable)?
+}
+
+/// Invokes strict current caller admission, outside every target transaction/lock.
+pub async fn admit(core: &HttpCore, request: AdmissionRequest, deadline: Instant) -> Result<CallerAdmission, Error> {
+    let deadline = deadline.min(Instant::now() + MAX_OBSERVATION_TTL);
+    let bytes = post(core, ADMISSIONS, &request, deadline).await?;
+    admission(&bytes, request, deadline)
+}
+/// Invokes protected subject observation before entering final B.
+pub async fn observe(
+    core: &HttpCore,
+    tenant: Uuid,
+    user: Uuid,
+    deadline: Instant,
+) -> Result<SubjectObservation, Error> {
+    let deadline = deadline.min(Instant::now() + MAX_OBSERVATION_TTL);
+    if tenant.is_nil() || user.is_nil() {
+        return Err(Error::Unavailable);
+    }
+    let request = SubjectRequest {
+        schema_version: 1,
+        request_id: Uuid::new_v4(),
+        tenant_id: tenant,
+        user_id: user,
+    };
+    subject(&post(core, SUBJECTS, &request, deadline).await?, &request, deadline)
+}
+/// Resolves one current automatic policy P without using Identity's fallback settings cache.
+pub async fn automatic_policy(
+    core: &HttpCore,
+    tenant: Uuid,
+    origin: Origin,
+    deadline: Instant,
+) -> Result<AutomaticPolicy, Error> {
+    let deadline = deadline.min(Instant::now() + MAX_OBSERVATION_TTL);
+    let request = PolicyRequest {
+        schema_version: 1,
+        request_id: Uuid::new_v4(),
+        tenant_id: tenant,
+        origin: Some(origin),
+    };
+    automatic(
+        &post(core, AUTOMATIC_POLICY, &request, deadline).await?,
+        &request,
+        deadline,
+    )
+}
+/// Resolves the exact target password rules before policy checking/hashing.
+pub async fn password_policy(core: &HttpCore, tenant: Uuid, deadline: Instant) -> Result<PasswordPolicy, Error> {
+    let deadline = deadline.min(Instant::now() + MAX_OBSERVATION_TTL);
+    let request = PolicyRequest {
+        schema_version: 1,
+        request_id: Uuid::new_v4(),
+        tenant_id: tenant,
+        origin: None,
+    };
+    password(
+        &post(core, PASSWORD_POLICY, &request, deadline).await?,
+        &request,
+        deadline,
+    )
+}
+
+/// Reads the authoritative immutable Core creation receipt outside every target lock.
+pub async fn creation_receipt(
+    core: &HttpCore,
+    tenant: Uuid,
+    user: Uuid,
+    operation: Uuid,
+    deadline: Instant,
+) -> Result<CreationReceipt, Error> {
+    let deadline = deadline.min(Instant::now() + MAX_OBSERVATION_TTL);
+    if tenant.is_nil() || user.is_nil() || operation.is_nil() {
+        return Err(Error::Unavailable);
+    }
+    let request = CreationRequest {
+        schema_version: 1,
+        request_id: Uuid::new_v4(),
+        tenant_id: tenant,
+        user_id: user,
+        operation_id: operation,
+    };
+    creation(
+        &post(core, CREATION_RECEIPTS, &request, deadline).await?,
+        &request,
+        deadline,
+    )
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+pub(super) fn route_test_admission() -> AdmissionRequest {
+    tests::request()
+}
+
+#[cfg(test)]
+pub(crate) mod testing;

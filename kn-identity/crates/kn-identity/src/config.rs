@@ -29,6 +29,8 @@ pub const JWK_SET: &str = "JWK_SET";
 pub const HASH_KEY: &str = "KN_IDENTITY_HASH_KEY";
 /// Core's internal address.
 pub const CORE_URL: &str = "KN_CORE_URL";
+/// Notify private intake address, distinct from Edge's public KN_NOTIFY_URL.
+pub const NOTIFY_INTERNAL_URL: &str = "KN_NOTIFY_INTERNAL_URL";
 /// The internal listener's port (`GET /internal/jwks` only).
 pub const INTERNAL_PORT: &str = "KN_IDENTITY_INTERNAL_PORT";
 /// The direct-login opt-in.
@@ -77,6 +79,13 @@ pub const VARS: ServiceVars = ServiceVars {
             default: None,
             secret: false,
             format: "http:// or https:// URL; in kn, unset = core's loopback listener",
+        },
+        VarSpec {
+            name: NOTIFY_INTERNAL_URL,
+            required: true,
+            default: None,
+            secret: false,
+            format: "private http:// or https:// URL; in kn, supplied owned Notify loopback",
         },
         VarSpec {
             name: INTERNAL_PORT,
@@ -226,6 +235,8 @@ pub struct IdentityConfig {
     pub hash_key: Secret<Vec<u8>>,
     /// `KN_CORE_URL`; in the all-in-one binary `main()` sets core's loopback address.
     pub core_url: Url,
+    /// `KN_NOTIFY_INTERNAL_URL`; combined topology supplies its owned private loopback.
+    pub notify_internal_url: Url,
     /// `KN_IDENTITY_INTERNAL_PORT`; `None` runs no internal listener (all-in-one only).
     pub internal_port: Option<u16>,
     /// `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`.
@@ -319,10 +330,15 @@ pub fn issuer_from(vars: &BTreeMap<String, String>) -> Result<IssuerBase, Config
 impl IdentityConfig {
     /// [`IdentityConfig::from_vars`] on the process environment; a variable of [`VARS`] that is
     /// not UTF-8 is reported as such, in place of any other problem of that variable.
-    pub fn from_env(topology: Topology, server_port: u16, core_loopback: Option<Url>) -> Result<Self, ConfigErrors> {
+    pub fn from_env(
+        topology: Topology,
+        server_port: u16,
+        core_loopback: Option<Url>,
+        notify_loopback: Option<Url>,
+    ) -> Result<Self, ConfigErrors> {
         let vars: BTreeMap<String, String> = env_vars().into_iter().collect();
         let encoding = not_utf8();
-        match Self::from_vars(&vars, topology, server_port, core_loopback) {
+        match Self::from_vars(&vars, topology, server_port, core_loopback, notify_loopback) {
             Ok(config) if encoding.is_empty() => Ok(config),
             Ok(_) => Err(ConfigErrors(encoding)),
             Err(ConfigErrors(mut errors)) => {
@@ -342,6 +358,7 @@ impl IdentityConfig {
         topology: Topology,
         server_port: u16,
         core_loopback: Option<Url>,
+        notify_loopback: Option<Url>,
     ) -> Result<Self, ConfigErrors> {
         let mut errors = Vec::new();
         let issuer = match raw(vars, ISSUER_URI) {
@@ -381,6 +398,41 @@ impl IdentityConfig {
                 None
             }
         };
+        let notify_internal_url = match (raw(vars, NOTIFY_INTERNAL_URL), topology, notify_loopback) {
+            (None, Topology::AllInOne, Some(url)) => Some(url),
+            (Some(value), Topology::Split, _) => match Url::parse(value) {
+                Ok(url)
+                    if matches!(url.scheme(), "http" | "https")
+                        && url.host_str().is_some()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && url.query().is_none()
+                        && url.fragment().is_none() =>
+                {
+                    Some(url)
+                }
+                _ => {
+                    error(
+                        &mut errors,
+                        NOTIFY_INTERNAL_URL,
+                        "must be a private http:// or https:// URL without userinfo, query or fragment",
+                    );
+                    None
+                }
+            },
+            (Some(_), Topology::AllInOne, _) => {
+                error(
+                    &mut errors,
+                    NOTIFY_INTERNAL_URL,
+                    "combined topology owns the private Notify loopback",
+                );
+                None
+            }
+            _ => {
+                error(&mut errors, NOTIFY_INTERNAL_URL, "is required");
+                None
+            }
+        };
         let internal_port = match (raw(vars, INTERNAL_PORT), topology) {
             (Some(v), _) => match v.parse::<u16>() {
                 Ok(0) => {
@@ -411,12 +463,21 @@ impl IdentityConfig {
                 None
             }
         };
-        match (issuer, keys, hash_key, core_url, internal_port, direct_login_allowed) {
+        match (
+            issuer,
+            keys,
+            hash_key,
+            core_url,
+            notify_internal_url,
+            internal_port,
+            direct_login_allowed,
+        ) {
             (
                 Some(issuer),
                 Some(keys),
                 Some(hash_key),
                 Some(core_url),
+                Some(notify_internal_url),
                 Some(internal_port),
                 Some(direct_login_allowed),
             ) if errors.is_empty() => Ok(Self {
@@ -424,6 +485,7 @@ impl IdentityConfig {
                 keys: Arc::new(keys),
                 hash_key: Secret::new(hash_key),
                 core_url,
+                notify_internal_url,
                 internal_port,
                 direct_login_allowed,
             }),
@@ -438,7 +500,7 @@ impl IdentityConfig {
 pub fn read_split() -> Result<(Bootstrap, IdentityConfig), ExitCode> {
     let bootstrap = Bootstrap::from_env_with(&[VARS]);
     let port = bootstrap.as_ref().map_or(8080, |b| b.server_port);
-    let identity = IdentityConfig::from_env(Topology::Split, port, None);
+    let identity = IdentityConfig::from_env(Topology::Split, port, None, None);
     match (bootstrap, identity) {
         (Ok(b), Ok(i)) => Ok((b, i)),
         (b, i) => {
@@ -483,13 +545,24 @@ mod tests {
             (JWK_SET, jwk_set()),
             (HASH_KEY, URL_SAFE_NO_PAD.encode([7_u8; 32])),
             (CORE_URL, "http://core.internal:8080".to_owned()),
+            (NOTIFY_INTERNAL_URL, "http://notify.internal:8081".to_owned()),
             (INTERNAL_PORT, "8081".to_owned()),
         ]
     }
 
     fn read(pairs: Vec<(&'static str, String)>, topology: Topology) -> Result<IdentityConfig, ConfigErrors> {
-        let map = pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
-        IdentityConfig::from_vars(&map, topology, 8080, Some(Url::parse("http://127.0.0.1:8080").unwrap()))
+        let map = pairs
+            .into_iter()
+            .filter(|(key, _)| topology != Topology::AllInOne || *key != NOTIFY_INTERNAL_URL)
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect();
+        IdentityConfig::from_vars(
+            &map,
+            topology,
+            8080,
+            Some(Url::parse("http://127.0.0.1:8080").unwrap()),
+            Some(Url::parse("http://127.0.0.1:8080").unwrap()),
+        )
     }
 
     fn problems(result: Result<IdentityConfig, ConfigErrors>) -> Vec<String> {
@@ -532,6 +605,38 @@ mod tests {
         let config = read(base_vars(), Topology::Split).unwrap();
         assert_eq!(config.internal_port, Some(8081));
         assert!(!config.direct_login_allowed);
+    }
+
+    #[test]
+    fn notify_private_locator_is_required_and_combined_owns_its_loopback() {
+        let mut map: BTreeMap<String, String> = base_vars().into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        let parsed = IdentityConfig::from_vars(&map, Topology::Split, 8080, None, None).unwrap();
+        assert_eq!(parsed.notify_internal_url.as_str(), "http://notify.internal:8081/");
+        assert!(
+            IdentityConfig::from_vars(
+                &map,
+                Topology::AllInOne,
+                8080,
+                None,
+                Some(Url::parse("http://127.0.0.1:8080").unwrap())
+            )
+            .is_err()
+        );
+        map.remove(NOTIFY_INTERNAL_URL);
+        assert_eq!(
+            problems(IdentityConfig::from_vars(&map, Topology::Split, 8080, None, None)),
+            [NOTIFY_INTERNAL_URL]
+        );
+        let loopback = Url::parse("http://127.0.0.1:8080").unwrap();
+        let parsed = IdentityConfig::from_vars(
+            &map,
+            Topology::AllInOne,
+            8080,
+            Some(loopback.clone()),
+            Some(loopback.clone()),
+        )
+        .unwrap();
+        assert_eq!(parsed.notify_internal_url, loopback);
     }
 
     #[test]
@@ -587,6 +692,7 @@ mod tests {
                 JWK_SET,
                 HASH_KEY,
                 CORE_URL,
+                NOTIFY_INTERNAL_URL,
                 INTERNAL_PORT,
                 DIRECT_LOGIN_ALLOWED,
                 BOOTSTRAP_TENANT_SLUG,
@@ -598,7 +704,17 @@ mod tests {
         let secrets: Vec<&str> = VARS.vars.iter().filter(|v| v.secret).map(|v| v.name).collect();
         assert_eq!(secrets, [JWK_SET, HASH_KEY, BOOTSTRAP_ADMIN_PASSWORD]);
         let required: Vec<&str> = VARS.vars.iter().filter(|v| v.required).map(|v| v.name).collect();
-        assert_eq!(required, [ISSUER_URI, JWK_SET, HASH_KEY, CORE_URL, INTERNAL_PORT]);
+        assert_eq!(
+            required,
+            [
+                ISSUER_URI,
+                JWK_SET,
+                HASH_KEY,
+                CORE_URL,
+                NOTIFY_INTERNAL_URL,
+                INTERNAL_PORT
+            ]
+        );
         // Each required name is refused when missing, as the declaration says.
         for name in required {
             let pairs = base_vars().into_iter().filter(|(k, _)| *k != name).collect();
@@ -613,14 +729,23 @@ mod tests {
     fn kn_config_accepts_only_the_declared_names() {
         let map = full_env();
         assert!(Bootstrap::from_vars_with(map.clone(), &[VARS]).is_ok());
-        assert!(IdentityConfig::from_vars(&map, Topology::Split, 8080, None).is_ok());
+        assert!(IdentityConfig::from_vars(&map, Topology::Split, 8080, None, None).is_ok());
         let undeclared: Vec<String> = Bootstrap::from_vars(map.clone())
             .unwrap_err()
             .0
             .into_iter()
             .map(|e| e.variable)
             .collect();
-        assert_eq!(undeclared, [CORE_URL, DIRECT_LOGIN_ALLOWED, HASH_KEY, INTERNAL_PORT]);
+        assert_eq!(
+            undeclared,
+            [
+                CORE_URL,
+                DIRECT_LOGIN_ALLOWED,
+                HASH_KEY,
+                INTERNAL_PORT,
+                NOTIFY_INTERNAL_URL
+            ]
+        );
         let mut typo = map;
         typo.insert("KN_IDENTITY_HASH_KEYS".to_owned(), "x".to_owned());
         let refused: Vec<String> = Bootstrap::from_vars_with(typo, &[VARS])
@@ -694,7 +819,7 @@ mod tests {
                 assert!(kn_config::DatabaseBootstrap::from_env().is_err(), "undeclared, refused");
             }
             Ok("not-utf8") => {
-                let errors = IdentityConfig::from_env(Topology::AllInOne, 8080, None).unwrap_err();
+                let errors = IdentityConfig::from_env(Topology::Split, 8080, None, None).unwrap_err();
                 let named: Vec<(String, String)> = errors.0.into_iter().map(|e| (e.variable, e.problem)).collect();
                 assert_eq!(named, [(CORE_URL.to_owned(), "is not valid UTF-8".to_owned())]);
             }

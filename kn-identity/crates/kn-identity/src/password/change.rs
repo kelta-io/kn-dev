@@ -162,8 +162,6 @@ enum Refused {
 struct Caller {
     grant: LiveGrant,
     user: uuid::Uuid,
-    email: String,
-    display_name: String,
 }
 
 /// Authentication (spec p1/09b → Password change (self-service), contract `changePassword`).
@@ -203,8 +201,6 @@ async fn authenticate(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap) ->
     Ok(Caller {
         grant,
         user: user.user_id,
-        email: user.email,
-        display_name: user.display_name,
     })
 }
 
@@ -256,6 +252,24 @@ async fn run(
     answers: &Answers<'_>,
     started: Instant,
 ) -> Response {
+    let deadline = started + state.settings.platform().delivery().decision_deadline;
+    tokio::time::timeout_at(
+        deadline,
+        run_bounded(state, ctx, headers, body, answers, started, deadline),
+    )
+    .await
+    .unwrap_or_else(|_| answers.unavailable(false))
+}
+
+async fn run_bounded(
+    state: &Identity,
+    ctx: &TenantCtx,
+    headers: &HeaderMap,
+    body: String,
+    answers: &Answers<'_>,
+    started: Instant,
+    deadline: Instant,
+) -> Response {
     let caller = match authenticate(state, ctx, headers).await {
         Ok(caller) => caller,
         Err(Refused::Unauthorized) => return answers.unauthorized(),
@@ -272,6 +286,17 @@ async fn run(
     };
     let Ok(values) = state.settings.tenant(tenant_id).await else {
         return answers.unavailable(false);
+    };
+    let admitted = match state.core.password_policy(ctx.id(), deadline).await {
+        Ok(value) => value,
+        Err(_) => return answers.unavailable(false),
+    };
+    // Observed before the credential check and the hash, outside every lock: the final fence
+    // compares it with the committed user and tenant epochs, so a lifecycle change (and its
+    // reversal) that commits while the hash runs is refused instead of admitted (spec p2/17).
+    let observed = match state.core.security_subject(ctx.id(), caller.user, deadline).await {
+        Ok(value) => value,
+        Err(_) => return answers.unavailable(false),
     };
     let reused = new.expose() == current.expose();
     let matched = match check_credential(state, &scope, &values, Some(caller.user), current).await {
@@ -296,17 +321,16 @@ async fn run(
         refused(ctx, caller.user, "reused");
         return answers.validation(&[PASSWORD_REUSED.to_owned()]);
     }
-    let violations = policy::violations(
-        &values.password_rules(),
-        new.expose(),
-        &caller.email,
-        &caller.display_name,
-    );
+    let violations = policy::violations(&admitted.rules(), new.expose(), "", "");
     if !violations.is_empty() {
         refused(ctx, caller.user, "rule");
         return answers.validation(&violations);
     }
-    let hashed = match state.hasher.hash(new, values.argon2(), values.hash_queue()).await {
+    let hashed = match state
+        .hasher
+        .hash(new.clone(), admitted.argon2(), values.hash_queue())
+        .await
+    {
         Ok(Some(hash)) => hash,
         Ok(None) => return answers.unavailable(false),
         Err(_) => return answers.unavailable(true),
@@ -317,41 +341,85 @@ async fn run(
             .begin_tenant(&scope)
             .await
             .map_err(|_| Unchanged::Unavailable)?;
-        let lock = sql::lock_user(&mut tx, caller.user)
+        let lock = crate::delivery::fence::lock(&mut tx, caller.user, deadline)
             .await
             .map_err(|_| Unchanged::Unavailable)?;
-        // The caller's grant again, under the lock: a revoke (end-session, a sweep, another
-        // change) that committed since authentication ends this request with `401`.
-        if !sql::grant_is_live(&mut tx, &lock, caller.grant.id)
+        let current = crate::delivery::fence::target(&mut tx, &lock, &observed, deadline)
             .await
-            .map_err(|_| Unchanged::Unavailable)?
-        {
+            .map_err(|e| match e {
+                crate::delivery::fence::Error::Replan => Unchanged::Unauthorized,
+                crate::delivery::fence::Error::Unavailable => Unchanged::Unavailable,
+            })?
+            .ok_or(Unchanged::Unauthorized)?;
+        if !current.active_password_user() {
             return Err(Unchanged::Unauthorized);
         }
-        let credential = &matched.credential;
-        let written = sql::change_password(&mut tx, &lock, credential.id, &credential.password_hash, &hashed)
-            .await
+        if !admitted.current(ctx.id(), current.now) {
+            return Err(Unchanged::Unavailable);
+        }
+        admitted
+            .bind_deadline(&mut tx, current.now, current.clock_started)
             .map_err(|_| Unchanged::Unavailable)?;
-        if !written {
+        if !policy::violations(
+            &admitted.rules(),
+            new.expose(),
+            &current.row.email,
+            &current.row.display_name,
+        )
+        .is_empty()
+        {
             return Err(Unchanged::Conflict);
         }
-        let mut revocations = Revocations::new();
-        revocations
-            .revoke(
-                &state.outbox,
+        let effective = admitted
+            .effective_deadline(current.now, current.clock_started)
+            .map_err(|_| Unchanged::Unavailable)?
+            .min(current.deadline);
+        tokio::time::timeout_at(effective, async {
+            // The caller's grant again, under the lock: a revoke (end-session, a sweep, another
+            // change) that committed since authentication ends this request with `401`.
+            if !sql::grant_is_live(&mut tx, &lock, caller.grant.id)
+                .await
+                .map_err(|_| Unchanged::Unavailable)?
+            {
+                return Err(Unchanged::Unauthorized);
+            }
+            let credential = &matched.credential;
+            let written = sql::change_password(&mut tx, &lock, credential.id, &credential.password_hash, &hashed)
+                .await
+                .map_err(|_| Unchanged::Unavailable)?;
+            if !written {
+                return Err(Unchanged::Conflict);
+            }
+            let changed_at = sql::fresh_now(&mut tx).await.map_err(|_| Unchanged::Unavailable)?;
+            let notice = crate::delivery::notices::enqueue(
+                state,
                 &mut tx,
                 &lock,
-                Selector::UserExcept(caller.grant.id),
-                Reason::PasswordChange,
+                &current,
+                crate::delivery::notices::Transition::PasswordChanged(changed_at),
             )
             .await
             .map_err(|_| Unchanged::Unavailable)?;
-        let sessions = end_sessions(state, &tx, &lock).await.ok_or(Unchanged::Unavailable)?;
-        let grants = revocations
-            .commit(&state.outbox, tx)
-            .await
-            .map_err(|_| Unchanged::Unavailable)?;
-        Ok((grants.len(), sessions))
+            let mut revocations = Revocations::new();
+            revocations
+                .revoke(
+                    &state.outbox,
+                    &mut tx,
+                    &lock,
+                    Selector::UserExcept(caller.grant.id),
+                    Reason::PasswordChange,
+                )
+                .await
+                .map_err(|_| Unchanged::Unavailable)?;
+            let sessions = end_sessions(state, &tx, &lock).await.ok_or(Unchanged::Unavailable)?;
+            let grants = revocations
+                .commit_with(&state.outbox, tx, vec![notice])
+                .await
+                .map_err(|_| Unchanged::Unavailable)?;
+            Ok((grants.len(), sessions))
+        })
+        .await
+        .map_err(|_| Unchanged::Unavailable)?
     }
     .await;
     let (grants, sessions) = match changed {

@@ -27,6 +27,7 @@ paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2
 | `keys` | `SigningKeys` (today's `JWK_SET`, RS256 through `aws-lc-rs`), the public set | p1/09a → Keys |
 | `password/*` | `verify` (`{argon2}` argon2id, `{bcrypt}` and bare bcrypt), `policy` (length, `data/common-passwords.txt`, personal data), `Hasher` (the bounded hashing pool, equal work for every failure), `change` (`POST I/auth/password/change`: bearer authentication, JSON:API errors, the guarded write and revocations under the user lock, `201` with a `password-changes` resource), `forced` (the change ticket and `POST I/change-password`) | p1/09a → Passwords; p1/09b → Password change, Forced change at sign-in |
 | `session` | the per-tenant session cookie and its KV record: `touchedAt`, the idle and absolute limits on every read, the touch, the user's session listing, `create` and the unconditional `purge` under the user lock | p1/09a → Sessions; p1/09b → Browser sessions |
+| `delivery` | P2/17 draft runtime: retained work, purpose-bound sealed intents, current A/B commands/manual handoff/work GET/redemption, automatic/dispatch consumer and fair recovery, atomic linkless transition notices; native fault/review and deployed acceptance remain, not Built | p2/17 |
 | `claim` | claim links: the mint route, the claim page, redemption, revocation on `kn.inval.principal.>` and the gap sweep; `run_revocations` (09a's consumer `kn-identity-claim-links`, which now hands each event to `sweeps`) | p1/09a → Claim links |
 | `sweeps` | ending access on status changes: the user rule (`kn.inval.principal.>`), the tenant rule (the durable consumer `kn-identity-tenant-sweep` on `kn.config.tenants.>`, with progress acks, and the tenant part on a `reloaded` delivery), the gap sweep (beside the consumer); one `TenantTx` under each user's lock; a failed user or tenant is counted and left for the next run (`Swept`) | p1/09b → Ending access, Missed events |
 | `direct` | `POST I/auth/direct-login` (test only: `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` and the setting; a flagged credential is `403` `credentials_expired`); `/actuator/info` shows both switches (`identity.directLogin.allowed`, `.enabled`; `wiring::info`) | p1/09a → Direct login, finding 24; p1/09b C17 |
@@ -74,7 +75,7 @@ revocation endpoint, markers and their bound), `locking.md` (the user lock and w
   `claim-link revocations` (restartable: the gap sweep, then the durable consumer on
   `KN_INVAL`: the user rule, then the claim-link rule), `tenant sweep` (restartable: the durable
   consumer `kn-identity-tenant-sweep` on `kn.config.tenants.>`, and the tenant part when the
-  config dispatcher sees a `reloaded` delivery), the `internal listener` (critical, when its
+  config dispatcher sees a `reloaded` delivery), `identity delivery work` (restartable durable consumer plus separately owned fair retained-intent recovery; no automatic expiry for linkless notices), the `internal listener` (critical, when its
   port is set). Shutdown drains NATS, then closes the
   pool.
 - `/actuator/info` carries one entry next to `build`: `identity.directLogin` with `allowed`

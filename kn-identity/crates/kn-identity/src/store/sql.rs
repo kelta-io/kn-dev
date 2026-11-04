@@ -100,6 +100,16 @@ pub async fn now(tx: &mut TenantTx<'_>) -> Result<Timestamp, sqlx::Error> {
     Ok(Timestamp::from_microsecond(micros).unwrap_or(Timestamp::UNIX_EPOCH))
 }
 
+/// Fresh database time after metadata/user lock waits. This deliberately does not change
+/// `now()` semantics used by existing grant/session issuance timestamps.
+pub async fn fresh_now(tx: &mut TenantTx<'_>) -> Result<Timestamp, sqlx::Error> {
+    let micros: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+        .fetch_one(tx.conn())
+        .await?;
+    Timestamp::from_microsecond(micros)
+        .map_err(|_| sqlx::Error::Protocol("invalid fresh identity database clock".into()))
+}
+
 fn ts(micros: Option<i64>) -> Option<Timestamp> {
     micros.and_then(|m| Timestamp::from_microsecond(m).ok())
 }
@@ -207,9 +217,9 @@ pub async fn count_failure(
         "UPDATE identity.password_credential SET \
          failed_attempts = CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_attempts + 1 END, \
          locked_until = CASE WHEN (CASE WHEN locked_until IS NOT NULL THEN 1 ELSE failed_attempts + 1 END) >= $3 \
-             THEN now() + make_interval(secs => $4::double precision) ELSE NULL END, \
-         updated_at = now() \
-         WHERE tenant_id = $1 AND id = $2 AND (locked_until IS NULL OR locked_until <= now())",
+             THEN clock_timestamp() + make_interval(secs => $4::double precision) ELSE NULL END, \
+         updated_at = clock_timestamp() \
+         WHERE tenant_id = $1 AND id = $2 AND (locked_until IS NULL OR locked_until <= clock_timestamp())",
     )
     .bind(tenant)
     .bind(credential)
@@ -269,6 +279,7 @@ pub async fn change_password(
     new: &Secret<String>,
 ) -> Result<bool, sqlx::Error> {
     lock.check(tx)?;
+    credential_fence(tx, lock, false).await?;
     let tenant = tx.tenant().as_uuid();
     let done = sqlx::query(
         "UPDATE identity.password_credential SET password_hash = $4, password_set_at = now(), \
@@ -282,7 +293,15 @@ pub async fn change_password(
     .bind(old.expose())
     .execute(tx.conn())
     .await?;
-    Ok(done.rows_affected() == 1)
+    if done.rows_affected() == 1 {
+        credential_fence(tx, lock, true).await?;
+        crate::delivery::store::cancel_links(tx, lock)
+            .await
+            .map_err(|_| sqlx::Error::Protocol("credential link cancellation unavailable".into()))?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
 }
 
 /// Inserts `user`'s first credential. `Ok(false)` when one exists (`UNIQUE (tenant_id,
@@ -293,6 +312,8 @@ pub async fn insert_credential(
     hash: &Secret<String>,
     force_change: bool,
 ) -> Result<bool, sqlx::Error> {
+    let lock = lock_user(tx, user).await?;
+    credential_fence(tx, &lock, false).await?;
     let tenant = tx.tenant().as_uuid();
     let done = sqlx::query(
         "INSERT INTO identity.password_credential \
@@ -306,18 +327,62 @@ pub async fn insert_credential(
     .bind(force_change)
     .execute(tx.conn())
     .await?;
-    Ok(done.rows_affected() == 1)
+    if done.rows_affected() == 1 {
+        credential_fence(tx, &lock, true).await?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+/// Applies an administrative forced-change mutation under the user lock. Even an already
+/// flagged credential advances the epoch for this distinct committed reset; the caller also
+/// revokes grants/sessions and commits its new purpose-bound link/intent atomically.
+pub async fn force_password_change(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<bool, sqlx::Error> {
+    lock.check(tx)?;
+    credential_fence(tx, lock, false).await?;
+    let done = sqlx::query("UPDATE identity.password_credential SET force_change=true,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2")
+        .bind(tx.tenant().as_uuid()).bind(lock.user()).execute(tx.conn()).await?;
+    if done.rows_affected() == 1 {
+        credential_fence(tx, lock, true).await?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
 }
 
 /// Deletes `user`'s credential (`kn bootstrap --reset-admin-credential`).
 pub async fn delete_credential(tx: &mut TenantTx<'_>, user: Uuid) -> Result<bool, sqlx::Error> {
+    let lock = lock_user(tx, user).await?;
+    credential_fence(tx, &lock, false).await?;
     let tenant = tx.tenant().as_uuid();
     let done = sqlx::query("DELETE FROM identity.password_credential WHERE tenant_id = $1 AND user_id = $2")
         .bind(tenant)
         .bind(user)
         .execute(tx.conn())
         .await?;
-    Ok(done.rows_affected() == 1)
+    if done.rows_affected() == 1 {
+        credential_fence(tx, &lock, true).await?;
+        crate::delivery::store::cancel_links(tx, &lock)
+            .await
+            .map_err(|_| sqlx::Error::Protocol("credential link cancellation unavailable".into()))?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+// Every establishment/replacement/reset shares one monotone credential fence. Rehash and
+// failed attempts deliberately do not call this helper. Sanitized errors contain no row data.
+async fn credential_fence(tx: &mut TenantTx<'_>, lock: &UserLock, advance: bool) -> Result<(), sqlx::Error> {
+    let result = if advance {
+        crate::delivery::store::advance_credential(tx, lock).await
+    } else {
+        crate::delivery::store::credential_epoch(tx, lock).await
+    };
+    result
+        .map(|_| ())
+        .map_err(|_| sqlx::Error::Protocol("credential security fence unavailable".into()))
 }
 
 /// A new claim link's row.
@@ -339,50 +404,10 @@ pub struct NewLink<'a> {
     pub minted_by_platform_admin: bool,
 }
 
-/// Why an insert of a link failed.
-#[derive(Debug, thiserror::Error)]
-pub enum LinkInsertError {
-    /// Another open link of the user exists (the partial unique index).
-    #[error("another open link exists")]
-    OpenLinkExists,
-    /// Any other database error.
-    #[error(transparent)]
-    Db(#[from] sqlx::Error),
-}
-
 fn is_unique_violation(error: &sqlx::Error, constraint: &str) -> bool {
     error
         .as_database_error()
         .is_some_and(|e| e.code().as_deref() == Some("23505") && e.constraint() == Some(constraint))
-}
-
-/// Inserts a link and answers its id. A concurrent mint's open link answers
-/// [`LinkInsertError::OpenLinkExists`] (the caller retries once after revoking it).
-pub async fn insert_link(tx: &mut TenantTx<'_>, link: &NewLink<'_>) -> Result<Uuid, LinkInsertError> {
-    let tenant = tx.tenant().as_uuid();
-    let id = Uuid::now_v7();
-    let expires = link.expires_at.as_microsecond();
-    let result = sqlx::query(
-        "INSERT INTO identity.claim_link (id, tenant_id, user_id, token_hash, login, expires_at, \
-         created_by_tenant_id, created_by_user_id, minted_by_platform_admin, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, to_timestamp($6::double precision / 1000000), $7, $8, $9, now())",
-    )
-    .bind(id)
-    .bind(tenant)
-    .bind(link.user_id)
-    .bind(&link.token_hash.expose()[..])
-    .bind(link.login)
-    .bind(expires as f64)
-    .bind(link.created_by_tenant_id)
-    .bind(link.created_by_user_id)
-    .bind(link.minted_by_platform_admin)
-    .execute(tx.conn())
-    .await;
-    match result {
-        Ok(_) => Ok(id),
-        Err(e) if is_unique_violation(&e, "claim_link_one_open") => Err(LinkInsertError::OpenLinkExists),
-        Err(e) => Err(e.into()),
-    }
 }
 
 /// Revokes `user`'s open links with `reason`; answers their ids. With `before`, only links
@@ -419,6 +444,12 @@ pub struct OpenLink {
     pub login: String,
     /// A platform admin or `kn bootstrap` minted it.
     pub minted_by_platform_admin: bool,
+    /// Captured purpose; the client cannot choose it.
+    pub purpose: String,
+    /// Captured semantic generation; old unfenced links remain distinguishable.
+    pub subject_generation: Option<String>,
+    /// Captured credential mutation epoch.
+    pub credential_epoch: Option<i64>,
 }
 
 /// The open, unexpired link whose token hashes to `hash`, locked for update when `lock`.
@@ -429,13 +460,13 @@ pub async fn open_link(
 ) -> Result<Option<OpenLink>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let sql = if lock {
-        "SELECT id, user_id, login, minted_by_platform_admin FROM identity.claim_link \
+        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
-         AND expires_at > now() FOR UPDATE"
+         AND expires_at > clock_timestamp() FOR UPDATE"
     } else {
-        "SELECT id, user_id, login, minted_by_platform_admin FROM identity.claim_link \
+        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
-         AND expires_at > now()"
+         AND expires_at > clock_timestamp()"
     };
     let row = sqlx::query(sql)
         .bind(tenant)
@@ -448,6 +479,9 @@ pub async fn open_link(
             user_id: row.try_get(1)?,
             login: row.try_get(2)?,
             minted_by_platform_admin: row.try_get(3)?,
+            purpose: row.try_get(4)?,
+            subject_generation: row.try_get(5)?,
+            credential_epoch: row.try_get(6)?,
         })
     })
     .transpose()

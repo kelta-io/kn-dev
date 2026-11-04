@@ -25,7 +25,7 @@ use crate::core_client::Principal;
 use crate::oidc::signin::{Checked, check_password};
 use crate::pages::{LINK_EXPIRED_TEXT, PASSWORD_SET};
 use crate::store::sql;
-use crate::testing::{Harness, ISSUER_BASE, Served, harness_with};
+use crate::testing::{Harness, ISSUER_BASE, Served};
 use crate::web::TenantCtx;
 
 const SLUG: &str = "acme";
@@ -115,12 +115,39 @@ async fn stack_with(
     values: Vec<(&str, Value)>,
     direct_login_allowed: bool,
 ) -> Stack {
+    stack_with_pool_max(pool, connect, values, direct_login_allowed, None).await
+}
+
+async fn stack_with_pool_max(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+    values: Vec<(&str, Value)>,
+    direct_login_allowed: bool,
+    pool_max: Option<u32>,
+) -> Stack {
+    stack_with_notify(pool, connect, values, direct_login_allowed, pool_max, None).await
+}
+async fn stack_with_notify(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+    values: Vec<(&str, Value)>,
+    direct_login_allowed: bool,
+    pool_max: Option<u32>,
+    notify: Option<crate::delivery::notify::Client>,
+) -> Stack {
     let tdb = TestDatabase::provision(pool, connect).await;
     let sets = [kn_core::schema::migrations(), crate::migrate::migrations()];
     if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &[], &DbOptions::default()).await {
         panic!("migrate: {}", e.lines().join("\n"));
     }
-    let h = harness_with(tdb.db(), values, direct_login_allowed).await;
+    let db = if let Some(pool_max) = pool_max {
+        let mut database = tdb.database();
+        database.pool_max = pool_max;
+        kn_db::Db::connect(&database, DbOptions::default()).unwrap()
+    } else {
+        tdb.db()
+    };
+    let h = crate::testing::harness_with_notify(db, values, direct_login_allowed, notify).await;
     let tenant = Uuid::now_v7();
     let mut admin = tdb.admin().await;
     sqlx::query(
@@ -135,6 +162,8 @@ async fn stack_with(
     h.core.put_tenant(tenant, SLUG);
     h.state.tenants.load().await.unwrap();
     h.state.outbox.load(&h.state.db).await.unwrap();
+    h.core
+        .enable_security_fixture(h.state.db.clone(), Duration::from_secs(30));
     let served = Served::start(h.state.clone()).await;
     let http = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -153,19 +182,27 @@ async fn stack_with(
 impl Stack {
     /// A user in the database and in core.
     async fn user(&self, email: &str) -> Principal {
+        self.user_with_kind(email, "INTERNAL").await
+    }
+    /// Create the immutable user classification at source; never mutate it as a test bypass.
+    async fn user_with_kind(&self, email: &str, kind: &str) -> Principal {
         let id = Uuid::now_v7();
         let mut admin = self.tdb.admin().await;
         sqlx::query(
             "INSERT INTO platform_user (id, tenant_id, email, user_type, status, updated_at) \
-             VALUES ($1, $2, $3, 'INTERNAL', 'ACTIVE', now())",
+             VALUES ($1, $2, $3, $4, 'ACTIVE', now())",
         )
         .bind(id)
         .bind(self.tenant)
         .bind(email)
+        .bind(kind)
         .execute(&mut admin)
         .await
         .unwrap();
-        self.h.core.put_user(self.tenant, id, email)
+        let mut user = self.h.core.put_user(self.tenant, id, email);
+        user.user_type = kind.to_owned();
+        self.h.core.put_principal(user.clone());
+        user
     }
 
     fn tenant_id(&self) -> TenantId {
@@ -389,7 +426,7 @@ impl Stack {
                 proven.tx.commit().await.unwrap();
                 Check::Ok
             }
-            Checked::MustChange(_) => Check::MustChange,
+            Checked::MustChange(_, _) => Check::MustChange,
             Checked::Failed => Check::Failed,
             Checked::Unavailable => Check::Unavailable,
         }
@@ -423,6 +460,23 @@ impl Stack {
     /// A tenant admin who may mint.
     async fn admin_caller(&self) -> Principal {
         let mut caller = self.user("admin@example.test").await;
+        let profile = Uuid::now_v7();
+        let mut admin = self.tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO profile(id,tenant_id,name,updated_at) VALUES($1,$2,'Manager fixture',clock_timestamp())",
+        )
+        .bind(profile)
+        .bind(self.tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE platform_user SET profile_id=$2,updated_at=clock_timestamp() WHERE id=$1")
+            .bind(caller.user_id)
+            .bind(profile)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        caller.profile_id = Some(profile);
         caller.system_permissions = vec![claim::MANAGE_USERS.to_owned()];
         self.h.core.put_principal(caller.clone());
         caller
@@ -824,6 +878,7 @@ fn marker_subject(jti: Uuid) -> String {
     format!("$KV.KN_REVOCATIONS.j.{jti}")
 }
 
+mod delivery;
 mod logout;
 mod outbox;
 mod password;
@@ -1557,15 +1612,17 @@ async fn concurrent_redeems_store_one_credential(pool: PgPoolOptions, connect: P
     assert_eq!(credentials, 1);
 }
 
-/// An expired link is refused (test clock: minted two days ago).
+/// An actually expired persisted link is refused using the fresh database clock.
 #[sqlx::test(migrations = false)]
 async fn expired_link_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
     let s = stack(pool, connect).await;
     let caller = s.admin_caller().await;
     let target = s.user("grace@example.test").await;
-    s.h.clock.set(Timestamp::now() - jiff::SignedDuration::from_hours(48));
     let token = token_of(&s.mint(caller.user_id, target.user_id).await);
-    s.h.clock.set(Timestamp::now());
+    let mut admin = s.tdb.admin().await;
+    sqlx::query("UPDATE identity.claim_link SET expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND user_id=$2")
+        .bind(s.tenant).bind(target.user_id).execute(&mut admin).await.unwrap();
+    drop(admin);
     let answer = s.claim(&token, NEW_PASSWORD).await;
     assert_eq!(answer.status, 400);
     assert!(answer.body.contains(LINK_EXPIRED_TEXT));

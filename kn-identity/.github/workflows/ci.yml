@@ -21,6 +21,8 @@ jobs:
       # The integration tests run on sqlx::test databases with core's and kn-identity's schemas
       # (spec p1/02 §6), and on NATS 2.11 with JetStream for the KV buckets (spec p1/09a X14).
       postgres: true
-      nats: true
+      # Real KV/queue/quarantine tests own their NATS 2.11 containers through NatsServer;
+      # no test consumes the reusable workflow's shared NATS_URL service.
+      nats: false
       image: true
     secrets: inherit
