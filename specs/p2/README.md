@@ -29,6 +29,35 @@ mean the Phase 2 gate has passed. The last completed gate remains Phase 1.
 
 ### Live milestone update — 2026-11-03
 
+**Reviewed repairs and next cohort:** [Edge29](https://github.com/kelta-io/kn-edge/pull/29)
+is merged (`68a1088`), with323 native tests passed and zero skips. Real HTTP regressions
+cover target-only503 catch-up, unchanged second-tenant admission, current revocation,
+obsolete tickets/disconnect and bounded failure. Main CI41771556275 and exact-source image
+publisher41773462679 passed. [Dev266](https://github.com/kelta-io/kn-dev/pull/266) composes it
+and passed47/47 native tests with zero skips, including the unchanged five-second two-process
+regression. [Core96](https://github.com/kelta-io/kn-core/pull/96) seeds the operator setting and
+is merged after785 native passes/one existing skip. These proofs do not replace deployed
+integration. Core95's tier-code regression passed, but its first run failed generated-doc
+freshness; docs were refreshed and current main incorporated. Current-head CI remains required.
+
+**P2/17 implementation:** SDK41 is merged (`0cbcce1`), with337 native passes/six existing
+skips and all six new PostgreSQL security tests passed. Core97 and Identity38 remain draft
+runtime implementations: same-connection final decisions, pool-one paths, last-admin races,
+worker/command wiring and complete fault coverage are still being validated. Shell39 has
+clean CI (365 unit tests,17 tooling tests, build/image), including reviewed redirect rejection
+and closed receipt parsing. It remains draft until the Core/Identity71-component cohort is
+ready; adopting it alone would skew the current69-component integration graph. Browser/API
+P2/17 acceptance has not passed. Protocol74/76/77/78/79 publish the commands, generation and
+creation provenance, actions and setting authority; protocol validation is not runtime proof.
+
+**View runtime29:** Craig approved all three recommendations in
+[Dev267](https://github.com/kelta-io/kn-dev/pull/267): explicit draft/publish with optional
+existing permission, capability-owned adapter sequencing, and retained component majors with
+explicit upgrades. Its40 draft cases and typed-state/control-source contracts are not runtime
+implementation; independent security review remains open. New version tags/releases remain
+held until whole Phase2 completion. Integration41765559888 remains failed, not a milestone pass.
+
+
 **Latest verified state:** the exact-source `d2` candidate passed strict preparation
 [41764023970](https://github.com/kelta-io/kn-dev/actions/runs/41764023970), but integration
 [41765559888](https://github.com/kelta-io/kn-dev/actions/runs/41765559888) failed Run1 on both
