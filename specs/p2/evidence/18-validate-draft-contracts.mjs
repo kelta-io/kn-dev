@@ -17,9 +17,11 @@ const good = [
  {...base,kind:'postauth',tenantId:id,userId:id},
  {kind:'close-through',contextId:id,realm:{kind:'ip'},closedThrough:10},
  {kind:'close-through',contextId:id,realm:{kind:'tenant',tenantId:id},closedThrough:10},
- {kind:'decision',contextId:id,sequence:1,policyRevision:'a'.repeat(64),decision:'deny',limitingKey:'tenant',burst:1,remaining:0,retryAfterMs:1000},
+ {kind:'decision',phase:'postauth',realm:{kind:'tenant',tenantId:id},contextId:id,sequence:1,policyRevision:'a'.repeat(64),decision:'deny',limitingKey:'tenant',burst:1,remaining:0,retryAfterMs:1000},
 ];
 good.push({kind:'recovery-evidence',generation:id,stage:'draining',reason:'unknown-clock-continuity',clockEpoch:id,ledgerGeneration:id,headsScanned:100,scanComplete:true,maxDebtNs:{numerator:'1000000000',denominator:'1'},conservativeElapsedNs:{numerator:'500000000',denominator:'1'},oldDispatchesFenced:true});
+good.push({...good[7],decision:'allow',limitingKey:'none',remaining:0,retryAfterMs:null});
+good.push({...good[7],burst:0,retryAfterMs:null});
 const bad = [
  {...good[0], rate:1000000},
  {...good[3], sequence:0},
@@ -33,6 +35,15 @@ const bad = [
  {...good[2],window:4097},
  {...good[8],maxDebtNs:{numerator:'1',denominator:'0'}},
  {...good[8],reason:'slow-sql'},
+ {...good[7],decision:'allow'},
+ {...good[7],limitingKey:'none'},
+ {...good[7],remaining:1},
+ {...good[7],burst:0},
+ {...good[7],burst:null},
+ {...good[7],retryAfterMs:null},
+ {...good[7],phase:'preauth'},
+ {...good[7],realm:{kind:'ip'}},
+ {...good[7],phase:'preauth',realm:{kind:'ip'}},
 ];
 for (const [i,v] of good.entries()) assert.equal(validate(v),true,`positive${i}: ${JSON.stringify(validate.errors)}`);
 for (const [i,v] of bad.entries()) assert.equal(validate(v),false,`negative${i}`);

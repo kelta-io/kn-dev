@@ -5,6 +5,10 @@ actual missing mechanisms from later measurements, and does not choose D1–D3. 
 original ±10% windows remain unchanged except the explicitly approved unknown-clock
 availability window below. The extractor writes no Rust.
 
+The [independent Next-only security review](18-security-review.md) supplies normative trust,
+reply-correlation, lock-order and provider requirements, plus unresolved feasibility evidence.
+It does not grant security or full-spec approval.
+
 ## Closed internal wire contract
 
 [Machine-checkable draft shapes](fixtures/18-admission-contract.schema.json) are provisional

@@ -337,6 +337,8 @@ These are product decisions, not implementer permission to choose silently. Reco
   login-page limiter non-exempt, so a broad infrastructure CIDR cannot disable sign-in abuse
   protection. This is narrower than an exemption for every budget; confirm the distinction.
 
+[Independent Next-only review](18-security-review.md) records concrete trust/fencing/provider
+requirements and a future adversarial test map; approval remains pending its unresolved evidence.
 Independent security review must inspect identity/source trust, debt conservation on setting
 changes/restart, bounded state and Core/DB outage behavior, protected settings, the exact
 measurement oracle and the cumulative14 fail-closed relationship. No merge as approved, no Rust

@@ -320,7 +320,9 @@
         "limitingKey",
         "burst",
         "remaining",
-        "retryAfterMs"
+        "retryAfterMs",
+        "phase",
+        "realm"
       ],
       "properties": {
         "kind": {
@@ -377,8 +379,180 @@
           ],
           "minimum": 1,
           "maximum": 9007199254740991
+        },
+        "phase": {
+          "enum": [
+            "preauth",
+            "postauth"
+          ]
+        },
+        "realm": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "ip"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "tenantId"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "tenant"
+                },
+                "tenantId": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "decision": {
+                "const": "allow"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "limitingKey": {
+                "const": "none"
+              },
+              "burst": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "remaining": {
+                "type": "integer"
+              },
+              "retryAfterMs": {
+                "const": null
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "limitingKey": {
+                "enum": [
+                  "generic-ip",
+                  "login-ip",
+                  "tenant",
+                  "user"
+                ]
+              },
+              "burst": {
+                "type": "integer"
+              },
+              "remaining": {
+                "const": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "burst": {
+                "const": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "decision": {
+                "const": "deny"
+              },
+              "retryAfterMs": {
+                "const": null
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "decision": {
+                "const": "deny"
+              },
+              "burst": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "retryAfterMs": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "phase": {
+                "const": "preauth"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "realm": {
+                "properties": {
+                  "kind": {
+                    "const": "ip"
+                  }
+                },
+                "type": "object"
+              },
+              "limitingKey": {
+                "enum": [
+                  "none",
+                  "generic-ip",
+                  "login-ip"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "realm": {
+                "properties": {
+                  "kind": {
+                    "const": "tenant"
+                  }
+                },
+                "type": "object"
+              },
+              "limitingKey": {
+                "enum": [
+                  "none",
+                  "tenant",
+                  "user"
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "recoveryEvidence": {
       "type": "object",
