@@ -261,3 +261,6 @@ components:
     internalToken:
       type: http
       scheme: bearer
+
+# VIEW_DELIVERY_WORK with DELIVERY_WORK_COLLECTION is a coarse malformed-ID authorization
+# check only. The consumer returns404 without lookup; every valid read binds exact workId.

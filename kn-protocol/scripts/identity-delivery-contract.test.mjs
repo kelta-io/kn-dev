@@ -45,3 +45,11 @@ test('tenant Identity settings retain user-management write authority', () => {
   assert.equal(definition.writePermission,'MANAGE_USERS',definition.key)
  }
 })
+
+test('coarse work admission is closed and cannot bind an issuance action or work ID',()=>{
+ const check=validate('admissionRequest')
+ const req={schemaVersion:1,requestId:uuid,actor:{tenantId:uuid,userId:uuid,credentialKind:'OIDC'},action:'VIEW_DELIVERY_WORK',target:{tenantId:uuid,resource:{kind:'DELIVERY_WORK_COLLECTION'}}}
+ assert.equal(check(req),true,JSON.stringify(check.errors))
+ for(const action of ['ADMIN_RESET','INVITE_FIRST_PASSWORD','CLAIM_FIRST_PASSWORD'])assert.equal(check({...req,action}),false)
+ for(const resource of [{kind:'DELIVERY_WORK_COLLECTION',workId:uuid},{kind:'DELIVERY_WORK_COLLECTION',path:'untrusted'},{kind:'DELIVERY_WORK_COLLECTION',userId:uuid}])assert.equal(check({...req,target:{...req.target,resource}}),false)
+})

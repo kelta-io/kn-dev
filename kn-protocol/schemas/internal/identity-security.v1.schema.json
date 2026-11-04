@@ -117,6 +117,9 @@
                       }
                     }
                   }
+                },
+                {
+                  "$ref": "#/$defs/deliveryWorkCollection"
                 }
               ]
             }
@@ -140,24 +143,31 @@
               "target": {
                 "properties": {
                   "resource": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "kind",
-                      "workId"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "const": "DELIVERY_WORK"
-                      },
-                      "workId": {
-                        "type": "string",
-                        "format": "uuid",
-                        "not": {
-                          "const": "00000000-0000-0000-0000-000000000000"
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "workId"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "DELIVERY_WORK"
+                          },
+                          "workId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            }
+                          }
                         }
+                      },
+                      {
+                        "$ref": "#/$defs/deliveryWorkCollection"
                       }
-                    }
+                    ]
                   }
                 }
               }
@@ -311,6 +321,9 @@
                       }
                     }
                   }
+                },
+                {
+                  "$ref": "#/$defs/deliveryWorkCollection"
                 }
               ]
             }
@@ -424,24 +437,31 @@
               "target": {
                 "properties": {
                   "resource": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "kind",
-                      "workId"
-                    ],
-                    "properties": {
-                      "kind": {
-                        "const": "DELIVERY_WORK"
-                      },
-                      "workId": {
-                        "type": "string",
-                        "format": "uuid",
-                        "not": {
-                          "const": "00000000-0000-0000-0000-000000000000"
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "workId"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "DELIVERY_WORK"
+                          },
+                          "workId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            }
+                          }
                         }
+                      },
+                      {
+                        "$ref": "#/$defs/deliveryWorkCollection"
                       }
-                    }
+                    ]
                   }
                 }
               }
@@ -1318,6 +1338,19 @@
         }
       },
       "description": "Authenticated Core durable same-transaction creation provenance, not caller-supplied producer metadata. Exact event/target/request bindings required. Fresh observation outside B; unknown/mismatched receipts quarantine. Subject facts alone never grant automatic authority."
+    },
+    "deliveryWorkCollection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "const": "DELIVERY_WORK_COLLECTION"
+        }
+      },
+      "description": "Coarse permission check for malformed-work-ID404 only. Cannot authorize a work lookup; valid reads bind an exact DELIVERY_WORK workId."
     }
   }
 }

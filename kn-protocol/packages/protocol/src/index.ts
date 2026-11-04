@@ -862,7 +862,7 @@ export type IdentitySecurityAdmissionRequest = {
     } | {
       kind: "DELIVERY_WORK";
       workId: string;
-    });
+    } | IdentitySecurityDeliveryWorkCollection);
   };
 } & unknown;
 
@@ -888,7 +888,7 @@ export type IdentitySecurityAdmission = {
     } | {
       kind: "DELIVERY_WORK";
       workId: string;
-    });
+    } | IdentitySecurityDeliveryWorkCollection);
   };
   admissionId: string;
   admittedAt: string;
@@ -1092,6 +1092,15 @@ export type IdentitySecurityCreationReceiptObservation = {
   requestId: string;
   observedAt: string;
   expiresAt: string;
+};
+
+/**
+ * Coarse permission check for malformed-work-ID404 only. Cannot authorize a work lookup; valid reads bind an exact DELIVERY_WORK workId.
+ *
+ * Source: `schemas/internal/identity-security.v1.schema.json#/$defs/deliveryWorkCollection`.
+ */
+export type IdentitySecurityDeliveryWorkCollection = {
+  kind: "DELIVERY_WORK_COLLECTION";
 };
 
 /**
