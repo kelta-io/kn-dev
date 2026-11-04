@@ -72,6 +72,7 @@ pub struct Identity {
     tenant: Arc<Tenant>,
     user: Option<User>,
     credential: Option<Credential>,
+    amr: Option<kn_service::assertion::Amr>,
 }
 
 /// The assertion's user and the grant read for it in step 2.
@@ -96,6 +97,7 @@ pub struct RecordGate {
     auth: Authenticator,
     db: Db,
     authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
+    preparation: Option<Arc<kn_db::SecurityPreparationAuthority>>,
 }
 
 impl std::fmt::Debug for RecordGate {
@@ -111,7 +113,14 @@ impl RecordGate {
             auth,
             db,
             authorization: None,
+            preparation: None,
         }
+    }
+
+    /// Bootstrap-only preparation authority; ordinary hooks never receive this owner.
+    pub fn with_security_preparation(mut self, authority: Arc<kn_db::SecurityPreparationAuthority>) -> Self {
+        self.preparation = Some(authority);
+        self
     }
 
     /// The production Cedar gate; absence of a usable bundle denies rather than filling it.
@@ -133,6 +142,102 @@ impl Gate for RecordGate {
     type Identity = Identity;
     type Caller = RecordCaller;
 
+    fn begin_write<'a>(
+        &'a self,
+        db: &'a Db,
+        identity: &'a Identity,
+        scope: TenantScope,
+        collection: &'a str,
+        resource: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<core_api::records::WriteTransaction<'a>, ApiError>> {
+        Box::pin(async move {
+            if collection != "users" {
+                let mut tx = db.begin_tenant(&scope).await.map_err(|e| ApiError::internal(&e))?;
+                if core_events::authz::compiler_input(collection)
+                    || matches!(collection, "tenants" | "profile-field-permissions")
+                {
+                    tx.security_metadata_exclusive(scope.id())
+                        .await
+                        .map_err(|e| ApiError::internal(&e))?;
+                }
+                return Ok((tx, None));
+            }
+            let authority = self
+                .preparation
+                .as_ref()
+                .ok_or_else(|| ApiError::busy("security preparation unavailable"))?;
+            let user = identity.user.ok_or_else(ApiError::unauthorized)?;
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+            let mut preparing = authority
+                .begin(&scope, &[scope.id()], deadline)
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+            let actor:Option<(String,String,Option<Uuid>,bool,i64)>=sqlx::query_as("SELECT u.status,u.user_type,u.profile_id,EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=u.tenant_id AND grantee_user_id=u.id AND revoked_at IS NULL),a.revision FROM platform_user u JOIN authz_revision a ON a.tenant_id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2")
+        .bind(scope.id().as_uuid()).bind(user.id).fetch_optional(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
+            let Some((status, kind, Some(profile), platform_admin, head)) = actor else {
+                return Err(ApiError::unauthorized());
+            };
+            if status != "ACTIVE" || kind != "INTERNAL" {
+                return Err(ApiError::unauthorized());
+            }
+            if platform_admin != user.platform_admin {
+                return Err(ApiError::busy("caller grant changed before admission"));
+            }
+            let authorization = self
+                .authorization
+                .as_ref()
+                .ok_or_else(|| ApiError::busy("authorization unavailable"))?;
+            let (version, allowed) = authorization
+                .identity_user_write(scope.id(), profile)
+                .ok_or_else(|| ApiError::busy("authorization unavailable"))?;
+            if i64::try_from(version.generation).ok() != Some(head) {
+                return Err(ApiError::busy("authorization revision changed"));
+            }
+            if !allowed {
+                return Err(ApiError::forbidden(
+                    if resource.is_some() { "edit" } else { "create" },
+                    "users",
+                ));
+            }
+            let target = resource.and_then(|s| Uuid::parse_str(s).ok());
+            let (protected, remaining) = if let Some(target) = target {
+                let _: Option<i32> = sqlx::query_scalar("SELECT 1 FROM pg_advisory_xact_lock($1)")
+                    .bind(0x6b6e_5f61_646d_696e_i64)
+                    .fetch_optional(preparing.conn())
+                    .await
+                    .map_err(|e| ApiError::internal(&e))?;
+                let protected:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=$1 AND grantee_user_id=$2 AND revoked_at IS NULL)").bind(scope.id().as_uuid()).bind(target).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
+                let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND (g.grantee_tenant_id<>$1 OR g.grantee_user_id<>$2)").bind(scope.id().as_uuid()).bind(target).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
+                (protected, remaining)
+            } else {
+                (false, 0)
+            };
+            let tx_id = preparing.id();
+            let completed = CompletedUserWrite {
+                preparing,
+                target,
+                protected,
+                remaining,
+                tx_id,
+            };
+            let tx = completed.preparing.narrow().await.map_err(|e| ApiError::internal(&e))?;
+            let evidence: Arc<dyn core_metadata::UserAuthorization> = Arc::new(VerifiedUser {
+                tenant: scope.id(),
+                user: user.id,
+                platform_admin,
+                version,
+                prepared: Some(UserWritePlan {
+                    tenant: scope.id(),
+                    target: completed.target,
+                    protected: completed.protected,
+                    remaining: completed.remaining,
+                    tx_id: completed.tx_id,
+                }),
+            });
+            Ok((tx, Some(evidence)))
+        })
+    }
+
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Identity, ApiError>> {
         Box::pin(async move {
             let (tenant, assertion) = self.auth.tenant(head).map_err(refusal)?;
@@ -153,6 +258,7 @@ impl Gate for RecordGate {
                 tenant,
                 user,
                 credential: assertion.credential,
+                amr: assertion.amr,
             })
         })
     }
@@ -250,6 +356,15 @@ impl Gate for RecordGate {
         })
     }
 
+    fn invitation_initiator(&self, identity: &Identity) -> Option<core_events::invitations::Initiator> {
+        let tenant_id = identity.tenant.id.as_uuid();
+        let user_id = identity.user?.id;
+        match identity.amr? {
+            kn_service::assertion::Amr::Oidc => Some(core_events::invitations::Initiator::Oidc { tenant_id, user_id }),
+            kn_service::assertion::Amr::Pat => Some(core_events::invitations::Initiator::Pat { tenant_id, user_id }),
+        }
+    }
+
     fn authorization(&self, caller: &RecordCaller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
         let RecordCaller::User(principal) = caller else {
             return None;
@@ -284,6 +399,7 @@ pub(crate) fn verified_evidence(
         user: principal.user_id,
         platform_admin: principal.platform_admin,
         version: snapshot.version,
+        prepared: None,
     }))
 }
 
@@ -293,6 +409,28 @@ struct VerifiedUser {
     user: Uuid,
     platform_admin: bool,
     version: core_model::AuthorizationVersion,
+    prepared: Option<UserWritePlan>,
+}
+
+/// Closed single-user security write. This private completed owner is the only Core path
+/// consuming the bootstrap preparation; its fields are never supplied by public JSON/hooks.
+struct CompletedUserWrite<'a> {
+    preparing: kn_db::SecurityPreparingTx<'a>,
+    target: Option<Uuid>,
+    protected: bool,
+    remaining: i64,
+    tx_id: kn_db::TxId,
+}
+#[derive(Clone, Debug)]
+pub(crate) struct UserWritePlan {
+    pub(crate) tenant: kn_db::TenantId,
+    pub(crate) target: Option<Uuid>,
+    pub(crate) protected: bool,
+    pub(crate) remaining: i64,
+    pub(crate) tx_id: kn_db::TxId,
+}
+pub(crate) fn user_write_plan(evidence: &dyn core_metadata::UserAuthorization) -> Option<&UserWritePlan> {
+    trusted_evidence(evidence)?.prepared.as_ref()
 }
 
 fn trusted_evidence(evidence: &dyn core_metadata::UserAuthorization) -> Option<&VerifiedUser> {

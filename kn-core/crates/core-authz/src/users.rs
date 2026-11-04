@@ -20,11 +20,9 @@ use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, WriteError};
 use core_model::kernel::USERS;
 use futures::future::BoxFuture;
-use kn_db::TenantId;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::error::ApiError;
 use crate::grant::{self, Grants};
 
 /// Name of the grant-holder stage.
@@ -34,24 +32,18 @@ pub const GRANT_HOLDERS: &str = "grant-holders";
 pub const GRANT_HOLDER_DETAIL: &str = "Platform admins are managed by platform admins";
 
 /// Binds the grant-holder stage to `users`.
-pub fn bind(builder: HooksBuilder, grants: &Grants) -> HooksBuilder {
-    builder.access(USERS, GRANT_HOLDERS, Arc::new(GrantHolders { grants: grants.clone() }))
+pub fn bind(builder: HooksBuilder, _grants: &Grants) -> HooksBuilder {
+    builder.access(USERS, GRANT_HOLDERS, Arc::new(GrantHolders))
 }
 
 fn forbidden(detail: &str) -> WriteError {
     WriteError::Forbidden(detail.to_owned())
 }
 
-fn internal(error: &dyn std::fmt::Display) -> WriteError {
-    WriteError::Internal(error.to_string())
-}
-
 /// Grant holders are managed by platform admins (C23, finding 1) and the last effective
 /// grant stays (finding 7).
 #[derive(Debug)]
-pub struct GrantHolders {
-    grants: Grants,
-}
+pub struct GrantHolders;
 
 fn text<'r>(record: &'r Record, name: &str) -> Option<&'r str> {
     record.get(name).and_then(Value::as_str)
@@ -81,17 +73,6 @@ fn leaves_active(stored: &Record, body: &Record) -> bool {
     text(stored, "status") == Some("ACTIVE") && body.get("status").is_some_and(|s| s.as_str() != Some("ACTIVE"))
 }
 
-impl GrantHolders {
-    async fn caller_is_platform_admin(&self, actor: &Actor) -> Result<bool, WriteError> {
-        match actor {
-            Actor::PlatformAdmin { .. } | Actor::Platform(_) => Ok(true),
-            Actor::User { tenant_id, user_id } => {
-                self.grants.held(*tenant_id, *user_id).await.map_err(|e| internal(&e))
-            }
-        }
-    }
-}
-
 impl AccessHook for GrantHolders {
     fn check<'a>(
         &'a self,
@@ -117,49 +98,68 @@ impl AccessHook for GrantHolders {
                 .and_then(Value::as_str)
                 .and_then(|s| Uuid::parse_str(s).ok())
                 .ok_or_else(|| WriteError::Internal("a stored user without an id".into()))?;
-            // The pipeline read `stored` with a row lock (FOR UPDATE): a concurrent grant waits
-            // for this write, or this write waits for the grant's share lock (C23).
-            if !self.grants.held(tenant, user).await.map_err(|e| internal(&e))? {
-                return Ok(());
-            }
-            if !self.caller_is_platform_admin(context.actor).await? {
-                return Err(forbidden(GRANT_HOLDER_DETAIL));
-            }
-            if leaves_active(stored, body) {
-                last_admin_stays(&self.grants, tx, tenant, user).await?;
+            match tx {
+                Tx::Tenant(t) => {
+                    let evidence = context
+                        .user_authorization
+                        .ok_or_else(|| WriteError::Internal("user security write was not prepared".into()))?;
+                    let plan = crate::records::user_write_plan(evidence)
+                        .ok_or_else(|| WriteError::Internal("user security plan unavailable".into()))?;
+                    let actor_matches = matches!(context.actor,Actor::User{tenant_id,user_id} if *tenant_id==evidence.tenant()&&*user_id==evidence.user());
+                    if !actor_matches || plan.tenant != tenant || plan.target != Some(user) || plan.tx_id != t.id() {
+                        return Err(WriteError::Internal(
+                            "security write expanded its prepared footprint".into(),
+                        ));
+                    }
+                    if plan.protected && !evidence.platform_admin() {
+                        return Err(forbidden(GRANT_HOLDER_DETAIL));
+                    }
+                    if plan.protected && leaves_active(stored, body) && plan.remaining == 0 {
+                        return Err(WriteError::Conflict {
+                            code: grant::LAST_PLATFORM_ADMIN,
+                            detail: grant::LAST_PLATFORM_ADMIN_DETAIL.into(),
+                            meta: serde_json::Map::new(),
+                        });
+                    }
+                }
+                Tx::PlatformFor(t, _) | Tx::Platform(t) => {
+                    if !t.has_security_metadata_guard(tenant) {
+                        return Err(WriteError::Internal(
+                            "platform security footprint is not declared".into(),
+                        ));
+                    }
+                    let protected:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=$1 AND grantee_user_id=$2 AND revoked_at IS NULL)").bind(tenant.as_uuid()).bind(user).fetch_one(t.conn()).await?;
+                    if protected && !matches!(context.actor, Actor::Platform(_) | Actor::PlatformAdmin { .. }) {
+                        return Err(forbidden(GRANT_HOLDER_DETAIL));
+                    }
+                    if protected && leaves_active(stored, body) {
+                        // Existing labelled platform operations must prehold this global guard
+                        // before source rows. New unknown plans never acquire it here.
+                        let held:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory' AND classid=1802395489::oid AND objid=1684892014::oid AND objsubid=1 AND granted AND mode='ExclusiveLock')").fetch_one(t.conn()).await?;
+                        if !held {
+                            return Err(WriteError::Internal(
+                                "platform last-admin write requires completed preparation".into(),
+                            ));
+                        }
+                        grant::ensure_one_remains_on(t, None, Some(tenant.as_uuid()), Some(user))
+                            .await
+                            .map_err(|e| {
+                                if e.code() == grant::LAST_PLATFORM_ADMIN {
+                                    WriteError::Conflict {
+                                        code: grant::LAST_PLATFORM_ADMIN,
+                                        detail: grant::LAST_PLATFORM_ADMIN_DETAIL.into(),
+                                        meta: serde_json::Map::new(),
+                                    }
+                                } else {
+                                    WriteError::Internal("last administrator facts unavailable".into())
+                                }
+                            })?;
+                    }
+                }
             }
             Ok(())
         })
     }
-}
-
-/// Takes the `LAST_PLATFORM_ADMIN` lock in the write's transaction, then refuses when no
-/// effective grant but `user`'s would remain.
-async fn last_admin_stays(
-    grants: &Grants,
-    tx: &mut Tx<'_, '_>,
-    tenant: TenantId,
-    user: Uuid,
-) -> Result<(), WriteError> {
-    match tx {
-        Tx::Tenant(t) => grant::lock(t.conn()).await,
-        Tx::PlatformFor(t, _) | Tx::Platform(t) => grant::lock(t.conn()).await,
-    }
-    .map_err(WriteError::Database)?;
-    grants
-        .ensure_one_remains(|g| g.tenant == tenant && g.user == user)
-        .await
-        .map_err(|e: ApiError| {
-            if e.code() == grant::LAST_PLATFORM_ADMIN {
-                WriteError::Conflict {
-                    code: grant::LAST_PLATFORM_ADMIN,
-                    detail: grant::LAST_PLATFORM_ADMIN_DETAIL.to_owned(),
-                    meta: serde_json::Map::new(),
-                }
-            } else {
-                WriteError::Internal("the effective grants could not be counted".into())
-            }
-        })
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@
 
 pub mod me;
 pub mod pats;
+pub mod security;
 pub mod signin;
 pub mod users;
 

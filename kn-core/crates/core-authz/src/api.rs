@@ -85,6 +85,7 @@ type TenantRow = (Uuid, String, String, String, String, Option<Uuid>, i64, i64);
 /// The state of these routes.
 #[derive(Clone)]
 pub struct AuthzState {
+    preparation: Option<Arc<kn_db::SecurityPreparationAuthority>>,
     pub(crate) auth: Authenticator,
     pub(crate) authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
     grants: Grants,
@@ -131,6 +132,12 @@ impl std::fmt::Debug for AuthzParts {
 }
 
 impl AuthzState {
+    /// Bootstrap-only same-pool preparation for closed platform tenant writes.
+    pub fn with_security_preparation(mut self, authority: Arc<kn_db::SecurityPreparationAuthority>) -> Self {
+        self.preparation = Some(authority);
+        self
+    }
+
     /// Wires the complete production authorization bundle for reports and metadata writes.
     pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
         self.authorization = Some(authorization);
@@ -162,6 +169,7 @@ impl AuthzState {
             dispatcher,
         } = parts;
         Self {
+            preparation: None,
             auth,
             authorization: None,
             grants,
@@ -691,7 +699,7 @@ async fn create_tenant(
     };
     let actor = actor(&caller);
     let mut tx = state.db.begin_platform(PROVISION_TX).await?;
-    let done = match state.provisioner.provision(&mut tx, &actor, None, new).await {
+    let mut done = match state.provisioner.provision(&mut tx, &actor, None, new).await {
         Ok(done) => done,
         Err(error) => {
             tx.rollback().await?;
@@ -704,6 +712,38 @@ async fn create_tenant(
         .and_then(Value::as_str)
         .and_then(|s| Uuid::parse_str(s).ok())
         .ok_or_else(|| ApiError::internal(&"a provisioned tenant without an id"))?;
+    let target_tenant = TenantId::from_uuid(id).map_err(|_| ApiError::internal(&"provisioned tenant id invalid"))?;
+    let projection = core_identity_data::security::target_in_platform(&mut tx, target_tenant, done.admin_user_id)
+        .await?
+        .ok_or_else(|| ApiError::internal(&"first administrator generation unavailable"))?;
+    let work = core_events::invitations::WorkReference {
+        id: Uuid::now_v7(),
+        subject_generation: projection.subject_generation,
+    };
+    let tenant_id = caller.principal.tenant_id.as_uuid();
+    let user_id = caller.principal.user_id;
+    let initiator = match caller.amr {
+        Some(kn_service::assertion::Amr::Oidc) => core_events::invitations::Initiator::Oidc { tenant_id, user_id },
+        Some(kn_service::assertion::Amr::Pat) => core_events::invitations::Initiator::Pat { tenant_id, user_id },
+        None => return Err(ApiError::busy(&"verified provision provenance unavailable")),
+    };
+    let context = kn_nats::EventContext {
+        correlation_id: None,
+        user_id: None,
+    };
+    done.pending.push(
+        core_events::invitations::emit_platform(
+            state.pipeline.emitter(),
+            &mut tx,
+            target_tenant,
+            &context,
+            done.admin_user_id,
+            &work,
+            &initiator,
+        )
+        .await
+        .map_err(|e| ApiError::internal(&e))?,
+    );
     let receipts = state
         .pipeline
         .emitter()
@@ -716,7 +756,7 @@ async fn create_tenant(
         .await?
         .ok_or_else(|| ApiError::internal(&"a provisioned tenant is missing"))?;
     Ok(created(
-        json!({ "data": resource, "meta": { "adminUserId": done.admin_user_id } }),
+        json!({ "data": resource, "meta": { "adminUserId": done.admin_user_id, "adminIdentityWork":work } }),
     ))
 }
 
@@ -776,17 +816,48 @@ async fn update_tenant(
         .get(TENANTS)
         .ok_or_else(|| ApiError::internal(&"the tenants collection is missing"))?;
     let actor = actor(&caller);
-    // The write runs in the target tenant's own transaction (R11, rule 4).
-    let mut tx = state.db.begin_tenant(&scope).await?;
-    if target.is_some_and(|to| current.status == TenantStatus::Active && to != TenantStatus::Active)
-        && state.grants.tenant_holds_grants(tenant).await?
-    {
-        grant::lock(tx.conn()).await?;
-        if let Err(error) = state.grants.ensure_one_remains(|g| g.tenant == tenant).await {
-            tx.rollback().await?;
-            return Err(error);
+    // Closed target tenant write: caller admission, target guard, then global last-admin
+    // reads on ONE preparing connection. The ordinary pipeline receives only narrowed RLS.
+    let authority = state
+        .preparation
+        .as_ref()
+        .ok_or_else(|| ApiError::busy(&"security preparation unavailable"))?;
+    let mut prepared = authority
+        .begin(
+            &scope,
+            &[tenant, caller.principal.tenant_id],
+            tokio::time::Instant::now() + std::time::Duration::from_secs(30),
+        )
+        .await?;
+    let caller_still_platform:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN tenant t ON t.id=g.grantee_tenant_id WHERE g.grantee_tenant_id=$1 AND g.grantee_user_id=$2 AND g.revoked_at IS NULL AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND t.status='ACTIVE')").bind(caller.principal.tenant_id.as_uuid()).bind(caller.principal.user_id).fetch_one(prepared.conn()).await?;
+    if !caller_still_platform {
+        return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
+    }
+    let _: Option<i32> = sqlx::query_scalar("SELECT 1 FROM pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .fetch_optional(prepared.conn())
+        .await?;
+    let current_status: String = sqlx::query_scalar("SELECT status FROM tenant WHERE id=$1")
+        .bind(uuid)
+        .fetch_one(prepared.conn())
+        .await?;
+    if let Some(to) = target {
+        let from: TenantStatus = current_status
+            .parse()
+            .map_err(|_| ApiError::busy(&"tenant status unavailable"))?;
+        check_transition(from, to).map_err(|e| invalid_transition(e.to_string()))?;
+    }
+    if target.is_some_and(|to| current_status == "ACTIVE" && to != TenantStatus::Active) {
+        let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.grantee_tenant_id<>$1 AND g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE')").bind(uuid).fetch_one(prepared.conn()).await?;
+        if !remains {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                grant::LAST_PLATFORM_ADMIN,
+                grant::LAST_PLATFORM_ADMIN_DETAIL,
+            ));
         }
     }
+    let mut tx = prepared.narrow().await?;
     let request = Request {
         actor: &actor,
         correlation_id: None,

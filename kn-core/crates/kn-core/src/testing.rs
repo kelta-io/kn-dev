@@ -158,6 +158,7 @@ impl Running {
         };
         let service = crate::service_on(
             crate::Wiring {
+                preparation: Arc::new(db.security_preparation_for_testing()),
                 db,
                 nats,
                 settings,

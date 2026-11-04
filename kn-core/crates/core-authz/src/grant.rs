@@ -258,22 +258,30 @@ impl Grants {
         if !target.is_routable() {
             return Err(bad_tenant());
         }
-        let mut grantee_tx = self.db.begin_tenant(&target.scope()).await?;
+        let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
+        tx.security_metadata_exclusive(id).await?;
+        lock(tx.conn()).await?;
+        let live: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM tenant WHERE id=$1 AND status='ACTIVE')")
+            .bind(tenant)
+            .fetch_one(tx.conn())
+            .await?;
+        if !live {
+            return Err(bad_tenant());
+        }
         let row: Option<(String, String)> = sqlx::query_as(GRANTEE)
             .bind(tenant)
             .bind(user)
-            .fetch_optional(grantee_tx.conn())
+            .fetch_optional(tx.conn())
             .await?;
         if row
             .as_ref()
             .is_none_or(|(status, kind)| status != "ACTIVE" || kind != "INTERNAL")
         {
-            grantee_tx.rollback().await?;
+            tx.rollback().await?;
             return Err(bad_user());
         }
         let grant_id = Uuid::now_v7();
         let by = actor_user(actor);
-        let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
         let created: Result<i64, sqlx::Error> = sqlx::query_scalar(INSERT)
             .bind(grant_id)
             .bind(tenant)
@@ -285,7 +293,6 @@ impl Grants {
             Ok(created) => created,
             Err(e) if is_unique(&e) => {
                 tx.rollback().await?;
-                grantee_tx.rollback().await?;
                 return Err(ApiError::new(
                     StatusCode::CONFLICT,
                     DUPLICATE,
@@ -300,7 +307,6 @@ impl Grants {
             .commit_platform(tx, vec![pending])
             .await
             .map_err(|e| ApiError::internal(&e))?;
-        grantee_tx.commit().await?;
         security(actor, "platform-admin.grant", tenant, Some(user));
         Ok(grant_doc(grant_id, tenant, user, created, &[]))
     }
@@ -308,14 +314,26 @@ impl Grants {
     /// `DELETE /api/admin/platform-admins/{id}`: sets `revoked_at` and `revoked_by` and keeps the
     /// row (C26). A grant not in effect is `404`; the last effective grant is `409`.
     pub async fn revoke(&self, actor: &Actor, id: Uuid) -> Result<(), ApiError> {
+        // Discover immutable footprint without row locks, then release before final guarded tx.
+        let mut preflight = self.db.begin_platform(GRANT_WRITE_TX).await?;
+        let found: Option<Uuid> =
+            sqlx::query_scalar("SELECT grantee_tenant_id FROM platform_admin WHERE id=$1 AND revoked_at IS NULL")
+                .bind(id)
+                .fetch_optional(preflight.conn())
+                .await?;
+        preflight.commit().await?;
+        let tenant = found
+            .and_then(|t| TenantId::from_uuid(t).ok())
+            .ok_or_else(|| ApiError::not_found("Platform admin grant not found"))?;
         let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
+        tx.security_metadata_exclusive(tenant).await?;
         lock(tx.conn()).await?;
         let target: Option<(Uuid, Uuid)> = sqlx::query_as(REVOKE_TARGET).bind(id).fetch_optional(tx.conn()).await?;
         let Some((tenant, user)) = target else {
             tx.rollback().await?;
             return Err(ApiError::not_found(format!("Platform admin grant '{id}' not found")));
         };
-        if let Err(e) = self.ensure_one_remains(|g| g.id == id).await {
+        if let Err(e) = ensure_one_remains_on(&mut tx, Some(id), None, None).await {
             tx.rollback().await?;
             return Err(e);
         }
@@ -360,6 +378,8 @@ pub async fn grant_platform_admin(
     tenant: TenantId,
     user: Uuid,
 ) -> Result<BootstrapGrant, ApiError> {
+    tx.security_metadata_exclusive(tenant).await?;
+    lock(tx.conn()).await?;
     let row: Option<(String, String, String)> = sqlx::query_as(GRANTEE_IN_PLATFORM_TX)
         .bind(tenant.as_uuid())
         .bind(user)
@@ -462,4 +482,24 @@ pub fn security(actor: &Actor, action: &str, tenant: Uuid, user: Option<Uuid>) {
         user_id = ?user,
         "platform action"
     );
+}
+
+/// Prospective effective-admin count on the already guarded privileged connection. Never
+/// opens pools or tenant transactions; callers hold LAST_PLATFORM_ADMIN through commit.
+pub(crate) async fn ensure_one_remains_on(
+    tx: &mut PlatformTx<'_>,
+    exclude_grant: Option<Uuid>,
+    exclude_tenant: Option<Uuid>,
+    exclude_user: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND ($1::uuid IS NULL OR g.id<>$1) AND ($2::uuid IS NULL OR g.grantee_tenant_id<>$2 OR ($3::uuid IS NOT NULL AND g.grantee_user_id<>$3)))")
+ .bind(exclude_grant).bind(exclude_tenant).bind(exclude_user).fetch_one(tx.conn()).await?;
+    if !remains {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            LAST_PLATFORM_ADMIN,
+            LAST_PLATFORM_ADMIN_DETAIL,
+        ));
+    }
+    Ok(())
 }

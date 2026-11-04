@@ -527,6 +527,7 @@ impl Pipeline {
         body: Record,
         effects: &[&dyn EffectHook],
     ) -> Result<Written, WriteError> {
+        tx.security_fence(collection.name()).await?;
         // 1, 1a.
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
@@ -631,6 +632,7 @@ impl Pipeline {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
+        tx.security_fence(collection.name()).await?;
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
@@ -724,6 +726,7 @@ impl Pipeline {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
+        tx.security_fence(collection.name()).await?;
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;

@@ -51,3 +51,6 @@ pub use error::ApiError;
 pub use grant::{BootstrapGrant, Grants, LAST_PLATFORM_ADMIN, grant_platform_admin};
 pub use internal::InternalState;
 pub use records::{CollectionPermission, RecordGate};
+
+mod identity_policy;
+mod identity_security;

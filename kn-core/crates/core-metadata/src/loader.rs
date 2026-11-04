@@ -510,6 +510,7 @@ impl Loader {
         tenant: TenantId,
         items: &mut Vec<Item>,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
+        tx.security_metadata_exclusive(tenant).await?;
         let mut changed = Vec::new();
         {
             let mut t = Tx::PlatformFor(tx, tenant);

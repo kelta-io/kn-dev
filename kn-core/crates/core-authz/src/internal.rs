@@ -29,9 +29,10 @@ use crate::principal;
 /// The internal routes' state.
 #[derive(Clone)]
 pub struct InternalState {
-    db: Db,
+    pub(crate) db: Db,
     token: Secret<String>,
     template_registry: Option<Arc<core_model::SystemCollectionRegistry>>,
+    pub(crate) authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
 }
 
 impl std::fmt::Debug for InternalState {
@@ -47,7 +48,13 @@ impl InternalState {
             db,
             token,
             template_registry: None,
+            authorization: None,
         }
+    }
+    /// Supplies current complete permission bundles for strict Identity admissions.
+    pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
+        self.authorization = Some(authorization);
+        self
     }
     /// Supplies compiled template classifications for the authenticated template read.
     pub fn with_templates(mut self, registry: Arc<core_model::SystemCollectionRegistry>) -> Self {
@@ -63,6 +70,26 @@ where
     InternalState: FromRef<S>,
 {
     routes
+        .post(
+            "/internal/identity-security/creation-receipts",
+            crate::identity_security::creation_receipt,
+        )
+        .post(
+            "/internal/identity-security/automatic-policy",
+            crate::identity_policy::automatic,
+        )
+        .post(
+            "/internal/identity-security/password-policy",
+            crate::identity_policy::password,
+        )
+        .post(
+            "/internal/identity-security/admissions",
+            crate::identity_security::admit,
+        )
+        .post(
+            "/internal/identity-security/subjects",
+            crate::identity_security::subject,
+        )
         .get("/internal/tenants", list_tenants)
         .get("/internal/tenants/{id}", get_tenant)
         .get("/internal/message-templates/{tenantId}/{key}", get_message_templates)
@@ -73,7 +100,7 @@ where
         .post("/internal/pats/last-used", pat_last_used)
 }
 
-fn check(state: &InternalState, headers: &HeaderMap) -> Result<(), ApiError> {
+pub(crate) fn check(state: &InternalState, headers: &HeaderMap) -> Result<(), ApiError> {
     if is_internal_caller(headers, &state.token) {
         Ok(())
     } else {
