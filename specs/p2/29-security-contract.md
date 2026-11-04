@@ -46,7 +46,8 @@ The module alone can construct `CurrentViewSubject`, `ViewAccessProjection`,
 `ViewReadStamp` and `PrivateViewAdmission`; no Serialize/public constructor/cloneable
 unbounded capability. It never exposes raw Tx, PlatformTx or arbitrary SQL to shell/MFE code.
 Ordinary request routing verifies issuer/assertion tenant/method/path and current credential
-rules first. A forged client stamp, route permission bag or cached principal cannot substitute.
+rules first, preserving all existing credential restrictions/intersections (including PAT
+restrictions where applicable); this is not a new bypass based only on a profile bit. A forged client stamp, route permission bag or cached principal cannot substitute.
 
 The minimum tenant projection is ONE fresh SQL statement AFTER all fences are held:
 
@@ -56,8 +57,7 @@ The minimum tenant projection is ONE fresh SQL statement AFTER all fences are he
 - current API_ACCESS and permission-catalog facts needed for this request;
 - view `{id,name,active,published,requiredPermission,immutableConfigVersion W}` only;
 - authoritative tenant catalog generation C, tenant-limit generation L, global UI-input
-  generation G and schema/format version, from approved tenant-shaped projection or the
-  purpose-scoped alternative below.
+  generation G and schema/format version, from the selected purpose-scoped observation plus fresh tenant projection below.
 
 Do NOT fetch definition JSON, label/title/description, source names, action inputs, full
 profile grants, email/name or descriptors before admission. The SQL access predicate may
@@ -118,99 +118,232 @@ through an older still-locally-usable bundle while its NATS notification is dela
 fences prevent metadata writers crossing the multi-statement RC read; ticket/epoch rechecks
 cover follower loss and lifecycle changes that can occur independently of those SQL locks.
 
-## 3. Cross-scope inputs: compare two sound designs, do not assume a role escape
+## 3. Selected engineering direction B: distinct bounded read/write preparations
 
-Both designs below preserve the preceding sequence. Selection is engineering choice E01,
-OPEN for independent review; neither changes approved Q1–Q3.
+Root selected B on 2026-11-03 as an engineering direction, preserving approved Q1–Q3.
+Independent security review remains OPEN; these are NEW required capabilities, not existing17
+or20 methods. Two options were compared:
 
-| Option | Exact mechanism | Benefit | Cost / proof obligation |
-|---|---|---|---|
-| A — Core-private tenant-shaped materialized inputs (preferred if atomic fanout is bounded) | New RLS-protected per-tenant effective-view-limits row containing only a fixed allowlist of ui.views keys, G/L, source digests and validated effective values. New tenant-shaped current platform-admin fact in the subject-security projection, maintained with its grant epoch. Reader uses ordinary RC TenantTx and fixed Core-owned SELECTs only. | Preserves existing type boundary; no privileged request reader, no new read-only role-narrow mode. Pool1 simple. | Global UI settings/definition writers must update EVERY affected tenant projection in the SAME platform-infrastructure transaction as global source+G, and provisioning must initialize new tenants under the global fence. No asynchronous stale projection. Global-write fanout, backfill, grant-fact maintenance and recovery must be bounded/proven. |
-| B — New purpose-scoped read-only RC preparation | New bootstrap-owned noncloneable ViewReadAuthority, explicitly BEGIN READ COMMITTED READ ONLY, same global+tenant fences, only Core-private labelled allowlisted ceiling/current-grant projection, then irreversible same-connection role reset/narrowing into exact TenantTx before tenant admission/definition. | Avoids global projection fanout; authoritative global facts and tenant rows remain stable under universal fences. | NEW SDK/Core capability and private coordinator review: role/reset/RLS/prepared-statement/cancel/pool1 proof, fixed read program, no generic PlatformTx conversion/arbitrary global key/SQL. Existing17 writable RC and unapproved20 read-only RR modes are NOT this capability. |
+| Option | Source/type boundary | Assessment |
+|---|---|---|
+| A — tenant-shaped materialized inputs | Fixed allowlisted limits and current grant facts stored in RLS-protected tenant rows; ordinary RC TenantTx reads no global rows | Type boundary can be sound, but every global source update would need atomic all-tenant fanout, provisioning phantom exclusion, backfill/restore and grant-fact maintenance. No bounded fanout proof exists. NOT selected; do not silently substitute asynchronous eventual projections. |
+| **B — private purpose-scoped preparations** | Same physical RC transaction, early global+tenant fences, fixed labelled privileged program, irreversible role reset to exact TenantTx before ordinary operations | **Selected direction**, avoiding atomic global fanout. Requires distinct read-only and writable capabilities, exact program/proofs below, and actual native security tests before build completion. |
 
-A is not a SECURITY DEFINER function that quietly queries arbitrary global rows on behalf of a
-TenantTx. That would still require a separately reviewed privileged capability; calling it a
-"projection" does not preserve rule4. A materialized row is ordinary tenant data, written only
-by labelled Core platform infrastructure or that tenant's settings pipeline. Its table is not
-a writable public config collection. Readers never accept requested arbitrary setting keys.
-The fixed allowlist is precisely the main spec's view limits plus any reviewed catalog-size
-bound; no credentials, unrelated setting values or platform-admin listing enters it.
+Calling a SECURITY DEFINER function or arbitrary global SQL from TenantTx a "projection" does
+not preserve rule4. Nor can the existing principal helper's second PlatformTx checkout be used
+under B. This selection does not assume a generic privileged executor, an already available
+read-only SDK mode, or approval of20's separate RR export semantics.
 
-For A, grant writes already have a labelled PlatformTx and17 per-subject metadata fence; add
-same-transaction update of the CURRENT tenant-shaped effective-grant fact+epoch. Missing fact
-is503, not false/true by default. Existing grant read helper's second checkout is not reused.
-Global source changes cannot commit with projections at old G; count/coverage proof and a
-schema invariant reject partial fanout. New-tenant creation takes the global fence BEFORE
-publishing its tenant row, preventing phantoms during fanout. Restored/missing projections keep
-view readiness closed until operator migration repairs them; no request fills them.
+### Exact namespace and order
 
-For B, the preparation handle never escapes Core's private view reader, cannot commit/write,
-and offers no generic authenticated-request elevation. A malformed/canceled/failed reset
-poisons and rolls back the physical transaction; all locks/TxId/deadline survive successful
-narrowing. It must prove application-role visibility and no DDL, including reuse of a statement
-first prepared privileged. These are NEW tests, not evidence inherited just because17 passed.
+Reserve NEW two-int advisory class **0x6b6e7569** (ASCII knui; decimal1802401129), fixed global
+key **1**, transaction-scoped shared/exclusive locks, pg_locks objsubid=2. The purpose API takes
+NO caller key/class argument. Source audit finds it distinct from SDK metadata0x6b6e736d and
+DDL0x6b6e6464. LAST_ADMIN is bigint0x6b6e5f61646d696e, objsubid=1, as are the existing migration/
+loader/user bigint spaces; two-int versus bigint lock spaces must be verified in realPG.
+Register the class centrally in SDK guard code and SQL lock assertions/golden tests before use.
 
-### Global UI-input lock namespace and universal writer order
+Universal prefix for ANY operation that can touch UI inputs:
 
-The global UI-input fence is a NEW SDK-managed reserved advisory namespace, **not**17's
-LAST_ADMIN guard, tenant metadata class, tenant DDL class, or the user bigint lock. Exact class
-allocation must be registered/tested against all reserved classes before implementation.
+`UI-input SHARED/EXCLUSIVE → sorted tenant metadata footprint → LAST_ADMIN if needed →
+existing lower-level user/row locks`.
 
-Universal order for any operation that can touch UI inputs:
+The existing tenant-DDL class and reconcile path are additionally part of compound-plan
+source/race auditing. NO DDL/user/row lock may precede a later UI acquisition. View-specific
+narrowed handles stay no-DDL; legitimate atomic mixed DDL/config jobs need the explicit08/31
+infrastructure coordination path below, not an illegal DDL upgrade of that handle.
 
-`global UI-input (shared/exclusive as declared) → sorted tenant metadata footprint →
-17 LAST_ADMIN guard if needed → existing sorted user locks → row locks`.
+An operation not touching UI inputs needs no UI lock, but can never discover UI work after
+metadata/LAST_ADMIN/user/row/DDL locks and acquire UI late. Roll back and replan outside locks
+within the SAME original budget, or refuse that attempt. This is not a permanent rejection of
+the user job. A compound package/install/revert/apply/settings/provision plan declares UI work
+before the first guard and fixes tenant IDs before the first tenant metadata guard. A global
+all-tenant operation may enumerate IDs under UI EXCLUSIVE before metadata locks; every tenant
+creator takes UI SHARED before publishing its tenant row. Nested hooks check an existing proof;
+they never opportunistically acquire UI. DB lock-presence checks alone do not prove order.
 
-An operation that never touches UI input need not acquire a UI lock, but it can NEVER discover
-UI work after a metadata/last-admin/user lock and take a late UI lock. Roll back, rebuild the
-complete plan/footprint outside locks, retry within the SAME original budget, or fail closed.
-A compound package install/revert/apply/settings/provisioning plan declares whether it touches
-the allowlisted UI inputs BEFORE the first guard, and fixes every concrete tenant ID BEFORE
-the first tenant metadata guard. A global all-tenant operation may enumerate tenants only
-after taking UI EXCLUSIVE (before metadata/user/row locks), since every tenant creator must
-take UI SHARED before creation; this prevents phantoms. Other discovered-late footprints
-roll back/replan rather than acquiring locks out of order. Nested pipeline
-hooks check an existing proof; they never acquire the global fence opportunistically.
+### Two distinct capability types; one fixed privileged observation program
 
-Global ceilings/schema defaults: UI EXCLUSIVE before any tenant locks; optionA fanout locks
-all affected tenant metadata in UUID order. Tenant catalog/view/limit writes: UI SHARED then
-the tenant metadata EXCLUSIVE. Readers: UI SHARED then tenant metadata SHARED. Platform-admin
-writers that do not touch global UI inputs keep17's existing metadata→LAST_ADMIN order, and
-never request a UI lock later. OptionA's grant-fact update is a tenant-security projection, not
-a new UI-global dependency; it must not insert a late UI lock into17 grant code.
+Proposed bootstrap-owned noncloneable `ViewReadAuthority` and `ViewWriteAuthority`, held ONLY
+by Core's private coordinator, share the existing pool but cannot be manufactured from an
+ordinary Db/TenantTx or supplied to arbitrary handlers/hooks. Semantic entry points:
 
-Required source audit covers every entry point in the following matrix. DB triggers can check
-lock presence/version advancement, but pg_locks presence alone does NOT prove temporal order.
-A typed plan/proof and real two-connection inversion tests must prove the order as well.
+- `read.begin(VerifiedExactActorAndTenant, AbsoluteDeadline)` starts **READ COMMITTED READ ONLY**,
+  acquires UI SHARED then target metadata SHARED, and returns only a closed preparation handle.
+- `write.begin(VerifiedExactActorAndTenant, DeclaredMutationFootprint, AbsoluteDeadline)` starts
+  **READ COMMITTED READ WRITE**, acquires UI SHARED then sorted target metadata EXCLUSIVE, and
+  returns a DIFFERENT closed preparation handle. View create/PATCH/delete/revert and tenant UI
+  setting mutations use this route. Validate-only uses the read path with author permission.
+- `observe_ui_inputs()` performs ONLY the fixed Core-owned program below; `narrow(completedProof)`
+  consumes preparation and returns the corresponding private read/write session. No generic
+  PlatformTx conversion, arbitrary executor callback, SQL string, setting key, tenant/profile
+  rebinding, commit, savepoint, DDL, or RO→RW promotion is exposed to ordinary hooks.
+
+Before role use validate the real app session's nonowner/NOINHERIT/non-superuser/NOBYPASSRLS
+properties as17 does. Initial mode is a constant chosen by the capability type, never request
+JSON. The closed privileged program, after BOTH fences, is:
+
+1. Read the one authoritative global UI-input head G: `{incarnation:<nonnil UUID>, revision:<positive bigint>, schemaEpoch:<positive u16>}`. No row is503; no generation is manufactured on read.
+2. Select ONLY key/schema/default/allowedScopes/exposure/writePermission/protected/owner for the
+   fixed setting_definition key set below, plus matching platform-scope setting_platform_value
+   values and their source identity/ETag/digest. No WHERE key supplied by a caller, wildcard
+   prefix scan, SELECT*, arbitrary tier/profile/user values or unrelated definitions.
+3. Read ONLY `EXISTS(platform_admin WHERE grantee_tenant_id=verifiedTenant AND
+   grantee_user_id=verifiedSubject AND revoked_at IS NULL)`. No grant listing, other actor,
+   contact data or inferred profile-admin flag. This becomes effective only in combination
+   with the mandatory current-subject/API_ACCESS proof after narrowing and existing Core
+   Principal::has semantics; it is not a blanket permission bypass.
+4. Produce a private nonserializable observation bound to exact tenant+subject+physical TxId,
+   guard ownership, G and original deadline. No definition JSON or full catalog in this phase.
+
+Fixed keys: ui.views.max-bytes, max-nodes, max-depth, max-sources, max-actions,
+max-source-concurrency, max-source-page-size, max-binding-segments, source-timeout-ms,
+max-actions-per-event, plus **ui.views.catalog-max-components** and
+**ui.views.catalog-max-bytes**. These last two are new required catalogue limits, not already
+seeded settings. Proposed initial defaults2000 entries/4194304 bytes, positive finite integer
+schemas bounded by protocol resource ceilings; E03 native boundary/performance evidence must
+validate these defaults before implementation is called complete. All keys use allowedScopes
+platform+tenant only, exposure admin, writePermission CUSTOMIZE_APPLICATION and no userEditable
+value; protected=false permits an otherwise authorized tenant author to LOWER its own bound.
+Platform-scope source mutation still requires the current platform-admin authority of the
+ordinary settings contract. New tenant requests above the current platform ceiling are refused;
+a later platform lowering clamps existing tenant requests without rewriting them or requiring
+all-tenant fanout. No implicit tier/profile/user fallback. Global definitions/exposure are
+validated against the approved fixed program, not merely accepted because a row has a ui prefix.
+
+Narrowing irreversibly resets to the validated application role and exact tenant, restores
+fixed search_path/row_security/tenant timeouts, and retains the physical transaction/TxId,
+mode, UI+metadata locks and earliest deadline. Incomplete/failed/canceled reset poisons and
+rolls back; no usable ordinary session is returned. A read-only handle cannot become a writer;
+a writable handle cannot regain platform privilege or DDL. No caller receives the preparation
+executor. Existing17 SELECT-only RW preparation is NOT renamed RO or entered before the UI
+lock; its metadata-first acquisition cannot be wrapped by taking UI later.
+
+**Mandatory post-narrow proof:** on the SAME TenantTx, one fresh RC statement reads minimal
+current tenant/subject/profile/API_ACCESS/optional permission, R/C/L, view header W (where
+applicable), and tenant setting values for the same fixed keys. Check exact target/actor and
+TxId/guard continuity; combine the pre-stage grant predicate with fresh current subject under
+these held fences; require exact R and C/L/G/current complete bundle/ticket/epoch matches.
+Missing or changed proof fails closed. Only after this may a read fetch definition or a writer
+validate/apply the ordinary pipeline. A platform observation alone never grants admission.
+Effective limits are min(valid current platform/default ceiling, valid tenant request), with
+no coercion, missing-key widening or different-snapshot cache default. Admitted render meta
+may carry these typed effective bounds and source stamps for runtime enforcement, not raw
+platform rows, schemas, grants or source secret values.
+
+### Actual authoring, settings and compound infrastructure writers
+
+`ViewAuthor` owns the entire writable session through validation, ordinary metadata pipeline,
+config version/history/provenance and outbox commit. Existing hooks receive only the narrowed
+exact TenantTx plus completed fixed-input/guard proof; they cannot obtain global SQL or check
+out another connection. Author permission/API_ACCESS/optional current platform-only definition
+restrictions are checked from the fresh subject/head, not a cached boot permission bag. Validate
+returns diagnostics only and never writes; save revalidates exactly the same catalog/limits.
+A write compares G/C/L under its fences, applies mutation and correct head/version advancement
+and outbox atomically. A mixed atomic plan validates its prospective FINAL catalog/schema/limits
+and all requested operations before writes; it must not split the job, publish an intermediate
+cache, or treat its own planned version advancement as an external race. Unexpected late footprint rolls back/replans; no silent split commit.
+
+Source-specific fixes required:
+
+- CoreSettings::put at service.rs381 currently calls value_ok before put_platform starts its
+  transaction at553. That preliminary cached check is NOT authority for these UI keys. Under
+  UI EXCLUSIVE in the actual labelled PlatformTx, reread/revalidate fixed definition/schema,
+  exposure, current source G and typed requested ceiling; write source+G+outbox together. The current actor's subject/API_ACCESS/platform-admin proof
+  is read under its declared metadata fence in THIS transaction; an Actor::PlatformAdmin enum
+  created earlier is not itself current authority. Bootstrap Actor::Platform is a private
+  infrastructure source, never a request-selected actor.
+- Tenant put/delete, generic setting-values CRUD/revert and package records must enter the
+  writable coordinator early and revalidate current fixed inputs inside its SAME transaction.
+  Refactor internal in-tx pipeline entry points rather than invoking a service that opens a
+  second checkout beneath fences. No current code is asserted already to do this.
+- Loader::install already takes a labelled PlatformTx and writes via Tx::PlatformFor. Its
+  platform definition/content stages and tenant-record stages need explicit UI plan/fence
+  integration BEFORE metadata/DDL. Existing platform infrastructure may run the same fixed
+  observation/validation in its owning transaction; it does not receive an unrestricted
+  request-level elevation or use a narrowed no-DDL handle for schema work.
+- Legitimate atomic mixed package/apply/revert plans are preserved by explicit **08 metadata
+  pipeline/31 plan-apply owner integration**: the closed infrastructure coordinator owns the
+  full declared global/tenant/last-admin/DDL footprint and one physical transaction, checks
+  fixed UI inputs, then executes the existing typed lower stages. Do not route a mixed plan
+  into view-only no-DDL preparation then silently split/reject the job. Actual22/33 menu/route
+  owners join this path only where their planned metadata touches view inputs/targets;22 is
+  not the compound apply engine. Full lower-lock ordering/races are G09/G19 obligations.
+
+These writer capabilities/proofs are required before authoring implementation. Compiled cache
+without current G or a second PlatformTx under tenant fences is not an alternative.
 
 ## 4. Coherent sources and mandatory writer coverage
 
 | Admission input | Current/proposed source | Every writer to audit/change | Required transaction/fence/version evidence |
 |---|---|---|---|
 | Current tenant/subject/profile/API_ACCESS and optional permission | New minimal Core-owned tenant projection, existing14 authz_revision +17 semantic epochs | Core identity user hooks; profile/system-permission CRUD; profile delete/cleanup; permission catalog; tenant lifecycle/provision; trusted/bulk/package/apply/revert paths | Same tenant fence; current R and subject tuple; no cached PrincipalSource permission bag. Missing counters/overflow/restore fail closed. |
-| MANAGE_TENANTS | Effective current grant, never profile row | core-authz grant/revoke; target lifecycle, cleanup/restore |17 footprint/LAST_ADMIN rules; A updates tenant-shaped fact+grant epoch atomically, or B reads exact current fact on same guarded privileged connection. No new blanket bypass. |
+| MANAGE_TENANTS | Effective current grant, never profile row | core-authz grant/revoke; target lifecycle, cleanup/restore |17 footprint/LAST_ADMIN rules; B reads exact current fact on the same guarded privileged connection and binds it to post-narrow current subject/epochs. No new blanket bypass. |
 | View access header + definition W | NEW ui-views metadata, ordinary committed config version/history | create/edit/delete/revert, publication/active/permission changes; package defaults/overrides/install/upgrade; future apply engine | UI SHARED→tenant EXCLUSIVE; W+outbox atomically; access dependency invalidation before reuse. Definition and header same physical read; no arbitrary owner-side writes bypass versioning. |
 | Tenant component descriptors C | Existing tenant component rows; NEW monotone catalog generation and compiled view-safe catalog | Loader/install/upgrade/uninstall/revert, descriptor/placement/schema/version changes, package overrides where allowed | Same tenant fence; C+outbox atomically; view-input lifecycle compiles complete bounded compatible catalog, not a request fill. Removing referenced majors obeys graph restrict. |
-| Global ceilings/default/schema G | Existing labelled platform settings/definition sources, NEW UI-global generation | SettingsService platform writes; definition package loaders/upgrades; migrations/bootstrap; bulk/plan/apply/revert; tier path IF explicitly admitted by these definitions | UI EXCLUSIVE before all other guards; same source+G+outbox transaction. A additionally proves all affected projection rows at G; B proves fixed labelled read. No UI limits cached from a different G. |
+| Global ceilings/default/schema G | Existing labelled platform settings/definition sources, NEW UI-global generation | SettingsService platform writes; definition package loaders/upgrades; migrations/bootstrap; bulk/plan/apply/revert; tier path IF explicitly admitted by these definitions | UI EXCLUSIVE before all other guards; same source+G+outbox transaction. B proves the fixed labelled read and in-transaction source revalidation; no asynchronous tenant copy. No UI limits cached from a different G. |
 | Tenant requested limits L | Existing tenant setting-values pipeline, NEW effective-view-limits projection/compiled bundle | tenant setting create/edit/delete/revert, package defaults; tenant edition/lifecycle/provision if precedence can change | UI SHARED→tenant EXCLUSIVE; L, effective values/source digests and outbox atomically. Effective bound is min(valid tenant request, valid current platform ceiling), no unsupported profile/user/tier fallback. |
 | Runtime catalog/limit/code stamps | NEW lifecycle-published view-input bundle + immutable build artifact compatibility stamp | startup, config handlers, reconnect/loss/full reload, mixed rolling deployment | Read C/L/G and bounded source rows coherently under matching fences, publish only unchanged ticket/follower epoch; compare exact authoritative tuple on every admission. Incomplete/incompatible publication remains unavailable. |
 
-The reader's global/tenant fences cover all stored sources in the selected design. Effective
+Proposed private storage heads: one global `ui_input_head` row holding G, and tenant-RLS
+`ui_input_tenant_head` rows holding C/L scoped by17's nonreusable tenant incarnation. View W is
+the existing committed config version plus exact view UUID. Counters are positive bigint,
+advance transactionally (once per committed logical mutation), and overflow aborts. Quiescent
+restore must rotate the global/tenant incarnations and invalidate all capabilities/caches
+before readiness; resetting a counter and accepting the same string is not recovery.
+
+The reader's global/tenant fences cover all stored sources in selected B. Effective
 limits are complete typed integers/durations, never arbitrary JSON coercion. Required keys,
 scope/exposure/schema, source ETags/digests and ceilings are validated together. A missing key
-cannot turn off a bound. Initial optionA global update is one atomic infrastructure write;
-if it cannot fit an enforced finite operational transaction budget at supported tenant counts,
-A is not viable and E01 must choose B or a separately reviewed coherent generation protocol.
-Never replace that proof with asynchronous eventual projection refresh and call it coherent.
+cannot turn off a bound. Selected B global update is one atomic platform source+G+outbox write,
+not an asynchronous tenant copy or an unbounded all-tenant fanout.
 
 Lifecycle loads and package validation also need bounded catalog entries/bytes, not only a
-500-node per-view limit. Exact default/ceiling values and source schema are engineering E03;
-they must be catalogued, tested at boundary and included in C/L/G. This annex does not invent
-an already approved or already seeded setting.
+500-node per-view limit. The fixed program includes the following proposed typed definitions.
+All are nonnullable positive integers, owner core, scope platform+tenant, exposure admin,
+writePermission CUSTOMIZE_APPLICATION; tenant writes cannot exceed the current platform
+ceiling. Definitions additionally specify finite schema maxima shown below. A platform value
+is the current ceiling; absent platform value uses the global definition default. Tenant value
+is a request, absent uses that ceiling; effective=min(request,ceiling). These are technical
+resource bounds proposed for independent review, not a claim they already exist in SQL.
+
+| Suffix under ui.views | Default | Protocol/schema maximum |
+|---|---:|---:|
+| max-bytes | 262144 | 16777216 |
+| max-nodes | 500 | 10000 |
+| max-depth | 32 | 128 |
+| max-sources | 12 | 64 |
+| max-actions | 64 | 1024 |
+| max-source-concurrency | 4 | 16 |
+| max-source-page-size | 200 | 1000 (smaller existing query maximum still wins) |
+| max-binding-segments | 16 | 64 |
+| source-timeout-ms | 5000 | 5000 (cannot raise the existing bound) |
+| max-actions-per-event | 8 | 64 |
+| catalog-max-components | 2000 | 10000 |
+| catalog-max-bytes | 4194304 | 16777216 |
+
+Core and SDK validate these bounds from the same source schema. Definition/default/schema
+changes advance G; tenant request writes/deletes advance L; descriptor/placement changes
+advance C. Catalog counts/bytes and effective limits must be included in lifecycle publication
+and native boundary/performance tests; a too-large current catalog/definition is unavailable,
+never silently truncated or replaced with last-good content. Global lowering needs no tenant
+fanout under B, but existing views must pass the NEW effective limits before payload release.
+
+Wire meta is proposed as `view-renders.meta.viewStamp` containing exact viewId/W, tenant and
+current subject binding, tenant/global incarnations, R/C/L/G and schema epoch, plus a separate
+complete typed `effectiveLimits` object. New revisions/sequence use canonical decimal strings
+`^[1-9][0-9]{0,18}$`, then range-check≤9223372036854775807; UUIDs are nonnil canonical lower-case.
+R additionally obeys14's tighter existing bound. W follows the existing strong config-version
+contract, not a new authorization counter. No source schemas, raw rows, global grant list,
+setting values outside the fixed keys or diagnostic raw payloads appear. The client compares
+stamps only for generation consistency; the server always reruns admission.
+
 
 ## 5. Authenticated view invalidation: NEW protocol on the existing socket
 
-The existing URL, OIDC-only token transport and kn.realtime.v1 authentication remain. No token
+The existing URL, OIDC-only token transport and kn.realtime.v1 authentication remain.
+Current socket credential expiry/revocation and authenticated actor/session binding remain
+mandatory for every watch lease; a live DB subject does not revive a revoked socket credential. No token
 in URL/frame, no browser NATS client, no raw profile/grant data. Add a typed **view-watch family**
 to protocol JSON Schemas/AsyncAPI/generated clients and Core hub; existing record messages retain
 their behavior. Old servers answering UNKNOWN_TYPE or never acknowledging this family cannot
@@ -265,12 +398,20 @@ control/consumer source and action completion captures
 `(workspaceGeneration, principalSessionGeneration, socketGeneration, subscriptionId,
 watchGeneration, localViewGeneration, requestedView)`.
 
-On access invalidation, deny, resync/gap, follower loss/disconnect, relevant token/principal
+On EVERY view.invalidated reason (refresh, access AND resync), view.unavailable, deny,
+resync/gap, follower loss/disconnect, relevant token/principal
 change, or route/tenant switch: synchronously increment local generation and close the view gate;
 unmount the old tree, clear source values/state/dialogs and abort pending reads BEFORE starting
 re-admission. No keepPreviousData/last-good tree while authorization is uncertain. Existing
 provider.collectionDropped no-op and stale-query invalidation are insufficient. A purely
 local loading/error shell may remain; it contains no prior definition or data.
+
+Every close permanently retires its old subscriptionId/watchGeneration within this workspace
+session. Fresh re-admission sends a NEW random subscriptionId; only its outstanding subscribe
+may accept a new ack. No unsolicited ack for a retired ID, even with a larger sequence/new
+version string, can reopen the gate. A sequence gap or malformed view-family frame closes the
+view gate and resubscribes under the same bounded recovery window; unknown non-view record
+extensions retain their existing ignore semantics.
 
 Only a new ack plus a newly authorized HTTP response for the SAME captured generation may
 paint. The HTTP server independently reauthorizes regardless of client stamps. An old200,
@@ -306,32 +447,32 @@ private deterministic pause seams may be cfg(test), never public fault/debug end
 | G07 | Lose follower / invalidate ticket after allow but before body/commit/response queue | Discard buffer/unavailable; no last-good replay. Core ticket/epoch race test. |
 | G08 | Checkout/lock/SQL/commit crosses original or shorter admission deadline; cancel at each await | Rollback/no response; next pool1 borrower clean, no leaked role/binding/guard. SDK/Core real PgBouncer. |
 | G09 | Global ceiling changes concurrently with tenant limit/catalog install; compound package also edits grants | One coherent C/L/G, no mixed ceiling/default/tenant value; universal UI→metadata→LAST_ADMIN order, no inversion or late lock. Real two-connection Core tests. |
-| G10 | A: global fanout partial failure/new-tenant phantom/restore; B: cancel privileged reset or prepared statement reuse | A rolls back entire source+G/projection set, missing projection503; B preserves exact TxId/locks/deadline and tenant RLS/no-DDL. Only selected E01 branch counts. |
+| G10 | Selected B: cancel at each RO/RW prepare/narrow await, try RO→RW, cached privileged statement reuse, writer attempts no-DDL escape | Poison/rollback, same TxId/mode/locks/deadline, next pool1 borrower clean with app-role RLS; readonly never writes, writable cannot regain privilege or DDL. SDK/Core realPG/PgBouncer. |
 | G11 | Missing/overflowed counter, unsupported schema, absent limit key, oversized catalog or invalid source digest | Closed readiness/read503; no default widening, partial catalog or cache repair on request. Core migration/lifecycle tests. |
 | G12 | Conditional GET matching W after grant/profile/API_ACCESS revoke | Full fresh admission rejects; never304 based on string equality alone. Core HTTP. |
 | G13 | Commit view revoke between provisional subscription and ack | Watch routed before ack; ticket/sequence check prevents lost revoke or late ack reopening. Real Core hub/socket race. |
-| G14 | Metadata/permission/platform-admin change while old tree visible, including non-ui-views event | Immediate close before recompute; healthy observed close within5s, late200/source response cannot paint. Actual authenticated browser/socket, both topologies. |
+| G14 | Every refresh/access/resync invalidation and view.unavailable while old tree visible; non-ui-views permission/global-ceiling/catalog changes | Immediate close/increment/clear before recompute; healthy observed close within5s, late200/control/source response cannot paint. Actual authenticated browser/socket, both topologies. |
 | G15 | Broker gap/disconnect, unknown view-watch family, reconnect and token make-before-break | Gate clears; unsupported server stays unavailable; only new-socket current ack+fresh HTTP can repaint. No cached tree during resubscription. |
-| G16 | Duplicate/reordered invalidation/deny/ack and socket-generation mix | Monotone lease/sequence+local generation refuses stale completion; a version is never authority. Protocol golden + socket/browser tests. |
+| G16 | Delayed ack/200/control completion after refresh or unavailable, duplicate/reordered deny and socket-generation mix | Retired subscription IDs cannot reopen; new outstanding subscribe/current ack+HTTP required; sequence gap closes; a version is never authority. Protocol golden + socket/browser tests. |
 | G17 | Source/control request pending or dialog/mutation completion races observed revoke/principal switch | Tree/state/data/dialogs clear; no further source start or stale success toast; no mutation autoretry. SDK/browser generations. |
 | G18 | Catalog/limits/authz bundle publication races mixed deployment or full resync | Exact complete C/L/G/R and current epoch required; unknown client component gets authorized node placeholder, never permission fallback. Core/SDK/Shell tests. |
 | G19 | Every writer entry point: API, loader/package upgrade, tenant provision, settings delete/revert, compound plan/apply | Negative guard/version-presence tests fail closed when each required proof is omitted; positive committed mutation advances correct tuple+outbox once. Audit source coverage matrix, not only a helper unit test. |
 | G20 | Message/frame/definition/diagnostic malformed/oversized, forged tenant/subject/watch stamp | Bounded reject; no second checkout/RPC, raw global rows, credential, variable value or template/record payload in public/error evidence. Protocol/server/browser negative tests. |
 
-## 7. Remaining engineering choices and review boundary
+## 7. Selected direction and remaining review obligations
 
-- **E01:** Select tenant-shaped materialization A versus new read-only RC preparation B using
-  real bounded-fanout and type-boundary proof. A is preferred for a simple request boundary
-  only if global-write/provision/restore costs and atomic coverage are proven; otherwise B
-  requires its own explicit capability/security review. Neither is already approved/implemented.
-- **E02:** Allocate the NEW global UI advisory namespace and implement complete writer-plan
-  coverage/order. Do not reuse LAST_ADMIN or retrofit late global locks into existing17 helpers.
-- **E03:** Pin protocol encodings for C/L/G/watchGeneration/sequence, global/tenant source rows,
-  bounded catalog counts/bytes and static SQL projection schemas. Strings/ETags never confer
-  permission; exact canonical ranges and overflow refusal need golden vectors.
-- **E04:** Bind new watch events into actual config/principal/grant/follower handlers and define
-  the measured five-second lifecycle/recovery budget. Existing record message families remain
-  intact; there is no implied future adapter engine or new auth model.
+- **E01 selected B** by Root on 2026-11-03: distinct purpose-scoped RO-RC read and RW-RC
+  authoring preparations with the fixed program and mandatory post-narrow proof above.
+  Independent review remains OPEN; no SDK mode is asserted implemented or approved for20.
+- **E02 pinned proposed allocation** knui class0x6b6e7569/key1/two-int; central registration,
+  SQL assertions, universal writer plans and real collision/order tests still required.
+- **E03 proposed encodings/defaults:** nonnil UUID watchGeneration, canonical positive decimal
+  signed-i64 strings for new counters/sequence; fixed source keys and complete typed schemas,
+  including proposed catalogue bounds above. Validate the pinned proposed protocol/resource ceilings with performance
+  evidence; do not infer missing values or promote string equality into authorization.
+- **E04 protocol wiring:** implement all-reason gate closure, fresh subscription identities,
+  current-read acknowledgements and complete config/principal/grant/follower invalidation
+  coverage, preserving existing record behavior and the measured five-second healthy bound.
 
 Root's independent review remains OPEN until these source audits and proof plans are accepted;
 actual G01–G20 native/deployed evidence is still required before runtime completion. This annex
