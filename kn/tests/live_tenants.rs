@@ -162,49 +162,78 @@ fn redacted_follower_errors(serve: &mut Serve, secrets: &[&str]) -> Vec<String> 
 
 // Diagnostic-only reads after a failed convergence deadline. Never fills an application cache.
 async fn transport_snapshot(tdb: &TestDatabase, nats: &NatsServer) -> Value {
-    let snapshot = async {
-        let queues: (i64, i64, i64, i64) = sqlx::query_as(
+    let mut diagnostic = serde_json::json!({});
+    let queues = async {
+        sqlx::query_as::<_, (i64, i64, i64, i64)>(
             "SELECT (SELECT count(*) FROM outbox), (SELECT count(*) FROM platform_outbox), \
              (SELECT count(*) FROM outbox_dead), (SELECT count(*) FROM platform_outbox_dead)",
         )
         .fetch_one(&mut tdb.admin().await)
         .await
-        .ok()?;
-        let client = kn_nats::Nats::connect(
-            &nats.config(),
-            "live-tenant-diagnostic",
-            kn_nats::NatsOptions::default(),
-        )
-        .ok()?;
-        client.wait_connected(Duration::from_secs(1)).await.ok()?;
-        let stream = client.jetstream().get_stream("KN_CONFIG").await.ok()?;
-        let mut consumers = stream.consumers();
-        let mut observed = Vec::new();
-        while let Some(info) = consumers.next().await {
-            let info = info.ok()?;
-            let follows = |name: &str| {
-                info.config
-                    .filter_subjects
-                    .iter()
-                    .any(|filter| filter == &format!("kn.config.{name}.>"))
-            };
-            if follows("authz-generations") {
-                observed.push(serde_json::json!({
-                    "edgePolicies": follows("edge-route-policies"),
-                    "metadataFields": follows("fields"),
-                    "delivered": info.delivered.consumer_sequence,
-                    "streamSequence": info.delivered.stream_sequence,
-                    "pending": info.num_pending,
-                }));
+    };
+    match tokio::time::timeout(Duration::from_millis(500), queues).await {
+        Ok(Ok(q)) => diagnostic["queues"] = serde_json::json!([q.0, q.1, q.2, q.3]),
+        Ok(Err(error)) => {
+            diagnostic["queueQueryFailed"] = Value::Bool(true);
+            if let Some(code) = error.as_database_error().and_then(|error| error.code()) {
+                if code.len() == 5 && code.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+                    diagnostic["queueSqlState"] = Value::String(code.into_owned());
+                }
             }
         }
-        Some(serde_json::json!({"queues": [queues.0, queues.1, queues.2, queues.3], "followers": observed}))
+        Err(_) => diagnostic["queueQueryTimedOut"] = Value::Bool(true),
+    }
+    let Ok(client) = kn_nats::Nats::connect(
+        &nats.config(),
+        "live-tenant-diagnostic",
+        kn_nats::NatsOptions::default(),
+    ) else {
+        diagnostic["natsConfigurationFailed"] = Value::Bool(true);
+        return diagnostic;
     };
-    tokio::time::timeout(Duration::from_secs(2), snapshot)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| serde_json::json!({"diagnosticUnavailable": true}))
+    if client.wait_connected(Duration::from_secs(1)).await.is_err() {
+        diagnostic["natsConnectionFailed"] = Value::Bool(true);
+        return diagnostic;
+    }
+    let Ok(Ok(stream)) =
+        tokio::time::timeout(Duration::from_millis(500), client.jetstream().get_stream("KN_CONFIG")).await
+    else {
+        diagnostic["streamReadFailed"] = Value::Bool(true);
+        return diagnostic;
+    };
+    let mut consumers = stream.consumers();
+    let mut observed = Vec::new();
+    loop {
+        let next = tokio::time::timeout(Duration::from_millis(500), consumers.next()).await;
+        let info = match next {
+            Ok(Some(Ok(info))) => info,
+            Ok(None) => break,
+            _ => {
+                diagnostic["consumerReadFailed"] = Value::Bool(true);
+                break;
+            }
+        };
+        let follows = |name: &str| {
+            info.config
+                .filter_subjects
+                .iter()
+                .any(|filter| filter == &format!("kn.config.{name}.>"))
+        };
+        if follows("authz-generations") {
+            observed.push(serde_json::json!({
+                "edgePolicies": follows("edge-route-policies"),
+                "metadataFields": follows("fields"),
+                "delivered": info.delivered.consumer_sequence,
+                "streamSequence": info.delivered.stream_sequence,
+                "pending": info.num_pending,
+            }));
+        }
+        if observed.len() >= 16 {
+            break;
+        }
+    }
+    diagnostic["followers"] = Value::Array(observed);
+    diagnostic
 }
 
 #[sqlx::test(migrations = false)]
