@@ -178,7 +178,14 @@ pub fn errors(
             Err(kn_template::Error::Syntax { line, message }) => {
                 let mut meta = Map::new();
                 meta.insert("line".into(), Value::from(line));
-                errors.push(FieldError::new(part, "templateSyntax", message).with_meta(meta));
+                errors.push(
+                    FieldError::new(
+                        part,
+                        "templateSyntax",
+                        format!("Template syntax error at line {line}: {message}"),
+                    )
+                    .with_meta(meta),
+                );
             }
             Err(_) => errors.push(FieldError::new(
                 part,
@@ -191,13 +198,13 @@ pub fn errors(
                         errors.push(FieldError::new(
                             part,
                             "undeclaredVariable",
-                            format!("{name} is not declared in variables"),
+                            format!("Variable '{name}' is not declared"),
                         ));
                     } else if part == "subject" && secrets.contains(name.as_str()) {
                         errors.push(FieldError::new(
                             part,
                             "secretVariable",
-                            "A subject cannot use a secret variable",
+                            format!("The subject cannot use the secret variable '{name}'"),
                         ));
                     }
                 }
