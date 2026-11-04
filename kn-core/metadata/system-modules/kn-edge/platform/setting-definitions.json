@@ -792,6 +792,22 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "edge.tenant-policies.refresh-wait-ms",
+      "label": "Tenant policy refresh wait",
+      "description": "How long a request waits for a pending tenant policy refresh to publish before answering 503 with Retry-After (spec p2/14, convergence window). No fetch, stale fallback or grace period: the check runs only on a current snapshot. 0 disables the wait.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 5000
+      },
+      "default": 1500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }
