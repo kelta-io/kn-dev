@@ -389,7 +389,7 @@ export async function deleteFixture(request: APIRequestContext, client: Client, 
   if (fixture.recordAccessGrant !== undefined) {
     await releaseOwnedRecordAccess((method, path, body) => call(request, client, method, path, body), fixtureSettle, fixture.recordAccessGrant);
   }
-  const removed = await call(request, client, 'DELETE', `/api/collections/${fixture.id}`);
+  const removed = await call(request, client, 'DELETE', `/api/collections/${fixture.id}?confirmDestructive=true`);
   if (sliceBuilt('p2/14')) expect(removed.status, JSON.stringify(removed.body)).toBe(204);
 }
 
