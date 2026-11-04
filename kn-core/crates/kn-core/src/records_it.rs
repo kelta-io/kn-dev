@@ -1094,7 +1094,7 @@ async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgCo
 
 // --- Cascade (C22) ---
 
-/// Projects own tasks, tasks own notes (`MASTER_DETAIL`); links look up tasks (`LOOKUP`).
+/// Projects own tasks, tasks own notes (`MASTER_DETAIL`); linkrefs look up tasks (`LOOKUP`).
 async fn cascade_collections(h: &Harness) {
     h.define("projects", None, json!([{"name": "title", "type": "STRING"}]), true)
         .await;
@@ -1119,7 +1119,7 @@ async fn cascade_collections(h: &Harness) {
     )
     .await;
     h.define(
-        "links",
+        "linkrefs",
         None,
         json!([
             {"name": "label", "type": "STRING"},
@@ -1162,11 +1162,14 @@ async fn cascade_collects_recursively_once(pool: PgPoolOptions, connect: PgConne
     h.create_document("notes", linked(json!({"body": "n1"}), &[("task", "tasks", Some(&t1))]))
         .await;
     let cleared = id(&h
-        .create_document("links", linked(json!({"label": "l1"}), &[("task", "tasks", Some(&t1))]))
+        .create_document(
+            "linkrefs",
+            linked(json!({"label": "l1"}), &[("task", "tasks", Some(&t1))]),
+        )
         .await);
     let untouched = id(&h
         .create_document(
-            "links",
+            "linkrefs",
             linked(json!({"label": "l2"}), &[("task", "tasks", Some(&kept))]),
         )
         .await);
@@ -1176,13 +1179,13 @@ async fn cascade_collects_recursively_once(pool: PgPoolOptions, connect: PgConne
     assert_eq!(h.count("projects").await, 1);
     assert_eq!(h.count("tasks").await, 1);
     assert_eq!(h.count("notes").await, 0);
-    let (_, link) = h.call(Method::GET, &format!("links/{cleared}"), None).await;
+    let (_, link) = h.call(Method::GET, &format!("linkrefs/{cleared}"), None).await;
     assert_eq!(link["data"]["relationships"]["task"]["data"], Value::Null, "{link}");
     assert_eq!(
         link["data"]["relationships"]["updatedBy"]["data"]["id"],
         h.admin.to_string()
     );
-    let (_, link) = h.call(Method::GET, &format!("links/{untouched}"), None).await;
+    let (_, link) = h.call(Method::GET, &format!("linkrefs/{untouched}"), None).await;
     assert_eq!(*related(&link["data"], "task"), json!(kept));
 
     // One record.deleted per deleted record, one record.updated for the cleared lookup.

@@ -73,6 +73,23 @@ fn reserved_name_is_refused() {
     assert_eq!(problem(Some(json!("Users")), &["Users"]).unwrap().0, VALIDATION_FAILED);
 }
 
+/// Spec p2/40 D7, C17: `links` and `relationships` are JSON:API members, and a collection name is a
+/// member name in `/api/me/permissions`' maps, so neither is a collection name (even if unreserved).
+#[test]
+fn json_api_members_are_not_collection_names() {
+    for name in ["links", "relationships"] {
+        assert_eq!(
+            problem(Some(json!(name)), &[]),
+            Some((
+                VALIDATION_FAILED.to_owned(),
+                format!("Collection name '{name}' is reserved and cannot be used")
+            ))
+        );
+    }
+    assert_eq!(problem(Some(json!("link")), &[]), None);
+    assert_eq!(problem(Some(json!("relationships2")), &[]), None);
+}
+
 /// R3, C19: `path` and `currentVersion` are platform-set: absent or equal is stored as the
 /// platform value; another value is refused for an API caller and replaced for the platform.
 #[test]

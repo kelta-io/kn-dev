@@ -85,6 +85,14 @@ pub fn name_error(value: Option<&Value>, field: &str, reserved: &dyn Fn(&str) ->
     if name.len() > MAX_NAME_BYTES {
         return Some(invalid(field, "Collection name must be at most 63 characters"));
     }
+    // A collection name is a member name in `/api/me/permissions`' maps, so the JSON:API members
+    // `links` and `relationships` cannot be collection names (spec p2/40 D7, C17).
+    if matches!(name, "links" | "relationships") {
+        return Some(invalid(
+            field,
+            format!("Collection name '{name}' is reserved and cannot be used"),
+        ));
+    }
     if reserved(name) {
         return Some(FieldError::new(
             field,

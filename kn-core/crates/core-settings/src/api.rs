@@ -219,8 +219,16 @@ pub(crate) fn forbidden() -> ErrorObject {
     )
 }
 
+/// A key in the request path that names no setting (spec p1/04 C3: `source.parameter` is `key`).
 pub(crate) fn not_found(key: &str) -> ErrorObject {
     error(StatusCode::NOT_FOUND, "NOT_FOUND", format!("Setting '{key}' not found"))
+        .with_source(Source::Parameter("key".into()))
+}
+
+/// A key in a write's body that names no setting (spec p2/40 → Settings: the body's pointer).
+pub(crate) fn not_found_in_body(key: &str) -> ErrorObject {
+    error(StatusCode::NOT_FOUND, "NOT_FOUND", format!("Setting '{key}' not found"))
+        .with_source(Source::Pointer("/data/attributes/key".into()))
 }
 
 pub(crate) fn value_not_found(id: &str) -> ErrorObject {
@@ -251,7 +259,7 @@ pub(crate) fn internal() -> ErrorObject {
 pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
     let setting = |e: ErrorObject, key: &str| e.with_meta("setting", json!(key));
     match failure {
-        SettingsFailure::NotFound(key) => vec![not_found(&key)],
+        SettingsFailure::NotFound(key) => vec![not_found_in_body(&key)],
         SettingsFailure::ScopeNotAllowed { key, scope } => vec![setting(
             error(
                 StatusCode::BAD_REQUEST,
