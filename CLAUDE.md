@@ -684,8 +684,9 @@ candidate transport tag, then verifies the pushed digest's complete OCI/config l
 Retain its evidence directory with the caller's artifact uploader. The caller must use a
 trusted main/manual workflow with `packages: write` on its own repository and read-only
 dependency deploy keys. Docker credentials live in an ephemeral private directory; cleanup
-removes only this action's image references and SSH agent. This action has not yet been
-exercised by a hosted publisher caller; no candidate/full-gate pass is established by unit CI.
+removes only this action's image references and SSH agent. Hosted source publishers and
+strict candidate preparation are recorded in candidates/evidence/implemented-platform-cohort;
+they do not establish a deployed milestone or full Phase2 gate pass.
 
 The publisher's `runtime` defaults to `rust`; TypeScript callers select `typescript` or
 `typescript-browser` and must supply the matching exact-checkout CI proof. The web path checks
@@ -895,9 +896,10 @@ The new Dev build credential is additive `KN_NOTIFY_DEPLOY_KEY`, appended in mem
 existing opaque deploy-key pack. Preserve existing keys/secrets and never log their values.
 Producer green checks and trusted main source evidence precede final pins. Deployed Mailpit
 acceptance in both topologies and the full Phase 2 gate remain required; these wiring changes
-alone do not establish completion. Completed coherent milestones may be tagged or released only
-after their actual integration tests pass; source CI alone is not release evidence. The official
-complete Phase 2 gate remains separate.
+alone do not establish completion. All new version tags and releases remain held until whole
+Phase2 completion, including the complete cumulative gate twice on both topologies. Continue
+unrelated implementation, review and candidate validation across individual blockers; source
+CI and partial milestone integration do not lift this hold.
 
 ### Draft view-runtime contracts (P2/29)
 
