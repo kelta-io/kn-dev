@@ -40,7 +40,7 @@ Immutable: `slug`.
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `slug` | `STRING` | `slug` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{1,61}[a-z0-9]$` | URL slug the tenant is reached at. |
 | `name` | `STRING` | `name` | required, ≤ 200 chars | Display name of the tenant organization. |
-| `edition` | `STRING` | `edition` | required, ≤ 20 chars | Licensed platform edition, which sets the tenant's feature ceiling. |
+| `edition` | `STRING` | `edition` | required, ≤ 64 chars | Licensed platform edition, which sets the tenant's feature ceiling. |
 | `status` | `STRING` | `status` | required, default `"PROVISIONING"`, one of PROVISIONING, ACTIVE, SUSPENDED, DECOMMISSIONED, ≤ 20 chars | Provisioning state of the tenant. |
 | `parentTenantId` | `LOOKUP` → `tenants` | `parent_tenant_id` |  | Parent tenant, set on sandboxes cloned from a production tenant. |
 

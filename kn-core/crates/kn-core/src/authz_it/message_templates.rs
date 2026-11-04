@@ -90,10 +90,18 @@ async fn templates_are_fresh_versioned_tenant_scoped_and_validated(pool: PgPoolO
     let (_, reverted) = h.internal(Method::GET, &internal, Some(TOKEN), None).await;
     assert_eq!(reverted["variants"][0]["subject"], original);
     assert_eq!(reverted["variants"][0]["version"], 3);
+    let resource_path = format!("/{}/api/{COLLECTION}/{id}", h.a.slug);
+    let (status, before_rejections) = h.get(&resource_path, &h.a, h.a.admin).await;
+    assert_eq!(status, StatusCode::OK);
+    let original_variant = reverted["variants"][0].clone();
     for (patch, field, code) in [
         (json!({"subject":"{{ actionUrl }}"}), "subject", "secretVariable"),
         (json!({"html":"{{ absent }}"}), "html", "undeclaredVariable"),
-        (json!({"text":"{% if %}"}), "text", "templateSyntax"),
+        (
+            json!({"text":"private-template-canary\n{% if %}"}),
+            "text",
+            "templateSyntax",
+        ),
         (
             json!({"variables":{"type":"object","properties":{"recipient":{"type":"string"}}}}),
             "variables",
@@ -108,16 +116,34 @@ async fn templates_are_fresh_versioned_tenant_scoped_and_validated(pool: PgPoolO
     ] {
         let (status, body) = h.patch(&h.a, h.a.admin, COLLECTION, id, patch).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-        assert!(
-            body["errors"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(
-                    |error| error["source"]["pointer"] == format!("/data/attributes/{field}") && error["code"] == code
-                ),
-            "{body}"
-        );
+        let error = body["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|error| error["source"]["pointer"] == format!("/data/attributes/{field}") && error["code"] == code)
+            .unwrap();
+        assert_eq!(error["status"], "400");
+        assert_eq!(error["title"], "Validation Error");
+        match code {
+            "templateSyntax" => {
+                assert_eq!(error["meta"]["line"], 2);
+                let detail = error["detail"].as_str().unwrap();
+                assert!(detail.starts_with("Template syntax error at line 2: "));
+                assert!(!detail.contains("private-template-canary"));
+                assert!(!detail.contains("{% if %}"));
+            }
+            "undeclaredVariable" => assert_eq!(error["detail"], "Variable 'absent' is not declared"),
+            "secretVariable" => assert_eq!(
+                error["detail"],
+                "The subject cannot use the secret variable 'actionUrl'"
+            ),
+            _ => {}
+        }
+        let (status, unchanged) = h.get(&resource_path, &h.a, h.a.admin).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(unchanged["data"], before_rejections["data"]);
+        let (_, unchanged) = h.internal(Method::GET, &internal, Some(TOKEN), None).await;
+        assert_eq!(unchanged["variants"][0], original_variant);
     }
     let (_, after) = h.internal(Method::GET, &internal, Some(TOKEN), None).await;
     assert_eq!(after["variants"][0]["version"], 3);

@@ -56,6 +56,8 @@ fn kernel_matches_reference() {
                 let edition = field_mut(&mut expected, "edition");
                 edition.insert("enumValues".into(), Value::Null);
                 edition.insert("defaultValue".into(), Value::Null);
+                // Next P2/06 tier codes, unlike the reference, allow64 characters.
+                edition["validationRules"]["maxLength"] = json!(64);
                 // Spec p1/06 X2: read-only (C2), slug immutable (C5).
                 expected["readOnly"] = json!(true);
                 expected["immutableFields"] = json!(["slug"]);
@@ -235,7 +237,7 @@ fn no_enum_or_default_for_edition_locale_timezone() {
     }
     let edition = kernel(&registry, "tenants").field("edition").unwrap().clone();
     assert!(edition.required);
-    assert_eq!(edition.rules.max_length, Some(20));
+    assert_eq!(edition.rules.max_length, Some(64));
 }
 
 /// A collection's seeded permission list.
