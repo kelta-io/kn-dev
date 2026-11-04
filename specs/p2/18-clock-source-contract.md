@@ -273,3 +273,12 @@ These extend S1–S13/SR1–SR8, not replace them. Current sequence-window/stora
 maximum-rate throughput risks remain concrete unproved feasibility work; a clock proof does
 not solve those separate dimensions. Independent source/math review precedes adoption of
 any restricted recovery alternative, D1–D3 product packet and implementation approval.
+
+
+The [provider feasibility comparison](18-clock-feasibility-comparison.md) retains stock-PG
+captured-wall calibration, native DB-host ABI and an explicit private fixed-origin clock
+service as UNSELECTED alternatives. Conditional engineering review does not close full active
+security/runtime proof. A distinct non-extractor implementer must measure the actual Rust/PG
+hot-key durable path and any provider hop against unchanged oracles BEFORE a custom PostgreSQL
+artifact is presented as an operations answer. No D1–D3 approval or deployment constraint is
+introduced here.

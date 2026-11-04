@@ -412,3 +412,12 @@ this draft. Later implementer must be a different session because this extractor
 ## Clock source audit (2026-11-03)
 
 See [the clock source/recovery contract](18-clock-source-contract.md) and its exact executable diagnostic. The proposed active max-of-Core-observers clock is rejected even with perfect clocks; its restricted frozen-debt proof is recovery-only and unapproved. A fixed-origin DB-host provider remains a candidate, not approval of a mandatory custom PostgreSQL artifact or loss of supported15+ deployment jobs. Compatibility/installation, active-provider feasibility and independent security review remain OPEN; no runtime/benchmark proof or product D1–D3 approval is recorded. Existing workload, debt-preservation and clock-closure oracles remain unchanged.
+
+
+The [provider feasibility comparison](18-clock-feasibility-comparison.md) retains stock-PG
+captured-wall calibration, native DB-host ABI and an explicit private fixed-origin clock
+service as UNSELECTED alternatives. Conditional engineering review does not close full active
+security/runtime proof. A distinct non-extractor implementer must measure the actual Rust/PG
+hot-key durable path and any provider hop against unchanged oracles BEFORE a custom PostgreSQL
+artifact is presented as an operations answer. No D1–D3 approval or deployment constraint is
+introduced here.
