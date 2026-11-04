@@ -125,6 +125,24 @@ users never bypass read-only, protected-record or other metadata guards.
 - Cedar skips an erroring policy. Therefore an apparent Allow with **any** diagnostic error is
   denied. Log bounded internal `authz.error` diagnostics; return the ordinary `403 FORBIDDEN`
   without policy text, profile contents or a credential. No permissive circuit breaker.
+- **Convergence window (2026-11-04, integration run 41791575780).** Every config event closes
+  the tenant's edge snapshot until the matching reload publishes, and a request in that window
+  was a `403`: a transient internal state looked like a deny, and every suite that writes
+  configuration and calls at once saw `403 Access denied`. Amended rule: before the route check,
+  an edge request whose tenant snapshot is closed **because a refresh is pending** (entry known,
+  follower ready and connected, not usable or below its minimum) waits on the publication of
+  that refresh, for at most the platform setting `edge.tenant-policies.refresh-wait-ms`
+  (integer 0–5000, default 1500, `0` disables the wait). It then runs the unchanged check on the
+  published snapshot. On expiry it answers `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`
+  (spec p1/10 → "A 503 means retry"), never `403` and never an allow. The wait is not a grace
+  period and not a request-side fill: it fetches nothing, serves no old snapshot, and the
+  decision is made only on a snapshot that is current by the rules above. Unknown tenant,
+  follower not ready, transport disconnected, missing entry and a usable snapshot keep their
+  existing answers (`403` on deny, instantly). A real deny on a current snapshot is still
+  `403`. The wait ends early when the follower is lost. The default stays below the 5 s settle
+  budget, which is unchanged; the budget is not raised to hide stale grants. A reload that
+  fails leaves the tenant closed until the next event, so such requests answer `503` after the
+  wait, not `403`.
 
 ### Read/write integration and partial evaluation
 
@@ -292,6 +310,7 @@ callbacks, and only a fresh denied generation on both controllers. See Core
 
 | Fault/race rows above | Concrete fixture |
 |---|---|
+| Convergence window | Edge `tenant_policies::tests::request_waits_for_pending_refresh_then_checks_the_published_snapshot`, `::wait_expiry_is_503_retry_after_never_403_or_allow`, `::revoke_published_during_wait_denies`, `::zero_wait_keeps_the_immediate_answer`, `::follower_loss_ends_the_wait`; `pipeline::tests` map the expiry to `503` with `Retry-After`. Dev `acceptance/authz` setup calls after a config write no longer see `403`. |
 | Transaction serialization/rollback | Core `authz_it/revisions.rs`: `revision_is_transactional_and_bumps_once_per_transaction`, `revision_serializes_concurrent_writers_in_commit_order`, and package/input/exhaustion cases |
 | Repeatable input snapshot and obsolete build | Core `authz_it/lifecycle_builds.rs`: `actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoked_snapshot_builds`; real broker/config handlers, paused SQL readers and locked relay partitions |
 | Loss before remote revoke | Core `authz_it/runtime_faults.rs`: `two_core_replicas_close_on_observed_loss_and_recover_to_committed_revoke`; two production HTTP processes and an actual broker restart |
