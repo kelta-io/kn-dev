@@ -29,6 +29,24 @@ mean the Phase 2 gate has passed. The last completed gate remains Phase 1.
 
 ### Live milestone update — 2026-11-03
 
+**Latest verified state:** the exact-source `d2` candidate passed strict preparation
+[41764023970](https://github.com/kelta-io/kn-dev/actions/runs/41764023970), but integration
+[41765559888](https://github.com/kelta-io/kn-dev/actions/runs/41765559888) failed Run1 on both
+topologies. No twice-fresh milestone or full Phase2 pass is established. Split retained scanned
+diagnostics; all-in-one correctly withheld diagnostics when its secret scan could not finish.
+Edge diagnostics show repeated unusable tenant-policy snapshots and Core policy-feed503s;
+root cause and fixes are under review. A separate tier-code/edition-width mismatch is being
+fixed in [Core95](https://github.com/kelta-io/kn-core/pull/95), without shortening acceptance
+fixtures. These failures do not suspend unrelated slice work.
+
+P2/17 approved spec [Dev220](https://github.com/kelta-io/kn-dev/pull/220) and shared contracts
+[Protocol74](https://github.com/kelta-io/kn-protocol/pull/74) are merged. Protocol74 passed schema,
+generated-type, JSON:API and40 contract tests. SDK transaction support
+[SDK41](https://github.com/kelta-io/kn-sdk-rust/pull/41), Core security/trigger work and draft
+[Identity38](https://github.com/kelta-io/kn-identity/pull/38) are in progress; runtime acceptance
+is not proved. All new tags/releases remain held until whole Phase2 completion.
+
+
 The initial implemented-platform candidate and its producer proofs are [tracked](../../candidates/evidence/implemented-platform-cohort/README.md), from successful strict preparation [41728300433](https://github.com/kelta-io/kn-dev/actions/runs/41728300433). The frozen milestone selects 1,002 eligible Playwright cases on all-in-one or 1,003 on split, plus 64 probes per run, twice from fresh volumes per topology. This partial milestone is distinct from the unrun full Phase 2 gate.
 
 - **Merged runtime fixes:** [Edge #28](https://github.com/kelta-io/kn-edge/pull/28) fixes startup policy invalidation behind the initial sign-in 403s without weakening fail-closed admission; [Notify #19](https://github.com/kelta-io/kn-notify/pull/19) loads initial relay settings before readiness. [Dev #228](https://github.com/kelta-io/kn-dev/pull/228) integrates Notify on both topologies. Its native integration suite passed 45/45 with zero skips, including immediate sign-in and real SMTP delivery.
