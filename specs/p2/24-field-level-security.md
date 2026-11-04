@@ -84,6 +84,16 @@ authorized query planning in a distinct nonserializable execution value; they ar
 attributes. JSON:API resource type/id remain structural identifiers, not arbitrary field
 exceptions. No new rule makes user-defined audit-like names automatically visible.
 
+Current14 compiler-input revision does **not** cover profile-field-permissions; fresh
+access::load FIELD_GRANTS reads are separate. Before adding field policies to that bundle,
+extend the durable compiler-input/head and invalidation contract to every field-grant
+create/update/delete and dependent principal/profile/field change. A field-grant-only edit
+must advance the authoritative revision in the same transaction and emit through the outbox;
+rollback advances nothing. Otherwise same-head revalidation could reopen an old field allow
+under an unchanged revision. Require actual Pipeline/SQL/outbox tests for field-grant-only
+revocation, both replicas and stale-ticket recovery before using24 with the same-head fast
+path. No current14 test is evidence that this new input is already covered.
+
 For a hidden field explicitly used as a predicate/traversal/aggregate key, reject with one
 uniform `403 FORBIDDEN` envelope before evaluating the predicate. Never report counts from a
 query that used a denied field, silently ignore a predicate, or return a different status for
@@ -185,6 +195,7 @@ grant changes. They are not runtime results. Every broader required test below r
 | R1,R3,R6 | create/edit without collectionREAD yields only structural response; renamed/deleted/recreated historical identity; inverse child-field policy; metadata-tier matrix | independent-review regressions above, all required and unimplemented |
 | R7,C3 | caller/PAT/SERVICE/admin cannot write maintained value; sealed platform writer can; absence of caller refuses | native capability/compiler/API tests required |
 | R8 | field grant revoke and profile movement across both replicas; concurrent metadata save; loss/recovery and stale build | initial grant-change API case; real runtime fault fixture extension required |
+| R8 | field-grant-only Pipeline writes advance compiler head/outbox atomically; rollback unchanged; same-head reuse cannot restore old field allow | native SQL/production Pipeline tests required, not implemented |
 | R3,R5,R6 | formula dependency closure, check/errors/defaults, Secret<T> serialization ceilings |16/21 combined native and API fixtures required |
 | C1–C4 | same observable rules on both topologies with no selected skips | full39 gate twice fresh remains unrun |
 
