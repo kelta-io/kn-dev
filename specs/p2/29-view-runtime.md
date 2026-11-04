@@ -2,6 +2,7 @@
 
 > **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent security review OPEN. Not Built. No runtime implementation or deployed acceptance claimed.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev.
+> **Security annex:** [current-read, cross-scope inputs, writer order and realtime proof map](29-security-contract.md), independent review OPEN.
 > **Extractor:** invitation_spec_closure, 2026-11-03; this session has read the reference and MUST NOT implement Rust for this slice. **Implementer:** separate session, not assigned.
 > **Reference:** `kelta-io/kelta` `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 

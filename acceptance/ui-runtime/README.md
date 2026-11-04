@@ -2,7 +2,9 @@
 
 Craig approved **Q1/Q2/Q3 on 2026-11-03**. These remain draft technical contracts, not evidence
 that P2/29 is Built. See [the spec](../../specs/p2/29-view-runtime.md) for the settled choices
-and independent security review, which remains OPEN. All cases use `forSlice('p2/29')`; selecting the slice against an older
+and independent security review, which remains OPEN. The [security annex](../../specs/p2/29-security-contract.md)
+pins proposed current-read/realtime/writer contracts and G01–G20 runtime obligations; these are
+not existing passing tests or a new SDK capability already available. All cases use `forSlice('p2/29')`; selecting the slice against an older
 stack fails. No mocks, spinner-as-success, mutation retries or missing-env capability skips.
 
 This suite is intentionally outside Phase1 and the CLOSED implemented-platform cohort. Its
