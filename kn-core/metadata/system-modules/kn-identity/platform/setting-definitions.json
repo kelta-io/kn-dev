@@ -1017,6 +1017,22 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "identity.delivery.quarantine-max-bytes",
+      "label": "Identity delivery quarantine size",
+      "description": "Byte ceiling for durable secret-free broker quarantine. No automatic expiry; full storage leaves the source message unacknowledged for retry. Operator review/removal is separate.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 268435456
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

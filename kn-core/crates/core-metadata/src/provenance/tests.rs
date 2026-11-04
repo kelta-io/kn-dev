@@ -150,8 +150,20 @@ mod db {
         .unwrap()
     }
 
-    async fn sql(tdb: &TestDatabase, statement: &str) {
-        tdb.run_as_platform(statement).await;
+    async fn sql(tdb: &TestDatabase, tenant: TenantId, statement: &str) {
+        let db = tdb.db();
+        let mut tx = db.begin_platform("test: declared provenance fixture").await.unwrap();
+        tx.security_metadata_exclusive(tenant).await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(0x6b6e_5f61_646d_696e_i64)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(statement.to_owned()))
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
     }
 
     /// R28: an absent record is created and recorded `CREATED` with the hash of the row as read
@@ -177,6 +189,7 @@ mod db {
         let b = tenant(&tdb, "globex").await;
         sql(
             &tdb,
+            b,
             &format!(
                 "INSERT INTO profile (id, tenant_id, name, description, is_system, updated_at) \
                  VALUES ('{}', '{}', '{STANDARD}', 'Ours', true, now())",
@@ -220,6 +233,7 @@ mod db {
         install(&tdb.db(), base(), a).await;
         sql(
             &tdb,
+            a,
             &format!("UPDATE profile SET description = 'Edited' WHERE name = '{STANDARD}'"),
         )
         .await;
@@ -234,7 +248,7 @@ mod db {
         let tdb = database(pool, connect).await;
         let a = tenant(&tdb, "acme").await;
         install(&tdb.db(), base(), a).await;
-        sql(&tdb, &format!("DELETE FROM profile WHERE name = '{STANDARD}'")).await;
+        sql(&tdb, a, &format!("DELETE FROM profile WHERE name = '{STANDARD}'")).await;
         let items = install(&tdb.db(), upgraded("New text"), a).await;
         assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "KEEP_DELETED")]);
         assert_eq!(description(&tdb, a).await, None);

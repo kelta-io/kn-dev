@@ -732,6 +732,15 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
         slug: "tenant-c",
         admin: Uuid::parse_str(body["meta"]["adminUserId"].as_str().unwrap()).unwrap(),
     };
+    // Runtime first-admin trigger/receipt is source-finalized only after package/profile effects.
+    let work = &body["meta"]["adminIdentityWork"];
+    let request_id = Uuid::now_v7();
+    let (receipt_status, receipt) = h.internal(Method::POST,"/internal/identity-security/creation-receipts",Some(TOKEN),Some(json!({"schemaVersion":1,"requestId":request_id,"tenantId":c.uuid(),"userId":c.admin,"operationId":work["id"]}))).await;
+    assert_eq!(receipt_status, StatusCode::OK, "{receipt}");
+    assert_eq!(receipt["requestId"], json!(request_id));
+    assert_eq!(receipt["origin"], json!("RUNTIME_FIRST_ADMIN"));
+    assert_eq!(receipt["subjectGeneration"], work["subjectGeneration"]);
+    assert_eq!(receipt["initiator"]["credentialKind"], json!("OIDC"));
     // C11: the writing pod serves the new tenant at once (local echo).
     assert_eq!(h.get(&me_resource(&c), &c, c.admin).await.0, StatusCode::OK);
     let (status, body) = call(Method::POST, "tenants".into(), Some(create)).await;

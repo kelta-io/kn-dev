@@ -94,11 +94,15 @@ async fn pipeline(db: &Db, registry: &Arc<SystemCollectionRegistry>, settings: &
 async fn add_tenant(tdb: &TestDatabase, db: &Db, registry: &Arc<SystemCollectionRegistry>, slug: &str) -> TenantScope {
     let id = TenantId::generate();
     let schema = format!("t_{slug}");
-    tdb.run_as_platform(&format!(
-        "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
+    crate::testing::security_fixture_sql(
+        tdb,
+        &[id],
+        &format!(
+            "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
          VALUES ('{}', '{slug}', '{schema}', 'Tenant {slug}', 'PROFESSIONAL', 'ACTIVE', now())",
-        id.as_uuid()
-    ))
+            id.as_uuid()
+        ),
+    )
     .await;
     let loader = Loader::new(registry.clone(), emitter(db).await);
     let mut tx = db.begin_platform("package-install").await.unwrap();
@@ -112,11 +116,15 @@ async fn add_admin(tdb: &TestDatabase, tenant: &TenantScope) -> Uuid {
     let id = Uuid::now_v7();
     let tenant_id = tenant.id();
     let tenant_id = tenant_id.as_uuid();
-    tdb.run_as_platform(&format!(
-        "INSERT INTO platform_user (id, tenant_id, email, user_type, status, profile_id, updated_at) \
+    crate::testing::security_fixture_sql(
+        tdb,
+        &[tenant.id()],
+        &format!(
+            "INSERT INTO platform_user (id, tenant_id, email, user_type, status, profile_id, updated_at) \
          SELECT '{id}', '{tenant_id}', 'admin@example.test', 'INTERNAL', 'ACTIVE', p.id, now() \
          FROM profile p WHERE p.tenant_id = '{tenant_id}' AND p.name = 'System Administrator'"
-    ))
+        ),
+    )
     .await;
     id
 }
@@ -1337,13 +1345,16 @@ async fn api_pipeline_refusal_is_403(pool: PgPoolOptions, connect: PgConnectOpti
     let f = Fixture::new(pool, connect).await;
     let tenant_id = f.a.id();
     let tenant_id = tenant_id.as_uuid();
-    f.tdb
-        .run_as_platform(&format!(
+    crate::testing::security_fixture_sql(
+        &f.tdb,
+        &[f.a.id()],
+        &format!(
             "UPDATE platform_user SET profile_id = (SELECT id FROM profile \
              WHERE tenant_id = '{tenant_id}' AND name = 'Standard User') WHERE id = '{}'",
             f.admin_a
-        ))
-        .await;
+        ),
+    )
+    .await;
     let api = Api::serve(&f).await;
     let (status, body) = api.create("admin", PAGE, "tenant", None, json!(50)).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");

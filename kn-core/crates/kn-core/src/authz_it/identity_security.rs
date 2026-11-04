@@ -257,6 +257,38 @@ async fn ordinary_runtime_user_creation_commits_canonical_id_only_trigger_with_f
     assert_eq!(event["payload"]["subjectGeneration"], work["subjectGeneration"]);
     assert_eq!(event["payload"]["initiator"]["credentialKind"], json!("OIDC"));
     assert!(event["payload"].get("email").is_none());
+    drop(admin);
+    assert_eq!(
+        work["subjectGeneration"],
+        json!(stamp(&h.db, &h.scope(&h.b).await, Uuid::parse_str(user).unwrap()).await)
+    );
+    let request_id = Uuid::now_v7();
+    let mut receipt =
+        json!({"schemaVersion":1,"requestId":request_id,"tenantId":h.b.uuid(),"userId":user,"operationId":work["id"]});
+    let (status, observed) = h
+        .internal(
+            Method::POST,
+            "/internal/identity-security/creation-receipts",
+            Some(TOKEN),
+            Some(receipt.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{observed}");
+    assert_eq!(observed["requestId"], json!(request_id));
+    assert_eq!(observed["subjectGeneration"], work["subjectGeneration"]);
+    assert_eq!(observed["origin"], json!("RUNTIME_USER"));
+    receipt["userId"] = json!(h.b.admin);
+    assert_eq!(
+        h.internal(
+            Method::POST,
+            "/internal/identity-security/creation-receipts",
+            Some(TOKEN),
+            Some(receipt)
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[sqlx::test(migrations = false)]

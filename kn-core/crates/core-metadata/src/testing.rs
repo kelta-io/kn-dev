@@ -127,12 +127,13 @@ pub(crate) async fn tenant(tdb: &TestDatabase, slug: &str) -> TenantId {
 pub(crate) async fn tenant_with_status(tdb: &TestDatabase, slug: &str, status: &str) -> TenantId {
     let id = TenantId::generate();
     let schema = format!("t_{}", slug.replace('-', "_"));
-    tdb.run_as_platform(&format!(
-        "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
-         VALUES ('{}', '{slug}', '{schema}', 'Tenant {slug}', 'PROFESSIONAL', '{status}', now())",
-        id.as_uuid()
-    ))
-    .await;
+    let db = tdb.db();
+    let mut tx = db.begin_platform("test: seed declared tenant").await.unwrap();
+    tx.security_metadata_exclusive(id).await.unwrap();
+    sqlx::query("INSERT INTO tenant (id,slug,data_schema,name,edition,status,updated_at) VALUES($1,$2,$3,$4,'PROFESSIONAL',$5,now())")
+        .bind(id.as_uuid()).bind(slug).bind(schema).bind(format!("Tenant {slug}")).bind(status)
+        .execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
     id
 }
 

@@ -1106,6 +1106,7 @@ async fn a_field_add_never_deadlocks_with_its_collection_delete(pool: PgPoolOpti
     // Locks the collection's row, as a delete's first stage does, then deletes it.
     let delete = async {
         let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        tx.security_metadata_exclusive(f.scope.id()).await.unwrap();
         core_metadata::store::find(&mut Tx::Tenant(&mut tx), collections, doomed, true)
             .await
             .unwrap()

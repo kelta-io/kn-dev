@@ -227,3 +227,26 @@ impl Running {
         }
     }
 }
+
+/// Trusted fixture mutation with its complete declared tenant footprint, ordered before rows.
+/// This preserves runtime trigger enforcement; it is not a request/authorization seam.
+pub(crate) async fn security_fixture_sql(tdb: &TestDatabase, tenants: &[kn_db::TenantId], sql: &str) {
+    let db = tdb.db();
+    let mut tx = db.begin_platform("test: declared security fixture").await.unwrap();
+    let mut footprint = tenants.to_vec();
+    footprint.sort();
+    footprint.dedup();
+    for tenant in footprint {
+        tx.security_metadata_exclusive(tenant).await.unwrap();
+    }
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(sql.to_owned()))
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}

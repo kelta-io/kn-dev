@@ -283,6 +283,7 @@ mod tests {
             let collection = Uuid::now_v7();
             let field = Uuid::now_v7();
             let mut tx = db.begin_platform("test: seed compiler inputs").await.unwrap();
+            tx.security_metadata_exclusive(tenant).await.unwrap();
             sqlx::query(
                 "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
                 VALUES ($1, $2, $3, 'Test tenant', 'PROFESSIONAL', 'ACTIVE', now())",
@@ -360,6 +361,7 @@ mod tests {
         // One committed transaction revokes a grant and changes served field metadata while
         // the compiler is paused after its revision read. No public debug control exists.
         let mut writer = f.db.begin_tenant(&f.scope).await.unwrap();
+        writer.security_metadata_exclusive(f.scope.id()).await.unwrap();
         sqlx::query("UPDATE profile_object_permission SET can_read = false WHERE tenant_id = $1 AND profile_id = $2")
             .bind(f.scope.id().as_uuid())
             .bind(f.profile)
@@ -406,6 +408,7 @@ mod tests {
         let f = Fixture::new(pool, connect).await;
         let other = TenantId::generate();
         let mut tx = f.db.begin_platform("test: foreign tenant inputs").await.unwrap();
+        tx.security_metadata_exclusive(other).await.unwrap();
         sqlx::query(
             "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
             VALUES ($1, $2, $3, 'Other tenant', 'PROFESSIONAL', 'ACTIVE', now())",
@@ -455,6 +458,12 @@ mod tests {
         assert_eq!(generation, Generation::new(1).unwrap());
         assert!(status.is_routable());
         let mut tx = f.db.begin_platform("test: suspend authoritative tenant").await.unwrap();
+        tx.security_metadata_exclusive(f.scope.id()).await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(0x6b6e_5f61_646d_696e_i64)
+            .execute(tx.conn())
+            .await
+            .unwrap();
         sqlx::query("UPDATE tenant SET status = 'SUSPENDED' WHERE id = $1")
             .bind(f.scope.id().as_uuid())
             .execute(tx.conn())

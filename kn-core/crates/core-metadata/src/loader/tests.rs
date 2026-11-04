@@ -204,6 +204,12 @@ async fn historical_field_install(
     let db = tdb.db();
     let loader = Loader::new(registry.clone(), emitter(&db).await);
     let mut tx = db.begin_platform("historical-package-fixture").await.unwrap();
+    tx.security_metadata_exclusive(tenant).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     let mut changed = Vec::new();
     let mut ids = BTreeMap::new();
     let mut historical_id = None;
@@ -1141,7 +1147,7 @@ async fn module_tenant_records_keep_provenance_and_overrides(pool: PgPoolOptions
     install(&tdb.db(), test_registry(), a).await;
     let registry = module_registry("Send email");
     let (result, _) = run(&tdb, registry.clone()).await;
-    assert!(result.is_ok());
+    assert!(result.is_ok(), "{result:?}");
     let b = tenant(&tdb, "module-new").await;
     install(&tdb.db(), registry, b).await;
     for tenant in [a, b] {
@@ -1158,9 +1164,27 @@ async fn module_tenant_records_keep_provenance_and_overrides(pool: PgPoolOptions
             1
         );
     }
-    tdb.run_as_platform(&format!("UPDATE permission SET display_name = 'Tenant choice' WHERE tenant_id = '{}' AND name = 'SEND_EMAIL'; DELETE FROM permission WHERE tenant_id = '{}' AND name = 'VIEW_EMAIL_LOG'", a.as_uuid(), a.as_uuid())).await;
+    let db = tdb.db();
+    let mut tx = db.begin_platform("test: tenant module override").await.unwrap();
+    tx.security_metadata_exclusive(a).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE permission SET display_name = 'Tenant choice' WHERE tenant_id=$1 AND name='SEND_EMAIL'")
+        .bind(a.as_uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM permission WHERE tenant_id=$1 AND name='VIEW_EMAIL_LOG'")
+        .bind(a.as_uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     let (result, _) = run(&tdb, module_registry("Send mail")).await;
-    assert!(result.is_ok());
+    assert!(result.is_ok(), "{result:?}");
     assert_eq!(count(&tdb, &format!("SELECT count(*) FROM permission WHERE tenant_id = '{}' AND name = 'SEND_EMAIL' AND display_name = 'Tenant choice'", a.as_uuid())).await, 1);
     assert_eq!(
         count(
