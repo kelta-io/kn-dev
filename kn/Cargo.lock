@@ -2648,7 +2648,7 @@ dependencies = [
 [[package]]
 name = "kn-identity"
 version = "0.6.0"
-source = "git+https://github.com/kelta-io/kn-identity?rev=440e03996d5f79bce795b2581cb526814e985f8c#440e03996d5f79bce795b2581cb526814e985f8c"
+source = "git+https://github.com/kelta-io/kn-identity?rev=c322372945b030838e0b575955e1ca06464878f6#c322372945b030838e0b575955e1ca06464878f6"
 dependencies = [
  "argon2",
  "async-nats",
@@ -2689,7 +2689,7 @@ dependencies = [
 [[package]]
 name = "kn-identity-admin"
 version = "0.6.0"
-source = "git+https://github.com/kelta-io/kn-identity?rev=440e03996d5f79bce795b2581cb526814e985f8c#440e03996d5f79bce795b2581cb526814e985f8c"
+source = "git+https://github.com/kelta-io/kn-identity?rev=c322372945b030838e0b575955e1ca06464878f6#c322372945b030838e0b575955e1ca06464878f6"
 dependencies = [
  "clap",
  "core-authz",
@@ -2754,7 +2754,7 @@ dependencies = [
 [[package]]
 name = "kn-notify"
 version = "0.1.0"
-source = "git+https://github.com/kelta-io/kn-notify?rev=dfdec328bc8ecc769c0f92f8cea61862521ae3b7#dfdec328bc8ecc769c0f92f8cea61862521ae3b7"
+source = "git+https://github.com/kelta-io/kn-notify?rev=22582bd2791ff6a6f3861dba51f24b85ed264b75#22582bd2791ff6a6f3861dba51f24b85ed264b75"
 dependencies = [
  "async-nats",
  "axum",
