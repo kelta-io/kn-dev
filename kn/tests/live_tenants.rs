@@ -76,6 +76,50 @@ fn closed_causes(serve: &mut Serve) -> Vec<&'static str> {
         .collect()
 }
 
+fn redact_diagnostic(error: &str, secrets: &[&str]) -> String {
+    let mut error = error.to_owned();
+    for secret in secrets {
+        if !secret.is_empty() {
+            error = error.replace(secret, "[redacted]");
+        }
+    }
+    if ["permit(", "permit (", "forbid(", "forbid ("]
+        .iter()
+        .any(|part| error.contains(*part))
+    {
+        return "[policy diagnostic omitted]".to_owned();
+    }
+    let mut safe = String::new();
+    for part in error.split_inclusive(|ch: char| !(ch.is_ascii_alphanumeric() || "_-./:@?=+%".contains(ch))) {
+        if part.len() >= 24 {
+            safe.push_str("[redacted]");
+        } else {
+            safe.push_str(part);
+        }
+    }
+    safe.chars().take(512).collect()
+}
+
+#[test]
+fn reload_diagnostics_redact_known_values_opaque_runs_and_policy_text() {
+    let secrets = ["phrase-canary with spaces", "short-token", "fixture@example.test"];
+    let input = format!(
+        "unknown column: {} {} {}; 12345678-1234-1234-1234-123456789abc",
+        secrets[0], secrets[1], secrets[2]
+    );
+    let result = redact_diagnostic(&input, &secrets);
+    assert!(result.contains("unknown column"));
+    for secret in secrets {
+        assert!(!result.contains(secret));
+    }
+    assert!(!result.contains("12345678-1234-1234-1234-123456789abc"));
+    assert_eq!(
+        redact_diagnostic("permit(principal, action, resource)", &[]),
+        "[policy diagnostic omitted]"
+    );
+    assert!(redact_diagnostic(&"a ".repeat(1000), &[]).chars().count() <= 512);
+}
+
 fn redacted_core_errors(serve: &mut Serve, secrets: &[&str]) -> Vec<String> {
     let _ = serve.authorization_diagnostics();
     serve
@@ -90,33 +134,19 @@ fn redacted_core_errors(serve: &mut Serve, secrets: &[&str]) -> Vec<String> {
             {
                 return None;
             }
-            let mut error = fields.get("error")?.as_str()?.to_owned();
-            for secret in secrets.iter().copied().chain([
+            let error = fields.get("error")?.as_str()?;
+            let mut known = secrets.to_vec();
+            known.extend([
                 common::ADMIN_PASSWORD,
                 common::INTERNAL_TOKEN,
                 common::KEY,
                 common::HASH_KEY,
-            ]) {
-                if !secret.is_empty() {
-                    error = error.replace(secret, "[redacted]");
-                }
-            }
-            if ["permit(", "permit (", "forbid(", "forbid ("]
-                .iter()
-                .any(|part| error.contains(part))
-            {
-                return Some("[policy diagnostic omitted]".to_owned());
-            }
-            // Opaque credentials, UUIDs, addresses and internal tenant paths are long runs.
-            let mut safe = String::new();
-            for part in error.split_inclusive(|ch: char| !(ch.is_ascii_alphanumeric() || "_-./:@?=+%".contains(ch))) {
-                if part.len() >= 24 {
-                    safe.push_str("[redacted]");
-                } else {
-                    safe.push_str(part);
-                }
-            }
-            Some(safe.chars().take(512).collect())
+                common::ADMIN_EMAIL,
+                common::SLUG,
+                "later-one",
+                "later-two",
+            ]);
+            Some(redact_diagnostic(error, &known))
         })
         .take(5)
         .collect()
