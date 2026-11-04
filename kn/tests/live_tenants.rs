@@ -176,6 +176,7 @@ async fn transport_snapshot(tdb: &TestDatabase, nats: &NatsServer) -> Value {
             kn_nats::NatsOptions::default(),
         )
         .ok()?;
+        client.wait_connected(Duration::from_secs(1)).await.ok()?;
         let stream = client.jetstream().get_stream("KN_CONFIG").await.ok()?;
         let mut consumers = stream.consumers();
         let mut observed = Vec::new();
