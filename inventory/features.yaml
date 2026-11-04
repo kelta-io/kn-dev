@@ -2831,6 +2831,8 @@
     - "kn-acc:api/tests/endpoints/config-packages.spec.ts › Endpoint index: metadata packages › POST /api/packages/import"
     - "kn-acc:api/tests/endpoints/config-packages.spec.ts › Endpoint index: metadata packages › POST /api/packages/import/preview"
     - "kn-acc:ui/tests/admin/building/packages.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/export-cli.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/export.spec.ts"
   notes: |
     `platform_instance` is the per-installation id for cross-cluster package provenance (V157). Any id inside a JSON config column must export with a natural key.
     planned: slice p2/36
