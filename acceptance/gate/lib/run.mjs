@@ -4,6 +4,7 @@
 // excluded case (the list's `exclude:`), in that order of precedence.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { provisional } from "./execution.mjs";
 import { exclusionFor, InputError, kindOf, laterPhaseOf, planOf, schemaValidator } from "./list.mjs";
 
 const validateMeta = schemaValidator("gate-result.schema.json", "#/$defs/meta");
@@ -330,9 +331,11 @@ export function evaluateRun(loaded, runDir, now = new Date(), resolvedInput) {
   return result;
 }
 
-/** Official writer: unchanged output kind/schema; milestone callers use evaluateRun only. */
+/** Official writer: evaluation cannot pass until host execution is sealed. */
 export function verdict(loaded, runDir, now = new Date()) {
-  const result = evaluateRun(loaded, runDir, now);
+  if (existsSync(path.join(runDir, "verdict.json")))
+    throw new InputError("this run already has an evaluation; use a fresh run directory");
+  const result = provisional(evaluateRun(loaded, runDir, now));
   writeFileSync(path.join(runDir, "verdict.json"), `${JSON.stringify(result, null, 2)}\n`);
   writeFileSync(path.join(runDir, "summary.md"), summaryOf(result));
   return result;

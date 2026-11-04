@@ -1,27 +1,32 @@
-# Required Phase39 follow-up: bind official gate results to execution completion
+# Phase39 follow-up: official execution completion
 
-Status: known ordering gap identified while preparing separate milestone tooling,2026-11-03.
-No historical gate failure is asserted from code inspection, and no full-phase fix is claimed.
+Status: tooling merged in [Dev #255](https://github.com/kelta-io/kn-dev/pull/255),
+2026-11-03, commit `842377ceae95f29071c90ecdd5e5cf396ff836b5`.
+The complete deployed Phase 2 gate remains pending.
 
-Current official host flow evaluates/writes `verdict.json` before secret scanning and EXIT
-cleanup. A secret-scan hit can remove another file while leaving a clean evaluation verdict
-marked passed; cleanup errors are currently logged/suppressed rather than bound to that
-verdict. The aggregate evaluator only sees run verdicts, so it cannot independently discover
-those later failures from its present result schema. A failing topology job and a passing
-aggregate JSON must never be treated as equivalent successful phase evidence.
+The previous official host flow wrote a passing evaluation before secret scanning and EXIT
+cleanup. That ordering could retain a clean evaluation without accounting for a later scan
+or cleanup failure. This finding did not establish a historical deployed gate failure.
 
-The separate milestone path therefore writes a non-passing provisional result, then requires
-a strict host execution receipt after actual scanning and bounded explicit cleanup. The
-receipt binds manifest/discovery, topology/run, workflow/source/distribution cohort and exact
-provisional evaluation SHA256. Missing/mismatched/unsealed receipts cannot aggregate; false
-fixture/digest/scan/cleanup checks cannot pass or be resealed green. This is milestone-only
-protection; preserving old unit canaries does not prove official end-to-end ordering correct.
+All new official evaluations now remain provisional (`passed: false`) until the host has
+recorded actual fixture, digest, scan and first bounded cleanup results. Missing private
+fixture inventories fail closed. Incomplete scans export no runner results. Failed first
+cleanup cannot be retried into a successful result through the EXIT fallback.
 
-Before the complete Phase2 gate can be accepted, extend the official run/result contract and
-host/aggregate ordering with equivalent execution-completion proof. Keep current complete
-list, first-attempt test rules, source/digest checks and accepted exclusions. Add real host
-failure canaries for scan1, scan2/incomplete, cleanup failure, missing/mismatched receipt and
-failed second run. Do not infer scan/cleanup success from an application-test exit status,
-exclude failed-output files and then declare the remaining evaluation a pass, or retry failed
-cleanup into a claimed first clean run. Re-run the complete official gate after the fix with
-its exact distribution/test/source provenance; milestone success never replaces that work.
+The execution receipt binds those checks to the exact evaluation hash, phase/list,
+topology/run, distribution, tests commit and workflow attempt. Official aggregation and the
+independent Python parity reader verify the bindings and refuse unsealed Phase 2 results.
+Parity also refuses a passing aggregate built from a valid sealed failure or without two
+matching passing runs on each topology. Historical Phase 1 evidence remains readable;
+milestone receipts retain their separate namespace and cannot certify a full-phase gate.
+
+Validation at the merged PR's final source: Linux CI passed 221 gate-tooling tests, 213
+distribution tests, parity, suite typechecks, case counts and both Quality Gates. Host failure
+canaries cover scan hits, incomplete scans, missing inventory, failed first cleanup and
+scan/teardown-before-receipt ordering. Execution tests cover missing/cross-run/altered
+receipts, failed checks, a failed second run and Node-to-Python hash/Unicode conformance.
+
+Remaining: run the complete official Phase 2 gate twice from fresh volumes on each topology,
+with its exact distribution/test/source provenance and retained scan/cleanup seals. No
+application integration pass, phase completion, version tag or release follows from these
+tooling tests alone. Milestone success does not replace the full-phase gate.

@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { merge, runsFrom } from "../lib/merge.mjs";
-import { resolve, verdict } from "../lib/run.mjs";
+import { resolve, evaluateRun as verdict } from "../lib/run.mjs";
 import { fixtureList, ROOT, runDir, tempDir, writeIn } from "./helpers.mjs";
 
 const VERDICT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "verdict.mjs");

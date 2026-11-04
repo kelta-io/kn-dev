@@ -379,3 +379,20 @@ controls. Local typecheck, discovery and helper canaries do not establish deploy
 under an explicit allowlisted host opt-in, with closed wrappers and distinct result kinds.
 They do not satisfy this complete phase gate. Unset mode still requires its checked p<n> list;
 the official verdict tool rejects milestone manifests, resolved cases and run/aggregate kinds.
+
+
+### Execution completion (new official runs)
+
+`verdict` writes a provisional evaluation with `passed: false`. Its exit status reports
+case evaluation only so the host can finish collecting and scanning results. The host then
+requires the private fixture inventory and successful secret scanning, copies only permitted
+output, attempts bounded teardown once, records the actual fixture/digest/scan/cleanup
+checks, and seals the evaluation. A failed first cleanup cannot become a clean result through
+the EXIT fallback. An incomplete scan exports no runner results.
+
+`receipt` and `seal` bind checks to the exact evaluation hash, phase/list, topology/run,
+distribution, tests commit and workflow attempt. Pending results cannot aggregate; sealed
+failures cannot be resealed green. The official merge reader and independent Python parity
+reader verify these bindings. Phase 2+ refuses historical unsealed run shapes. Previously
+recorded Phase 1 evidence remains readable; it is not retroactively certified by this change.
+Milestone receipts retain their separate namespace and cannot enter the official gate.
