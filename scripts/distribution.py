@@ -479,7 +479,11 @@ class LiveSources:
         if not git_dir.exists():
             _run(["git", "init", "-q", "--bare", str(git_dir)])
         if not self._has(git_dir, commit):
-            _run(["git", "fetch", "-q", "--depth", "1", self.url(repo), commit], cwd=git_dir)
+            try:
+                _run(["git", "fetch", "-q", "--depth", "1", self.url(repo), commit], cwd=git_dir)
+            except Problem as e:
+                # Name the repository and commit (public identifiers) so a deploy-key gap is findable.
+                raise Problem(f"fetching {repo}@{commit[:12]} failed: {e}") from None
         return git_dir
 
     def files(self, repo: str, commit: str) -> list[str]:
