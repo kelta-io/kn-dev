@@ -8,6 +8,7 @@
 // same hash and tests commit, and none of those runs'
 // exclusions waits for approval. The jobs may come from different attempts: a split-only failure
 // reruns only split.
+import { checkExecution } from "./execution.mjs";
 import { InputError, schemaValidator } from "./list.mjs";
 import { readJson } from "./run.mjs";
 import { isDeepStrictEqual } from "node:util";
@@ -25,6 +26,7 @@ export function runsFrom(files) {
     for (const run of found) {
       const problems = validateRun(run);
       if (problems.length > 0) throw new InputError(`${file}: a run breaks the schema: ${problems.join("; ")}`);
+      checkExecution(run);
       runs.push(run);
     }
   }

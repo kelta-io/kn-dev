@@ -19,7 +19,9 @@
 //   verdict.mjs verdict --run-dir <dir> [--list <gate list>]
 //       After the run: reads cases.json, <dir>/<suite>/results.json, the probes'
 //       <dir>/<suite>/<script>.out and .rc, meta.json and images.json; writes <dir>/verdict.json
-//       and <dir>/summary.md.
+//       and <dir>/summary.md. Evaluation is provisional (passed=false) until host execution seals it.
+//   verdict.mjs receipt|seal --run-dir <dir> --execution <checks-or-receipt.json> [--out <receipt.json>]
+//       Binds actual fixtures/digests/secret-scan/cleanup checks to this exact evaluation.
 //   verdict.mjs merge --out <gate.json> [--list <gate list>] <verdict.json|gate.json>...
 //       Merges run verdicts (and earlier gate.json files) into gate.json.
 //
@@ -34,9 +36,11 @@ import { parseArgs } from "node:util";
 import { GATE_DIR, InputError, loadList, planOf, REPO_ROOT } from "./lib/list.mjs";
 import { countsOf, countsReport } from "./lib/counts.mjs";
 import { merge, runsFrom } from "./lib/merge.mjs";
+import { executionReceipt, sealExecution } from "./lib/execution.mjs";
+import { readJson, summaryOf } from "./lib/run.mjs";
 import { resolve, verdict } from "./lib/run.mjs";
 
-const USAGE = "usage: verdict.mjs validate|counts|plan|resolve|verdict|merge [--list <file>] [--root <dir>] [--topology <t>] [--run-dir <dir>] [--out <file>] [files…]";
+const USAGE = "usage: verdict.mjs validate|counts|plan|resolve|verdict|receipt|seal|merge [--list <file>] [--root <dir>] [--topology <t>] [--run-dir <dir>] [--out <file>] [files…]";
 
 function main(argv) {
   if (process.env.KN_GATE_OPERATION_SCOPE !== undefined)
@@ -51,6 +55,7 @@ function main(argv) {
       topology: { type: "string" },
       "run-dir": { type: "string" },
       out: { type: "string" },
+      execution: { type: "string" },
     },
   });
   const need = (name) => {
@@ -90,8 +95,25 @@ function main(argv) {
     }
     case "verdict": {
       const result = verdict(loaded, need("run-dir"));
-      console.log(`${result.topology} run ${result.run}: ${result.passed ? "passed" : "FAILED"}, ${result.counts.passed}/${result.counts.gate} gate cases passed, ${result.problems.length} problems`);
-      return result.passed ? 0 : 1;
+      console.log(`${result.topology} run ${result.run}: ${result.evaluationPassed ? "evaluation passed; execution pending" : "FAILED; execution pending"}, ${result.counts.passed}/${result.counts.gate} gate cases passed, ${result.problems.length} problems`);
+      return result.evaluationPassed ? 0 : 1;
+    }
+    case "receipt":
+    case "seal": {
+      const dir = need("run-dir");
+      const file = path.join(dir, "verdict.json");
+      const run = readJson(file, "official pending verdict");
+      if (run.kind !== "run" || run.phase !== loaded.list.phase || run.list?.sha256 !== loaded.sha256)
+        throw new InputError("execution verdict differs from requested gate list");
+      const input = readJson(need("execution"), "execution checks or receipt");
+      if (command === "receipt") {
+        writeFileSync(need("out"), JSON.stringify(executionReceipt(run, input), null, 2) + "\n");
+        return 0;
+      }
+      const sealed = sealExecution(run, input);
+      writeFileSync(file, JSON.stringify(sealed, null, 2) + "\n");
+      writeFileSync(path.join(dir, "summary.md"), summaryOf(sealed));
+      return sealed.passed ? 0 : 1;
     }
     case "merge": {
       if (positionals.length === 0) throw new InputError(`merge needs verdict or gate.json files\n${USAGE}`);

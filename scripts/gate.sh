@@ -377,9 +377,9 @@ teardown() {
   local seconds rc=0
   seconds="$(limit teardown)"
   say "teardown"
-  timeout -k 30 "$seconds" docker rm -f "$RUNNER" >/dev/null 2>&1 || { if [[ -n "$MILESTONE" ]]; then rc=1; fi; }
+  timeout -k 30 "$seconds" docker rm -f "$RUNNER" >/dev/null 2>&1 || rc=1
   timeout -k 30 "$seconds" docker compose "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 \
-    || { say "down -v failed: the next run removes the leftover stack"; if [[ -n "$MILESTONE" ]]; then rc=1; fi; }
+    || { say "down -v failed: the run cannot pass"; rc=1; }
   return "$rc"
 }
 
@@ -530,12 +530,8 @@ EOF
     in_runner "$(limit verdict)" -e "KN_GATE_SECRETS=$SECRETS" -- acceptance/gate/scan-secrets.sh "$RUN_OUT" \
       >"$stage/scan.txt" 2>&1 || scan=$?
   else
-    if [[ -n "$MILESTONE" ]]; then
-      printf 'secret-scan: private fixture inventory is missing; output is incomplete\n' >"$stage/scan.txt"
-      scan=2
-    else
-      printf 'secret-scan: no fixtures file: the fixtures wrote no secret\n' >"$stage/scan.txt"
-    fi
+    printf 'secret-scan: private fixture inventory is missing; output is incomplete\n' >"$stage/scan.txt"
+    scan=2
   fi
   if ((scan == 1)); then
     # Drop every file that holds a secret before anything leaves the container (R24).
@@ -552,7 +548,7 @@ EOF
   cp "$stage/scan.txt" "$dir/secret-scan.txt"
   timeout -k 30 "$(limit teardown)" docker cp "$RUNNER:$RUN_OUT/." "$dir/"
 
-  if [[ -n "$MILESTONE" ]]; then
+  {
     local cleanup=0 sealed=0
     teardown || cleanup=$?
     # Cleanup was explicitly attempted and is now part of the result. Do not turn a failed
@@ -567,12 +563,12 @@ EOF
     elif ! timeout -k 30 "$(limit verdict)" node "$ROOT/$RUN_CLI" seal --list "$LIST" \
       --run-dir "$dir" --execution "$stage/execution.json" >&2; then sealed=1; fi
     if ((sealed != 0)); then verdict=1; fi
-  fi
+  }
 
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" && -f "$dir/summary.md" ]]; then
     { printf '## %s, run %s\n\n' "$topology" "$run"; cat "$dir/summary.md"; printf '\n'; } >> "$GITHUB_STEP_SUMMARY"
   fi
-  if ((failed == 0 && verdict == 0 && scan == 0)); then
+  if ((failed == 0 && verdict == 0 && scan == 0 && cleanup == 0)); then
     say "$topology run $run: passed"
     return 0
   fi
