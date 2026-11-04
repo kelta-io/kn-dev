@@ -33,12 +33,12 @@ jobs:
             repo=${key##*/deploy-}; chmod 600 "$key"
             printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' "$repo" "$key" >> ~/.ssh/config
           done
-          for repo in $(ls ~/.ssh | sed -n 's/^deploy-//p'); do
-            echo "== probe $repo"
-            ssh -T -o BatchMode=yes -o LogLevel=ERROR "git@${repo}.github.com" 2>&1 | head -2
-            echo "-- ls-remote $repo"
-            git ls-remote "git@${repo}.github.com:kelta-io/${repo}.git" HEAD 2>&1 | head -2
-            echo "-- fetch $repo main sha"
+          n=0
+          for repo in kn-core kn-edge kn-identity kn-notify kn-sdk-rust kn-sdk-web kn-shell kn-dev kn-protocol; do
+            n=$((n+1))
+            if [ ! -e ~/.ssh/deploy-$repo ]; then echo "R$n nokeyfile"; continue; fi
+            out=$(git ls-remote "git@${repo}.github.com:kelta-io/${repo}.git" HEAD 2>&1 | tr '\n' ' ' | cut -c1-90)
             d=$(mktemp -d); git init -q --bare "$d"
-            git -C "$d" fetch -q --depth 1 "git@${repo}.github.com:kelta-io/${repo}.git" main 2>&1 | tail -2; echo "rc=$?"
+            f=$(git -C "$d" fetch -q --depth 1 "git@${repo}.github.com:kelta-io/${repo}.git" main 2>&1 | tr '\n' ' ' | cut -c1-90)
+            echo "R$n ls=[${out:0:12}] fetch=[${f:0:40}]"
           done
