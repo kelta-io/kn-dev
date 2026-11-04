@@ -16,6 +16,7 @@
 //! only the dispatcher and [`local_echo`] make (agent guide rule 3).
 
 pub mod authz;
+pub mod invitations;
 
 use core_outbox::{EmitError, Emitter, Event, record_key};
 use kn_db::{PlatformTx, TenantTx};

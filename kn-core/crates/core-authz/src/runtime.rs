@@ -329,6 +329,47 @@ impl TenantAuthorization {
         self.snapshots.with_usable(tenant, |bundle, _| read(&bundle.input))
     }
 
+    /// Current profile, API_ACCESS and this served collection's existing system write gate,
+    /// observed together with the usable complete bundle stamp.
+    pub fn identity_security_write(
+        &self,
+        tenant: TenantId,
+        profile: uuid::Uuid,
+        collection: &str,
+    ) -> Option<(core_model::AuthorizationVersion, bool)> {
+        self.snapshots
+            .with_usable(tenant, |bundle, _| {
+                let profile = bundle.input.profiles.get(&profile)?;
+                let (_, collection) = bundle.served.get(collection)?;
+                let permitted = collection
+                    .spec
+                    .write_permission
+                    .as_deref()
+                    .is_none_or(|needed| needed.iter().any(|name| profile.permissions.contains(name)));
+                Some((
+                    bundle.metadata.version,
+                    profile.permissions.contains("API_ACCESS") && permitted,
+                ))
+            })
+            .flatten()
+    }
+
+    /// P2/17 admission: current profile membership/permissions and their complete bundle
+    /// stamp are observed under one publication lock. Never rebuilds or uses cached bags.
+    pub fn identity_admission(&self, tenant: TenantId, profile: uuid::Uuid) -> Option<(MetadataVersion, bool, bool)> {
+        self.snapshots
+            .with_usable(tenant, |bundle, version| {
+                bundle.input.profiles.get(&profile).map(|p| {
+                    (
+                        version,
+                        p.permissions.contains("MANAGE_USERS"),
+                        p.permissions.contains("API_ACCESS"),
+                    )
+                })
+            })
+            .flatten()
+    }
+
     /// Current system/object maps are decisions from this same usable compiled bundle.
     /// Field grant reporting retains p2/04's display contract until the separate FLS slice.
     pub fn permissions(

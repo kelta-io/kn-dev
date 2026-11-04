@@ -68,14 +68,30 @@ fn tenant_of(tx: &Tx<'_, '_>) -> Option<TenantId> {
     }
 }
 
-async fn view_for(settings: &Settings, tenant: Option<TenantId>) -> Result<View, WriteError> {
-    match tenant {
-        Some(tenant) => settings
-            .tenant(tenant)
-            .await
-            .map_err(|e| WriteError::Internal(format!("settings: {e}"))),
-        None => Ok(settings.platform()),
-    }
+/// Build the tenant layer on the already-owned transaction. Cold/invalidated settings
+/// must never acquire a second pool connection under a user/metadata lock (including provision).
+pub(crate) async fn view_for_tx(settings: &Settings, tx: &mut Tx<'_, '_>) -> Result<View, WriteError> {
+    let Some(tenant) = tenant_of(tx) else {
+        return Ok(settings.platform());
+    };
+    let query=sqlx::query_scalar::<_,String>("SELECT jsonb_build_object('tenantId',id,'edition',edition,'values',(SELECT COALESCE(jsonb_agg(jsonb_build_object('scope',scope,'key',key,'value',value)),'[]'::jsonb) FROM setting_value WHERE tenant_id=$1))::text FROM tenant WHERE id=$1").bind(tenant.as_uuid());
+    let text = match tx {
+        Tx::Tenant(t) => query.fetch_optional(t.conn()).await?,
+        Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_optional(t.conn()).await?,
+    };
+    let layer = match text {
+        Some(text) => serde_json::from_str::<kn_settings::TenantLayer>(&text)
+            .map_err(|_| WriteError::Internal("settings tenant layer unavailable".into()))?,
+        None => kn_settings::TenantLayer {
+            tenant_id: tenant.as_uuid(),
+            edition: None,
+            values: Vec::new(),
+        },
+    };
+    Ok(View::new(
+        settings.registry(),
+        Some(Arc::new(kn_settings::TenantSnapshot::new(tenant, layer))),
+    ))
 }
 
 struct EditionCode(Arc<Settings>);
@@ -160,7 +176,7 @@ impl DefaultsHook for UserDefaults {
             if !(wants_locale || wants_zone) {
                 return Ok(());
             }
-            let view = view_for(&self.0, tenant_of(tx)).await?;
+            let view = view_for_tx(&self.0, tx).await?;
             for (wanted, field, key) in [
                 (wants_locale, "locale", LOCALE_DEFAULT_KEY),
                 (wants_zone, "timezone", TIMEZONE_DEFAULT_KEY),
@@ -227,7 +243,7 @@ impl ValidatorHook for ValueValidator {
             let Some(scope) = Scope::parse(scope) else {
                 return Ok(Vec::new());
             };
-            let view = view_for(&self.0, tenant_of(tx)).await?;
+            let view = view_for_tx(&self.0, tx).await?;
             let value = after.get("value").cloned().unwrap_or(Value::Null);
             let checked = service::definition(&view, key)
                 .and_then(|d| service::scope_allowed(d, scope).map(|()| d))

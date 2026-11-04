@@ -103,8 +103,18 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
 
 impl Harness {
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        Self::with_pool_limit(pool, connect, None).await
+    }
+
+    async fn with_pool_limit(pool: PgPoolOptions, connect: PgConnectOptions, max: Option<u32>) -> Self {
         let tdb = migrated(pool, connect).await;
-        let db = tdb.db();
+        let db = if let Some(max) = max {
+            let mut configuration = tdb.database();
+            configuration.pool_max = max;
+            tdb.db_for(&configuration)
+        } else {
+            tdb.db()
+        };
         let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
         settings.load().await.unwrap();
         let registry = Arc::new(crate::wiring::registry().unwrap());
@@ -214,8 +224,50 @@ impl Harness {
     }
 
     async fn write_user(&self, tenant: &T, actor: &Actor, id: Option<Uuid>, body: Value) -> Result<Record, WriteError> {
-        let scope = self.scope(tenant).await;
-        let mut tx = self.db.begin_tenant(&scope).await.unwrap();
+        // User cases exercise the actual production prepared/narrowed HTTP path. Trusted
+        // fixture maintenance remains an explicitly labelled, guarded platform transaction.
+        if let Actor::User { tenant_id, user_id } = actor {
+            assert_eq!(*tenant_id, tenant.id, "test user targets its asserted tenant");
+            let (status, answer) = if let Some(id) = id {
+                self.patch(tenant, *user_id, "users", &id.to_string(), body).await
+            } else {
+                self.post(tenant, *user_id, "users", body).await
+            };
+            return match status {
+                StatusCode::OK | StatusCode::CREATED => {
+                    let mut row = record(answer["data"]["attributes"].clone());
+                    row.insert("id".into(), answer["data"]["id"].clone());
+                    Ok(row)
+                }
+                StatusCode::BAD_REQUEST => Err(WriteError::Validation(vec![core_metadata::error::FieldError::new(
+                    "_record",
+                    code(&answer),
+                    detail(&answer),
+                )])),
+                StatusCode::FORBIDDEN => Err(WriteError::Forbidden(detail(&answer).into())),
+                StatusCode::NOT_FOUND => Err(WriteError::NotFound),
+                StatusCode::CONFLICT if code(&answer) == "USER_ANONYMIZED" => Err(WriteError::Conflict {
+                    code: "USER_ANONYMIZED",
+                    detail: detail(&answer).into(),
+                    meta: serde_json::Map::new(),
+                }),
+                StatusCode::CONFLICT if code(&answer) == LAST => Err(WriteError::Conflict {
+                    code: LAST,
+                    detail: detail(&answer).into(),
+                    meta: serde_json::Map::new(),
+                }),
+                _ => panic!("unexpected user write outcome: {status} {answer}"),
+            };
+        }
+        let mut tx = self.db.begin_platform("test: closed trusted user write").await.unwrap();
+        tx.security_metadata_exclusive(tenant.id).await.unwrap();
+        if id.is_some() {
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(0x6b6e_5f61_646d_696e_i64)
+                .execute(tx.conn())
+                .await
+                .unwrap();
+        }
         let request = Request {
             actor,
             correlation_id: None,
@@ -224,18 +276,28 @@ impl Harness {
         let written = match id {
             None => {
                 self.pipeline
-                    .create(&mut Tx::Tenant(&mut tx), &request, users, record(body))
+                    .create(&mut Tx::PlatformFor(&mut tx, tenant.id), &request, users, record(body))
                     .await
             }
             Some(id) => {
                 self.pipeline
-                    .update(&mut Tx::Tenant(&mut tx), &request, users, id, record(body))
+                    .update(
+                        &mut Tx::PlatformFor(&mut tx, tenant.id),
+                        &request,
+                        users,
+                        id,
+                        record(body),
+                    )
                     .await
             }
         };
         match written {
             Ok(written) => {
-                self.emitter.outbox().commit(tx, written.pending).await.unwrap();
+                self.emitter
+                    .outbox()
+                    .commit_platform(tx, written.pending)
+                    .await
+                    .unwrap();
                 Ok(written.record)
             }
             Err(e) => {
@@ -670,6 +732,15 @@ async fn tenant_lifecycle_through_the_platform_api(pool: PgPoolOptions, connect:
         slug: "tenant-c",
         admin: Uuid::parse_str(body["meta"]["adminUserId"].as_str().unwrap()).unwrap(),
     };
+    // Runtime first-admin trigger/receipt is source-finalized only after package/profile effects.
+    let work = &body["meta"]["adminIdentityWork"];
+    let request_id = Uuid::now_v7();
+    let (receipt_status, receipt) = h.internal(Method::POST,"/internal/identity-security/creation-receipts",Some(TOKEN),Some(json!({"schemaVersion":1,"requestId":request_id,"tenantId":c.uuid(),"userId":c.admin,"operationId":work["id"]}))).await;
+    assert_eq!(receipt_status, StatusCode::OK, "{receipt}");
+    assert_eq!(receipt["requestId"], json!(request_id));
+    assert_eq!(receipt["origin"], json!("RUNTIME_FIRST_ADMIN"));
+    assert_eq!(receipt["subjectGeneration"], work["subjectGeneration"]);
+    assert_eq!(receipt["initiator"]["credentialKind"], json!("OIDC"));
     // C11: the writing pod serves the new tenant at once (local echo).
     assert_eq!(h.get(&me_resource(&c), &c, c.admin).await.0, StatusCode::OK);
     let (status, body) = call(Method::POST, "tenants".into(), Some(create)).await;
@@ -979,10 +1050,19 @@ async fn grant_holder_is_managed_by_platform_admins(pool: PgPoolOptions, connect
 
 /// C23: a grant waits for a users write holding the grantee's row, then sees what it wrote.
 #[sqlx::test(migrations = false)]
-async fn grant_and_holder_write_are_ordered_by_the_row_lock(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn grant_and_holder_write_are_ordered_by_the_early_guard_and_row_lock(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
     let h = Harness::new(pool, connect).await;
     let scope = h.scope(&h.b).await;
     let mut write = h.db.begin_tenant(&scope).await.unwrap();
+    write.security_metadata_exclusive(h.b.id).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(write.conn())
+        .await
+        .unwrap();
     sqlx::query("SELECT 1 FROM platform_user WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
         .bind(h.b.uuid())
         .bind(h.b.admin)
@@ -2053,7 +2133,12 @@ fn create_body(collection: &str, attributes: Value) -> Value {
         ("fieldId", "fields"),
     ] {
         if let Some(id) = attributes.remove(field) {
-            relationships.insert(field.to_owned(), json!({"data": {"type": kind, "id": id}}));
+            let linkage = if id.is_null() {
+                Value::Null
+            } else {
+                json!({"type":kind,"id":id})
+            };
+            relationships.insert(field.to_owned(), json!({"data":linkage}));
         }
     }
     json!({"data": {"type": collection, "attributes": attributes, "relationships": relationships}})
@@ -2080,7 +2165,8 @@ impl Harness {
         id: &str,
         attributes: Value,
     ) -> (StatusCode, Value) {
-        let body = json!({"data": {"type": collection, "id": id, "attributes": attributes}});
+        let mut body = create_body(collection, attributes);
+        body["data"]["id"] = json!(id);
         let path = api_path(tenant, &format!("{collection}/{id}"));
         self.call(Method::PATCH, &path, tenant, Some(user), Some(body)).await
     }
@@ -2614,3 +2700,5 @@ mod runtime_faults;
 
 mod lifecycle_builds;
 mod message_templates;
+
+mod identity_security;

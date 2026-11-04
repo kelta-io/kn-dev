@@ -221,6 +221,7 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
         .await
         .unwrap();
     let mut writer = h.db.begin_tenant(&scope).await.unwrap();
+    writer.security_metadata_exclusive(h.b.id).await.unwrap();
     sqlx::query("DELETE FROM profile_system_permission WHERE tenant_id = $1 AND profile_id = $2 AND permission_name <> 'API_ACCESS'")
         .bind(h.b.uuid()).bind(profile).execute(writer.conn()).await.unwrap();
     let pending = core_events::authz::changed(
@@ -539,6 +540,12 @@ async fn ordinary_same_head_delivery_cannot_reopen_suspended_or_unreadable_tenan
     replica.load_all().await.unwrap();
     assert!(replica.snapshot(h.b.id).is_some());
     let mut tx = h.db.begin_platform("test: authoritative status refusal").await.unwrap();
+    tx.security_metadata_exclusive(h.b.id).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     sqlx::query("UPDATE tenant SET status = 'SUSPENDED' WHERE id = $1")
         .bind(h.b.uuid())
         .execute(tx.conn())
@@ -557,6 +564,12 @@ async fn ordinary_same_head_delivery_cannot_reopen_suspended_or_unreadable_tenan
         h.db.begin_platform("test: unreadable authoritative head")
             .await
             .unwrap();
+    tx.security_metadata_exclusive(h.b.id).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     sqlx::query("UPDATE tenant SET status = 'ACTIVE' WHERE id = $1")
         .bind(h.b.uuid())
         .execute(tx.conn())

@@ -441,6 +441,18 @@ impl QuotaRules for Quotas {
             .unwrap_or_else(|| Arc::from(Vec::new()))
     }
 
+    fn limit_in<'a>(
+        &'a self,
+        tx: &'a mut core_metadata::store::Tx<'_, '_>,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<i64>, WriteError>> {
+        Box::pin(async move {
+            let view = crate::hooks::view_for_tx(&self.settings, tx).await?;
+            view.get::<Option<i64>>(key)
+                .map_err(|e| WriteError::Internal(format!("quota {key}: {e}")))
+        })
+    }
+
     fn limit<'a>(&'a self, tenant: TenantId, key: &'a str) -> BoxFuture<'a, Result<Option<i64>, WriteError>> {
         Box::pin(async move {
             self.limit_of(tenant, key)

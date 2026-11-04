@@ -93,6 +93,10 @@ impl Operation {
     }
 }
 
+/// A write connection and its private request-bound security admission, when the gate
+/// completed a purpose-scoped preparation. Never a serializable/public capability.
+pub type WriteTransaction<'a> = (kn_db::TenantTx<'a>, Option<Arc<dyn core_metadata::UserAuthorization>>);
+
 /// Steps 2, 4 and 7 of the request contract: who calls, and whether they may. core-authz
 /// implements it (a security path, rule 10); this crate only calls it, in order.
 pub trait Gate: Send + Sync + 'static {
@@ -100,6 +104,19 @@ pub trait Gate: Send + Sync + 'static {
     type Identity: Send + Sync + 'static;
     /// The caller, read in the request's transaction (step 4).
     type Caller: Send + Sync + 'static;
+
+    /// Open a write transaction with request-local immutable security evidence. The default
+    /// keeps ordinary tenant writes; Core may complete a closed privileged read preparation.
+    fn begin_write<'a>(
+        &'a self,
+        db: &'a kn_db::Db,
+        _identity: &'a Self::Identity,
+        scope: kn_db::TenantScope,
+        _collection: &'a str,
+        _resource: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WriteTransaction<'a>, ApiError>> {
+        Box::pin(async move { Ok((db.begin_tenant(&scope).await.map_err(db_error)?, None)) })
+    }
 
     /// Step 2: verifies the request's identity and resolves the URL's tenant.
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Self::Identity, ApiError>>;
@@ -162,6 +179,24 @@ pub trait Gate: Send + Sync + 'static {
 
     /// Immutable evidence constructed by the verified authentication gate for this caller.
     /// Framework gates without a user authorization stage return none.
+    /// Runtime invitation provenance, derived only from the verified request identity.
+    fn invitation_initiator(&self, _identity: &Self::Identity) -> Option<core_events::invitations::Initiator> {
+        None
+    }
+
+    /// Same-transaction source protection proof. Default denies; runtime Core combines
+    /// the actual creation marker with its private prepared non-grantee snapshot.
+    fn invitation_source_unprotected(
+        &self,
+        _tx: &TenantTx<'_>,
+        _evidence: Option<&dyn core_metadata::UserAuthorization>,
+        _created: &core_metadata::pipeline::CreationIdentity,
+        _user: Uuid,
+    ) -> bool {
+        false
+    }
+
+    /// Verified request-local user authorization; framework gates may return none.
     fn authorization(&self, _caller: &Self::Caller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
         None
     }
@@ -565,12 +600,18 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     let scope = state.gate.scope(identity);
     let operation = op.operation();
     // 4.
-    let mut tx = if operation.is_write() {
-        state.db.begin_tenant(&scope).await
+    let resource = match op {
+        Op::Update(id, _) | Op::Delete(id) | Op::Revert(id, _) => Some(id.as_str()),
+        _ => None,
+    };
+    let (mut tx, prepared_evidence) = if operation.is_write() {
+        state
+            .gate
+            .begin_write(&state.db, identity, scope, call.name, resource)
+            .await?
     } else {
-        state.db.begin_tenant_read(&scope).await
-    }
-    .map_err(db_error)?;
+        (state.db.begin_tenant_read(&scope).await.map_err(db_error)?, None)
+    };
     let Admitted {
         caller,
         resolved,
@@ -589,8 +630,11 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     let actor = state.gate.actor(&caller);
     // Evidence lives only in this attempt's private engine/pipeline clone. Nested writes
     // inherit it; the global state and other concurrent callers never retain it.
+    let source_evidence = prepared_evidence.clone();
     let mut request_state = state.clone();
-    request_state.engine = state.engine.with_user_authorization(state.gate.authorization(&caller));
+    request_state.engine = state
+        .engine
+        .with_user_authorization(prepared_evidence.or_else(|| state.gate.authorization(&caller)));
     let request_call = Call {
         state: &request_state,
         ctx,
@@ -608,7 +652,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     };
     state.engine.check_definition(&mut tx, &resolved).await?;
     // 11.
-    let written = match done {
+    let mut written = match done {
         Done::Read(response) => {
             tx.commit().await.map_err(db_error)?;
             return Ok(response);
@@ -637,7 +681,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     } else {
         None
     };
-    let data = if matches!(op, Op::Delete(_)) {
+    let mut data = if matches!(op, Op::Delete(_)) {
         None
     } else {
         Some(
@@ -651,6 +695,69 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         )
     };
     state.engine.check_definition(&mut tx, &resolved).await?;
+    request_state
+        .engine
+        .pipeline()
+        .check_security_commit(&mut tx)
+        .await
+        .map_err(ApiError::from)?;
+    // Finalize the canonical source trigger only after all effects/definition checks. No
+    // security mutation follows this point; source generation and 201 receipt are identical.
+    if matches!(op, Op::Create(_)) && collection.name() == "users" {
+        let initiator = state.gate.invitation_initiator(identity).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "SERVICE_UNAVAILABLE",
+                "Verified creation provenance unavailable",
+            )
+        })?;
+        let user = written
+            .record
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .ok_or_else(|| ApiError::internal(&"created user has no identity"))?;
+        let created = written
+            .creation_identity()
+            .ok_or_else(|| ApiError::busy("runtime creation identity unavailable"))?;
+        if !state
+            .gate
+            .invitation_source_unprotected(&tx, source_evidence.as_deref(), created, user)
+        {
+            return Err(ApiError::busy("runtime creation protection proof unavailable").into());
+        }
+        let target = core_identity_data::security::target(&mut tx, user)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(|| ApiError::internal(&"created user generation unavailable"))?;
+        let work = core_events::invitations::WorkReference {
+            id: Uuid::now_v7(),
+            subject_generation: target.subject_generation,
+        };
+        let context = kn_nats::EventContext {
+            correlation_id: Some(ctx.request_id.as_str().to_owned()),
+            user_id: actor.as_ref().and_then(|a| a.stamp(tx.tenant())),
+        };
+        written.pending.push(
+            core_events::invitations::emit(
+                state.engine.pipeline().emitter(),
+                &mut tx,
+                &context,
+                user,
+                &work,
+                core_events::invitations::Origin::RuntimeUser,
+                &initiator,
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?,
+        );
+        if let Some(Value::Object(resource)) = &mut data {
+            let meta = resource.entry("meta").or_insert_with(|| json!({}));
+            meta.as_object_mut()
+                .ok_or_else(|| ApiError::internal(&"resource meta is not an object"))?
+                .insert("identityWork".into(), json!(work));
+        }
+    }
     let receipts = state
         .engine
         .pipeline()

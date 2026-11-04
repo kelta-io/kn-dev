@@ -101,13 +101,14 @@ pub fn service(
         Some(segment) => tracing::info!(%segment, "the issuer base's first path segment is reserved as a tenant slug"),
         None => tracing::info!("no issuer base path (KELTA_AUTH_ISSUER_URI): no issuer segment is reserved"),
     }
-    let (db, settings, tenants) = settings::connect(&bootstrap.database, DbOptions::default())?;
+    let (db, settings, tenants, preparation) = settings::connect_security(&bootstrap.database, DbOptions::default())?;
     let registry =
         wiring::registry_with(settings::regex_backtrack_limit(&settings)).map_err(|problems| problems.join("; "))?;
     let keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;
     let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
     service_on(
         Wiring {
+            preparation: Arc::new(preparation),
             db,
             nats,
             settings,
@@ -123,6 +124,7 @@ pub fn service(
 
 /// What [`service_on`] wires the core service from.
 pub(crate) struct Wiring {
+    pub(crate) preparation: Arc<kn_db::SecurityPreparationAuthority>,
     /// The pool.
     pub(crate) db: Db,
     /// The NATS connection.
@@ -150,6 +152,7 @@ pub(crate) struct Wiring {
 /// pool (R20).
 pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Result<Service, BoxError> {
     let Wiring {
+        preparation,
         db,
         nats,
         settings,
@@ -189,7 +192,9 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone()).with_authorization(authorization.clone());
     let engine = Engine::new(pipeline.clone(), collections.clone()).with_metadata_source(authorization.clone());
     let realtime = realtime::service(
-        RecordGate::new(auth.clone(), db.clone()).with_authorization(authorization.clone()),
+        RecordGate::new(auth.clone(), db.clone())
+            .with_authorization(authorization.clone())
+            .with_security_preparation(preparation.clone()),
         engine.clone(),
         db.clone(),
         settings.clone(),
@@ -235,11 +240,16 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             settings: settings.clone(),
             dispatcher: dispatcher.clone(),
         })
-        .with_authorization(authorization.clone()),
-        InternalState::new(db.clone(), internal_token.clone()).with_templates(registry.clone()),
+        .with_authorization(authorization.clone())
+        .with_security_preparation(preparation.clone()),
+        InternalState::new(db.clone(), internal_token.clone())
+            .with_templates(registry.clone())
+            .with_authorization(authorization.clone()),
         edge::internal::EdgeState::new(db.clone(), internal_token).with_authorization(authorization.clone()),
         RecordsState::new(
-            RecordGate::new(auth.clone(), db.clone()).with_authorization(authorization.clone()),
+            RecordGate::new(auth.clone(), db.clone())
+                .with_authorization(authorization.clone())
+                .with_security_preparation(preparation.clone()),
             engine,
             db.clone(),
             settings.clone(),

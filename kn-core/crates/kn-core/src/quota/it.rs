@@ -77,13 +77,20 @@ impl Fixture {
     async fn tenant(&self, slug: &str, edition: &str, status: &str) -> TenantScope {
         let id = TenantId::generate();
         let schema = format!("t_{}", slug.replace('-', "_"));
-        self.tdb
-            .run_as_platform(&format!(
-                "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
-                 VALUES ('{}', '{slug}', '{schema}', 'Tenant {slug}', '{edition}', '{status}', now())",
-                id.as_uuid()
-            ))
-            .await;
+        let mut tx = crate::testing::security_fixture_tx(&self.db, &[id]).await;
+        sqlx::query(
+            "INSERT INTO tenant(id,slug,data_schema,name,edition,status,updated_at) VALUES($1,$2,$3,$4,$5,$6,now())",
+        )
+        .bind(id.as_uuid())
+        .bind(slug)
+        .bind(&schema)
+        .bind(format!("Tenant {slug}"))
+        .bind(edition)
+        .bind(status)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
         let loader = Loader::new(self.registry.clone(), self.emitter.clone());
         let mut tx = self.db.begin_platform("package-install").await.unwrap();
         let pending = loader.install(&mut tx, id, &mut Vec::new()).await.unwrap();

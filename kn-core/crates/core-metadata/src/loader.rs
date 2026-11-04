@@ -510,11 +510,27 @@ impl Loader {
         tenant: TenantId,
         items: &mut Vec<Item>,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
+        tx.security_metadata_exclusive(tenant).await?;
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(0x6b6e_5f61_646d_696e_i64)
+            .execute(tx.conn())
+            .await?;
+        let had_admin:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only) AND NOT EXISTS(SELECT 1 FROM profile_system_permission retained LEFT JOIN permission known ON known.tenant_id=retained.tenant_id AND known.name=retained.permission_name WHERE retained.tenant_id=s.tenant_id AND (known.name IS NULL OR known.platform_only OR retained.permission_name='MANAGE_TENANTS'))))").fetch_one(tx.conn()).await?;
         let mut changed = Vec::new();
         {
             let mut t = Tx::PlatformFor(tx, tenant);
             self.definitions(&mut t, tenant, items, &mut changed).await?;
             self.records(&mut t, tenant, items, &mut changed).await?;
+        }
+        if had_admin {
+            let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only) AND NOT EXISTS(SELECT 1 FROM profile_system_permission retained LEFT JOIN permission known ON known.tenant_id=retained.tenant_id AND known.name=retained.permission_name WHERE retained.tenant_id=s.tenant_id AND (known.name IS NULL OR known.platform_only OR retained.permission_name='MANAGE_TENANTS'))))").fetch_one(tx.conn()).await?;
+            if !remains {
+                return Err(WriteError::Conflict {
+                    code: "LAST_PLATFORM_ADMIN",
+                    detail: "This would leave no platform admin".into(),
+                    meta: serde_json::Map::new(),
+                });
+            }
         }
         let pending = self.publish(tx, tenant, changed).await?;
         for original in self.registry.content_packages() {

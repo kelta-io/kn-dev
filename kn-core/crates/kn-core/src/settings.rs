@@ -44,6 +44,21 @@ pub fn connect(database: &Database, options: DbOptions) -> Result<(Db, Settings,
     Ok((db, settings, tenants))
 }
 
+/// Bootstrap-only same-pool security preparation; ordinary Db clones receive no authority.
+pub(crate) fn connect_security(
+    database: &Database,
+    options: DbOptions,
+) -> Result<(Db, Settings, TenantRegistry, kn_db::SecurityPreparationAuthority), kn_db::DbError> {
+    let timeouts = SettingsTimeouts::new(options.clone());
+    let (db, authority) = Db::connect_with_security_preparation(database, options)?;
+    let db = db.with_timeouts(Arc::new(timeouts.clone()));
+    let authority = authority.with_timeouts(Arc::new(timeouts.clone()));
+    let tenants = TenantRegistry::new(db.clone());
+    let settings = over(&db, &tenants);
+    timeouts.bind(settings.clone());
+    Ok((db, settings, tenants, authority))
+}
+
 /// Settings loaded from `db`'s settings tables, starting from the embedded definitions; a
 /// tenant's scope comes from `tenants` (spec p1/04 §9, spec p1/06).
 pub fn over(db: &Db, tenants: &TenantRegistry) -> Settings {

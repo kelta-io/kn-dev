@@ -20,6 +20,7 @@ impl Fixture {
         let tenant = TenantId::generate();
         let schema = format!("t_{}", tenant.as_uuid().simple());
         let mut tx = db.begin_platform("test: authz tenant initialization").await.unwrap();
+        tx.security_metadata_exclusive(tenant).await.unwrap();
         sqlx::query(
             "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) \
             VALUES ($1, $2, $3, 'Test tenant', 'PROFESSIONAL', 'ACTIVE', now())",

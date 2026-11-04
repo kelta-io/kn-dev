@@ -8,6 +8,11 @@ GET /actuator/health/readiness
 GET /actuator/info
 GET /internal/settings/layers
 POST /internal/quota-usage
+POST /internal/identity-security/creation-receipts
+POST /internal/identity-security/automatic-policy
+POST /internal/identity-security/password-policy
+POST /internal/identity-security/admissions
+POST /internal/identity-security/subjects
 GET /internal/tenants
 GET /internal/tenants/{id}
 GET /internal/message-templates/{tenantId}/{key}

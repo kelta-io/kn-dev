@@ -158,6 +158,7 @@ impl Running {
         };
         let service = crate::service_on(
             crate::Wiring {
+                preparation: Arc::new(db.security_preparation_for_testing()),
                 db,
                 nats,
                 settings,
@@ -225,4 +226,22 @@ impl Running {
             Err(e) => panic!("the process task failed: {e}"),
         }
     }
+}
+
+/// Trusted fixture mutation with its complete declared tenant footprint, ordered before rows.
+/// This preserves runtime trigger enforcement; it is not a request/authorization seam.
+pub(crate) async fn security_fixture_tx<'a>(db: &'a Db, tenants: &[kn_db::TenantId]) -> kn_db::PlatformTx<'a> {
+    let mut tx = db.begin_platform("test: declared security fixture").await.unwrap();
+    let mut footprint = tenants.to_vec();
+    footprint.sort();
+    footprint.dedup();
+    for tenant in footprint {
+        tx.security_metadata_exclusive(tenant).await.unwrap();
+    }
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx
 }

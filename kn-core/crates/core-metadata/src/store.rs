@@ -63,6 +63,47 @@ impl<'db> Tx<'_, 'db> {
         }
     }
 
+    /// Acquire the complete single-tenant metadata footprint before any security row lock.
+    /// Platform maintenance spanning tenants must predeclare sorted guards before entering.
+    pub async fn security_fence(&mut self, collection: &str) -> Result<(), WriteError> {
+        if !core_events::authz::compiler_input(collection)
+            && !matches!(collection, "users" | "tenants" | "profile-field-permissions")
+        {
+            return Ok(());
+        }
+        let administrator_footprint = matches!(
+            collection,
+            "users" | "tenants" | "profiles" | "profile-system-permissions" | "permissions"
+        );
+        match self {
+            Tx::Tenant(tx) => {
+                let t = tx.tenant();
+                tx.security_metadata_exclusive(t).await?;
+                if administrator_footprint {
+                    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                        .bind(0x6b6e_5f61_646d_696e_i64)
+                        .execute(tx.conn())
+                        .await?;
+                }
+            }
+            Tx::PlatformFor(tx, t) => {
+                tx.security_metadata_exclusive(*t).await?;
+                if administrator_footprint {
+                    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                        .bind(0x6b6e_5f61_646d_696e_i64)
+                        .execute(tx.conn())
+                        .await?;
+                }
+            }
+            Tx::Platform(_) => {
+                return Err(WriteError::Internal(
+                    "security write requires declared tenant footprint".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// The same transaction, reborrowed.
     pub fn reborrow(&mut self) -> Tx<'_, 'db> {
         match self {

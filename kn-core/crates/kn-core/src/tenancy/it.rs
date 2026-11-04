@@ -195,7 +195,17 @@ impl Fixture {
         id: Uuid,
         body: Value,
     ) -> Result<Record, WriteError> {
-        let mut tx = self.db.begin_tenant(scope).await.unwrap();
+        let mut tx = self
+            .db
+            .begin_platform("test: declared user lifecycle fixture")
+            .await
+            .unwrap();
+        tx.security_metadata_exclusive(scope.id()).await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(0x6b6e_5f61_646d_696e_i64)
+            .execute(tx.conn())
+            .await
+            .unwrap();
         let request = Request {
             actor,
             correlation_id: None,
@@ -203,11 +213,21 @@ impl Fixture {
         let users = self.registry.get(USERS).unwrap();
         match self
             .pipeline
-            .update(&mut Tx::Tenant(&mut tx), &request, users, id, record(body))
+            .update(
+                &mut Tx::PlatformFor(&mut tx, scope.id()),
+                &request,
+                users,
+                id,
+                record(body),
+            )
             .await
         {
             Ok(written) => {
-                self.emitter.outbox().commit(tx, written.pending).await.unwrap();
+                self.emitter
+                    .outbox()
+                    .commit_platform(tx, written.pending)
+                    .await
+                    .unwrap();
                 Ok(written.record)
             }
             Err(e) => {
@@ -605,12 +625,18 @@ async fn tenants_excludes_decommissioned(pool: PgPoolOptions, connect: PgConnect
 async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     f.provision(new_tenant("fine")).await.unwrap();
-    f.tdb
-        .run_as_platform(
-            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
-             VALUES ('00000000-0000-7000-8000-0000000000c6', 'internal', 'Before the route', 'PROFESSIONAL', 'ACTIVE', now())",
-        )
-        .await;
+    let fixture_id = TenantId::from_uuid(Uuid::parse_str("00000000-0000-7000-8000-0000000000c6").unwrap()).unwrap();
+    let mut tx = crate::testing::security_fixture_tx(&f.db, &[fixture_id]).await;
+    sqlx::query(
+        "INSERT INTO tenant(id,slug,name,edition,status,updated_at) VALUES($1,$2,$3,'PROFESSIONAL','ACTIVE',now())",
+    )
+    .bind(fixture_id.as_uuid())
+    .bind("internal")
+    .bind("Before the route")
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let on = tenants_on_segments(&f.db, &CoreSegments::new(None).segments())
         .await
         .unwrap();
@@ -621,12 +647,18 @@ async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: P
     assert!(report.is_ok(), "a warning, not a failure");
 
     // Spec p1/10 Q7: the issuer base's segment, once `migrate` reads one.
-    f.tdb
-        .run_as_platform(
-            "INSERT INTO tenant (id, slug, name, edition, status, updated_at) \
-             VALUES ('00000000-0000-7000-8000-0000000000c7', 'login-base', 'Before the issuer', 'PROFESSIONAL', 'ACTIVE', now())",
-        )
-        .await;
+    let fixture_id = TenantId::from_uuid(Uuid::parse_str("00000000-0000-7000-8000-0000000000c7").unwrap()).unwrap();
+    let mut tx = crate::testing::security_fixture_tx(&f.db, &[fixture_id]).await;
+    sqlx::query(
+        "INSERT INTO tenant(id,slug,name,edition,status,updated_at) VALUES($1,$2,$3,'PROFESSIONAL','ACTIVE',now())",
+    )
+    .bind(fixture_id.as_uuid())
+    .bind("login-base")
+    .bind("Before the issuer")
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let with_issuer = CoreSegments::new(Some("/login-base"));
     let on = tenants_on_segments(&f.db, &with_issuer.segments()).await.unwrap();
     assert_eq!(on, ["internal", "login-base"]);
@@ -680,14 +712,20 @@ async fn each_listed_field_enqueues_principal_inval(pool: PgPoolOptions, connect
         .unwrap();
     assert_eq!(count().await, 4, "firstName is not a principal field");
 
-    let mut tx = f.db.begin_tenant(&scope).await.unwrap();
+    let mut tx = f.db.begin_platform("test: rolled-back user fixture").await.unwrap();
+    tx.security_metadata_exclusive(scope.id()).await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
     let request = Request {
         actor: &PROVISIONING,
         correlation_id: None,
     };
     f.pipeline
         .update(
-            &mut Tx::Tenant(&mut tx),
+            &mut Tx::PlatformFor(&mut tx, scope.id()),
             &request,
             f.registry.get(USERS).unwrap(),
             user,

@@ -299,6 +299,42 @@ impl Harness {
     /// A pipeline write of `kind` in `tenant` by `actor`, committed: create (`id` `None`) or
     /// update.
     async fn write(&self, tenant: &T, actor: &Actor, kind: &str, id: Option<Uuid>, body: Value) -> Record {
+        if let Some(id) = id.filter(|_| kind == USERS) {
+            let scope = self.scope(tenant).await;
+            let mut tx = self
+                .db
+                .begin_platform("test: declared realtime fixture mutation")
+                .await
+                .unwrap();
+            tx.security_metadata_exclusive(scope.id()).await.unwrap();
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(0x6b6e_5f61_646d_696e_i64)
+                .execute(tx.conn())
+                .await
+                .unwrap();
+            let request = Request {
+                actor,
+                correlation_id: None,
+            };
+            let collection = self.registry.get(kind).unwrap();
+            let written = self
+                .pipeline
+                .update(
+                    &mut Tx::PlatformFor(&mut tx, scope.id()),
+                    &request,
+                    collection,
+                    id,
+                    record(body),
+                )
+                .await
+                .unwrap();
+            self.emitter
+                .outbox()
+                .commit_platform(tx, written.pending)
+                .await
+                .unwrap();
+            return written.record;
+        }
         let scope = self.scope(tenant).await;
         let mut tx = self.db.begin_tenant(&scope).await.unwrap();
         let request = Request {

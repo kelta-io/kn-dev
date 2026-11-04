@@ -35,6 +35,8 @@ pub struct Caller {
     pub tenant: Arc<Tenant>,
     /// The principal, on a signed-in route.
     pub principal: Principal,
+    /// Credential origin from the verified signed assertion, never inferred from Actor.
+    pub amr: Option<kn_service::assertion::Amr>,
 }
 
 /// Verifies assertions and reads principals.
@@ -113,7 +115,11 @@ impl Authenticator {
             .map_err(|e| Refusal::Unavailable(e.to_string()))?;
         tx.commit().await.map_err(|e| Refusal::Unavailable(e.to_string()))?;
         match read {
-            Some(principal) if principal.status == ACTIVE => Ok(Caller { tenant, principal }),
+            Some(principal) if principal.status == ACTIVE => Ok(Caller {
+                tenant,
+                principal,
+                amr: assertion.amr,
+            }),
             _ => Err(Refusal::Unauthorized),
         }
     }
