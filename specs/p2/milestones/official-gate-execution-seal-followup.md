@@ -1,6 +1,6 @@
 # Required Phase39 follow-up: bind official gate results to execution completion
 
-Status: known ordering gap identified while preparing separate milestone tooling,2026-11-03.
+Status: implementation in review, 2026-11-03. The complete deployed Phase 2 gate remains pending.
 No historical gate failure is asserted from code inspection, and no full-phase fix is claimed.
 
 Current official host flow evaluates/writes `verdict.json` before secret scanning and EXIT
@@ -25,3 +25,10 @@ failed second run. Do not infer scan/cleanup success from an application-test ex
 exclude failed-output files and then declare the remaining evaluation a pass, or retry failed
 cleanup into a claimed first clean run. Re-run the complete official gate after the fix with
 its exact distribution/test/source provenance; milestone success never replaces that work.
+
+
+The proposed fix makes all new official results provisional, applies strict scan/cleanup
+ordering to the host, and verifies sealed receipt bindings in the official merge and Python
+parity readers. New tests cover pending and mismatched results, failed cleanup/scan checks,
+a failed second run, the real host ordering, and cross-language receipt verification. Linux
+CI and the full deployed gate must still pass before this follow-up can be marked complete.

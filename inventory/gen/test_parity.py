@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import contextlib
 import io
 import json
@@ -18,6 +20,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import parity  # noqa: E402
+from official_execution import canonical, verify as verify_execution
 
 ACC = "a" * 40
 DEV = "d" * 40
@@ -135,6 +138,19 @@ class Fixture:
         self.tmp.cleanup()
 
 
+def seal_for_test(result):
+    result["evaluationPassed"] = result["passed"]
+    result["passed"] = False
+    result["execution"] = {"status": "pending"}
+    receipt = {"schema": 1, "kind": "gate-execution-receipt",
+               "scope": {key: copy.deepcopy(result[key]) for key in
+                         ("phase", "topology", "run", "distribution", "commits", "workflow", "list")},
+               "evaluationSha256": hashlib.sha256(canonical(result)).hexdigest(),
+               "checks": {"fixtures": True, "digests": True, "secretScan": True, "cleanup": True}}
+    result["passed"] = result["evaluationPassed"]
+    result["execution"] = {"status": "sealed", "receipt": receipt}
+
+
 def row_line(report: str, row_id: str) -> str:
     return next(line for line in report.splitlines() if line.startswith(f"| `{row_id}` |"))
 
@@ -147,6 +163,8 @@ class ParityTest(unittest.TestCase):
         for result in [gate, *gate["runs"]]:
             result["phase"] = 2
             result.get("commits", {}).pop("knAcceptance", None)
+        for result in gate["runs"]:
+            seal_for_test(result)
         (f.root / "reports/p2-gate.json").write_text(json.dumps(gate))
         (f.root / "reports/p2-acceptance-tests.json").write_text(json.dumps([
             {**test, "id": test["id"].replace("kn-acc:", "kn-dev:", 1)} for test in TESTS
@@ -155,6 +173,28 @@ class ParityTest(unittest.TestCase):
         (f.root / "specs/p2").mkdir()
         (f.root / "specs/p2/01-next.md").write_text(SPEC.replace("P1.01", "P2.01"))
         return f
+
+    def test_phase_two_rejects_absent_pending_and_tampered_execution(self):
+        for change in (lambda r: r.pop("execution"),
+                       lambda r: r.update(execution={"status": "pending"}),
+                       lambda r: r["workflow"].update(attempt=2)):
+            f = self.phase_two()
+            path = f.root / "reports/p2-gate.json"
+            gate = json.loads(path.read_text())
+            change(gate["runs"][0])
+            path.write_text(json.dumps(gate))
+            self.assertIn("execution receipt", f.run("--phase", "2")[1])
+
+    def test_phase_two_cannot_label_valid_sealed_cleanup_failure_as_passing_aggregate(self):
+        f = self.phase_two()
+        path = f.root / "reports/p2-gate.json"
+        gate = json.loads(path.read_text())
+        result = gate["runs"][0]
+        result["execution"]["receipt"]["checks"]["cleanup"] = False
+        result["passed"] = False
+        verify_execution(result)  # valid sealed failure, not a corrupt receipt
+        path.write_text(json.dumps(gate))
+        self.assertIn("two matching sealed passing runs", f.run("--phase", "2")[1])
 
     def test_phase_two_accumulates_prior_rows_and_specs(self) -> None:
         f = self.phase_two()
@@ -198,7 +238,8 @@ class ParityTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         dest = f.root / "inventory/gen"
         dest.mkdir()
-        shutil.copyfile(root / "inventory/gen/parity.py", dest / "parity.py")
+        for name in ("parity.py", "official_execution.py"):
+            shutil.copyfile(root / "inventory/gen" / name, dest / name)
         workflow = yaml.safe_load((root / ".github/workflows/parity.yml").read_text())
         script = next(step["run"] for step in workflow["jobs"]["parity"]["steps"] if step.get("name") == "Parity report")
         summary = f.root / "summary.md"

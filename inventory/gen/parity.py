@@ -50,6 +50,8 @@ from pathlib import Path
 
 import yaml
 
+from official_execution import verify as verify_execution
+
 ROOT = Path(__file__).resolve().parents[2]
 PHASE = 1
 OUT = Path("reports/p1-parity.md")
@@ -227,12 +229,17 @@ def run_key(topology: str, ref: dict) -> tuple[str, str, int, int]:
     return (topology, str(ref["runId"]), int(ref["attempt"]), int(ref["run"]))
 
 
+
 def gate_runs(gate: dict) -> dict[str, list[dict]]:
     """Each topology's run verdicts the gate result rests on, by run number."""
     if gate.get("kind") != "gate":
         raise InputError("the gate result's kind is not `gate`")
     index = {}
     for run in gate.get("runs") or []:
+        try:
+            verify_execution(run)
+        except ValueError as error:
+            raise InputError(str(error)) from error
         workflow = run.get("workflow") or {}
         index[(run["topology"], str(workflow.get("runId")), int(workflow.get("attempt", 0)), int(run["run"]))] = run
     out = {}
@@ -244,6 +251,20 @@ def gate_runs(gate: dict) -> dict[str, list[dict]]:
                 raise InputError(f"the gate result names run {key} of {topology}, but has no verdict for it")
             runs.append(index[key])
         out[topology] = sorted(runs, key=lambda r: (r["run"], r["workflow"]["runId"], r["workflow"]["attempt"]))
+        if gate.get("phase", 1) >= 2 and result.get("passed"):
+            if (len(runs) != 2 or {r["run"] for r in runs} != {1, 2}
+                    or not all(r.get("passed") for r in runs)
+                    or any(ref.get("passed") != r.get("passed") for ref, r in zip(result["runs"], runs))
+                    or any(r.get("phase") != gate["phase"] for r in runs)
+                    or any(r.get("distribution") != gate.get("distribution") or r.get("commits") != gate.get("commits") for r in runs)
+                    or runs[0].get("workflow") != runs[1].get("workflow")
+                    or runs[0].get("list") != runs[1].get("list")):
+                raise InputError("passing Phase 2 topology lacks two matching sealed passing runs")
+    if gate.get("phase", 1) >= 2 and gate.get("passed"):
+        if (set(out) != {"all-in-one", "split"}
+                or not all(result.get("passed") for result in gate["topologies"].values())
+                or len({r.get("list", {}).get("sha256") for selected in out.values() for r in selected}) != 1):
+            raise InputError("passing Phase 2 gate lacks both passing topologies")
     if not out:
         raise InputError("the gate result has no topology")
     return out
