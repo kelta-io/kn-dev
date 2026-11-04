@@ -581,6 +581,16 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/metadata-contract/tests/editor-projection.spec.ts",
+    "file": "acceptance/metadata-contract/README.md",
+    "line": 75,
+    "suite": "acceptance/metadata-contract",
+    "rows": [
+      "core.audit.setup-audit-trail"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/metadata-contract/tests/graph.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
     "line": 72,
@@ -872,7 +882,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 54,
+    "line": 55,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-render"
@@ -884,7 +894,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 55,
+    "line": 56,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.custom-pages-app",
@@ -934,6 +944,26 @@
     "rows": [
       "core.metadata.field-types",
       "core.metadata.fields"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/admin/generated-admin-workflows.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 108,
+    "suite": "acceptance/ui",
+    "rows": [
+      "core.audit.setup-audit-trail"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/ui/tests/admin/generated-config-editors.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 107,
+    "suite": "acceptance/ui",
+    "rows": [
+      "core.audit.setup-audit-trail"
     ],
     "tags": []
   },

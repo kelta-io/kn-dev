@@ -2567,6 +2567,9 @@
     - "e2e:admin/monitoring/audit-trail.spec.ts › *"
     - "harness:SetupAuditActionScenarioTest#*"
     - "kn-acc:ui/tests/admin/monitoring/audit-trail.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/editor-projection.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/generated-admin-workflows.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/generated-config-editors.spec.ts"
   notes: |
     planned: slice p2/19
     Phase 2 plan (specs/p2/README.md → Cut or merged): the setup audit trail is the metadata history (contract item 5) listed across collections (slice p2/19).

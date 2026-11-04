@@ -1,6 +1,6 @@
 # P2.19 — Generated administration editors
 
-> **Status:** Draft extraction in progress. Not approved or implemented; acceptance cases and technical contract review remain.
+> **Status:** Technical review draft. Not Built; product history-delegation choice and independent SPEC security review OPEN. No runtime/deployed proof.
 > **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-shell, kn-dev.
 > **Extractor session:** root orchestration, 2026-11-03. This session read reference Java and must not implement this slice.
 > **Implementer session:** a distinct session is required.
@@ -32,7 +32,7 @@ Reference paths below use `UI/` = `kelta-ui/app/src/pages/`, `W/` =
 | R3 | The form uses shared JsonSchemaForm and08's schema vocabulary: enums, required values, nested objects, references by natural key, derived/read-only fields and schema-from settings. It shows field errors at their paths and preserves unsaved input after failed validation/network requests. | Approved08; generic forms are the deliberate replacement for hand-authored editors. |
 | R4 | Read-only types/items cannot be mutated. UI controls reflect capabilities, while every write is independently authorized and validated by the existing server pipeline. A client-modified schema/capability cannot bypass permission, seeded-item or system-field rules. |08 readOnly/provenance;14 authorization. |
 | R5 | Saving/editing/deleting uses the common write pipeline and optimistic concurrency. A stale form or revert is refused without overwriting intervening edits; the UI offers reload and preserves the draft for comparison. Natural keys and foreign references are resolved generically, never by a per-type browser lookup algorithm. | p1/03 write/history contract;08 natural-key item form. |
-| R6 | Per-item history shows actor, committed timestamp, operation and versions newest first. A version comparison displays additions/removals/changes accurately, including explicit null versus omitted values and arrays. Revert creates a new version through the normal pipeline and never rewrites old history. | p1/03 metadata history/diff/revert. |
+| R6 | Per-item history shows actor, committed timestamp, operation and versions newest first. A version comparison displays additions/removals/changes accurately, including actual stored presence/null and arrays, without inventing distinctions lost by08 top-level null-elision. Revert creates a new version through the normal pipeline and never rewrites old history. | p1/03 metadata history/diff/revert. |
 | R7 | Setup audit is a paginated projection of that same metadata history across authorized config collections, not a second best-effort audit writer. Filter by config type/item, actor and bounded time range; default newest first with a stable tie breaker. A successful metadata write and its history are atomic. | W/service/SetupAuditService.java; UI/SetupAuditTrailPage; inventory decision for core.audit.setup-audit-trail. |
 | R8 | History, differences, setup audit and references preserve tenant and current access restrictions. Server-only credentials and newly forbidden fields cannot leak through historical snapshots, labels or diff previews. Deleted items retain authorized history without exposing it to ordinary record readers. | Existing metadata contract and14; anticipated24 must use the same read projection. |
 | R9 | Settings are discovered from setting definitions and rendered by their value schemas, groups, units, documentation and scope/exposure metadata. Show effective value and source separately from this scope's override. Removing an override reveals inherited/default value, rather than storing that inherited value. | p1/04 scope resolution; UI/MapSettingsPage and specialized settings pages. |
@@ -62,9 +62,10 @@ Reference paths below use `UI/` = `kelta-ui/app/src/pages/`, `W/` =
 
 ## 5. Open questions
 
-No product decision is ready for review yet. Technical extraction must first settle generic
-item-form mutation/addressing versus existing UUID record transport, exact history projection
-permissions/filter contract, route descriptor generation and settings scope capabilities.
+The [editor security/protocol annex](19-editor-security-contract.md) now pins the generic
+projection, current schema/authority, history, settings scope and generated-route contracts.
+Independent security review must accept those NEW capabilities before presenting the single
+history-delegation product choice below.
 Recommendation: server-owned generic natural-key addressing over the existing write pipeline;
 no parallel validation/write engine and no per-type browser translation rules. This is a
 proposed boundary, not permission to implement an unreviewed API.
@@ -202,7 +203,8 @@ required validator and compute the editable-domain delta in a closed after-lock 
 without bypassing Admitted/current Gate evidence or performing an unguarded pre-read.
 Schema/static registry caches do not prove freshness of dynamic schema-from settings. Declare
 the lock/version/admission contract for those sources and test races with source/schema edits;
-the unimplemented17 fence cannot be assumed available. Test stale row, stale schema, current
+SDK17 preparation exists, but completed Core17 integration and the new guard-prefix owner
+cannot be assumed available. Test stale row, stale schema, current
 permission change and dynamic-schema-source change separately, with no history on refusal.
 
 ## 8. Docs to update
@@ -216,43 +218,43 @@ milestones may be tagged and released after their exact-source integration gates
 as authorized by Craig; this draft is not evidence of such a pass.
 
 
-## 9. Acceptance ownership and refusal matrix
+## 9. Executable contract matrix and required internal proofs
 
-This matrix names required tests; except for the three draft browser cases above, these
-are planned cases, not executed tests. Implementation approval requires filling every row
-with an executable test location and confirming the protocol contracts in section 7.
+19 draft black-box cases: the original3 browser IDs are unchanged, plus6 browser and10 API
+contracts. All are Next-only and scoped p2/19, outside the CLOSED implemented milestone.
+Types/discovery are tooling evidence; none was run against a deployed19 runtime.
 
-| Planned test | Boundary / assertions | Rules |
+| Rule | Executable contract location / case | Required production fault proof, pending |
 |---|---|---|
-| `config_projection_identity` (Core + protocol) | Rename retains UUID and compound resource ID; wrong type/UUID body is refused; encoded-slash route is never needed; natural-key read resources remain unchanged. | R1, R5, C4 |
-| `config_projection_references` (Core) | Top-level by-id and nested JSON references round-trip their distinct item-form representations; foreign-tenant, missing and ambiguous targets refuse atomically. | R3–R5 |
-| `config_projection_editable_domain` (Core) | Omitted optional editable values clear; hidden/immutable/derived values survive omission; explicit forbidden values fail even if equal; JSON null remains null. | R3–R5, R8 |
-| `config_projection_preconditions` (Core, controlled races) | Missing/wildcard validator, stale row, stale schema, revoked permission and changed schema-from source each refuse without history or outbox writes. Race the change after the initial read, before the locked transform. | R4, R5 |
-| `generated_editor_conflict_draft` (browser) | Two tabs edit one item; first commits, second reports conflict and retains its draft; reload shows committed value and does not silently resubmit. | R3, R5, R14 |
-| `config_history_presence_projection` (Core + protocol) | Missing→null, null→missing and array edits remain distinct; a field newly marked server-only disappears from history, diff, changedFields, labels and references. | R6, R8 |
-| `config_revert_new_version` (API + browser) | Revert uses a current validator and creates a new version; stale revert changes nothing; history versions remain immutable. | R5, R6 |
-| `setup_audit_authority` (Core + API) | Cross-type pagination/filtering has a stable tie breaker; rollback creates no audit entry; tenant, principal and current read projection filter payloads and counts; unauthorized/deleted-personal payloads fail closed. | R7, R8, C1 |
-| `generated_settings_inheritance` (browser + API) | Effective source and override are separate; remove reveals inheritance; scope restrictions and schema validation remain authoritative; failed save retains draft. | R9, C2 |
-| `generated_quota_states` (browser) | Finite, zero, unlimited, exceeded and unavailable usage have distinct accessible text; unavailable is not rendered as zero and unlimited has no fabricated percentage. | R10 |
-| `generated_dictionary_navigation` (browser + API) | Direct/transitive dependencies, missing/deferred references and server refusal of unsafe deletion; generated deep links reload; new registry fixture type needs no page switch. | R1, R11, R12, C2, C3 |
-| `generated_tenant_lifecycle` (browser + API) | Platform admin sees real lifecycle results and confirmation; tenant manager cannot list foreign tenants or escalate; no new credential protocol. | R13, C4 |
-| `generated_editor_keyboard_and_bundle` (browser + build) | Keyboard labels/focus/error association, guarded unsaved navigation, pagination and query invalidation; setup remains outside shell entry and existing bundle budgets hold. | R2, R14, C3 |
+| R1 | ui/generated-config-editors: every discovered type; metadata/editor-projection: editor types separate from08 identity | S01/S11 actual new registered type without page switch |
+| R2 | ui/generated-config-editors: failed item request visibly error; generated-admin-workflows: keyboard form; API editor types/list | S09 SQL pagination/bounds; S12 dense table loading/error/focus |
+| R3 | original generated form required-value/create; API optional editable omission; UI conflict retains losing draft | S02/S03 nested/schema-from/ref/unknown/required/null/array/no-op codec |
+| R4 | original discovered read-only types; API read-only guesses denied/missing-wildcard preconditions | S03/S04 forged capabilities/current revocation/seeded ownership |
+| R5 | API stable rename, stale row/schema, required validators; UI two actual editors | S04/S05/S06 locked transform/head/source races and pool1 |
+| R6 | API history revert new version/old immutable facts | S07/S08 actual stored-presence diff/current mask/deleted/no resurrection |
+| R7 | API committed write filtered audit/refusal adds nothing; audit rejects unbounded filters | S09 rollback, same timestamp ordering, filter/count/cursor authority |
+| R8 | API ordinary/foreign history denied through legacy paths | S07 historical fields/labels/counts/personal types/current exposure |
+| R9 | API stored override delete reveals inheritance; UI effective source/actual allowed scopes | S10 current protected/platform/tier/other-tenant/scope checks |
+| R10 | UI actual registered quota with controlled finite/zero/unlimited/exceeded/unavailable read responses | S10 actual backend usage/limit authority; UI faults are NOT backend quota proof |
+| R11 | UI real graph dictionary dependency/dependant navigation | S02/S11 current graph authorization, missing/deferred edges and delete guards |
+| R12 | original generated deep links and dictionary reload | S11 current manifest per-type admission/system route immutability |
+| R13 | UI supported tenant status confirmation cancel sends no mutation | S10/S12 actual authorized status/create/edit and denied tenant manager, existing17 receipt handling only |
+| R14 | UI keyboard associated errors/unsaved Stay; conflict retains draft | S12 actual accessibility contrast/touch/focus/pagination and09a bundle build budgets |
 
-### Protocol review checklist
+Paths above abbreviate `acceptance/ui/tests/admin/*.spec.ts` and
+`acceptance/metadata-contract/tests/editor-projection.spec.ts`. C1 maps R6/R7, C2 R1/R3/R9/R10,
+C3 R12/R14 and C4 R4/R5/R8/R13. Named internal S01–S12 in the annex must run the ACTUAL Core
+codec/SQL/pipeline and SDK/Shell components, not a parallel model. No row is marked passing.
 
-Before implementation, kn-protocol must define the config-record resource, nested UUID
-routes, capability fields, required validator/schema preconditions, presence-preserving
-diff shape, bounded audit filters and stable pagination. Error responses use the existing
-JSON:API error envelope and include field paths where applicable; review exact existing
-status/code conventions rather than introducing an independent error taxonomy here.
+Selected19 fixtures must supply MEMBER_TOKEN, approved history-entitled EDITOR_HISTORY_TOKEN,
+EDITOR_FOREIGN_PROFILE_ID from another disposable tenant, a registered disposable
+EDITOR_SETTING_KEY/VALUE_JSON with no tenant override, and EDITOR_LIFECYCLE_TENANT_ID. Missing
+fixtures fail selected cases, never skip. The history-entitled token avoids silently choosing
+A/B in tests; gate provisioning follows the actual approved choice. Quota response interception
+modifies only reads of a real registered quota for component-state proof; no fake backend store
+or fake authorization implementation counts as security evidence.
 
-The dynamic-schema race must have an explicit server freshness mechanism: enumerate every
-schema-from source revision in the form representation and revalidate those revisions in
-the same protected write boundary, or document an equivalent transactional mechanism.
-If the existing write boundary cannot atomically bind those sources, implementation must
-resolve that gap before allowing the write; an unchecked pre-read is insufficient.
-
-History delegation remains the product question in section 5. No acceptance case may
-silently choose that policy. Route descriptor generation and setting-scope capabilities
-also require technical sign-off against current Next source. These are remaining review
-items, not reasons to claim that this slice is approved or implemented.
+Protocol must publish the NEW closed routes/shapes/headers/errors, source-closure/schemaHash,
+projection validator, presence union and bounded audit queries from the annex before code.
+Current underlying settings, quotas and platform tenant APIs retain their own authority and
+scope semantics; generated UI does not add a new credential or tenant-deletion command.

@@ -104,6 +104,8 @@ form, so it is an entry too.
 | `tests/shell/errors.spec.ts` | `shell.record-pages` |
 | `tests/shell/a11y.spec.ts` | `sdk.components`, `shell.routing` |
 | `tests/admin/formula-fields.spec.ts` | `core.metadata.field-types`, `core.metadata.fields` |
+| `tests/admin/generated-config-editors.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
+| `tests/admin/generated-admin-workflows.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 
 `tests/shell/setup-mfe.spec.ts` has no row: slice p2/09a has none (its spec §1), and the module
 half of bundle loading stays with `core.modules.ui-bundles` (Phase 4).
@@ -303,3 +305,10 @@ are quoted exact decimals. The preview case requires a real successful WASM asse
 checks an exact value beyond JavaScript's safe number range. The rendering case uses actual
 CURRENCY data and typed-null DIVISION_BY_ZERO resource metadata. Preparation typecheck and
 discovery are not deployed evidence. Both topologies and the full Phase2 gate remain pending.
+
+
+Draft19 has9 browser contracts; [spec/annex](../../specs/p2/19-generated-admin-editors.md)
+remain unapproved/Not Built. Controlled quota responses prove component rendering only, not
+backend enforcement. All cases stay outside the implemented milestone; original3 IDs retained.
+Lifecycle Cancel needs disposable EDITOR_LIFECYCLE_TENANT_ID and sends no mutation. Protocol/
+current projector, runtime/OS/bundle/a11y proofs and independent review remain prerequisites.

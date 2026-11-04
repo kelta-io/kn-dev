@@ -72,6 +72,7 @@ this table as `kn-acc:metadata-contract/<test>`.
 | `tests/graph.spec.ts` | `core.metadata.dependency-graph` |
 | `tests/guards.spec.ts` | `core.metadata.dependency-graph`, `core.metadata.collections` |
 | `tests/collection-schemas.spec.ts` | `sdk.client` |
+| `tests/editor-projection.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 
 ## Environment
 
@@ -104,3 +105,11 @@ Positive metadata builders and collection-schema fixture setup use a five-second
 GET barrier between collection/field writes, matching exact UUIDs and names. Transient
 fail-closed 403/404/503 may be polled only here; writes and assertion reads are never retried.
 The exported collection-schema `createField` remains immediate for schemaHash assertions.
+
+
+Draft19 `editor-projection.spec.ts` adds10 real-HTTP contracts (unrun); no mocked store or
+current FLS implementation is claimed. See [19](../../specs/p2/19-generated-admin-editors.md)
+for required history/member/foreign/disposable-setting fixtures; missing selected fixtures
+fail, not skip. Stable type-qualified UUID identity does not change08 natural-key identities.
+Frozen implemented milestone identities remain unchanged. Independent security/product review
+and real runtime proof remain pending.
