@@ -195,6 +195,12 @@ P2/17 invitation/reset contracts are published in `schemas/identity`,
 Their runtime implementation and deployed acceptance are tracked separately in kn-dev;
 contract validation does not establish mail delivery or Phase 2 completion.
 
+The P2/17 package-schema examples are copied from Core's generated schema at reviewed runtime
+head `8220ced4024bff6cba39c3367c0b125abca6a0ec`. The embedded71-component catalog and users'
+invitation/reset action references match the canonical catalog. Contract tests compare the
+complete embedded catalog, preventing a future catalog-only update from leaving stale package
+examples. This generated-source synchronization does not qualify Core17 or its deployed gate.
+
 ## P2/29 view-watch contract foundation
 
 The approved view-runtime design adds typed, independently authorized view watches to the existing

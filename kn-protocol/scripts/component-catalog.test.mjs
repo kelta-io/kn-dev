@@ -24,3 +24,23 @@ test('malformed descriptors and record files are refused', () => {
   assert.match(catalogProblems({...catalog, records: [broken]}, validate).join('\n'), /records\[0\]/)
   assert.match(catalogProblems({collection: 'other', records: []}, validate).join('\n'), /record file/)
 })
+
+test('metadata package examples embed the complete canonical catalog and resolve packaged component action references', () => {
+  const examples = read('../schemas/metadata/package.v1.schema.json').examples
+  const embedded = examples.filter(example => example.collection === 'components')
+  assert.equal(embedded.length, 1)
+  assert.deepEqual(embedded[0], catalog)
+  const actions = new Set(catalog.records.filter(record => record.placements.includes('record-action')).map(record => record.key))
+  for (const example of examples.filter(example => example.collection === 'ui-routes')) {
+    for (const route of example.records) {
+      for (const property of ['actions', 'rowActions']) {
+        for (const action of route.target.params?.[property] ?? []) {
+          // Bare names are the block's built-in actions; component references use catalog keys.
+          if (typeof action === 'string' && action.includes('.')) {
+            assert.equal(actions.has(action), true, `${route.name}/${property}/${action}`)
+          }
+        }
+      }
+    }
+  }
+})
