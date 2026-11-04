@@ -637,7 +637,7 @@ test("actual host missing-inventory prerequisite is scan2 for milestones before 
         SECRETS: "unused",
       },
     });
-    assert.equal(official.stdout, "0"); // Historical behavior is tracked as an explicit39 follow-up, not certified safe.
+    assert.equal(official.stdout, "2"); // Official results now share the same fail-closed prerequisite.
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

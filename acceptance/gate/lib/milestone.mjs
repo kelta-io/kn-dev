@@ -19,7 +19,7 @@ import {
 } from "./list.mjs";
 import { listWithPlaywright } from "./counts.mjs";
 import { evaluateRun, readJson, readMeta, resolve, testsOf } from "./run.mjs";
-import { merge } from "./merge.mjs";
+import { mergeEvaluations as merge } from "./merge.mjs";
 const validateWrapper = schemaValidator("milestone-list.schema.json");
 const validateRun = schemaValidator("gate-result.schema.json", "#/$defs/run");
 const sha = (value) => createHash("sha256").update(value).digest("hex");

@@ -3164,8 +3164,11 @@
     - "kn-acc:api/tests/endpoints/apps-pages.spec.ts › Endpoint index: custom pages › GET /api/pages/{slug}/render"
     - "kn-acc:api/tests/harness/page-render-authz.spec.ts"
     - "kn-acc:api/tests/harness/page-render-v2.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts"
   notes: |
     planned: slice p2/29
+    Draft contract and 40 unrun black-box cases: specs/p2/29-view-runtime.md; Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed at 7e86ef8 and merged in Dev267; runtime G01-G20 proof pending, no implementation or acceptance pass.
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"
@@ -3182,9 +3185,11 @@
   tests:
     - "e2e:end-user/custom-page.spec.ts › *"
     - "kn-acc:ui/tests/end-user/custom-page.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts"
   notes: |
     Becomes a `ui-routes` row targeting a view.
     planned: slice p2/29
+    Draft contract and 40 unrun black-box cases: specs/p2/29-view-runtime.md; Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed at 7e86ef8 and merged in Dev267; runtime G01-G20 proof pending, no implementation or acceptance pass.
 
 - id: core.ui-meta.translations
   name: "Tenant UI translations (i18n overlay)"

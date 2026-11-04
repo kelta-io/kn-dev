@@ -108,9 +108,15 @@ pub struct Serve {
 impl Serve {
     /// `kn serve` with [`serve_vars`] and the log filter `log`.
     pub fn start(url: &str, nats: &NatsServer, port: u16, log: &str) -> Self {
+        Self::start_with_issuer(url, nats, port, port, log)
+    }
+
+    /// A replica on a distinct public port sharing another replica's advertised issuer.
+    pub fn start_with_issuer(url: &str, nats: &NatsServer, port: u16, issuer_port: u16, log: &str) -> Self {
         let mut child = kn()
             .arg("serve")
             .envs(serve_vars(url, nats, port))
+            .env("KELTA_AUTH_ISSUER_URI", issuer_base(issuer_port))
             .env("KN_LOG", log)
             .stdout(Stdio::piped())
             .spawn()

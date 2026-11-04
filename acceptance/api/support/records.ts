@@ -1,3 +1,4 @@
+import { waitForOwnedDefinition } from '../../support/owned-definition';
 /**
  * P1.08 — shared environment and helpers for the record specs in ../tests (spec:
  * kn-dev/specs/p1/08-record-crud.md, reviewed 2026-11-01). Not a test file.
@@ -105,6 +106,7 @@ export interface ApiError {
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface CallOptions {
+  readonly timeout?: number;
   /** A JSON body, sent as `application/vnd.api+json` unless `contentType` says otherwise. */
   readonly body?: unknown;
   /** A body sent as is (with `contentType`, default `application/vnd.api+json`). */
@@ -145,7 +147,7 @@ export async function call(
     data = JSON.stringify(options.body);
     headers['Content-Type'] = options.contentType ?? 'application/vnd.api+json';
   }
-  const response = await request.fetch(`${client.base}${path}`, { method, headers, data, failOnStatusCode: false });
+  const response = await request.fetch(`${client.base}${path}`, { method, headers, data, failOnStatusCode: false, timeout: options.timeout });
   return toResult(response.status(), response.headers(), await response.text());
 }
 
@@ -482,6 +484,8 @@ export async function createNamedCollection(
   });
   expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
   const id = resourceOf(created).id;
+  const getDefinition = (path: string, timeout: number) => call(request, client, 'GET', path, { timeout });
+  if (wait) await waitForOwnedDefinition(getDefinition, { id, name });
   // Grant BEFORE adding fields: wait=false retains the immediate-new-field assertion.
   const recordAccessGrant = await grantOwnedRecordAccess((method, path, body) => call(request, client, method, path, body === undefined ? {} : {body}), eventually, sliceBuilt('p2/14'), {id,name}, recordAccess);
   const fieldIds: Record<string, string> = {};
@@ -489,6 +493,7 @@ export async function createNamedCollection(
     const added = await postField(request, client, id, field);
     expect(added.status, `create field ${field.name}: ${show(added)}`).toBe(201);
     fieldIds[field.name] = resourceOf(added).id;
+    if (wait) await waitForOwnedDefinition(getDefinition, { id, name }, fieldIds);
   }
   if (wait) {
     await waitForFields(request, client, name, fields.map((field) => field.name));

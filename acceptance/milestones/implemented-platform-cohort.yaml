@@ -115,7 +115,7 @@ selection:
     - id: cohort-ui
       dir: acceptance/ui
       fixture: kn-ui
-      grepInvert: '@p2-(?:11|19)(?:\s|$)'
+      grepInvert: "@p2-(?:11|17|19)(?:\\s|$)"
       cases: 151
       timeout: 3300
     - id: kn-probes

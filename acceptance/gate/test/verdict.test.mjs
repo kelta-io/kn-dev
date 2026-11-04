@@ -6,7 +6,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { resolve, verdict } from "../lib/run.mjs";
+import { verdict as pendingVerdict, resolve, evaluateRun as verdict } from "../lib/run.mjs";
 import { attempt, editJson, editTest, fixtureList, readJsonIn, ROOT, runDir, writeIn } from "./helpers.mjs";
 
 const VERDICT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "verdict.mjs");
@@ -17,7 +17,9 @@ function judge(change = () => {}) {
   const dir = runDir();
   resolve(loaded, dir);
   change(dir);
-  return { dir, result: verdict(loaded, dir) };
+  const result = verdict(loaded, dir);
+  pendingVerdict(loaded, dir);
+  return { dir, result };
 }
 
 const caseOf = (result, id) => result.cases.find((c) => c.id === id);
@@ -266,7 +268,9 @@ describe("later-phase cases (by rule, Craig 2026-11-02)", () => {
     const dir = runDir();
     edit(dir);
     const resolved = resolve(loaded, dir);
-    return { dir, resolved, result: verdict(loaded, dir) };
+    const result = verdict(loaded, dir);
+    pendingVerdict(loaded, dir);
+    return { dir, resolved, result };
   }
 
   test("a case tagged for a later phase's slice is out of the gate, with no exclusion", () => {
@@ -345,7 +349,7 @@ describe("verdict.json", () => {
   test("carries the run's hashes, commits, workflow and image digests (R20)", () => {
     const { dir, result } = judge();
     const written = readJsonIn(dir, "verdict.json");
-    assert.deepEqual(written, result);
+    assert.deepEqual(written, { ...result, finishedAt: written.finishedAt, passed: false, evaluationPassed: result.passed, execution: { status: "pending" } });
     assert.equal(written.distribution.sha256, "a".repeat(64));
     assert.deepEqual(written.commits, { knDev: "1".repeat(40), knAcceptance: "2".repeat(40) });
     assert.deepEqual(written.workflow, { runId: "100", attempt: 1, url: "https://github.invalid/runs/100" });
@@ -372,11 +376,13 @@ describe("the command line", () => {
     assert.equal(run("resolve", ...fixture, "--run-dir", dir).status, 0);
     const passed = run("verdict", ...fixture, "--run-dir", dir);
     assert.equal(passed.status, 0, passed.stderr);
-    assert.match(passed.stdout, /split run 1: passed, 9\/9 gate cases passed/);
-    writeIn(dir, "probes/check.sh.out", "PASS   first case\nSKIP   second case: needs X\n");
-    const failed = run("verdict", ...fixture, "--run-dir", dir);
+    assert.match(passed.stdout, /split run 1: evaluation passed; execution pending, 9\/9 gate cases passed/);
+    const failedDir = runDir();
+    assert.equal(run("resolve", ...fixture, "--run-dir", failedDir).status, 0);
+    writeIn(failedDir, "probes/check.sh.out", "PASS   first case\nSKIP   second case: needs X\n");
+    const failed = run("verdict", ...fixture, "--run-dir", failedDir);
     assert.equal(failed.status, 1);
-    assert.equal(readJsonIn(dir, "verdict.json").passed, false);
+    assert.equal(readJsonIn(failedDir, "verdict.json").passed, false);
   });
 
   test("an unknown command is a usage error (exit 2)", () => {
