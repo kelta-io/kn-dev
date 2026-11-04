@@ -1,6 +1,6 @@
 # P2.19 — Generated administration editors
 
-> **Status:** Technical review draft. Not Built; product history-delegation choice and independent SPEC security review OPEN. No runtime/deployed proof.
+> **Status:** Spec approved 2026-11-04: history option A (VIEW_SETUP + current READ). Independent technical/security SPEC review closed at `263bef075b06e8e3ad1f7cab1d9e84ef24b87d78`. Not Built; runtime/deployed proof pending.
 > **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-shell, kn-dev.
 > **Extractor session:** root orchestration, 2026-11-03. This session read reference Java and must not implement this slice.
 > **Implementer session:** a distinct session is required.
@@ -60,12 +60,12 @@ Reference paths below use `UI/` = `kelta-ui/app/src/pages/`, `W/` =
 | Hardcoded tenant slug in UI acceptance | Reference audit E2E navigates /default/audit-trail. Next tests use disposable fixture origins and metadata-driven routes. |
 | Credential/bootstrap protocol duplication |19 consumes existing APIs;17 owns invitation/reset delivery. |
 
-## 5. Open questions
+## 5. Approved history delegation and technical contract
 
 The [editor security/protocol annex](19-editor-security-contract.md) now pins the generic
 projection, current schema/authority, history, settings scope and generated-route contracts.
-Independent security review must accept those NEW capabilities before presenting the single
-history-delegation product choice below.
+Root independently closed technical/security SPEC review at `263bef075b06e8e3ad1f7cab1d9e84ef24b87d78`;
+Craig selected history option A on2026-11-04. No open A/B decision remains.
 Recommendation: server-owned generic natural-key addressing over the existing write pipeline;
 no parallel validation/write engine and no per-type browser translation rules. This is a
 proposed boundary, not permission to implement an unreviewed API.
@@ -80,16 +80,14 @@ resolution, full-item versus partial-update semantics, immutable fields, omitted
 rename conflicts and ETags. Preserve08's published identities unless an explicit reviewed
 contract change says otherwise. The three draft UI cases intentionally do not settle this gap.
 
-One concrete delegation choice emerged from the independent history review. Recommendation:
-for nonpersonal config history, require current VIEW_SETUP and current Cedar collection READ
-under the same active, non-PORTAL principal and tenant gate, plus current field/exposure
-projection. That permits an already-authorized setup reader to inspect changes while refusing
-ordinary record readers. Apply it to existing history/version/diff paths as well as new audit
-projections. Alternative: add an explicit VIEW_SETUP_HISTORY permission for a narrower,
-separately delegated auditor. Craig's choice belongs in the final review once the technical
-contract and executable matrix are ready; it has not been approved here.
+Craig approved option A on2026-11-04: nonpersonal CONFIG history requires current VIEW_SETUP
+AND current Cedar collection READ under the same active, non-PORTAL principal/tenant gate,
+plus current field/exposure restrictions. Apply this identically to existing history/version/
+diff routes and new audit projections. Ordinary object READ alone does not authorize setup
+history. No new VIEW_SETUP_HISTORY permission is introduced. Personal/deleted-history
+fail-closed rules, live pagination and all runtime proof requirements remain unchanged.
 
-## 6. Test map — to complete before spec review
+## 6. Test map — runtime proof pending
 
 Draft `acceptance/ui/tests/admin/generated-config-editors.spec.ts` adds three unrun cases:
 every discovered config type has a generated deep link (R1/R2/R4/R12, C2/C3), a failed items
@@ -115,7 +113,8 @@ Use08's config-types/items/schema/graph resources, existing metadata version/dif
 contracts, p1/04 settings,06 quotas and p1/06 tenants. Proposed generic item mutation and
 cross-config history resources require explicit kn-protocol OpenAPI/schema review first.
 Current permissions and capability metadata must be verified against actual source, including
-history of deleted items and protected setting scopes. No changes are approved here yet.
+history of deleted items and protected setting scopes. SPEC approval is recorded above;
+protocol publication and production implementation/proofs remain required.
 
 ### Recommended generic editor projection — technical review required
 
@@ -253,7 +252,7 @@ EDITOR_FOREIGN_PROFILE_ID plus its authenticated EDITOR_FOREIGN_API_BASE_URL/TOK
 a different tenant path of the same trusted Edge origin (prove it exists first), a registered disposable
 EDITOR_SETTING_KEY/VALUE_JSON with no tenant override, and EDITOR_LIFECYCLE_TENANT_ID. Missing
 fixtures fail selected cases, never skip. The history-entitled token avoids silently choosing
-A/B in tests; gate provisioning follows the actual approved choice. Quota response interception
+a new entitlement in tests; gate provisioning uses approved current VIEW_SETUP + READ. Quota response interception
 modifies only reads of a real registered quota for component-state proof; no fake backend store
 or fake authorization implementation counts as security evidence.
 

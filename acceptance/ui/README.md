@@ -308,7 +308,8 @@ discovery are not deployed evidence. Both topologies and the full Phase2 gate re
 
 
 Draft19 has9 browser contracts; [spec/annex](../../specs/p2/19-generated-admin-editors.md)
-remain unapproved/Not Built. Controlled quota responses prove component rendering only, not
+record spec approval (history A) on2026-11-04 and exact263bef independent SPEC closure;
+status remains Not Built. Controlled quota responses prove component rendering only, not
 backend enforcement. All cases stay outside the implemented milestone; original3 IDs retained.
 Lifecycle Cancel needs disposable EDITOR_LIFECYCLE_TENANT_ID and sends no mutation. Protocol/
-current projector, runtime/OS/bundle/a11y proofs and independent review remain prerequisites.
+current projector and runtime/OS/bundle/a11y proofs remain prerequisites.

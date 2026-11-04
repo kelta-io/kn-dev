@@ -1,7 +1,7 @@
 # P2/19 — Proposed editor protocol, current projection and proof contract
 
-> Technical proposal, 2026-11-03; independent SPEC security review OPEN. Not Built.
-> One product choice remains: setup-history delegation A/B (§5). No Rust19 or deployed proof.
+> SPEC approved2026-11-04: history option A (§5). Independent technical/security SPEC review
+> closed by Root at `263bef075b06e8e3ad1f7cab1d9e84ef24b87d78`. Not Built; no Rust19/runtime/deployed proof.
 > This completes the technical packet alongside [the main spec](19-generated-admin-editors.md).
 
 ## 1. Actual Next seams and prerequisites
@@ -210,15 +210,15 @@ settings below; existing stricter service deadline and registry/walker bounds st
 Refusal is503, never truncation. A byte refusal must identify only the safe limit key and
 operator remediation, not expose values or turn an oversized item into an empty history.
 
-## 5. One genuine product question: history delegation
+## 5. Approved history delegation —2026-11-04
 
-Recommend **A**: current nonportal VIEW_SETUP AND current Cedar READ of each nonpersonal
+Craig selected **A**: current nonportal VIEW_SETUP AND current Cedar READ of each nonpersonal
 CONFIG type, with all current tenant/exposure/field restrictions above. A read-only setup
 reviewer can inspect that config's changes; ordinary record READ without VIEW_SETUP cannot.
-Alternative **B** adds a NEW separately assigned VIEW_SETUP_HISTORY AND VIEW_SETUP AND current
-READ; no automatic grants, CRUD implications or platform-admin bypass. This is the sole new
-product choice; neither option authorizes personal tombstones, new FLS semantics or restores.
-Ask Craig only after independent review of this concrete contract/matrix. Not approved here.
+No new VIEW_SETUP_HISTORY permission or automatic grant/bypass is introduced. This does not
+authorize personal tombstones, new FLS semantics or deleted-record restores. Root independently
+closed technical/security SPEC review at exact `263bef075b06e8e3ad1f7cab1d9e84ef24b87d78`; runtime S01–S12,
+protocol/SDK/projector/OS/bundle and deployed evidence remain pending.
 
 ## 6. Settings, quotas and generated route capabilities
 
@@ -280,9 +280,9 @@ command receipt into a credential URL. Failures show safe current server status,
 
 Executable black-box locations and R1–R14 coverage are tracked in the main spec. Internal
 fixtures must run the actual production codec/admission/pipeline/SQL and browser components;
-no fake authorization/export/form implementation counts as those proofs. Independent review
-and protocol publication precede a distinct implementation session. Product choice and runtime
-completion are not inferred from typechecks/discovery.
+no fake authorization/export/form implementation counts as those proofs. Independent SPEC review/product approval are recorded above. Protocol publication and a
+distinct implementation session with S01–S12 proof remain required. Runtime completion is
+not inferred from approvals/typechecks/discovery.
 
 
 ### Browser contract markers and positive fixture admission
