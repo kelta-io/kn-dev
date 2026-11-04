@@ -124,7 +124,12 @@ no session state is trusted. Pool capacity one and transaction-mode PgBouncer ar
 ### Universal writer footprint and ordering: NEW prerequisite
 
 Every affected writer acquires ROW EXCLUSIVE on its complete guard footprint BEFORE29 UI,
-17 metadata, LAST_ADMIN, user/row locks and tenant DDL. ROW EXCLUSIVE writers remain compatible
+17 metadata, LAST_ADMIN, user/row locks and tenant DDL. A plan that drops/replaces a guard
+relation or its containing schema MUST instead take ACCESS EXCLUSIVE on every affected20
+guard at this SAME original prefix, before any lower lock. Never acquire ROW EXCLUSIVE then
+upgrade after metadata: two compatible writers can otherwise form a schema-drop/metadata
+lock cycle. The completed footprint records each guard's strongest required mode upfront.
+ROW EXCLUSIVE writers remain compatible
 with each other; a SHARE export blocks only protected writes. A tenant-only writer needs its
 one tenant guard; a platform catalog/definition/exposure/export-limit writer needs catalog;
 a compound writer acquires catalog first if needed, then all tenant guards in canonical tenant
@@ -139,7 +144,7 @@ an existing security lock. Triggers assert required ownership, never repair an i
 | Settings put/delete (platform/tenant), generic setting-values and revert | Protect source definitions/schema/exposure/defaults and values; actual fenced write revalidates schema. Pre-transaction value_ok/live registry is insufficient. |
 | Loader::install, package upgrade, platform files, tenant provisioning | Infrastructure closed plan acquires all guards before UI/metadata/DDL; source/provenance/schema changes and outbox commit atomically. New tenant creates its guard in migrate-owned lifecycle before readiness. |
 |08 metadata /31 plan-apply, compound package+DDL+settings | Preserve legitimate atomic mixed jobs through owning coordinator. Preplan complete affected targets; unexpected footprint rolls back/replans within original deadline, never split the transaction or silently reject the job forever. |
-| Tenant delete/schema drop, restore/reconcile | Acquire target guard early; drop/replace cannot race an export's relation identity. Restore quiesces writers and rotates lifecycle/incarnation before readiness; reconcile never repairs during an export request. |
+| Tenant delete/schema drop, restore/reconcile | Destructive guard/schema lifecycle takes ACCESS EXCLUSIVE upfront; ordinary protected changes use ROW EXCLUSIVE, never a late upgrade. Acquire target guard early; drop/replace cannot race an export's relation identity. Restore quiesces writers and rotates lifecycle/incarnation before readiness; reconcile never repairs during an export request. |
 | Future registered type/schema-from producer | Registration requires guard footprint, bounded reader and annotation conformance. Missing integration prevents export readiness, not best-effort omission. |
 
 Existing Loader per-tenant installs and later platform package_state transaction retain their
@@ -301,7 +306,7 @@ filesystem, not an unqualified promise of universal crash durability.
 | X01 | Writer holds guard, export starts, writer commits before export gets guard | PG first snapshot sees committed new auth/catalog; instrument assertion that no prior query ran. Ordinary begin_tenant_read negative control demonstrates the stale-snapshot hazard. |
 | X02 | Platform schema-from edit + tenant value/graph/provenance edit | Same physical RO-RR old-or-new coherent output or503, no mixed definition/value; both topology replicas. |
 | X03 | Profile/field-grant/tenant status/current R revoked during setup | Writer fence ordering; no masked complete export, old bundle/ticket or field authority reuse. |
-| X04 | Every writer boundary in matrix, including compound install/apply/revert/DDL/delete | Missing early guard fails; positive atomic mixed operation succeeds without lock inversion. |
+| X04 | Every writer boundary in matrix, including compound install/apply/revert/DDL/delete | Missing early guard fails; positive atomic mixed operation succeeds without lock inversion. Two-connection ordinary writer versus schema-drop/guard-replacement/reconcile/restore proves upfront ACCESS EXCLUSIVE, no RowExcl→AccessExcl upgrade cycle. |
 | X05 | Pool1, PgBouncer transaction mode, cancel at every role/binding/lock/finish await | No second checkout, no deadlock/budget refresh, no leaked lock/role/tenant/noDDL state; next borrower clean. Compile-fail proofs prevent privileged escape/RW conversion. |
 | X06 | Large cells/rows/edges/schema/JSON escaping and arithmetic overflow | Limit reached during bounded work, no unbounded fetch_all;503 no partial bytes/side effects. |
 | X07 | Longest recursive Unicode keys, later device chunks,8192 boundary/deep parent | Actual shared codec exact reversible output; actual supported OS full-path create/publish/refuse, no hash/truncation. |
@@ -315,3 +320,54 @@ Next independent review must assess snapshot-before-lock, all-writer participati
 fixed program, full-path adapters and fault map. Product Q1/Q2 can be presented once this
 contract is technically reviewed. New tests here are draft executable contracts, not passing
 export runtime or a claim that proposed protocol errors/settings already exist.
+
+
+## 7. Windows safe dependency research and proposed capability API
+
+Source audit on 2026-11-03 found no verified existing drop-in safe directory publication API.
+This is a concrete dependency/API prerequisite, not permission to cut Windows or add local FFI.
+
+| Candidate | Source-backed outcome |
+|---|---|
+| fs_at0.2.1 | Safe handle-relative `OpenOptions::open_dir_at`/`open_at`, no-follow and Windows security attributes already exist; public method inventory has NO rename. Best candidate for an upstream capability extension, not an existing solution. |
+| cap-std4.0.3 | Public Dir::rename replaces targets; Windows backend obtains concatenated paths then std::fs::rename. Not exclusive anchored publication. |
+| renamest0.1.3 | Windows exclusive rename uses MoveFileExW pathname arguments; no source/destination directory capability. Reject for this boundary even though no-overwrite itself is native. |
+| WinSafe HFILE | Safe file handles/operations exist, but reviewed current public HFILE source has no SetFileInformationByHandle/rename API. No invented method. |
+| Microsoft OpenVMM lxutil::windows::util::rename | Real safe source-handle+parent-handle NT rename demonstrates feasibility, but its current code always sets replacement TRUE; reject as a no-overwrite dependency. |
+| windows-sys0.61.2 / ntapi | Native bindings are unsafe at the caller. No local raw FFI/allow(unsafe_code) exception is authorized. |
+
+Recommend a small upstream **fs_at capability extension** rather than importing an unrelated
+application's durability stack or weakening the boundary. Proposed typed API (NOT currently
+published) is `rename_directory_noreplace(source: &OwnedDirectory, destination_parent:
+&OwnedDirectory, leaf: &SingleComponent) -> Result<PublicationOutcome>`. Only no-follow,
+validated ordinary-directory constructors issue these capabilities; callers cannot assert
+policy by wrapping an arbitrary raw handle. The implementation owns any unsafe/native ABI
+inside the separately reviewed dependency; Kelta consumer code retains unsafe_code=forbid.
+No Kelta-local unsafe shim, raw executor, raw handle constructor or code20 implementation is
+introduced by this extractor.
+
+The provider's closed operation must verify ordinary-directory/no-reparse source and parent,
+private source and trusted destination-parent ACLs, and retain exact source DELETE authority,
+destination parent handle/identity and same local-volume identity; validate the single UTF16 leaf including checked
+byte length; issue native `NtSetInformationFile(FileRenameInformation)` against the opened
+source with `RootDirectory` equal to the held destination parent and `ReplaceIfExists=FALSE`.
+No absolute/process-CWD destination, name re-resolution of source, POSIX replacement flag,
+copy fallback, remote filesystem support guess, or automatic mutation retry. Unsupported native
+operation/volume fails closed. Typed outcome distinguishes definitely not published, complete
+namespace publication awaiting durability, and uncertain result; the outer owned-stage guard
+must never delete the destination after the latter two outcomes.
+
+[fs_at's actual API](https://docs.rs/fs_at/0.2.1/fs_at/struct.OpenOptions.html) supplies the
+existing safe relative-open foundation. The actual
+[OpenVMM user-mode source-handle/parent-handle implementation](https://github.com/microsoft/openvmm/blob/main/vm/devices/support/fs/lxutil/src/windows/util.rs)
+is mechanism feasibility evidence only (its replacement-enabled policy is rejected). Microsoft's
+[FileRenameInformation contract](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_rename_information)
+defines held-parent resolution and failure on existing targets when replacement is disabled;
+[NtSetInformationFile](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-ntsetinformationfile)
+defines the source-handle DELETE requirement. The provider must test user-mode NT behavior on
+the supported Windows releases; do not infer it from a Win32 wrapper's variable RootDirectory
+support or from a kernel declaration alone. This is feasibility/source evidence, not a passing
+Windows adapter. Before build: review/pin the upstream API+dependency and run actual NTFS
+long-path/private-ACL/reparse, existing file/directory, two-process contender, source/parent
+replacement, cross-volume, cancellation, cleanup-identity and durability/ambiguous-outcome tests.
+A different safe dependency is acceptable only if it proves this exact closed operation.
