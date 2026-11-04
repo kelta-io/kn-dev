@@ -2,6 +2,20 @@
 // Regenerate with `npm run generate`; `npm run check` fails when this file is stale.
 
 /**
+ * Current-authorized configuration field change v1
+ *
+ * P2/19 presence-preserving historical difference. Core must project BOTH values through current schema, field/exposure and history authority before serialization. This shape supplies no authority and cannot recover missing legacy snapshot data. It does not change P2/08 top-level null elision.
+ *
+ * Source: `schemas/config/config-field-change.v1.schema.json`.
+ */
+export type ConfigFieldChange = {
+  /** RFC 6901 JSON Pointer into the currently readable logical configuration content, not a physical SQL field. */
+  pointer: string;
+  before: ConfigFieldChangePresence;
+  after: ConfigFieldChangePresence;
+};
+
+/**
  * Committed identity creation work reference v1
  *
  * Source: `schemas/identity/work-reference.v1.schema.json`.
@@ -813,6 +827,21 @@ export type ClaimLinkDocument = JsonApiDocumentResourceDocument & {
   };
   [key: string]: unknown;
 };
+
+/**
+ * Absent forbids value; present requires value, including explicit null. Objects and arrays are exact logical JSON values. Never infer absent from a stored null or unknown legacy presence.
+ *
+ * Source: `schemas/config/config-field-change.v1.schema.json#/$defs/presence`.
+ */
+export type ConfigFieldChangePresence = ({
+  present: false;
+} | {
+  present: true;
+  value: ConfigFieldChangeJsonValue;
+});
+
+/** Source: `schemas/config/config-field-change.v1.schema.json#/$defs/jsonValue`. */
+export type ConfigFieldChangeJsonValue = (null | boolean | number | string | ConfigFieldChangeJsonValue[] | { [key: string]: ConfigFieldChangeJsonValue });
 
 /** Source: `schemas/identity/delivery-command.v1.schema.json#/$defs/invitationAnswer`. */
 export type IdentityDeliveryCommandInvitationAnswer = {

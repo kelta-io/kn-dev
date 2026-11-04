@@ -4,6 +4,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/authz/profile-object-permission.v1.schema.json": "ProfileObjectPermission",
   "https://schemas.kelta.io/kn-protocol/schemas/authz/profile-system-permission.v1.schema.json": "ProfileSystemPermission",
   "https://schemas.kelta.io/kn-protocol/schemas/authz/profile.v1.schema.json": "Profile",
+  "https://schemas.kelta.io/kn-protocol/schemas/config/config-field-change.v1.schema.json": "ConfigFieldChange",
   "https://schemas.kelta.io/kn-protocol/schemas/core/formula-check.v1.schema.json": "FormulaCheckRequest",
   "https://schemas.kelta.io/kn-protocol/schemas/core/personal-access-token.v1.schema.json": "PersonalAccessToken",
   "https://schemas.kelta.io/kn-protocol/schemas/core/principal-permissions.v1.schema.json": "PrincipalPermissions",
