@@ -38,3 +38,10 @@ test('private identity work events exclude credentials, recipients and mail cont
   for(const field of ['token','email','actionUrl','html','password'])assert.equal(check({...example,[field]:'secret'}),false)
  }
 })
+
+test('tenant Identity settings retain user-management write authority', () => {
+ const definitions=read('packages/system-modules/kn-identity/platform/setting-definitions.json').records
+ for (const definition of definitions.filter(row=>row.allowedScopes.includes('tenant'))) {
+  assert.equal(definition.writePermission,'MANAGE_USERS',definition.key)
+ }
+})

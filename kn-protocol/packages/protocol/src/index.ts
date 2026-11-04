@@ -55,7 +55,7 @@ export type UserDeliveryWork = {
     attributes: {
       tenantId: string;
       userId: string;
-      /** Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash. */
+      /** Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil incarnation/tenant/user UUIDs and positive tenant/user/grant epochs. The profile UUID is nonnil with a positive profile epoch, or exactly nil with epoch0 for an actually absent optional profile; mixed pairs are invalid; never a value hash. */
       expectedGeneration: string;
       decidedGeneration?: (string | null);
       revision: number;
