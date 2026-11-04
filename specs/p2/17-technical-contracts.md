@@ -317,3 +317,65 @@ capabilities. Receipt validation does not replace B/current subject-generation a
 epoch checks. Required implementation tests cover forged PAT→OIDC event relabeling, wrong
 origin/operation/tenant/user/generation, absent receipt, SQL rollback, outbox deletion after
 publish, immutable receipt refusal, expired observation and exact successful causal replay.
+
+### Durable secret-free transport quarantine —2026-11-03
+
+The existing F04/F08/F16 quarantine obligation requires durable private evidence before a
+poison delivery can leave its source transport. It is not successful issuance, suppression,
+canonical work, or a public work receipt. The Identity delivery owner specifies a dedicated
+private JetStream KV bucket `KN_IDENTITY_DELIVERY_QUARANTINE`; this clarification does not
+introduce a new product choice or couple evidence lifetime to work/link retention.
+
+Only validated broker metadata supplies identity: the trusted stream must equal
+`KN_IDENTITY_WORK`, its sequence must be positive, and its broker-published timestamp must
+parse in the pinned timestamp domain. Never derive a key from the envelope, its claimed IDs,
+subject, headers or payload. The deterministic key is
+`q.{creation|delivery}.{brokerPublishedUnixNanosDecimal}.{streamSequenceDecimal}`.
+The closed v1 value contains only:
+
+- `schemaVersion: 1`;
+- `category: CREATION | DELIVERY`;
+- `streamSequence`: positive canonical decimal string;
+- `publishedUnixNanos`: signed canonical decimal string from trusted broker metadata;
+- `reason`: exactly `BAD_CREATION_ENVELOPE`, `BAD_DELIVERY_ENVELOPE`,
+  `UNKNOWN_CREATION_RECEIPT` or `CREATION_BINDING_MISMATCH`;
+- `recordedAt`: valid UTC-Z timestamp of the first durable observation.
+
+CREATION permits `BAD_CREATION_ENVELOPE`, `UNKNOWN_CREATION_RECEIPT` and
+`CREATION_BINDING_MISMATCH`; DELIVERY permits only `BAD_DELIVERY_ENVELOPE`. Sequence strings
+are canonical positive u64 decimal. Broker nanos are representable broker DateTime nanos in
+signed i128 range, encoded as `0` or `-?[1-9][0-9]*` (no plus, padding or negative zero).
+No original body, subject, header, address, tenant/user/work/operation/event ID, credential,
+link, ciphertext or parser/transport error text is stored or logged as quarantine evidence.
+Malformed/missing broker identity cannot be replaced by untrusted envelope identity: refuse
+settlement and retain retryable source transport.
+
+Use create-only persistence (expected last subject sequence zero). On duplicate key, decode
+the closed existing receipt and require identical category, trusted broker sequence/time and
+reason; retain the first `recordedAt`. Conflicting, malformed or unavailable evidence is not a
+successful duplicate. ACK or TERM is permitted only after a successful durable create or a
+verified identical existing receipt. Full bucket, failed write/read, conflicting receipt or
+unverifiable broker metadata means source NAK/retry with no ACK/TERM. Cancellation or a crash
+before durable confirmation likewise cannot consume the source; a crash after persistence
+but before ACK is resolved by the same deterministic create/verify path.
+
+The backing stream is file-backed Limits retention with history/max-messages-per-subject one,
+`DiscardNew`, zero max age, no per-message TTL or delete-marker TTL, and rollup disabled.
+`identity.delivery.quarantine-max-bytes` is the platform-only capacity setting: default
+16 MiB (16777216 bytes), inclusive range1–256 MiB (1048576–268435456 bytes), as defined by the
+Protocol owner. Capacity exhaustion applies backpressure; it never evicts earlier evidence.
+No automatic expiry, eviction, prune, reset, bucket delete/recreate or work-retention cleanup
+is allowed. Migrate provisions compatible configuration; readiness checks it read-only.
+Irreversibly unsafe existing broker configuration must fail closed for operator repair,
+without deletion/recreation or silent evidence loss. No automatic draining/remediation API
+is authorized by this clarification.
+
+Required proof remains implementation/native evidence, not this document: real NATS tests
+must fill the bucket, preserve the first evidence, and prove the source remains unacknowledged
+and redeliverable until quarantine persistence succeeds. Also cover duplicate delivery,
+conflicting/malformed existing receipts, unavailable broker, cancellation/crash before and
+after durable create, category confusion, forged envelope identity, stream/sequence/time
+validation, TTL/rollup/retention drift, read-only readiness, and absence of original secrets
+in stored keys/values and diagnostics. Current source owner is Identity `delivery/quarantine.rs`
+(implementation in progress); Protocol owns the capacity row. This appendix does not assert
+worker wiring, all F01–F18 proof, deployed acceptance or Built status.
