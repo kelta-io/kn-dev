@@ -1,3 +1,4 @@
+import { credentialRequest } from '../../support/credential-results';
 /**
  * P1.09b — refresh rotation, reuse, lifetimes and ending grants on status changes (spec:
  * kn-dev/specs/p1/09b-identity-sessions.md, R1–R3, R5–R7, R12, R15, C1, C4, C10, C12, C13, X9,
@@ -368,12 +369,12 @@ test('a tenant that leaves ACTIVE loses every grant', async ({ playwright, reque
     const { document } = await getDiscovery(request, issuer);
     const tokenStatus = async (refreshToken: string): Promise<number> =>
       (
-        await request.post(reach(document.token_endpoint, issuer), {
+        await credentialRequest(reach(document.token_endpoint, issuer), () => request.post(reach(document.token_endpoint, issuer), {
           form: { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: tenantClient.clientId },
           headers: { Accept: 'application/json' },
           failOnStatusCode: false,
           maxRedirects: 0,
-        })
+        }), "POST")
       ).status();
     expect((await setTenantStatus(request, api, tenant.id, 'SUSPENDED')).status).toBe(200);
     // C13: while suspended the issuer is not routable

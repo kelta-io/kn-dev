@@ -922,6 +922,17 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/ui/tests/admin/formula-fields.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 106,
+    "suite": "acceptance/ui",
+    "rows": [
+      "core.metadata.field-types",
+      "core.metadata.fields"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/ui/tests/admin/profiles.spec.ts",
     "file": "acceptance/ui/README.md",
     "line": 95,

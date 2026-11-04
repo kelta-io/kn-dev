@@ -12,7 +12,7 @@ test.describe('Record List', () => {
   requireSlices('07');
 
   test('displays record list for a collection', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true});
 
     const list = RecordListPage.app(page, collection.name);
     await list.goto();
@@ -22,7 +22,7 @@ test.describe('Record List', () => {
   });
 
   test('shows data table with records', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     await data.createRecord(collection, { title: 'Record A' });
     await data.createRecord(collection, { title: 'Record B' });
 
@@ -33,7 +33,7 @@ test.describe('Record List', () => {
   });
 
   test('can search records', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     await data.createRecord(collection, { title: 'Searchable Item' });
     await data.createRecord(collection, { title: 'Other Item' });
 
@@ -48,7 +48,7 @@ test.describe('Record List', () => {
   });
 
   test('can sort by column', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     await data.createRecord(collection, { title: 'Alpha' });
     await data.createRecord(collection, { title: 'Beta' });
 
@@ -66,7 +66,7 @@ test.describe('Record List', () => {
   });
 
   test('shows pagination for large datasets', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     // (review 2026-11-01, finding 13) `/api/me/settings` answers one item per setting,
     // `{key, value, source}` (spec 04); the page size is the item whose key names it.
     const settings = await api(page.request, 'GET', '/api/me/settings?filter[key][in]=query.page-size.default');

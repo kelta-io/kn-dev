@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test';
 import { call, codePointCompare, isRecord, show, uniqueName } from '../support/api';
 import { createCollection, createField, dropCollection } from '../support/builders';
-import { configTypes, item, items, naturalKeyOf, newAjv, typeSchema, type JsonObject } from '../support/config';
+import { configTypes, item, items, naturalKeyOf, compileSchema, typeSchema, type JsonObject } from '../support/config';
 import { forSlice, sliceBuilt } from '../support/slices';
 
 const AUDIT = ['createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
@@ -13,7 +13,7 @@ test.describe('config items', forSlice('p2/08'), () => {
   test('every item is its item form and validates against its type schema', async ({ request }) => {
     for (const t of await configTypes(request)) {
       const { schema } = await typeSchema(request, t.name);
-      const validate = newAjv().compile(schema);
+      const validate = compileSchema(schema);
       const props = schema.properties as JsonObject;
       for (const it of await items(request, t.name)) {
         const where = `${t.name}/${it.key}`;

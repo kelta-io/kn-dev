@@ -68,9 +68,9 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     const context = await playwright.request.newContext();
     try {
       const prefix = uniqueName('acc_p108k');
-      fx = await createRecordFixture(context, tenantA, prefix);
+      fx = await createRecordFixture(context, tenantA, prefix, {canRead: true, canCreate: true});
       seed = await seedRecordFixture(context, tenantA, fx);
-      texts = await createNamedCollection(context, tenantA, `${prefix}_texts`, [{ name: 'label', type: 'STRING' }]);
+      texts = await createNamedCollection(context, tenantA, `${prefix}_texts`, [{ name: 'label', type: 'STRING' }], true, {canRead: true, canCreate: true});
       for (const label of TEXTS) {
         textIds.set((await createRecord(context, tenantA, texts.name, { label })).id, label);
       }
@@ -83,7 +83,7 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     const context = await playwright.request.newContext();
     try {
       if (texts !== null) {
-        await deleteCollection(context, tenantA, texts.id);
+        await deleteCollection(context, tenantA, texts);
       }
       await deleteRecordFixture(context, tenantA, fx);
     } finally {
@@ -560,7 +560,7 @@ test.describe('P1.08 list query (Kelta Next)', () => {
     // Next's own.
     const words = await createNamedCollection(request, tenantA, uniqueName('acc_p108k_words'), [
       { name: 'label', type: 'STRING' },
-    ]);
+    ], true, {canRead: true, canCreate: true});
     try {
       for (const label of ['apple', 'Banana', 'banana', 'Éclair', 'eclair', 'Zebra']) {
         await createRecord(request, tenantA, words.name, { label });
@@ -576,7 +576,7 @@ test.describe('P1.08 list query (Kelta Next)', () => {
       expect(await sorted('sort=label&filter[label][lt]=a')).toEqual(['Banana', 'Zebra']);
       expect(await sorted(`sort=label&filter[label][gte]=${encodeURIComponent('É')}`)).toEqual(['Éclair']);
     } finally {
-      await deleteCollection(request, tenantA, words.id);
+      await deleteCollection(request, tenantA, words);
     }
   });
 });

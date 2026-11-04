@@ -1,3 +1,4 @@
+import { credentialText, credentialRequest } from '../../support/credential-results';
 /**
  * P1.04 — shared environment and helpers for the settings specs in ../tests
  * (spec: kn-dev/specs/p1/04-settings.md). Not a test file.
@@ -218,13 +219,13 @@ export async function call(
   if (body !== undefined) {
     headers['Content-Type'] = type;
   }
-  const response = await request.fetch(`${client.base}${path}`, {
+  const response = await credentialRequest(`${client.base}${path}`, () => request.fetch(`${client.base}${path}`, {
     method,
     headers,
     data: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     failOnStatusCode: false,
-  });
-  const text = await response.text();
+  }), method);
+  const text = await credentialText(response);
   let parsed: unknown = {};
   if (text.trim() !== '') {
     try {

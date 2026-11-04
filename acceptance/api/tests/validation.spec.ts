@@ -48,7 +48,7 @@ test.describe('P1.03 record validation', () => {
     const context = await playwright.request.newContext();
     try {
       const prefix = uniqueName('acc_p103v');
-      target = await createNamedCollection(context, tenantA, `${prefix}_tgt`, [{ name: 'label', type: 'STRING' }]);
+      target = await createNamedCollection(context, tenantA, `${prefix}_tgt`, [{ name: 'label', type: 'STRING' }], true, {canRead: true});
       subject = await createNamedCollection(context, tenantA, `${prefix}_sub`, [
         { name: 'req', type: 'STRING', required: true },
         { name: 'num', type: 'INTEGER', constraints: { minValue: 1, maxValue: 10 } },
@@ -60,7 +60,7 @@ test.describe('P1.03 record validation', () => {
         { name: 'amount', type: 'DOUBLE' },
         { name: 'day', type: 'DATE' },
         { name: 'status', type: 'STRING', constraints: { enumValues: ['draft', 'done'] }, defaultValue: 'draft' },
-      ]);
+      ], true, {canRead: true, canCreate: true, canEdit: true});
       await createRecord(context, tenantA, subject.name, { req: 'seed', uniq: 'taken' });
     } finally {
       await context.dispose();
@@ -72,7 +72,7 @@ test.describe('P1.03 record validation', () => {
     try {
       for (const collection of [subject, target]) {
         if (collection !== null) {
-          await deleteCollection(context, tenantA, collection.id);
+          await deleteCollection(context, tenantA, collection);
         }
       }
     } finally {

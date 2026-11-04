@@ -27,7 +27,7 @@ test.describe('Resource Browser', () => {
   });
 
   test('can search for collections', async ({ page, data }) => {
-    const collection = await data.defineCollection();
+    const collection = await data.defineCollection({}, {deferRecordRouteUntilAuthorized: true});
     const browser = new ResourceBrowserPage(page);
     await browser.goto();
 
@@ -60,21 +60,21 @@ test.describe('Resource Browser CRUD', () => {
   requireSlices('07');
 
   test('displays resource list for a collection', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true});
     const list = RecordListPage.resources(page, collection.name);
     await list.goto();
     await expect(page).toHaveURL(new RegExp(`/resources/${collection.name}$`));
   });
 
   test('shows create button on resource list', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     const list = RecordListPage.resources(page, collection.name);
     await list.goto();
     await expect(list.newButton.first()).toBeVisible();
   });
 
   test('navigates to create form', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     const list = RecordListPage.resources(page, collection.name);
     await list.goto();
     await list.newButton.first().click();
@@ -83,7 +83,7 @@ test.describe('Resource Browser CRUD', () => {
   });
 
   test('shows records in data table after creation', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     await data.createRecord(collection, { title: `Resource Test ${Date.now()}` });
     const list = RecordListPage.resources(page, collection.name);
     await list.goto();

@@ -18,7 +18,7 @@ import {
   schemaHashOf,
   type Fixture,
 } from '../support/collection-schemas';
-import { configTypes, newAjv, type JsonObject } from '../support/config';
+import { configTypes, compileSchema, type JsonObject } from '../support/config';
 import { forSlice } from '../support/slices';
 
 test.describe('collection schemas', forSlice('p2/10'), () => {
@@ -73,7 +73,7 @@ test.describe('collection schemas', forSlice('p2/10'), () => {
     const check = collectionTypeSchemaCheck();
     for (const d of await definitions(request)) {
       expect(check(d.schema), `${d.name}: ${JSON.stringify(check.errors)}`).toBe(true);
-      expect(() => newAjv().compile(d.schema), `${d.name} compiles alone`).not.toThrow();
+      expect(() => compileSchema(d.schema), `${d.name} compiles alone`).not.toThrow();
       const props = isRecord(d.schema.properties) ? Object.keys(d.schema.properties) : [];
       for (const audit of ['id', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy']) {
         expect(props, `${d.name} has no ${audit} property`).not.toContain(audit);

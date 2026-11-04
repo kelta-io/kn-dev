@@ -1,3 +1,4 @@
+import { newCapturedContext } from '../../support/ui';
 /**
  * P2.09a — the setup UI as a micro-frontend (spec: kn-dev/specs/p2/09a-setup-mfe.md §6). A user
  * who may open no setup route never loads a setup file and stays under the end-user JavaScript
@@ -61,7 +62,7 @@ async function endUserWalk(page: Page, collection: Collection, bytes?: ScriptByt
 
 /** A page in a context signed in as the member user. */
 async function memberPage(browser: Browser): Promise<Page> {
-  const context = await browser.newContext({ baseURL: UI_BASE_URL, storageState: STORAGE.member });
+  const context = await newCapturedContext(browser, { baseURL: UI_BASE_URL, storageState: STORAGE.member });
   return context.newPage();
 }
 
@@ -82,7 +83,7 @@ async function expectAppStillWorks(page: Page): Promise<void> {
 }
 
 async function collectionFor(data: DataFactory): Promise<Collection> {
-  return data.titledCollection();
+  return data.titledCollection({canRead: true, canCreate: true});
 }
 
 test.describe('Setup MFE (member)', forSlice('p2/09a'), () => {

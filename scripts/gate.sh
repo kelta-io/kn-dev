@@ -61,6 +61,8 @@ ACC="$ROOT/acceptance"
 GATE_DIR="$ACC/gate"
 RUN_LIST="acceptance/gate/p${PHASE}.yaml"
 LIST="$ROOT/$RUN_LIST"
+RUN_CLI="acceptance/gate/verdict.mjs"
+MILESTONE="${KN_GATE_MILESTONE:-}"
 # How long the host waits beyond a step's own limit inside the runner container.
 GRACE=60
 # Where the runner container finds this checkout's stack files.
@@ -72,6 +74,7 @@ die() { printf 'gate: %s\n' "$1" >&2; exit "${2:-1}"; }
 say() { printf 'gate: %s\n' "$1" >&2; }
 usage() { sed -n '3,/merge <gate.json>/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
+[[ -z "${KN_GATE_OPERATION_SCOPE+set}" ]] || die "ambient operation scope is forbidden" 2
 [[ -z "${KN_SLICES+set}" ]] || die "KN_SLICES is set: every gate suite runs with KN_SLICES unset (spec R8)" 2
 [[ "$PHASE" =~ ^[1-9][0-9]*$ ]] || die "KN_GATE_PHASE must be a positive phase number" 2
 if [[ "$PHASE" != 1 ]]; then
@@ -79,22 +82,67 @@ if [[ "$PHASE" != 1 ]]; then
   OUT="${KN_GATE_OUT:-$ROOT/out/p$PHASE}"
 fi
 
+# Explicit separate namespace; unset mode still requires the complete p<n>.yaml.
+if [[ -n "$MILESTONE" ]]; then
+  [[ "$MILESTONE" == implemented-platform-cohort ]] || die "unknown milestone" 2
+  [[ "$PHASE" == 2 && "$LOCAL" == 0 ]] || die "milestone needs phase2 and verified digest images" 2
+  [[ "${GITHUB_RUN_ATTEMPT:-1}" == 1 ]] || die "milestone forbids rerunning a failed workflow attempt" 2
+  RUN_LIST="acceptance/milestones/$MILESTONE.yaml"
+  LIST="$ROOT/$RUN_LIST"
+  RUN_CLI="acceptance/gate/milestone.mjs"
+  PREFIX="${KN_GATE_PROJECT_PREFIX:-kn-milestone}-$MILESTONE"
+  OUT="${KN_GATE_OUT:-$ROOT/out/milestones/$MILESTONE}"
+fi
+
 dist() { "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" "$@"; }
 phase_matches() {
   local selected
   selected="$(dist get phase)" || die "cannot read distribution phase" 2
   [[ "$selected" == "$PHASE" ]] || die "distribution phase $selected differs from gate phase $PHASE" 2
+  if [[ -n "$MILESTONE" ]]; then
+    selected="$(dist get mode)" || die "milestone requires a source-candidate distribution" 2
+    [[ "$selected" == source-candidate ]] || die "milestone requires a source-candidate distribution" 2
+    local candidate
+    candidate="$("$PY" - "$ROOT" "$DIST" <<'EOF'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1]).resolve()
+p = pathlib.Path(sys.argv[2])
+if not p.is_absolute(): p = root / p
+assert '..' not in p.parts and not p.is_symlink() and p.is_file() and p.suffix == '.yaml'
+assert p.resolve().parent == root / 'candidates'
+print(p.relative_to(root))
+EOF
+)" || die "milestone candidate must be owned by this checkout" 2
+    git -C "$ROOT" ls-files --error-unmatch -- "$candidate" >/dev/null 2>&1 || die "milestone candidate must be tracked" 2
+    git -C "$ROOT" diff --quiet HEAD -- "$candidate" || die "milestone candidate differs from the recorded commit" 2
+  fi
 }
 
 # --- the gate list -------------------------------------------------------------------------------
 
 # Checks this checkout has the gate list and reads its limits.
 acceptance() {
-  [[ -f "$LIST" ]] || die "$GATE_DIR has no p${PHASE}.yaml" 2
-  "$PY" - "$LIST" "$PHASE" <<'EOF' || die "gate list phase/environment does not match KN_GATE_PHASE" 2
+  if [[ ! -f "$LIST" ]]; then
+    if [[ -n "$MILESTONE" ]]; then die "checked milestone selection is missing" 2; fi
+    die "$GATE_DIR has no p${PHASE}.yaml" 2
+  fi
+  if [[ -n "$MILESTONE" ]]; then
+    [[ ! -L "$LIST" ]] || die "milestone manifest must not be a symlink" 2
+    git -C "$ROOT" ls-files --error-unmatch -- "$RUN_LIST" >/dev/null 2>&1 || die "milestone manifest must be tracked" 2
+    git -C "$ROOT" ls-files --error-unmatch -- "acceptance/milestones/$MILESTONE.cases.json" >/dev/null 2>&1 || die "milestone discovery must be tracked" 2
+    git -C "$ROOT" diff --quiet HEAD -- acceptance scripts/gate.sh || die "milestone acceptance inputs differ from the recorded commit" 2
+    local untracked
+    untracked="$(git -C "$ROOT" ls-files --others --exclude-standard -- acceptance)" || die "cannot verify milestone test source cleanliness" 2
+    [[ -z "$untracked" ]] || die "untracked acceptance inputs cannot enter a milestone run" 2
+  fi
+  "$PY" - "$LIST" "$PHASE" "$MILESTONE" <<'EOF' || die "gate list phase/environment does not match KN_GATE_PHASE" 2
 import sys, yaml
 with open(sys.argv[1]) as f:
     doc = yaml.safe_load(f)
+if sys.argv[3]:
+    assert set(doc) == {"milestone", "selection"}
+    assert doc["milestone"]["name"] == sys.argv[3]
+    doc = doc["selection"]
 phase = int(sys.argv[2])
 assert doc["phase"] == phase
 assert doc.get("env", {}).get("KN_PHASE") == str(phase)
@@ -111,10 +159,12 @@ load_limits() {
   while read -r key value; do
     [[ "$value" =~ ^[0-9]+$ ]] || die "the gate list's timeout for $key is not a number of seconds: $value" 2
     LIMITS[$key]="$value"
-  done < <("$PY" - "$LIST" <<'EOF'
+  done < <("$PY" - "$LIST" "$MILESTONE" <<'EOF'
 import sys, yaml
 with open(sys.argv[1]) as f:
-    for key, value in yaml.safe_load(f)["timeouts"].items():
+    doc = yaml.safe_load(f)
+    if sys.argv[2]: doc = doc["selection"]
+    for key, value in doc["timeouts"].items():
         print(key, value)
 EOF
 )
@@ -176,15 +226,20 @@ runner_image() {
 
 # --- preflight -----------------------------------------------------------------------------------
 
-# The tree hash of acceptance/ in this checkout, working-tree changes included: the runner image
-# changes only when the suites do.
+# Runner input hash, working-tree changes included: suites plus the exact verification
+# tooling/schema copied by Dockerfile. A Python-only fix must not reuse an old runner.
 acceptance_tree() {
-  local index
+  local index tree tools
   index="$(mktemp)"
   cp "$(git -C "$ROOT" rev-parse --git-path index)" "$index" 2>/dev/null || true
-  GIT_INDEX_FILE="$index" git -C "$ROOT" add -A acceptance >/dev/null 2>&1
-  GIT_INDEX_FILE="$index" git -C "$ROOT" write-tree --prefix=acceptance/
+  local tool_inputs=(scripts/requirements-distribution.txt scripts/distribution.py scripts/candidate_distribution.py
+    scripts/candidate_sources.py scripts/candidate_node.py scripts/node_sdk_probe.py scripts/node_sdk_bundle.py
+    schemas/distribution.schema.json)
+  GIT_INDEX_FILE="$index" git -C "$ROOT" add -A acceptance "${tool_inputs[@]}" >/dev/null 2>&1 || { rm -f "$index"; return 1; }
+  tree="$(GIT_INDEX_FILE="$index" git -C "$ROOT" write-tree --prefix=acceptance/)" || { rm -f "$index"; return 1; }
+  tools="$(GIT_INDEX_FILE="$index" git -C "$ROOT" ls-files --stage -- "${tool_inputs[@]}")" || { rm -f "$index"; return 1; }
   rm -f "$index"
+  printf '%s\n%s\n' "$tree" "$tools" | sha256sum | cut -d ' ' -f1
 }
 
 cmd_preflight() {
@@ -195,7 +250,7 @@ cmd_preflight() {
   say "the gate tooling's tests and the gate list"
   (cd "$GATE_DIR" && timeout -k 30 "$(limit preflight)" npm ci --no-audit --no-fund --silent \
     && timeout -k 30 "$(limit preflight)" npm test --silent \
-    && timeout -k 30 "$(limit preflight)" node verdict.mjs validate --list "$LIST") >&2
+    && timeout -k 30 "$(limit preflight)" node "${RUN_CLI##*/}" validate --list "$LIST") >&2
   say "preflight passed"
 }
 
@@ -319,12 +374,13 @@ check_digests() {
 }
 
 teardown() {
-  local seconds
+  local seconds rc=0
   seconds="$(limit teardown)"
   say "teardown"
-  timeout -k 30 "$seconds" docker rm -f "$RUNNER" >/dev/null 2>&1 || true
+  timeout -k 30 "$seconds" docker rm -f "$RUNNER" >/dev/null 2>&1 || rc=1
   timeout -k 30 "$seconds" docker compose "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 \
-    || say "down -v failed: the next run removes the leftover stack"
+    || { say "down -v failed: the run cannot pass"; rc=1; }
+  return "$rc"
 }
 
 cmd_run() {
@@ -334,6 +390,13 @@ cmd_run() {
   [[ "$LOCAL" != 1 || -z "${GITHUB_ACTIONS:-}" ]] || die "KN_GATE_LOCAL_IMAGES is for runs off CI" 2
   acceptance
   phase_matches
+  if [[ -n "$MILESTONE" ]]; then
+    "$PY" - "$LIST" "$run" <<'EOF' || die "run index exceeds the frozen milestone contract" 2
+import sys, yaml
+with open(sys.argv[1]) as source: doc = yaml.safe_load(source)
+assert 1 <= int(sys.argv[2]) <= doc['milestone']['runsPerTopology'] <= 2
+EOF
+  fi
   export_images
   KN_GATE_POSTGRES_INIT="$(cat "$ROOT/compose/postgres/10-kelta-next.sh")"
   KN_GATE_EDGE_SIGNING_KEY="$(cat "$ROOT/compose/kn/edge-assertion-signing-key.test-only.pem")"
@@ -364,6 +427,18 @@ cmd_run() {
 
   json_meta "$topology" "$run" > "$stage/meta.json"
   cp "$stage/meta.json" "$dir/meta.json"
+
+  # Prepare only when the reviewed named milestone actually selects the installed probe.
+  # The host retains all authenticated authority; runner receives no Actions/deploy credentials.
+  local node_sdk=0 selected_plan
+  if [[ -n "$MILESTONE" ]]; then
+    selected_plan="$(node "$ROOT/$RUN_CLI" plan --list "$LIST" --topology "$topology")" || return 1
+    node_sdk="$(jq -er 'if any(.[]; .id == "kn-sdk-node" and .dir == "acceptance/sdk-node" and .kind == "probes") then 1 else 0 end' <<<"$selected_plan")" || return 1
+    if ((node_sdk)); then
+      timeout -k 30 "$(limit preflight)" "$PY" "$ROOT/scripts/node_sdk_bundle.py" --distribution "$DIST" --output "$stage/sdk-node" || return 1
+      cp "$stage/sdk-node/receipt.json" "$dir/node-sdk-preparation.json"
+    fi
+  fi
 
   say "$topology run $run: up"
   if ! timeout -k 30 "$(limit up)" docker compose "${COMPOSE[@]}" up --no-build --wait >"$dir/up.log" 2>&1; then
@@ -403,6 +478,10 @@ cmd_run() {
   done
   timeout -k 30 "$(limit up)" docker cp "$stage/meta.json" "$RUNNER:$RUN_OUT/meta.json"
   timeout -k 30 "$(limit up)" docker cp "$stage/images.json" "$RUNNER:$RUN_OUT/images.json"
+  if ((node_sdk)); then
+    timeout -k 30 "$(limit up)" docker cp "$stage/sdk-node" "$RUNNER:/run/kn-gate/sdk-node"
+    timeout -k 30 "$(limit up)" docker cp "$DIST" "$RUNNER:/run/kn-gate/selected-distribution.yaml"
+  fi
   local waited=0
   until timeout -k 30 10 docker logs "$RUNNER" 2>&1 | grep -q '^loopback: listening'; do
     ((waited < 30)) || { timeout -k 30 10 docker logs "$RUNNER" >"$dir/runner.log" 2>&1 || true; die "the runner's loopback did not start (runner.log)"; }
@@ -417,6 +496,10 @@ cmd_run() {
       -e KN_GATE_PG_PASSWORD=postgres -e "KN_PHASE=$PHASE" -- \
       bash -c 'exec acceptance/gate/fixtures.sh > /out/fixtures.out 2> /out/fixtures.log'; then
     say "the fixtures failed (fixtures.log): no suite runs"
+    # Emit only a closed static classification, even if credential inventory is incomplete.
+    # Raw fixture output still cannot leave the runner without the normal secret scan.
+    in_runner "$(limit verdict)" -- node acceptance/gate/fixture-diagnostic.mjs \
+      >"$dir/fixture-diagnostic.json" || true
     failed=1
   fi
 
@@ -426,7 +509,7 @@ cmd_run() {
 
   say "$topology run $run: verdict"
   local verdict=0
-  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs verdict --list "$RUN_LIST" --run-dir "$RUN_OUT" >&2 || verdict=$?
+  in_runner "$(limit verdict)" -- node "$RUN_CLI" verdict --list "$RUN_LIST" --run-dir "$RUN_OUT" >&2 || verdict=$?
 
   say "$topology run $run: container logs"
   in_runner "$(limit teardown)" -e "PROJECT=$PROJECT" -- bash -c '
@@ -435,13 +518,20 @@ cmd_run() {
       docker logs --timestamps "$c" > "/out/logs/$c.log" 2>&1 || true
     done' || say "the container logs are incomplete"
 
+  if ((failed)); then
+    # Only fixed authorization reasons/counters and numeric state leave an unscanned run.
+    in_runner "$(limit verdict)" -- node acceptance/gate/authz-diagnostic.mjs \
+      >"$dir/authorization-diagnostic.json" || true
+  fi
+
   say "$topology run $run: secret scan"
   local scan=0
   if timeout -k 30 "$(limit verdict)" docker exec "$RUNNER" test -f "$SECRETS"; then
     in_runner "$(limit verdict)" -e "KN_GATE_SECRETS=$SECRETS" -- acceptance/gate/scan-secrets.sh "$RUN_OUT" \
       >"$stage/scan.txt" 2>&1 || scan=$?
   else
-    printf 'secret-scan: no fixtures file: the fixtures wrote no secret\n' >"$stage/scan.txt"
+    printf 'secret-scan: private fixture inventory is missing; output is incomplete\n' >"$stage/scan.txt"
+    scan=2
   fi
   if ((scan == 1)); then
     # Drop every file that holds a secret before anything leaves the container (R24).
@@ -458,10 +548,27 @@ cmd_run() {
   cp "$stage/scan.txt" "$dir/secret-scan.txt"
   timeout -k 30 "$(limit teardown)" docker cp "$RUNNER:$RUN_OUT/." "$dir/"
 
+  {
+    local cleanup=0 sealed=0
+    teardown || cleanup=$?
+    # Cleanup was explicitly attempted and is now part of the result. Do not turn a failed
+    # first cleanup into a passing retry through the EXIT trap.
+    # shellcheck disable=SC2064 # the staging path is fixed now
+    trap "rm -rf '$stage'" EXIT
+    jq -n --argjson fixtures "$failed" --argjson scan "$scan" --argjson cleanup "$cleanup" \
+      '{fixtures:($fixtures==0),digests:true,secretScan:($scan==0),cleanup:($cleanup==0)}' > "$stage/checks.json"
+    if ! timeout -k 30 "$(limit verdict)" node "$ROOT/$RUN_CLI" receipt --list "$LIST" \
+      --run-dir "$dir" --execution "$stage/checks.json" --out "$stage/execution.json" >&2; then
+      sealed=1
+    elif ! timeout -k 30 "$(limit verdict)" node "$ROOT/$RUN_CLI" seal --list "$LIST" \
+      --run-dir "$dir" --execution "$stage/execution.json" >&2; then sealed=1; fi
+    if ((sealed != 0)); then verdict=1; fi
+  }
+
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" && -f "$dir/summary.md" ]]; then
     { printf '## %s, run %s\n\n' "$topology" "$run"; cat "$dir/summary.md"; printf '\n'; } >> "$GITHUB_STEP_SUMMARY"
   fi
-  if ((failed == 0 && verdict == 0 && scan == 0)); then
+  if ((failed == 0 && verdict == 0 && scan == 0 && cleanup == 0)); then
     say "$topology run $run: passed"
     return 0
   fi
@@ -474,16 +581,17 @@ cmd_run() {
 run_suites() {
   local topology="$1" stage="$2" plan count i
   plan="$stage/plan.json"
-  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs plan --list "$RUN_LIST" --topology "$topology" > "$plan"
+  in_runner "$(limit verdict)" -- node "$RUN_CLI" plan --list "$RUN_LIST" --topology "$topology" > "$plan"
   count="$(jq 'length' "$plan")"
 
   # The listings first (R4), each through env.sh, so the list sees what the run sees.
   for ((i = 0; i < count; i++)); do
-    local step id kind dir seconds env=() args=()
+    local step id fixture kind dir seconds env=() args=()
     step="$(jq -c ".[$i]" "$plan")"
     kind="$(jq -r '.kind' <<<"$step")"
     [[ "$kind" == playwright ]] || continue
     id="$(jq -r '.id' <<<"$step")"
+    fixture="$(jq -r '.fixture // .id' <<<"$step")"
     dir="$(jq -r '.dir' <<<"$step")"
     seconds="$(jq -r '.timeout' <<<"$step")"
     mapfile -t env < <(jq -r '.env | to_entries[] | "-e", "\(.key)=\(.value)"' <<<"$step")
@@ -491,16 +599,17 @@ run_suites() {
     say "list $id"
     in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \
       'mkdir -p "/out/$0" && exec "$@" > "/out/$0/list.json" 2> "/out/$0/list.err"' "$id" \
-      /work/acceptance/gate/env.sh "$id" -- npx playwright test --list --reporter=json "${args[@]}" \
+      /work/acceptance/gate/env.sh "$fixture" -- npx playwright test --list --reporter=json "${args[@]}" \
       || say "listing $id failed (list.err)"
   done
-  in_runner "$(limit verdict)" -- node acceptance/gate/verdict.mjs resolve --list "$RUN_LIST" --run-dir "$RUN_OUT" >&2 \
+  in_runner "$(limit verdict)" -- node "$RUN_CLI" resolve --list "$RUN_LIST" --run-dir "$RUN_OUT" >&2 \
     || say "resolve found problems (cases.json): the verdict fails the run on them"
 
   for ((i = 0; i < count; i++)); do
-    local step id kind dir seconds script scripts env=() args=()
+    local step id fixture kind dir seconds script scripts env=() args=()
     step="$(jq -c ".[$i]" "$plan")"
     id="$(jq -r '.id' <<<"$step")"
+    fixture="$(jq -r '.fixture // .id' <<<"$step")"
     kind="$(jq -r '.kind' <<<"$step")"
     dir="$(jq -r '.dir' <<<"$step")"
     mapfile -t env < <(jq -r '.env | to_entries[] | "-e", "\(.key)=\(.value)"' <<<"$step")
@@ -511,7 +620,7 @@ run_suites() {
       in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" \
         -e "PLAYWRIGHT_JSON_OUTPUT_NAME=$RUN_OUT/$id/results.json" -- bash -c \
         'mkdir -p "/out/$0" && exec "$@" > "/out/$0/run.log" 2>&1' "$id" \
-        /work/acceptance/gate/env.sh "$id" -- npx playwright test --reporter=json,line "${args[@]}" \
+        /work/acceptance/gate/env.sh "$fixture" -- npx playwright test --reporter=json,line "${args[@]}" \
         || say "$id: not every case passed (run.log)"
     else
       mapfile -t scripts < <(jq -r '.scripts[] | "\(.script) \(.timeout)"' <<<"$step")
@@ -519,6 +628,9 @@ run_suites() {
         seconds="${script##* }"
         script="${script% *}"
         say "run $id $script (${seconds}s)"
+        if [[ -n "$MILESTONE" && "$id" == kn-sdk-node && "$dir" == acceptance/sdk-node ]]; then
+          env+=(-e KN_NODE_SDK_PREPARED=/run/kn-gate/sdk-node -e KN_NODE_SDK_DISTRIBUTION=/run/kn-gate/selected-distribution.yaml)
+        fi
         in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \
           'mkdir -p "/out/$0"; s="$1"; shift; "$@" > "/out/$0/$s.out" 2> "/out/$0/$s.err"; rc=$?; echo "$rc" > "/out/$0/$s.rc"; exit "$rc"' \
           "$id" "$script" /work/acceptance/gate/env.sh "$id" "$script" -- "./$script" \
@@ -548,7 +660,7 @@ cmd_merge() {
   local out="$1"
   shift
   (cd "$GATE_DIR" && timeout -k 30 "$(limit report)" npm ci --no-audit --no-fund --silent) >&2
-  timeout -k 30 "$(limit report)" node "$GATE_DIR/verdict.mjs" merge --list "$LIST" --out "$out" "$@"
+  timeout -k 30 "$(limit report)" node "$ROOT/$RUN_CLI" merge --list "$LIST" --out "$out" "$@"
 }
 
 command="${1:-}"

@@ -1,3 +1,4 @@
+import { newCapturedContext } from '../../support/ui';
 /**
  * Kelta Next suite for `acceptance/ui/shell/` (spec 11 Serving, Runtime config, Security
  * headers and CSP; C2, C3, C16, C25). From slice p2/09a (spec p2/09a C4) `index.html` holds one
@@ -108,14 +109,14 @@ test.describe('Shell serving and headers', () => {
     test.skip(!slicesBuilt('07'), runsWhen('07'));
     test.setTimeout(180_000);
     const violations = await watchCsp(page);
-    const target = await data.titledCollection();
+    const target = await data.titledCollection({canRead: true, canCreate: true, canDelete: true});
     const referring = await data.defineCollection({
       displayField: 'title',
       fields: [
         { name: 'title', displayName: 'Title', type: 'STRING', required: true },
         { name: 'link', displayName: 'Link', type: 'LOOKUP', referenceTarget: target.name },
       ],
-    });
+    }, {recordAccess: {canRead: true, canCreate: true}});
     await data.createRecord(target, { title: 'Reference target' });
     const doomed = await data.createRecord(target, { title: 'To delete' });
 
@@ -170,7 +171,7 @@ test.describe('Shell serving and headers', () => {
     const { origin: issuerOrigin, issuer } = await issuerOf(request);
     test.skip(issuerOrigin === new URL(UI_BASE_URL).origin, WAITS.splitTopology);
     test.setTimeout(120_000);
-    const context = await browser.newContext({ storageState: SIGNED_OUT });
+    const context = await newCapturedContext(browser, { storageState: SIGNED_OUT });
     const page = await context.newPage();
     const violations = await watchCsp(page);
     const visited = new Set<string>();

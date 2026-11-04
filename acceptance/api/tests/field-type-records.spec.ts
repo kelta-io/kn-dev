@@ -61,7 +61,7 @@ test.describe('P2.05 extended field types on a record', forSlice('p2/05'), () =>
         { name: 'ext', type: 'EXTERNAL_ID' },
         { name: 'tags', type: 'ARRAY' },
         { name: 'geo', type: 'GEOLOCATION' },
-      ], { name: uniqueName('acc_p205_types') });
+      ], { name: uniqueName('acc_p205_types') }, {recordAccess: {canRead: true, canCreate: true, canEdit: true}});
     } finally {
       await context.dispose();
     }
@@ -71,7 +71,7 @@ test.describe('P2.05 extended field types on a record', forSlice('p2/05'), () =>
     const context = await playwright.request.newContext();
     try {
       if (typed !== null) {
-        await deleteCollection(context, tenantA, typed.id);
+        await deleteCollection(context, tenantA, typed);
       }
     } finally {
       await context.dispose();
@@ -202,7 +202,7 @@ test.describe('P2.05 composite unique key on a record', forSlice('p2/05'), () =>
       keyed = await createUserCollection(context, tenantA, [
         { name: 'qty', type: 'INTEGER' },
         { name: 'region', type: 'STRING' },
-      ], { name: uniqueName('acc_p205_keys') });
+      ], { name: uniqueName('acc_p205_keys') }, {recordAccess: {canRead: true, canCreate: true, canEdit: true}});
       await setUniqueConstraints(context, tenantA, keyed, [['qty', 'region']]);
     } finally {
       await context.dispose();
@@ -213,7 +213,7 @@ test.describe('P2.05 composite unique key on a record', forSlice('p2/05'), () =>
     const context = await playwright.request.newContext();
     try {
       if (keyed !== null) {
-        await deleteCollection(context, tenantA, keyed.id);
+        await deleteCollection(context, tenantA, keyed);
       }
     } finally {
       await context.dispose();

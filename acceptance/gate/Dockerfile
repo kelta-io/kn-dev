@@ -1,6 +1,6 @@
 # The Phase 1 gate's runner image (kn-dev spec p1/12, "The runner container"): every suite of the
 # gate list with its node_modules, the probes' tools, and the verdict. kn-dev's scripts/gate.sh
-# builds it from the kn-dev root (the context is only acceptance/: Dockerfile.dockerignore) and
+# builds it from the kn-dev root (acceptance plus verification tools: Dockerfile.dockerignore) and
 # never pushes it:
 #
 #   docker build -f acceptance/gate/Dockerfile --build-arg PLAYWRIGHT_IMAGE=<distribution.yaml gate.playwright> .
@@ -19,12 +19,19 @@ FROM ${PLAYWRIGHT_IMAGE}
 # 16), jq, curl, openssl, htpasswd (apache2-utils); script, tar and GNU coreutils and sed are in
 # the base image.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends postgresql-client jq curl openssl apache2-utils python3 \
+  && apt-get install -y --no-install-recommends postgresql-client jq curl openssl apache2-utils python3 python3-venv \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=compose /docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
 
 WORKDIR /work
+# Runner tools only; application SDK archives are verified by the host and copied at run time.
+COPY scripts/requirements-distribution.txt scripts/requirements-distribution.txt
+RUN python3 -m venv /opt/kn-gate-python \
+  && /opt/kn-gate-python/bin/pip install --disable-pip-version-check --only-binary=:all: \
+       --require-hashes -r scripts/requirements-distribution.txt
+COPY scripts/distribution.py scripts/candidate_distribution.py scripts/candidate_sources.py scripts/candidate_node.py scripts/node_sdk_probe.py scripts/node_sdk_bundle.py scripts/
+COPY schemas/distribution.schema.json schemas/distribution.schema.json
 # Every suite's dependencies first, so a test change does not reinstall them.
 COPY acceptance/api/package.json acceptance/api/package-lock.json acceptance/api/
 COPY acceptance/authz/package.json acceptance/authz/package-lock.json acceptance/authz/

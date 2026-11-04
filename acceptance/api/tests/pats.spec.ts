@@ -1,3 +1,4 @@
+import { credentialText, credentialRequest } from '../../support/credential-results';
 /**
  * P2.01 — personal access tokens: the self-service and admin token API, its rules, and how a
  * token follows its owner (spec: kn-dev/specs/p2/01-pats.md, §2 R1–R13, §3 C1–C4, C10, C12).
@@ -66,6 +67,8 @@ gateOnTenancySlices();
 // ---------------------------------------------------------------------------------------------
 
 const TOKEN_SHAPE = /^klt_[A-Za-z0-9]{40}$/;
+test.use({trace: 'off'});
+
 const ATTRIBUTES = ['createdAt', 'expiresAt', 'lastUsedAt', 'name', 'tokenPrefix'];
 
 /** The `createdBy` relationship's user id (spec p2/40 S1: a relationship, not an attribute). */
@@ -169,12 +172,12 @@ async function signedInUser(
   const claimed = await claimUser(playwright, request, admin, id);
   expect(claimed.status, 'the claim post').toBe(200);
   const slug = new URL(admin.base).pathname.split('/').filter((segment) => segment !== '').at(-1) ?? '';
-  const login = await request.post(`${needIssuerBase()}/${slug}/auth/direct-login`, {
+  const login = await credentialRequest(`${needIssuerBase()}/${slug}/auth/direct-login`, () => request.post(`${needIssuerBase()}/${slug}/auth/direct-login`, {
     data: { username: email, password: claimed.password },
     failOnStatusCode: false,
-  });
+  }), "POST");
   expect(login.status(), 'direct login of the new user').toBe(200);
-  const tokens = (await login.json()) as Record<string, unknown>;
+  const tokens = JSON.parse(await credentialText(login)) as Record<string, unknown>;
   return { id, client: { label: 'a new user', base: admin.base, token: String(tokens.access_token) } };
 }
 

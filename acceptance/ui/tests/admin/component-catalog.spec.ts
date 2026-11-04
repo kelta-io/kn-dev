@@ -1,3 +1,4 @@
+import { newCapturedContext } from '../../support/ui';
 /**
  * P2.09 — the component catalog page (spec: kn-dev/specs/p2/09-component-catalog.md → The catalog
  * page; §6 R3, R6–R8, C6, C7, D5, Q1). An admin finds Components in the setup hub, searches the
@@ -157,7 +158,7 @@ test.describe('P2.09 component catalog page', forSlice('p2/09'), () => {
     }
 
     test.skip(MEMBER === null, WAITS.member);
-    const context = await browser.newContext({ storageState: STORAGE.member, baseURL: new URL(page.url()).origin });
+    const context = await newCapturedContext(browser, { storageState: STORAGE.member, baseURL: new URL(page.url()).origin });
     const memberPage = await context.newPage();
     const memberScripts = new ScriptBodies(memberPage);
     await memberPage.goto(tenantPath('/app/home'));

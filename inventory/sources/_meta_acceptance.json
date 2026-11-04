@@ -7,6 +7,6 @@
     "acceptance/identity": 9,
     "acceptance/metadata-contract": 9,
     "acceptance/platform": 22,
-    "acceptance/ui": 26
+    "acceptance/ui": 27
   }
 }
