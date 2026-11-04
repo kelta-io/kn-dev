@@ -286,3 +286,8 @@ P2/14 tenant-policy catch-up: only actual HTTP503 policy responses retry inside 
 `edge.internal-call.timeout-ms` budget, separated by `edge.tenant-policies.retry-delay-ms`.
 The target remains invalidated; ordinary requests never fetch policies. Other statuses, parse
 errors, timeout exhaustion and genuine follower loss retain fail-closed recovery.
+
+The P2/17 dependency cohort uses Rust SDK source `0cbcce171056d22e8191ca1e7db140fbf94fe2b6`
+(merged SDK41). Keep one SDK SourceID throughout Edge and its eventual composed consumers.
+This source update does not establish Identity/Core17 runtime acceptance; the earlier
+SDK486678 Edge68a1088 artifact remains a distinct qualified source for the repair cohort.
