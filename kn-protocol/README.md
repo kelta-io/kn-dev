@@ -213,3 +213,14 @@ This repository defines the wire grammar and generated TypeScript types. Core hu
 SDK/Shell runtime handling and G01–G20 native/deployed proofs remain implementation work. Legacy
 collection messages retain their behavior; an old server without view-watch support cannot safely
 serve live views. No tags/releases are created by this contract change.
+
+### Configuration editor wire publication (P2/19)
+
+`openapi/core/config-records.yaml` and `schemas/config/config-record.v1.schema.json` publish
+the stable projection CRUD boundary and its generated types. Readonly content remains visible
+without UPDATE; writes carry only editable content and mandatory current preconditions.
+P2/08 natural-key items are unchanged. Schema validation cannot prove cross-field/path identity,
+current authorization, disjoint field domains, guard order, pipeline effects or secret-free
+projection; owning Core tests must prove those. Core/SDK/CORS/UI implementation and S01–S12
+are pending. Editor-type/form-context/reference/history/audit/revert wire publication is still
+required; this contract does not stand in for the full slice or deployed acceptance.

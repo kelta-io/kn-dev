@@ -143,6 +143,86 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/config/types/{type}/records",
+      "operationId": "listConfigRecords",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "page"
+      ],
+      "familyParameters": [
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/types/{type}/records",
+      "operationId": "createConfigRecord",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/config-records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/types/{type}/records/{recordUUID}",
+      "operationId": "getConfigRecord",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/config/types/{type}/records/{recordUUID}",
+      "operationId": "replaceConfigRecordEditableDomain",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [
+        {
+          "name": "confirmDestructive",
+          "required": false
+        }
+      ],
+      "success": 200,
+      "file": "openapi/core/config-records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/config/types/{type}/records/{recordUUID}",
+      "operationId": "deleteConfigRecord",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [
+        {
+          "name": "confirmDestructive",
+          "required": false
+        }
+      ],
+      "success": 204,
+      "file": "openapi/core/config-records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/platform-admins",
       "operationId": "listPlatformAdmins",
       "caller": "platform",

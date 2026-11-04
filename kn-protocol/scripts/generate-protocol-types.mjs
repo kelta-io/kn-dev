@@ -41,6 +41,10 @@ for (const name of ['ui-routes', 'ui-setup-categories']) {
 
 /** Exported types: name, source file, JSON pointer into it ('' = the whole file). */
 const TYPES = [
+  ['ConfigTypeName', 'schemas/config/config-graph.v1.schema.json', '/$defs/typeName'],
+  ['ConfigNaturalKey', 'schemas/config/config-graph.v1.schema.json', '/$defs/key'],
+  ['ConfigProvenance', 'schemas/config/config-graph.v1.schema.json', '/$defs/provenance'],
+  ['ConfigRecord', 'schemas/config/config-record.v1.schema.json', ''],
   ['ConfigFieldChange', 'schemas/config/config-field-change.v1.schema.json', ''],
   ['IdentityWorkReference', 'schemas/identity/work-reference.v1.schema.json', ''],
   ['UserInvitation', 'schemas/identity/delivery-command.v1.schema.json', '/$defs/invitationRequest'],

@@ -1,0 +1,216 @@
+# P2/19 current configuration record projection; separate from P2/08 natural-key items.
+# Wire publication only: owning Core/SDK/UI implementation and S01–S12 proofs remain required.
+openapi: 3.1.0
+info:
+  title: Kelta Next current configuration record editor API
+  version: 1.0.0
+  description: |
+    Every operation requires current API_ACCESS, non-PORTAL VIEW_SETUP and current underlying
+    collection/record/field authority on one fenced transaction. Platform admin is not an
+    unsupported-policy bypass. Current field/exposure projection applies to both content and
+    readOnlyContent. Unknown or foreign type/record is404, never a platform lookup.
+    Preparation uses the complete20 catalog/tenant→29 UI when affected→17 metadata→lower-lock
+    prefix and same-pool purpose-scoped RC owner. No RPC/second checkout or late lock upgrade
+    under the admitted boundary. Missing schema/policy/source proof is503, not last-good.
+
+    Reads and errors are private,no-store; no304 shortcut. No response shape, schemaHash,
+    capability, ETag or client schema grants authority. All operations use JSON:API1.1.
+    P2/08 config-types/config-items and natural-key identities are unchanged. These records
+    use stable <type>/<recordUUID> ids; URL UUID remains a separate path segment. The server
+    verifies resource id/configType/recordId/path binding, never a bare-UUID global lookup.
+
+    POST creates only attributes.content, with no client id. PATCH is complete replacement
+    of the CURRENT EDITABLE top-level domain, not physical-row replacement or merge patch.
+    Omitted optional writable fields clear, required omissions fail, and omitted hidden,
+    immutable, read-only, derived or server-maintained fields survive. Explicit attempts to
+    submit them fail without comparing or revealing stored values. Array/JSON values replace
+    whole values; normalization precedes equality. A no-op returns the current projection,
+    without new history/provenance/outbox. Reads for a caller lacking UPDATE still return all
+    readable fields in readOnlyContent and an empty content object.
+
+    Current admission and existence precede preconditions. Compare schemaHash before row ETag;
+    only then validate business content against the current locked domain/schema. Stale schema
+    is409 STALE_SCHEMA; stale row is409 STALE_WRITE. Missing/blank/wildcard If-Match for
+    PATCH/DELETE is428 PRECONDITION_REQUIRED; malformed/list/weak is400 INVALID_PAYLOAD.
+    Missing If-KN-Schema-Match is428; a present blank or malformed value is400. Strong ETags are deterministic
+    SHA256 over the approved versioned length-framed projection/opaque-version domain, with
+    no hidden business bytes. Schema hashes include current resolved source closure.
+    Ambiguous mutations MUST NOT be automatically retried: explicitly reread/review first.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug: { default: acme }
+security:
+  - bearer: []
+paths:
+  /api/admin/config/types/{type}/records:
+    parameters:
+      - { $ref: '#/components/parameters/type' }
+    get:
+      operationId: listConfigRecords
+      x-kn-caller: admin
+      summary: One current-authorized bounded page of stable configuration record projections.
+      description: |
+        Ordered by natural key then record UUID ascending. Pagination follows existing query
+        page settings; it is a live list, not a cross-request snapshot. Read access is applied
+        before pagination/counts. Runtime byte/row/deadline limits may refuse503, never omit
+        hidden required fields or silently return a partial item. No arbitrary table/source URL.
+      parameters:
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/pageSize' }
+      responses:
+        '200':
+          description: Current configuration record projections; no cache authority.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/PrivateNoStore' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/config/config-record.v1.schema.json#/$defs/collectionDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+    post:
+      operationId: createConfigRecord
+      x-kn-caller: admin
+      summary: Create through the existing admitted metadata pipeline with a current effective schema.
+      parameters:
+        - { $ref: '#/components/parameters/schemaMatch' }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/config/config-record.v1.schema.json#/$defs/createDocument' }
+      responses:
+        '201':
+          description: Created stable projection; the authoritative pipeline commits history and outbox atomically.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            ETag: { $ref: '#/components/headers/ProjectionETag' }
+            Cache-Control: { $ref: '#/components/headers/PrivateNoStore' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/config/config-record.v1.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '428': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/admin/config/types/{type}/records/{recordUUID}:
+    parameters:
+      - { $ref: '#/components/parameters/type' }
+      - { $ref: '#/components/parameters/recordUUID' }
+    get:
+      operationId: getConfigRecord
+      x-kn-caller: admin
+      summary: One current projection and its strong write precondition.
+      responses:
+        '200': { $ref: '#/components/responses/CurrentRecord' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+    patch:
+      operationId: replaceConfigRecordEditableDomain
+      x-kn-caller: admin
+      summary: Replace only the current editable domain under both current write preconditions.
+      parameters:
+        - { $ref: '#/components/parameters/schemaMatch' }
+        - { $ref: '#/components/parameters/ifMatch' }
+        - { $ref: '#/components/parameters/confirmDestructive' }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/config/config-record.v1.schema.json#/$defs/patchDocument' }
+      responses:
+        '200': { $ref: '#/components/responses/CurrentRecord' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '428': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+    delete:
+      operationId: deleteConfigRecord
+      x-kn-caller: admin
+      summary: Delete through current admitted metadata effects, preserving existing destructive safeguards.
+      parameters:
+        - { $ref: '#/components/parameters/schemaMatch' }
+        - { $ref: '#/components/parameters/ifMatch' }
+        - { $ref: '#/components/parameters/confirmDestructive' }
+      responses:
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '428': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    type:
+      name: type
+      in: path
+      required: true
+      schema: { $ref: '../../schemas/config/config-record.v1.schema.json#/$defs/typeName' }
+    recordUUID:
+      name: recordUUID
+      in: path
+      required: true
+      description: One canonical nonnil record UUID, separate from the type segment and compound resource id.
+      schema: { $ref: '../../schemas/config/config-record.v1.schema.json#/$defs/uuid' }
+    schemaMatch:
+      name: If-KN-Schema-Match
+      in: header
+      required: true
+      description: |
+        Exactly the current lower-case64-hex effective schema hash; never a schema or authority
+        supplied by the client. SDK forwards and CORS must explicitly allow this header before
+        runtime is enabled. Missing428, malformed400, admitted current mismatch409 STALE_SCHEMA.
+      schema: { $ref: '../../schemas/config/config-record.v1.schema.json#/$defs/schemaHash' }
+    ifMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Exactly one current strong projection ETag. Required even for no-op writes; no weak, wildcard or tag-list match.
+      schema: { type: string, pattern: '^"[0-9a-f]{64}"$' }
+    confirmDestructive:
+      name: confirmDestructive
+      in: query
+      required: false
+      description: Existing pipeline destructive confirmation only; never bypasses reference, authorization or last-admin guards.
+      schema: { type: boolean, default: false }
+  headers:
+    ProjectionETag:
+      description: Strong current projection write precondition; explicit reread required after uncertainty.
+      required: true
+      schema: { type: string, pattern: '^"[0-9a-f]{64}"$' }
+    PrivateNoStore:
+      description: Current protected projection, never a shared/last-good cache entry.
+      required: true
+      schema: { type: string, const: 'private, no-store' }
+  responses:
+    CurrentRecord:
+      description: Current-authorized projection; readonly fields remain visible to a readonly caller.
+      headers:
+        ETag: { $ref: '#/components/headers/ProjectionETag' }
+        Cache-Control: { $ref: '#/components/headers/PrivateNoStore' }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/config/config-record.v1.schema.json#/$defs/resourceDocument' }
