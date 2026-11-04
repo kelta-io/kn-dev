@@ -813,7 +813,7 @@
     {
       "key": "identity.audit.coalesce-seconds",
       "label": "Audit coalescing window",
-      "description": "How long kn-identity folds repeats of one coalesced failure (sign-in.failed except wrong-password, claim-link.redeem-failed; same tenant, reason, login or link and client address) into the first one; the window's last event carries the count (spec p2/11 → Coalescing).",
+      "description": "How long kn-identity folds repeats of one coalesced failure (sign-in.failed except wrong-password, claim-link.redeem-failed; same tenant, reason, login or link and client address) into the first one; the window's last event carries the count (spec p2/11 \u2192 Coalescing).",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -869,6 +869,149 @@
         "maximum": 60000
       },
       "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.auto-invite-on-create",
+      "label": "Automatic user invitations",
+      "description": "Invite ordinary runtime-created users. Runtime first-admin invitations remain independent; PAT-origin writes never issue credentials automatically.",
+      "category": "identity",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "identity.delivery.poll-ms",
+      "label": "identity.delivery.poll-ms",
+      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 60000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.delivery.batch-size",
+      "label": "identity.delivery.batch-size",
+      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.delivery.retry-delay-ms",
+      "label": "identity.delivery.retry-delay-ms",
+      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 60000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.delivery.call-timeout-ms",
+      "label": "identity.delivery.call-timeout-ms",
+      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 30000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.delivery.work-retention-seconds",
+      "label": "identity.delivery.work-retention-seconds",
+      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 86400,
+        "maximum": 31536000
+      },
+      "default": 2592000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.delivery.max-request-bytes",
+      "label": "identity.delivery.max-request-bytes",
+      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.delivery.decision-deadline-ms",
+      "label": "identity.delivery.decision-deadline-ms",
+      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 30000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.delivery.stream-max-bytes",
+      "label": "identity.delivery.stream-max-bytes",
+      "description": "Bounded P2/17 identity delivery worker configuration.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 1073741824
+      },
+      "default": 268435456,
       "allowedScopes": [
         "platform"
       ],

@@ -41,6 +41,14 @@ for (const name of ['ui-routes', 'ui-setup-categories']) {
 
 /** Exported types: name, source file, JSON pointer into it ('' = the whole file). */
 const TYPES = [
+  ['IdentityWorkReference', 'schemas/identity/work-reference.v1.schema.json', ''],
+  ['UserInvitation', 'schemas/identity/delivery-command.v1.schema.json', '/$defs/invitationRequest'],
+  ['AdminPasswordReset', 'schemas/identity/delivery-command.v1.schema.json', '/$defs/resetRequest'],
+  ['IdentityDeliveryCommand', 'schemas/identity/delivery-command.v1.schema.json', ''],
+  ['UserDeliveryWork', 'schemas/identity/user-delivery-work.v1.schema.json', ''],
+  ['IdentitySecurity', 'schemas/internal/identity-security.v1.schema.json', ''],
+  ['IdentityInvitationRequested', 'schemas/events/identity-invitation-requested.v1.schema.json', ''],
+  ['IdentityDeliveryRequested', 'schemas/events/identity-delivery-requested.v1.schema.json', ''],
   ['UiRouteTarget', 'schemas/ui/ui-route-target.v1.schema.json', ''],
   ['ShellConfig', 'schemas/ui/shell-config.v1.schema.json', ''],
   ['UiManifest', 'schemas/ui/ui-manifest.v1.schema.json', ''],

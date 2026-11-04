@@ -1,0 +1,212 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next internal identity security
+  version: 1.0.0
+  description: Core private listener. Existing KN_INTERNAL_TOKEN authenticates trusted services; no public endpoint
+    or Edge route.
+paths:
+  /internal/identity-security/admissions:
+    post:
+      operationId: admitIdentitySecurityAction
+      security:
+      - internalToken: []
+      description: P2/17 internal only, authenticated before parsing. Closed v1; exact bindings required; no missing-fact
+        defaults, no cache; maximum30s DB-clock observation bound and original request deadline.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../schemas/internal/identity-security.v1.schema.json#/$defs/admissionRequest
+      responses:
+        '200':
+          description: Strict observation, not a transferable public capability.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: ../../schemas/internal/identity-security.v1.schema.json#/$defs/admission
+        '400':
+          description: Malformed closed request.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '401':
+          description: Missing/wrong internal credential; empty401.
+        '403':
+          description: Current caller authority denied before target lookup.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '404':
+          description: Authorized target missing/ineligible.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '503':
+          description: Strict current policy/facts unavailable or stale.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+  /internal/identity-security/subjects:
+    post:
+      operationId: observeIdentitySecuritySubject
+      security:
+      - internalToken: []
+      description: P2/17 internal only, authenticated before parsing. Closed v1; exact bindings required; no missing-fact
+        defaults, no cache; maximum30s DB-clock observation bound and original request deadline.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../schemas/internal/identity-security.v1.schema.json#/$defs/subjectRequest
+      responses:
+        '200':
+          description: Strict observation, not a transferable public capability.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: ../../schemas/internal/identity-security.v1.schema.json#/$defs/subjectObservation
+        '400':
+          description: Malformed closed request.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '401':
+          description: Missing/wrong internal credential; empty401.
+        '403':
+          description: Current caller authority denied before target lookup.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '404':
+          description: Authorized target missing/ineligible.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '503':
+          description: Strict current policy/facts unavailable or stale.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+  /internal/identity-security/automatic-policy:
+    post:
+      operationId: observeIdentityAutomaticPolicy
+      security:
+      - internalToken: []
+      description: P2/17 internal only, authenticated before parsing. Closed v1; exact bindings required; no missing-fact
+        defaults, no cache; maximum30s DB-clock observation bound and original request deadline.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../schemas/internal/identity-security.v1.schema.json#/$defs/automaticPolicyRequest
+      responses:
+        '200':
+          description: Strict observation, not a transferable public capability.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: ../../schemas/internal/identity-security.v1.schema.json#/$defs/automaticPolicyObservation
+        '400':
+          description: Malformed closed request.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '401':
+          description: Missing/wrong internal credential; empty401.
+        '403':
+          description: Current caller authority denied before target lookup.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '404':
+          description: Authorized target missing/ineligible.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '503':
+          description: Strict current policy/facts unavailable or stale.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+  /internal/identity-security/password-policy:
+    post:
+      operationId: observeIdentityPasswordPolicy
+      security:
+      - internalToken: []
+      description: P2/17 internal only, authenticated before parsing. Closed v1; exact bindings required; no missing-fact
+        defaults, no cache; maximum30s DB-clock observation bound and original request deadline.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../schemas/internal/identity-security.v1.schema.json#/$defs/passwordPolicyRequest
+      responses:
+        '200':
+          description: Strict observation, not a transferable public capability.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: ../../schemas/internal/identity-security.v1.schema.json#/$defs/passwordPolicyObservation
+        '400':
+          description: Malformed closed request.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '401':
+          description: Missing/wrong internal credential; empty401.
+        '403':
+          description: Current caller authority denied before target lookup.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '404':
+          description: Authorized target missing/ineligible.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+        '503':
+          description: Strict current policy/facts unavailable or stale.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer

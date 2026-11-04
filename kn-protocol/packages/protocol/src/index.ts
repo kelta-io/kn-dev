@@ -2,6 +2,133 @@
 // Regenerate with `npm run generate`; `npm run check` fails when this file is stale.
 
 /**
+ * Committed identity creation work reference v1
+ *
+ * Source: `schemas/identity/work-reference.v1.schema.json`.
+ */
+export type IdentityWorkReference = {
+  id: string;
+  /** Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash. */
+  subjectGeneration: string;
+};
+
+/** Source: `schemas/identity/delivery-command.v1.schema.json#/$defs/invitationRequest`. */
+export type IdentityDeliveryCommandInvitationRequest = {
+  data: {
+    type: "user-invitations";
+    attributes: {
+      userId: string;
+      tenantId?: string;
+    };
+  };
+};
+
+/** Source: `schemas/identity/delivery-command.v1.schema.json#/$defs/resetRequest`. */
+export type IdentityDeliveryCommandResetRequest = {
+  data: {
+    type: "admin-password-resets";
+    attributes: {
+      userId: string;
+      tenantId?: string;
+    };
+  };
+};
+
+/**
+ * Administrator identity delivery commands v1
+ *
+ * Source: `schemas/identity/delivery-command.v1.schema.json`.
+ */
+export type IdentityDeliveryCommand = (IdentityDeliveryCommandInvitationRequest | IdentityDeliveryCommandResetRequest | IdentityDeliveryCommandInvitationAnswer | IdentityDeliveryCommandResetAnswer);
+
+/**
+ * Secret-free canonical user delivery work v1
+ *
+ * Authorized current OIDC manager/platform observer only. GET never creates work. Acceptance means Notify enqueue, not SMTP. No recipient, URL/token, ciphertext, variables, claim hash or transport diagnostics.
+ *
+ * Source: `schemas/identity/user-delivery-work.v1.schema.json`.
+ */
+export type UserDeliveryWork = {
+  data: {
+    type: "user-delivery-work";
+    id: string;
+    attributes: {
+      tenantId: string;
+      userId: string;
+      /** Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash. */
+      expectedGeneration: string;
+      decidedGeneration?: (string | null);
+      revision: number;
+      decision: "PENDING" | "SUPPRESSED_AUTO_DISABLED" | "SUPPRESSED_INELIGIBLE" | "SUPERSEDED" | "INTENT_COMMITTED";
+      reason?: "AUTO_DISABLED" | "PAT_ORIGIN" | "TARGET_INELIGIBLE" | "GENERATION_CHANGED" | "ALREADY_CLAIMED" | "PROTECTED_TARGET" | "EXPIRED";
+      intentId?: string;
+      messageId?: string;
+      deliveryState?: "PENDING" | "RETRYING" | "ACCEPTED" | "CANCELED" | "EXPIRED";
+      autoInviteSetting?: ({
+        id: string;
+        etag: string;
+        value: boolean;
+        scope: "platform" | "tenant";
+      } | {
+        key: "identity.auto-invite-on-create";
+        value: boolean;
+        scope: "default";
+        catalogVersion: string;
+        definitionHash: string;
+      });
+    } & unknown & unknown & unknown & unknown & unknown & unknown;
+  };
+  jsonapi?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+  links?: Record<string, unknown>;
+};
+
+/**
+ * Identity security admission and subject observations v1
+ *
+ * Source: `schemas/internal/identity-security.v1.schema.json`.
+ */
+export type IdentitySecurity = unknown;
+
+/**
+ * Canonical runtime identity invitation request v1
+ *
+ * Core-owned creation provenance, finalized with source commit. Never copied from caller JSON. PAT-origin commits no-credential suppression. Trusted provisioner requires its explicit service entry; actor absence never grants privilege. Match tenant to outer envelope/header/subject.
+ *
+ * Source: `schemas/events/identity-invitation-requested.v1.schema.json`.
+ */
+export type IdentityInvitationRequested = {
+  schemaVersion: 1;
+  operationId: string;
+  tenantId: string;
+  userId: string;
+  /** Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash. */
+  subjectGeneration: string;
+  origin: "RUNTIME_USER" | "RUNTIME_FIRST_ADMIN";
+  initiator: ({
+    credentialKind: "OIDC" | "PAT";
+    tenantId: string;
+    userId: string;
+  } | {
+    credentialKind: "TRUSTED_PROVISIONER";
+    producer: "runtime-provisioner";
+  });
+};
+
+/**
+ * Private identity delivery wakeup v1
+ *
+ * ID-only wakeup; sealed intent remains in Identity SQL. Validate tenant equality with subject/envelope/header. No recipient, URL, token, variables or ciphertext.
+ *
+ * Source: `schemas/events/identity-delivery-requested.v1.schema.json`.
+ */
+export type IdentityDeliveryRequested = {
+  schemaVersion: 1;
+  tenantId: string;
+  intentId: string;
+};
+
+/**
  * UI route target v1
  *
  * What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{"$route": "<parameter>"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. Phase 2 adds the kinds `view` and `external`.
@@ -685,6 +812,251 @@ export type ClaimLinkDocument = JsonApiDocumentResourceDocument & {
     [key: string]: unknown;
   };
   [key: string]: unknown;
+};
+
+/** Source: `schemas/identity/delivery-command.v1.schema.json#/$defs/invitationAnswer`. */
+export type IdentityDeliveryCommandInvitationAnswer = {
+  data: {
+    type: "user-invitations";
+    id: string;
+    attributes: {
+      state: "PENDING";
+      expiresAt: string;
+    };
+  };
+  jsonapi?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+  links?: Record<string, unknown>;
+};
+
+/** Source: `schemas/identity/delivery-command.v1.schema.json#/$defs/resetAnswer`. */
+export type IdentityDeliveryCommandResetAnswer = {
+  data: {
+    type: "admin-password-resets";
+    id: string;
+    attributes: {
+      state: "PENDING";
+      expiresAt: string;
+    };
+  };
+  jsonapi?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+  links?: Record<string, unknown>;
+};
+
+/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/admissionRequest`. */
+export type IdentitySecurityAdmissionRequest = {
+  schemaVersion: 1;
+  requestId: string;
+  actor: {
+    tenantId: string;
+    userId: string;
+    credentialKind: "OIDC";
+  };
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK";
+  target: {
+    tenantId: string;
+    resource: ({
+      kind: "USER";
+      userId: string;
+    } | {
+      kind: "DELIVERY_WORK";
+      workId: string;
+    });
+  };
+} & unknown;
+
+/**
+ * All facts required. Core checks usable current14 bundle against locked authoritative revision. Identity checks exact echo and fresh DB-clock expiry (maximum30s and no later than request deadline); no raw-principal/default-false fallback.
+ *
+ * Source: `schemas/internal/identity-security.v1.schema.json#/$defs/admission`.
+ */
+export type IdentitySecurityAdmission = {
+  schemaVersion: 1;
+  requestId: string;
+  actor: {
+    tenantId: string;
+    userId: string;
+    credentialKind: "OIDC";
+  };
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK";
+  target: {
+    tenantId: string;
+    resource: ({
+      kind: "USER";
+      userId: string;
+    } | {
+      kind: "DELIVERY_WORK";
+      workId: string;
+    });
+  };
+  admissionId: string;
+  admittedAt: string;
+  expiresAt: string;
+  caller: {
+    tenantActive: true;
+    userActiveInternal: true;
+    profileId: string;
+    manageUsers: boolean;
+    platformAdmin: boolean;
+    coordination: {
+      incarnation: string;
+      revision: string;
+    };
+    authorization: {
+      revision: string;
+      inputHash: string;
+    };
+  };
+} & unknown;
+
+/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/subjectRequest`. */
+export type IdentitySecuritySubjectRequest = {
+  schemaVersion: 1;
+  requestId: string;
+  tenantId: string;
+  userId: string;
+};
+
+/**
+ * Strict privileged target observation, not caller authority. Required generation/protection facts must never default. Revalidate under final same-connection guards; maximum30s fresh DB-clock expiry.
+ *
+ * Source: `schemas/internal/identity-security.v1.schema.json#/$defs/subjectObservation`.
+ */
+export type IdentitySecuritySubjectObservation = {
+  schemaVersion: 1;
+  requestId: string;
+  tenantId: string;
+  userId: string;
+  coordination: {
+    incarnation: string;
+    revision: string;
+  };
+  /** Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash. */
+  subjectGeneration: string;
+  platformAdmin: boolean;
+  observedAt: string;
+  expiresAt: string;
+};
+
+/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/coordination`. */
+export type IdentitySecurityCoordination = {
+  incarnation: string;
+  revision: string;
+};
+
+/**
+ * Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash.
+ *
+ * Source: `schemas/internal/identity-security.v1.schema.json#/$defs/subjectGeneration`.
+ */
+export type IdentitySecuritySubjectGeneration = string;
+
+/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/policySource`. */
+export type IdentitySecurityPolicySource = ({
+  kind: "TENANT";
+  id: string;
+  etag: string;
+} | {
+  kind: "TIER";
+  id: string;
+  etag: string;
+  scopeId: string;
+} | {
+  kind: "PLATFORM";
+  id: string;
+  etag: string;
+} | {
+  kind: "PACKAGED_DEFAULT";
+  key: string;
+  catalogVersion: string;
+  definitionHash: string;
+  value: unknown;
+});
+
+/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/automaticPolicySource`. */
+export type IdentitySecurityAutomaticPolicySource = ({
+  kind: "TENANT";
+  id: string;
+  etag: string;
+} | {
+  kind: "PLATFORM";
+  id: string;
+  etag: string;
+} | {
+  kind: "PACKAGED_DEFAULT";
+  key: string;
+  catalogVersion: string;
+  definitionHash: string;
+  value: true;
+} | {
+  kind: "FIRST_ADMIN_INDEPENDENT";
+  policyVersion: 1;
+  value: true;
+});
+
+/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/automaticPolicyRequest`. */
+export type IdentitySecurityAutomaticPolicyRequest = {
+  schemaVersion: 1;
+  requestId: string;
+  tenantId: string;
+  origin: "RUNTIME_USER" | "RUNTIME_FIRST_ADMIN";
+};
+
+/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/automaticPolicyObservation`. */
+export type IdentitySecurityAutomaticPolicyObservation = {
+  schemaVersion: 1;
+  requestId: string;
+  tenantId: string;
+  origin: "RUNTIME_USER" | "RUNTIME_FIRST_ADMIN";
+  value: boolean;
+  source: IdentitySecurityAutomaticPolicySource;
+  observedAt: string;
+  expiresAt: string;
+};
+
+/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/passwordPolicyRequest`. */
+export type IdentitySecurityPasswordPolicyRequest = {
+  schemaVersion: 1;
+  requestId: string;
+  tenantId: string;
+};
+
+/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/passwordPolicyObservation`. */
+export type IdentitySecurityPasswordPolicyObservation = {
+  schemaVersion: 1;
+  requestId: string;
+  tenantId: string;
+  values: {
+    "identity.password.min-length": number;
+    "identity.password.max-length": number;
+    "identity.password.dictionary-check": boolean;
+    "identity.password.personal-data-check": boolean;
+    "identity.password.argon2": {
+      memoryKib: number;
+      iterations: number;
+      parallelism: number;
+    };
+  };
+  sources: {
+    "identity.password.min-length": IdentitySecurityPolicySource;
+    "identity.password.max-length": IdentitySecurityPolicySource;
+    "identity.password.dictionary-check": IdentitySecurityPolicySource;
+    "identity.password.personal-data-check": IdentitySecurityPolicySource;
+    "identity.password.argon2": ({
+      kind: "PLATFORM";
+      id: string;
+      etag: string;
+    } | {
+      kind: "PACKAGED_DEFAULT";
+      key: string;
+      catalogVersion: string;
+      definitionHash: string;
+      value: unknown;
+    });
+  };
+  observedAt: string;
+  expiresAt: string;
 };
 
 /**

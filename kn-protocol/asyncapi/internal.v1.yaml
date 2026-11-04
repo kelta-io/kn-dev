@@ -140,7 +140,35 @@ channels:
     messages:
       notifyEmailQueued:
         $ref: '#/components/messages/notifyEmailQueued'
+  identityInvitationRequested:
+    address: kn.identity.invitation-requested.{tenantId}
+    description: Private KN_IDENTITY_WORK file-backed work queue; tenant header, envelope and payload must agree. Transactional outbox only.
+    parameters:
+      tenantId:
+        description: Target tenant UUID.
+    messages:
+      identityInvitationRequested:
+        $ref: "#/components/messages/identityInvitationRequested"
+  identityDeliveryRequested:
+    address: kn.identity.delivery-requested.{tenantId}
+    description: Private KN_IDENTITY_WORK file-backed work queue; tenant header, envelope and payload must agree. Transactional outbox only.
+    parameters:
+      tenantId:
+        description: Target tenant UUID.
+    messages:
+      identityDeliveryRequested:
+        $ref: "#/components/messages/identityDeliveryRequested"
 operations:
+  publishIdentityInvitationRequested:
+    action: send
+    channel:
+      $ref: "#/channels/identityInvitationRequested"
+    description: kn-core transactional outbox relay; no credentials or message content.
+  publishIdentityDeliveryRequested:
+    action: send
+    channel:
+      $ref: "#/channels/identityDeliveryRequested"
+    description: kn-identity transactional outbox relay; no credentials or message content.
   publishNotifyEmailQueued:
     action: send
     channel:
@@ -219,6 +247,28 @@ components:
           tracestate:
             type: string
   messages:
+    identityInvitationRequested:
+      name: identityInvitationRequested
+      title: identity.invitation-requested
+      traits:
+        - $ref: "#/components/messageTraits/outbox"
+      payload:
+        allOf:
+          - $ref: "../schemas/events/platform-event.v1.schema.json"
+          - properties:
+              payload:
+                $ref: "../schemas/events/identity-invitation-requested.v1.schema.json"
+    identityDeliveryRequested:
+      name: identityDeliveryRequested
+      title: identity.delivery-requested
+      traits:
+        - $ref: "#/components/messageTraits/outbox"
+      payload:
+        allOf:
+          - $ref: "../schemas/events/platform-event.v1.schema.json"
+          - properties:
+              payload:
+                $ref: "../schemas/events/identity-delivery-requested.v1.schema.json"
     notifyEmailQueued:
       name: notifyEmailQueued
       title: kn.notify.email.queued

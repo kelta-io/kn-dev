@@ -33,6 +33,60 @@
       ],
       "cors": "upstream",
       "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.user-invitations",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/user-invitations",
+      "methods": [
+        "POST",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity",
+      "tags": [
+        "credential-issuance"
+      ]
+    },
+    {
+      "id": "identity.admin-password-resets",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/admin-password-resets",
+      "methods": [
+        "POST",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity",
+      "tags": [
+        "credential-issuance"
+      ]
+    },
+    {
+      "id": "identity.user-delivery-work",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/user-delivery-work/*",
+      "methods": [
+        "GET",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity"
     }
   ]
 }

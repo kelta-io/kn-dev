@@ -1,16 +1,16 @@
-# kn-identity's authenticated route (spec p1/09a → Claim links): minting a claim link. The edge
-# checks the bearer (spec 10) and adds `sub` and `amr` to the `Kn-Assertion`. Paths are relative
-# to the issuer base, as in oidc.yaml. A JSON:API route on the issuer base (spec p2/40 D1): it
-# follows the rule of `/api/**` in full (`x-kn-jsonapi: true`, checked by scripts/jsonapi-lint.mjs).
 openapi: 3.1.0
 info:
   title: Kelta Next identity admin
   version: 1.0.0
-  description: |
-    A platform admin mints links for any tenant's users; a caller with `MANAGE_USERS` for its
-    own tenant's users. The target must be `ACTIVE`, not a `SERVICE` user, and without a
-    credential; a grant holder's link only by a platform admin. Documents are
+  description: 'A platform admin mints links for any tenant''s users; a caller with `MANAGE_USERS` for its
+
+    own tenant''s users. The target must be `ACTIVE`, not a `SERVICE` user, and without a
+
+    credential; a grant holder''s link only by a platform admin. Documents are
+
     `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+
+    '
 paths:
   /{slug}/claim-links:
     post:
@@ -18,80 +18,312 @@ paths:
       x-kn-jsonapi: true
       x-kn-caller: admin
       x-kn-no-location: The link is shown once and has no read URL (spec p2/40 A23).
-      description: |
-        `data.type` must be `claim-links` (`409` `TYPE_CONFLICT`); a `data.id` is `403`
+      description: '`data.type` must be `claim-links` (`409` `TYPE_CONFLICT`); a `data.id` is `403`
+
         `CLIENT_ID_UNSUPPORTED` (spec p2/40 rule 6).
+
+        '
       parameters:
-        - name: slug
-          in: path
-          required: true
-          schema: { type: string }
-      security: [{ bearer: [] }]
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      security:
+      - bearer: []
       requestBody:
         required: true
         content:
           application/vnd.api+json:
             schema:
               type: object
-              required: [data]
+              required:
+              - data
               properties:
                 data:
                   type: object
-                  required: [type, attributes]
+                  required:
+                  - type
+                  - attributes
                   properties:
-                    type: { const: claim-links }
+                    type:
+                      const: claim-links
                     attributes:
                       type: object
-                      required: [userId]
+                      required:
+                      - userId
                       properties:
-                        userId: { type: string, format: uuid }
-                        tenantId: { type: string, format: uuid, description: "The target's tenant; defaults to the URL's tenant." }
+                        userId:
+                          type: string
+                          format: uuid
+                        tenantId:
+                          type: string
+                          format: uuid
+                          description: The target's tenant; defaults to the URL's tenant.
       responses:
         '201':
-          description: 'The link (`Cache-Control: no-store`). `url` is the only place the token appears; it is never logged.'
+          description: 'The link (`Cache-Control: no-store`). `url` is the only place the token appears; it is never
+            logged.'
           headers:
             Cache-Control:
-              schema: { const: no-store }
+              schema:
+                const: no-store
           content:
             application/vnd.api+json:
               schema:
                 allOf:
-                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
-                  - $ref: '#/components/schemas/ClaimLinkData'
-        '400': { $ref: '#/components/responses/Error', description: A malformed body. }
-        '401': { $ref: '#/components/responses/Error', description: No authenticated caller. }
-        '403': { $ref: '#/components/responses/Error', description: The caller may not mint for the target. }
-        '404': { $ref: '#/components/responses/Error', description: Unknown target user or tenant. }
-        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
-        '409': { $ref: '#/components/responses/Error', description: '`CONFLICT`: a concurrent mint won twice, or the user has a credential; `TYPE_CONFLICT`.' }
-        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
-        '503': { $ref: '#/components/responses/Error', description: Core or the database is unavailable. }
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: '#/components/schemas/ClaimLinkData'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: A malformed body.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: The caller may not mint for the target.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: Unknown target user or tenant.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: '#/components/responses/Error'
+          description: '`CONFLICT`: a concurrent mint won twice, or the user has a credential; `TYPE_CONFLICT`.'
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Core or the database is unavailable.
+  /{slug}/user-invitations:
+    post:
+      operationId: requestUserInvitation
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      description: P2/17. Current OIDC manager/platform admission, no PAT credential issuance. JSON:API202 queues
+        a sealed intent, not confirmation of mail. No recipient/origin/purpose override; no token/URL response.
+        CLIENT_ID_UNSUPPORTED for supplied data.id.
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/identity/delivery-command.v1.schema.json#/$defs/invitationRequest
+      responses:
+        '202':
+          description: Committed intent, Cache-Control:no-store; reset also commits immediate forced-change and
+            session/refresh revocation.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/identity/delivery-command.v1.schema.json#/$defs/invitationAnswer
+        '400':
+          $ref: '#/components/responses/Error'
+          description: Malformed body/query or ineligible target.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: Missing or invalid authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Denied current authority/PAT; before target disclosure.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: Authorized missing target/work.
+        '406':
+          $ref: '#/components/responses/Error'
+          description: Unacceptable JSON:API media type.
+        '409':
+          $ref: '#/components/responses/Error'
+          description: TYPE_CONFLICT or credential eligibility conflict.
+        '415':
+          $ref: '#/components/responses/Error'
+          description: Unsupported JSON:API media type.
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Current authority, target facts or dependency unavailable.
+  /{slug}/admin-password-resets:
+    post:
+      operationId: requestAdminPasswordReset
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      description: P2/17. Current OIDC manager/platform admission, no PAT credential issuance. JSON:API202 queues
+        a sealed intent, not confirmation of mail. No recipient/origin/purpose override; no token/URL response.
+        CLIENT_ID_UNSUPPORTED for supplied data.id.
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/identity/delivery-command.v1.schema.json#/$defs/resetRequest
+      responses:
+        '202':
+          description: Committed intent, Cache-Control:no-store; reset also commits immediate forced-change and
+            session/refresh revocation.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/identity/delivery-command.v1.schema.json#/$defs/resetAnswer
+        '400':
+          $ref: '#/components/responses/Error'
+          description: Malformed body/query or ineligible target.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: Missing or invalid authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Denied current authority/PAT; before target disclosure.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: Authorized missing target/work.
+        '406':
+          $ref: '#/components/responses/Error'
+          description: Unacceptable JSON:API media type.
+        '409':
+          $ref: '#/components/responses/Error'
+          description: TYPE_CONFLICT or credential eligibility conflict.
+        '415':
+          $ref: '#/components/responses/Error'
+          description: Unsupported JSON:API media type.
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Current authority, target facts or dependency unavailable.
+  /{slug}/user-delivery-work/{operationId}:
+    get:
+      operationId: getUserDeliveryWork
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      description: Authenticated OIDC-only read, not credential issuance. Coarse current caller/tenant admission
+        before lookup; stronger protected-target check before projection. Unknown query keys/duplicates400; malformed/unknown
+        work404 only after admission. GET never advances work.
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: operationId
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Noncanonical/malformed IDs return authorized404.
+      - name: tenantId
+        in: query
+        schema:
+          type: string
+          format: uuid
+          not:
+            const: 00000000-0000-0000-0000-000000000000
+        description: Target tenant; defaults to caller issuer tenant. Foreign target requires platform authority.
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: Actual committed secret-free work projection; no-store.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/identity/user-delivery-work.v1.schema.json
+        '400':
+          $ref: '#/components/responses/Error'
+          description: Malformed body/query or ineligible target.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: Missing or invalid authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Denied current authority/PAT; before target disclosure.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: Authorized missing target/work.
+        '406':
+          $ref: '#/components/responses/Error'
+          description: Unacceptable JSON:API media type.
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Current authority, target facts or dependency unavailable.
 components:
   responses:
     Error:
       description: The JSON:API error document (codes in `errors.yaml`).
       content:
         application/vnd.api+json:
-          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+          schema:
+            $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
   schemas:
     ClaimLinkData:
       type: object
-      required: [data]
+      required:
+      - data
       properties:
         data:
           type: object
-          required: [type, id, attributes]
+          required:
+          - type
+          - id
+          - attributes
           properties:
-            type: { const: claim-links }
-            id: { type: string, format: uuid }
+            type:
+              const: claim-links
+            id:
+              type: string
+              format: uuid
             attributes:
               type: object
-              required: [tenantId, userId, url, expiresAt]
+              required:
+              - tenantId
+              - userId
+              - url
+              - expiresAt
               properties:
-                tenantId: { type: string, format: uuid }
-                userId: { type: string, format: uuid }
-                url: { type: string, format: uri, description: '`{I}/claim#<token>`.' }
-                expiresAt: { type: string, format: date-time }
+                tenantId:
+                  type: string
+                  format: uuid
+                userId:
+                  type: string
+                  format: uuid
+                url:
+                  type: string
+                  format: uri
+                  description: '`{I}/claim#<token>`.'
+                expiresAt:
+                  type: string
+                  format: date-time
   securitySchemes:
     bearer:
       type: http

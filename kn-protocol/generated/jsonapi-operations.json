@@ -1029,6 +1029,19 @@
     {
       "server": "{issuer}",
       "method": "POST",
+      "path": "/{slug}/admin-password-resets",
+      "operationId": "requestAdminPasswordReset",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/identity/admin.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
       "path": "/{slug}/auth/password/change",
       "operationId": "changePassword",
       "caller": "member",
@@ -1053,6 +1066,37 @@
       "success": 201,
       "file": "openapi/identity/admin.yaml",
       "noLocation": "The link is shown once and has no read URL (spec p2/40 A23)."
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/user-delivery-work/{operationId}",
+      "operationId": "getUserDeliveryWork",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [
+        {
+          "name": "tenantId",
+          "required": false
+        }
+      ],
+      "success": 200,
+      "file": "openapi/identity/admin.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/user-invitations",
+      "operationId": "requestUserInvitation",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/identity/admin.yaml"
     }
   ]
 }

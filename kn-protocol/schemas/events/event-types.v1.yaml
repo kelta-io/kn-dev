@@ -373,3 +373,27 @@ eventTypes:
     audit: false
     since: p2/07
     examples: [examples/notify-email-queued.json]
+  - eventType: identity.invitation-requested
+    displayName: "identityInvitationRequested"
+    description: "Private durable identity work; no credentials or email content."
+    category: identity
+    payload: identity-invitation-requested.v1.schema.json
+    subject: kn.identity.invitation-requested.<tenantId>
+    stream: KN_IDENTITY_WORK
+    scope: tenant
+    producers: ["kn-core"]
+    audit: false
+    since: p2/17
+    examples: [examples/identity.invitation-requested.json]
+  - eventType: identity.delivery-requested
+    displayName: "identityDeliveryRequested"
+    description: "Private durable identity work; no credentials or email content."
+    category: identity
+    payload: identity-delivery-requested.v1.schema.json
+    subject: kn.identity.delivery-requested.<tenantId>
+    stream: KN_IDENTITY_WORK
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: false
+    since: p2/17
+    examples: [examples/identity.delivery-requested.json]

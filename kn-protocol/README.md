@@ -189,3 +189,8 @@ storage semantics. Generated schema copies are consumed from the actual producer
 edited by hand. Standalone validation registers only each compound document's embedded `$id`
 resources before compiling, so recursive setting schemas retain their full validation without
 recursive resolver expansion or external schema fetches.
+
+P2/17 invitation/reset contracts are published in `schemas/identity`,
+`schemas/internal/identity-security.v1.schema.json` and `openapi/internal/identity-security.yaml`.
+Their runtime implementation and deployed acceptance are tracked separately in kn-dev;
+contract validation does not establish mail delivery or Phase 2 completion.

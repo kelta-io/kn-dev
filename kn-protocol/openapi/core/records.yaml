@@ -100,6 +100,10 @@ paths:
         relationship; as an attribute it answers `400` at `/data/attributes/<f>` (`<f> is a
         relationship`). The answer is the stored record, never the request echoed back. A
         committed create publishes `record.created`.
+        P2/17 runtime `users` creation additionally requires `data.meta.identityWork`,
+        validating against `schemas/identity/work-reference.v1.schema.json`. It identifies
+        committed work even when automatic delivery is suppressed; it contains no credential.
+        Ordinary GETs and offline bootstrap do not require this creation-only receipt.
       requestBody: { $ref: '#/components/requestBodies/Create' }
       responses:
         '201': { $ref: '#/components/responses/Created' }

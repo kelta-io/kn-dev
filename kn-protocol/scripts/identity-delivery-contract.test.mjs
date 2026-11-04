@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import Ajv from 'ajv/dist/2020.js'
+import addFormats from 'ajv-formats'
+const read = p => JSON.parse(readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'))
+const ajv = new Ajv({strict: false}); addFormats(ajv)
+const security = read('schemas/internal/identity-security.v1.schema.json'); ajv.addSchema(security, 'security')
+const validate = name => ajv.compile({$ref:`security#/$defs/${name}`})
+const uuid = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c3003'
+test('admission binds action to resource and rejects PAT or omitted caller identity', () => {
+ const check=validate('admissionRequest')
+ const req={schemaVersion:1,requestId:uuid,actor:{tenantId:uuid,userId:uuid,credentialKind:'OIDC'},action:'ADMIN_RESET',target:{tenantId:uuid,resource:{kind:'USER',userId:uuid}}}
+ assert.equal(check(req),true,JSON.stringify(check.errors))
+ for(const actor of [{...req.actor,credentialKind:'PAT'},{tenantId:uuid,credentialKind:'OIDC'}])assert.equal(check({...req,actor}),false)
+ assert.equal(check({...req,action:'VIEW_DELIVERY_WORK'}),false)
+ assert.equal(check({...req,action:'VIEW_DELIVERY_WORK',target:{tenantId:uuid,resource:{kind:'DELIVERY_WORK',workId:uuid}}}),true)
+ assert.equal(check({...req,permissions:['MANAGE_USERS']}),false)
+})
+test('coordination revision is canonical positive PostgreSQL bigint',()=>{
+ const check=validate('coordination')
+ for(const revision of ['1','9223372036854775807'])assert.equal(check({incarnation:uuid,revision}),true)
+ for(const revision of ['0','01','-1','9223372036854775808',1])assert.equal(check({incarnation:uuid,revision}),false)
+})
+test('automatic policy forbids tier sources while password policy preserves them',()=>{
+ const tier={kind:'TIER',scopeId:uuid,id:uuid,etag:'"1"'}
+ assert.equal(validate('policySource')(tier),true)
+ assert.equal(validate('automaticPolicySource')(tier),false)
+ assert.equal(validate('automaticPolicySource')({kind:'FIRST_ADMIN_INDEPENDENT',policyVersion:1,value:true}),true)
+ assert.equal(validate('automaticPolicySource')({kind:'FIRST_ADMIN_INDEPENDENT',policyVersion:1,value:false}),false)
+ assert.equal(validate('policySource')({kind:'TENANT',id:uuid}),false)
+})
+test('private identity work events exclude credentials, recipients and mail content',()=>{
+ for(const name of ['identity.invitation-requested','identity.delivery-requested']){
+  const example=read(`schemas/events/examples/${name}.json`).payload
+  const check=ajv.compile(read(`schemas/events/${name.replace('.','-')}.v1.schema.json`))
+  assert.equal(check(example),true,JSON.stringify(check.errors))
+  for(const field of ['token','email','actionUrl','html','password'])assert.equal(check({...example,[field]:'secret'}),false)
+ }
+})
