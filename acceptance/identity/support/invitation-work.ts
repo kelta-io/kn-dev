@@ -22,7 +22,7 @@ async function awaitCreationDecision(
   const deadline = Date.now() + 60_000;
   let revision = -1;
   while (Date.now() < deadline) {
-    const response: APIResponse = await request.get(reach(`${issuer}/user-delivery-work/${user.identityWorkId}`, issuer), {
+    const response: APIResponse = await request.get(reach(`${issuer}/user-delivery-work/${user.identityWorkId}${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ''}`, issuer), {
       headers: { Authorization: `Bearer ${api.token}`, Accept: 'application/vnd.api+json' },
       timeout: Math.max(1, Math.min(5000, deadline - Date.now())),
       maxRedirects: 0, failOnStatusCode: false,

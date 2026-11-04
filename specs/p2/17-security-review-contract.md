@@ -1,11 +1,13 @@
 # P2/17 security review contract and fault map
 
+**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Implementation is not Built; runtime/phase-gate validation remains pending.
+
 Draft technical recommendation, complementary to [the slice](17-invites-admin-reset.md).
-No approval, implementation or passing runtime evidence is recorded here. Review this
+Product approval is recorded above; no implementation or passing runtime evidence is recorded here. Review this
 contract and its [reviewed technical annex](17-technical-contracts.md) before publishing
 protocol schemas or starting the separate implementation session. The annex records the
-independent technical recommendation; product approval remains pending.
-Q1 (mailed reset), Q2 (ordinary default) and Q3 (first-admin auto-off) remain product decisions.
+independent technical recommendation; product choices are approved; runtime remains pending.
+The selected Q1/Q2/Q3 behaviors above are binding; alternatives are historical context only.
 
 ## Wire and persistence boundary
 
@@ -24,7 +26,7 @@ request JSON and origin labels cannot establish credential provenance. Unknown/m
 provenance fails closed and is quarantined. PAT-origin ordinary user creation and runtime
 provisioning remain ordinary authorized CRUD, but their canonical work terminates as
 SUPPRESSED_INELIGIBLE with reason PAT_ORIGIN, with no link, intent or Notify request.
-This prohibition precedes policy P and applies to either Q3 outcome. OIDC automatic creation
+This prohibition precedes policy P and also applies to approved independent first-admin sending. OIDC automatic creation
 is the positive control; offline bootstrap creates no runtime work.
 An actor may be absent only for a separately specified trusted provisioning producer; absence
 never means platform authority. No email, name, token, policy boolean or serialized principal
@@ -59,7 +61,7 @@ matching canonical work commits its decision. A later true value never replays t
 
 Caller permission admission A is separate from automatic policy P and target fence B.
 Explicit commands require A and ignore the automatic switch. First-admin processing must
-record the selected Q3 policy once approved; neither transport nor tests decide it implicitly.
+record the approved independent first-admin policy; ordinary false never suppresses eligible trusted first-admin work.
 The policy used for new-password validation is likewise target-bound and bounded across
 hashing; tightening after admission follows the explicitly reviewed admission semantics.
 Expiry at B and redemption uses a fresh database clock after locks, never transaction-start
@@ -135,20 +137,15 @@ execution belongs to the separate implementation's pre-merge and phase-gate vali
 not a circular prerequisite that the unimplemented design already run. The same distinction
 applies to other new fault adapters. Proposed tests and compilation are not runtime proof. Do not mark the spec approved, implement runtime or merge the draft from this annex.
 
-## Consolidated product decision packet
+## Resolved product decision packet
 
-| Decision | Recommended choice and user outcome | Alternative and consequence |
-|---|---|---|
-| Q1 reset mail | Purpose-bound single-use ADMIN_RESET link plus immediate force-change/session revocation. A user who forgot the old password can finish the administrator-assisted reset; no anonymous recovery is added. | Guidance-only mail and existing forced-change login. Users who forgot their password still need another explicitly specified assisted credential path. |
-| Q2 ordinary auto-invite default | Seed true as a runtime tenant boolean. Eligible ordinary runtime user creation sends first access; tenant administrators can turn it off; explicit invitation remains available. | Seed false. Each tenant must enable automatic first access or explicitly invite users. Neither choice changes eligibility, failure handling or deduplication. |
-| Q3 first-admin with ordinary auto-invite false | Runtime first-admin first access is independent of the ordinary switch, because provisioning deliberately supplies a real administrator email and needs a usable first entry. Record the explicit first-admin policy/origin and one canonical work identity. | Apply ordinary false to first-admin too. Commit SUPPRESSED_AUTO_DISABLED with exact policy revision; a platform operator later explicitly invites. Provision201 still commits and returns the same canonical work reference. |
-
-These three choices are independent. Q1 alters purpose/redemption policy; Q2 selects a seeded
-setting default; Q3 selects one trusted origin's policy. Approval of scope or clean CI approves
-none of them. Both Q3 outcomes preserve offline claim-file/password bootstrap and permanent
-platform-admin grants. Ask Craig this single packet after independent security/spec review;
-record each answer explicitly before implementation and remove the unselected branch from
-acceptance expectations only then.
+Craig explicitly approved all recommended choices on2026-11-03: Q1 single-use ADMIN_RESET
+mail plus immediate force-change/session revocation; Q2 ordinary default true; Q3 eligible
+runtime first-admin invitation independent of ordinary auto-invite false. Preserve trusted
+credential provenance and PAT_ORIGIN suppression, offline bootstrap and permanent platform
+grants. The guidance-only/default-false/first-admin-suppressed alternatives are not selected.
+F08 includes a real barrier before first-admin P with ordinary false held through its exact
+positive canonical decision; no imaginary public fault endpoint or runtime pass is implied.
 
 ## Exact-source review closure and implementation gates
 
@@ -159,6 +156,6 @@ control poll the exact creation work reference; neither infers success from elap
 The [concrete technical contract](17-technical-contracts.md) now resolves strict admission,
 monotonic subject generations with the real writer matrix, and purpose/optional-link binary
 encodings with public synthetic crypto vectors. Its review recommendation supports product
-review without claiming runtime proof. The draft remains unapproved and Q1/Q2/Q3 unanswered.
+review without claiming runtime proof. Product choices are approved2026-11-03; runtime remains unimplemented.
 SDK F14/Core F15 and the complete fault map remain implementation pre-merge and phase-gate
 obligations, using actual production paths and single-connection pools.

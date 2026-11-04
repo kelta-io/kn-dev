@@ -416,7 +416,7 @@ Run each once per topology: split and all-in-one (`kn`).
 `tests/invitation-commands.spec.ts`, `tests/invitation-delivery.spec.ts` and
 `tests/admin-reset-delivery.spec.ts`, `tests/invitation-eligibility.spec.ts` and
 `tests/invitation-permissions.spec.ts` are extractor cases
-for the unapproved draft `specs/p2/17-invites-admin-reset.md`. They are tagged p2/17; typecheck
+for `specs/p2/17-invites-admin-reset.md`, approved by Craig2026-11-03 (Q1 mailed ADMIN_RESET, Q2 ordinary default true, Q3 independent first-admin; PAT-origin issuance prohibited). Runtime remains not Built. They are tagged p2/17; typecheck
 and discovery pass, but no deployed run or implementation is claimed. Do not treat this
 partial suite as complete slice acceptance or run it against an ordinary deployment.
 

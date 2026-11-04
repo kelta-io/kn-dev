@@ -1,6 +1,8 @@
 # P2/17 first-admin creation work reference and authorized progress reads
 
-Draft technical proposal for spec review, not an implemented or approved interface. Complements [17](17-invites-admin-reset.md); first-admin auto-off remains an open product policy. Publish the reviewed protocol before implementation.
+**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Implementation is not Built; runtime/phase-gate validation remains pending.
+
+Draft technical proposal for spec review, approved design, not an implemented interface. Complements [17](17-invites-admin-reset.md); first-admin invitation is approved independent of ordinary auto-off. Publish the reviewed protocol before implementation.
 
 ## Exact existing seam
 
@@ -46,9 +48,13 @@ The final exact same-tenant manager permission versus nonplatform target stronge
 
 First-admin and ordinary-create progress expose the same work type. Superseded generation and false auto-invite decisions are real committed decisions, not mailbox absence. Cross-tenant platform creator can observe the exact first-admin work through caller-issuer targeting above without credentials in the new tenant. Tenant manager sees own allowed work only; knows no secret from possessing W.
 
-## First-admin auto-off product boundary
+## Approved first-admin policy
 
-The canonical work must exist for runtime first-admin creation regardless of the selected send policy, so either product outcome remains observable and exactly deduplicated. Do NOT decide whether first-admin origin ignores false auto-invite or is suppressed by it in transport/API design. If product chooses ordinary auto-off applies, progress records SUPPRESSED_AUTO_DISABLED with exact observed false setting revision; if first-admin is intentionally independent, it records the appropriate positive decision/origin and its actual policy observation. Neither outcome gets a second UUID or a second link. The response reference is policy-neutral; a202-like pending claim is not added to provision201.
+Craig approved Q3 on2026-11-03: eligible trusted runtime first-admin work sends independently
+of ordinary auto-invite false. Commit its canonical work and independent-first-admin policy
+receipt, then one intent/Notify acceptance; never record SUPPRESSED_AUTO_DISABLED for that
+origin. PAT-origin work still terminates SUPPRESSED_INELIGIBLE/PAT_ORIGIN without an intent.
+Offline bootstrap remains excluded. Provision201 is unchanged apart from the work reference.
 
 ## Exact protocol changes to prepare after review
 
@@ -65,7 +71,7 @@ The canonical work must exist for runtime first-admin creation regardless of the
 3. Unknown/malformed/foreign work and target syntax are distinguished only as permitted above; GET changes no row/revision and cannot trigger invitation. Stale/unavailable current auth closes.
 4. One provision transaction → one canonical user-trigger identity → one Identity decision/intent → one logical Notify acceptance; duplicate broker events and overlapping first-admin/ordinary hook dispatch do not mint again. Actual Mailpit may contain at-least-once copies of that one link, never assert exactly one SMTP transmission.
 5. Provision rollback after user creation yields no event/work/mail intent; Notify outage does not block Core commit, later delivery succeeds. Offline CLI creates no runtime trigger/work/intent on initial/rerun and preserves its existing claim-file/password behavior.
-6. Each eventual first-admin auto-off decision branch gets its corresponding exact receipt/policy observation only after Craig chooses it. Do not mark the unchosen branch passing or silently hardcode the recommendation.
+6. F08 must pause first-admin processing before P, hold ordinary auto-invite false, and prove an independent-first-admin positive policy receipt and accepted canonical intent. This is an implementation barrier test, not a fabricated public fault API.
 
 
 ## Preparation refresh — 2026-11-03

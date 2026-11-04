@@ -1,8 +1,10 @@
 # P2/17 concrete Next security contracts
 
-Proposed design, not implementation or product approval. This closes the three technical
+**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Implementation is not Built; runtime/phase-gate validation remains pending.
+
+Approved design, not implementation or runtime proof. This closes the three technical
 contracts identified by the independent Next-only review. Baseline: SDK486678f,
-Cored2ebd74, Identityc322372 and Notify22582bd. Q1/Q2/Q3 remain independent product choices.
+Cored2ebd74, Identityc322372 and Notify22582bd. Q1/Q2/Q3 selected recommendations are approved2026-11-03.
 The implementer must not copy the old raw principal RPC into these boundaries.
 
 ## A: bounded current caller admission
@@ -196,8 +198,7 @@ rules remain mandatory. This is a feasible planned capability reduction, not exi
 ## Canonical sealed intent v1
 
 Closed purpose bytes:1 FIRST_PASSWORD,2 ADMIN_RESET,3 PASSWORD_CHANGED,4 ACCOUNT_LOCKED.
-ADMIN_RESET delivery/redemption is enabled only if Q1 selects the mailed-link option;
-reserving its encoding is not approval. Link is required for purposes1/2 and forbidden for3/4.
+ADMIN_RESET delivery/redemption is enabled by approved Q1. Link is required for purposes1/2 and forbidden for3/4.
 Template keys respectively are user.invite, user.password_reset, user.password_changed and
 user.account_locked; source is exactly kn-identity.
 Record linkage is `{type:"users",id:targetUserUUID}` for all four notices. Notify treats it
@@ -248,9 +249,8 @@ they neither demonstrate nonce uniqueness nor replace tamper/race/runtime tests.
 Independent Next-only security review recommends this concrete contract for product review:
 the previous strict-admission, monotonic-subject and optional-link encoding design gaps now
 have explicit proposed resolutions. No technical design blocker is deferred as an unspecified
-implementer choice. This is a recommendation for the contract, not approval or runtime proof.
-The existing P2/17 draft remains unapproved until Q1/Q2/Q3 are recorded and selected branches
-are reflected consistently in schemas/tests. A separate implementer must preserve the
+implementer choice. The contract recommendation and separate product approval above do not establish runtime proof.
+The Q1/Q2/Q3 selected behaviors are recorded above and must be reflected in schemas/tests. A separate implementer must preserve the
 extractor/implementer boundary and return for independent implementation review.
 
 Before product approval: review this wire/writer/encoding contract and public vectors,
@@ -277,4 +277,4 @@ missing fields cannot create authority, metadata incarnation/coordination cannot
 broad long-lived link stamp, grant revoke/regrant and profile away/back cannot restore a
 capability, and linkless notifications cannot manufacture a link UUID. No further technical
 design blocker was identified in this Next-only contract review. That conclusion does not
-approve Q1/Q2/Q3, protocol implementation, narrowing runtime or any release.
+approve protocol implementation, narrowing runtime or any release; product choices are separately recorded above.

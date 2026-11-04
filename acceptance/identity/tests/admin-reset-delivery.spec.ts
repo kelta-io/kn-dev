@@ -1,4 +1,4 @@
-/** P2/17 recommended administrator-assisted reset. Unapproved extractor case; not deployed evidence. */
+/** P2/17 approved Q1 administrator-assisted reset (Craig2026-11-03). Runtime case; not deployed evidence. */
 import { expect, test } from '@playwright/test';
 import {
   adminForMutation, Browser, issuerOf, newPassword, newUser, reach, redeemClaimLink,
