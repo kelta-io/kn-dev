@@ -192,7 +192,7 @@ async fn transport_snapshot(tdb: &TestDatabase, nats: &NatsServer) -> Value {
         diagnostic["natsConfigurationFailed"] = Value::Bool(true);
         return diagnostic;
     };
-    if client.wait_connected(Duration::from_secs(1)).await.is_err() {
+    if client.wait_connected(Duration::from_secs(10)).await.is_err() {
         diagnostic["natsConnectionFailed"] = Value::Bool(true);
         return diagnostic;
     }
