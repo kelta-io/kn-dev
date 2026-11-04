@@ -129,17 +129,21 @@ users never bypass read-only, protected-record or other metadata guards.
   the tenant's edge snapshot until the matching reload publishes, and a request in that window
   was a `403`: a transient internal state looked like a deny, and every suite that writes
   configuration and calls at once saw `403 Access denied`. Amended rule: before the route check,
-  an edge request whose tenant snapshot is closed **because a refresh is pending** (entry known,
-  follower ready and connected, not usable or below its minimum) waits on the publication of
+  an edge request whose tenant snapshot is closed **because a refresh is pending** (transport
+  connected and either the follower resynchronizing, that is not ready after a failed reload
+  recreated the config consumer, or the entry known and not usable or below its minimum) waits on the publication of
   that refresh, for at most the platform setting `edge.tenant-policies.refresh-wait-ms`
-  (integer 0–5000, default 1500, `0` disables the wait). It then runs the unchanged check on the
+  (integer 0–5000, default 5000, `0` disables the wait). It then runs the unchanged check on the
   published snapshot. On expiry it answers `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`
   (spec p1/10 → "A 503 means retry"), never `403` and never an allow. The wait is not a grace
   period and not a request-side fill: it fetches nothing, serves no old snapshot, and the
   decision is made only on a snapshot that is current by the rules above. Unknown tenant,
-  follower not ready, transport disconnected, missing entry and a usable snapshot keep their
-  existing answers (`403` on deny, instantly). A real deny on a current snapshot is still
-  `403`. The wait ends early when the follower is lost. The default stays below the 5 s settle
+  transport disconnected, missing entry and a usable snapshot keep their existing answers
+  (`403` on deny, instantly). A real deny on a current snapshot is still
+  `403`. The wait ends early when the transport disconnects. Milestone p2-b5: one failed reload of one
+  tenant recreates the consumer and reloads every tenant, so a tenant creation closed all admission
+  for about four seconds; that is why the wait covers a resynchronization and defaults to the settle
+  budget. The default stays below the 5 s settle
   budget, which is unchanged; the budget is not raised to hide stale grants. A reload that
   fails leaves the tenant closed until the next event, so such requests answer `503` after the
   wait, not `403`.
