@@ -7,7 +7,7 @@
  * HttpOnly refresh cookie on the issuer (review 2026-11-01, finding 2). There is no
  * direct-login token injection, and the setup writes nothing of the shell's session format.
  */
-import { test as setup } from '@playwright/test';
+import { test as setup } from '../support/ui';
 import { ADMIN, MEMBER, SIGNED_OUT, STORAGE, signInThroughForm } from '../support/ui';
 
 setup.use({ storageState: SIGNED_OUT });

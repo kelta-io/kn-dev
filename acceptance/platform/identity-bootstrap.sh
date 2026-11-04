@@ -194,7 +194,15 @@ open_links_of() {
 }
 
 # links_in <file> <slug>: the claim links for the tenant in a file, one per line.
-links_in() { grep -oE "https?://[^[:space:]]+/$2/claim#[A-Za-z0-9_-]+" "$1" | sort -u || true; }
+links_in() {
+  local links link
+  links="$(grep -oE "https?://[^[:space:]]+/$2/claim#[A-Za-z0-9_-]+" "$1" | sort -u || true)"
+  while IFS= read -r link; do
+    [[ -n "$link" ]] || continue
+    remember_secret "$link"; remember_secret "${link#*#}"
+    printf '%s\n' "$link"
+  done <<<"$links"
+}
 
 # b64url_bytes <base64url>: the decoded bytes on stdout.
 b64url_bytes() {
@@ -322,6 +330,7 @@ fi
 # --- the password variable sets a credential and is never printed
 slug_c="$(new_slug)"
 password_c="Kq7$(rand_hex 12)Zx"
+remember_secret "$password_c"
 bootstrap password notty "$slug_c" -- "KELTA_BOOTSTRAP_ADMIN_PASSWORD=$password_c"
 case_name="the password variable sets a credential and is never printed"
 hash_c="$(credential_of "$slug_c")"
@@ -344,7 +353,9 @@ else
 fi
 
 # --- a rerun changes nothing
-bootstrap rerun notty "$slug_c" -- "KELTA_BOOTSTRAP_ADMIN_PASSWORD=Other$(rand_hex 12)"
+rerun_password="Other$(rand_hex 12)"
+remember_secret "$rerun_password"
+bootstrap rerun notty "$slug_c" -- "KELTA_BOOTSTRAP_ADMIN_PASSWORD=$rerun_password"
 case_name="a rerun changes nothing"
 if ((RC != 0)); then
   fail "$case_name" "exit $RC: $(out_line)"
@@ -469,6 +480,7 @@ if [[ -z "${CONFIDENTIAL_CLIENT_ID:-}" ]]; then
 else
   COPY_OUT="$SECRET_PATH" run_kn secret tty identity-client-secret "$CONFIDENTIAL_CLIENT_ID" --out "$SECRET_PATH"
   [[ -n "$FILE" ]] && secret="$(grep -oE '[A-Za-z0-9_-]{43,}' "$FILE" | head -n 1 || true)"
+  remember_secret "$secret"
   stored="$(secret_hash_hex)"
   if ((RC != 0)); then
     fail "$case_name" "exit $RC: $(out_line)"
@@ -497,6 +509,7 @@ else
   COPY_OUT="$SECRET_PATH" run_kn secret-again notty identity-client-secret "$CONFIDENTIAL_CLIENT_ID" --out "$SECRET_PATH"
   new_secret=""
   [[ -n "$FILE" ]] && new_secret="$(grep -oE '[A-Za-z0-9_-]{43,}' "$FILE" | head -n 1 || true)"
+  remember_secret "$new_secret"
   if ((RC != 0)) || [[ -z "$new_secret" ]]; then
     fail "$case_name" "exit $RC, no new secret in the --out file"
   elif [[ "$(secret_hash_hex)" == "$old_hash" ]]; then

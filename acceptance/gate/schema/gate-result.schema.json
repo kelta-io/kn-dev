@@ -163,6 +163,14 @@
         "topology": { "$ref": "#/$defs/topology" },
         "run": { "type": "integer", "minimum": 1 },
         "passed": { "type": "boolean" },
+        "evaluationPassed": { "type": "boolean", "description": "Pure case evaluation, before actual host scanning and cleanup." },
+        "execution": {
+          "type": "object", "additionalProperties": false, "required": ["status"],
+          "properties": {
+            "status": { "enum": ["pending", "sealed"] },
+            "receipt": { "$ref": "#/$defs/executionReceipt" }
+          }
+        },
         "problems": {
           "description": "Run-level failures besides failed cases: a count other than the list's, retries allowed, a missing results file.",
           "type": "array",
@@ -198,6 +206,36 @@
         "suites": { "type": "array", "items": { "$ref": "#/$defs/suiteResult" } },
         "exclusions": { "type": "array", "items": { "$ref": "#/$defs/exclusionUse" } },
         "cases": { "type": "array", "items": { "$ref": "#/$defs/case" } }
+      }
+    },
+    "executionReceipt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema", "kind", "scope", "evaluationSha256", "checks"],
+      "properties": {
+        "schema": { "const": 1 },
+        "kind": { "const": "gate-execution-receipt" },
+        "evaluationSha256": { "$ref": "#/$defs/sha256" },
+        "scope": {
+          "type": "object", "additionalProperties": false,
+          "required": ["phase", "topology", "run", "distribution", "commits", "workflow", "list"],
+          "properties": {
+            "phase": { "type": "integer", "minimum": 1 },
+            "topology": { "$ref": "#/$defs/topology" },
+            "run": { "type": "integer", "minimum": 1 },
+            "distribution": { "$ref": "#/$defs/distribution" },
+            "commits": { "$ref": "#/$defs/commits" },
+            "workflow": { "$ref": "#/$defs/workflow" },
+            "list": { "$ref": "#/$defs/run/properties/list" }
+          }
+        },
+        "checks": {
+          "type": "object", "additionalProperties": false,
+          "required": ["fixtures", "digests", "secretScan", "cleanup"],
+          "properties": {
+            "fixtures": { "type": "boolean" }, "digests": { "type": "boolean" },
+            "secretScan": { "type": "boolean" }, "cleanup": { "type": "boolean" }
+          }
+        }
       }
     },
     "topologyResult": {

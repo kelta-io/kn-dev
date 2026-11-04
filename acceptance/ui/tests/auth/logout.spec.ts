@@ -67,7 +67,7 @@ test.describe('Logout', () => {
     test.skip(!slicesBuilt('07'), runsWhen('07'));
     test.setTimeout(120_000);
     const { issuer, endSession } = await issuerOf(request);
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     const id = await data.createRecord(collection, { title: 'Opened before sign-out' });
     await signInThroughForm(page, ADMIN);
     await page.goto(tenantPath(`/app/o/${collection.name}/${id}`));

@@ -1,3 +1,4 @@
+import { waitForOwnedDefinition } from '../../support/owned-definition';
 /**
  * P1.07 — shared environment and helpers for the collection and field specs in ../tests (spec:
  * kn-dev/specs/p1/07-collections-fields.md, reviewed 2026-11-01). Not a test file.
@@ -28,6 +29,8 @@
  *                      field is writable at once` makes (default 20).
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from './slices';
 import {
   admin,
   call,
@@ -161,6 +164,8 @@ export interface FieldInput {
 }
 
 export interface UserCollection {
+  /** Only the exact optional fixture grant made for this collection. */
+  readonly recordAccessGrant?: string;
   readonly id: string;
   readonly name: string;
   /** Field name to field id, for the fields this helper created. */
@@ -226,9 +231,13 @@ export async function waitForFields(
   client: Client,
   collection: string,
   names: readonly string[],
+  recordRoute = true,
 ): Promise<void> {
-  await eventually(`record route /api/${collection}`, async () => {
+  if (recordRoute) await eventually(`record route /api/${collection}`, async () => {
     return (await call(request, client, 'GET', `/api/${collection}?page[size]=1`)).status === 200;
+  });
+  if (!recordRoute && names.length === 0) await eventually(`definition metadata ${collection}`, async () => {
+    return (await call(request, client, 'GET', `/api/collection-definitions/${collection}`)).status === 200;
   });
   if (names.length > 0) {
     await eventually(`schema of ${collection} lists ${names.join(', ')}`, async () => {
@@ -248,24 +257,38 @@ export async function createUserCollection(
   client: Client,
   fields: readonly FieldInput[] = [],
   attributes: Record<string, unknown> = {},
+  options: { readonly recordAccess?: RecordAccess; readonly deferRecordRouteUntilAuthorized?: boolean } = {},
 ): Promise<UserCollection> {
   const name = typeof attributes.name === 'string' ? attributes.name : uniqueName();
   const created = await postCollection(request, client, { name, displayName: `Acc ${name}`, ...attributes });
   expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
   const id = resourceOf(created).id;
+  const getDefinition = (path: string, timeout: number) => call(request, client, 'GET', path, undefined, {}, timeout);
+  await waitForOwnedDefinition(getDefinition, { id, name });
+  const recordAccessGrant = await grantOwnedRecordAccess((method, path, body) => call(request, client, method, path, body), eventually, sliceBuilt('p2/14'), {id,name}, options.recordAccess);
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {
     const added = await postField(request, client, id, field);
     expect(added.status, `create field ${field.name}: ${show(added)}`).toBe(201);
     fieldIds[field.name] = resourceOf(added).id;
+    await waitForOwnedDefinition(getDefinition, { id, name }, fieldIds);
   }
-  await waitForFields(request, client, name, fields.map((field) => field.name));
-  return { id, name, fieldIds };
+  await waitForFields(request, client, name, fields.map((field) => field.name), !(sliceBuilt('p2/14') && options.deferRecordRouteUntilAuthorized));
+  return { id, name, fieldIds, ...(recordAccessGrant === undefined ? {} : {recordAccessGrant}) };
 }
 
 /** Deletes a collection with `?confirmDestructive=true`; any status is accepted (cleanup). */
-export function deleteCollection(request: APIRequestContext, client: Client, id: string): Promise<ApiResult> {
-  return call(request, client, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+export async function deleteCollection(request: APIRequestContext, client: Client, collection: string | UserCollection): Promise<ApiResult> {
+  const id = typeof collection === 'string' ? collection : collection.id;
+  const recordAccessGrant = typeof collection === 'string' ? undefined : collection.recordAccessGrant;
+  let cleanup: unknown;
+  if (recordAccessGrant !== undefined) {
+    try { await releaseOwnedRecordAccess((method, path, body) => call(request, client, method, path, body), eventually, recordAccessGrant); }
+    catch (failure) { cleanup = failure; }
+  }
+  const result = await call(request, client, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+  if (cleanup !== undefined) throw cleanup;
+  return result;
 }
 
 /** The attributes of a `collection-definitions` answer (`{}` when there is no resource). */

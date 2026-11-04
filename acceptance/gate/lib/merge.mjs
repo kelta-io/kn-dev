@@ -8,6 +8,7 @@
 // same hash and tests commit, and none of those runs'
 // exclusions waits for approval. The jobs may come from different attempts: a split-only failure
 // reruns only split.
+import { checkExecution } from "./execution.mjs";
 import { InputError, schemaValidator } from "./list.mjs";
 import { readJson } from "./run.mjs";
 import { isDeepStrictEqual } from "node:util";
@@ -25,6 +26,7 @@ export function runsFrom(files) {
     for (const run of found) {
       const problems = validateRun(run);
       if (problems.length > 0) throw new InputError(`${file}: a run breaks the schema: ${problems.join("; ")}`);
+      checkExecution(run);
       runs.push(run);
     }
   }
@@ -70,6 +72,13 @@ function jobsOf(runs) {
 
 /** Merges run verdicts into a gate result. `topologies` are the ones the gate needs. */
 export function merge(runs, topologies, now = new Date()) {
+  const result = mergeEvaluations(runs, topologies, now);
+  for (const run of runs) checkExecution(run);
+  return result;
+}
+
+/** Shared pure evaluator. Milestone callers verify their own distinct execution receipts. */
+export function mergeEvaluations(runs, topologies, now = new Date()) {
   if (runs.length === 0) throw new InputError("no run verdicts to merge");
   const phases = new Set(runs.map((r) => r.phase));
   if (phases.size !== 1) throw new InputError(`the verdicts are of different phases (${[...phases].join(", ")})`);

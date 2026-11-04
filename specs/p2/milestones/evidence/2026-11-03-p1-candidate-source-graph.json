@@ -1,0 +1,71 @@
+{
+  "kind": "source-graph-only",
+  "distribution": "distribution.yaml",
+  "problems": [],
+  "libraries": {
+    "kn-sdk-rust": {
+      "repo": "kelta-io/kn-sdk-rust",
+      "commit": "86e99970f0ece432d302ea4beba062ccc49905c5",
+      "tag": "v0.14.0"
+    },
+    "pingora": {
+      "repo": "kelta-io/pingora",
+      "commit": "4d4b4943eb51b1ec0f19ad93c280b8f22c83b9cf",
+      "tag": "0.9.0-kn.4"
+    },
+    "kn-sdk-web": {
+      "repo": "kelta-io/kn-sdk-web",
+      "commit": "349d5bb02469145aa13fb2584cac85fd1405ce93",
+      "tag": "v0.3.0"
+    }
+  },
+  "cargoSourceIdentities": {
+    "kelta-io/kn-core": [
+      {
+        "repo": "kelta-io/kn-core",
+        "url": "https://github.com/kelta-io/kn-core",
+        "kind": "tag",
+        "ref": "v0.24.0",
+        "commit": "c7a17d8e0ceb4122d86768f9696f42c76160629d"
+      }
+    ],
+    "kelta-io/kn-edge": [
+      {
+        "repo": "kelta-io/kn-edge",
+        "url": "https://github.com/kelta-io/kn-edge",
+        "kind": "tag",
+        "ref": "v0.2.0",
+        "commit": "0f77010ef495800dc92749135f07ab24e8497e4e"
+      }
+    ],
+    "kelta-io/kn-identity": [
+      {
+        "repo": "kelta-io/kn-identity",
+        "url": "https://github.com/kelta-io/kn-identity",
+        "kind": "tag",
+        "ref": "v0.5.2",
+        "commit": "1e1f357cea73a3a0b0aaf4ca59abcd921f4ebd30"
+      }
+    ],
+    "kelta-io/kn-sdk-rust": [
+      {
+        "repo": "kelta-io/kn-sdk-rust",
+        "url": "https://github.com/kelta-io/kn-sdk-rust",
+        "kind": "tag",
+        "ref": "v0.14.0",
+        "commit": "86e99970f0ece432d302ea4beba062ccc49905c5"
+      }
+    ],
+    "kelta-io/pingora": [
+      {
+        "repo": "kelta-io/pingora",
+        "url": "https://github.com/kelta-io/pingora",
+        "kind": "tag",
+        "ref": "0.9.0-kn.4",
+        "commit": "4d4b4943eb51b1ec0f19ad93c280b8f22c83b9cf"
+      }
+    ]
+  },
+  "distributionCheckoutCommit": "503ab8573159c1b56471bf7c56f3fbcb6488e3ce",
+  "distributionSha256": "e033acf0471342664125e7b5016c85ed141bf4b59916448e4c249ac9cf79148e"
+}

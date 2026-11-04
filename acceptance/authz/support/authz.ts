@@ -1,3 +1,4 @@
+import { credentialText, registerGeneratedSecret, credentialRequest } from '../../support/credential-results';
 /**
  * P2.04 — shared environment and helpers for the authorization specs in ../tests (spec:
  * kn-dev/specs/p2/04-profiles-permissions.md). Not a test file. Slices p2/14, p2/24 and p2/25
@@ -93,13 +94,13 @@ export async function call(
   if (body !== undefined) {
     headers['Content-Type'] = 'application/vnd.api+json';
   }
-  const response = await request.fetch(`${client.base}${path}`, {
+  const response = await credentialRequest(`${client.base}${path}`, () => request.fetch(`${client.base}${path}`, {
     method,
     headers,
     data: body === undefined ? undefined : JSON.stringify(body),
     failOnStatusCode: false,
-  });
-  const text = await response.text();
+  }), method);
+  const text = await credentialText(response);
   let parsed: unknown = {};
   if (text.trim() !== '') {
     try {
@@ -468,7 +469,7 @@ function attribute(tag: string, name: string): string | null {
 
 /** Gives user `userId` a password through a claim link the admin mints, as a browser does. Never prints the link. */
 async function claim(playwright: PlaywrightWorkerArgs['playwright'], request: APIRequestContext, userId: string): Promise<string> {
-  const minted = await request.post(`${needIssuerBase()}/${tenantSlug()}/claim-links`, {
+  const minted = await credentialRequest(`${needIssuerBase()}/${tenantSlug()}/claim-links`, () => request.post(`${needIssuerBase()}/${tenantSlug()}/claim-links`, {
     data: JSON.stringify({ data: { type: 'claim-links', attributes: { userId } } }),
     headers: {
       Accept: 'application/vnd.api+json',
@@ -477,17 +478,18 @@ async function claim(playwright: PlaywrightWorkerArgs['playwright'], request: AP
     },
     failOnStatusCode: false,
     maxRedirects: 0,
-  });
+  }), "POST");
   expect(minted.status(), 'mint a claim link').toBe(201);
-  const body: unknown = await minted.json();
+  const body: unknown = JSON.parse(await credentialText(minted));
   const data = isRecord(body) && isRecord(body.data) ? body.data : {};
   const url = new URL(String(isRecord(data.attributes) ? data.attributes.url : ''));
   const claimToken = url.hash.replace(/^#/, '');
   url.hash = '';
   const password = `Kq7${token()}${token()}x`;
+  registerGeneratedSecret(password);
   const browser = await playwright.request.newContext();
   try {
-    const page = await browser.get(reachIssuer(url.toString()), { headers: { Accept: 'text/html' }, failOnStatusCode: false });
+    const page = await credentialRequest(reachIssuer(url.toString()), () => browser.get(reachIssuer(url.toString()), { headers: { Accept: 'text/html' }, failOnStatusCode: false }), "GET");
     expect(page.status(), 'the claim page').toBe(200);
     const html = await page.text();
     const form = [...html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)].find((m) => /name="newPassword"/.test(m[2]));
@@ -502,12 +504,12 @@ async function claim(playwright: PlaywrightWorkerArgs['playwright'], request: AP
       }
     }
     const action = new URL(attribute(` ${form[1]}`, 'action') ?? '', url).toString();
-    const posted = await browser.post(reachIssuer(action), {
+    const posted = await credentialRequest(reachIssuer(action), () => browser.post(reachIssuer(action), {
       form: { ...hidden, token: claimToken, newPassword: password, confirmPassword: password },
       headers: { Accept: 'text/html' },
       maxRedirects: 0,
       failOnStatusCode: false,
-    });
+    }), "POST");
     expect(posted.status(), 'the claim post').toBeLessThan(400);
     return password;
   } finally {
@@ -529,12 +531,12 @@ export async function userOn(
   const userId = resourceOf(created).id;
   const password = await claim(playwright, request, userId);
   const slug = tenantSlug();
-  const signedIn = await request.post(reachIssuer(`${needIssuerBase()}/${slug}/auth/direct-login`), {
+  const signedIn = await credentialRequest(reachIssuer(`${needIssuerBase()}/${slug}/auth/direct-login`), () => request.post(reachIssuer(`${needIssuerBase()}/${slug}/auth/direct-login`), {
     data: { username: email, password, tenantSlug: slug },
     failOnStatusCode: false,
-  });
+  }), "POST");
   expect(signedIn.status(), 'direct login').toBe(200);
-  const tokens: unknown = await signedIn.json();
+  const tokens: unknown = JSON.parse(await credentialText(signedIn));
   const accessToken = isRecord(tokens) ? String(tokens.access_token) : '';
   return { client: { label, base: apiBase, token: accessToken }, userId };
 }

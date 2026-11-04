@@ -1,0 +1,202 @@
+milestone:
+  name: implemented-platform-cohort
+  slices:
+    - p2-01
+    - p2-02
+    - p2-03
+    - p2-04
+    - p2-05
+    - p2-06
+    - p2-07
+    - p2-08
+    - p2-09
+    - p2-09a
+    - p2-10
+    - p2-13
+    - p2-14
+    - p2-15
+    - p2-16
+    - p2-40
+  notCovered:
+    - This named milestone is not the complete Phase 2 gate. Slice 11 and 17–37
+      remain unimplemented or unapproved runtime work; their contracts are not
+      evidence of served APIs.
+    - Slice 12 uses native evidence plus the actual 11 PASS user-tables probe;
+      slice 39 uses source/provenance/tooling evidence. Neither is represented
+      by a fabricated Playwright tag.
+    - Existing approved topology/future-stream exclusions and the exact P1
+      conditional second-setup-group deferral remain explicit. The current
+      cohort seeds only core; second-group contribution is not implemented, so
+      its group-filter behavior is not runtime-certified. Actual 09a MFE jobs
+      remain selected; this is not complete Phase 2 coverage.
+    - Final exact candidate sources, publisher/registry/digest evidence and
+      actual both-topology fresh-run results are pending; no release or
+      integration pass is claimed.
+  runsPerTopology: 2
+  discovery:
+    file: implemented-platform-cohort.cases.json
+    sha256: 2e8ebee9a084f002c1fc144b4ab8ebe81c7d751d15d7f0605539a506f9901893
+selection:
+  schema: 1
+  phase: 2
+  topologies:
+    - all-in-one
+    - split
+  env:
+    KN_PHASE: "2"
+    CI: "1"
+  suites:
+    - id: reg-kn-api
+      dir: acceptance/api
+      cases: 214
+      timeout: 1800
+      fixture: kn-api
+      grepInvert: "@p[2-9]-"
+    - id: reg-kn-edge
+      dir: acceptance/edge
+      cases: 53
+      timeout: 900
+      fixture: kn-edge
+      grepInvert: "@p[2-9]-"
+    - id: reg-kn-identity
+      dir: acceptance/identity
+      grepInvert: (?:@direct-login-off)|@p[2-9]-
+      cases: 121
+      timeout: 1800
+      fixture: kn-identity
+    - id: reg-kn-identity-direct-login-off
+      dir: acceptance/identity
+      grep: "@direct-login-off"
+      cases: 1
+      timeout: 600
+      fixture: kn-identity-direct-login-off
+    - id: reg-kn-platform
+      dir: acceptance/platform
+      cases: 52
+      timeout: 1200
+      fixture: kn-platform
+      grepInvert: "@p[2-9]-"
+    - id: implemented-api
+      dir: acceptance/api
+      fixture: kn-api
+      grep: "@p2-(?:01|02|03|04|05|06|07|08|09|09a|10|13|14|15|16|40)(?:\\s|$)"
+      cases: 223
+      timeout: 1800
+    - id: implemented-edge
+      dir: acceptance/edge
+      fixture: kn-edge
+      grep: "@p2-(?:01|02|03|04|05|06|07|08|09|09a|10|13|14|15|16|40)(?:\\s|$)"
+      cases: 32
+      timeout: 1800
+    - id: implemented-identity
+      dir: acceptance/identity
+      fixture: kn-identity
+      grep: "@p2-(?:01|02|03|04|05|06|07|08|09|09a|10|13|14|15|16|40)(?:\\s|$)"
+      cases: 1
+      timeout: 1800
+    - id: implemented-platform
+      dir: acceptance/platform
+      fixture: kn-platform
+      grep: "@p2-(?:01|02|03|04|05|06|07|08|09|09a|10|13|14|15|16|40)(?:\\s|$)"
+      cases: 58
+      timeout: 1800
+    - id: implemented-metadata-contract
+      dir: acceptance/metadata-contract
+      fixture: kn-metadata-contract
+      grep: "@p2-(?:01|02|03|04|05|06|07|08|09|09a|10|13|14|15|16|40)(?:\\s|$)"
+      cases: 47
+      timeout: 1800
+    - id: implemented-authz
+      dir: acceptance/authz
+      fixture: kn-authz
+      grep: "@p2-(?:01|02|03|04|05|06|07|08|09|09a|10|13|14|15|16|40)(?:\\s|$)"
+      cases: 51
+      timeout: 1800
+    - id: cohort-ui
+      dir: acceptance/ui
+      fixture: kn-ui
+      grepInvert: "@p2-(?:11|17)(?:\\s|$)"
+      cases: 151
+      timeout: 3300
+    - id: kn-probes
+      dir: acceptance/platform
+      probes:
+        package-rows.sh: 12
+        provisioning.sh: 7
+        reconcile.sh: 5
+        user-tables.sh: 11
+        identity-bootstrap.sh: 13
+        identity-startup.sh: 11
+        identity-sessions.sh: 1
+    - id: settings-propagation
+      dir: acceptance/platform
+      probes:
+        settings-propagation.sh: 3
+      topologies:
+        - all-in-one
+    - id: edge-lifecycle
+      dir: acceptance/platform
+      probes:
+        edge-lifecycle.sh: 3
+      env:
+        CASES: lifecycle
+      topologies:
+        - split
+    - id: kn-sdk-node
+      dir: acceptance/sdk-node
+      probes:
+        sdk-node.sh: 1
+    - id: runtime-authz
+      dir: acceptance/authz
+      fixture: kn-authz-runtime
+      config: playwright.runtime.config.ts
+      cases: 1
+      timeout: 1200
+  exclude:
+    - case: acceptance/ui/tests/shell/setup-hub.spec.ts › Setup Home › filter tab
+        narrows the visible groups
+      why: Current implemented cohort still seeds only core; second-group contribution
+        is not implemented; the existing P1 spec11 conditional prerequisite
+        remains.
+    - case: acceptance/ui/tests/shell/security.spec.ts › * › sign-in works with the
+        issuer on its own origin
+      topologies:
+        - all-in-one
+      why: needs the issuer on its own origin; the all-in-one stack serves it under
+        /auth of the app origin
+    - case: acceptance/platform/edge-lifecycle.sh › *
+      topologies:
+        - all-in-one
+      why: the lifecycle group stops core alone; the all-in-one kn starts the edge and
+        core together
+    - case: acceptance/platform/edge-lifecycle.sh › a direct connection is refused
+        when PROXY is required
+      why: the PROXY group (CASES=proxy) needs an edge with
+        KN_EDGE_PROXY_PROTOCOL=required behind a trusted sender, the homelab
+        front (spec §4); kn-edge's framing tests cover it
+    - case: acceptance/platform/edge-lifecycle.sh › the health listener answers
+        without PROXY
+      why: the PROXY group (CASES=proxy), as above
+    - case: acceptance/platform/settings-propagation.sh › *
+      topologies:
+        - split
+      why: needs each replica's own edge (spec X1); on split every gate case runs
+        against two core replicas instead
+    - case: acceptance/platform/tests/streams.spec.ts › the other kept streams keep
+        their names, subjects and retention
+      why: Legacy kept streams beyond KELTA_RECORDS first belong to phases 3 and 6 and
+        are not yet due in Phase 2. Notify workstream delivery is covered
+        separately by slice 07 native and delivery jobs.
+  timeouts:
+    job: 25200
+    preflight: 300
+    pull: 900
+    build: 1200
+    leftover: 300
+    up: 600
+    digests: 120
+    fixtures: 600
+    probe: 600
+    verdict: 120
+    teardown: 300
+    report: 900

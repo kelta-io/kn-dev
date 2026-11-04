@@ -8,7 +8,7 @@
  * use direct-login tokens. Here every run signs in through the form (spec Q17), so it always
  * runs.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../support/ui';
 import { ADMIN, SIGNED_OUT, SLUG, requireSlices, signInThroughForm, tenantPath, waitUntilSignedIn } from '../../support/ui';
 
 test.use({ storageState: SIGNED_OUT });

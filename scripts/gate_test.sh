@@ -47,6 +47,12 @@ case "$1" in
         jq -n --arg image "$KN_CORE_IMAGE" '{services: {"kn-core": {image: $image}}, networks: {default: {name: "stub_default"}}}' ;;
       *" ps "*) echo c1 ;;
       *" up "*) exit "${STUB_UP:-0}" ;;
+      *" down "*)
+        if [[ -n "${STUB_CLEANUP_FAIL:-}" ]]; then
+          n=$(($(cat "$STUB_LOG.down-count" 2>/dev/null || echo 0) + 1))
+          echo "$n" > "$STUB_LOG.down-count"
+          if ((n > 1)); then exit 1; fi
+        fi ;;
     esac ;;
   inspect)
     jq -n --arg image "$KN_CORE_IMAGE" \
@@ -58,9 +64,11 @@ case "$1" in
   run) echo runner-id ;;
   exec)
     case "$all" in
+      *" test -f "*) [[ -z "${STUB_NO_SECRETS:-}" ]] || exit 1 ;;
       *"verdict.mjs plan "*) cat "$STUB_PLAN" ;;
       *"verdict.mjs verdict "*) exit "${STUB_VERDICT:-0}" ;;
       *"scan-secrets.sh "*)
+        if [[ -n "${STUB_SCAN_INCOMPLETE:-}" ]]; then echo "secret-scan: incomplete"; exit 2; fi
         if [[ -n "${STUB_SCAN_HIT:-}" ]]; then echo "secret-scan: a secret is in /out/kn-api/run.log"; exit 1; fi ;;
     esac ;;
 esac
@@ -109,6 +117,7 @@ EOF
 # gate <args…>: runs gate.sh with the stubs; sets CODE, and LOG to the calls.
 gate() {
   : >"$T/log"
+  rm -f "$T/log.down-count"
   CODE=0
   env -i PATH="$T/bin:$PATH" HOME="$HOME" STUB_LOG="$T/log" STUB_PLAN="$T/plan.json" \
     ${STUB_ENV:-} \
@@ -198,6 +207,24 @@ check "  every suite still ran" has "./reconcile.sh"
 STUB_ENV="STUB_SCAN_HIT=1" gate run split 1
 check "a secret in the output fails the run (R24)" code_is 1
 check "  and the file holding it is dropped before the copy" has "rm -f -- /out/kn-api/run.log"
+
+
+STUB_ENV="STUB_SCAN_INCOMPLETE=1" gate run split 1
+check "an incomplete scan fails before copying runner output" code_is 1
+check "  and cannot seal a verdict" lacks "verdict.mjs seal"
+STUB_ENV="STUB_NO_SECRETS=1" gate run split 1
+check "missing private fixture inventory fails closed" code_is 1
+check "  and cannot seal a verdict" lacks "verdict.mjs seal"
+STUB_ENV="STUB_CLEANUP_FAIL=1" gate run split 1
+check "failed first cleanup fails the official run" code_is 1
+check "  cleanup is attempted once after the initial leftover removal" bash -c '[[ $(cat "$0.down-count") == 2 ]]' "$T/log"
+gate run split 1
+check "the official run records and seals execution after cleanup" has "verdict.mjs seal"
+execution_order() {
+  (($(first_line scan-secrets.sh) < $(first_line "verdict.mjs receipt"))) &&
+    (($(grep -n 'docker\[timeout\] compose .*down -v' <<<"$LOG" | tail -1 | cut -d: -f1) < $(first_line "verdict.mjs receipt")))
+}
+check "  scan and explicit teardown precede the receipt" execution_order
 
 gate preflight
 check "preflight passes" code_is 0

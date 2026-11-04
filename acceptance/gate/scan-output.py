@@ -101,10 +101,36 @@ def main():
     try:
         if len(sys.argv) < 3:
             raise Incomplete()
+        fixture = os.environ.get('KN_GATE_SECRETS')
+        if fixture:
+            marker = Path(fixture + '.minted.incomplete')
+            if marker.exists() or marker.is_symlink():
+                raise Incomplete()
+            prefix = Path(fixture).name + '.capture-'
+            count = 0
+            with os.scandir(Path(fixture).parent) as entries:
+                for entry in entries:
+                    count += 1
+                    if count > MEMBER_LIMIT or entry.name.startswith(prefix):
+                        raise Incomplete()
         patterns = Path(sys.argv[1]).read_bytes().splitlines()
-        if not patterns or any(not value for value in patterns):
+        if fixture:
+            minted = Path(fixture + '.minted')
+            if minted.exists() or minted.is_symlink():
+                fd = os.open(minted, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, 'rb') as source:
+                    info = os.fstat(source.fileno())
+                    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1 or info.st_size > 32 * 1024 * 1024:
+                        raise Incomplete()
+                    data = source.read(32 * 1024 * 1024 + 1)
+                    if len(data) > 32 * 1024 * 1024:
+                        raise Incomplete()
+                    patterns.extend(data.splitlines())
+        if len(patterns) > 100000:
             raise Incomplete()
-        scanner = Scanner(patterns)
+        if not patterns or any(not value for value in patterns) or b'KN_GATE_SECRET_CAPTURE_INCOMPLETE' in patterns:
+            raise Incomplete()
+        scanner = Scanner(list(set(patterns)))
         hits = []
         for root in sys.argv[2:]:
             for path in output_files(Path(root)):

@@ -782,6 +782,12 @@ the mail as the stack's Mailpit received it. Kelta Next only. Not run yet (2026-
 | `support/email.ts` | the send, the log reads, template fixtures, a Mailpit API reader | — |
 | `tests/email.spec.ts` | Playwright `request` spec + Mailpit | R1–R4, R6–R9, R11, R12, R14; C1–C4, C6, C7, C9, C11, C12 |
 
+Validation cases require the exact protocol field code, status/title and source pointer:
+`required`, `templateSyntax`, `undeclaredVariable`, `secretVariable`. Syntax detail carries its
+line and safe parser message as well as `meta.line`; other template details name identifiers,
+never values/source. `VALIDATION_FAILED` is only the uncoded-validator fallback, not an outer
+error that wraps these constraints (approved p1/04 and protocol error catalog).
+
 Every describe takes `forSlice('p2/07')`: the cases are tagged `@p2-07` (out of the Phase 1 gate by
 rule) and skip until the stack has built p2/07. Beyond `API_BASE_URL`, `ADMIN_TOKEN` (a System
 Administrator, who holds `SEND_EMAIL` and `VIEW_EMAIL_LOG`) and `MEMBER_TOKEN`:

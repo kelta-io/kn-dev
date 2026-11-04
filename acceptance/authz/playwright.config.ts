@@ -14,5 +14,5 @@ export default defineConfig({
   timeout: 300_000,
   expect: { timeout: 15_000 },
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["junit"]] : [["list"]],
-  use: { trace: "retain-on-failure" },
+  use: { trace: "off" },
 });

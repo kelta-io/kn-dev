@@ -37,6 +37,7 @@ const FIXTURE_VALUES = (overrides = {}) => ({
   PG_USER: "postgres",
   PG_PASSWORD: "pg-password-value",
   TOKEN_CLIENT: "kn-gate-tokens",
+  EXPIRING_CLIENT: "kn-gate-expiring",
   CONFIDENTIAL_CLIENT: "kn-gate-confidential",
   REFRESH_CLIENT: "kn-gate-refresh",
   REFRESH_REDIRECT_URI: "http://localhost:5173/gate-a/auth/callback",
@@ -142,6 +143,34 @@ describe("env.sh", () => {
     const minted = readFileSync(`${split}.minted`, "utf-8").split("\n");
     for (const token of [vars.API_TOKEN, vars.MEMBER_TOKEN, vars.PLATFORM_TOKEN]) assert.ok(minted.includes(token), "scan-secrets.sh searches for every minted token");
     assert.equal(statSync(`${split}.minted`).mode & 0o777, 0o600);
+  });
+
+  test("P2 platform fixtures export the exact ordinary PKCE clients for case-boundary minting", async () => {
+    const {code, vars} = await envOf(split, ["kn-platform"], {KN_PHASE: "2"});
+    assert.equal(code, 0);
+    assert.equal(vars.REALTIME_CLIENT_ID, "kn-gate-tokens");
+    assert.equal(vars.REALTIME_EXPIRING_CLIENT_ID, "kn-gate-expiring");
+    assert.equal(vars.REALTIME_ISSUER, `${FIXTURE_VALUES().ISSUER_BASE}/gate-a`);
+    assert.equal(vars.REALTIME_PASSWORD, FIXTURE_VALUES().A_PASSWORD);
+  });
+
+  test("metadata contract fixtures receive ordinary admin/member credentials without SQL controls", async () => {
+    const {code, vars} = await envOf(split, ["kn-metadata-contract"]);
+    assert.equal(code, 0);
+    assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.ok(vars.API_TOKEN);
+    assert.ok(vars.MEMBER_TOKEN);
+    assert.equal("PGPASSWORD" in vars, false);
+    assert.equal("GATE_A_PASSWORD" in vars, false);
+  });
+
+  test("installed Node probe maps only ordinary tenant credentials", async () => {
+    const {code, vars} = await envOf(split, ["kn-sdk-node", "sdk-node.sh"]);
+    assert.equal(code, 0);
+    assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.ok(vars.API_TOKEN);
+    assert.equal("PGPASSWORD" in vars, false);
+    assert.equal("GATE_A_PASSWORD" in vars, false);
   });
 
   test("kn-authz maps normal credentials; runtime list discovery receives trusted SQL controls without starting the fixture", async () => {
@@ -335,6 +364,8 @@ describe("env.sh", () => {
     writeFileSync(log, "claim\tgate-member@example.test\tanother-password-000000\n");
     const { code, stderr } = await envOf(split, ["kn-api"], { STUB_LOG: log });
     assert.equal(code, 1);
-    assert.match(stderr, /^env: gate-member@example\.test could not sign in at http:\/\/auth\.app\.localhost:8080\/gate-a: stub: wrong password/m);
+    assert.match(stderr, /^env: gate-member@example\.test could not sign in at http:\/\/auth\.app\.localhost:8080\/gate-a: credential inventory incomplete/m);
+    assert.match(readFileSync(`${split}.minted.incomplete`, "utf8"), /capture incomplete/);
+    assert(!stderr.includes("another-password-000000"));
   });
 });

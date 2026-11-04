@@ -38,7 +38,7 @@ describe("scan-secrets.sh", () => {
       `GATE_A_PASSWORD=${PASSWORD}\nGATE_EXPIRED_A_TOKEN=${EXPIRED}\nGATE_TOKEN_CLIENT=kn-gate-tokens\nGATE_ORIGIN=http://localhost:8080\nGATE_PG_PASSWORD=postgres\n`,
     );
     chmodSync(file, 0o600);
-    writeFileSync(`${file}.minted`, `${MINTED}\n`);
+    writeFileSync(`${file}.minted`, `${MINTED}\n`, { mode: 0o600 });
     out = path.join(dir, "run");
     mkdirSync(path.join(out, "kn-api"), { recursive: true });
     writeFileSync(path.join(out, "kn-api", "results.json"), '{"suites":[],"config":{"rootDir":"/w/kn/api"}}\n');

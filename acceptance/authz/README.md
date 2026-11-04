@@ -113,3 +113,8 @@ wrapper checks and compose validation are not live fault or acceptance evidence.
 Local tooling verification: Linux gate environment/wrapper checks passed 22/22 with no skips;
 TypeScript typecheck, runtime-only discovery and compose interpolation passed. This is not
 a live fault result.
+
+The split fault observers extend the Phase1 Compose file. They explicitly retain Phase2
+Notify bootstrap from the baseline Edge while selecting only their own Core replica. The
+complete environment-map regression prevents an auxiliary-only startup failure; digest/source
+checks, actual fault execution and first cleanup still determine integration success.

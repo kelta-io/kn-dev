@@ -698,3 +698,8 @@ Ten HTTP cases in `tests/formulas.spec.ts` use `forSlice('p2/16')`. Typecheck an
 discovery are extraction checks; no deployed implementation pass is claimed. The permission
 case needs MEMBER_TOKEN and TENANT_B credentials. Native and shipped WASM conformance
 vectors remain implementation checks, not satisfied by the historical spike.
+
+Positive collection/record fixture setup waits up to five seconds after each metadata write
+for an authenticated GET of its exact owned definition (collection and field UUIDs/names).
+Only this setup barrier polls transient 403/404/503; it never retries writes or grants access.
+Raw write helpers and `wait=false` keep immediate-visibility assertions unchanged.

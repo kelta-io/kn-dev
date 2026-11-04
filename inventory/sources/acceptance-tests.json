@@ -881,6 +881,31 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 54,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "core.ui-meta.page-render"
+    ],
+    "tags": [
+      "@p2-29"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 55,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "core.ui-meta.custom-pages-app",
+      "core.ui-meta.page-render"
+    ],
+    "tags": [
+      "@p2-29"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/ui/tests/admin/collection-fields.spec.ts",
     "file": "acceptance/ui/README.md",
     "line": 90,

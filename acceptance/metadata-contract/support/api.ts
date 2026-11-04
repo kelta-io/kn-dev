@@ -69,6 +69,7 @@ export async function call(
   path: string,
   body?: unknown,
   client: Client = admin,
+  timeout?: number,
 ): Promise<ApiResult> {
   if (base === '') throw new Error('API_BASE_URL is required (see ../README.md)');
   const headers: Record<string, string> = { Accept: 'application/vnd.api+json' };
@@ -79,6 +80,7 @@ export async function call(
     headers,
     data: body === undefined ? undefined : JSON.stringify(body),
     failOnStatusCode: false,
+    timeout,
   });
   const text = await response.text();
   let parsed: unknown = {};

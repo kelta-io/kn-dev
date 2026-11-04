@@ -109,19 +109,26 @@ API path `/api/message-templates`, natural key `key` and `locale` (separator `:`
 
 **Validator** (kn-core, a collection validator for `message-templates` until protocol v2 gives
 modules validators; it runs in the write pipeline, so the API, apply and package installs all pass
-it), each failure a `400 VALIDATION_FAILED` error at its pointer:
+it), each failure a `400` field error at its pointer: `code` is the specific constraint
+(`templateSyntax`, `undeclaredVariable`, `secretVariable`, or the shared schema keyword code),
+`title` is `Validation Error`. As approved spec p1/04's field-error contract and
+`kn-protocol/errors.yaml` define, `VALIDATION_FAILED` is only the fallback for a validator
+that supplies no code; there is no aggregate wrapper error or `meta.constraint`.
+This clarifies the formerly contradictory aggregate-code shorthand, not a new product choice.
 
 1. `subject`, `html` and `text` parse with `kn-template` (code `templateSyntax`, detail with the
-   line and the parser's message).
+   line and the safe parser's message: `Template syntax error at line <n>: <message>`;
+   retain numeric `meta.line` too).
 2. `variables` is a valid schema of the subset (spec p1/04's checker; codes as there), with
    `type` `object`. Compact serialized schema bytes are limited to 256 KiB before schema or
    regex compilation; storage additionally caps JSONB text at 512 KiB. The top-level names
    `tenant` and `recipient` are reserved (code `reserved`).
 3. Every top-level name a part refers to is a declared variable or a reserved one (code
-   `undeclaredVariable`, at the part). `kn-template` lists the names (minijinja's undeclared
+   `undeclaredVariable`, detail `Variable '<name>' is not declared`, at the part). `kn-template` lists the names (minijinja's undeclared
    variables).
 4. `subject` refers to no secret variable (code `secretVariable`, at `/data/attributes/subject`):
-   a subject is kept in the log. Packaged secret classifications form an immutable lower
+   detail `The subject cannot use the secret variable '<name>'`. Only validated identifier
+   names enter these details, never variable values or template source. A subject is kept in the log. Packaged secret classifications form an immutable lower
    bound, unioned across all compiled locale variants of that key. Tenant schemas may add
    secrecy, but cannot remove or downgrade that bound; subject validation always uses the
    union. Core revalidates existing overrides on its fresh internal read and returns a static
@@ -197,7 +204,7 @@ One small crate over minijinja, the syntax kn-identity's pages already use:
 ### Reserved variables
 
 kn-notify adds `tenant` = `{name, slug}` (the tenant read of step 2) and `recipient` = `{email}`
-to every render. A send's `variables` may not hold them (`400 VALIDATION_FAILED` code `reserved`
+to every render. A send's `variables` may not hold them (`400` field error code `reserved`
 at `/data/attributes/variables/tenant`).
 
 ### Messages (kn-notify: schema `notify`)
@@ -288,12 +295,12 @@ checks it again from the caller's principal (`GET /internal/principals/{tenantId
 | Order | Check | Answer |
 |---|---|---|
 | 1 | spec p2/40 rules 2 and 6 (media types, parameters, `data.type`, no `data.id`) | `406`, `415`, `400`, `409 TYPE_CONFLICT`, `403 CLIENT_ID_UNSUPPORTED` |
-| 2 | attributes: `to` one addr-spec ≤ 254 (no display name, no CR/LF); `templateKey` the key grammar; `locale` optional, the tag grammar; `variables` an object ≤ `notify.variables.max-bytes` (default `{}`); no other attribute; `relationships` only `record`, a resource identifier whose `type` is a collection name and `id` a UUID | `400 VALIDATION_FAILED` per field |
+| 2 | attributes: `to` one addr-spec ≤ 254 (no display name, no CR/LF); `templateKey` the key grammar; `locale` optional, the tag grammar; `variables` an object ≤ `notify.variables.max-bytes` (default `{}`); no other attribute; `relationships` only `record`, a resource identifier whose `type` is a collection name and `id` a UUID | `400` field errors with the specific constraint code per field |
 | 3 | `SEND_EMAIL` in the principal; user `ACTIVE` | `403 FORBIDDEN` |
 | 4 | tenant `ACTIVE` | `404 TENANT_NOT_FOUND` |
 | 5 | the tenant's API sends in the last hour < `notify.api.max-sends-per-hour` | `429 SEND_LIMIT_EXCEEDED`, `Retry-After` the seconds until the oldest counted send leaves the hour |
 | 6 | a variant (locale choice) | `400 UNKNOWN_TEMPLATE` at `/data/attributes/templateKey` |
-| 7 | `variables` against the variant's schema (spec p1/04's validator, one error per keyword) | `400 VALIDATION_FAILED` at `/data/attributes/variables/<name>` |
+| 7 | `variables` against the variant's schema (spec p1/04's validator, one error per keyword) | `400` field error with the failing keyword/constraint code at `/data/attributes/variables/<name>` |
 | 8 | render | `400 TEMPLATE_RENDER_FAILED` at `/data/attributes/templateKey`, `meta.part` (`subject`, `html`, `text`), the error without values |
 | 9 | queue (Flow step 6) | `201`, `Location`, the message resource |
 
@@ -395,6 +402,15 @@ about SMTP: those are settings. kn-notify declares its names (`kn_notify::config
 `DECLARED_VARS` adds them.
 
 ### Wiring
+
+Implementation clarification: released Phase 1 topology files retain their service/image set.
+Phase 2 selects annotated overlays (`x-kn-phase: 2`) through the source-candidate/gate tooling:
+`compose.p2.yaml` adds Mailpit to both topologies, `compose.split.p2.yaml` adds the Notify
+service/migration and Edge URL, and `compose.p2.gate.yaml` removes Mailpit host ports from both
+gate topologies. Phase 2 validation requires every new service and image; it never falls back to
+a Phase 1 cohort. `KN_PHASE=2` enables the Mailpit platform settings in stack-origin/fixtures.
+This preserves the specified Phase 2 product behavior while keeping the released Phase 1 gate
+independently verifiable. No version tags or invented candidate digests bootstrap the graph.
 
 - **kn-notify repo** (new, rule-10 path: none; its routes are not security paths beyond the
   edge's permission check): crates `kn-notify` (`service()`, the API, the worker, the store) and
@@ -546,6 +562,12 @@ evidence that the service or its routes have been built.
 
 ## 6. Test map
 
+The original sixteen public jobs remain. Two additional black-box regressions exercise numeric
+JSON variable comparisons/rendering in subject/HTML/text and JSON:API create/list/get resource,
+negotiation and error contracts (p2/40). The resulting eighteen cases require configured Mailpit
+when selected. Discovery/typechecks are not delivery evidence; both-topology live execution
+remains pending.
+
 Black-box cases are `acceptance/platform/tests/email.spec.ts` (Kelta Next; every case
 `forSlice('p2/07')`, so it skips until the slice is built). Internal tests are named as the
 implementer should write them (`<crate>::<module>::<test>`).
@@ -568,7 +590,7 @@ implementer should write them (`<crate>::<module>::<test>`).
 | R5, C14 | `kn_notify::api::it::hourly_cap_answers_429_with_retry_after`, `::service_sends_are_not_capped`; the setting's `at-most-inherited` check is spec p1/04's | kn-notify integration |
 | R6, C8 | `kn_notify::delivery::it::transient_failure_retries_with_backoff`, `::permanent_failure_fails_at_once`, `::attempts_exhausted_fails`, `::crash_while_sending_is_redelivered_after_the_lease` (a test relay that drops the connection), `::two_workers_never_send_one_message_twice_within_a_lease` | kn-notify integration (Postgres, NATS, a test SMTP server) |
 | C8 | `kn_notify::store::it::message_and_outbox_row_commit_together`; the kn-outbox crash suite covers the relay | kn-notify integration |
-| R10, C13 | `kn_notify::internal::it::wrong_token_is_401`, `::idempotent_replay_sends_once`, `::public_listener_has_no_internal_route`; `kn/tests/process.rs › notify_send_reaches_mailpit_through_the_loopback_listener` | kn-notify integration; kn integration |
+| R10, C13 | `kn_notify::api::tests::internal_send_is_token_first_idempotent_and_bypasses_public_cap`, `kn_notify::api::tests::startup_gate_refuses_writes_and_internal_token_still_precedes_parsing`; `kn/tests/notify.rs › notify_send_reaches_smtp_sink_through_the_loopback_listener` (real child process + SMTP protocol sink, not Mailpit; pending CI execution) | kn-notify integration; kn integration |
 | C12 | `kn_notify::delivery::it::unset_relay_fails_relay_not_configured`, `::named_credential_fails_credential_unavailable` | kn-notify integration |
 | C10 | kn-core package check: every `notify.*` definition loads (`metadata::package::tests`), kn-protocol `npm run check` | kn-core unit; kn-protocol CI |
 | R14 | `kn_notify::store::it::rls_hides_other_tenants` | kn-notify integration |

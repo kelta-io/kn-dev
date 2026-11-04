@@ -38,7 +38,7 @@ test.describe('P1.07 collections', () => {
   const madeIds: string[] = [];
 
   test.afterEach(async ({ request }) => {
-    for (const id of [...made.map((collection) => collection.id), ...madeIds].reverse()) {
+    for (const id of [...made, ...madeIds].reverse()) {
       await deleteCollection(request, tenantA, id);
     }
     made.length = 0;
@@ -84,7 +84,7 @@ test.describe('P1.07 collections', () => {
   });
 
   test('a duplicate name is refused', async ({ request }) => {
-    const collection = await createUserCollection(request, tenantA);
+    const collection = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(collection);
     const refused = await postCollection(request, tenantA, { name: collection.name, displayName: 'Again' });
     expect(refused.status, show(refused)).toBe(400);
@@ -92,7 +92,7 @@ test.describe('P1.07 collections', () => {
   });
 
   test('a collection cannot be renamed', async ({ request }) => {
-    const collection = await createUserCollection(request, tenantA);
+    const collection = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(collection);
     const refused = await patch(request, tenantA, 'collections', collection.id, { name: uniqueName() });
     expect(refused.status, show(refused)).toBe(400);
@@ -118,7 +118,7 @@ test.describe('P1.07 collections', () => {
     expect(refused.status, show(refused)).toBe(400);
     errorAt(refused, 'path', 'systemMaintained');
 
-    const collection = await createUserCollection(request, tenantA);
+    const collection = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(collection);
     const bumped = await patch(request, tenantA, 'collections', collection.id, { currentVersion: 99 });
     expect(bumped.status, show(bumped)).toBe(400);
@@ -126,7 +126,7 @@ test.describe('P1.07 collections', () => {
   });
 
   test('a new collection has the four audit fields first', async ({ request }) => {
-    const collection = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }]);
+    const collection = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(collection);
     const rows = await fieldRows(request, tenantA, collection.id);
     expect(rows.map((row) => row.attributes.name)).toEqual([...AUDIT_FIELDS, 'title']);
@@ -137,7 +137,7 @@ test.describe('P1.07 collections', () => {
   });
 
   test('audit fields refuse API writes', async ({ request }) => {
-    const collection = await createUserCollection(request, tenantA);
+    const collection = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(collection);
     const createdAt = (await fieldRows(request, tenantA, collection.id)).find((row) => row.attributes.name === 'createdAt');
     expect(createdAt).toBeDefined();
@@ -153,7 +153,7 @@ test.describe('P1.07 collections', () => {
   });
 
   test('every definition change increases currentVersion', async ({ request }) => {
-    const collection = await createUserCollection(request, tenantA);
+    const collection = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(collection);
     const version = async (): Promise<number> => Number((await collectionRow(request, tenantA, collection.id)).attributes.currentVersion);
     expect(await version()).toBe(1);
@@ -175,9 +175,9 @@ test.describe('P1.07 collections', () => {
   });
 
   test('the display field must belong to the collection', async ({ request }) => {
-    const own = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }]);
+    const own = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(own);
-    const other = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }]);
+    const other = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(other);
 
     const refused = await patch(request, tenantA, 'collections', own.id, {}, {
@@ -195,7 +195,7 @@ test.describe('P1.07 collections', () => {
   });
 
   test('an empty collection deletes without confirmation', async ({ request }) => {
-    const collection = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }]);
+    const collection = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }], {}, {deferRecordRouteUntilAuthorized: true});
     const deleted = await call(request, tenantA, 'DELETE', `/api/collections/${collection.id}`);
     expect(deleted.status, show(deleted)).toBe(204);
     const gone = await call(request, tenantA, 'GET', `/api/collections/${collection.id}`);
@@ -206,7 +206,7 @@ test.describe('P1.07 collections', () => {
   });
 
   test('a collection with records needs confirmation', async ({ request }) => {
-    const collection = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }]);
+    const collection = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }], {}, {recordAccess: {canRead: true, canCreate: true}});
     made.push(collection);
     const record = await postRecord(request, tenantA, collection.name, { title: 'keep me' });
     expect(record.status, show(record)).toBe(201);
@@ -230,11 +230,11 @@ test.describe('P1.07 collections', () => {
   });
 
   test('a referenced collection cannot be deleted', async ({ request }) => {
-    const target = await createUserCollection(request, tenantA);
+    const target = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(target);
     const source = await createUserCollection(request, tenantA, [
       { name: 'ref', type: 'LOOKUP', relationships: targetOf(target.id) },
-    ]);
+    ], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(source);
 
     const refused = await call(request, tenantA, 'DELETE', `/api/collections/${target.id}?confirmDestructive=true`);
@@ -247,7 +247,7 @@ test.describe('P1.07 collections', () => {
   });
 
   test('an inactive collection is not served and keeps its records', async ({ request }) => {
-    const collection = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }]);
+    const collection = await createUserCollection(request, tenantA, [{ name: 'title', type: 'STRING' }], {}, {recordAccess: {canRead: true, canCreate: true}});
     made.push(collection);
     const record = await postRecord(request, tenantA, collection.name, { title: 'kept' });
     expect(record.status, show(record)).toBe(201);

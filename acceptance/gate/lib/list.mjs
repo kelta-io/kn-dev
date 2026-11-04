@@ -3,7 +3,7 @@
 // rule: a case tagged for a later phase's slice is out of the gate without an exclusion (README →
 // Later-phase cases; Craig, 2026-11-02).
 import { createHash } from "node:crypto";
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -88,6 +88,7 @@ export function laterPhaseOf(tags, gatePhase) {
 export function listProblems(list, root = REPO_ROOT) {
   const problems = validateListSchema(list);
   if (problems.length > 0) return problems;
+  if (list.env?.KN_GATE_OPERATION_SCOPE !== undefined || list.suites.some(s => s.env?.KN_GATE_OPERATION_SCOPE !== undefined)) problems.push("operation scope cannot be authored in a gate list");
   if (list.env?.KN_PHASE !== String(list.phase)) problems.push("env.KN_PHASE must match the gate phase");
   const seen = new Set();
   for (const suite of list.suites) {
@@ -102,7 +103,14 @@ export function listProblems(list, root = REPO_ROOT) {
       if (!list.topologies.includes(topology)) problems.push(`${where}: topology ${topology} is not in the list's topologies`);
     }
     if (kindOf(suite) === "playwright") {
-      if (!existsSync(path.join(root, suite.dir, "playwright.config.ts"))) problems.push(`${where}: no ${suite.dir}/playwright.config.ts`);
+      if (!existsSync(path.join(root, suite.dir, suite.config ?? "playwright.config.ts"))) problems.push(`${where}: no owned Playwright config`);
+      for (const selected of [...(suite.files ?? []), ...(suite.config ? [suite.config] : [])]) {
+        try {
+          const owner = realpathSync(path.join(root, suite.dir));
+          const actual = realpathSync(path.join(owner, selected));
+          if (!actual.startsWith(`${owner}${path.sep}`)) problems.push(`${where}: selected path escapes its suite`);
+        } catch { problems.push(`${where}: selected file ${selected} does not exist`); }
+      }
     } else {
       for (const script of Object.keys(suite.probes)) {
         const file = path.join(root, suite.dir, script);
@@ -158,7 +166,8 @@ export function loadList(file, root = REPO_ROOT) {
 
 /** A Playwright entry's case selection: its `--grep` or `--grep-invert` (a pass of its own). */
 export function selectionOf(suite) {
-  const args = [];
+  const args = [...(suite.files ?? [])];
+  if (suite.config !== undefined) args.push(`--config=${suite.config}`);
   if (suite.grep !== undefined) args.push(`--grep=${suite.grep}`);
   if (suite.grepInvert !== undefined) args.push(`--grep-invert=${suite.grepInvert}`);
   return args;
@@ -176,7 +185,7 @@ export function planOf(list, topology) {
     const env = { ...list.env, ...(suite.env ?? {}) };
     if (kindOf(suite) === "playwright") {
       const args = ["--retries=0", ...selectionOf(suite)];
-      steps.push({ id: suite.id, kind: "playwright", dir: suite.dir, env, args, cases: suite.cases, timeout: suite.timeout });
+      steps.push({ id: suite.id, kind: "playwright", dir: suite.dir, env, args, cases: suite.cases, timeout: suite.timeout, ...(suite.fixture ? { fixture: suite.fixture } : {}) });
     } else {
       const scripts = Object.entries(suite.probes).map(([script, pass]) => ({ script, pass, timeout: list.timeouts.probe }));
       steps.push({ id: suite.id, kind: "probes", dir: suite.dir, env, scripts });

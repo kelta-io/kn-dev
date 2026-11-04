@@ -12,7 +12,7 @@ test.describe('Collection Fields', () => {
   requireSlices('07');
 
   test('displays fields on collection detail page', async ({ page, data }) => {
-    const collection = await data.defineCollection();
+    const collection = await data.defineCollection({}, {deferRecordRouteUntilAuthorized: true});
     await data.addField(collection, { name: 'test_field', displayName: 'Test Field', type: 'STRING' });
 
     const detail = new CollectionDetailPage(page);
@@ -28,7 +28,7 @@ test.describe('Collection Fields', () => {
         { name: 'number_field', displayName: 'Number Field', type: 'DOUBLE' },
         { name: 'boolean_field', displayName: 'Boolean Field', type: 'BOOLEAN' },
       ],
-    });
+    }, {deferRecordRouteUntilAuthorized: true});
 
     const detail = new CollectionDetailPage(page);
     await detail.goto(collection.id);
@@ -52,7 +52,7 @@ test.describe('Collection Fields', () => {
   });
 
   test('navigates to collection detail from collections list', async ({ page, data }) => {
-    await data.defineCollection();
+    await data.defineCollection({}, {deferRecordRouteUntilAuthorized: true});
 
     const list = new CollectionsListPage(page);
     await list.goto();
@@ -64,7 +64,7 @@ test.describe('Collection Fields', () => {
   });
 
   test('adds a field from the detail page', async ({ page, data }) => {
-    const collection = await data.defineCollection();
+    const collection = await data.defineCollection({}, {deferRecordRouteUntilAuthorized: true});
     const detail = new CollectionDetailPage(page);
     await detail.goto(collection.id);
 
@@ -78,7 +78,7 @@ test.describe('Collection Fields', () => {
   test('name and type are locked when editing a field', async ({ page, data }) => {
     const collection = await data.defineCollection({
       fields: [{ name: 'locked_field', displayName: 'Locked Field', type: 'STRING' }],
-    });
+    }, {deferRecordRouteUntilAuthorized: true});
     const detail = new CollectionDetailPage(page);
     await detail.goto(collection.id);
     const names = await detail.fieldNames();

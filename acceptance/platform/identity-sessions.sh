@@ -134,6 +134,7 @@ if [[ "${DIRECT_LOGIN:-}" != "1" ]]; then
 else
   slug_a="$(new_slug)"
   password_a="$(new_password)"
+  remember_secret "$password_a"
   bootstrap flagged "$slug_a" "KELTA_BOOTSTRAP_ADMIN_PASSWORD=$password_a"
   if ((RC != 0)) || [[ "$(credential_row "$slug_a")" != 'true|0' ]]; then
     fail "$case_name" "exit $RC, or no flagged credential for $slug_a: $(one_line "$(cat "$OUT")")"
@@ -171,6 +172,7 @@ callback_for() {
 forced_account() {
   local label="$1" prefix="$2" slug callback
   slug="$(new_slug)"
+  remember_secret "$FORCED_PASSWORD"
   bootstrap "$label" "$slug" "KELTA_BOOTSTRAP_ADMIN_PASSWORD=$FORCED_PASSWORD"
   if ((RC != 0)) || [[ "$(credential_row "$slug")" != 'true|'* ]]; then
     fail "$label account" "exit $RC or no flagged credential for $slug"

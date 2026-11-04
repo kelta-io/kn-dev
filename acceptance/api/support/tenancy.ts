@@ -1,3 +1,4 @@
+import { credentialText, registerGeneratedSecret, credentialRequest } from '../../support/credential-results';
 /**
  * P1.06 — shared environment and helpers for the tenancy specs in ../tests (spec:
  * kn-dev/specs/p1/06-tenants-users-me.md). Not a test file.
@@ -212,6 +213,7 @@ export async function call(
   path: string,
   body?: unknown,
   extraHeaders: Record<string, string> = {},
+  timeout?: number,
 ): Promise<ApiResult> {
   if (client.base === '') {
     throw new Error('API_BASE_URL is required (see ../README.md)');
@@ -226,13 +228,14 @@ export async function call(
   if (body !== undefined) {
     headers['Content-Type'] = 'application/vnd.api+json';
   }
-  const response = await request.fetch(`${client.base}${path}`, {
+  const response = await credentialRequest(`${client.base}${path}`, () => request.fetch(`${client.base}${path}`, {
     method,
     headers,
     data: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     failOnStatusCode: false,
-  });
-  const text = await response.text();
+    timeout,
+  }), method);
+  const text = await credentialText(response);
   let parsed: unknown = {};
   if (text.trim() !== '') {
     try {
@@ -480,7 +483,7 @@ export async function mintClaimLink(
   tenantId?: string,
 ): Promise<ApiResult> {
   const attributes: Record<string, string> = tenantId === undefined ? { userId } : { userId, tenantId };
-  const response = await request.post(`${needIssuerBase()}/${slugOf(minter.base)}/claim-links`, {
+  const response = await credentialRequest(`${needIssuerBase()}/${slugOf(minter.base)}/claim-links`, () => request.post(`${needIssuerBase()}/${slugOf(minter.base)}/claim-links`, {
     data: JSON.stringify({ data: { type: 'claim-links', attributes } }),
     headers: {
       Accept: 'application/vnd.api+json',
@@ -489,8 +492,8 @@ export async function mintClaimLink(
     },
     failOnStatusCode: false,
     maxRedirects: 0,
-  });
-  const text = await response.text();
+  }), "POST");
+  const text = await credentialText(response);
   let parsed: unknown = {};
   try {
     parsed = JSON.parse(text);
@@ -527,9 +530,10 @@ export async function claimUser(
   const claimToken = url.hash.replace(/^#/, '');
   url.hash = '';
   const password = `Kq7${token()}${token()}x`;
+  registerGeneratedSecret(password);
   const browser = await playwright.request.newContext();
   try {
-    const page = await browser.get(reachIssuer(url.toString()), { headers: { Accept: 'text/html' }, failOnStatusCode: false });
+    const page = await credentialRequest(reachIssuer(url.toString()), () => browser.get(reachIssuer(url.toString()), { headers: { Accept: 'text/html' }, failOnStatusCode: false }), "GET");
     expect(page.status(), 'the claim page').toBe(200);
     const html = await page.text();
     const form = [...html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)].find((m) => /name="newPassword"/.test(m[2]));
@@ -544,12 +548,12 @@ export async function claimUser(
       }
     }
     const action = new URL(attribute(` ${form[1]}`, 'action') ?? '', url).toString();
-    const posted = await browser.post(reachIssuer(action), {
+    const posted = await credentialRequest(reachIssuer(action), () => browser.post(reachIssuer(action), {
       form: { ...hidden, token: claimToken, newPassword: password, confirmPassword: password },
       headers: { Accept: 'text/html' },
       maxRedirects: 0,
       failOnStatusCode: false,
-    });
+    }), "POST");
     return { password, status: posted.status() };
   } finally {
     await browser.dispose();

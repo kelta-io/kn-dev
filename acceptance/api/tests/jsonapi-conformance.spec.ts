@@ -1,3 +1,4 @@
+import { credentialRequest } from '../../support/credential-results';
 /**
  * P2.40 — JSON:API 1.1 conformance of every API operation kn-protocol's OpenAPI lists (spec:
  * kn-dev/specs/p2/40-jsonapi-conformance.md → Conformance suite, §6).
@@ -16,6 +17,8 @@
  * write (spec rule 6).
  */
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { operationOwner, projectOperations, validateOperationScope } from '../../support/operation-owners.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type APIRequestContext } from '@playwright/test';
@@ -30,8 +33,13 @@ import {
   type Context,
 } from '../support/jsonapi';
 import { forSlice, sliceBuilt } from '../support/slices';
-import { admin, member, needIssuerBase, platform, relatedId, resourceOf, call, WAITS, type Client } from '../support/tenancy';
+import { admin, member, needIssuerBase, platform, relatedId, resourceOf, call, eventually, isRecord, WAITS, type Client } from '../support/tenancy';
 import { createRecord, createRecordFixture, deleteRecordFixture, type RecordFixture } from '../support/records';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
+import { registerRunSecret, markRunSecretCaptureIncomplete } from '../../support/run-secrets.mjs';
+
+// This file mints a real self-PAT; never retain its response in browser traces.
+test.use({trace: 'off'});
 
 /** One entry of kn-protocol's `generated/jsonapi-operations.json` (scripts/jsonapi-lint.mjs). */
 interface ListedOperation {
@@ -59,32 +67,22 @@ interface Operation extends ListedOperation {
   readonly slice: string;
 }
 
-/**
- * The Phase 2 slice that adds an operation, by path prefix; any other is a Phase 1 route that
- * slice p2/40 reshapes. A prefix missing here is probed as soon as p2/40 is built.
- */
-const SLICE_OF: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^\/api\/admin\/audit-events/, 'p2/11'],
-  [/^\/api\/admin\/tiers/, 'p2/06'],
-  [/^\/api\/admin\/tenants\/\{tenantId\}\//, 'p2/06'],
-  [/^\/api\/notify\//, 'p2/07'],
-  [/^\/api\/ui\/manifest/, 'p2/09a'],
-  [/^\/api\/\{collection\}\/_aggregate/, 'p2/03'],
-  [/^\/api\/(me|admin\/users\/\{userId\})\/tokens/, 'p2/01'],
-];
-
-function sliceOf(path: string): string {
-  return SLICE_OF.find(([prefix]) => prefix.test(path))?.[1] ?? 'p2/40';
-}
-
 const here = dirname(fileURLToPath(import.meta.url));
-const OPERATIONS: readonly Operation[] = (
-  JSON.parse(readFileSync(join(here, '..', 'conformance', 'operations.json'), 'utf8')) as { operations: ListedOperation[] }
-).operations.map((op) => ({
+const operationBytes = readFileSync(join(here, '..', 'conformance', 'operations.json'));
+const hash = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+const requestedScope = process.env.KN_GATE_OPERATION_SCOPE;
+const scope = requestedScope === undefined ? undefined : validateOperationScope(
+  JSON.parse(requestedScope) as unknown,
+  hash(readFileSync(join(here, '..', '..', 'milestones', 'implemented-platform-cohort.yaml'))),
+  hash(operationBytes),
+);
+const OPERATIONS: readonly Operation[] = projectOperations(
+  (JSON.parse(operationBytes.toString('utf8')) as {operations: ListedOperation[]}).operations, scope,
+).map((op) => ({
   ...op,
   base: op.server === '{issuer}' ? 'issuer' : 'api',
   queryParameters: [...op.familyParameters, ...op.parameters.map((p) => p.name)],
-  slice: sliceOf(op.path),
+  slice: operationOwner(op),
 }));
 
 /** The operations the stack under test serves: every listed one whose slice is built. */
@@ -96,12 +94,17 @@ function slugOf(client: Client): string {
   return new URL(client.base).pathname.split('/').filter((s) => s !== '').at(-1) ?? '';
 }
 
+function requiredMember(): Client {
+  if (member === null) throw new Error(WAITS.member);
+  return member;
+}
+
 function callerOf(op: Operation): Client {
   if (op.caller === 'platform') {
     if (platform === null) throw new Error(WAITS.platform);
     return platform;
   }
-  if (op.caller === 'member') return member ?? admin;
+  if (op.caller === 'member') return requiredMember();
   return admin;
 }
 
@@ -117,12 +120,12 @@ async function send(
   headers: Record<string, string>,
   body?: string,
 ): Promise<Answer> {
-  const response = await request.fetch(url, {
+  const response = await credentialRequest(url, () => request.fetch(url, {
     method,
     headers: { Authorization: `Bearer ${client.token ?? ''}`, ...headers },
     data: body,
     failOnStatusCode: false,
-  });
+  }), method);
   const text = await response.text();
   let parsed: unknown = null;
   if (text.trim() !== '') {
@@ -168,9 +171,10 @@ interface Fixtures {
   tokenUrl: string | null;
   /** The setting value the fixture stored, so `/api/admin/setting-values/{id}` resolves; null if tenant A had one. */
   settingValueId: string | null;
+  memberReadGrants: string[];
 }
 
-const fixtures: Fixtures = { records: null, accountIds: [], tokenUrl: null, settingValueId: null };
+const fixtures: Fixtures = { records: null, accountIds: [], tokenUrl: null, settingValueId: null, memberReadGrants: [] };
 
 /** A tenant-scope setting the fixture may store at its default when tenant A stores none. */
 const FIXTURE_SETTING = { key: 'users.locale.default', value: 'en_US' } as const;
@@ -188,7 +192,7 @@ async function resolve(request: APIRequestContext, op: Operation): Promise<strin
     else if (name === 'version') value = '1';
     else if (name === 'name') value = fx?.accounts.name ?? null;
     else if (name === 'type') value = 'collections';
-    else if (name === 'userId') value = await firstId(request, callerOf(op), '/api/me', member ?? admin);
+    else if (name === 'userId') value = await firstId(request, callerOf(op), '/api/me', requiredMember());
     else if (name === 'tenantId') value = await tenantIdOf(request, admin);
     else {
       // Any other parameter: the first id of the list its path segment names (`/x/{p}` → GET `/x`),
@@ -336,20 +340,37 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
 
   test.describe.serial('every API operation', () => {
     test.beforeAll(async ({ request }) => {
-      fixtures.records = await createRecordFixture(request, admin, 'jac');
+      const user = requiredMember();
+      fixtures.records = await createRecordFixture(request, admin, 'jac', {canRead: true, canCreate: true, canEdit: true, canDelete: true});
+      // The declared member makes the positive list/get/aggregate probes. Grant only
+      // READ on this owned fixture; no create/edit/delete bits or unrelated records.
+      const grant = await grantOwnedRecordAccess(
+        (method, path, body) => call(request, admin, method, path, body), eventually,
+        sliceBuilt('p2/14'), fixtures.records.accounts, {canRead: true},
+        (method, path, body) => call(request, user, method, path, body),
+      );
+      if (grant) fixtures.memberReadGrants.push(grant);
       const accounts = fixtures.records.accounts.name;
       for (const slug of ['jac-one', 'jac-two']) {
         const created = await createRecord(request, admin, accounts, { name: slug, slug });
         fixtures.accountIds.push(created.id);
       }
       if (OPERATIONS.some((o) => o.method === 'POST' && o.path === '/api/me/tokens')) {
-        const owner = member ?? admin;
+        const owner = requiredMember();
         const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
         const minted = await send(request, owner, 'POST', `${owner.base}/api/me/tokens`, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify({
           data: { type: 'personal-access-tokens', attributes: { name: `jac-${Date.now()}`, expiresAt } },
         }));
-        expect(minted.status, show(minted)).toBe(201);
-        fixtures.tokenUrl = minted.headers.location ?? null;
+        const row = isRecord(minted.body) && isRecord(minted.body.data) ? minted.body.data : null;
+        fixtures.tokenUrl = minted.headers.location ?? (row && typeof row.id === 'string'
+          ? `${owner.base}/api/me/tokens/${encodeURIComponent(row.id)}` : null);
+        const secret = row && isRecord(row.attributes) ? row.attributes.token : undefined;
+        if (typeof secret === 'string' && secret) {
+          registerRunSecret(secret); registerRunSecret(encodeURIComponent(secret));
+        } else if (minted.status === 201) {
+          markRunSecretCaptureIncomplete(); throw new Error('self-PAT fixture lacks its one-time token');
+        }
+        expect(minted.status).toBe(201);
       }
       const values = await send(request, admin, 'GET', `${admin.base}/api/admin/setting-values`, { Accept: JSON_API });
       expect(values.status, show(values)).toBe(200);
@@ -363,14 +384,21 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
     });
 
     test.afterAll(async ({ request }) => {
-      if (fixtures.tokenUrl !== null) {
-        const owner = member ?? admin;
-        await send(request, owner, 'DELETE', new URL(fixtures.tokenUrl, owner.base).toString(), { Accept: JSON_API });
-      }
-      if (fixtures.settingValueId !== null) {
-        await send(request, admin, 'DELETE', `${admin.base}/api/admin/setting-values/${fixtures.settingValueId}`, { Accept: JSON_API });
-      }
-      await deleteRecordFixture(request, admin, fixtures.records);
+      const failed: string[] = [];
+      const cleanup = async (stage: string, action: () => Promise<void>): Promise<void> => {
+        try { await action(); } catch { failed.push(stage); }
+      };
+      if (fixtures.tokenUrl !== null) await cleanup('self-PAT', async () => {
+        const owner = requiredMember();
+        expect((await send(request, owner, 'DELETE', new URL(fixtures.tokenUrl ?? '', owner.base).toString(), {Accept: JSON_API})).status).toBe(204);
+      });
+      for (const grant of fixtures.memberReadGrants.splice(0)) await cleanup('owned member READ', () =>
+        releaseOwnedRecordAccess((method, path, body) => call(request, admin, method, path, body), eventually, grant));
+      if (fixtures.settingValueId !== null) await cleanup('setting value', async () => {
+        expect((await send(request, admin, 'DELETE', `${admin.base}/api/admin/setting-values/${fixtures.settingValueId}`, {Accept: JSON_API})).status).toBe(204);
+      });
+      await cleanup('owned records', () => deleteRecordFixture(request, admin, fixtures.records));
+      if (failed.length) throw new Error(`JSON:API fixture cleanup failed: ${failed.join(', ')}`);
     });
 
     test('every listed operation is probed', async ({ request }) => {

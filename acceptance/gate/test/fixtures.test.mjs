@@ -4,7 +4,7 @@
 // env file, never to stdout or stderr; the file is written on a tmpfs or not at all.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -48,6 +48,9 @@ function stack(log) {
       const bearer = /^Bearer \S+$/.test(req.headers.authorization ?? "");
       const p = url.pathname;
       let m;
+      if (req.method === "GET" && p === "/dev/api/me") {
+        return send(bearer ? 200 : 401, { data: { type: "me", id: "platform-admin" } });
+      }
       if (req.method === "GET" && (m = /^\/auth\/([a-z0-9-]+)\/oauth2\/authorize$/.exec(p))) {
         return state.clients.has(url.searchParams.get("client_id")) ? send(302, "", "text/plain", { location: "/x" }) : send(400, "unknown client", "text/html");
       }
@@ -61,7 +64,7 @@ function stack(log) {
         if (!ok) return send(400, "<title>Set your password</title>", "text/html");
         state.claimed[state.users[userId].email] = form.get("newPassword");
         appendFileSync(log, `claim\t${state.users[userId].email}\t${form.get("newPassword")}\n`);
-        return send(200, "<html><head><title>Password set</title></head></html>", "text/html");
+        return send(200, "<html><head><title>Acceptance Tenant</title></head><body><h1>Password set</h1></body></html>", "text/html");
       }
       if (!bearer) {
         state.unauthenticated += 1;
@@ -187,9 +190,13 @@ describe("fixtures.sh", { skip: skipReason }, () => {
     assert.match(result.stderr, /fixtures: done$/m);
   });
 
-  test("writes the file 0600 and leaves nothing else next to it", () => {
+  test("writes private fixture and dynamic inventories with no pending capture or work files", () => {
     assert.equal(statSync(path.join(fake.dir, "gate.env")).mode & 0o777, 0o600);
-    assert.deepEqual(readdirSync(fake.dir, { withFileTypes: false }).sort(), ["gate.env", "stub.log"]);
+    assert.equal(statSync(path.join(fake.dir, "gate.env.minted")).mode & 0o777, 0o600);
+    assert.deepEqual(readdirSync(fake.dir, { withFileTypes: false }).sort(), ["gate.env", "gate.env.minted", "stub.log"]);
+    const captured = readFileSync(path.join(fake.dir, "gate.env.minted"), "utf8").split("\n");
+    for (const name of ["GATE_A_PASSWORD", "GATE_B_PASSWORD", "GATE_MEMBER_PASSWORD", "GATE_MINIMUM_PASSWORD", "GATE_SECOND_PASSWORD"])
+      assert(captured.includes(values[name]), `${name} must enter private inventory before use`);
   });
 
   test("never prints a password or a token (R24)", () => {

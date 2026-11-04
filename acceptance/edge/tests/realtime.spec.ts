@@ -12,10 +12,15 @@
  * support/edge.ts and support/realtime.ts.
  */
 import { expect, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { registerRunSecret } from '../../support/run-secrets.mjs';
 
-import { EDGE_SLICES, WAITS, admin, need, noApiAccess, optional, runsWhen, send, slicesBuilt, tenantB } from '../support/edge';
+import { EDGE_SLICES, WAITS, admin, isRecord, need, noApiAccess, optional, runsWhen, send, slicesBuilt, tenantB } from '../support/edge';
 import { PAT_TOKEN, PROTOCOL, acceptOf, bearer, firstError, handshake, socketTarget } from '../support/realtime';
 import { forSlice } from '../support/slices';
+
+// Credentials minted by these jobs are inventoried, never retained in browser traces.
+test.use({trace: 'off'});
 
 test.describe('Realtime handshake', forSlice('p2/02'), () => {
   test.skip(!slicesBuilt(...EDGE_SLICES), runsWhen(...EDGE_SLICES));
@@ -95,11 +100,29 @@ test.describe('Realtime handshake', forSlice('p2/02'), () => {
     expect(firstError(reply).detail).toBe('Missing Authorization header');
   });
 
-  test('a personal access token answers 401', async () => {
-    // spec E3: the socket takes access tokens only
-    const pat = need(PAT_TOKEN, 'needs PAT_TOKEN: a personal access token of a tenant A user (slice p2/01)');
-    expect((await handshake({ headers: bearer(pat) })).status).toBe(401);
-    expect((await handshake({ headers: { Authorization: `Bearer ${pat}`, 'Sec-WebSocket-Protocol': PROTOCOL } })).status).toBe(401);
+  test('a personal access token answers 401', async ({request}) => {
+    // A real self-PAT, never a JWT-shaped stand-in. Delete the exact newly minted resource.
+    let pat = PAT_TOKEN;
+    let id: string | undefined;
+    try {
+      if (pat === null) {
+        const minted = await send(request, admin, 'POST', '/api/me/tokens', {body: {data: {
+          type: 'personal-access-tokens', attributes: {name: `acc-p202-${randomUUID()}`,
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString()},
+        }}});
+        expect(minted.status).toBe(201);
+        const row = minted.body.data;
+        if (!isRecord(row) || typeof row.id !== 'string') throw new Error('PAT fixture resource missing');
+        id = row.id;
+        if (!isRecord(row.attributes) || typeof row.attributes.token !== 'string') throw new Error('PAT fixture token missing');
+        pat = row.attributes.token;
+        registerRunSecret(pat); registerRunSecret(encodeURIComponent(pat));
+      }
+      expect((await handshake({ headers: bearer(pat) })).status).toBe(401);
+      expect((await handshake({ headers: { Authorization: `Bearer ${pat}`, 'Sec-WebSocket-Protocol': PROTOCOL } })).status).toBe(401);
+    } finally {
+      if (id !== undefined) expect((await send(request, admin, 'DELETE', `/api/me/tokens/${encodeURIComponent(id)}`)).status).toBe(204);
+    }
   });
 
   test('a bearer subprotocol on an http route is not read', async ({ request }) => {

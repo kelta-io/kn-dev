@@ -1,3 +1,4 @@
+import { credentialText, credentialRequest } from '../../support/credential-results';
 /**
  * P1.09b — shared helpers for the 09b specs in ../tests (spec:
  * kn-dev/specs/p1/09b-identity-sessions.md, reviewed 2026-11-01). Not a test file.
@@ -183,7 +184,7 @@ async function sleep(ms: number): Promise<void> {
 }
 
 async function toFetched(response: APIResponse): Promise<Fetched> {
-  const text = await response.text();
+  const text = await credentialText(response);
   let json: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(text);
@@ -431,12 +432,12 @@ export async function revoke(
   const { document } = await getDiscovery(request, issuer);
   expect(typeof document.revocation_endpoint, 'discovery has revocation_endpoint').toBe('string');
   return toFetched(
-    await request.post(reach(String(document.revocation_endpoint), issuer), {
+    await credentialRequest(reach(String(document.revocation_endpoint), issuer), () => request.post(reach(String(document.revocation_endpoint), issuer), {
       form,
       headers: { Accept: 'application/json', ...headers },
       failOnStatusCode: false,
       maxRedirects: 0,
-    }),
+    }), "POST"),
   );
 }
 
@@ -461,11 +462,11 @@ export async function edgeStatus(request: APIRequestContext, accessToken: string
   if (base === null) {
     throw new Error('API_BASE_URL is required for edge checks');
   }
-  const response = await request.get(`${base}/api/me`, {
+  const response = await credentialRequest(`${base}/api/me`, () => request.get(`${base}/api/me`, {
     headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/vnd.api+json' },
     failOnStatusCode: false,
     maxRedirects: 0,
-  });
+  }), "GET");
   return response.status();
 }
 
@@ -527,12 +528,12 @@ export async function changePassword(
   if (accessToken !== null) {
     headers.Authorization = `Bearer ${accessToken}`;
   }
-  const response = await request.post(reach(`${trimBase(issuer)}/auth/password/change`, issuer), {
+  const response = await credentialRequest(reach(`${trimBase(issuer)}/auth/password/change`, issuer), () => request.post(reach(`${trimBase(issuer)}/auth/password/change`, issuer), {
     data: JSON.stringify({ data: { type: 'password-changes', attributes } }),
     headers,
     failOnStatusCode: false,
     maxRedirects: 0,
-  });
+  }), "POST");
   const answer = await toFetched(response);
   return { status: answer.status, headers: answer.headers, body: answer.json };
 }
@@ -568,6 +569,8 @@ export interface CreatedTenant {
   readonly slug: string;
   readonly adminUserId: string;
   readonly adminEmail: string;
+  readonly adminIdentityWorkId?: string;
+  readonly adminIdentityWorkGeneration?: string;
 }
 
 /** Creates a tenant through the platform tenant API (spec 06), as ../../api/support/tenancy.ts does. */
@@ -581,7 +584,10 @@ export async function createTenant(request: APIRequestContext, api: ApiClient): 
   const data = isRecord(result.body.data) ? result.body.data : {};
   const meta = isRecord(result.body.meta) ? result.body.meta : {};
   expect(typeof meta.adminUserId, JSON.stringify(result.body)).toBe('string');
-  return { id: String(data.id), slug, adminUserId: String(meta.adminUserId), adminEmail };
+  const work = isRecord(meta.adminIdentityWork) ? meta.adminIdentityWork : {};
+  return { id: String(data.id), slug, adminUserId: String(meta.adminUserId), adminEmail,
+    adminIdentityWorkId: typeof work.id === 'string' ? work.id : undefined,
+    adminIdentityWorkGeneration: typeof work.subjectGeneration === 'string' ? work.subjectGeneration : undefined };
 }
 
 export async function setTenantStatus(request: APIRequestContext, api: ApiClient, id: string, status: string): Promise<ApiResult> {

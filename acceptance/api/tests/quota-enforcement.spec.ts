@@ -179,8 +179,8 @@ test.describe('P2.06 quota enforcement', forSlice('p2/06'), () => {
   test('a field create at the per-collection limit is refused', async ({ request }) => {
     // spec R7, C10: active fields of that collection only; another collection is not affected
     const fx = await fixture(request);
-    const target = await createUserCollection(request, tenantA, [{ name: 'first', type: 'STRING' }]);
-    const other = await createUserCollection(request, tenantA, []);
+    const target = await createUserCollection(request, tenantA, [{ name: 'first', type: 'STRING' }], {}, {deferRecordRouteUntilAuthorized: true});
+    const other = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     try {
       const active = (await fieldRows(request, tenantA, target.id)).filter((row) => row.attributes.active !== false);
       await withLimit(request, fx, 'quota.max-fields-per-collection', active.length, async () => {
@@ -194,8 +194,8 @@ test.describe('P2.06 quota enforcement', forSlice('p2/06'), () => {
         }
       });
     } finally {
-      await deleteCollection(request, tenantA, target.id);
-      await deleteCollection(request, tenantA, other.id);
+      await deleteCollection(request, tenantA, target);
+      await deleteCollection(request, tenantA, other);
     }
   });
 
@@ -246,7 +246,7 @@ test.describe('P2.06 quota enforcement', forSlice('p2/06'), () => {
   test('a limit below usage keeps every row', async ({ request }) => {
     // spec R15: lowering a limit removes nothing; existing rows stay readable and writable
     const fx = await fixture(request);
-    const existing = await createUserCollection(request, tenantA, []);
+    const existing = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     try {
       await withLimit(request, fx, 'quota.max-collections', 0, async () => {
         const read = await call(request, admin, 'GET', `/api/collections/${existing.id}`);
@@ -259,7 +259,7 @@ test.describe('P2.06 quota enforcement', forSlice('p2/06'), () => {
         expectQuotaExceeded(refused, 'quota.max-collections', 0);
       });
     } finally {
-      await deleteCollection(request, tenantA, existing.id);
+      await deleteCollection(request, tenantA, existing);
     }
   });
 
