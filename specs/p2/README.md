@@ -55,7 +55,7 @@ except their intentionally distinct Core endpoints. Actual deployed fault cases 
 metadata each resolves one Core and one SDK source. The combined `kn` source update now uses
 Core `4970ac4`, Identity `48f22d8`, Notify `a1370c1`, Edge `68a1088` and SDK `486678f`;
 actual combined locked all-features metadata confirms one source per repository. Combined native
-CI passed48/48 with zero skips on main attempt2. All six exact-source image publishers, matching Web Node and Core WASM publishers have succeeded. Strict candidate preparation [41790680415](https://github.com/kelta-io/kn-dev/actions/runs/41790680415) is running; no new deployed integration result is recorded.
+CI passed48/48 with zero skips on main attempt2. All six exact-source image publishers, matching Web Node and Core WASM publishers have succeeded. Strict candidate preparation [41790680415](https://github.com/kelta-io/kn-dev/actions/runs/41790680415) passed. The exact [repair candidate and proofs](../../candidates/evidence/repair-4970/README.md) are tracked; no new deployed integration result is recorded.
 
 **P2/17 implementation:** SDK41/42/43 are merged: sealed writer preparation, distinct
 RO-RC observations and bounded shared NATS fixture-network allocation. SDK43 CI passed342
