@@ -128,5 +128,5 @@ review must assess that NEW cross-slice prerequisite; existing17 writable RC/29 
 must never be presented as20 read-only RR. Source-domain arithmetic covers all14 actual
 Protocol4444358 generated types with a conservative5594-byte maximum, so the proposed format
 cap is8192, not an assumption that all legal keys fit4096. Linux/macOS/Windows remain required;
-safe macOS/Windows exclusive-publication adapters still need API/dependency audit and native
-proof. No new product question is inferred from an unresolved engineering adapter.
+safe Windows exclusive-publication adapter still needs API/dependency audit; Linux/macOS
+have a source-audited rustix candidate, with all native OS proofs still pending. No new product question is inferred from an unresolved engineering adapter.

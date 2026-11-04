@@ -228,7 +228,7 @@ Technical review now has a concrete packet: the annex resolves the RR-before-fen
 with utility relation locks before ANY query, a distinct SDK capability, fixed privileged
 program and fresh post-narrow current-subject/field projection; it fixes8192 path bounds with
 an actual generated-schema domain oracle, bounded sidecar names/annotation plans and limits.
-Independent review of that all-writer order remains required. Safe macOS/Windows atomic
+Independent review of that all-writer order remains required. Safe Windows atomic
 publication adapter selection, protocol publication and X01–X12 runtime proofs are explicit
 engineering prerequisites, not permission to cut those OS jobs or adopt unsafe fallbacks.
 Nested UUID fallback remains prohibited; compiled schemas must match same-snapshot package hashes. Profile setting scope

@@ -50,8 +50,13 @@ completed-narrow operation exists. Separate types from17/29 retain explicit isol
 ### Snapshot establishment, not a post-hoc freshness guess
 
 The proposed migrate-owned guard relations contain no business rows:
-`public.kn_export_catalog_guard` and `<target-data-schema>.kn_export_snapshot_guard`.
-The tenant relation name is fixed; the schema comes only from the existing trusted TenantScope
+`public.kn_export_catalog_guard` and `<target-data-schema>._kn_export_snapshot_guard`.
+The tenant relation name starts with underscore, outside current user collection grammar
+`^[a-z][a-z0-9_-]*$` (Core collections.rs); user tables use collection names, so an
+unreserved `kn_export_snapshot_guard` would collide. Register its exact migrate-owned
+identity in reconcile; exclude only that verified infrastructure relation from orphan
+reporting. Never adopt/drop a preexisting user table by name. The catalog name is likewise
+reserved in the platform infrastructure registry. The tenant relation name is fixed; the schema comes only from the existing trusted TenantScope
 registry, never request SQL/name input. The preparation quotes validated identifiers using
 kn-db's existing SchemaName discipline; no arbitrary relation list or search_path resolution.
 The catalog relation protects required platform definition/schema/exposure inputs and export
@@ -92,7 +97,11 @@ The closed SQL program, on the same pinned backend, is:
    Prove captured target relation belongs to this current immutable tenant schema; a stale
    trusted cache is a routing hint, never admission. Missing/unknown/mismatched facts refuse.
    Project current READ and field visibility directly from these rows using the approved
-   Core-owned evaluator. No cached permission bag, RPC or second pool checkout under guards.
+   Core-owned evaluator. This shared same-snapshot field boundary is an explicit prerequisite:
+   use approved current visibility semantics; any new24 semantics must await24 approval.
+   No ad-hoc export-only evaluator or assumption that14 R certifies FLS. If that boundary
+   cannot prove complete visibility, refuse rather than invent an allow/default bypass.
+   No cached permission bag, RPC or second pool checkout under guards.
 6. Read bounded tenant rows, graph, grants, provenance, nested portable references and schema
    sources through TenantTx. Select options may not bypass disclosure of required metadata.
    Whole/selected export is all-or-refusal: masked values or an omitted denied dependency are
@@ -233,9 +242,19 @@ stage name, all relative components and sidecar suffix; long-path policy is not 
 Unix handle-relative traversal may support trees whose concatenated syscall path would exceed
 PATH_MAX; no operation may concatenate and silently fall back to a failing/unsafe whole path.
 
-Create a random exclusive sibling stage, private0700/files0600 on Unix and equivalent private
-ACL on Windows. Own anchored stage identity, not its mutable pathname. Validate all files and
-manifest/digest; flush file data and directory metadata where supported. Publish the COMPLETE
+Require a destination parent owned by the invoking principal and not writable by untrusted
+principals (Unix no group/other write; equivalent Windows DACL), or refuse before staging.
+The contract protects concurrent destination contenders and namespace changes outside that
+private boundary; it does not claim protection from a malicious process with the same OS
+principal/admin rights, which can already modify that principal's files.
+
+Create a random exclusive private sibling CONTAINER (0700/equivalent ACL), anchor its handle,
+then create the publish-tree as an inner leaf. Files are0600/equivalent private ACL. Source
+publication uses the container HANDLE plus that inner leaf, never the mutable outer container
+pathname. An outer-parent writer cannot substitute the inner leaf inside this private boundary.
+Own both identities; failure cleanup is handle-relative and must preserve a substituted outer
+name. Validate all files and manifest/digest; flush file data and directory metadata where
+supported. Publish the COMPLETE
 directory with one exclusive same-filesystem move. Never ordinary rename-after-exists-check,
 copy/merge/EXDEV fallback, shell command, delete-existing, link/unlink directory substitute or
 nightly-only std API on the pinned stable toolchain.
@@ -243,24 +262,32 @@ nightly-only std API on the pinned stable toolchain.
 | Adapter | Required primitive / proof, not an existing implementation claim |
 |---|---|
 | Linux local supported filesystem | Safe rustix handle-relative renameat_with(NOREPLACE), capability-tested; reject ENOSYS/EINVAL/unsupported flags, never fallback. |
-| macOS local supported filesystem | Safe wrapper for anchored renameatx_np(RENAME_EXCL), after dependency/API audit; no in-repo unsafe block. |
+| macOS local supported filesystem | The same safe rustix1.1.5 renameat_with(NOREPLACE) maps to anchored renameatx_np(RENAME_EXCL); missing primitive returns NOSYS with no flagged fallback. Actual APFS/race proof pending. |
 | Windows local supported filesystem | Safe handle-relative non-replacing directory move, anchored no-reparse identities/private ACLs and wide paths; dependency/API audit remains required. |
 | Network/other filesystem or missing safe adapter | Explicit unsupported failure, existing destination preserved. No false portable-success promise. |
 
-Linux, macOS AND Windows are required delivery targets; the missing safe macOS/Windows
-adapter audits are blockers, not optional platform cuts. An unsupported particular filesystem
+Linux, macOS AND Windows are required delivery targets; the missing safe Windows adapter
+audit and native OS proofs are blockers, not optional platform cuts. An unsupported particular filesystem
 is a truthful refusal, not permission to ship without either required OS adapter.
 
 [Stable std::fs::rename replaces targets](https://doc.rust-lang.org/std/fs/fn.rename.html);
 [cap-std Dir::rename](https://docs.rs/cap-std/latest/cap_std/fs/struct.Dir.html#method.rename)
 also replaces them. Linux's [safe rustix API](https://docs.rs/rustix/latest/rustix/fs/fn.renameat_with.html)
-is a concrete candidate, not evidence for the other adapters. Safe macOS/Windows adapter
-selection and OS race tests remain technical implementation prerequisites, not user decisions.
+covers Linux/macOS through its platform backend. The pinned rustix1.1.5
+[Apple flag mapping](https://github.com/bytecodealliance/rustix/blob/v1.1.5/src/backend/libc/fs/types.rs)
+and [syscall implementation](https://github.com/bytecodealliance/rustix/blob/v1.1.5/src/backend/libc/fs/syscalls.rs)
+show that this is a real safe API candidate, not a new local unsafe wrapper. Windows adapter
+selection and all native OS race tests remain technical implementation prerequisites, not user decisions.
+Current cap-std Windows rename concatenates handle-derived paths then calls std::fs::rename;
+that is not proof of the required handle-relative exclusive operation. A reviewed safe
+upstream/third-party extension exposing source-handle + destination-parent-handle + leaf with
+replacement disabled is required; no in-workspace unsafe workaround or joined-path fallback.
 No support status is claimed before the actual adapter passes native OS/filesystem tests.
 
-Before publication cancellation/failure cleans only the owned stage identity. If its name is
+Before publication cancellation/failure cleans only the owned stage/container identities. If its name is
 substituted and safe cleanup cannot prove identity, preserve the substitute and report an opaque
-owned-stage cleanup failure; never recursive-remove a pathname. After successful atomic move,
+owned-stage cleanup failure with nonzero exit; preserving owned residue is safer than deleting
+a substitute. Never recursive-remove a pathname. After successful atomic move,
 never delete the destination on later cancellation/flush-report failure. It is a complete
 verified tree; a parent-directory durability/response failure reports outcome uncertain with
 nonzero exit, not partial-success and not automatic retry. Exit0 requires completed publication
