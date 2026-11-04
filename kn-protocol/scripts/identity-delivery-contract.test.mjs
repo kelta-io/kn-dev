@@ -53,3 +53,14 @@ test('coarse work admission is closed and cannot bind an issuance action or work
  for(const action of ['ADMIN_RESET','INVITE_FIRST_PASSWORD','CLAIM_FIRST_PASSWORD'])assert.equal(check({...req,action}),false)
  for(const resource of [{kind:'DELIVERY_WORK_COLLECTION',workId:uuid},{kind:'DELIVERY_WORK_COLLECTION',path:'untrusted'},{kind:'DELIVERY_WORK_COLLECTION',userId:uuid}])assert.equal(check({...req,target:{...req.target,resource}}),false)
 })
+
+test('quarantine storage is independently bounded and never expires delivery evidence',()=>{
+ const definitions=read('packages/system-modules/kn-identity/platform/setting-definitions.json').records
+ const row=definitions.find(row=>row.key==='identity.delivery.quarantine-max-bytes')
+ assert.deepEqual(row.schema,{type:'integer',minimum:1048576,maximum:268435456})
+ assert.equal(row.default,16777216)
+ assert.deepEqual(row.allowedScopes,['platform'])
+ assert.equal(row.exposure,'platform')
+ assert.match(row.description,/No automatic expiry/)
+ assert.match(row.description,/unacknowledged for retry/)
+})
