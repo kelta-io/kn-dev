@@ -1059,6 +1059,41 @@ export type IdentitySecurityPasswordPolicyObservation = {
   expiresAt: string;
 };
 
+/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/creationReceiptRequest`. */
+export type IdentitySecurityCreationReceiptRequest = {
+  schemaVersion: 1;
+  requestId: string;
+  tenantId: string;
+  userId: string;
+  operationId: string;
+};
+
+/**
+ * Authenticated Core durable same-transaction creation provenance, not caller-supplied producer metadata. Exact event/target/request bindings required. Fresh observation outside B; unknown/mismatched receipts quarantine. Subject facts alone never grant automatic authority.
+ *
+ * Source: `schemas/internal/identity-security.v1.schema.json#/$defs/creationReceiptObservation`.
+ */
+export type IdentitySecurityCreationReceiptObservation = {
+  schemaVersion: 1;
+  operationId: string;
+  tenantId: string;
+  userId: string;
+  /** Canonical unpadded base64url of the exact97-byte v1 subject tuple. Decoder additionally requires version1, nonnil UUIDs and positive signed-bigint epochs; never a value hash. */
+  subjectGeneration: string;
+  origin: "RUNTIME_USER" | "RUNTIME_FIRST_ADMIN";
+  initiator: ({
+    credentialKind: "OIDC" | "PAT";
+    tenantId: string;
+    userId: string;
+  } | {
+    credentialKind: "TRUSTED_PROVISIONER";
+    producer: "runtime-provisioner";
+  });
+  requestId: string;
+  observedAt: string;
+  expiresAt: string;
+};
+
 /**
  * Binds a path parameter of the matched route.
  *
