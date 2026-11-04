@@ -43,7 +43,7 @@ import {
   type UserCollection,
 } from '../support/records';
 import { forSlice, sliceBuilt } from '../support/slices';
-import { ALLOW_MUTATION, removeSettingValue, WAITS, writeSettingValue } from '../support/tenancy';
+import { admin, ALLOW_MUTATION, need, ownTenantId, platform, removeTenantSettingValue, WAITS, writeTenantSettingValue } from '../support/tenancy';
 
 interface Group {
   readonly key: Record<string, unknown>;
@@ -285,7 +285,10 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
   test('past max-groups the aggregate is refused', async ({ request }) => {
     test.skip(!ALLOW_MUTATION, WAITS.mutation);
     const setting = 'query.aggregate.max-groups';
-    const set = await writeSettingValue(request, tenantA, setting, 2);
+    // A `platform`-exposure limit: the platform admin sets tenant A's value (spec p1/04).
+    const operator = need(platform, WAITS.platform);
+    const tenantId = await ownTenantId(request, admin);
+    const set = await writeTenantSettingValue(request, operator, tenantId, setting, 2);
     expect([200, 201], JSON.stringify(set.body)).toContain(set.status);
     try {
       const path = `/api/${name()}/_aggregate?groupBy=status`;
@@ -296,7 +299,7 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
       expect(countsOf(await aggregate(request, 'groupBy=priority'))).toEqual([['high', 3], ['low', 2]]);
       expect(countsOf(await aggregate(request, ''))).toEqual([['', 5]]);
     } finally {
-      await removeSettingValue(request, tenantA, setting);
+      await removeTenantSettingValue(request, operator, tenantId, setting);
     }
   });
 

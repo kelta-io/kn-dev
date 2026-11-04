@@ -1022,7 +1022,16 @@ export async function redeemClaimLink(
   const url = new URL(claimUrl);
   const token = url.hash.replace(/^#/, '');
   url.hash = '';
-  const form = await browser.get(url.toString());
+  // The link was minted by one replica; another may not have the new tenant yet (config
+  // changes broadcast, ROADMAP rule 3), so the page waits for it.
+  let form = await browser.get(url.toString());
+  await eventually('every replica knows the tenant of the claim link', async () => {
+    if (form.status !== 404 || !form.text.includes('TENANT_NOT_FOUND')) {
+      return true;
+    }
+    form = await browser.get(url.toString());
+    return form.status !== 404;
+  });
   expect(form.status, form.text.slice(0, 300)).toBe(200);
   const fields = formWith(form, 'newPassword');
   expect(fields, 'the claim page has a newPassword form').not.toBeNull();

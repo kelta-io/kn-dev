@@ -237,10 +237,14 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
   });
 
   test('GET on a write-only static path is 405', async ({ request }) => {
-    // C3 (review 2026-11-01, finding 24): today 404; the path is a POST-only static route
-    // (`POST /api/collection-definitions`, spec p2/40 → `collection-definitions`).
-    errorAnswer(await call(request, tenantA, 'GET', '/api/collection-definitions'), 405, 'METHOD_NOT_ALLOWED',
-      'Method GET is not supported for this endpoint');
+    // C3 (review 2026-11-01, finding 24): the path shape answers 405, never 404, for a method the
+    // path does not serve. Phase 2 left no POST-only static path with a GET list
+    // (`collection-definitions` lists); the one that remains, `POST /api/formula-checks`, is a
+    // transient check that has no GET (spec p2/16 answers `404`), so the static-path case is
+    // the unsupported method on `/api/tenants`.
+    errorAnswer(await call(request, tenantA, 'DELETE', '/api/tenants'), 405, 'METHOD_NOT_ALLOWED',
+      'Method DELETE is not supported for this endpoint');
+    expectError(await call(request, tenantA, 'GET', '/api/formula-checks'), 404, 'NOT_FOUND');
   });
 
   test("another tenant's record is 404", async ({ request }) => {
@@ -317,9 +321,10 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
   });
 
   test('a body that is not an object is 400', async ({ request }) => {
-    // R20 (review 2026-11-01, finding 29): the body, and a top-level `data`, must be objects.
+    // R20 (review 2026-11-01, finding 29), as spec p2/40 A7 restates it: a write is a JSON:API
+    // document, so a body, or a top-level `data`, that is not an object is not one.
     const accounts = fixture().accounts.name;
-    const detail = 'Request body must be a JSON object';
+    const detail = 'Request body must be a JSON:API document with a data object';
     for (const raw of ['[]', '"text"', '42', 'null', '{"data": []}', '{"data": "x"}']) {
       const reply = await call(request, tenantA, 'POST', `/api/${accounts}`, { raw, contentType: 'application/vnd.api+json' });
       errorAnswer(reply, 400, 'INVALID_PAYLOAD', detail);

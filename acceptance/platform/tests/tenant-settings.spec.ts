@@ -77,10 +77,16 @@ test.describe('tenant settings', () => {
     const other = await call(request, admin, 'GET', `/api/tenants/${otherId}`);
     expect(other.status, 'another tenant is 404, not 403').toBe(404);
 
-    // A filter on another tenant's id never widens the list beyond the caller's own row.
+    // A filter on another tenant's id never widens the list beyond the caller's own row. The list
+    // serves no `filter` (spec p2/40: an unsupported query parameter is a 400 `INVALID_QUERY`), so
+    // either answer shows no other row.
     const filtered = await call(request, admin, 'GET', `/api/tenants?filter[id][eq]=${otherId}`);
-    expect(filtered.status, JSON.stringify(filtered.body)).toBe(200);
-    expect(resourcesOf(filtered).every((row) => row.id === own)).toBe(true);
+    expect([200, 400], JSON.stringify(filtered.body)).toContain(filtered.status);
+    if (filtered.status === 200) {
+      expect(resourcesOf(filtered).every((row) => row.id === own)).toBe(true);
+    } else {
+      expect(JSON.stringify(filtered.body)).toContain('INVALID_QUERY');
+    }
   });
 
   test('member cannot write tenant settings', async ({ request }) => {
