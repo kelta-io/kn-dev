@@ -1,0 +1,120 @@
+# P2/17 security review contract and fault map
+
+Draft technical recommendation, complementary to [the slice](17-invites-admin-reset.md).
+No approval, implementation or passing runtime evidence is recorded here. Review this
+contract before publishing protocol schemas or starting the separate implementation session.
+Q1 (mailed reset), Q2 (ordinary default) and Q3 (first-admin auto-off) remain product decisions.
+
+## Wire and persistence boundary
+
+Publish shared IdentityWorkReference, UserInvitation, AdminPasswordReset,
+UserDeliveryWork and IdentityInvitationRequested schemas in kn-protocol. Commands accept
+only userId and optional tenantId; reject unknown attributes rather than accepting a future
+recipient/origin/purpose override. Resource types, JSON:API media negotiation, error pointers,
+no-store, 202 versus delivery status and caller-issuer targeting follow the main spec and
+[the first-admin contract](17-first-admin-work.md). UUID possession never grants authority.
+
+The trigger has schemaVersion=1, operationId, tenantId, userId, subjectGeneration, a closed
+origin (RUNTIME_USER or RUNTIME_FIRST_ADMIN), and trusted initiating actor tenant/user IDs.
+An actor may be absent only for a separately specified trusted provisioning producer; absence
+never means platform authority. No email, name, token, policy boolean or serialized principal
+is present. Unknown version/origin or malformed identity is quarantined with secret-free
+reason and opaque event identity; do not acknowledge as a successful suppressed decision.
+Canonical creation uniqueness is (tenant,user,creationGeneration,FIRST_PASSWORD), independent
+of broker delivery ID. Validate both canonical identity and operationId on duplicate delivery;
+a conflicting tuple is an integrity fault, not permission to overwrite an earlier decision.
+
+UserDeliveryWork has independent decision and delivery fields. Decision is PENDING,
+SUPPRESSED_AUTO_DISABLED, SUPPRESSED_INELIGIBLE, SUPERSEDED or INTENT_COMMITTED. Only the last
+has an intentId. Delivery is absent until an intent exists, then PENDING, RETRYING, ACCEPTED,
+CANCELED or EXPIRED. ACCEPTED requires the confirmed messageId; cancellation with ambiguous
+acceptance preserves that ambiguity internally and never proves absence of mail. No raw
+transport error is public. Revision increases on every committed projection change; accepted
+identity/message IDs are immutable. Final retention and polling bounds must be catalogued
+operator settings with reviewed defaults, not literals copied into service code.
+
+## Policy admission and clock
+
+Automatic invitation policy is admitted at P, after a durable trigger is recognized and
+before final target decision B. Resolve through the ordinary authoritative settings reader
+outside Identity's final transaction; capture tenant, resolved boolean, source scope,
+resource identity/strong revision (or packaged-default identity/version), and bounded request
+deadline. No missing/read-error fallback to true or false is allowed. Keep pending work and
+retry on unavailable/malformed observations. Settings changes after P affect newly admitted
+work; they do not retroactively revoke an admitted bounded decision. Once the deadline expires,
+discard the observation and read again before B. Record the actual observation on the durable
+decision. Tests must pause on both sides of P; setting GET before creation alone does not prove
+what the consumer admitted. False-setting acceptance holds that exact override until the
+matching canonical work commits its decision. A later true value never replays terminal work.
+
+Caller permission admission A is separate from automatic policy P and target fence B.
+Explicit commands require A and ignore the automatic switch. First-admin processing must
+record the selected Q3 policy once approved; neither transport nor tests decide it implicitly.
+The policy used for new-password validation is likewise target-bound and bounded across
+hashing; tightening after admission follows the explicitly reviewed admission semantics.
+Expiry at B and redemption uses a fresh database clock after locks, never transaction-start
+now(). Missing clock/policy/protection observations fail closed.
+
+## Concrete sealed intent recommendation
+
+Use the existing Identity aws-lc-rs crypto stack (workspace Cargo.toml), not a new cipher
+implementation. Recommend HKDF-SHA256 over the decoded 32-byte KELTA_ENCRYPTION_KEY with
+fixed public salt `kn-identity/delivery-intent/v1` and info `aes-256-gcm`; output 32 bytes.
+These are domain-separation constants, not tenant settings or additional secrets. Independent
+crypto review must verify compatibility with other master-key uses before publication.
+
+Use AES-256-GCM with a fresh CSPRNG 96-bit nonce for every seal, including reseals. Never derive
+nonce from UUID or retry count. Persist version=1, nonce and authenticated ciphertext/tag in
+server-only Secret types; no Serialize implementation or generic API field exposure. Reject
+unknown versions, nonce/tag lengths and malformed ciphertext before delivery. Recommend
+length-prefixed binary AAD in this exact order: format version, tenant UUID bytes, intent UUID
+bytes, link UUID bytes, closed purpose, template key and source. Define UTF-8 lengths and enum
+encodings in the reviewed protocol/internal format; JSON map iteration is not canonical AAD.
+All AAD comes from immutable trusted row identity, never caller JSON. Swapping any bound field
+must fail authentication. Decryption/unknown-key faults retain sealed evidence and retry state
+without credential logging; no automatic mint/replacement or plaintext fallback.
+
+Seal the complete immutable Notify request once, including recipient, template/version,
+variables, record linkage and intent UUID idempotency key. Retry that identical logical request
+outside SQL/user locks. Revalidation that changes any semantic field cancels the old capability;
+it cannot mutate the request under an already-used idempotency key. Successful remote acceptance
+is recorded locally before payload erasure; a crash between those operations recovers with the
+same key/request. Key rotation retains the existing quiesce/drain requirement; no unsupported
+keyring or silent destructive retry budget is implied.
+
+## Required internal implementation fault map
+
+These are named obligations for the implementer; no synthetic passing tests are supplied.
+Use actual PostgreSQL, production hook paths and explicit barriers, plus faulting Notify/KV
+adapters. Run pool1 all-in-one and split-pool variants where applicable.
+
+| ID | Fault/barrier | Required observable invariant | Owner |
+|---|---|---|---|
+| F01 | Caller permission/grant revoked before A; after A | Before denies without lookup; after permits only the same bounded admitted action, new command denies | Core/Identity |
+| F02 | User email/type/status/profile/grants edit before/after metadata guard | B sees current fenced generation or rolls back/replans outside transaction; away-and-back does not restore link validity | Core/Identity/SDK |
+| F03 | Missing epoch/incarnation, overflow, restored backup | Fail closed; no intent; restore requires new incarnation and capability invalidation before readiness | Core/Identity |
+| F04 | SQL failure after link, intent, decision or outbox insertion | All SQL effects roll back together; no usable link or eventual delivery for failed transaction | Identity |
+| F05 | Two automatic deliveries plus later explicit resend, reordered replay | One canonical automatic decision; replay neither remints nor supersedes explicit link | Core/Identity |
+| F06 | Provision rollback after user hook; Notify unavailable; duplicate provision response | Rollback has no event/work; outage permits committed provision/reference then recovery; lost response is not new POST idempotency | Core/Identity |
+| F07 | Offline bootstrap initial/rerun, with file/password modes | No runtime trigger/work/mail; existing credential/file behavior remains idempotent and secrets remain private | CLI/Core |
+| F08 | Read policy failure, stale policy cache, change before/after P, deadline expiry | Pending on unavailable; recorded exact admitted source/revision; expired admission rereads; terminal suppression never replays | Core settings/Identity |
+| F09 | Nonce/ciphertext/tag/AAD tamper and cross-tenant/link/purpose/template swap | No Notify call or fallback mint; retained secret-safe fault evidence, no plaintext/ciphertext in artifacts | Identity |
+| F10 | Concurrent workers, lost Notify response, crash after acceptance/local confirmation | Stable identical request/key, one logical Notify message ID, eventual confirmation/erasure; duplicate physical SMTP allowed | Identity/Notify |
+| F11 | Eligibility revoked after pre-send check, during remote send, before redeem | Queued obsolete mail may arrive; redemption always refuses canceled/superseded capability | Core/Identity |
+| F12 | Lock wait crosses link expiry; reset races forced ticket/password change | Fresh expiry/credential epoch wins under lock; no stale ticket overwrites winning password | Identity |
+| F13 | KV purge failure or SQL rollback after successful purge | Never claim distributed atomicity; safe possible logout is recorded, old SQL credential remains on rollback | Identity |
+| F14 | Narrowing cancellation/reset/savepoint/pool reuse, privileged prepared statement | Poison/rollback on incomplete reset; RLS/no-DDL/TxId/lock retention proven; next borrower clean | SDK/Core |
+| F15 | Two-of-two last-admin removal and mixed disable/revoke; discovered late footprint | Exact prospective effective-admin set protected; late footprint rolls back/replans without new late guard | Core |
+| F16 | Paused relay/consumer, unrelated marker, duplicate/gapped messages | No fabricated terminal progress; only exact canonical decision satisfies fixed bounded poll | Core/Identity |
+| F17 | Work GET foreign/unknown ID, protected target, stale auth, malformed targeting | Authorization before disclosure, no scope fallback, no mutation/mint on GET, unavailable facts fail closed | Identity/Core |
+| F18 | Setup project issues/rotates credentials; malformed/oversized capture; slow response | Shared captured fixture registers issuance before evidence release; incomplete marker blocks artifacts | Dev gate/UI |
+
+## Review readiness boundary
+
+The 26 draft black-box cases remain later-phase cases, outside the implemented milestone.
+This matrix makes missing internal/provisioning/current-permission coverage explicit; it does
+not turn obligations into executed evidence. Shared UI auth.setup already imports `test` from
+support/ui, whose automatic capture registers issuance and refresh cookies; preserve this
+boundary with the gate canary. Required remaining work is executable barrier/fault cases,
+reviewed protocol schemas and independent security review, followed by Craig's Q1/Q2/Q3
+choices. Do not mark the spec approved, implement runtime or merge the draft from this annex.

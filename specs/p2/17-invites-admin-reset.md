@@ -291,6 +291,10 @@ Node Mailpit fetch alone is insufficient secret protection: redemption requests/
 
 Mail retrieval now deduplicates the same credential across SMTP copies and excludes a previous credential when waiting for resend, allowing07's at-least-once delivery. First-message polling still does not prove eventual logical uniqueness. The former two-second auto-off guess has been replaced by the draft causal work/setting-revision requirement, but actual producer/consumer fault tests remain unimplemented. Add logical-intent/Notify acceptance evidence plus a real queue/consumer progress barrier and bounded final mailbox observation. These remain known test gaps, not proof of R7/R12/R16.
 
+## Concrete review contract
+
+The [security review contract and internal fault map](17-security-review-contract.md) fixes proposed trigger/progress fields, policy admission P, crypto envelope and named F01–F18 implementation obligations. These recommendations require independent review; no runtime evidence or product approval is implied. Shared UI setup already uses the captured fixture; its issuance boundary is covered by the setup-specific gate canary.
+
 ## 8. Docs to update
 
 Complete the traceable acceptance/test map and contract proposals; obtain independent security review and Craig's spec decisions; then link this spec in p2/README. Implementation must update all owning guides, inventory Next-test mappings and actual merged/deployed evidence. Do not change the inventory's reference `status` to represent Next completion.
@@ -312,6 +316,5 @@ authorization requirements, preserving existing `meta.adminUserId` and adding a 
 `meta.adminIdentityWork` reference rather than inventing a second creation trigger.
 
 UI fixture traffic disables trace/screenshots/video and registers bearer tokens, refresh
-cookies and accidental claim fragments with the private gate secret collector. Full evidence
-safety still requires registering tokens at the shared UI auth setup's issuance boundary;
+cookies and accidental claim fragments with the private gate secret collector. The shared UI auth setup already uses this captured fixture at issuance;
 local typechecks/discovery do not prove the retained-evidence scan or any deployed behavior.

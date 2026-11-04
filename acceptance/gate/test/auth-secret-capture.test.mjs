@@ -105,3 +105,13 @@ test('every UI test uses the captured fixture and manual context factory', () =>
   };
   inspect(directory);
 });
+
+// Setup issues the saved credentials before ordinary UI tests begin. A captured test
+// fixture only in test bodies would miss this boundary.
+test('UI auth setup uses the shared issuance capture fixture before saving state', () => {
+  const source = readFileSync(new URL('../../ui/tests/auth.setup.ts', import.meta.url), 'utf8');
+  assert.match(source, /import\s*\{\s*test\s+as\s+setup\s*\}\s*from\s*['"]\.\.\/support\/ui['"]/);
+  assert.doesNotMatch(source, /from\s*['"]@playwright\/test['"]/);
+  assert.equal((source.match(/await signInThroughForm\(page,/g) ?? []).length, 2);
+  assert.equal((source.match(/await page\.context\(\)\.storageState\(/g) ?? []).length, 2);
+});
