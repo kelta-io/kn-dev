@@ -438,7 +438,9 @@ def _run(args: list[str], cwd: Path | None = None, check: bool = True) -> subpro
     try:
         return subprocess.run(args, cwd=cwd, check=check, capture_output=True, text=True, timeout=GIT_TIMEOUT)
     except subprocess.CalledProcessError as e:
-        last = e.stderr.strip().splitlines()[-1] if e.stderr.strip() else str(e)
+        lines = e.stderr.strip().splitlines()
+        # The last line is often generic ("and the repository exists."); keep the cause above it.
+        last = " | ".join(line.strip() for line in lines[-4:] if line.strip()) if lines else str(e)
         raise Problem(f"{' '.join(args[:3])} …: {last}") from None
     except subprocess.TimeoutExpired:
         raise Problem(f"{' '.join(args[:3])} … timed out after {GIT_TIMEOUT}s") from None
