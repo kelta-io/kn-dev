@@ -142,3 +142,10 @@ the draft and disable checks/preview. Computed sample keys are refused. Browser 
 come from catalog storage semantics and multiplicity, independent of display renderer/formatter.
 Backend checks and save-time validation remain authoritative. Source-preview verification is
 separate from frozen dependency, deployed acceptance and final source-candidate gate evidence.
+
+P2/17 setup user delivery actions (`core.users.invite`, `core.users.reset-password`) use explicit
+issuer commands and confirmation, never a mount effect or automatic retry. Reset explains
+session revocation and unchanged personal access tokens. Only a valid202 pending receipt is
+shown as queued; it never proves delivery. Arbitrary service error details and attributes are
+not displayed. The original manual sign-in-link action remains separate. Core's catalog/routes
+and Identity runtime must be integrated before deployed acceptance can establish this slice.

@@ -152,6 +152,8 @@ export function testShell(options: ShellOptions = {}) {
   const issuer: IssuerClient = {
     changePassword: vi.fn(async () => answer(204)),
     mintClaimLink: vi.fn(async () => answer(500)),
+    inviteUser: vi.fn(async () => answer(500)),
+    resetUserPassword: vi.fn(async () => answer(500)),
     ...options.issuer,
   };
   const api = fakeApi(options.api);

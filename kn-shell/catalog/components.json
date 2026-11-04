@@ -411,6 +411,98 @@
             "keys": "Escape"
           }
         ],
+        "notes": "Returns focus to the record action menu; queued outcome is a live status.",
+        "pattern": "dialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "Queues a first-password invitation after explicit confirmation; never displays a secret URL.",
+      "displayName": "Invite user",
+      "events": [],
+      "icon": "mail",
+      "key": "core.users.invite",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Confirms one explicit command; disabled while pending.",
+            "id": "user-delivery-confirm"
+          },
+          {
+            "description": "Closes without submitting another command.",
+            "id": "user-delivery-close"
+          },
+          {
+            "description": "Opaque queued outcome, never an email-delivery confirmation.",
+            "id": "user-delivery-queued"
+          }
+        ],
+        "root": "user-invite-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Returns focus to the record action menu; queued outcome is a live status.",
+        "pattern": "dialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "Confirms session revocation and queues a single-use password reset; never displays a secret URL.",
+      "displayName": "Reset password",
+      "events": [],
+      "icon": "key",
+      "key": "core.users.reset-password",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Confirms one explicit command; disabled while pending.",
+            "id": "user-delivery-confirm"
+          },
+          {
+            "description": "Closes without submitting another command.",
+            "id": "user-delivery-close"
+          },
+          {
+            "description": "Opaque queued outcome, never an email-delivery confirmation.",
+            "id": "user-delivery-queued"
+          }
+        ],
+        "root": "user-reset-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
         "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
         "pattern": "dialog"
       },

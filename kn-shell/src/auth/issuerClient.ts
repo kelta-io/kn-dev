@@ -1,12 +1,17 @@
-// The issuer client (spec p1/11 → HTTP client, Issuer calls): the two authenticated issuer
-// calls of the shell's pages, the password change and the claim-link mint. Discovery, the token
+// The issuer client (spec p1/11 and p2/17): explicit authenticated password,
+// claim-link and delivery commands. Discovery, the token
 // and revocation endpoints and end-session go through oauth4webapi with `oidcFetch`, which
 // includes credentials only on the token and revocation endpoints.
 import type { ShellConfig } from '../boot/config.ts';
 import { tenantIssuer } from './issuer.ts';
 
 /** The only issuer paths (under `{issuerBase}/{slug}`) that receive `Authorization`. */
-export const BEARER_ISSUER_PATHS = ['/auth/password/change', '/claim-links'] as const;
+export const BEARER_ISSUER_PATHS = [
+  '/auth/password/change',
+  '/claim-links',
+  '/user-invitations',
+  '/admin-password-resets',
+] as const;
 export type BearerIssuerPath = (typeof BEARER_ISSUER_PATHS)[number];
 
 export interface IssuerClientDeps {
@@ -28,6 +33,10 @@ export interface IssuerClient {
   changePassword(currentPassword: string, newPassword: string, signal?: AbortSignal): Promise<IssuerAnswer>;
   /** `POST {issuer}/claim-links` (spec p1/09a Claim links); 201 with the one-time link. */
   mintClaimLink(userId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** Queue a first-password invitation; no credential URL is returned. */
+  inviteUser(userId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** Revoke sessions and queue a single-use password reset after explicit confirmation. */
+  resetUserPassword(userId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
 }
 
 /** `true` when `url` is one of the bearer paths of this workspace's issuer, exactly. */
@@ -64,6 +73,7 @@ export function createIssuerClient(config: ShellConfig, slug: string, deps: Issu
       headers,
       body: JSON.stringify(document),
       credentials: 'omit',
+      redirect: 'error',
       signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
     });
     let body: unknown;
@@ -83,5 +93,9 @@ export function createIssuerClient(config: ShellConfig, slug: string, deps: Issu
       ),
     mintClaimLink: (userId, signal) =>
       post('/claim-links', { data: { type: 'claim-links', attributes: { userId } } }, signal),
+    inviteUser: (userId, signal) =>
+      post('/user-invitations', { data: { type: 'user-invitations', attributes: { userId } } }, signal),
+    resetUserPassword: (userId, signal) =>
+      post('/admin-password-resets', { data: { type: 'admin-password-resets', attributes: { userId } } }, signal),
   };
 }

@@ -154,6 +154,28 @@ export const SETUP_MESSAGES = {
   'core.wizard.authorization.open': 'Open the collection',
   'core.wizard.authorization.review': 'Access',
   'core.wizard.authorization.reviewRow': '{profile}: {actions}',
+  'core.userDelivery.inviteAction': 'Invite user',
+  'core.userDelivery.resetAction': 'Reset password',
+  'core.userDelivery.inviteTitle': 'Send an invitation',
+  'core.userDelivery.resetTitle': 'Reset password?',
+  'core.userDelivery.inviteEffect':
+    'Queues a one-time first-password email for this user. A new invitation replaces their previous open invitation.',
+  'core.userDelivery.resetEffect':
+    'Signs this user out of all sessions and requires a new password. Personal access tokens remain active.',
+  'core.userDelivery.explanation':
+    'The recipient is determined from the current user record. No sign-in link is displayed here.',
+  'core.userDelivery.inviteConfirm': 'Send invitation',
+  'core.userDelivery.resetConfirm': 'Confirm reset',
+  'core.userDelivery.cancel': 'Cancel',
+  'core.userDelivery.close': 'Close',
+  'core.userDelivery.pending': 'Submitting request…',
+  'core.userDelivery.queued': 'Request queued. Email delivery is not yet confirmed.',
+  'core.userDelivery.hasPassword': 'This user already has a password. Use Reset password instead.',
+  'core.userDelivery.noPassword': 'This user has no password yet. Send an invitation instead.',
+  'core.userDelivery.denied': 'Your current account cannot perform this action.',
+  'core.userDelivery.failed': 'Request not confirmed',
+  'core.userDelivery.unconfirmed':
+    'The request could not be confirmed. Check the delivery log before submitting another request.',
   'core.signInLink.action': 'Create sign-in link',
   'core.signInLink.title': 'Sign-in link',
   'core.signInLink.description': 'Send this one-time link to the user. It is shown only once.',

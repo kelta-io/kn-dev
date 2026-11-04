@@ -18,14 +18,20 @@ import { writeSession } from './storage.ts';
 import { saveTransaction } from './transaction.ts';
 
 describe('the issuer client', () => {
-  it('Authorization goes only to the password-change and claim-link paths', async () => {
+  it('Authorization goes only to the exact explicit issuer command paths', async () => {
     expect(mayCarryBearer(`${ISSUER}/auth/password/change`, CONFIG, SLUG)).toBe(true);
     expect(mayCarryBearer(`${ISSUER}/claim-links`, CONFIG, SLUG)).toBe(true);
+    expect(mayCarryBearer(`${ISSUER}/user-invitations`, CONFIG, SLUG)).toBe(true);
+    expect(mayCarryBearer(`${ISSUER}/admin-password-resets`, CONFIG, SLUG)).toBe(true);
     for (const url of [
       `${ISSUER}/oauth2/token`,
       `${ISSUER}/userinfo`,
       `${ISSUER}/claim-links?x=1`,
       `${ISSUER}/claim-links/extra`,
+      `${ISSUER}/user-invitations/extra`,
+      `${ISSUER}/admin-password-resets?tenantId=foreign`,
+      'https://auth.example.com/other-co/user-invitations',
+      'https://evil.example.com/acme-co/admin-password-resets',
       'https://auth.example.com/other-co/claim-links',
       `https://evil.example.com/${SLUG}/claim-links`,
       'not a url',
@@ -36,18 +42,27 @@ describe('the issuer client', () => {
       [`${ISSUER}/auth/password/change`]: () => new Response(null, { status: 204 }),
       [`${ISSUER}/claim-links`]: () =>
         json(201, { data: { type: 'claim-links', id: '1', attributes: { url: 'u', expiresAt: 'e' } } }),
+      [`${ISSUER}/user-invitations`]: () => json(202, { data: { type: 'user-invitations' } }),
+      [`${ISSUER}/admin-password-resets`]: () => json(202, { data: { type: 'admin-password-resets' } }),
     });
     const client = createIssuerClient(CONFIG, SLUG, { fetch, timeoutMs: () => 1_000, accessToken: () => 'tok' });
     await expect(client.changePassword('old', 'new-password-long')).resolves.toMatchObject({ status: 204 });
     await expect(client.mintClaimLink('user-1')).resolves.toMatchObject({ status: 201 });
-    expect(calls.map((c) => c.headers.get('Authorization'))).toEqual(['Bearer tok', 'Bearer tok']);
-    expect(calls.map((c) => c.credentials)).toEqual(['omit', 'omit']);
+    await expect(client.inviteUser('user-1')).resolves.toMatchObject({ status: 202 });
+    await expect(client.resetUserPassword('user-1')).resolves.toMatchObject({ status: 202 });
+    expect(calls.map((c) => c.headers.get('Authorization'))).toEqual(Array(4).fill('Bearer tok'));
+    expect(calls.map((c) => c.credentials)).toEqual(Array(4).fill('omit'));
     expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({
       data: { type: 'password-changes', attributes: { currentPassword: 'old', newPassword: 'new-password-long' } },
     });
     expect(JSON.parse(calls[1]?.body ?? '{}')).toEqual({
       data: { type: 'claim-links', attributes: { userId: 'user-1' } },
     });
+    for (const [index, type] of [
+      [2, 'user-invitations'],
+      [3, 'admin-password-resets'],
+    ] as const)
+      expect(JSON.parse(calls[index]?.body ?? '{}')).toEqual({ data: { type, attributes: { userId: 'user-1' } } });
   });
 
   it('credentials are included only on the token and revocation endpoints', async () => {
@@ -122,5 +137,61 @@ describe('the issuer client', () => {
       accessToken: () => undefined,
     }).changePassword('a', 'b');
     expect(signals[0]).toBeDefined();
+  });
+});
+
+describe('issuer redirect boundary', () => {
+  it('never forwards a command or bearer to a redirected path or origin', async () => {
+    const { createServer } = await import('node:http');
+    let status = 307;
+    let destination = '/auth/acme-co/not-allowlisted';
+    let initial = 0;
+    let forbidden = 0;
+    const other = createServer((_request, response) => {
+      forbidden++;
+      response.end('{}');
+    });
+    const server = createServer((request, response) => {
+      if (request.url === '/auth/acme-co/user-invitations') {
+        initial++;
+        response.writeHead(status, { Location: destination });
+        response.end();
+      } else {
+        forbidden++;
+        response.end('{}');
+      }
+    });
+    await Promise.all([
+      new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve)),
+      new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve)),
+    ]);
+    const address = server.address();
+    const foreign = other.address();
+    if (!address || typeof address === 'string' || !foreign || typeof foreign === 'string')
+      throw new Error('loopback listener missing');
+    try {
+      const client = createIssuerClient({ ...CONFIG, issuerBase: `http://127.0.0.1:${address.port}/auth` }, SLUG, {
+        fetch: globalThis.fetch,
+        timeoutMs: () => 1000,
+        accessToken: () => 'synthetic-test-token',
+      });
+      for (const target of ['/auth/acme-co/not-allowlisted', `http://127.0.0.1:${foreign.port}/elsewhere`]) {
+        destination = target;
+        for (const code of [301, 302, 303, 307, 308]) {
+          status = code;
+          await expect(client.inviteUser('synthetic-user')).rejects.toThrow();
+        }
+      }
+      expect(initial).toBe(10);
+      expect(forbidden).toBe(0);
+    } finally {
+      for (const listener of [server, other]) listener.closeAllConnections();
+      await Promise.all(
+        [server, other].map(
+          (listener) =>
+            new Promise<void>((resolve, reject) => listener.close((error) => (error ? reject(error) : resolve()))),
+        ),
+      );
+    }
   });
 });

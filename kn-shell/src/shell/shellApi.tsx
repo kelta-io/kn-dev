@@ -1,6 +1,6 @@
 // The shell's side of `@kn/shell-api` (spec p2/09a): the value a bundle reaches the shell
 // through, built from the `ShellValue` and the router's hooks. No token, refresh or session object
-// is in it, and of the issuer client only `mintClaimLink`.
+// is in it; only the explicit setup issuer commands are exposed.
 import { type ShellApi, ShellApiProvider } from '@kn/shell-api';
 import { type ReactNode, useMemo } from 'react';
 import { Brand, Main, SkipLinks } from '../chrome/parts.tsx';
@@ -20,7 +20,11 @@ export function createShellApi(shell: ShellValue): ShellApi {
     useCurrentRoute: useCurrentRow,
     useNavigation: useShellNavigation,
     useCollections,
-    issuer: { mintClaimLink: (userId) => issuer.mintClaimLink(userId) },
+    issuer: {
+      mintClaimLink: (userId) => issuer.mintClaimLink(userId),
+      inviteUser: (userId) => issuer.inviteUser(userId),
+      resetUserPassword: (userId) => issuer.resetUserPassword(userId),
+    },
     addMessages: shell.addMessages,
     localStorage: shell.localStorage,
     parts: PARTS,

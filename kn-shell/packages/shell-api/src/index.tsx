@@ -76,10 +76,14 @@ export interface IssuerAnswer {
   readonly requestId: string | null;
 }
 
-/** The one issuer call a setup page makes; the shell builds it with this member only. */
+/** Explicit issuer commands exposed to setup; never a token, session or raw transport. */
 export interface Issuer {
   /** `POST {issuerBase}/{slug}/claim-links` for the user (spec p1/11 finding 19). */
   mintClaimLink(userId: string): Promise<IssuerAnswer>;
+  /** Queue an invitation; P2/17 returns an opaque pending receipt, never a URL. */
+  inviteUser(userId: string): Promise<IssuerAnswer>;
+  /** Explicit confirmed session-ending password reset. */
+  resetUserPassword(userId: string): Promise<IssuerAnswer>;
 }
 
 /** A collection as the shell's collection lists read it. */

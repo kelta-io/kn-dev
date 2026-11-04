@@ -10,6 +10,8 @@ import { profileEditorDescriptor } from './profile-editor.ts';
 import { resourceBrowserDescriptor } from './resource-browser.ts';
 import { setupHubDescriptor } from './setup-hub.ts';
 import { usersApiTokensDescriptor } from './users-api-tokens.ts';
+import { usersInviteDescriptor } from './users-invite.ts';
+import { usersResetPasswordDescriptor } from './users-reset-password.ts';
 import { usersSignInLinkDescriptor } from './users-sign-in-link.ts';
 
 export const DESCRIPTORS: readonly ComponentDescriptor[] = [
@@ -21,4 +23,6 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   setupHubDescriptor,
   usersApiTokensDescriptor,
   usersSignInLinkDescriptor,
+  usersInviteDescriptor,
+  usersResetPasswordDescriptor,
 ];

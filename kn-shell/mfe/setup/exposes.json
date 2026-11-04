@@ -1,19 +1,57 @@
 {
-  "setup": { "kind": "chrome", "entry": "src/SetupChrome.tsx", "export": "SetupChrome" },
-  "core.setup-hub": { "kind": "page", "entry": "src/SetupHub.tsx", "export": "SetupHub" },
+  "setup": {
+    "kind": "chrome",
+    "entry": "src/SetupChrome.tsx",
+    "export": "SetupChrome"
+  },
+  "core.setup-hub": {
+    "kind": "page",
+    "entry": "src/SetupHub.tsx",
+    "export": "SetupHub"
+  },
   "core.collection-wizard": {
     "kind": "page",
     "entry": "src/core/wizard/CollectionWizard.tsx",
     "export": "CollectionWizard"
   },
-  "core.collection-detail": { "kind": "page", "entry": "src/core/CollectionDetail.tsx", "export": "CollectionDetail" },
+  "core.collection-detail": {
+    "kind": "page",
+    "entry": "src/core/CollectionDetail.tsx",
+    "export": "CollectionDetail"
+  },
   "core.profile-editor": {
     "kind": "page",
     "entry": "src/core/profiles/ProfileEditor.tsx",
     "export": "ProfileEditor"
   },
-  "core.component-detail": { "kind": "page", "entry": "src/core/ComponentDetail.tsx", "export": "ComponentDetail" },
-  "core.resource-browser": { "kind": "page", "entry": "src/core/ResourceBrowser.tsx", "export": "ResourceBrowser" },
-  "core.users.sign-in-link": { "kind": "action", "entry": "src/core/actions.ts", "export": "signInLinkAction" },
-  "core.users.api-tokens": { "kind": "action", "entry": "src/core/actions.ts", "export": "userApiTokensAction" }
+  "core.component-detail": {
+    "kind": "page",
+    "entry": "src/core/ComponentDetail.tsx",
+    "export": "ComponentDetail"
+  },
+  "core.resource-browser": {
+    "kind": "page",
+    "entry": "src/core/ResourceBrowser.tsx",
+    "export": "ResourceBrowser"
+  },
+  "core.users.sign-in-link": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "signInLinkAction"
+  },
+  "core.users.api-tokens": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userApiTokensAction"
+  },
+  "core.users.invite": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userInvitationAction"
+  },
+  "core.users.reset-password": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userPasswordResetAction"
+  }
 }

@@ -424,7 +424,12 @@
           "collection": "users",
           "id": { "$route": "id" },
           "routes": { "list": "core.users", "detail": "core.users.detail" },
-          "actions": ["core.users.sign-in-link", "core.users.api-tokens"]
+          "actions": [
+            "core.users.sign-in-link",
+            "core.users.invite",
+            "core.users.reset-password",
+            "core.users.api-tokens"
+          ]
         }
       },
       "title": "User",
