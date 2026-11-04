@@ -105,6 +105,10 @@ export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture 
     try { relevant = endpoint.test(new URL(res.url()).pathname); } catch { fail(); return; }
     if (!relevant) return;
     schedule(async () => {
+      // The body is requested before anything is awaited: the browser drops a response's buffer
+      // once the page navigates, and the headers' round trip is long enough to lose it. A body
+      // nothing needs (not JSON, a redirect) is ignored, whatever its request did.
+      const requested = res.body().then((value) => ({ value }), (error: unknown) => ({ error }));
       const headers = await res.headersArray();
       if (headers.length > 256 || headers.reduce((n, h) => n + Buffer.byteLength(h.name) + Buffer.byteLength(h.value), 0) > BODY_LIMIT) throw new Error('capture limit');
       for (const { name, value } of headers) {
@@ -120,7 +124,9 @@ export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture 
       if (declared !== undefined && (!/^\d+$/.test(declared) || Number(declared) > BODY_LIMIT)) throw new Error('capture limit');
       // Playwright owns network buffering and exposes no portable streaming body API. Bound
       // our decode/parse independently, including chunked responses without Content-Length.
-      const body = await res.body();
+      const answer = await requested;
+      if ('error' in answer) throw answer.error;
+      const body = answer.value;
       if (body.length > BODY_LIMIT) throw new Error('capture limit');
       const document: unknown = JSON.parse(body.toString('utf8'));
       authValues(document, save, 0, { n: 0 }, responseFields);
