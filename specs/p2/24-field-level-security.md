@@ -34,6 +34,44 @@ visibility map, a client renderer, or post-serialization redaction for a server 
 | R9 | Error bodies and bounded logs never reveal hidden values, references, defaults, forbidden schema enums or constraint details. A forbidden request's submitted field pointer may identify that submitted path; do not enumerate other hidden fields. | Next JSON:API40 and projection rule; C2 closes query oracles. |
 | R10 | Realtime remains invalidation-only and subject to current record admission; it never becomes a field-value channel. Existing history/diff/revert is projected under the reader's current policy, not the historical actor's grant. A revert cannot restore caller-unwritable fields. | Next02 invalidation payload; Next metadata-history routes; C4 closes alternate paths. |
 
+### Independent Next review: concrete boundaries to resolve
+
+Review found four existing contracts that need explicit treatment before approval:
+
+1. **Write-only callers are valid.** Slice14 create/edit actions are independent of READ.
+   Field admission must not introduce a READ prerequisite or turn an allowed write into a
+   failed write because response projection lacks read authority. Proposed response: retain
+   the normal201/200 status and JSON:API type/id with no attribute/relationship/value-bearing
+   meta for a caller lacking collection READ. With READ, use that caller's field projection.
+   Never echo the submitted document or full stored row. Native and API tests must cover
+   allowed create/edit with READ=false, restricted-field refusal and a readable control.
+2. **Historical names are not identities.** Existing record-version snapshots and changed
+   fields are keyed by names. A current name lookup cannot authorize old renamed/deleted or
+   recreated fields: the same name can denote a new UUID. Historical projection needs a
+   verified per-version name→field-UUID mapping; missing/unmapped/ambiguous keys are omitted
+   or the whole history operation refused, never default-VISIBLE. Diff paths/old/new values
+   and revert input use this same identity admission. Technical review must select the
+   durable mapping/backfill before implementation. Tests must rename a field preservingUUID,
+   then delete/recreate its old name with a differentUUID and prove no history/diff leak or
+   unauthorized revert. Core93's rename-preservation regression is a relevant prerequisite,
+   not proof of this historical mapping.
+3. **Inverse to-many has no parent fieldUUID.** Current Next `ToMany` stores a relation name,
+   child collection and child reference field. Resolve the inverse relation's FLS identity
+   to that child reference fieldUUID and child collection policy; never invent a parent
+   UUID or use the unqualified relation name as authority. Hidden child references deny
+   inverse traversal/count disclosure as well as direct linkage. Test to-one and inverse
+   to-many from both directions with different parent/child profiles and include depths.
+4. **Metadata disclosure is a separate tier.** Current collection-definitions uses
+   collections READ, formula-checks uses CUSTOMIZE_APPLICATION, and approved04's
+   `/api/me/permissions` intentionally reports restricted field names. Do not promise that
+   hidden names never appear or blanket unknown-name equivalence across these tiers.
+   Record data/query responses must enforce field projection; definition/schema/default/
+   enum/formula-check responses need an explicit metadata permission and projection matrix,
+   reviewed against04/08/16/19/20. No collections READ or customization grant alone proves
+   permission to disclose all field values/defaults/expressions. Freeze that matrix and its
+   negative cases before approval; tests must exercise those existing endpoints, not only
+   final record JSON.
+
 ### Proposed enforcement contract (technical/security review required)
 
 Compile field actions into14's tenant policy set, with stable collection and field UUID
@@ -50,8 +88,9 @@ For a hidden field explicitly used as a predicate/traversal/aggregate key, rejec
 uniform `403 FORBIDDEN` envelope before evaluating the predicate. Never report counts from a
 query that used a denied field, silently ignore a predicate, or return a different status for
 matching versus nonmatching values. Unknown-field grammar errors must not become a hidden
-catalog enumeration oracle: technical review must fix observable error equivalence at each
-metadata-disclosure tier, including sparse fields and include paths.
+catalog enumeration oracle: technical review must fix observable error equivalence within each
+metadata-disclosure tier, including sparse fields and include paths. The intentional04
+restricted-name map remains available under its existing admission; it never grants value access.
 
 Recommended caller writes: reject the whole document with `403 FORBIDDEN` and a source
 pointer to each caller-supplied restricted path (bounded by existing error limits). Merely
@@ -133,6 +172,7 @@ grant changes. They are not runtime results. Every broader required test below r
 | R4,C1 | mixed allowed/forbidden create/patch and relationship bodies fail atomically; stored values unchanged | draft API cases; real SQL history/outbox/quota rollback assertions required |
 | R5,R9,C2 | hidden match/miss predicates, both sort directions, aggregate/group/latest/include and unknown-tier error equivalence | initial draft filter/sort case; remaining query-engine cases required |
 | R6,R10,C4 | generic config19/20, history/diff/revert, schema diagnostics, realtime and direct service callers | per-consumer cross-path security matrix required |
+| R1,R3,R6 | create/edit without collectionREAD yields only structural response; renamed/deleted/recreated historical identity; inverse child-field policy; metadata-tier matrix | independent-review regressions above, all required and unimplemented |
 | R7,C3 | caller/PAT/SERVICE/admin cannot write maintained value; sealed platform writer can; absence of caller refuses | native capability/compiler/API tests required |
 | R8 | field grant revoke and profile movement across both replicas; concurrent metadata save; loss/recovery and stale build | initial grant-change API case; real runtime fault fixture extension required |
 | R3,R5,R6 | formula dependency closure, check/errors/defaults, Secret<T> serialization ceilings |16/21 combined native and API fixtures required |
