@@ -9,14 +9,14 @@ import { expect, test } from '@playwright/test';
 import { call, isRecord } from '../support/api';
 import { forSlice } from '../support/slices';
 
-async function cli(destination: string): Promise<number> {
+async function cli(destination: string, extra: string[] = []): Promise<number> {
   const executable = process.env.KN_CONFIG_EXPORT_BIN;
   const base = process.env.API_BASE_URL;
   const token = process.env.API_TOKEN;
   if (!executable || !base || !token) throw new Error('P2/20 CLI gate requires actual candidate KN_CONFIG_EXPORT_BIN, API_BASE_URL and API_TOKEN');
   // Exact executable, no shell, no token argument and no service DB/NATS/bootstrap environment.
   return new Promise(resolve => execFile(executable,
-    ['config', 'export', '--base-url', base, '--output', destination],
+    ['config', 'export', '--base-url', base, '--output', destination, ...extra],
     { timeout: 60_000, maxBuffer: 1024*1024, env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, LANG: 'C.UTF-8', KN_API_TOKEN: token } },
     error => resolve(error ? (typeof error.code === 'number' ? error.code : 1) : 0)));
 }
@@ -84,4 +84,18 @@ test.describe('config export CLI', forSlice('p2/20'), () => {
       expect((await lstat(output)).isSymbolicLink()).toBe(true);
     } finally { await rm(root, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }); }
   });
+
+  test('concurrent real exporters publish once without overwriting or partial output', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'kn-p220-contenders-'));
+    try {
+      const output = join(root, 'tree');
+      const codes = await Promise.all([cli(output, ['--empty']), cli(output, ['--empty'])]);
+      expect(codes.sort(), 'one complete winner and one refused contender').toEqual([0, 1]);
+      const manifest = JSON.parse(await readFile(join(output, 'config-tree.json'), 'utf8')) as unknown;
+      expect(isRecord(manifest) && manifest.formatVersion === 1 && Array.isArray(manifest.items) && manifest.items.length === 0).toBe(true);
+      expect(await paths(output)).toEqual(['config-tree.json']);
+      expect(await readdir(root), 'loser cleans only its owned stage').toEqual(['tree']);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
 });

@@ -1,6 +1,6 @@
 # P2.20 — Config tree and export
 
-> **Status:** ⚪ Draft extraction; not approved or implemented. Types/discovery are not runtime evidence.
+> **Status:** ⚪ Technical closure draft; product Q1/Q2 and independent security review open. Not Built; no runtime/deployed evidence.
 > **Repos:** kn-core, kn-protocol, kn-dev · **Extractor:** edge_identity_knobs, 2026-11-03, distinct from the future implementer.
 > **Implementer:** unassigned; this extractor read reference Java and must not implement20 Rust.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`; historical `kn-acceptance` at `222d884`.
@@ -54,7 +54,7 @@ a raw nested UUID diagnostic fallback is not a portable natural-key export.
 
 `config-tree.json` is the canonical manifest, with `formatVersion:1`, selected root/closure/
 exclude options, type→schemaId/schemaHash map, sorted items `{type,key,file}`, sorted external
-requirements `{type,key}` and sorted data-file records `{path,bytes,sha256}`. It excludes its
+requirements `{type,key}` and sorted data-file `files` records `{path,bytes,sha256}`. It excludes its
 own hash to avoid self-reference. No timestamps or source tenant/instance identity. Source
 provenance labels may be included only if stable and necessary to reconstruct package/tenant
 semantics; do not bake database identity into portable bytes. Missing/deferred dependencies
@@ -73,7 +73,7 @@ concatenating ordered chunk payloads then percent-decoding once; no hashed item 
 Reject any noncanonical alternative spelling, malformed UTF8 or split escape atom. Type
 directory names must also pass the format's portable reserved-name validation; test every
 registered type. Overlay leaf uses `environments/e~<encoded-label>.json` for the same alias
-reason. Proposed format bounds:≤4096 path bytes and64 key chunks; an unrepresentable selection
+reason. Proposed format bounds:≤8192 path bytes and64 key chunks; an unrepresentable selection
 fails as a whole before output, not truncation/hash substitution. Independent review must prove
 all currently registered natural-key domains fit these bounds and define the error for future
 types that do not. CLI preflights its supported filesystem limits, relative paths, unique and
@@ -208,9 +208,11 @@ counts, never token or config content. Secret-free config can still be confident
 
 ## 5. Open questions and technical blockers
 
-The [independent technical review contract](20-technical-review-contract.md) records concrete
-source gaps, proposed resolutions and missing proof fixtures. Only the draft digest framing
-has an independent unambiguity review; other blocker resolutions remain proposals.
+The [independent technical review contract](20-technical-review-contract.md) records the original
+source gaps. The [snapshot/format/publication annex](20-snapshot-format-contract.md) now pins
+concrete resolutions, proposed bounded RO-RR preparation and all-writer order, annotation plan,
+resource/error contracts and X01–X12 proof map. These remain proposals awaiting independent
+security review; digest framing alone already has an independent unambiguity review.
 
 No user question is ready until the format/contracts below get independent review. Product
 choices, when concrete: **Q1** keep reference export permission CUSTOMIZE_APPLICATION plus
@@ -222,11 +224,14 @@ undirected graph promise.
 Approved Q2 tree membership/canonical JSON/environment overlay/secrets exclusion are settled,
 not to reask. Bundle names/versions/apply authorization are out of scope.
 
-Technical blockers before approval: precise long-key path/chunk/size vectors and atomic
-no-overwrite filesystem publication on supported OSes; sidecar annotation ownership and real
-producer fields; review the explicit placeholder overlay presence/array semantics and codec vectors; bounded whole-snapshot API
-limits and current14 authorization snapshot/projection; nested UUID→key codec versus read
-fallback; compile-time system-schema freshness/schema-from consistency. Profile setting scope
+Technical review now has a concrete packet: the annex resolves the RR-before-fence hazard
+with utility relation locks before ANY query, a distinct SDK capability, fixed privileged
+program and fresh post-narrow current-subject/field projection; it fixes8192 path bounds with
+an actual generated-schema domain oracle, bounded sidecar names/annotation plans and limits.
+Independent review of that all-writer order remains required. Safe macOS/Windows atomic
+publication adapter selection, protocol publication and X01–X12 runtime proofs are explicit
+engineering prerequisites, not permission to cut those OS jobs or adopt unsafe fallbacks.
+Nested UUID fallback remains prohibited; compiled schemas must match same-snapshot package hashes. Profile setting scope
 and credentials type do not exist just because the format admits them: tests for future types
 must be implemented by those slices, with20 generic conformance tests automatically expanding.
 Draft data-only codec vectors are in `fixtures/20-export-codec-vectors.json`: later-chunk
@@ -239,7 +244,7 @@ reviewed. This extractor must never implement20Rust after reading Java.
 
 ## 6. Test map
 
-Fifteen draft cases in `acceptance/metadata-contract/tests/export.spec.ts` and
+Seventeen draft cases in `acceptance/metadata-contract/tests/export.spec.ts` and
 `export-cli.spec.ts` cover whole exports versus08
 inTree, repeat exact file bytes/digest, selected empty root, selected collection closure,
 protected denied/anonymous access, malformed options and file hashes/canonicalJSON. These run
@@ -257,7 +262,7 @@ against real Next API; they are not a fake server/filesystem export implementati
 | R10,C3 | SQL/outbox/history counts unchanged on successful/refusedexport | core realPG integration; API no fabricatedhistory assertions |
 | R11,R12,C5 | installedcandidate kn CLI exports same API bytes, noDB/NATSenv, tokenredaction, exitcodes/timeout/partialfail, existingdest/symlink/concurrentdestination unchanged | acceptance CLI draft + kn CLI unit fakeHTTP boundary only for local failure injection |
 
-Extraction validation: Node24 strict metadata-contract typecheck PASS;15 new cases discovered
+Extraction validation: Node24 strict metadata-contract typecheck PASS;17 draft cases discovered
 with no load errors; gate-list validation PASS; inventory mappings regenerated without changing
 reference status. Native gate-tooling run:97 PASS,28 failures due host Bash3 lacking mapfile;
 this is NOT a full tooling pass. Linux CI remains required. No API/CLI/browser/SMTP/live tree
@@ -287,8 +292,18 @@ because20export exists. Root owns central Phase2 status. No tags/releases or run
 Independent-review follow-up: captured seven concrete blocker areas in20-technical-review-contract.md,
 added exact domain/BE-u64 digest framing and data-only Unicode/empty/CRLF/annotation vectors,
 and made the real-API draft independently recompute the aggregate digest. Updated strict
-Node24 typecheck and15-case discovery pass; all47 existing eligible metadata case identities
+Node24 typecheck and15-case discovery passed at the prior checkpoint; all47 existing eligible metadata case identities
 match the frozen milestone exactly. Gate-list validation and21 milestone/slice tooling checks
 pass. Four framing-only vectors agree between independent Python and Node calculations;
 this verifies specification bytes, not a runtime codec/export. Remaining review blockers,
 protocol, product choices and real API/CLI/race execution remain open.
+
+
+2026-11-03 technical follow-through: source audit uses SDK0cbcce1/Core4970ac4/Protocol4444358.
+The conservative key-domain checker ran against all14 actual generated Protocol schemas;
+maximum encoded key5466 bytes/full path5594 bytes (profile-field-permissions), within8192/64
+chunks without relying on narrower ASCII write validators. This is bounded-domain arithmetic,
+not an exporter/path codec or OS pass. Original digest framing fixtures are unchanged.
+Two new draft black-box cases cover a maximum Unicode profile key and two actual candidate
+CLI contenders publishing one destination; no existing case identity was renamed. Detailed
+validation for this head is recorded in the PR; no deployed API/CLI/race proof is implied.

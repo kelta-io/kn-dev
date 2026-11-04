@@ -81,6 +81,21 @@ async function exportConfig(request: APIRequestContext, attrs: Record<string, un
     entries.push(entry as ManifestItem);
   }
   expect(entries.every(e => paths.includes(e.file)), 'every item points to an emitted file').toBe(true);
+  expect(paths.every(p => !paths.some(other => other !== p && other.startsWith(p + '/'))), 'no file/directory prefix collision').toBe(true);
+  expect(Array.isArray(manifest.files), 'closed manifest inventories all data files').toBe(true);
+  const inventory = Array.isArray(manifest.files) ? manifest.files : [];
+  const dataFiles = files.filter(file => file.path !== 'config-tree.json');
+  expect(inventory.length === dataFiles.length, 'exact inventory count').toBe(true);
+  const listed = new Set<string>();
+  for (const raw of inventory) {
+    if (!isRecord(raw) || typeof raw.path !== 'string') throw new Error('manifest file record shape');
+    expect(Object.keys(raw).sort()).toEqual(['bytes', 'path', 'sha256']);
+    expect(listed.has(raw.path), 'no duplicate manifest record').toBe(false);
+    listed.add(raw.path);
+    const actual = dataFiles.find(file => file.path === raw.path);
+    expect(Boolean(actual) && actual?.bytes === raw.bytes && actual?.sha256 === raw.sha256, 'manifest record matches exact emitted bytes/hash').toBe(true);
+  }
+  expect(dataFiles.every(file => listed.has(file.path)), 'no extra or missing data file').toBe(true);
   for (const entry of entries) {
     const file = files.find(f => f.path === entry.file);
     if (!file) throw new Error('item file missing');
@@ -107,6 +122,27 @@ test.describe('config tree export', forSlice('p2/20'), () => {
       expect(result.entries.some(e => e.type === 'collections' && e.key === name)).toBe(true);
       expect(result.entries.some(e => ['users', 'record-versions', 'email-messages'].includes(e.type))).toBe(false);
     } finally { await dropCollection(request, id); }
+  });
+
+  test('maximum Unicode profile key remains reversible without truncation or key hashing', async ({ request }) => {
+    const name = '😀'.repeat(255);
+    const created = await call(request, 'POST', '/api/profiles', { data: { type: 'profiles', attributes: { name } } });
+    expect(created.status, 'actual maximum legal Unicode key fixture').toBe(201);
+    const id = isRecord(created.body.data) ? String(created.body.data.id) : '';
+    try {
+      const result = await exportConfig(request, { roots: [{ type: 'profiles', key: name }] });
+      const entry = result.entries.find(item => item.type === 'profiles' && item.key === name);
+      if (!entry) throw new Error('maximum key item missing');
+      expect(Buffer.byteLength(entry.file, 'utf8') > 3000 && Buffer.byteLength(entry.file, 'utf8') <= 8192, 'full reversible path, not a hash or truncated key').toBe(true);
+      const chunks = entry.file.split('/').slice(1, -1);
+      expect(chunks.length > 1 && chunks.every(chunk => chunk.startsWith('k~') && chunk.length <= 182)).toBe(true);
+      const encoded = chunks.map(chunk => chunk.slice(2)).join('');
+      expect(decodeURIComponent(encoded) === name, 'decode once restores complete key').toBe(true);
+      const file = result.files.find(file => file.path === entry.file);
+      if (!file) throw new Error('maximum key file missing');
+      const item: unknown = JSON.parse(file.content);
+      expect(isRecord(item) && item.name === name).toBe(true);
+    } finally { expect((await call(request, 'DELETE', `/api/profiles/${id}`)).status).toBe(204); }
   });
 
   test('repeat exports have byte-identical paths contents and digest', async ({ request }) => {
@@ -188,7 +224,7 @@ test.describe('config tree export', forSlice('p2/20'), () => {
   });
 
   test('unknown options and path-like environment labels are refused', async ({ request }) => {
-    for (const attributes of [{ surprise: true }, { environment: '../escape' }]) {
+    for (const attributes of [{ surprise: true }, { environment: '../escape' }, { environment: 'A' }, { environment: 'a'.repeat(64) }, { environment: 'a\n' }]) {
       const refused = await call(request, 'POST', path, { data: { type: 'config-exports', attributes } });
       expect(refused.status).toBe(400);
       expect(Object.hasOwn(refused.body, 'data')).toBe(false);

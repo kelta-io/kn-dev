@@ -118,8 +118,12 @@ not a command argument. The child deliberately receives no DB/NATS/service boots
 A full candidate gate must provide it. Cases carry `forSlice('p2/20')` and are always discoverable.
 
 Validation in extraction: strict suite typecheck and discovery only. No live API/CLI/export or
-roundtrip was run. Filename/sidecar/overlay codec vectors, current-authority coherent snapshot,
-limits and filesystem publication still need technical contract review.31 owns apply/roundtrip,
+roundtrip was run. The [technical annex](../../specs/p2/20-snapshot-format-contract.md) pins proposed snapshot/format/
+publication contracts; independent review and all runtime/OS proof remain pending. Two additional
+draft cases cover maximum Unicode keys and real CLI publication contenders (17 total).
+`npm run test:helpers` includes conservative key-domain arithmetic, not an exporter;
+`node support/export-key-domain-audit.mjs <actual generated Protocol schemas/config/types>`
+checks every supplied registered domain and refuses unbounded/cyclic/oversized future keys.31 owns apply/roundtrip,
 36 bundles/download UI,37 managed-checkout/Git workflow. Do not map all packages inventory jobs
 to complete because these draft cases exist.
 Positive metadata builders and collection-schema fixture setup use a five-second owned-definition

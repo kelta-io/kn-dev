@@ -9,7 +9,7 @@ implementation, protocol publication or passing export evidence.
 1. **Full paths, not only components.** Core `core-model/src/kernel.rs` permits profile
    names with255 Unicode scalars. A255-emoji name gives3060 encoded payload bytes and a3129-byte
    relative item path under the proposed180-byte chunks. This is representable by the format's
-   proposed4096-byte bound but not every destination/filesystem. Check every registered key
+   original4096-byte bound but not every destination/filesystem. Check every registered key
    domain, composite keys, sidecar suffixes, destination parent and temporary stage path.
    Recommend an environment label grammar `[a-z][a-z0-9-]{0,62}` instead of an unbounded label.
    This recommendation changes the draft label language and must be reflected in protocol
@@ -116,3 +116,17 @@ types/discovery and the added digest oracle are not executed export/CLI/SQL/race
 Changing an environment label necessarily changes overlay paths, manifest and aggregate
 digest; preserve base item files and hydrated logical values, not literally every other byte.
 Resolve these technical blockers and publish reviewed protocol before Craig's product choices.
+
+
+## Concrete follow-through packet —2026-11-03
+
+[20-snapshot-format-contract.md](20-snapshot-format-contract.md) proposes exact resolutions
+for all seven areas and preserves X01–X12 runtime/OS proofs as pending. It identifies the
+additional RR snapshot-before-advisory-lock hazard, fixed no-query-before-utility-lock SDK
+program, distinct scoped RO-RR authority and universal all-writer footprint. Independent
+review must assess that NEW cross-slice prerequisite; existing17 writable RC/29 proposed RC
+must never be presented as20 read-only RR. Source-domain arithmetic covers all14 actual
+Protocol4444358 generated types with a conservative5594-byte maximum, so the proposed format
+cap is8192, not an assumption that all legal keys fit4096. Linux/macOS/Windows remain required;
+safe macOS/Windows exclusive-publication adapters still need API/dependency audit and native
+proof. No new product question is inferred from an unresolved engineering adapter.
