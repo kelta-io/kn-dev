@@ -682,6 +682,12 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         )
     };
     state.engine.check_definition(&mut tx, &resolved).await?;
+    request_state
+        .engine
+        .pipeline()
+        .check_security_commit(&mut tx)
+        .await
+        .map_err(ApiError::from)?;
     // Finalize the canonical source trigger only after all effects/definition checks. No
     // security mutation follows this point; source generation and 201 receipt are identical.
     if matches!(op, Op::Create(_)) && collection.name() == "users" {

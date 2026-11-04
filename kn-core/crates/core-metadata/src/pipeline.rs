@@ -231,6 +231,28 @@ impl Pipeline {
         }
     }
 
+    fn check_security_footprint(&self, collection: &Collection, id: Option<Uuid>) -> Result<(), WriteError> {
+        if (core_events::authz::compiler_input(collection.name())
+            || matches!(collection.name(), "users" | "tenants" | "profile-field-permissions"))
+            && self
+                .user_authorization
+                .as_ref()
+                .is_some_and(|e| !e.permits_security_write(collection.name(), id))
+        {
+            return Err(WriteError::Internal(
+                "security write expanded its prepared footprint".into(),
+            ));
+        }
+        Ok(())
+    }
+    /// Validate the whole prospective security state before the owner commits this request.
+    pub async fn check_security_commit(&self, tx: &mut kn_db::TenantTx<'_>) -> Result<(), WriteError> {
+        if let Some(evidence) = &self.user_authorization {
+            evidence.check_security_commit(tx).await?;
+        }
+        Ok(())
+    }
+
     /// The same pipeline with stage 8b reading its quotas and limits from `rules` (spec p2/06).
     #[must_use]
     pub fn with_quota(mut self, rules: Arc<dyn QuotaRules>) -> Self {
@@ -527,6 +549,7 @@ impl Pipeline {
         body: Record,
         effects: &[&dyn EffectHook],
     ) -> Result<Written, WriteError> {
+        self.check_security_footprint(collection, None)?;
         tx.security_fence(collection.name()).await?;
         // 1, 1a.
         if request.actor.is_api_caller() && collection.spec.read_only {
@@ -632,6 +655,7 @@ impl Pipeline {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
+        self.check_security_footprint(collection, Some(id))?;
         tx.security_fence(collection.name()).await?;
         let before = store::find(tx, collection, id, true)
             .await?
@@ -726,6 +750,7 @@ impl Pipeline {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
+        self.check_security_footprint(collection, Some(id))?;
         tx.security_fence(collection.name()).await?;
         let before = store::find(tx, collection, id, true)
             .await?

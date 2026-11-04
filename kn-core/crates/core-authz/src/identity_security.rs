@@ -47,6 +47,7 @@ enum Resource {
         #[serde(rename = "workId")]
         work_id: Uuid,
     },
+    DeliveryWorkCollection {},
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -131,11 +132,14 @@ pub(crate) async fn admit(
         &[r.request_id, r.actor.tenant_id, r.actor.user_id, r.target.tenant_id],
     )?;
     let resource_id = match &r.target.resource {
-        Resource::User { user_id } if r.action != Action::ViewDeliveryWork => *user_id,
-        Resource::DeliveryWork { work_id } if r.action == Action::ViewDeliveryWork => *work_id,
+        Resource::User { user_id } if r.action != Action::ViewDeliveryWork => Some(*user_id),
+        Resource::DeliveryWork { work_id } if r.action == Action::ViewDeliveryWork => Some(*work_id),
+        Resource::DeliveryWorkCollection {} if r.action == Action::ViewDeliveryWork => None,
         _ => return Err(ApiError::invalid("Action and resource do not match")),
     };
-    valid(1, &[resource_id])?;
+    if let Some(id) = resource_id {
+        valid(1, &[id])?;
+    }
     let caller_tenant = tenant(r.actor.tenant_id)?;
     let target_tenant = tenant(r.target.tenant_id)?;
     let authorization = state

@@ -887,7 +887,8 @@
         "platform",
         "tenant"
       ],
-      "exposure": "admin"
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
     },
     {
       "key": "identity.delivery.poll-ms",

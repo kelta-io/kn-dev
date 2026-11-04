@@ -194,10 +194,38 @@ impl AuthzState {
 
     /// A signed-in platform admin, or `403` before anything else is read.
     async fn platform_admin(&self, head: &RequestHead) -> Result<Caller, ApiError> {
-        let caller = self.auth.signed_in(head).await?;
+        let mut caller = self.auth.signed_in(head).await?;
         if !caller.principal.platform_admin {
             return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
         }
+        // The registry/raw grant read is not effective global authority after a tenant or
+        // profile edit. Admit current facts under one actor guard before target disclosure.
+        let tenant = caller.principal.tenant_id;
+        let mut tx = self.db.begin_platform("platform-caller-admission").await?;
+        tx.security_metadata_shared(tenant).await?;
+        let current:Option<(Option<Uuid>,bool,i64)>=sqlx::query_as("SELECT u.profile_id,EXISTS(SELECT 1 FROM platform_admin g WHERE g.grantee_tenant_id=u.tenant_id AND g.grantee_user_id=u.id AND g.revoked_at IS NULL),a.revision FROM platform_user u JOIN tenant t ON t.id=u.tenant_id JOIN authz_revision a ON a.tenant_id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2 AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND t.status='ACTIVE'").bind(tenant.as_uuid()).bind(caller.principal.user_id).fetch_optional(tx.conn()).await?;
+        let Some((Some(profile), held, head)) = current else {
+            return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
+        };
+        if !held {
+            return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
+        }
+        let authorization = self
+            .authorization
+            .as_ref()
+            .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
+        let (stamp, _, api_access) = authorization
+            .identity_admission(tenant, profile)
+            .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
+        if i64::try_from(stamp.generation.value()).ok() != Some(head) {
+            return Err(ApiError::busy(&"authorization revision not current"));
+        }
+        if !api_access {
+            return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
+        }
+        caller.principal.profile_id = Some(profile);
+        caller.principal.platform_admin = held;
+        tx.commit().await?;
         Ok(caller)
     }
 }
@@ -848,7 +876,7 @@ async fn update_tenant(
         check_transition(from, to).map_err(|e| invalid_transition(e.to_string()))?;
     }
     if target.is_some_and(|to| current_status == "ACTIVE" && to != TenantStatus::Active) {
-        let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.grantee_tenant_id<>$1 AND g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE')").bind(uuid).fetch_one(prepared.conn()).await?;
+        let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.grantee_tenant_id<>$1 AND g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS'))").bind(uuid).fetch_one(prepared.conn()).await?;
         if !remains {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,

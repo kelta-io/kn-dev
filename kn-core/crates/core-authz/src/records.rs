@@ -151,7 +151,14 @@ impl Gate for RecordGate {
         resource: Option<&'a str>,
     ) -> BoxFuture<'a, Result<core_api::records::WriteTransaction<'a>, ApiError>> {
         Box::pin(async move {
-            if collection != "users" {
+            if !matches!(
+                collection,
+                "users"
+                    | "profiles"
+                    | "profile-system-permissions"
+                    | "profile-object-permissions"
+                    | "profile-field-permissions"
+            ) {
                 let mut tx = db.begin_tenant(&scope).await.map_err(|e| ApiError::internal(&e))?;
                 if core_events::authz::compiler_input(collection)
                     || matches!(collection, "tenants" | "profile-field-permissions")
@@ -172,12 +179,12 @@ impl Gate for RecordGate {
                 .begin(&scope, &[scope.id()], deadline)
                 .await
                 .map_err(|e| ApiError::internal(&e))?;
-            let actor:Option<(String,String,Option<Uuid>,bool,i64)>=sqlx::query_as("SELECT u.status,u.user_type,u.profile_id,EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=u.tenant_id AND grantee_user_id=u.id AND revoked_at IS NULL),a.revision FROM platform_user u JOIN authz_revision a ON a.tenant_id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2")
+            let actor:Option<(String,String,Option<Uuid>,bool,i64,String)>=sqlx::query_as("SELECT u.status,u.user_type,u.profile_id,EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=u.tenant_id AND grantee_user_id=u.id AND revoked_at IS NULL),a.revision,t.status FROM platform_user u JOIN authz_revision a ON a.tenant_id=u.tenant_id JOIN tenant t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2")
         .bind(scope.id().as_uuid()).bind(user.id).fetch_optional(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
-            let Some((status, kind, Some(profile), platform_admin, head)) = actor else {
+            let Some((status, kind, Some(profile), platform_admin, head, tenant_status)) = actor else {
                 return Err(ApiError::unauthorized());
             };
-            if status != "ACTIVE" || kind != "INTERNAL" {
+            if status != "ACTIVE" || kind != "INTERNAL" || tenant_status != "ACTIVE" {
                 return Err(ApiError::unauthorized());
             }
             if platform_admin != user.platform_admin {
@@ -188,7 +195,7 @@ impl Gate for RecordGate {
                 .as_ref()
                 .ok_or_else(|| ApiError::busy("authorization unavailable"))?;
             let (version, allowed) = authorization
-                .identity_user_write(scope.id(), profile)
+                .identity_security_write(scope.id(), profile, collection)
                 .ok_or_else(|| ApiError::busy("authorization unavailable"))?;
             if i64::try_from(version.generation).ok() != Some(head) {
                 return Err(ApiError::busy("authorization revision changed"));
@@ -200,18 +207,27 @@ impl Gate for RecordGate {
                 ));
             }
             let target = resource.and_then(|s| Uuid::parse_str(s).ok());
-            let (protected, remaining) = if let Some(target) = target {
+            let guarded_existing = target.is_some() || collection != "users";
+            let (protected, remaining) = if guarded_existing {
                 let _: Option<i32> = sqlx::query_scalar("SELECT 1 FROM pg_advisory_xact_lock($1)")
                     .bind(0x6b6e_5f61_646d_696e_i64)
                     .fetch_optional(preparing.conn())
                     .await
                     .map_err(|e| ApiError::internal(&e))?;
                 let protected:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=$1 AND grantee_user_id=$2 AND revoked_at IS NULL)").bind(scope.id().as_uuid()).bind(target).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
-                let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND (g.grantee_tenant_id<>$1 OR g.grantee_user_id<>$2)").bind(scope.id().as_uuid()).bind(target).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
+                let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS') AND (g.grantee_tenant_id<>$1 OR g.grantee_user_id<>$2)").bind(scope.id().as_uuid()).bind(target).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
                 (protected, remaining)
             } else {
                 (false, 0)
             };
+            let grantees: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT grantee_user_id FROM platform_admin WHERE grantee_tenant_id=$1 AND revoked_at IS NULL",
+            )
+            .bind(scope.id().as_uuid())
+            .fetch_all(preparing.conn())
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+            let other_usable:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS') AND g.grantee_tenant_id<>$1").bind(scope.id().as_uuid()).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
             let tx_id = preparing.id();
             let completed = CompletedUserWrite {
                 preparing,
@@ -232,6 +248,10 @@ impl Gate for RecordGate {
                     protected: completed.protected,
                     remaining: completed.remaining,
                     tx_id: completed.tx_id,
+                    grantees,
+                    other_usable,
+                    profile_write: collection != "users",
+                    enforce_minimum: guarded_existing,
                 }),
             });
             Ok((tx, Some(evidence)))
@@ -428,6 +448,10 @@ pub(crate) struct UserWritePlan {
     pub(crate) protected: bool,
     pub(crate) remaining: i64,
     pub(crate) tx_id: kn_db::TxId,
+    grantees: Vec<Uuid>,
+    other_usable: i64,
+    profile_write: bool,
+    enforce_minimum: bool,
 }
 pub(crate) fn user_write_plan(evidence: &dyn core_metadata::UserAuthorization) -> Option<&UserWritePlan> {
     trusted_evidence(evidence)?.prepared.as_ref()
@@ -449,6 +473,46 @@ impl core_metadata::UserAuthorization for VerifiedUser {
     }
     fn authorization_version(&self) -> core_model::AuthorizationVersion {
         self.version
+    }
+    fn permits_security_write(&self, collection: &str, id: Option<Uuid>) -> bool {
+        self.prepared.as_ref().is_none_or(|plan| {
+            if plan.profile_write {
+                matches!(
+                    collection,
+                    "profiles"
+                        | "profile-system-permissions"
+                        | "profile-object-permissions"
+                        | "profile-field-permissions"
+                )
+            } else {
+                collection == "users" && plan.target == id
+            }
+        })
+    }
+    fn check_security_commit<'a, 'db>(
+        &'a self,
+        tx: &'a mut kn_db::TenantTx<'db>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            let Some(plan) = &self.prepared else {
+                return Ok(());
+            };
+            if tx.id() != plan.tx_id || tx.tenant() != plan.tenant || !tx.has_security_metadata_guard() {
+                return Err(WriteError::Internal("security commit uses another transaction".into()));
+            }
+            if !plan.enforce_minimum {
+                return Ok(());
+            }
+            let local:i64=sqlx::query_scalar("SELECT count(*) FROM platform_user u JOIN tenant t ON t.id=u.tenant_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE u.tenant_id=$1 AND u.id=ANY($2) AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND t.status='ACTIVE' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS')").bind(plan.tenant.as_uuid()).bind(&plan.grantees).fetch_one(tx.conn()).await?;
+            if local + plan.other_usable == 0 {
+                return Err(WriteError::Conflict {
+                    code: crate::grant::LAST_PLATFORM_ADMIN,
+                    detail: crate::grant::LAST_PLATFORM_ADMIN_DETAIL.into(),
+                    meta: serde_json::Map::new(),
+                });
+            }
+            Ok(())
+        })
     }
 }
 

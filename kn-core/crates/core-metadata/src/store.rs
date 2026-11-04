@@ -71,13 +71,29 @@ impl<'db> Tx<'_, 'db> {
         {
             return Ok(());
         }
+        let administrator_footprint = matches!(
+            collection,
+            "users" | "tenants" | "profiles" | "profile-system-permissions"
+        );
         match self {
             Tx::Tenant(tx) => {
                 let t = tx.tenant();
                 tx.security_metadata_exclusive(t).await?;
+                if administrator_footprint {
+                    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                        .bind(0x6b6e_5f61_646d_696e_i64)
+                        .execute(tx.conn())
+                        .await?;
+                }
             }
             Tx::PlatformFor(tx, t) => {
                 tx.security_metadata_exclusive(*t).await?;
+                if administrator_footprint {
+                    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                        .bind(0x6b6e_5f61_646d_696e_i64)
+                        .execute(tx.conn())
+                        .await?;
+                }
             }
             Tx::Platform(_) => {
                 return Err(WriteError::Internal(

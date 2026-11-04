@@ -329,21 +329,27 @@ impl TenantAuthorization {
         self.snapshots.with_usable(tenant, |bundle, _| read(&bundle.input))
     }
 
-    /// Current users collection's existing system write permission, observed with its stamp.
-    pub fn identity_user_write(
+    /// Current profile, API_ACCESS and this served collection's existing system write gate,
+    /// observed together with the usable complete bundle stamp.
+    pub fn identity_security_write(
         &self,
         tenant: TenantId,
         profile: uuid::Uuid,
+        collection: &str,
     ) -> Option<(core_model::AuthorizationVersion, bool)> {
         self.snapshots
             .with_usable(tenant, |bundle, _| {
-                bundle.input.profiles.get(&profile).map(|p| {
-                    (
-                        bundle.metadata.version,
-                        p.permissions.contains("API_ACCESS")
-                            && (p.permissions.contains("MANAGE_USERS") || p.permissions.contains("MODIFY_ALL_DATA")),
-                    )
-                })
+                let profile = bundle.input.profiles.get(&profile)?;
+                let (_, collection) = bundle.served.get(collection)?;
+                let permitted = collection
+                    .spec
+                    .write_permission
+                    .as_deref()
+                    .is_none_or(|needed| needed.iter().any(|name| profile.permissions.contains(name)));
+                Some((
+                    bundle.metadata.version,
+                    profile.permissions.contains("API_ACCESS") && permitted,
+                ))
             })
             .flatten()
     }

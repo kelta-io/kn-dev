@@ -103,8 +103,18 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
 
 impl Harness {
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        Self::with_pool_limit(pool, connect, None).await
+    }
+
+    async fn with_pool_limit(pool: PgPoolOptions, connect: PgConnectOptions, max: Option<u32>) -> Self {
         let tdb = migrated(pool, connect).await;
-        let db = tdb.db();
+        let db = if let Some(max) = max {
+            let mut configuration = tdb.database();
+            configuration.pool_max = max;
+            tdb.db_for(&configuration)
+        } else {
+            tdb.db()
+        };
         let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
         settings.load().await.unwrap();
         let registry = Arc::new(crate::wiring::registry().unwrap());
@@ -229,8 +239,18 @@ impl Harness {
                     row.insert("id".into(), answer["data"]["id"].clone());
                     Ok(row)
                 }
+                StatusCode::BAD_REQUEST => Err(WriteError::Validation(vec![core_metadata::error::FieldError::new(
+                    "_record",
+                    code(&answer),
+                    detail(&answer),
+                )])),
                 StatusCode::FORBIDDEN => Err(WriteError::Forbidden(detail(&answer).into())),
                 StatusCode::NOT_FOUND => Err(WriteError::NotFound),
+                StatusCode::CONFLICT if code(&answer) == "USER_ANONYMIZED" => Err(WriteError::Conflict {
+                    code: "USER_ANONYMIZED",
+                    detail: detail(&answer).into(),
+                    meta: serde_json::Map::new(),
+                }),
                 StatusCode::CONFLICT if code(&answer) == LAST => Err(WriteError::Conflict {
                     code: LAST,
                     detail: detail(&answer).into(),
@@ -2104,7 +2124,12 @@ fn create_body(collection: &str, attributes: Value) -> Value {
         ("fieldId", "fields"),
     ] {
         if let Some(id) = attributes.remove(field) {
-            relationships.insert(field.to_owned(), json!({"data": {"type": kind, "id": id}}));
+            let linkage = if id.is_null() {
+                Value::Null
+            } else {
+                json!({"type":kind,"id":id})
+            };
+            relationships.insert(field.to_owned(), json!({"data":linkage}));
         }
     }
     json!({"data": {"type": collection, "attributes": attributes, "relationships": relationships}})

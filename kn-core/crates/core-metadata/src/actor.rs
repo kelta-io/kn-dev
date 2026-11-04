@@ -1,7 +1,9 @@
 //! Who writes (spec p1/03 → Write-pipeline contract; spec p1/06 review 2026-11-01). Every
 //! pipeline write takes an [`Actor`]; there is no write without one.
 
-use kn_db::TenantId;
+use crate::error::WriteError;
+use futures::future::BoxFuture;
+use kn_db::{TenantId, TenantTx};
 use uuid::Uuid;
 
 use crate::history::ChangeSource;
@@ -18,6 +20,15 @@ pub trait UserAuthorization: std::any::Any + std::fmt::Debug + Send + Sync {
     fn platform_admin(&self) -> bool;
     /// Complete authorization/served-metadata version current when the gate bound this evidence.
     fn authorization_version(&self) -> core_model::AuthorizationVersion;
+    /// A prepared security write may not expand to an undeclared metadata/user footprint.
+    fn permits_security_write(&self, _collection: &str, _id: Option<Uuid>) -> bool {
+        true
+    }
+    /// Verify the complete prospective semantic result on the same narrowed connection,
+    /// after all effects and before commit. Runtime implementations may not acquire pools.
+    fn check_security_commit<'a, 'db>(&'a self, _tx: &'a mut TenantTx<'db>) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// The caller of a write.

@@ -82,6 +82,16 @@ pub trait QuotaRules: Send + Sync {
 
     /// `tenant`'s limit of `key`: `None` is no limit. An error fails the write (C11).
     fn limit<'a>(&'a self, tenant: TenantId, key: &'a str) -> BoxFuture<'a, Result<Option<i64>, WriteError>>;
+    /// Runtime callback while a write owns its connection. DB-backed providers override
+    /// this to read the same transaction instead of acquiring a cold-cache second pool slot.
+    fn limit_in<'a>(&'a self, tx: &'a mut Tx<'_, '_>, key: &'a str) -> BoxFuture<'a, Result<Option<i64>, WriteError>> {
+        Box::pin(async move {
+            let tenant = tx
+                .tenant()
+                .ok_or_else(|| WriteError::Internal("quota requires a tenant".into()))?;
+            self.limit(tenant, key).await
+        })
+    }
 }
 
 /// The advisory-lock key of one quota of one tenant (and `per` value).
@@ -131,7 +141,7 @@ pub(crate) async fn check(
         }
         let per = rule.per_value(after).clone();
         store::advisory_lock(tx, &lock_key(tenant, rule, &per)).await?;
-        let Some(limit) = rules.limit(tenant, &rule.key).await? else {
+        let Some(limit) = rules.limit_in(tx, &rule.key).await? else {
             continue;
         };
         let mut fields = Vec::new();

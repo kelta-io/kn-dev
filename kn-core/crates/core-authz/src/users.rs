@@ -132,7 +132,22 @@ impl AccessHook for GrantHolders {
                     if protected && !matches!(context.actor, Actor::Platform(_) | Actor::PlatformAdmin { .. }) {
                         return Err(forbidden(GRANT_HOLDER_DETAIL));
                     }
-                    if protected && leaves_active(stored, body) {
+                    let next_status = body
+                        .get("status")
+                        .or_else(|| stored.get("status"))
+                        .and_then(Value::as_str);
+                    let next_kind = body
+                        .get("userType")
+                        .or_else(|| stored.get("userType"))
+                        .and_then(Value::as_str);
+                    let next_profile = body
+                        .get("profileId")
+                        .or_else(|| stored.get("profileId"))
+                        .and_then(Value::as_str)
+                        .and_then(|s| Uuid::parse_str(s).ok());
+                    let usable_profile:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=$1 AND p.id=$2 AND s.permission_name='API_ACCESS')").bind(tenant.as_uuid()).bind(next_profile).fetch_one(t.conn()).await?;
+                    if protected && (next_status != Some("ACTIVE") || next_kind != Some("INTERNAL") || !usable_profile)
+                    {
                         // Existing labelled platform operations must prehold this global guard
                         // before source rows. New unknown plans never acquire it here.
                         let held:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='advisory' AND classid=1802395489::oid AND objid=1684892014::oid AND objsubid=1 AND granted AND mode='ExclusiveLock')").fetch_one(t.conn()).await?;

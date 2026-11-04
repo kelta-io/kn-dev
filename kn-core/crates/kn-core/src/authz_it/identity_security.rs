@@ -148,6 +148,31 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["requestId"], json!(request_id));
     assert_eq!(body["caller"]["platformAdmin"], json!(true));
+    // Coarse collection admission permits only authenticated 404 handling: no
+    // fabricated UUID or resource lookup is needed for a malformed work ID.
+    let mut collection = request.clone();
+    collection["action"] = json!("VIEW_DELIVERY_WORK");
+    collection["target"]["resource"] = json!({"kind":"DELIVERY_WORK_COLLECTION"});
+    let (status, body) = h
+        .internal(
+            Method::POST,
+            "/internal/identity-security/admissions",
+            Some(TOKEN),
+            Some(collection.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["target"]["resource"], collection["target"]["resource"]);
+    collection["action"] = json!("ADMIN_RESET");
+    let (status, _) = h
+        .internal(
+            Method::POST,
+            "/internal/identity-security/admissions",
+            Some(TOKEN),
+            Some(collection),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     let mut pat = request;
     pat["actor"]["credentialKind"] = json!("PAT");
     let (status, _) = h
@@ -305,4 +330,191 @@ async fn causal_receipt_rolls_back_with_source_and_outlives_relay_without_mutabl
             .is_err()
     );
     tx.rollback().await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn production_user_preparation_and_grant_holder_hook_complete_with_one_shared_pool_connection(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::with_pool_limit(pool, connect, Some(1)).await;
+    let (status, body) = h
+        .post(&h.b, h.b.admin, "users", json!({"email":"pool-one@example.test"}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let user = body["data"]["id"].as_str().unwrap();
+    let (status, body) = h
+        .patch(
+            &h.b,
+            h.b.admin,
+            "users",
+            user,
+            json!({"email":"pool-one-updated@example.test"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = h
+        .patch(
+            &h.a,
+            h.a.admin,
+            "users",
+            &h.a.admin.to_string(),
+            json!({"status":"INACTIVE"}),
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, LAST));
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_of_two_concurrent_production_user_disables_keep_one_effective_administrator(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    let a = h.a.admin.to_string();
+    let b = h.b.admin.to_string();
+    let (first, second) = tokio::join!(
+        h.patch(&h.a, h.a.admin, "users", &a, json!({"status":"INACTIVE"})),
+        h.patch(&h.b, h.b.admin, "users", &b, json!({"status":"INACTIVE"}))
+    );
+    let outcomes = [first.0, second.0];
+    assert_eq!(
+        outcomes.iter().filter(|s| **s == StatusCode::OK).count(),
+        1,
+        "{first:?} {second:?}"
+    );
+    assert_eq!(
+        outcomes.iter().filter(|s| **s == StatusCode::CONFLICT).count(),
+        1,
+        "{first:?} {second:?}"
+    );
+    let mut admin = h.tdb.admin().await;
+    let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN tenant t ON t.id=g.grantee_tenant_id WHERE g.revoked_at IS NULL AND u.status='ACTIVE' AND t.status='ACTIVE'").fetch_one(&mut admin).await.unwrap();
+    assert_eq!(remaining, 1);
+}
+
+async fn custom_administrator_profile(h: &Harness, t: &T, name: &str) -> (Uuid, String) {
+    let (status, body) = h.post(t, t.admin, "profiles", json!({"name":name})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = Uuid::parse_str(body["data"]["id"].as_str().unwrap()).unwrap();
+    let mut api = String::new();
+    for permission in ["API_ACCESS", "MANAGE_USERS", "CUSTOMIZE_APPLICATION"] {
+        let (status, body) = h
+            .post(
+                t,
+                t.admin,
+                "profile-system-permissions",
+                json!({"profileId":profile,"permissionName":permission}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        if permission == "API_ACCESS" {
+            api = body["data"]["id"].as_str().unwrap().into();
+        }
+    }
+    (profile, api)
+}
+#[sqlx::test(migrations = false)]
+async fn sole_usable_administrator_cannot_drop_profile_or_revoke_own_api_access_and_rollback_preserves_generation(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let (profile, access) = custom_administrator_profile(&h, &h.a, "Sole usable").await;
+    let (status, body) = h
+        .patch(
+            &h.a,
+            h.a.admin,
+            "users",
+            &h.a.admin.to_string(),
+            json!({"profileId":profile}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let scope = h.scope(&h.a).await;
+    let before = stamp(&h.db, &scope, h.a.admin).await;
+    let (status, body) = h.delete(&h.a, h.a.admin, "profile-system-permissions", &access).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, LAST));
+    assert_eq!(before, stamp(&h.db, &scope, h.a.admin).await);
+    let (status, body) = h
+        .patch(
+            &h.a,
+            h.a.admin,
+            "users",
+            &h.a.admin.to_string(),
+            json!({"profileId":null}),
+        )
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, LAST));
+    assert_eq!(before, stamp(&h.db, &scope, h.a.admin).await);
+}
+#[sqlx::test(migrations = false)]
+async fn parallel_two_of_two_api_access_revocations_leave_one_usable_administrator(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    let (a, aa) = custom_administrator_profile(&h, &h.a, "A usable").await;
+    let (b, bb) = custom_administrator_profile(&h, &h.b, "B usable").await;
+    assert_eq!(
+        h.patch(&h.a, h.a.admin, "users", &h.a.admin.to_string(), json!({"profileId":a}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        h.patch(&h.b, h.b.admin, "users", &h.b.admin.to_string(), json!({"profileId":b}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (first, second) = tokio::join!(
+        h.delete(&h.a, h.a.admin, "profile-system-permissions", &aa),
+        h.delete(&h.b, h.b.admin, "profile-system-permissions", &bb)
+    );
+    let outcomes = [first.0, second.0];
+    assert_eq!(
+        outcomes.iter().filter(|s| **s == StatusCode::NO_CONTENT).count(),
+        1,
+        "{first:?} {second:?}"
+    );
+    assert_eq!(
+        outcomes.iter().filter(|s| **s == StatusCode::CONFLICT).count(),
+        1,
+        "{first:?} {second:?}"
+    );
+    let mut admin = h.tdb.admin().await;
+    let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=p.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS')").fetch_one(&mut admin).await.unwrap();
+    assert_eq!(remaining, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn parallel_two_of_two_profile_removals_leave_one_usable_administrator(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    let first_id = h.a.admin.to_string();
+    let second_id = h.b.admin.to_string();
+    let (first, second) = tokio::join!(
+        h.patch(&h.a, h.a.admin, "users", &first_id, json!({"profileId":null})),
+        h.patch(&h.b, h.b.admin, "users", &second_id, json!({"profileId":null}))
+    );
+    let outcomes = [first.0, second.0];
+    assert_eq!(
+        outcomes.iter().filter(|s| **s == StatusCode::OK).count(),
+        1,
+        "{first:?} {second:?}"
+    );
+    assert_eq!(
+        outcomes.iter().filter(|s| **s == StatusCode::CONFLICT).count(),
+        1,
+        "{first:?} {second:?}"
+    );
+    let mut admin = h.tdb.admin().await;
+    let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=p.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS')").fetch_one(&mut admin).await.unwrap();
+    assert_eq!(remaining, 1);
 }

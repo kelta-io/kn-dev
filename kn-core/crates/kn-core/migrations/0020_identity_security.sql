@@ -127,7 +127,7 @@ BEGIN
        IS NOT DISTINCT FROM ROW(OLD.status,OLD.profile_id,OLD.user_type,OLD.email,OLD.username,OLD.first_name,OLD.last_name) THEN
   RETURN NEW;
  ELSE
-  IF OLD.status='ACTIVE' AND (NEW.status<>'ACTIVE' OR NEW.user_type IS DISTINCT FROM OLD.user_type) THEN PERFORM kn_identity_require_admin_guard(); END IF;
+  IF OLD.status='ACTIVE' AND (NEW.status<>'ACTIVE' OR NEW.user_type IS DISTINCT FROM OLD.user_type OR NEW.profile_id IS DISTINCT FROM OLD.profile_id) THEN PERFORM kn_identity_require_admin_guard(); END IF;
   UPDATE identity_user_security SET user_epoch=user_epoch+1,user_xid=pg_current_xact_id()
   WHERE tenant_id=NEW.tenant_id AND user_id=NEW.id AND user_xid IS DISTINCT FROM pg_current_xact_id();
   IF NOT FOUND AND NOT EXISTS(SELECT 1 FROM identity_user_security WHERE tenant_id=NEW.tenant_id AND user_id=NEW.id) THEN
@@ -147,6 +147,7 @@ BEGIN
   PERFORM kn_identity_coordination_bump(NEW.tenant_id);
   RETURN NEW;
  ELSIF TG_OP='DELETE' THEN
+  PERFORM kn_identity_require_admin_guard();
   PERFORM kn_identity_profile_bump(OLD.tenant_id,OLD.id);
   RETURN OLD;
  END IF;
@@ -156,6 +157,11 @@ CREATE TRIGGER profile_identity_security AFTER INSERT OR DELETE ON profile
  FOR EACH ROW EXECUTE FUNCTION kn_identity_profile_change();
 CREATE FUNCTION kn_identity_profile_grant_change() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
 BEGIN
+ IF TG_TABLE_NAME='profile_system_permission' THEN
+  IF (TG_OP<>'DELETE' AND NEW.permission_name='API_ACCESS') OR (TG_OP<>'INSERT' AND OLD.permission_name='API_ACCESS') THEN
+   PERFORM kn_identity_require_admin_guard();
+  END IF;
+ END IF;
  IF TG_OP='DELETE' THEN
   PERFORM kn_identity_profile_bump(OLD.tenant_id,OLD.profile_id); RETURN OLD;
  ELSIF TG_OP='UPDATE' THEN
