@@ -100,30 +100,49 @@ impl InternalClient {
 
     /// `GET path` as JSON.
     pub async fn get_json<T: DeserializeOwned>(&self, path: &str) -> Result<T, CallError> {
+        self.get_json_with_catch_up(path, None).await
+    }
+
+    /// Only the policy lifecycle uses this. The timeout wraps the entire attempt sequence,
+    /// including response bodies and sleeps; no failed attempt receives a new budget.
+    async fn get_json_with_catch_up<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        retry_delay: Option<Duration>,
+    ) -> Result<T, CallError> {
         let url = self
             .base
             .join(path)
             .map_err(|_| CallError::Unavailable(format!("{path}: not a valid path")))?;
         let call = async {
-            let response = self
-                .http
-                .get(url)
-                .header("authorization", format!("Bearer {}", self.token.expose()))
-                .send()
-                .await
-                .map_err(|e| CallError::Unavailable(format!("{path}: {}", without_url(&e))))?;
-            let status = response.status();
-            if status == reqwest::StatusCode::NOT_FOUND {
-                return Err(CallError::NotFound);
+            loop {
+                let response = self
+                    .http
+                    .get(url.clone())
+                    .header("authorization", format!("Bearer {}", self.token.expose()))
+                    .send()
+                    .await
+                    .map_err(|e| CallError::Unavailable(format!("{path}: {}", without_url(&e))))?;
+                let status = response.status();
+                if status == reqwest::StatusCode::SERVICE_UNAVAILABLE
+                    && let Some(delay) = retry_delay
+                {
+                    drop(response);
+                    tokio::time::sleep(delay).await;
+                    continue;
+                }
+                if status == reqwest::StatusCode::NOT_FOUND {
+                    return Err(CallError::NotFound);
+                }
+                if !status.is_success() {
+                    return Err(CallError::Unavailable(format!("{path} answered {status}")));
+                }
+                let body = response
+                    .bytes()
+                    .await
+                    .map_err(|e| CallError::Unavailable(format!("{path}: {}", without_url(&e))))?;
+                return serde_json::from_slice(&body).map_err(|e| CallError::Unavailable(format!("{path}: {e}")));
             }
-            if !status.is_success() {
-                return Err(CallError::Unavailable(format!("{path} answered {status}")));
-            }
-            let body = response
-                .bytes()
-                .await
-                .map_err(|e| CallError::Unavailable(format!("{path}: {}", without_url(&e))))?;
-            serde_json::from_slice(&body).map_err(|e| CallError::Unavailable(format!("{path}: {e}")))
         };
         let timeout = self.timeout.get();
         tokio::time::timeout(timeout, call).await.unwrap_or_else(|_| {
@@ -182,12 +201,17 @@ fn without_url(error: &reqwest::Error) -> String {
 
 /// Core's internal API.
 #[derive(Clone, Debug)]
-pub struct CoreClient(InternalClient);
+pub struct CoreClient(InternalClient, Live<Duration>);
 
 impl CoreClient {
     /// A client of core at `base`.
-    pub fn new(base: &UpstreamUrl, token: Secret<String>, timeout: Live<Duration>) -> Self {
-        Self(InternalClient::new(base, token, timeout))
+    pub fn new(
+        base: &UpstreamUrl,
+        token: Secret<String>,
+        timeout: Live<Duration>,
+        policy_retry_delay: Live<Duration>,
+    ) -> Self {
+        Self(InternalClient::new(base, token, timeout), policy_retry_delay)
     }
 }
 
@@ -218,9 +242,10 @@ impl CoreApi for CoreClient {
     ) -> BoxFuture<'_, Result<crate::tenant_policies::TenantPolicyDoc, CallError>> {
         Box::pin(async move {
             self.0
-                .get_json(&format!(
-                    "/internal/tenants/{tenant}/edge-route-policies?minGeneration={minimum}"
-                ))
+                .get_json_with_catch_up(
+                    &format!("/internal/tenants/{tenant}/edge-route-policies?minGeneration={minimum}"),
+                    Some(self.1.get()),
+                )
                 .await
         })
     }
@@ -295,6 +320,7 @@ mod tests {
             &server.upstream(),
             Secret::new(testing::INTERNAL_TOKEN.into()),
             Live::fixed(Duration::from_secs(2)),
+            Live::fixed(Duration::from_millis(25)),
         );
         assert_eq!(core.tenant(Uuid::now_v7()).await.unwrap_err(), CallError::NotFound);
         assert_eq!(
@@ -310,11 +336,63 @@ mod tests {
             &silent.upstream(),
             Secret::new(testing::INTERNAL_TOKEN.into()),
             Live::fixed(Duration::from_millis(200)),
+            Live::fixed(Duration::from_millis(25)),
         );
         let started = std::time::Instant::now();
         let error = core.edge_routes().await.unwrap_err();
         assert!(matches!(error, CallError::Unavailable(ref m) if m.contains("no answer within 200 ms")));
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(!error.to_string().contains(testing::INTERNAL_TOKEN));
+    }
+    #[tokio::test]
+    async fn policy_catch_up_has_one_budget_and_other_errors_do_not_retry() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        for status in [
+            http::StatusCode::UNAUTHORIZED,
+            http::StatusCode::FORBIDDEN,
+            http::StatusCode::NOT_FOUND,
+            http::StatusCode::INTERNAL_SERVER_ERROR,
+            http::StatusCode::SERVICE_UNAVAILABLE,
+            http::StatusCode::OK,
+        ] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let seen = calls.clone();
+            let app = Router::new().route(
+                "/{*path}",
+                get(move || {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    async move { (status, "invalid JSON") }
+                }),
+            );
+            let server = testing::serve(app).await;
+            let core = CoreClient::new(
+                &server.upstream(),
+                Secret::new(testing::INTERNAL_TOKEN.into()),
+                Live::fixed(Duration::from_millis(150)),
+                Live::fixed(Duration::from_millis(10)),
+            );
+            let started = std::time::Instant::now();
+            assert!(core.tenant_edge_route_policies(Uuid::now_v7(), 7).await.is_err());
+            if status == http::StatusCode::SERVICE_UNAVAILABLE {
+                assert!(calls.load(Ordering::SeqCst) > 1);
+                assert!(
+                    started.elapsed() < Duration::from_secs(1),
+                    "retries cannot reset the150ms budget"
+                );
+            } else {
+                assert_eq!(
+                    calls.load(Ordering::SeqCst),
+                    1,
+                    "auth,404,other errors and malformed200 must not retry"
+                );
+            }
+            calls.store(0, Ordering::SeqCst);
+            assert!(core.edge_routes().await.is_err());
+            assert_eq!(
+                calls.load(Ordering::SeqCst),
+                1,
+                "ordinary internal reads do not gain retry behavior"
+            );
+        }
     }
 }

@@ -993,4 +993,97 @@ mod tests {
         );
         assert!(target(&mismatch).is_err());
     }
+    #[tokio::test]
+    async fn http_policy_catch_up_keeps_other_tenant_usable_and_preserves_revocation() {
+        use axum::{Json, Router, extract::Path, response::IntoResponse, routing::get};
+        use futures::FutureExt as _;
+        use kn_config::{Live, Secret};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+        let a = Fixture::new().await;
+        let b = Fixture::new().await;
+        let a_id = a.tenant;
+        let b_id = b.tenant;
+        let ready = Arc::new(AtomicBool::new(true));
+        let observed = Arc::new(tokio::sync::Notify::new());
+        let documents = Arc::new(RwLock::new(BTreeMap::from([
+            (a_id, a.doc(1, &["API_ACCESS", "SYNTHETIC_ROUTE"])),
+            (b_id, b.doc(1, &["API_ACCESS", "SYNTHETIC_ROUTE"])),
+        ])));
+        let app = Router::new()
+            .route(
+                "/internal/tenants",
+                get(move || async move {
+                    Json(serde_json::json!({"tenants":[
+                        {"id":a_id,"slug":"alpha","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z"},
+                        {"id":b_id,"slug":"beta","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z"}
+                    ]}))
+                }),
+            )
+            .route(
+                "/internal/tenants/{id}/edge-route-policies",
+                get({
+                    let ready = ready.clone();
+                    let observed = observed.clone();
+                    let documents = documents.clone();
+                    move |Path(id): Path<Uuid>| {
+                        let response = if id == a_id && !ready.load(Ordering::SeqCst) {
+                            observed.notify_one();
+                            http::StatusCode::SERVICE_UNAVAILABLE.into_response()
+                        } else {
+                            Json(documents.read().unwrap().get(&id).unwrap().clone()).into_response()
+                        };
+                        async move { response }
+                    }
+                }),
+            );
+        let server = testing::serve(app).await;
+        let client = crate::clients::CoreClient::new(
+            &server.upstream(),
+            Secret::new(testing::INTERNAL_TOKEN.into()),
+            Live::fixed(Duration::from_secs(2)),
+            Live::fixed(Duration::from_millis(10)),
+        );
+        let policies = Arc::new(TenantPolicies::new(Arc::new(client)));
+        policies.set_test_connected(true);
+        policies.load_all().await.unwrap();
+        let check = |fixture: &Fixture| policies.check(&fixture.platform, &fixture.route, &fixture.principal, "oidc");
+        assert_eq!(check(&a), Ok(()));
+        assert_eq!(check(&b), Ok(()));
+        ready.store(false, Ordering::SeqCst);
+        policies.invalidate(a_id, 2).unwrap();
+        let loading = policies.clone();
+        let task = tokio::spawn(async move { loading.reload(a_id).await });
+        observed.notified().await;
+        assert!(check(&a).is_err(), "the catching-up target remains closed");
+        assert_eq!(check(&b), Ok(()), "a503 in A must not invalidate B");
+        documents.write().unwrap().insert(a_id, a.doc(2, &["API_ACCESS"]));
+        ready.store(true, Ordering::SeqCst);
+        task.await.unwrap().unwrap();
+        assert_eq!(policies.version(a_id).unwrap().0, 2);
+        assert!(check(&a).is_err(), "the new response revokes the old permission");
+        assert_eq!(check(&b), Ok(()));
+        // A newer local invalidation while the same HTTP attempt sequence is pending must
+        // obsolete its ticket, even when a syntactically valid response eventually arrives.
+        ready.store(false, Ordering::SeqCst);
+        let _ = observed.notified().now_or_never();
+        let loading = policies.clone();
+        let task = tokio::spawn(async move { loading.reload(a_id).await });
+        observed.notified().await;
+        policies.invalidate(a_id, 3).unwrap();
+        ready.store(true, Ordering::SeqCst);
+        assert!(task.await.unwrap().is_err());
+        assert!(check(&a).is_err());
+        assert_eq!(check(&b), Ok(()));
+        ready.store(false, Ordering::SeqCst);
+        let _ = observed.notified().now_or_never();
+        let loading = policies.clone();
+        let task = tokio::spawn(async move { loading.reload(a_id).await });
+        observed.notified().await;
+        policies.set_test_connected(false);
+        ready.store(true, Ordering::SeqCst);
+        assert!(task.await.unwrap().is_err());
+        assert!(check(&a).is_err());
+        assert!(check(&b).is_err(), "a real follower loss still closes every tenant");
+    }
 }

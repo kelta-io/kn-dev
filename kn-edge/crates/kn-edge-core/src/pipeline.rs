@@ -540,6 +540,9 @@ impl Edge {
                 core_url,
                 config.internal_token.clone(),
                 timeout.clone(),
+                reader
+                    .live_platform()
+                    .map(|values| values.millis(settings::TENANT_POLICY_RETRY_DELAY)),
             )),
             keys: Arc::new(IdentityClient::new(
                 identity_internal,

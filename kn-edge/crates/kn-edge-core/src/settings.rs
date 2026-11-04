@@ -65,6 +65,8 @@ pub const JWKS_REFRESH: &str = "edge.jwks.refresh-interval-seconds";
 pub const JWKS_MIN_REFRESH: &str = "edge.jwks.min-refresh-interval-seconds";
 /// `edge.internal-call.timeout-ms`.
 pub const INTERNAL_CALL_TIMEOUT: &str = "edge.internal-call.timeout-ms";
+/// Delay between actual tenant-policy503 catch-up reads within one internal-call budget.
+pub const TENANT_POLICY_RETRY_DELAY: &str = "edge.tenant-policies.retry-delay-ms";
 /// `edge.upstream.connect-timeout-ms`.
 pub const CONNECT_TIMEOUT: &str = "edge.upstream.connect-timeout-ms";
 /// `edge.upstream.response-timeout-ms`.

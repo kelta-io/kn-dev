@@ -281,3 +281,8 @@ performs the existing authoritative ALL load before Ready. Historical bootstrap 
 therefore precede this subscription instead of replaying behind Ready; live changes after
 subscription still invalidate and reload through the existing handlers. No request fetch,
 notification suppression, new endpoint, grace period or last-good fallback exists.
+
+P2/14 tenant-policy catch-up: only actual HTTP503 policy responses retry inside one
+`edge.internal-call.timeout-ms` budget, separated by `edge.tenant-policies.retry-delay-ms`.
+The target remains invalidated; ordinary requests never fetch policies. Other statuses, parse
+errors, timeout exhaustion and genuine follower loss retain fail-closed recovery.
