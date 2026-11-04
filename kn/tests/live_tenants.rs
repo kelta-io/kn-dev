@@ -175,10 +175,11 @@ async fn transport_snapshot(tdb: &TestDatabase, nats: &NatsServer) -> Value {
         Ok(Ok(q)) => diagnostic["queues"] = serde_json::json!([q.0, q.1, q.2, q.3]),
         Ok(Err(error)) => {
             diagnostic["queueQueryFailed"] = Value::Bool(true);
-            if let Some(code) = error.as_database_error().and_then(|error| error.code()) {
-                if code.len() == 5 && code.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
-                    diagnostic["queueSqlState"] = Value::String(code.into_owned());
-                }
+            if let Some(code) = error.as_database_error().and_then(|error| error.code())
+                && code.len() == 5
+                && code.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            {
+                diagnostic["queueSqlState"] = Value::String(code.into_owned());
             }
         }
         Err(_) => diagnostic["queueQueryTimedOut"] = Value::Bool(true),
@@ -203,7 +204,7 @@ async fn transport_snapshot(tdb: &TestDatabase, nats: &NatsServer) -> Value {
     };
     let mut consumers = stream.consumers();
     let mut observed = Vec::new();
-    loop {
+    for _ in 0..32 {
         let next = tokio::time::timeout(Duration::from_millis(500), consumers.next()).await;
         let info = match next {
             Ok(Some(Ok(info))) => info,
