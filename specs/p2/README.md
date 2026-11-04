@@ -51,8 +51,11 @@ skips: the split authorization observers now receive Phase2 Notify bootstrap con
 The regression compares their complete effective environment to the baseline Edge environment,
 except their intentionally distinct Core endpoints. Actual deployed fault cases remain unrun.
 [Identity39](https://github.com/kelta-io/kn-identity/pull/39) and
-[Notify23](https://github.com/kelta-io/kn-notify/pull/23) prepare matching final Core source pins; their locked all-features
-metadata each resolves one Core and one SDK source, but hosted CI and integration are pending.
+[Notify23](https://github.com/kelta-io/kn-notify/pull/23) are merged with matching final Core source pins after369 native passes/one existing skip and49 passes/zero skips respectively. Their locked all-features
+metadata each resolves one Core and one SDK source. The combined `kn` source update now uses
+Core `4970ac4`, Identity `48f22d8`, Notify `a1370c1`, Edge `68a1088` and SDK `486678f`;
+actual combined locked all-features metadata confirms one source per repository. Combined native
+CI, exact-source publishers, matching Web/WASM/Shell artifacts and deployed integration remain required.
 
 **P2/17 implementation:** SDK41 is merged (`0cbcce1`), with337 native passes/six existing
 skips and all six new PostgreSQL security tests passed. Core97 and Identity38 remain draft
