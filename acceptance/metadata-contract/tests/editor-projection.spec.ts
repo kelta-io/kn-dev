@@ -64,6 +64,14 @@ test.describe('P2.19 current config projection', forSlice('p2/19'),()=>{
       const got=form(await http(request,'GET',`${root}/${id}`)); expect(got.data.type).toBe('config-records');expect(got.data.id===`profiles/${id}`).toBe(true);
       const old=await call(request,'GET',`/api/admin/config/types/profiles/items?filter[key][eq]=${encodeURIComponent(name)}`);
       expect(old.status).toBe(200);expect(Array.isArray(old.body.data)&&old.body.data.some(d=>isRecord(d)&&d.id===`profiles/${name}`)).toBe(true);
+      const readOnlyToken=process.env.EDITOR_READ_ONLY_TOKEN;
+      if(!readOnlyToken)throw new Error('selected19 requires VIEW_SETUP + profiles READ, no UPDATE EDITOR_READ_ONLY_TOKEN');
+      const readOnly=form(await http(request,'GET',`${root}/${id}`,undefined,{},readOnlyToken));
+      expect(readOnly.content).toEqual({});
+      expect(isRecord(readOnly.attrs.readOnlyContent)&&readOnly.attrs.readOnlyContent.name===name&&readOnly.attrs.readOnlyContent.description==='baseline').toBe(true);
+      error(await http(request,'PATCH',`${root}/${id}`,patch(id,{name}),readOnly.headers,readOnlyToken),403,'FORBIDDEN');
+      expect(form(await http(request,'GET',`${root}/${id}`)).content.name).toBe(name);
+
     });
   });
   test('natural key rename retains type qualified record identity',async({request})=>fixture(request,async(id,name)=>{
@@ -107,7 +115,13 @@ test.describe('P2.19 current config projection', forSlice('p2/19'),()=>{
     expect((Array.isArray(after.body.data)?after.body.data.slice(-old.length):[]).map(immutableFacts)).toEqual(old);
   }));
   test('ordinary and foreign callers cannot recover config history through legacy routes',async({request})=>fixture(request,async(id)=>{
-    const member=process.env.MEMBER_TOKEN,foreign=process.env.EDITOR_FOREIGN_PROFILE_ID;if(!member||!foreign||!/^[0-9a-f-]{36}$/.test(foreign))throw new Error('selected19 requires MEMBER_TOKEN and valid EDITOR_FOREIGN_PROFILE_ID');
+    const member=process.env.MEMBER_TOKEN,foreign=process.env.EDITOR_FOREIGN_PROFILE_ID,foreignBase=process.env.EDITOR_FOREIGN_API_BASE_URL,foreignToken=process.env.EDITOR_FOREIGN_TOKEN;
+    if(!member||!foreign||!foreignBase||!foreignToken||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(foreign)||foreign==='00000000-0000-0000-0000-000000000000'||foreign===id)throw new Error('selected19 requires a distinct real foreign profile and its authenticated fixture');
+    const own=new URL(process.env.API_BASE_URL as string),other=new URL(foreignBase);
+    if(other.origin!==own.origin||other.pathname===own.pathname||other.username||other.password||other.search||other.hash)throw new Error('foreign fixture must use a distinct tenant path on the same trusted Edge origin');
+    const proof=await request.get(foreignBase.replace(/\/+$/,'')+`/api/profiles/${foreign}`,{headers:{Accept:'application/vnd.api+json',Authorization:`Bearer ${foreignToken}`},failOnStatusCode:false});
+    expect(proof.status(),'real foreign fixture exists before testing local absence').toBe(200);
+    const proofBody:unknown=await proof.json();expect(isRecord(proofBody)&&isRecord(proofBody.data)&&proofBody.data.type==='profiles'&&proofBody.data.id===foreign).toBe(true);
     for(const path of [`${root}/${id}/history`,`/api/profiles/${id}/_history`,`/api/profiles/${id}/_diff?from=1&to=current`]){
       const denied=await http(request,'GET',path,undefined,{},member);expect(denied.status).toBe(403);expect(Object.hasOwn(denied.body,'data')).toBe(false);
       const absent=await http(request,'GET',path.replace(id,foreign));expect(absent.status).toBe(404);expect(Object.hasOwn(absent.body,'data')).toBe(false);

@@ -74,7 +74,7 @@ test.describe('P2.19 generated administration workflows',forSlice('p2/19'),()=>{
   test('canceling supported tenant lifecycle confirmation sends no mutation',async({page})=>{
     const target=process.env.EDITOR_LIFECYCLE_TENANT_ID;if(!target||!/^[0-9a-f-]{36}$/.test(target))throw new Error('selected19 requires disposable EDITOR_LIFECYCLE_TENANT_ID');
     let mutations=0;await page.route('**/api/admin/tenants/**',async route=>{if(['POST','PATCH','DELETE'].includes(route.request().method()))mutations++;await route.continue();});
-    await page.goto(tenantPath('/tenants'));const row=page.getByTestId('tenant-row').filter({has:page.locator(`[data-tenant-id="${target}"]`)});
+    await page.goto(tenantPath('/tenants'));const row=page.locator(`[data-testid="tenant-row"][data-tenant-id="${target}"]`);
     await row.getByRole('button',{name:/change status/i}).click();const confirm=page.getByRole('alertdialog',{name:/tenant status/i});await expect(confirm).toBeVisible();await confirm.getByRole('button',{name:/cancel/i}).click();
     await expect(confirm).toHaveCount(0);expect(mutations).toBe(0);await expect(row).toBeVisible();
   });

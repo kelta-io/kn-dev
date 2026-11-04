@@ -246,8 +246,11 @@ Paths above abbreviate `acceptance/ui/tests/admin/*.spec.ts` and
 C3 R12/R14 and C4 R4/R5/R8/R13. Named internal S01–S12 in the annex must run the ACTUAL Core
 codec/SQL/pipeline and SDK/Shell components, not a parallel model. No row is marked passing.
 
-Selected19 fixtures must supply MEMBER_TOKEN, approved history-entitled EDITOR_HISTORY_TOKEN,
-EDITOR_FOREIGN_PROFILE_ID from another disposable tenant, a registered disposable
+Selected19 fixtures must supply MEMBER_TOKEN, EDITOR_READ_ONLY_TOKEN with current VIEW_SETUP
+and full profiles READ but no UPDATE (proves readable-only fields remain visible), approved
+history-entitled EDITOR_HISTORY_TOKEN,
+EDITOR_FOREIGN_PROFILE_ID plus its authenticated EDITOR_FOREIGN_API_BASE_URL/TOKEN on
+a different tenant path of the same trusted Edge origin (prove it exists first), a registered disposable
 EDITOR_SETTING_KEY/VALUE_JSON with no tenant override, and EDITOR_LIFECYCLE_TENANT_ID. Missing
 fixtures fail selected cases, never skip. The history-entitled token avoids silently choosing
 A/B in tests; gate provisioning follows the actual approved choice. Quota response interception

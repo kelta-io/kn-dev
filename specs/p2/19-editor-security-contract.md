@@ -43,7 +43,7 @@ All NEW operations below require Protocol OpenAPI/JSON Schemas before implementa
 | GET `/api/admin/config/editor-types` | `config-editor-types`, id configType; current authorized type metadata/schemaHash/schema, capabilities and generated route names. No modification of08 config-types/config-items. |
 | POST `/api/admin/config/types/{type}/form-context` | Read-only `config-form-contexts` query with bounded editable draft content and optional recordUUID; returns effective resolved schema/hash/domain. No writes or arbitrary source URL/resource executor. |
 | POST `/api/admin/config/types/{type}/reference-options` | Read-only `config-reference-queries` query: authoritative source pointer + bounded draft/sibling inputs/search/page; server derives target/within/schemaFrom, enforces current source and target access, returns bounded minimal key/label options. Never accepts a target table/scope/permission from client metadata. |
-| GET `/api/admin/config/types/{type}/records` | Paginated `config-records`, stable id `<type>/<canonicalUUID>`, read-only recordId/configType/key/provenance/modified; content contains only currently readable EDITABLE top-level fields; readOnlyContent separately contains permitted immutable/derived/read-only presentation. Neither includes hidden/server-only fields. The field domains are server-owned. |
+| GET `/api/admin/config/types/{type}/records` | Paginated `config-records`, stable id `<type>/<canonicalUUID>`, read-only recordId/configType/key/provenance/modified; content contains only currently readable EDITABLE top-level fields; readOnlyContent separately contains EVERY currently readable field outside the caller's editable domain, including all readable fields when current UPDATE/type write capability is denied; content is then empty and the editor remains fully readable. Neither includes hidden/server-only fields. The field domains are server-owned. |
 | POST same records collection | data.type config-records, no client id, attributes.content; required If-KN-Schema-Match.201+Location+ETag. |
 | GET/PATCH/DELETE `.../records/{recordUUID}` | Path UUID is separate from type; never encode compound resource id as one URL segment. PATCH data.id must equal `<type>/<pathUUID>`; body tenant/type overrides refused. PATCH attributes.content is complete editable-domain replacement.200; DELETE204. |
 | GET `.../records/{UUID}/history[/{version}]` | Current-authorized `config-history` projection, bound versions; version is canonical positive signed-i64 decimal, not lossy JS number. |
@@ -177,8 +177,9 @@ longer writable, then applies a current reviewed prospective delta/pipeline. Old
 immutable and a meaningful revert creates a NEW version; an effective no-op does not.
 
 Audit identity is `<type>/<recordUUID>/<historyUUID>`; pagination uses createdAt DESC then
-historyUUID DESC. Default last24h, maximum31-day range, page default100/max1000 and existing
-stricter query bounds win. Closed filters: `filter[configType][eq]`, `filter[recordUUID][eq]`, `filter[actorUUID][eq]`,
+historyUUID DESC. Default/max time range, selected-version and byte bounds come from the
+registered operator settings below. Page default/max reuse current `query.page-size.default`
+and `query.page-size.max-http` (currently20/200 defaults, ceiling1000); no new100/1000 literals. Closed filters: `filter[configType][eq]`, `filter[recordUUID][eq]`, `filter[actorUUID][eq]`,
 `filter[since]` / `filter[until]` UTC
 RFC3339. Invalid/oversized filters400 INVALID_QUERY. Authorization is applied in SQL BEFORE
 page/count/actor options; no fetch-all then client mask. Cursor is bounded versioned opaque
@@ -186,8 +187,10 @@ query position tied to tenant/current authority/filter hash and frozen upper tim
 is NOT authority: decode/validate scope and reauthorize every page; changed stamp refuses with
 reload condition. No across-request snapshot promise; committed later rows are excluded by
 upper timestamp, but current revocation may remove earlier rows. No unbounded total count or
-hidden payload in cursor/error. Max100 selected history versions,1MiB/version,16MiB response,
-existing service deadline and current registry/walker bounds; refusal is503, never truncation.
+hidden payload in cursor/error. Selected-version, per-version and response bounds use the
+settings below; existing stricter service deadline and registry/walker bounds still win.
+Refusal is503, never truncation. A byte refusal must identify only the safe limit key and
+operator remediation, not expose values or turn an oversized item into an empty history.
 
 ## 5. One genuine product question: history delegation
 
@@ -308,17 +311,53 @@ and declared schema-from sources, never remote network schema URLs. Shared SDK f
 supports required/enum/closed objects/arrays and declared schema branches with logical draft
 values; unsupported widgets show an explicit bounded JSON editor/error, never silently omit
 fields or treat unsupported validation as success. Browser validation is feedback only.
-Server-provided current read-only decorations remain outside editable draft content.
+Server-provided currently readable fields outside the editable domain remain in readOnlyContent,
+including ordinary readable fields when UPDATE or the type mutation capability is denied.
+GET/schema/list/history retain current READ checks and do not require UPDATE; no blank editor
+or hidden readable fields merely because the caller cannot write. The same field appears in
+exactly one of content/readOnlyContent; server-only/hidden fields appear in neither.
 
-Proposed platform-only limits, requiring typed Protocol definitions and implementation load
-proof: config.editor.max-schema-nodes default10000/max100000; max-schema-depth32/128;
-max-source-dependencies128/1024; max-form-bytes1048576/16777216; max-response-bytes16777216/
-67108864 (all prefix config.editor, integer minimum1; depth minimum8). Existing stricter
-query page limits/service deadline win; reference options default100/max1000. Count rows,
-JSON/schema nodes/bytes/edges while reading/walking, not after fetch_all; cumulative source
-closure and final escaped response are bounded. On overflow503 and no partial form/options,
-not a smaller misleading schema. Fixed privileged preparation may read ONLY these limit keys
-plus the declared schema-source/program facts above. No limits or headers are asserted already
+Canonical proposed runtime operator settings (NEW typed Protocol registration, all integer,
+platform-only/protected/exposure=platform; no per-user/client override). Values are deployment
+controls, not Rust/UI constants; listed finite schema maxima are protocol ceilings, not
+assertions of current capacity. Existing stricter request/query/schema/deadline limits apply
+at their own boundary; a GET read must not inherit an unrelated mutation-body limit.
+
+| Setting (prefix `config.editor.`) | Default | Finite range |
+|---|---:|---:|
+| `max-schema-nodes` |10000|1–100000|
+| `max-schema-depth` |32|8–128|
+| `max-source-dependencies` |128|1–1024|
+| `max-form-bytes` |16777216|1024–1073741824|
+| `max-response-bytes` |67108864|1024–8589934592|
+| `history.default-range-seconds` |86400|1–2678400|
+| `history.max-range-seconds` |2678400|1–31622400|
+| `history.max-selected-versions` |100|1–10000|
+| `history.max-version-bytes` |16777216|1024–1073741824|
+
+Reject inconsistent effective controls: default range exceeds max; response budget cannot
+represent one permitted form/history version plus its schema/presentation/JSON envelope.
+Reference options and history/audit pages reuse existing query page settings; tighter internal
+walker/response budgets may refuse the entire request, never silently shrink its schema or
+omit fields. Count rows, nodes, bytes and transitive edges while reading/walking, not after
+fetch_all; bound final escaped response too. Fixed privileged preparation reads only these
+allowlisted keys plus the declared source/program facts; no arbitrary setting executor.
+
+Legal-large-item compatibility is required, not assumed from a1MiB draft default. Current
+`edge.request.max-body-bytes` allows1024–1073741824, default10485760 (p1/10; actual packaged
+setting), so an otherwise legal message-template/config item above1MiB must remain viewable
+and its authorized history retrievable after operator configuration; the old1MiB/16MiB hard
+ceilings are removed. API writers, package/import writers, generated values and response JSON
+expansion must be audited to establish the largest currently legal/readable item and history
+snapshot. Production S09 must create/read/history a >1MiB fixture through the real API and test
+raising controls to admit it, while lower controls fail explicitly without data loss. It must
+also prove configured upper bounds cover the actual supported legal domain, including diff
+of two maximal versions and schema/context overhead. If a legal current job exceeds these
+proposed finite ceilings, raise the typed ceiling through that proof/review before accepting19;
+never silently declare that job unsupported. A list may require page size1 for a large item;
+no permanently oversized single item may be made unreachable by pagination.
+
+No limits or headers are asserted already
 published. S02/S06/S09 include oversized/cyclic/context-tampering/cancel cases using production
 code, and source/body values never appear in request URLs, diagnostics or public proof logs.
 
