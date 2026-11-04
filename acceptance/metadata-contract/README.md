@@ -99,3 +99,8 @@ export KN_SLICES=p2/08          # on a stack with the slice; unset at the Phase 
 npx playwright test
 npm run typecheck
 ```
+
+Positive metadata builders and collection-schema fixture setup use a five-second owned-definition
+GET barrier between collection/field writes, matching exact UUIDs and names. Transient
+fail-closed 403/404/503 may be polled only here; writes and assertion reads are never retried.
+The exported collection-schema `createField` remains immediate for schemaHash assertions.
