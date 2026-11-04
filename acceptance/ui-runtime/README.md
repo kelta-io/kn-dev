@@ -1,0 +1,48 @@
+# Declarative view-runtime acceptance — draft P2/29
+
+These are **unapproved draft contracts**, not evidence that P2/29 is built. See
+[the spec](../../specs/p2/29-view-runtime.md), especially open Q1–Q3 and technical security
+review blockers. All cases use `forSlice('p2/29')`; selecting the slice against an older
+stack fails. No mocks, spinner-as-success, mutation retries or missing-env capability skips.
+
+This suite is intentionally outside Phase1 and the CLOSED implemented-platform cohort. Its
+PR does not alter any milestone list, frozen discovery snapshot/hash, gate scope or case IDs.
+CI typechecks and lists it; a passing list does not execute a browser or prove runtime success.
+
+```
+npm ci
+npm run typecheck
+npm run list
+KN_PHASE=2 KN_SLICES=p2/29 npm test
+```
+
+Environment when actually running: `UI_BASE_URL` Edge origin, `UI_TENANT_SLUG`, ordinary author
+`API_TOKEN`; `MEMBER_TOKEN` same tenant with API_ACCESS but no VIEW_SETUP/CUSTOMIZE_APPLICATION;
+`TENANT_B_API_BASE_URL` (origin plus tenantB slug), `TENANT_B_TOKEN`; `UI_USERNAME/UI_PASSWORD`
+and `UI_MEMBER_USERNAME/UI_MEMBER_PASSWORD` for real shell→OIDC form sign-in. Required selected
+fixtures fail if absent; these are not feature-probing skips. `UI_SECURE_ORIGINS=1` supports the
+existing loopback HTTP secure-context setup. The browser login is ordinary PKCE; auth-secret
+capture is reused from the identity suite, HTTP credential transport from shared helpers.
+Traces/screenshots are off; run-secret inventory must be enforced by any future gate integration.
+
+Run on a disposable Next candidate with approved P2/29 protocol/catalog/runtime and default
+reviewed view-limit settings (12 sources,500 nodes), healthy14 authorization pipeline and no
+concurrent fixture metadata writer. The denied-source collection is created by this test and
+receives NO member object grant. Owned views are deleted in cleanup; no global/package data is
+changed, no direct DB access is used. Cleanup failures fail the case. No arbitrary route
+administration is needed: use the proposed seeded `/app/views/:view` resolver.
+
+The tests encode **recommended** JSON:API render/validation endpoints and definition grammar.
+Once product/security review resolves the contract, update schema/corpus and these fixtures
+in the same reviewed change before implementation; do not patch fixtures to hide runtime bugs.
+Server/browser races, unknown-major rendering, exception boundaries, adapter invocation,
+static package view targets and major upgraders additionally require the precise internal and
+integration obligations listed in spec§6. Those missing executable fixtures prevent a Built
+claim; the initial cases do not stand in for them.
+
+## Inventory rows
+
+| Test | Inventory rows | Tags |
+|---|---|---|
+| `tests/contracts.spec.ts` | `core.ui-meta.page-render` | @p2-29 |
+| `tests/runtime.spec.ts` | `core.ui-meta.page-render`, `core.ui-meta.custom-pages-app` | @p2-29 |

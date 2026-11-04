@@ -763,7 +763,7 @@ listed by hand), the stacks' third-party images, and the gate's Playwright image
 ## Acceptance suites (`acceptance/`)
 
 The black-box tests of Kelta Next (spec `specs/ops/acceptance-in-kn-dev.md`): one folder per
-suite (`api`, `authz`, `edge`, `identity`, `metadata-contract`, `platform`, `ui`), each its own
+suite (`api`, `authz`, `edge`, `identity`, `metadata-contract`, `platform`, `ui`, `ui-runtime`), each its own
 Playwright package (`package.json`, lockfile, `playwright.config.ts`, `README.md` with the env it
 reads and its `## Inventory rows` table), plus `gate/` (the gate list, fixtures, verdict and
 runner image; its `README.md` is the gate's manual). Every case runs on Kelta Next only; there is
@@ -898,3 +898,10 @@ acceptance in both topologies and the full Phase 2 gate remain required; these w
 alone do not establish completion. Completed coherent milestones may be tagged or released only
 after their actual integration tests pass; source CI alone is not release evidence. The official
 complete Phase 2 gate remains separate.
+
+### Draft view-runtime contracts (P2/29)
+
+`acceptance/ui-runtime/` holds unapproved view admission/validation/browser cases. CI typechecks
+and lists them; no implementation or deployed pass is implied. They are not in the closed
+implemented-platform cohort or its frozen identity. Read `specs/p2/29-view-runtime.md` for
+product Q1–Q3, protocol/security prerequisites, and the separate implementer boundary.
