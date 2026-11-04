@@ -210,6 +210,9 @@ enum Unchanged {
     Unauthorized,
     /// The stored hash changed since it was read (finding 14).
     Conflict,
+    /// The new password breaks a rule that needs the user's own email or name, known only
+    /// under the lock: `400`, like every other rule.
+    Rules(Vec<String>),
     /// The database, the outbox or KV failed.
     Unavailable,
 }
@@ -360,15 +363,14 @@ async fn run_bounded(
         admitted
             .bind_deadline(&mut tx, current.now, current.clock_started)
             .map_err(|_| Unchanged::Unavailable)?;
-        if !policy::violations(
+        let broken = policy::violations(
             &admitted.rules(),
             new.expose(),
             &current.row.email,
             &current.row.display_name,
-        )
-        .is_empty()
-        {
-            return Err(Unchanged::Conflict);
+        );
+        if !broken.is_empty() {
+            return Err(Unchanged::Rules(broken));
         }
         let effective = admitted
             .effective_deadline(current.now, current.clock_started)
@@ -432,6 +434,10 @@ async fn run_bounded(
                 "CONFLICT",
                 PASSWORD_CHANGED_MEANWHILE,
             ));
+        }
+        Err(Unchanged::Rules(broken)) => {
+            refused(ctx, caller.user, "rule");
+            return answers.validation(&broken);
         }
         Err(Unchanged::Unavailable) => return answers.unavailable(false),
     };

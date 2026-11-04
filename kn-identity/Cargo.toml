@@ -23,24 +23,24 @@ print_stdout = "warn"
 
 [workspace.dependencies]
 # Trusted Phase 2 SDK source, uniform across direct and transitive consumers.
-kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
-kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
 # DRAFT review source Core97; replace with merged Core SHA before final qualification.
-kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "629298708a5619702430f1fce7fb16bf26d7bb7f" }
-core-authz = { git = "https://github.com/kelta-io/kn-core", rev = "629298708a5619702430f1fce7fb16bf26d7bb7f" }
-core-identity-data = { git = "https://github.com/kelta-io/kn-core", rev = "629298708a5619702430f1fce7fb16bf26d7bb7f" }
-core-events = { git = "https://github.com/kelta-io/kn-core", rev = "629298708a5619702430f1fce7fb16bf26d7bb7f" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "629298708a5619702430f1fce7fb16bf26d7bb7f" }
-core-outbox = { git = "https://github.com/kelta-io/kn-core", rev = "629298708a5619702430f1fce7fb16bf26d7bb7f" }
-core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "629298708a5619702430f1fce7fb16bf26d7bb7f" }
-core-tenancy = { git = "https://github.com/kelta-io/kn-core", rev = "629298708a5619702430f1fce7fb16bf26d7bb7f" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "ed905e05adf0c7f3af8c65e00603774324080a35" }
+core-authz = { git = "https://github.com/kelta-io/kn-core", rev = "ed905e05adf0c7f3af8c65e00603774324080a35" }
+core-identity-data = { git = "https://github.com/kelta-io/kn-core", rev = "ed905e05adf0c7f3af8c65e00603774324080a35" }
+core-events = { git = "https://github.com/kelta-io/kn-core", rev = "ed905e05adf0c7f3af8c65e00603774324080a35" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "ed905e05adf0c7f3af8c65e00603774324080a35" }
+core-outbox = { git = "https://github.com/kelta-io/kn-core", rev = "ed905e05adf0c7f3af8c65e00603774324080a35" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "ed905e05adf0c7f3af8c65e00603774324080a35" }
+core-tenancy = { git = "https://github.com/kelta-io/kn-core", rev = "ed905e05adf0c7f3af8c65e00603774324080a35" }
 
 kn-identity = { path = "crates/kn-identity" }
 

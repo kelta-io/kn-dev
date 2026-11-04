@@ -175,6 +175,9 @@ pub(crate) async fn start(
 enum Unchanged {
     /// The stored hash changed since it was read (finding 14).
     Conflict,
+    /// The new password breaks a rule that needs the user's own email or name, known only
+    /// under the lock.
+    Rules(Vec<String>),
     /// Another request used the ticket.
     TicketUsed,
     /// The database, the outbox or KV failed.
@@ -327,15 +330,14 @@ async fn submit_bounded(
         admitted
             .bind_deadline(&mut tx, current.now, current.clock_started)
             .map_err(|_| Unchanged::Unavailable)?;
-        if !policy::violations(
+        let broken = policy::violations(
             &admitted.rules(),
             form.new.expose(),
             &current.row.email,
             &current.row.display_name,
-        )
-        .is_empty()
-        {
-            return Err(Unchanged::Conflict);
+        );
+        if !broken.is_empty() {
+            return Err(Unchanged::Rules(broken));
         }
         let effective = admitted
             .effective_deadline(current.now, current.clock_started)
@@ -395,6 +397,7 @@ async fn submit_bounded(
     let (started, grants, sessions) = match changed {
         Ok(done) => done,
         Err(Unchanged::Conflict) => return refuse("conflict", PASSWORD_CHANGED_MEANWHILE),
+        Err(Unchanged::Rules(broken)) => return refuse("rule", &broken.join("; ")),
         Err(Unchanged::TicketUsed) => return restart(),
         Err(Unchanged::Unavailable) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
