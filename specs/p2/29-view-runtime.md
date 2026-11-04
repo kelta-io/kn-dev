@@ -66,7 +66,7 @@ this slice cannot silently invent a second record-query API inside that block.
 | R17 | Validation and runtime enforce documented finite byte/node/depth/source/action/expression/query limits with bounded work. Boundary values accepted, over-limit rejected with413 or422 and exact pointer; no silent truncation, dropped sources or pagination widening. Runtime enforces limits again on skewed/malformed server data. |
 | R18 | View route targets compose with existing route permissions (intersection). This slice supplies a generic seeded custom-page entry and target schema/resolution; route administration, arbitrary route writes, external targets and live navigation editing remain33. Views do not add a second router or bypass shell boot. |
 
-## 3. Concrete contract draft (product choices approved; technical/security review open)
+## 3. Concrete contract (product approved; SPEC security review closed; runtime proof pending)
 
 ### Metadata, admission and render
 
@@ -340,7 +340,7 @@ Not ported: reference bare-envelope/whole-config duplication, arbitrary JS expre
 permissive unresolved-reference publish behavior, weak custom-page e2e accepting perpetual spinner.
 Evidence E1–E6; these are explicit behavior changes, not parity omissions hidden as success.
 
-## 5. Resolved product decisions and open technical/security review
+## 5. Resolved product decisions and required implementation proof
 
 Craig approved all three selected recommendations on **2026-11-03** via the async review
 response. These choices are settled and are not reopened. Independent SPEC security review closed at `7e86ef83890fb82eecc1bc40029ec24fef8d8bb9` on
@@ -353,14 +353,14 @@ prohibited from implementing Rust for29. Approved17 decisions are unchanged.
 | Q2 Extensibility/first deliverable | Ship collection+record reads and local/form actions now, typed registered module/service/flow invocation only when owning capability installed. Flow execution is explicit action, not on-load source. Every unsupported adapter is validation error when publishing and visible failclosed on skew. | Requiring all roadmap adapters before29 blocks34/35 on Phase4; auto flow-on-load creates mutation and authority ambiguity. Recommendation narrows delivery sequencing, not silently deleting jobs. | Approved by Craig, 2026-11-03 |
 | Q3 Compatibility/upgrades | Preserve old majors by distinct component key and compiled implementation, explicit pure upgrade preview+ETag PATCH; no automatic persisted upgrades. | Versioned compound catalog identity would alter09 natural-key/reference design and require a broader protocol migration. Exact key/semver and retained-major operational budget need reviewer agreement. | Approved by Craig, 2026-11-03 |
 
-Technical review closure needed before build: protocol JSON Schemas/OpenAPI/error registry and
+Required implementation contracts and proof before Built: protocol JSON Schemas/OpenAPI/error registry and
 cross-language golden validation corpus; Core per-view admission on published raw/config reads
 vs render route;14 current-subject/revision/no-store/304 proof; exact formula16 view context and
 WASM execution/memory limits; catalog-safe view placements/descriptor major bumps; coherent
 catalog+definition validation snapshot; compiler/component registry release skew; how authenticated
 realtime invalidates arbitrary view grants; source/action adapter ownership/capability registry;
 source cancellation and tenant/principal switch proof; budget/performance/a11y baselines.
-Writer/read admission invariant to close: every ui-views create/update/delete, publication,
+Writer/read admission invariant to implement and prove: every ui-views create/update/delete, publication,
 activation or permission change must participate in the same ordered per-tenant security-metadata
 fence and transactional authoritative authorization-head advancement as14/17, before business
 row locks; publish its config event only through that transaction's outbox. The render reader
