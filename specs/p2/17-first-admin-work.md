@@ -85,3 +85,15 @@ snapshot. Shared UI setup credential capture is already implemented; the new set
 protects its import/issuance boundary. These are tooling checks, not provision/mail proofs.
 The [concrete security review packet](17-security-review-contract.md) now supplies policy
 admission, sealed envelope, fault ownership and the consolidated Q1/Q2/Q3 decision table.
+
+Credential provenance is independent of Q3: propagate verified initiating credentialKind
+into the canonical creation trigger. A PAT-origin runtime provision commits the ordinary
+provision/reference but terminates identity work as SUPPRESSED_INELIGIBLE/PAT_ORIGIN,
+without link/intent/Notify. Neither first-admin origin nor an absent actor/amr upgrades it to
+OIDC. Trusted noninteractive provisioning must have an explicitly authenticated producer;
+unknown provenance is quarantined, not silently admitted. Offline bootstrap remains excluded.
+
+Security follow-up discovery on this branch: Identity146 total, including23 p2/17 cases;
+with the four proposed UI cases the slice has27 cases. The earlier144 count above is a
+historical refresh, not the current discovery result. Identity TypeScript and diff checks
+pass; no new invitation runtime or F14/F15 execution is claimed.

@@ -7,6 +7,8 @@ import {
 } from '../support/sessions';
 import { withAutoInvite } from '../support/invitation-fixtures';
 import { forSlice } from '../support/slices';
+import { invitationMailIds } from '../support/invitation-mail';
+import { awaitPatSuppressedCreation } from '../support/invitation-work';
 import { registerRunSecret } from '../support/run-secrets';
 
 const commands = ['user-invitations', 'admin-password-resets'] as const;
@@ -103,6 +105,58 @@ test.describe('P2.17 explicit management permission and tenant boundary', forSli
       }
       if (id) expect((await call(request, admin, 'DELETE', `/api/me/tokens/${id}`)).status,
         'revoke owned PAT fixture').toBe(204);
+    }
+  });
+
+  test('PAT user creation cannot indirectly mint a credential even when automatic invitation is enabled', async ({ request }) => {
+    const admin = adminForMutation();
+    if (!admin.token) throw new Error('PAT creation regression requires an OIDC administrator');
+    const own = await identityOf(request, admin.token);
+    if (!own.tenantId) throw new Error('PAT creation regression requires its target tenant');
+    const tenantId = own.tenantId;
+    const name = `p2-17-no-auto-credential-${randomUUID()}`;
+    let patId: string | undefined;
+    let userId: string | undefined;
+    try {
+      const minted = await call(request, admin, 'POST', '/api/me/tokens', {
+        data: { type: 'personal-access-tokens', attributes: { name, expiresAt: new Date(Date.now() + 3600_000).toISOString() } },
+      });
+      const data = isRecord(minted.body.data) ? minted.body.data : {};
+      if (typeof data.id === 'string') patId = data.id;
+      expect(minted.status, 'OIDC administrator mints only its owned PAT fixture').toBe(201);
+      const attrs = isRecord(data.attributes) ? data.attributes : {};
+      if (typeof attrs.token !== 'string') throw new Error('PAT creation fixture omitted its secret credential');
+      registerRunSecret(attrs.token);
+      const pat = { ...admin, token: attrs.token, label: 'PAT automatic invitation boundary' };
+      const permissions = await call(request, pat, 'GET', '/api/me/permissions');
+      expect(permissions.status, 'PAT still permits ordinary API use').toBe(200);
+      const principal = isRecord(permissions.body.data) ? permissions.body.data : {};
+      const authority = isRecord(principal.attributes) && isRecord(principal.attributes.systemPermissions)
+        ? principal.attributes.systemPermissions : {};
+      expect(authority.MANAGE_USERS, 'creation is genuinely authorized before checking its credential side effect').toBe(true);
+      await withAutoInvite(request, admin, true, async () => {
+        const user = await createUser(request, pat);
+        userId = user.id;
+        // An OIDC observer reads the exact canonical work; PAT possession is not a progress capability.
+        await awaitPatSuppressedCreation(request, admin, user, tenantId);
+        expect((await invitationMailIds(user.email)).length, 'terminal PAT suppression produces no credential mail').toBe(0);
+      });
+    } finally {
+      const cleanup = await Promise.allSettled([
+        (async () => { if (userId) expect((await setUserStatus(request, admin, userId, 'INACTIVE')).status, 'deactivate only the owned created user').toBe(200); })(),
+        (async () => {
+          if (!patId) {
+            const listed = await call(request, admin, 'GET', '/api/me/tokens');
+            expect(listed.status, 'recover only the owned PAT fixture').toBe(200);
+            const rows = Array.isArray(listed.body.data) ? listed.body.data.filter(isRecord) : [];
+            const owned = rows.filter(row => isRecord(row.attributes) && row.attributes.name === name);
+            expect(owned.length, 'owned PAT name is unique').toBeLessThanOrEqual(1);
+            if (typeof owned[0]?.id === 'string') patId = owned[0].id;
+          }
+          if (patId) expect((await call(request, admin, 'DELETE', `/api/me/tokens/${patId}`)).status, 'revoke owned PAT fixture').toBe(204);
+        })(),
+      ]);
+      expect(cleanup.every(result => result.status === 'fulfilled'), 'all owned PAT creation fixtures are cleaned').toBe(true);
     }
   });
 

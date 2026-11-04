@@ -1,20 +1,25 @@
 /** P2/17 proposed real delivery/redemption contract. Not run against a built implementation. */
 import { expect, test } from '@playwright/test';
 import {
-  adminForMutation, Browser, createUser, isRecord, issuerOf,
+  adminForMutation, Browser, createUser, identityOf, isRecord, issuerOf,
   newPassword, reach, redeemClaimLink, setUserStatus, signIn, optional,
 } from '../support/identity';
 import { invitationMailIds, nextInvitationLink } from '../support/invitation-mail';
 import { withAutoInvite } from '../support/invitation-fixtures';
-import { awaitSuppressedCreation } from '../support/invitation-work';
+import { awaitCommittedCreation, awaitSuppressedCreation } from '../support/invitation-work';
 import { forSlice } from '../support/slices';
 
 test.describe('P2.17 actual invitation email', forSlice('p2/17'), () => {
-  test('automatic creation mails a first-password link that redeems once and signs in', async ({ request, playwright }) => {
+  test('OIDC automatic creation commits canonical work and mails a single-use first-password link', async ({ request, playwright }) => {
     const api = adminForMutation();
+    if (!api.token) throw new Error('OIDC creation control requires its administrator token');
+    const own = await identityOf(request, api.token);
+    if (!own.tenantId) throw new Error('OIDC creation control requires its target tenant');
+    const tenantId = own.tenantId;
     await withAutoInvite(request, api, true, async () => {
       const user = await createUser(request, api);
       try {
+        await awaitCommittedCreation(request, api, user, tenantId);
         const issuer = issuerOf(api);
         const link = await nextInvitationLink(user.email, [], issuer);
         const password = newPassword();

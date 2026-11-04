@@ -15,7 +15,15 @@ no-store, 202 versus delivery status and caller-issuer targeting follow the main
 [the first-admin contract](17-first-admin-work.md). UUID possession never grants authority.
 
 The trigger has schemaVersion=1, operationId, tenantId, userId, subjectGeneration, a closed
-origin (RUNTIME_USER or RUNTIME_FIRST_ADMIN), and trusted initiating actor tenant/user IDs.
+origin (RUNTIME_USER or RUNTIME_FIRST_ADMIN), and trusted initiating actor tenant/user IDs. It also carries a closed credentialKind
+(OIDC, PAT or TRUSTED_PROVISIONER), populated only from Core's verified authenticated
+credential or an explicitly authenticated provisioning producer. Actor IDs, absent amr,
+request JSON and origin labels cannot establish credential provenance. Unknown/missing
+provenance fails closed and is quarantined. PAT-origin ordinary user creation and runtime
+provisioning remain ordinary authorized CRUD, but their canonical work terminates as
+SUPPRESSED_INELIGIBLE with reason PAT_ORIGIN, with no link, intent or Notify request.
+This prohibition precedes policy P and applies to either Q3 outcome. OIDC automatic creation
+is the positive control; offline bootstrap creates no runtime work.
 An actor may be absent only for a separately specified trusted provisioning producer; absence
 never means platform authority. No email, name, token, policy boolean or serialized principal
 is present. Unknown version/origin or malformed identity is quarantined with secret-free
@@ -68,14 +76,19 @@ nonce from UUID or retry count. Persist version=1, nonce and authenticated ciphe
 server-only Secret types; no Serialize implementation or generic API field exposure. Reject
 unknown versions, nonce/tag lengths and malformed ciphertext before delivery. Recommend
 length-prefixed binary AAD in this exact order: format version, tenant UUID bytes, intent UUID
-bytes, link UUID bytes, closed purpose, template key and source. Define UTF-8 lengths and enum
+bytes, a presence tag followed by link UUID bytes only for link-bearing purposes, closed purpose, template key and source. Linkless password_changed/account_locked intents use the absent tag, never a fabricated UUID. Define UTF-8 lengths and enum
 encodings in the reviewed protocol/internal format; JSON map iteration is not canonical AAD.
 All AAD comes from immutable trusted row identity, never caller JSON. Swapping any bound field
 must fail authentication. Decryption/unknown-key faults retain sealed evidence and retry state
 without credential logging; no automatic mint/replacement or plaintext fallback.
 
-Seal the complete immutable Notify request once, including recipient, template/version,
-variables, record linkage and intent UUID idempotency key. Retry that identical logical request
+Seal the complete immutable Notify22582bd request once: tenantId, to, templateKey,
+optional locale, variables, source, idempotencyKey and optional record. Do not send a
+caller-selected templateVersion: the current internal API rejects that field. Notify chooses
+and persists the template version on first acceptance; an idempotency replay returns that
+existing message before rendering again. Any recorded version is acceptance evidence,
+not an additional producer request field. Use source kn-identity and intent UUID as the
+idempotency key. Retry that identical logical request
 outside SQL/user locks. Revalidation that changes any semantic field cancels the old capability;
 it cannot mutate the request under an already-used idempotency key. Successful remote acceptance
 is recorded locally before payload erasure; a crash between those operations recovers with the
@@ -94,7 +107,7 @@ adapters. Run pool1 all-in-one and split-pool variants where applicable.
 | F02 | User email/type/status/profile/grants edit before/after metadata guard | B sees current fenced generation or rolls back/replans outside transaction; away-and-back does not restore link validity | Core/Identity/SDK |
 | F03 | Missing epoch/incarnation, overflow, restored backup | Fail closed; no intent; restore requires new incarnation and capability invalidation before readiness | Core/Identity |
 | F04 | SQL failure after link, intent, decision or outbox insertion | All SQL effects roll back together; no usable link or eventual delivery for failed transaction | Identity |
-| F05 | Two automatic deliveries plus later explicit resend, reordered replay | One canonical automatic decision; replay neither remints nor supersedes explicit link | Core/Identity |
+| F05 | PAT ordinary user/provision creation, OIDC positive control; two automatic deliveries plus later explicit resend, reordered replay | PAT commits SUPPRESSED_INELIGIBLE/PAT_ORIGIN with no intent/Notify; OIDC commits accepted canonical intent; one canonical automatic decision; replay neither remints nor supersedes explicit link | Core/Identity |
 | F06 | Provision rollback after user hook; Notify unavailable; duplicate provision response | Rollback has no event/work; outage permits committed provision/reference then recovery; lost response is not new POST idempotency | Core/Identity |
 | F07 | Offline bootstrap initial/rerun, with file/password modes | No runtime trigger/work/mail; existing credential/file behavior remains idempotent and secrets remain private | CLI/Core |
 | F08 | Read policy failure, stale policy cache, change before/after P, deadline expiry | Pending on unavailable; recorded exact admitted source/revision; expired admission rereads; terminal suppression never replays | Core settings/Identity |
@@ -111,13 +124,16 @@ adapters. Run pool1 all-in-one and split-pool variants where applicable.
 
 ## Review readiness boundary
 
-The 26 draft black-box cases remain later-phase cases, outside the implemented milestone.
+The 27 draft black-box cases remain later-phase cases, outside the implemented milestone.
 This matrix makes missing internal/provisioning/current-permission coverage explicit; it does
 not turn obligations into executed evidence. Shared UI auth.setup already imports `test` from
 support/ui, whose automatic capture registers issuance and refresh cookies; preserve this
-boundary with the gate canary. Required remaining work is executable barrier/fault cases,
-reviewed protocol schemas and independent security review, followed by Craig's Q1/Q2/Q3
-choices. Do not mark the spec approved, implement runtime or merge the draft from this annex.
+boundary with the gate canary. Before product/spec approval, complete the reviewed protocol and internal contracts,
+independent security review and named barrier/fault plan, then obtain Craig's Q1/Q2/Q3
+choices. F14/F15 require new runtime mechanisms: their actual PostgreSQL/production-hook
+execution belongs to the separate implementation's pre-merge and phase-gate validation,
+not a circular prerequisite that the unimplemented design already run. The same distinction
+applies to other new fault adapters. Proposed tests and compilation are not runtime proof. Do not mark the spec approved, implement runtime or merge the draft from this annex.
 
 ## Consolidated product decision packet
 
@@ -133,3 +149,26 @@ none of them. Both Q3 outcomes preserve offline claim-file/password bootstrap an
 platform-admin grants. Ask Craig this single packet after independent security/spec review;
 record each answer explicitly before implementation and remove the unselected branch from
 acceptance expectations only then.
+
+## Exact-source review closure and remaining technical gates
+
+Next-only review baseline: SDK486678f, Cored2ebd74, Identityc322372, Notify22582bd.
+The PAT provenance, Notify request/version boundary and review-versus-runtime proof
+boundary above close concrete review findings. The public PAT-create regression and OIDC
+control poll the exact creation work reference; neither infers success from elapsed silence.
+Remaining technical contracts must be closed before runtime implementation begins:
+
+- Define a strict versioned caller-admission observation bound to action, target, epoch and
+  deadline using current usable compiled permissions. Existing Core get_principal reads the
+  grant separately from the tenant principal; Identity's defaulted platformAdmin/permissions
+  DTO is not this proof. Missing fields must fail closed, never deserialize as false/empty.
+- Specify persistent monotonic subject generation components and their transactional writers
+  for email/type/status, profile assignment/permission changes and platform grant changes,
+  including away-and-back edits. The tenant coordination epoch alone invalidates unrelated
+  users and a value fingerprint permits ABA; neither is the long-lived link generation.
+- Publish the exact closed purpose and canonical binary envelope encodings, including the
+  tagged absent link for password-change/lock notices; retain the independent crypto review.
+
+These are technical design gates, not additional product choices. SDK F14 and Core F15
+execution must use the actual narrowed transaction and current GrantHolders hook paths,
+including single-connection pools, after implementation. No runtime pass is claimed here.

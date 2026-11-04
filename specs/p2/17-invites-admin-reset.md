@@ -74,7 +74,7 @@ Keep existing `POST I/claim-links` and its explicit secret handoff unchanged. Pr
 
 ### Automatic first-access trigger and consistency — pending technical review
 
-Recommend a dedicated ID-only invitation-request event committed with the Core runtime user-create/tenant-provision transaction. The event identifies tenant, user, trigger UUID, expected user generation, origin and initiating actor ids; no email, URL or template variables. The receiver durably deduplicates `(tenant,trigger UUID)` before minting a link and sealed delivery intent in its own TenantTx. Broker redelivery must not supersede a newer explicit invite or mint again after a password was set. Runtime first-admin and ordinary user creation share one trigger per created user; duplicate tenant/user events cannot produce two invitations. Offline/bootstrap first access explicitly opts out, retaining the existing idempotent file/password flow without requiring a running mail service.
+Recommend a dedicated ID-only invitation-request event committed with the Core runtime user-create/tenant-provision transaction. The event identifies tenant, user, trigger UUID, expected user generation, origin, initiating actor ids and trusted credentialKind as specified in the security review contract; no email, URL or template variables. The receiver durably deduplicates `(tenant,trigger UUID)` before minting a link and sealed delivery intent in its own TenantTx. Broker redelivery must not supersede a newer explicit invite or mint again after a password was set. Runtime first-admin and ordinary user creation share one trigger per created user; duplicate tenant/user events cannot produce two invitations. Offline/bootstrap first access explicitly opts out, retaining the existing idempotent file/password flow without requiring a running mail service.
 
 The existing principal DTO does not provide firstName or a general user-update generation. The final internal contract must supply optional firstName (omit absent values, never null to Notify) and a stable authoritative security generation/fingerprint, or choose an equally sound typed lookup seam. A user-row timestamp alone is insufficient: the fence must cover user email/type/status, profile assignment and grants, and effective platform-admin target/caller state, with commit-order semantics. A delayed trigger whose expected user generation no longer matches is canceled, not redirected to a changed recipient. Before approval, specify and test the transaction/locking or generation barrier between Core user/status/profile edits and Identity mint/redeem; a fresh HTTP principal read followed by a local credential write is not itself proof against a concurrent change. Async revocation is additional defense, not permission to grant a stale session. This is a required unresolved consistency design, not an implementer assumption.
 
@@ -307,7 +307,7 @@ secret-free invitation queueing, a visible pre-dispatch transport failure, reset
 and cancellation, and denied member/setup-bundle access. One case in
 `acceptance/identity/tests/runtime-first-admin-delivery.spec.ts` specifies actual runtime
 provisioning, Mailpit first access, one-use redemption and fresh sign-in. These extend the
-21 earlier cases to 26 proposed slice cases; none has run against an implementation.
+21 earlier cases to 26 proposed slice cases; the later PAT-create regression brings the current total to 27; none has run against an implementation.
 
 The first-admin case exercises the recommended positive policy, not the unresolved Q3
 auto-off branch. It does not prove transactional rollback or one logical intent. The proposed
@@ -318,3 +318,15 @@ authorization requirements, preserving existing `meta.adminUserId` and adding a 
 UI fixture traffic disables trace/screenshots/video and registers bearer tokens, refresh
 cookies and accidental claim fragments with the private gate secret collector. The shared UI auth setup already uses this captured fixture at issuance;
 local typechecks/discovery do not prove the retained-evidence scan or any deployed behavior.
+
+### Next-only security review follow-up
+
+Automatic hooks must preserve approved01's credential-origin prohibition: use verified Core
+credential provenance, never request JSON, absent amr or actor IDs as a proxy for OIDC.
+PAT-origin ordinary create/provision work commits SUPPRESSED_INELIGIBLE/PAT_ORIGIN with
+its canonical receipt and no link, intent or Notify call, regardless of auto-invite/Q3 policy.
+The proposed public PAT-create case verifies this exact terminal work; the OIDC delivery
+control verifies INTENT_COMMITTED and accepted message identity before redeeming mail.
+Notify request fields/version selection and outstanding strict admission/generation/crypto
+contracts are recorded in the security review annex. The draft remains unapproved and
+unimplemented; executable new SDK/Core fault proofs are implementation merge/gate duties.
