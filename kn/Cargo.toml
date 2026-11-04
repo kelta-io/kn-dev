@@ -35,7 +35,7 @@ kn-edge = { git = "https://github.com/kelta-io/kn-edge", rev = "134e3fcf5cd80838
 kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", rev = "134e3fcf5cd8083810b51125c568d6d86d6a433e" }
 kn-identity = { git = "https://github.com/kelta-io/kn-identity", rev = "6be6cd2a54efd3c414421751d06126c28acff337" }
 kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", rev = "6be6cd2a54efd3c414421751d06126c28acff337" }
-kn-notify = { git = "https://github.com/kelta-io/kn-notify", rev = "cb9fb897216eab3384c6aa3db6c2138013fdae61" }
+kn-notify = { git = "https://github.com/kelta-io/kn-notify", rev = "af150377986612c85b3d5d8652a7df182081f844" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "b4be2b696bc929db8c49cbd84407fce2f49393f7" }
 # The Pingora fork carries the tokio 1.54 fix; Identity no longer caps Tokio.
