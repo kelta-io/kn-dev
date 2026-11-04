@@ -17,6 +17,11 @@ on:
         description: Closed JSON service commits/publisher IDs and Node artifact IDs
         type: string
         required: true
+      mirror_to_staging:
+        description: Copy the freshly verified candidate images to the staging registry (no release)
+        type: boolean
+        default: false
+        required: false
   pull_request:
     paths:
       - distribution.yaml
@@ -30,6 +35,8 @@ on:
       - scripts/distribution.py
       - scripts/test_distribution.py
       - scripts/test_distribution_phase.py
+      - scripts/staging_candidate.py
+      - scripts/test_staging_candidate.py
       - scripts/candidate_*.py
       - scripts/test_candidate_*.py
       - scripts/requirements-distribution.txt
@@ -60,6 +67,8 @@ on:
       - scripts/distribution.py
       - scripts/test_distribution.py
       - scripts/test_distribution_phase.py
+      - scripts/staging_candidate.py
+      - scripts/test_staging_candidate.py
       - scripts/candidate_*.py
       - scripts/test_candidate_*.py
       - scripts/requirements-distribution.txt
@@ -188,6 +197,45 @@ jobs:
           path: ${{ steps.candidate.outputs.directory }}
           if-no-files-found: error
           retention-days: 30
+      - name: Mirror verified candidate to staging
+        if: github.event_name == 'workflow_dispatch' && inputs.mirror_to_staging == true
+        timeout-minutes: 20
+        env:
+          VERIFIED_DIRECTORY: ${{ steps.candidate.outputs.directory }}
+          GHCR_TOKEN: ${{ github.token }}
+          REGISTRY: ${{ secrets.KN_STAGING_REGISTRY }}
+          REGISTRY_USERNAME: ${{ secrets.KN_STAGING_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.KN_STAGING_REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          plan=$(mktemp "$RUNNER_TEMP/staging-plan.XXXXXXXX")
+          python scripts/staging_candidate.py --directory "$VERIFIED_DIRECTORY" > "$plan"
+          [ -s "$plan" ]
+          [ -n "$REGISTRY" ] && [ -n "$REGISTRY_USERNAME" ] && [ -n "$REGISTRY_PASSWORD" ]
+          tool=$(mktemp -d "$RUNNER_TEMP/staging-crane.XXXXXXXX")
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/staging-auth.XXXXXXXX")
+          trap 'rm -rf "$tool" "$DOCKER_CONFIG"; rm -f "$plan"' EXIT
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 \
+            -o "$tool/crane.tar.gz" https://github.com/google/go-containerregistry/releases/download/v0.20.6/go-containerregistry_Linux_x86_64.tar.gz
+          echo "c1d593d01551f2c9a3df5ca0a0be4385a839bd9b86d4a76e18d7b17d16559127  $tool/crane.tar.gz" | sha256sum -c -
+          tar -xzf "$tool/crane.tar.gz" -C "$tool" crane
+          printf '%s' "$GHCR_TOKEN" | "$tool/crane" auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$REGISTRY_PASSWORD" | "$tool/crane" auth login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
+          {
+            echo '### Verified source candidate copied for staging preview'
+            echo 'Integration and release qualification remain pending.'
+            echo '| Service | Source commit | Digest |'
+            echo '|---|---|---|'
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS=$'\t' read -r name commit image; do
+            target="$REGISTRY/kn/$name:$commit"
+            digest=${image#*@}
+            "$tool/crane" copy "$image" "$target"
+            [ "$("$tool/crane" digest "$target")" = "$digest" ]
+            # shellcheck disable=SC2016 # Markdown backticks are literal formatting.
+            printf '| %s | `%s` | `%s` |\n' "$name" "$commit" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          done < "$plan"
       - name: Check distribution.yaml
         if: github.event_name != 'workflow_dispatch'
         timeout-minutes: 12
