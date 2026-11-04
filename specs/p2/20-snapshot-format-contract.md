@@ -1,7 +1,8 @@
 # P2/20 — Proposed snapshot, file representation and publication contract
 
-> Extractor/design proposal, 2026-11-03. Independent security review OPEN. Product Q1/Q2
-> remain open; approved Phase2 tree membership, canonical JSON, overlays and secret exclusion
+> Extractor/design proposal, 2026-11-03. Independent SPEC security review closed at
+> `d7e84fdfc1872b62fbca775ae8c382919395a6a6` on2026-11-03. Product Q1/Q2
+> approved by Craig on2026-11-03; approved Phase2 tree membership, canonical JSON, overlays and secret exclusion
 > are unchanged. No SDK capability, export runtime, filesystem adapter or deployed proof is
 > asserted implemented. The reference-reading extractor MUST NOT implement Rust20.
 
@@ -153,7 +154,7 @@ transaction while checking out a child on pool1. A partially installed/mixed pac
 refuses export until coherent, rather than inventing an all-tenant atomic install.
 
 These relations, SDK mode, lifecycle checks and universal writer participation are NEW work.
-Independent security review must verify the cross-slice order before implementation. A migration
+Independent exact-head SPEC review verified the proposed cross-slice order; actual writer/PG/PgBouncer proof remains required before implementation is accepted. A migration
 or direct writer that bypasses guards invalidates the design; do not claim a counter/hash fixes it.
 
 ## 3. Bounded reader and wire refusal
@@ -187,6 +188,16 @@ All use standard JSON:API titles/status, no data/files and no forbidden target l
 reference/path errors are emitted only after disclosure admission. Current-auth/lifecycle
 unusable is503 UNAVAILABLE. Client malformed options retain existing400 INVALID_PAYLOAD.
 No API/export/limit error code is asserted published by this spec.
+
+### Strict portable builder boundary
+
+Current diagnostic `config::build` can skip rows lacking a natural key, overwrite duplicate
+`(type,key)` entries in its map, or fall back to nested UUIDs. Export MUST use a distinct strict,
+bounded builder: retain row identity through key derivation, refuse missing/nonrepresentable
+keys and duplicate `(type,key)` BEFORE insertion, and resolve every portable reference without
+UUID fallback. Otherwise a superficially complete manifest can silently lose an authorized
+row. X09 requires injected missing-key, duplicate-key, missing-reference and schema-from
+closure-change refusals before any publication; no partial successful tree or truncated set.
 
 ## 4. Full paths, annotations and exact inventory
 
@@ -228,6 +239,23 @@ validate logical08 schema, recompute and require the identical effective plan. N
 env wins; sidecar inside env applies after env restoration. A string can be both env+sidecar
 through this ordered plan; duplicate same-kind pointer or inconsistent schema hashes refuse.
 Literal marker-shaped authored objects outside the declared plan stay ordinary data.
+
+The type→schemaHash map retains08's static generated type-schema hash. The effective plan's
+schemaHash is a DISTINCT resolved-closure hash: SHA256 over08 canonical compact JSON of
+`{typeSchemaHash,resolvedSources}`. `resolvedSources` is the complete bounded, same-snapshot
+schema-from closure, each closed entry `{type,key,pointer,schemaHash,contentHash}`; hashes are
+64 lowercase hex, contentHash hashes08 canonical logical source JSON, and entries sort by
+unsigned UTF8 bytes of `(type,key,pointer)` with duplicates refused. Recursive sources include
+all transitive selected schema values, not just the static type schema or first source. Missing,
+cyclic, unauthorized or unbounded resolution refuses the whole export. Manifest records this
+closure so hydrate can resolve the identical authorized source set and recompute the hash and
+annotation plan before accepting content; altered source annotations cannot reuse an old plan.
+Never replace the static08 schemaHash API meaning with this effective closure hash.
+
+[Sidecar hash vectors](fixtures/20-sidecar-hash-vectors.json) pin the domain/length framing
+only, including Unicode and escaped pointer bytes. They are not semantically complete export
+fixtures or proof of a shared runtime codec.
+
 
 Manifest `files:[{path,bytes,sha256}]` data-file inventory equals EXACT emitted paths other than config-tree.json: no extra,
 missing, duplicate, case-fold duplicate or file/directory-prefix collision. Every listed item,
@@ -316,9 +344,9 @@ filesystem, not an unqualified promise of universal crash durability.
 | X11 | Directory/symlink/reparse substitution at publish and cleanup | Native OS controlled barrier tests preserve contender/substitute; handle identities prevent traversal. |
 | X12 | Crash/cancel before/after exclusive move, disk-full/fsync/EXDEV/unsupported flags | No successful-looking partial destination; owned-stage cleanup only, complete post-move tree retained and ambiguous outcome reported without retry. |
 
-Next independent review must assess snapshot-before-lock, all-writer participation, privileged
-fixed program, full-path adapters and fault map. Product Q1/Q2 can be presented once this
-contract is technically reviewed. New tests here are draft executable contracts, not passing
+Independent SPEC review assessed snapshot-before-lock, all-writer participation, privileged
+fixed program, full-path adapters and fault map at the exact reviewed head above. Craig approved
+Q1/Q2 on2026-11-03. Production implementation review must still verify these mechanisms. New tests here are draft executable contracts, not passing
 export runtime or a claim that proposed protocol errors/settings already exist.
 
 

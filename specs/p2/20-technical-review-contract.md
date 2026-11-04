@@ -1,10 +1,10 @@
 # P2.20 independent technical review contract
 
-Draft review of the existing [export proposal](20-config-tree-export.md), 2026-11-03.
+Original review of the existing [export proposal](20-config-tree-export.md), 2026-11-03.
 Next-only reviewer distinct from the Java-reading extractor. Not product approval,
 implementation, protocol publication or passing export evidence.
 
-## Current source evidence and blocking resolutions
+## Original source findings (resolved at SPEC level; runtime proof pending)
 
 1. **Full paths, not only components.** Core `core-model/src/kernel.rs` permits profile
    names with255 Unicode scalars. A255-emoji name gives3060 encoded payload bytes and a3129-byte
@@ -130,3 +130,17 @@ Protocol4444358 generated types with a conservative5594-byte maximum, so the pro
 cap is8192, not an assumption that all legal keys fit4096. Linux/macOS/Windows remain required;
 safe Windows exclusive-publication adapter still needs API/dependency audit; Linux/macOS
 have a source-audited rustix candidate, with all native OS proofs still pending. No new product question is inferred from an unresolved engineering adapter.
+
+
+## Exact-head SPEC closure and product approval —2026-11-03
+
+Independent Next-only security reviewer completed re-review at
+`d7e84fdfc1872b62fbca775ae8c382919395a6a6`: destructive guard DDL now takes ACCESS
+EXCLUSIVE at the original prefix, closing the lock-upgrade P1; no further design-level
+security blocker was found. Craig subsequently approved main-spec Q1 and Q2 recommendations
+on2026-11-03. This records SPEC review, not implementation/runtime certification.
+
+The Windows safe capability extension remains NEW dependency/API work, not an existing drop-in.
+All X01–X12, native Linux/macOS/Windows race/publication tests, PostgreSQL/PgBouncer snapshot
+and cancellation/pool1 proofs, protocol publication and field-authority prerequisites remain
+pending. Status remains Not Built; no deployed/roundtrip/OS/provider pass is claimed.

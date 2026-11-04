@@ -119,7 +119,8 @@ A full candidate gate must provide it. Cases carry `forSlice('p2/20')` and are a
 
 Validation in extraction: strict suite typecheck and discovery only. No live API/CLI/export or
 roundtrip was run. The [technical annex](../../specs/p2/20-snapshot-format-contract.md) pins proposed snapshot/format/
-publication contracts; independent review and all runtime/OS proof remain pending. Two additional
+publication contracts. Independent SPEC security review closed at `d7e84fd`; Craig approved
+Q1/Q2 on2026-11-03. All runtime/OS/dependency proof remains pending; status is Not Built. Two additional
 draft cases cover maximum Unicode keys and real CLI publication contenders (17 total).
 `npm run test:helpers` includes conservative key-domain arithmetic, not an exporter;
 `node support/export-key-domain-audit.mjs <actual generated Protocol schemas/config/types>`

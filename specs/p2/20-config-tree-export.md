@@ -1,6 +1,6 @@
 # P2.20 — Config tree and export
 
-> **Status:** ⚪ Technical closure draft; product Q1/Q2 and independent security review open. Not Built; no runtime/deployed evidence.
+> **Status:** ⚪ Product Q1/Q2 approved 2026-11-03; independent SPEC security review closed at `d7e84fdfc1872b62fbca775ae8c382919395a6a6`. Not Built; runtime/deployed evidence pending.
 > **Repos:** kn-core, kn-protocol, kn-dev · **Extractor:** edge_identity_knobs, 2026-11-03, distinct from the future implementer.
 > **Implementer:** unassigned; this extractor read reference Java and must not implement20 Rust.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`; historical `kn-acceptance` at `222d884`.
@@ -170,7 +170,7 @@ for wrong resource type,403 CLIENT_ID_UNSUPPORTED;503 on unusable current snapsh
 Add specific reviewed export errors for unresolved portable references, nonrepresentable path,
 response limit and incomplete visibility. No error includes forbidden value/reference label.
 New runtime response limits (items/files/UTF8bytes) need typed platform definitions and exact
-bounds/recovery behavior before approval; no silent pagination/truncation or empty success.
+bounds/recovery behavior as pinned by the technical annex before implementation acceptance; no silent pagination/truncation or empty success.
 
 `kn config export --base-url <edge/tenant> --output <new-directory> [--environment NAME]
 [--root TYPE:KEY ...] [--closure MODE] [--exclude-type TYPE ...]`. Root delimiter must preserve
@@ -211,16 +211,17 @@ counts, never token or config content. Secret-free config can still be confident
 The [independent technical review contract](20-technical-review-contract.md) records the original
 source gaps. The [snapshot/format/publication annex](20-snapshot-format-contract.md) now pins
 concrete resolutions, proposed bounded RO-RR preparation and all-writer order, annotation plan,
-resource/error contracts and X01–X12 proof map. These remain proposals awaiting independent
-security review; digest framing alone already has an independent unambiguity review.
+resource/error contracts and X01–X12 proof map. Independent Next-only SPEC security review
+closed at `d7e84fdfc1872b62fbca775ae8c382919395a6a6` on2026-11-03 with no remaining
+design-level security blocker. This is not runtime/implementation approval evidence.
 
-No user question is ready until the format/contracts below get independent review. Product
-choices, when concrete: **Q1** keep reference export permission CUSTOMIZE_APPLICATION plus
-VIEW_SETUP/currentread (recommended) or offer separately delegated read-only export? Never
-infer full-tree export from ordinary record READ. **Q2** retain partial collection-focused
-exports via the explicit two-phase directed graph closure (recommended), using the concrete shared-STRING
-witness above; confirm resulting partial-selection UX after technical review, not a vague
-undirected graph promise.
+Craig approved BOTH recommendations on2026-11-03:
+
+| Choice | Approved resolution |
+|---|---|
+| Q1 | Require current authenticated nonportal VIEW_SETUP + CUSTOMIZE_APPLICATION and current underlying READ/exposure/field authority; fail the whole export when complete selected content cannot be disclosed. No separately delegated export permission. |
+| Q2 | Preserve whole export plus selected/collection-focused exports using explicit two-phase directed graph closure, including the shared-STRING witness; no undirected fanout from shared dependencies. |
+
 Approved Q2 tree membership/canonical JSON/environment overlay/secrets exclusion are settled,
 not to reask. Bundle names/versions/apply authorization are out of scope.
 
@@ -228,8 +229,8 @@ Technical review now has a concrete packet: the annex resolves the RR-before-fen
 with utility relation locks before ANY query, a distinct SDK capability, fixed privileged
 program and fresh post-narrow current-subject/field projection; it fixes8192 path bounds with
 an actual generated-schema domain oracle, bounded sidecar names/annotation plans and limits.
-Independent review of that all-writer order remains required. Safe Windows atomic
-publication adapter selection, protocol publication and X01–X12 runtime proofs are explicit
+The all-writer order received the exact-head SPEC review above. The NEW safe Windows
+capability extension, protocol publication and X01–X12 runtime proofs remain explicit
 engineering prerequisites, not permission to cut those OS jobs or adopt unsafe fallbacks.
 Nested UUID fallback remains prohibited; compiled schemas must match same-snapshot package hashes. Profile setting scope
 and credentials type do not exist just because the format admits them: tests for future types
@@ -239,8 +240,8 @@ device names, escape-boundary splits, Unicode, array-index/null/root env positio
 annotations and literal marker-shaped JSON. They are specification data, not a fake codec or
 a passing runtime model. A later implementer must run them through the actual shared codec.
 
-No tests or source read establishes full support until these are resolved and independently
-reviewed. This extractor must never implement20Rust after reading Java.
+SPEC review closure and product approval do not establish implemented support; these runtime
+and dependency prerequisites still require production proof. This extractor must never implement20Rust after reading Java.
 
 ## 6. Test map
 
