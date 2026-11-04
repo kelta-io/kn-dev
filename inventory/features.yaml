@@ -2571,7 +2571,8 @@
     - "kn-dev:acceptance/ui/tests/admin/generated-admin-workflows.spec.ts"
     - "kn-dev:acceptance/ui/tests/admin/generated-config-editors.spec.ts"
   notes: |
-    planned: slice p2/19 runtime; spec approved2026-11-04 (VIEW_SETUP + current READ history), independent SPEC review closed263bef. Not Built; production/deployed proof pending.
+    planned: slice p2/19
+    Spec approved2026-11-04 (VIEW_SETUP + current READ history), independent SPEC review closed263bef. Not Built; production/deployed proof pending.
     Phase 2 plan (specs/p2/README.md → Cut or merged): the setup audit trail is the metadata history (contract item 5) listed across collections (slice p2/19).
 
 - id: core.audit.security-audit-log
@@ -2834,6 +2835,8 @@
     - "kn-acc:api/tests/endpoints/config-packages.spec.ts › Endpoint index: metadata packages › POST /api/packages/import"
     - "kn-acc:api/tests/endpoints/config-packages.spec.ts › Endpoint index: metadata packages › POST /api/packages/import/preview"
     - "kn-acc:ui/tests/admin/building/packages.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/export-cli.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/export.spec.ts"
   notes: |
     `platform_instance` is the per-installation id for cross-cluster package provenance (V157). Any id inside a JSON config column must export with a natural key.
     planned: slice p2/36
