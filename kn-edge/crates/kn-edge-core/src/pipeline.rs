@@ -2452,6 +2452,8 @@ mod tests {
             "object/route grants cannot bypass current API_ACCESS"
         );
         assert_eq!(builder.core.principal_calls(), calls);
+        // Observed transport loss: nothing to wait for, so admission closes at once with 403.
+        edge.tenant_policies().set_test_connected(false);
         edge.invalidate_authorization();
         assert_eq!(
             reply(edge.decide(&head, Phase::Ready).await).status,

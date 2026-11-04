@@ -803,7 +803,7 @@
         "minimum": 0,
         "maximum": 5000
       },
-      "default": 1500,
+      "default": 5000,
       "allowedScopes": [
         "platform"
       ],

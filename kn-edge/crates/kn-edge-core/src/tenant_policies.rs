@@ -497,9 +497,11 @@ impl TenantPolicies {
         }
     }
 
-    /// True while the tenant's snapshot is closed only because a refresh is pending: the
-    /// follower is ready and connected, the entry is known, and it is not usable or is below
-    /// its minimum. Every other state answers at once through [`Self::check`].
+    /// True while the tenant's snapshot is closed only because a refresh is pending: the transport
+    /// is connected and either the follower is resynchronizing (not ready: one failed reload
+    /// recreates the config consumer and reloads every tenant, a few seconds) or the entry is known
+    /// and not usable or below its minimum. Every other state answers at once through
+    /// [`Self::check`], including a disconnected transport.
     fn refresh_pending(&self, tenant: Uuid) -> bool {
         if !self.connected() {
             return false;
@@ -507,8 +509,8 @@ impl TenantPolicies {
         let Ok(state) = self.state.read() else {
             return false;
         };
-        state.ready
-            && state.tenants.get(&tenant).is_some_and(|entry| {
+        !state.ready
+            || state.tenants.get(&tenant).is_some_and(|entry| {
                 !entry.usable || entry.compiled.as_ref().is_none_or(|doc| doc.generation < entry.minimum)
             })
     }
@@ -896,7 +898,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn follower_loss_ends_the_wait() {
+    async fn disconnected_transport_ends_the_wait() {
         let fixture = Fixture::new().await;
         warm(&fixture, 5).await;
         fixture.policies.invalidate(fixture.tenant, 6).unwrap();
@@ -906,9 +908,47 @@ mod tests {
             async move { policies.settled(tenant, Duration::from_secs(30)).await }
         });
         tokio::time::sleep(Duration::from_millis(30)).await;
+        fixture.policies.set_test_connected(false);
         fixture.policies.follower_lost();
         let ended = tokio::time::timeout(Duration::from_secs(2), waiting).await;
         assert_eq!(ended.unwrap().unwrap(), Ok(()));
+        assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+    }
+
+    /// One failed reload recreates the config consumer and reloads every tenant: the follower is
+    /// not ready for a few seconds while the transport is connected. Requests wait for that
+    /// resynchronization and are then decided on the published snapshot (milestone p2-b5: a
+    /// tenant creation closed every tenant for 4 s and the admin cases answered 403).
+    #[tokio::test]
+    async fn resynchronization_is_waited_for_then_decided_on_the_new_snapshot() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.follower_lost();
+        assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+        let waiting = tokio::spawn({
+            let policies = fixture.policies.clone();
+            let tenant = fixture.tenant;
+            async move { policies.settled(tenant, Duration::from_secs(5)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!waiting.is_finished(), "the follower has not resynchronized");
+        fixture.policies.load_all().await.unwrap();
+        assert_eq!(waiting.await.unwrap(), Ok(()));
+        assert_eq!(fixture.check(), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn resynchronization_that_never_ends_is_503() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.follower_lost();
+        assert_eq!(
+            fixture
+                .policies
+                .settled(fixture.tenant, Duration::from_millis(60))
+                .await,
+            Err(EdgeError::ServiceUnavailable { retry_after: Some(1) })
+        );
         assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
     }
 
