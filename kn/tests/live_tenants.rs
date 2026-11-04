@@ -6,6 +6,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{Client, Serve};
+use futures_util::StreamExt as _;
 use kn_db::testing::TestDatabase;
 use kn_nats::testing::NatsServer;
 use serde_json::Value;
@@ -159,6 +160,52 @@ fn redacted_follower_errors(serve: &mut Serve, secrets: &[&str]) -> Vec<String> 
         .collect()
 }
 
+// Diagnostic-only reads after a failed convergence deadline. Never fills an application cache.
+async fn transport_snapshot(tdb: &TestDatabase, nats: &NatsServer) -> Value {
+    let snapshot = async {
+        let queues: (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM outbox), (SELECT count(*) FROM platform_outbox), \
+             (SELECT count(*) FROM outbox_dead), (SELECT count(*) FROM platform_outbox_dead)",
+        )
+        .fetch_one(&mut tdb.admin().await)
+        .await
+        .ok()?;
+        let client = kn_nats::Nats::connect(
+            &nats.config(),
+            "live-tenant-diagnostic",
+            kn_nats::NatsOptions::default(),
+        )
+        .ok()?;
+        let stream = client.jetstream().get_stream("KN_CONFIG").await.ok()?;
+        let mut consumers = stream.consumers();
+        let mut observed = Vec::new();
+        while let Some(info) = consumers.next().await {
+            let info = info.ok()?;
+            let follows = |name: &str| {
+                info.config
+                    .filter_subjects
+                    .iter()
+                    .any(|filter| filter == &format!("kn.config.{name}.>"))
+            };
+            if follows("authz-generations") {
+                observed.push(serde_json::json!({
+                    "edgePolicies": follows("edge-route-policies"),
+                    "metadataFields": follows("fields"),
+                    "delivered": info.delivered.consumer_sequence,
+                    "streamSequence": info.delivered.stream_sequence,
+                    "pending": info.num_pending,
+                }));
+            }
+        }
+        Some(serde_json::json!({"queues": [queues.0, queues.1, queues.2, queues.3], "followers": observed}))
+    };
+    tokio::time::timeout(Duration::from_secs(2), snapshot)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| serde_json::json!({"diagnosticUnavailable": true}))
+}
+
 #[sqlx::test(migrations = false)]
 async fn new_tenants_converge_without_stranding_existing_admin_authorization(
     pool: PgPoolOptions,
@@ -274,14 +321,16 @@ async fn new_tenants_converge_without_stranding_existing_admin_authorization(
             );
             break;
         }
-        assert!(
-            Instant::now() < deadline,
-            "live tenant authorization did not converge: Core statuses={statuses:?}, admin={admin}; first={:?}; second={:?}; first follower={:?}; second follower={:?}",
-            closed_causes(&mut first),
-            closed_causes(&mut second),
-            redacted_follower_errors(&mut first, &[&access, &token, &url]),
-            redacted_follower_errors(&mut second, &[&access, &token, &url]),
-        );
+        if Instant::now() >= deadline {
+            let transport = transport_snapshot(&tdb, &nats).await;
+            panic!(
+                "live tenant authorization did not converge: Core statuses={statuses:?}, admin={admin}; transport={transport}; first={:?}; second={:?}; first follower={:?}; second follower={:?}",
+                closed_causes(&mut first),
+                closed_causes(&mut second),
+                redacted_follower_errors(&mut first, &[&access, &token, &url]),
+                redacted_follower_errors(&mut second, &[&access, &token, &url]),
+            );
+        }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     first.stop();
