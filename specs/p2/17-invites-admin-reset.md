@@ -70,19 +70,19 @@ Initial command-boundary cases are in `acceptance/identity/tests/invitation-comm
 
 ## 7. Contracts touched — proposed, not approved
 
-Keep existing `POST I/claim-links` and its explicit secret handoff unchanged. Propose authenticated JSON:API commands at `POST I/user-invitations` and `POST I/admin-password-resets`, using the existing userId/optional target tenant model and current principal lookup. Responses contain an opaque intent id, state and expiry only; no URL/token/recipient override. Proposed request resource `data.type` equals the command name; `data.attributes.userId` is required UUID and optional `tenantId` follows existing claim-link targeting. Recipients/URLs/template variables and client ids are not accepted. Authorized absent users return 404 `NOT_FOUND`; absent authentication returns 401 `UNAUTHORIZED`; permission failures return 403 `FORBIDDEN` before target lookup. Incorrect resource type follows JSON:API40's 409 `TYPE_CONFLICT`; invalid/missing attributes return 400 `INVALID_PAYLOAD` with pointers. Ineligible users return 400 at `/data/attributes/userId`; an invite targeting an existing credential returns 409 `CREDENTIAL_EXISTS`, and reset without a credential returns 409 `CREDENTIAL_MISSING`. A successful command commits an opaque durable intent and answers 202 with the command resource type/id, `state: PENDING` and `expiresAt`; this is not a delivery confirmation. Apply `Cache-Control: no-store` and never echo input secrets. Recommended redemption reuses the existing issuer `/claim#token` page and token POST; the server determines FIRST_PASSWORD versus ADMIN_RESET from the hash-matched row, never a client-supplied purpose. ADMIN_RESET permits an existing credential only while its captured credential generation remains current and forced-change is required; FIRST_PASSWORD still refuses one. Both purposes share the per-user lock and at-most-one-open-link constraint. New password commit invalidates all other links and pending intents. Both new issuer routes must carry `credential-issuance` and preserve approved01's PAT prohibition; no new PAT scopes are introduced. Reset revokes OIDC sessions and refresh grants, not existing PATs (approved01 unaffected-token rule). A properly authorized OIDC manager may reset their own credential; return the committed202 even if that revokes the request's own session. No automatic sign-in is created by redeeming an emailed link. Final schemas, runtime setting definition and ID-only event contract remain extraction work before review. Core creation hooks and Identity's durable consumer must handle provisioning/bootstrap order without exposing identity schema writes to Core.
+Keep existing `POST I/claim-links` and its explicit secret handoff unchanged. Propose authenticated JSON:API commands at `POST I/user-invitations` and `POST I/admin-password-resets`, using the existing userId/optional target tenant model and current principal lookup. Responses contain an opaque intent id, state and expiry only; no URL/token/recipient override. Proposed request resource `data.type` equals the command name; `data.attributes.userId` is required UUID and optional `tenantId` follows existing claim-link targeting. Recipients/URLs/template variables and client ids are not accepted. Authorized absent users return 404 `NOT_FOUND`; absent authentication returns 401 `UNAUTHORIZED`; permission failures return 403 `FORBIDDEN` before target lookup. Incorrect resource type follows JSON:API40's 409 `TYPE_CONFLICT`; invalid/missing attributes return 400 `INVALID_PAYLOAD` with pointers. Ineligible users return 400 at `/data/attributes/userId`; an invite targeting an existing credential returns 409 `CREDENTIAL_EXISTS`, and reset without a credential returns 409 `CREDENTIAL_MISSING`. A successful command commits an opaque durable intent and answers 202 with the command resource type/id, `state: PENDING` and `expiresAt`; this is not a delivery confirmation. Apply `Cache-Control: no-store` and never echo input secrets. Recommended redemption reuses the existing issuer `/claim#token` page and token POST; the server determines FIRST_PASSWORD versus ADMIN_RESET from the hash-matched row, never a client-supplied purpose. ADMIN_RESET permits an existing credential only while its captured credential generation remains current and forced-change is required; FIRST_PASSWORD still refuses one. Both purposes share the per-user lock and at-most-one-open-link constraint. New password commit invalidates all other links and pending intents. Both new issuer routes must carry `credential-issuance` and preserve approved01's PAT prohibition; no new PAT scopes are introduced. Reset revokes OIDC sessions and refresh grants, not existing PATs (approved01 unaffected-token rule). A properly authorized OIDC manager may reset their own credential; return the committed202 even if that revokes the request's own session. No automatic sign-in is created by redeeming an emailed link. The strict internal DTO/event/generation contracts are pinned in the reviewed annexes; publishing protocol schemas and runtime setting definitions is separate implementation work after product choices. Core creation hooks and Identity's durable consumer must handle provisioning/bootstrap order without exposing identity schema writes to Core.
 
 ### Automatic first-access trigger and consistency — pending technical review
 
 Recommend a dedicated ID-only invitation-request event committed with the Core runtime user-create/tenant-provision transaction. The event identifies tenant, user, trigger UUID, expected user generation, origin, initiating actor ids and trusted credentialKind as specified in the security review contract; no email, URL or template variables. The receiver durably deduplicates `(tenant,trigger UUID)` before minting a link and sealed delivery intent in its own TenantTx. Broker redelivery must not supersede a newer explicit invite or mint again after a password was set. Runtime first-admin and ordinary user creation share one trigger per created user; duplicate tenant/user events cannot produce two invitations. Offline/bootstrap first access explicitly opts out, retaining the existing idempotent file/password flow without requiring a running mail service.
 
-The existing principal DTO does not provide firstName or a general user-update generation. The final internal contract must supply optional firstName (omit absent values, never null to Notify) and a stable authoritative security generation/fingerprint, or choose an equally sound typed lookup seam. A user-row timestamp alone is insufficient: the fence must cover user email/type/status, profile assignment and grants, and effective platform-admin target/caller state, with commit-order semantics. A delayed trigger whose expected user generation no longer matches is canceled, not redirected to a changed recipient. Before approval, specify and test the transaction/locking or generation barrier between Core user/status/profile edits and Identity mint/redeem; a fresh HTTP principal read followed by a local credential write is not itself proof against a concurrent change. Async revocation is additional defense, not permission to grant a stale session. This is a required unresolved consistency design, not an implementer assumption.
+The existing principal DTO does not provide firstName or a general user-update generation. The final internal contract must supply optional firstName (omit absent values, never null to Notify) and a stable authoritative security generation/fingerprint, or choose an equally sound typed lookup seam. A user-row timestamp alone is insufficient: the fence must cover user email/type/status, profile assignment and grants, and effective platform-admin target/caller state, with commit-order semantics. A delayed trigger whose expected user generation no longer matches is canceled, not redirected to a changed recipient. Before approval, specify and test the transaction/locking or generation barrier between Core user/status/profile edits and Identity mint/redeem; a fresh HTTP principal read followed by a local credential write is not itself proof against a concurrent change. Async revocation is additional defense, not permission to grant a stale session. The concrete resolution is the strict observation, guarded commit and monotonic generation contract in [the technical annex](17-technical-contracts.md); it must not be replaced by a raw principal DTO or value-only fingerprint.
 
 The Next-only review also requires an explicit credential/reset epoch: current forced-change tickets have no generation and changing only force_change while retaining a hash cannot invalidate pre-reset work. Bind links and forced tickets to the semantic credential/reset epoch; increment it on reset/password replacement, not incidental password rehash or failed-attempt counters. Consolidate *all* credential, old/manual claim, bootstrap, forced/self password-change and lock-transition writes under the typed user lock before row locks. The existing claim mint/credential helpers do not all require that proof today. Account-lock notification requires the failure-count update to return the committed unlocked→locked transition and lockedUntil atomically with its intent/outbox, rather than enqueueing after an already committed failure update. Never acquire the user lock after a row UPDATE; that inverts lock order.
 
 The stale-ticket test preserves existing forced-form presentation (200 error rerender or400 expired). It proves no authorization redirect/session, and that the post-reset password still signs in after the stale submission. A status code alone is not evidence that the credential/grant was protected. Any cross-service coordination design must include lock-order and pool-capacity tests; holding a scarce Identity DB transaction while awaiting a Core HTTP request can deadlock a shared pool in all-in-one and must not be assumed safe.
 
-### Recommended commit fence — independent security review still required
+### Recommended commit fence — reviewed contract, product approval pending
 
 Use a typed, transaction-scoped shared/exclusive tenant security-metadata fence in `kn-db`.
 Every Core security-input writer declares its footprint and acquires exclusive guards before
@@ -93,7 +93,7 @@ an undeclared security mutation fails the transaction. Ordinary record writes do
 a global fence. Guard proofs bind the physical transaction, tenant and lock mode.
 
 Core owns a tenant coordination epoch changed atomically by all fenced security writers.
-An existing labelled Core principal read obtains target tenant/user, platform-grant membership
+The proposed strict labelled Core subject observation (not the raw principal RPC) obtains target tenant/user, platform-grant membership
 and epoch in one statement; the required-field observation is not caller-controlled and never
 defaults missing target membership to false. Release that connection before Identity starts
 its final writable READ COMMITTED TenantTx. After acquiring its shared guard, Identity reads
@@ -138,8 +138,9 @@ before/after Identity preflight, guard acquisition, password hashing and final c
 grant changes and stale forced tickets. SQL/outbox rollback leaves no new link/intent. Existing
 KV session purges are not rollbackable: failure may log out a user while SQL rolls back to the
 old credential, which is a safe partial effect to document/test. Never claim PostgreSQL, KV
-and SMTP commit atomically. Independent security review must approve this new narrowing
-boundary and its test map before the spec is presented as technically ready.
+and SMTP commit atomically. The independent Next-only [technical contract review](17-technical-contracts.md) recommends
+this narrowing boundary and test map for product review. Implementation still requires its
+separate capability/RLS/race proof and independent code review before merge.
 
 Independent Next-only review identified the following required refinements. These are part of
 the proposed design, not passing implementation evidence:
@@ -202,9 +203,10 @@ cleanup. Exercise actual existing GrantHolders and grant/last-admin production h
 pool1, not just new synthetic projection helpers. A footprint discovered after row locking
 must roll back/replan outside the transaction, never acquire another late guard.
 
-Still required before approval: verify the restricted DDL/write-plan envelope against actual
-Core workflows, finish the queue/delivery barrier, complete the executable test map and obtain
-the required independent security/spec review. No same-session Rust implementation is allowed.
+The subsequent workflow audit and concrete technical annex resolve the restricted DDL/write-plan
+envelope and queue/admission contracts for independent design review. Named new runtime fault
+proofs belong to the implementation merge/gate boundary, not pre-product approval. No same-session
+Rust implementation is allowed.
 
 The subsequent Next-only workflow audit found no existing normal HTTP operation requiring
 both privileged grant/last-admin preparation and actual DDL. Keep three independent plan
@@ -257,7 +259,8 @@ Unknown/not-yet-materialized work is404 within a bounded poll; GET never creates
 permission precedes lookup and foreign IDs cannot change tenant scope. Decisions distinguish
 PENDING, SUPPRESSED_AUTO_DISABLED, SUPPRESSED_INELIGIBLE, SUPERSEDED and INTENT_COMMITTED;
 delivery acceptance/retry/cancel/expiry are separate states, not fabricated suppression.
-Final enums and JSON:API schemas require protocol review before approval.
+Closed decision/delivery enums are pinned in the security annex; protocol publication and executable
+validation follow the selected product branches before implementation merge.
 
 Identity deduplicates both `(tenant,operationId)` and the canonical creation-generation/purpose
 before minting, including first-admin/create overlap. Under the final metadata/user locks it
@@ -330,3 +333,9 @@ control verifies INTENT_COMMITTED and accepted message identity before redeeming
 Notify request fields/version selection and outstanding strict admission/generation/crypto
 contracts are recorded in the security review annex. The draft remains unapproved and
 unimplemented; executable new SDK/Core fault proofs are implementation merge/gate duties.
+
+The [concrete technical contracts](17-technical-contracts.md) pin the versioned current-bundle
+caller admission and separate target observation, persistent generation tuple/writer matrix,
+and canonical purpose/optional-link AEAD envelope with public synthetic vectors. They replace
+the earlier unresolved DTO/fingerprint/encoding alternatives. No product approval or new
+runtime proof follows from that contract review; Q1/Q2/Q3 still require explicit answers.

@@ -2,7 +2,9 @@
 
 Draft technical recommendation, complementary to [the slice](17-invites-admin-reset.md).
 No approval, implementation or passing runtime evidence is recorded here. Review this
-contract before publishing protocol schemas or starting the separate implementation session.
+contract and its [reviewed technical annex](17-technical-contracts.md) before publishing
+protocol schemas or starting the separate implementation session. The annex records the
+independent technical recommendation; product approval remains pending.
 Q1 (mailed reset), Q2 (ordinary default) and Q3 (first-admin auto-off) remain product decisions.
 
 ## Wire and persistence boundary
@@ -74,10 +76,8 @@ crypto review must verify compatibility with other master-key uses before public
 Use AES-256-GCM with a fresh CSPRNG 96-bit nonce for every seal, including reseals. Never derive
 nonce from UUID or retry count. Persist version=1, nonce and authenticated ciphertext/tag in
 server-only Secret types; no Serialize implementation or generic API field exposure. Reject
-unknown versions, nonce/tag lengths and malformed ciphertext before delivery. Recommend
-length-prefixed binary AAD in this exact order: format version, tenant UUID bytes, intent UUID
-bytes, a presence tag followed by link UUID bytes only for link-bearing purposes, closed purpose, template key and source. Linkless password_changed/account_locked intents use the absent tag, never a fabricated UUID. Define UTF-8 lengths and enum
-encodings in the reviewed protocol/internal format; JSON map iteration is not canonical AAD.
+unknown versions, nonce/tag lengths and malformed ciphertext before delivery. Use the canonical binary AAD encoding pinned in the technical annex, in this order: format version, tenant UUID bytes, intent UUID
+bytes, a presence tag followed by link UUID bytes only for link-bearing purposes, closed purpose, template key and source. Linkless password_changed/account_locked intents use the absent tag, never a fabricated UUID. The annex fixes UTF-8 lengths, enum bytes, optional-link tag and envelope framing; JSON map iteration is not canonical AAD.
 All AAD comes from immutable trusted row identity, never caller JSON. Swapping any bound field
 must fail authentication. Decryption/unknown-key faults retain sealed evidence and retry state
 without credential logging; no automatic mint/replacement or plaintext fallback.
@@ -150,25 +150,15 @@ platform-admin grants. Ask Craig this single packet after independent security/s
 record each answer explicitly before implementation and remove the unselected branch from
 acceptance expectations only then.
 
-## Exact-source review closure and remaining technical gates
+## Exact-source review closure and implementation gates
 
 Next-only review baseline: SDK486678f, Cored2ebd74, Identityc322372, Notify22582bd.
 The PAT provenance, Notify request/version boundary and review-versus-runtime proof
 boundary above close concrete review findings. The public PAT-create regression and OIDC
 control poll the exact creation work reference; neither infers success from elapsed silence.
-Remaining technical contracts must be closed before runtime implementation begins:
-
-- Define a strict versioned caller-admission observation bound to action, target, epoch and
-  deadline using current usable compiled permissions. Existing Core get_principal reads the
-  grant separately from the tenant principal; Identity's defaulted platformAdmin/permissions
-  DTO is not this proof. Missing fields must fail closed, never deserialize as false/empty.
-- Specify persistent monotonic subject generation components and their transactional writers
-  for email/type/status, profile assignment/permission changes and platform grant changes,
-  including away-and-back edits. The tenant coordination epoch alone invalidates unrelated
-  users and a value fingerprint permits ABA; neither is the long-lived link generation.
-- Publish the exact closed purpose and canonical binary envelope encodings, including the
-  tagged absent link for password-change/lock notices; retain the independent crypto review.
-
-These are technical design gates, not additional product choices. SDK F14 and Core F15
-execution must use the actual narrowed transaction and current GrantHolders hook paths,
-including single-connection pools, after implementation. No runtime pass is claimed here.
+The [concrete technical contract](17-technical-contracts.md) now resolves strict admission,
+monotonic subject generations with the real writer matrix, and purpose/optional-link binary
+encodings with public synthetic crypto vectors. Its review recommendation supports product
+review without claiming runtime proof. The draft remains unapproved and Q1/Q2/Q3 unanswered.
+SDK F14/Core F15 and the complete fault map remain implementation pre-merge and phase-gate
+obligations, using actual production paths and single-connection pools.
