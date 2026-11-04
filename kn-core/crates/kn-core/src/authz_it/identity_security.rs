@@ -1303,3 +1303,95 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
     assert!(!gate.invitation_source_unprotected(&wrong_tenant, evidence.as_deref(), created, user));
     wrong_tenant.rollback().await.unwrap();
 }
+
+#[sqlx::test(migrations = false)]
+async fn guarded_target_projects_exact_current_lifecycle_timestamps_and_rejects_invalid_clocks(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let (_tdb, db, scope, _profile, user) = initialized(pool, connect).await;
+    let mut source = crate::testing::security_fixture_tx(&db, &[scope.id()]).await;
+    sqlx::query("UPDATE platform_user SET status_changed_at='2001-02-03T04:05:06.123456Z'::timestamptz WHERE tenant_id=$1 AND id=$2").bind(scope.id().as_uuid()).bind(user).execute(source.conn()).await.unwrap();
+    sqlx::query("UPDATE tenant SET status_changed_at='2000-02-03T04:05:06.654321Z'::timestamptz WHERE id=$1")
+        .bind(scope.id().as_uuid())
+        .execute(source.conn())
+        .await
+        .unwrap();
+    source.commit().await.unwrap();
+    let mut unguarded = db.begin_tenant(&scope).await.unwrap();
+    assert!(security::target(&mut unguarded, user).await.is_err());
+    unguarded.rollback().await.unwrap();
+    let mut observation = db.begin_tenant(&scope).await.unwrap();
+    observation.security_metadata_shared(scope.id()).await.unwrap();
+    let before = security::target(&mut observation, user).await.unwrap().unwrap();
+    assert_eq!(
+        before.user_status_changed_at,
+        "2001-02-03T04:05:06.123456Z".parse::<jiff::Timestamp>().unwrap()
+    );
+    assert_eq!(
+        before.tenant_status_changed_at,
+        "2000-02-03T04:05:06.654321Z".parse::<jiff::Timestamp>().unwrap()
+    );
+    assert_eq!(before.status, "ACTIVE");
+    assert!(before.tenant_active);
+    observation.rollback().await.unwrap();
+    // Actual guarded away-and-back commits retain ACTIVE while advancing stored lifecycle
+    // facts and generation. Identity must compare these fresh facts in its final B.
+    for (user_status, tenant_status) in [("INACTIVE", "SUSPENDED"), ("ACTIVE", "ACTIVE")] {
+        let mut writer = crate::testing::security_fixture_tx(&db, &[scope.id()]).await;
+        sqlx::query("UPDATE platform_user SET status=$3 WHERE tenant_id=$1 AND id=$2")
+            .bind(scope.id().as_uuid())
+            .bind(user)
+            .bind(user_status)
+            .execute(writer.conn())
+            .await
+            .unwrap();
+        sqlx::query("UPDATE tenant SET status=$2 WHERE id=$1")
+            .bind(scope.id().as_uuid())
+            .bind(tenant_status)
+            .execute(writer.conn())
+            .await
+            .unwrap();
+        writer.commit().await.unwrap();
+    }
+    let mut observation = db.begin_tenant(&scope).await.unwrap();
+    observation.security_metadata_shared(scope.id()).await.unwrap();
+    let current = security::target(&mut observation, user).await.unwrap().unwrap();
+    assert_eq!(current.status, "ACTIVE");
+    assert!(current.tenant_active);
+    assert!(current.user_status_changed_at > before.user_status_changed_at);
+    assert!(current.tenant_status_changed_at > before.tenant_status_changed_at);
+    assert_ne!(current.subject_generation, before.subject_generation);
+    observation.rollback().await.unwrap();
+    for invalid in ["infinity", "-infinity", "10000-01-01T00:00:00Z"] {
+        let mut fault = crate::testing::security_fixture_tx(&db, &[scope.id()]).await;
+        sqlx::query("UPDATE platform_user SET status_changed_at=$3::timestamptz WHERE tenant_id=$1 AND id=$2")
+            .bind(scope.id().as_uuid())
+            .bind(user)
+            .bind(invalid)
+            .execute(fault.conn())
+            .await
+            .unwrap();
+        assert!(
+            security::target_in_platform(&mut fault, scope.id(), user)
+                .await
+                .is_err(),
+            "invalid user timestamp must fail closed: {invalid}"
+        );
+        fault.rollback().await.unwrap();
+        let mut fault = crate::testing::security_fixture_tx(&db, &[scope.id()]).await;
+        sqlx::query("UPDATE tenant SET status_changed_at=$2::timestamptz WHERE id=$1")
+            .bind(scope.id().as_uuid())
+            .bind(invalid)
+            .execute(fault.conn())
+            .await
+            .unwrap();
+        assert!(
+            security::target_in_platform(&mut fault, scope.id(), user)
+                .await
+                .is_err(),
+            "invalid tenant timestamp must fail closed: {invalid}"
+        );
+        fault.rollback().await.unwrap();
+    }
+}

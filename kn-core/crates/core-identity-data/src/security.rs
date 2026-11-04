@@ -29,10 +29,16 @@ pub struct TargetProjection {
     pub display_name: String,
     /// Current user lifecycle.
     pub status: String,
+    /// Stored user lifecycle transition timestamp from this same guarded observation.
+    /// A transaction-start timestamp, not a commit-order or generation proof.
+    pub user_status_changed_at: jiff::Timestamp,
     /// Current INTERNAL/PORTAL/SERVICE classification.
     pub user_type: String,
     /// Current tenant eligibility read on this same guarded connection.
     pub tenant_active: bool,
+    /// Stored tenant lifecycle transition timestamp from this same guarded observation.
+    /// Missing, nonfinite or unrepresentable values fail the projection closed.
+    pub tenant_status_changed_at: jiff::Timestamp,
     /// Current profile identity.
     pub profile_id: Option<Uuid>,
     /// Commit bridge for privileged facts read outside this transaction.
@@ -171,10 +177,14 @@ async fn read<'a>(
         Option<i64>,
         Option<i64>,
         Option<i64>,
+        Option<i64>,
+        Option<i64>,
     );
     let row: Option<Row> = sqlx::query_as(
         "SELECT u.email,u.first_name,u.last_name,u.status,u.user_type,(eligibility.status='ACTIVE'),u.profile_id, \
-      t.incarnation,t.revision,t.tenant_epoch,s.user_epoch,CASE WHEN live.id IS NOT NULL THEN p.profile_epoch END,s.grant_epoch \
+      t.incarnation,t.revision,t.tenant_epoch,s.user_epoch,CASE WHEN live.id IS NOT NULL THEN p.profile_epoch END,s.grant_epoch, \
+      CASE WHEN isfinite(u.status_changed_at) THEN (extract(epoch FROM u.status_changed_at)*1000000)::bigint END, \
+      CASE WHEN isfinite(eligibility.status_changed_at) THEN (extract(epoch FROM eligibility.status_changed_at)*1000000)::bigint END \
       FROM platform_user u JOIN tenant eligibility ON eligibility.id=u.tenant_id LEFT JOIN identity_tenant_security t ON t.tenant_id=u.tenant_id \
       LEFT JOIN identity_user_security s ON s.tenant_id=u.tenant_id AND s.user_id=u.id \
       LEFT JOIN profile live ON live.tenant_id=u.tenant_id AND live.id=u.profile_id \
@@ -199,6 +209,8 @@ async fn read<'a>(
         user_epoch,
         profile_epoch,
         grant_epoch,
+        user_changed,
+        tenant_changed,
     )) = row
     else {
         return Ok(None);
@@ -224,8 +236,10 @@ async fn read<'a>(
         display_name,
         first_name: first_name.filter(|s| !s.trim().is_empty()),
         status,
+        user_status_changed_at: lifecycle_timestamp(user_changed)?,
         user_type,
         tenant_active,
+        tenant_status_changed_at: lifecycle_timestamp(tenant_changed)?,
         profile_id,
         coordination: Coordination {
             incarnation,
@@ -242,6 +256,12 @@ async fn read<'a>(
             grant_epoch,
         )?,
     }))
+}
+
+fn lifecycle_timestamp(microseconds: Option<i64>) -> Result<jiff::Timestamp, sqlx::Error> {
+    microseconds
+        .and_then(|value| jiff::Timestamp::from_microsecond(value).ok())
+        .ok_or_else(|| sqlx::Error::Protocol("identity lifecycle timestamp is unavailable".into()))
 }
 
 #[cfg(test)]

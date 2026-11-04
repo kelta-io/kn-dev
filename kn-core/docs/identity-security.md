@@ -117,3 +117,12 @@ checks and precede receipt/outbox commit.
 The current internal A/subject/policy/creation-receipt and platform-caller observations use
 SDK begin_platform_read, establishing READ COMMITTED READ ONLY before setup queries on the
 existing pool. This is not the proposed20 RO-RR snapshot or29 UI-input preparation.
+
+The same guarded target projection also supplies typed current user and tenant
+`status_changed_at` timestamps. Identity's final credential transaction must recheck these
+facts rather than relying only on the authentication-time lifecycle observation. Missing,
+nonfinite or unrepresentable stored timestamps refuse the projection; no epoch fallback is
+allowed. These stored timestamps use PostgreSQL transaction-start `now()` in the existing
+lifecycle trigger. They are not commit ordering or an ABA generation proof: operations that
+must reject changes across password hashing retain/recompare the semantic generation as well.
+No lifecycle timestamps are added to the subject-facts RPC or public record attributes.
