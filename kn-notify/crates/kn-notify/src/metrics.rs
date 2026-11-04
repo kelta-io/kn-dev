@@ -10,6 +10,7 @@ struct Instruments {
     seconds: Histogram<f64>,
     failures: Counter<u64>,
     discarded: Counter<u64>,
+    broker: Counter<u64>,
 }
 fn instruments() -> &'static Instruments {
     static METRICS: OnceLock<Instruments> = OnceLock::new();
@@ -30,6 +31,10 @@ fn instruments() -> &'static Instruments {
             discarded: meter
                 .u64_counter("kn.events.consumer.discarded")
                 .with_description("Private work messages rejected before tenant delivery")
+                .build(),
+            broker: meter
+                .u64_counter("notify_broker_unavailable_total")
+                .with_description("Delivery worker waits for an unreachable broker, or an acknowledgement it did not take")
                 .build(),
             failures: meter
                 .u64_counter("notify_delivery_failures_total")
@@ -68,4 +73,12 @@ pub fn discarded() {
             KeyValue::new("reason", "invalid work envelope"),
         ],
     );
+}
+
+/// The delivery worker could not reach the broker (`fetch`) or it did not take an acknowledgement
+/// (`ack`); the worker retries, the process keeps serving.
+pub fn broker_unavailable(stage: &'static str) {
+    instruments()
+        .broker
+        .add(1, &[KeyValue::new("stage", stage)]);
 }

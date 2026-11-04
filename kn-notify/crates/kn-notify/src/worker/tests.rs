@@ -257,3 +257,46 @@ async fn abandoned_live_lease_defers_work_then_recovers_after_expiry(
     nats.drain(Duration::from_secs(5)).await.unwrap();
     stack.db.close().await;
 }
+
+/// A NATS outage must not stop the process that also serves core's API: the worker waits for the
+/// broker and keeps running (kn-dev spec p1/05 C1: no outage loses or stops the platform).
+#[sqlx::test(migrations = false)]
+async fn broker_outage_does_not_stop_the_worker(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = store::tests::setup(pool, connect).await;
+    let server = NatsServer::start();
+    let nats = Nats::connect(
+        &server.config(),
+        "kn-notify-outage-test",
+        NatsOptions::default(),
+    )
+    .unwrap();
+    nats.wait_connected(Duration::from_secs(30)).await.unwrap();
+    let js = nats.jetstream().clone();
+    queue::provision(&js, 1_048_576).await.unwrap();
+    let (port, _smtp) = relay_server().await;
+    let settings = settings(port).await;
+    let worker = Worker::new(stack.db.clone(), js, settings);
+    let stop = CancellationToken::new();
+    let token = stop.clone();
+    let task = tokio::spawn(async move { worker.run(token).await });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    server.stop();
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(
+        !task.is_finished(),
+        "the worker stopped during a broker outage"
+    );
+    server.start_again();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(
+        !task.is_finished(),
+        "the worker stopped after the broker returned"
+    );
+    stop.cancel();
+    tokio::time::timeout(Duration::from_secs(10), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    stack.db.close().await;
+}

@@ -52,9 +52,8 @@ impl Worker {
     /// and are requested only with a free process slot, avoiding hidden prefetched in-flight jobs.
     pub async fn run(&self, cancel: CancellationToken) -> Result<(), Error> {
         let mut lease = self.settings.platform().lease();
-        let mut consumer = queue::consumer(&self.js, lease)
-            .await
-            .map_err(|_| Error::Broker)?;
+        // `None` after any broker failure: the consumer is made again once the broker answers.
+        let mut consumer = None;
         let mut jobs = JoinSet::new();
         loop {
             if cancel.is_cancelled() {
@@ -74,16 +73,38 @@ impl Worker {
             }
             let current = self.settings.platform().lease();
             if current != lease {
-                consumer = queue::consumer(&self.js, current)
-                    .await
-                    .map_err(|_| Error::Broker)?;
+                consumer = None;
                 lease = current;
             }
-            let mut batch = tokio::select! {_ = cancel.cancelled()=>break, batch=consumer.fetch().max_messages(1).expires(Duration::from_secs(1)).messages()=>batch.map_err(|_|Error::Broker)?};
+            let Some(ready) = consumer.as_ref() else {
+                match queue::consumer(&self.js, lease).await {
+                    Ok(made) => consumer = Some(made),
+                    Err(_) => {
+                        if !broker_down(&cancel).await {
+                            break;
+                        }
+                    }
+                }
+                continue;
+            };
+            let fetched = tokio::select! {_ = cancel.cancelled()=>break, batch=ready.fetch().max_messages(1).expires(Duration::from_secs(1)).messages()=>batch};
+            let Ok(mut batch) = fetched else {
+                consumer = None;
+                if !broker_down(&cancel).await {
+                    break;
+                }
+                continue;
+            };
             let message =
                 tokio::select! {_ = cancel.cancelled()=>break, message=batch.next()=>message};
             let Some(message) = message else { continue };
-            let message = message.map_err(|_| Error::Broker)?;
+            let Ok(message) = message else {
+                consumer = None;
+                if !broker_down(&cancel).await {
+                    break;
+                }
+                continue;
+            };
             let worker = self.clone();
             jobs.spawn(async move { worker.deliver(message).await });
         }
@@ -210,8 +231,25 @@ impl Worker {
         }
     }
 }
+/// A broker outage (NATS down or restarting) is not a reason to stop the process that also serves
+/// core's API: delivery waits for the broker and retries. Returns false when the worker is stopping.
+async fn broker_down(cancel: &CancellationToken) -> bool {
+    metrics::broker_unavailable("fetch");
+    tokio::select! {
+        _ = cancel.cancelled() => false,
+        _ = tokio::time::sleep(BROKER_RETRY) => true,
+    }
+}
+/// Delay between attempts to reach the broker again.
+const BROKER_RETRY: Duration = Duration::from_secs(1);
+/// An acknowledgement that the broker did not take leaves the message to be delivered again; the
+/// claim fence makes a second delivery a no-op, so it is counted and not fatal.
 fn finish(done: Option<Result<Result<(), Error>, tokio::task::JoinError>>) -> Result<(), Error> {
     match done {
+        Some(Ok(Err(Error::Broker))) => {
+            metrics::broker_unavailable("ack");
+            Ok(())
+        }
         Some(Ok(result)) => result,
         Some(Err(_)) => Err(Error::Task),
         None => Ok(()),
