@@ -117,10 +117,18 @@ externalization. Rehydrated files equal the original08 content exactly, includin
 containers, array order, nested null and property presence.08's original top-level null-elision
 is retained; no raw-database null/absence distinction is invented.
 
-Canonical digest is SHA256 over a versioned domain and sorted length-prefixed `(path,UTF8bytes)`
-for all emitted files including manifest; no self digest inside manifest. API resource id is
-this digest. Protocol must fix domain/framing vectors before code. JSON:API wrapper ordering or
-transport headers do not enter the digest.
+Proposed canonical digest, independently reviewed as an unambiguous framing primitive:
+SHA256 over exact ASCII domain `kn-config-tree\0v1\0`, then an unsigned64-bit big-endian file
+count, then each file sorted by unsigned UTF8 path bytes. Each entry is unsigned64-bit
+big-endian path-byte length, exact path bytes, unsigned64-bit big-endian content-byte length,
+then exact content bytes. Hash raw bytes, not hex/hash strings. Every emitted file including
+the manifest appears exactly once; no self digest inside manifest. Reject duplicate paths,
+length/count mismatch or checked-arithmetic overflow before hashing. No locale collation,
+Unicode normalization, newline conversion or second percent decode. API resource id is the
+lowercase hex digest. JSON:API wrapper ordering/headers never enter the frame. A semantic
+empty export still includes its manifest: the zero-file primitive vector is not a valid empty
+export. Protocol must publish the exact framing/vectors before code; draft data-only vectors
+in `fixtures/20-export-codec-vectors.json` are not passing runtime evidence.
 
 ### Proposed API and CLI
 
@@ -200,6 +208,10 @@ counts, never token or config content. Secret-free config can still be confident
 
 ## 5. Open questions and technical blockers
 
+The [independent technical review contract](20-technical-review-contract.md) records concrete
+source gaps, proposed resolutions and missing proof fixtures. Only the draft digest framing
+has an independent unambiguity review; other blocker resolutions remain proposals.
+
 No user question is ready until the format/contracts below get independent review. Product
 choices, when concrete: **Q1** keep reference export permission CUSTOMIZE_APPLICATION plus
 VIEW_SETUP/currentread (recommended) or offer separately delegated read-only export? Never
@@ -239,7 +251,7 @@ against real Next API; they are not a fake server/filesystem export implementati
 | R2,C1 | explicitempty, roots/closure/exclude, missing roots/unknown types, cycles/externalrequirements | initial API cases + core export unit graph fixtures |
 | R4,C2 | repeat bytes/digest both topologies; canonical numeric/Unicode vectors; independent SQLorder | API initial cases; core canonical/export vectors |
 | R5 | filename escape/chunk/casefold/Unicode, exactCRLF empty sidecars, hydrate equality, duplicate/escape rejection | core::export_tree::portable_paths_and_sidecars (required, unimplemented) |
-| R6 | nested/root/schema-from env, overlapping annotations, arrays/null/absence, label changes onlyoverlay | core::export_tree::overlay_roundtrip (required); API real CORS setting overlay fixture after schema producer |
+| R6 | nested/root/schema-from env, overlapping annotations, arrays/null/absence, label changes preserve base item files/logical values; overlay/manifest/digest change | core::export_tree::overlay_roundtrip (required); API real CORS setting overlay fixture after schema producer |
 | R7,R8,C4 | no credentials/users/secrets, foreign/scoped/current denied failswhole, hidden references, currentauthloss | API initial anonymous/member; core exactauth/codec fixtures; futurevault conformance |
 | R9 | paused export versus concurrent item/schema/provenance/reference edits yields coherentold/new or503 | core realPostgreSQL production export barrier test (required) |
 | R10,C3 | SQL/outbox/history counts unchanged on successful/refusedexport | core realPG integration; API no fabricatedhistory assertions |
@@ -271,3 +283,12 @@ acceptance/metadata-contract README; this spec's actual extraction/build/evidenc
 Owning future types add schema-sidecar/env annotations and their conformance fixtures. Inventory
 export mapping only after observed results; do not mark entire core.tenancy.packages complete
 because20export exists. Root owns central Phase2 status. No tags/releases or runtime implementation.
+
+Independent-review follow-up: captured seven concrete blocker areas in20-technical-review-contract.md,
+added exact domain/BE-u64 digest framing and data-only Unicode/empty/CRLF/annotation vectors,
+and made the real-API draft independently recompute the aggregate digest. Updated strict
+Node24 typecheck and15-case discovery pass; all47 existing eligible metadata case identities
+match the frozen milestone exactly. Gate-list validation and21 milestone/slice tooling checks
+pass. Four framing-only vectors agree between independent Python and Node calculations;
+this verifies specification bytes, not a runtime codec/export. Remaining review blockers,
+protocol, product choices and real API/CLI/race execution remain open.

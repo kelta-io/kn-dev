@@ -14,6 +14,26 @@ interface Exported { digest: string; files: ExportFile[]; manifest: Record<strin
 const path = '/api/admin/config/exports';
 const sha = (content: string) => createHash('sha256').update(content, 'utf8').digest('hex');
 
+/** Independent byte-framing check of the real server's file-set digest; not an exporter. */
+function fileSetDigest(files: readonly ExportFile[]): string {
+  const hash = createHash('sha256').update(Buffer.from('kn-config-tree\0v1\0', 'ascii'));
+  const length = (n: number) => {
+    if (!Number.isSafeInteger(n) || n < 0) throw new Error('invalid digest frame length');
+    const bytes = Buffer.alloc(8);
+    bytes.writeBigUInt64BE(BigInt(n));
+    hash.update(bytes);
+  };
+  length(files.length);
+  // The real response's canonical byte ordering and path uniqueness are checked below.
+  for (const file of files) {
+    const path = Buffer.from(file.path, 'utf8');
+    const content = Buffer.from(file.content, 'utf8');
+    length(path.length); hash.update(path);
+    length(content.length); hash.update(content);
+  }
+  return hash.digest('hex');
+}
+
 async function exportConfig(request: APIRequestContext, attrs: Record<string, unknown> = {}, client?: Client): Promise<Exported> {
   const result = await call(request, 'POST', path, { data: { type: 'config-exports', attributes: attrs } }, client);
   expect(result.status, 'complete current-authority export must succeed; do not print config contents').toBe(200);
@@ -45,7 +65,8 @@ async function exportConfig(request: APIRequestContext, attrs: Record<string, un
   const paths = files.map(f => f.path);
   expect(new Set(paths).size === paths.length, 'manifest file paths are unique').toBe(true);
   expect(new Set(paths.map(p => p.toLowerCase())).size === paths.length, 'case-folded paths are unique').toBe(true);
-  expect(paths.every((p, i) => i === 0 || (paths[i-1] as string) < p), 'paths are sorted').toBe(true);
+  expect(paths.every((p, i) => i === 0 || Buffer.compare(Buffer.from(paths[i-1] as string, 'utf8'), Buffer.from(p, 'utf8')) < 0), 'paths are sorted').toBe(true);
+  expect(fileSetDigest(files) === attributes.digest, 'file-set digest binds every exact path and byte, including the manifest').toBe(true);
   const manifestFile = files.find(f => f.path === 'config-tree.json');
   if (!manifestFile) throw new Error('canonical manifest missing');
   let manifest: unknown;
