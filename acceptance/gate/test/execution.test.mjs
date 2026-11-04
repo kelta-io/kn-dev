@@ -58,6 +58,7 @@ test('all four sealed runs are necessary; failed second run prevents aggregation
 test('missing, cross-run, changed evaluation and forged passed receipts fail closed', () => {
   const { value } = pending();
   assert.throws(() => checkExecution(value), /execution receipt/);
+  assert.throws(() => merge([value], ["split"]), /execution receipt/);
   const receipt = executionReceipt(value, green);
   const other = pending('split', 2).value;
   assert.throws(() => sealExecution(other, receipt), /execution receipt/);
