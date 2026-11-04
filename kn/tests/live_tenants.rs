@@ -76,6 +76,52 @@ fn closed_causes(serve: &mut Serve) -> Vec<&'static str> {
         .collect()
 }
 
+fn redacted_core_errors(serve: &mut Serve, secrets: &[&str]) -> Vec<String> {
+    let _ = serve.authorization_diagnostics();
+    serve
+        .seen
+        .iter()
+        .rev()
+        .filter_map(|line| {
+            let value: Value = serde_json::from_str(line).ok()?;
+            let fields = value.get("fields").unwrap_or(&value);
+            if fields.get("consumer")?.as_str()? != "core-config"
+                || fields.get("message")?.as_str()? != "broadcast handler failed; it reloads next"
+            {
+                return None;
+            }
+            let mut error = fields.get("error")?.as_str()?.to_owned();
+            for secret in secrets.iter().copied().chain([
+                common::ADMIN_PASSWORD,
+                common::INTERNAL_TOKEN,
+                common::KEY,
+                common::HASH_KEY,
+            ]) {
+                if !secret.is_empty() {
+                    error = error.replace(secret, "[redacted]");
+                }
+            }
+            if ["permit(", "permit (", "forbid(", "forbid ("]
+                .iter()
+                .any(|part| error.contains(part))
+            {
+                return Some("[policy diagnostic omitted]".to_owned());
+            }
+            // Opaque credentials, UUIDs, addresses and internal tenant paths are long runs.
+            let mut safe = String::new();
+            for part in error.split_inclusive(|ch: char| !(ch.is_ascii_alphanumeric() || "_-./:@?=+%".contains(ch))) {
+                if part.len() >= 24 {
+                    safe.push_str("[redacted]");
+                } else {
+                    safe.push_str(part);
+                }
+            }
+            Some(safe.chars().take(512).collect())
+        })
+        .take(5)
+        .collect()
+}
+
 #[sqlx::test(migrations = false)]
 async fn new_tenants_converge_without_stranding_existing_admin_authorization(
     pool: PgPoolOptions,
@@ -193,9 +239,11 @@ async fn new_tenants_converge_without_stranding_existing_admin_authorization(
         }
         assert!(
             Instant::now() < deadline,
-            "live tenant authorization did not converge: Core statuses={statuses:?}, admin={admin}; first={:?}; second={:?}",
+            "live tenant authorization did not converge: Core statuses={statuses:?}, admin={admin}; first={:?}; second={:?}; first Core={:?}; second Core={:?}",
             closed_causes(&mut first),
             closed_causes(&mut second),
+            redacted_core_errors(&mut first, &[&access, &token, &url]),
+            redacted_core_errors(&mut second, &[&access, &token, &url]),
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
