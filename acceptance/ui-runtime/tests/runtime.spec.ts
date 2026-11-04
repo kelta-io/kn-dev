@@ -69,7 +69,7 @@ test.describe('P2.29 custom pages in the app', forSlice('p2/29'), () => {
   test('keyboard event action changes only local state and preserves trigger focus', async ({ request, page }, info) => {
     const def = { ...definition([heading(), button('show', 'Show details', 'showDetails'),
       section('details', 'Details', [text('detailText', 'Selected record')], { visible: { $state: 'detailsVisible' } }),
-    ]), state: { detailsVisible: false }, actions: { showDetails: { kind: 'setState', name: 'detailsVisible', value: true } } };
+    ]), state: { detailsVisible: { schema: { type: 'boolean' }, default: false } }, actions: { showDetails: { kind: 'setState', name: 'detailsVisible', value: true } } };
     const view = await make(request, info.testId, def);
     await signIn(page);
     const mutations: string[] = [];
@@ -111,6 +111,25 @@ test.describe('P2.29 custom pages in the app', forSlice('p2/29'), () => {
     await expect(page.getByRole('heading', { name: 'Work queue', exact: true })).toBeVisible();
     await expect(page.getByTestId('view-node-hidden')).not.toBeVisible();
     expect(calls).toEqual([]);
+  });
+
+  test('explicit control read enables source-backed visibility without fetching hidden consumer data', async ({ request, page }, info) => {
+    const guard = (expected: string) => ({ $formula: `key = '${expected}'`, inputs: { key: { $source: 'catalog', path: ['data', 0, 'attributes', 'name'] } } });
+    const view = await make(request, info.testId, { ...definition([heading(),
+      section('enabled', 'Enabled by control', [text('enabledValue', 'Authorized control result')], { visible: guard('users') }),
+      section('hidden', 'Hidden consumer', [text('hiddenValue', { $source: 'privateRows', path: ['data', 0, 'id'] })], { visible: guard('not-users') }),
+    ]), sources: {
+      catalog: { kind: 'query', activation: 'control', collection: 'collections', select: ['name'], filter: { name: { eq: 'users' } }, pageSize: 1 },
+      privateRows: { kind: 'query', activation: 'consumer', collection: 'users', select: ['id'], pageSize: 1 },
+    } });
+    await signIn(page);
+    const controls: URL[] = [], consumers: URL[] = [];
+    page.on('request', req => { const url = new URL(req.url()); if (url.pathname.endsWith('/api/collections')) controls.push(url); if (url.pathname.endsWith('/api/users')) consumers.push(url); });
+    await page.goto(path(view.name));
+    await expect(page.getByTestId('view-node-enabledValue')).toHaveText('Authorized control result');
+    await expect(page.getByTestId('view-node-hidden')).not.toBeVisible();
+    expect(controls).toHaveLength(1);
+    expect(consumers).toHaveLength(0);
   });
 
   test('authorized bounded query resolves through the ordinary metadata record API', async ({ request, page }, info) => {

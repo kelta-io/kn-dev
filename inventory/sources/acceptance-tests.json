@@ -872,7 +872,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 47,
+    "line": 52,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-render"
@@ -884,7 +884,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 48,
+    "line": 53,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.custom-pages-app",

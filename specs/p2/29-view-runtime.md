@@ -55,8 +55,8 @@ this slice cannot silently invent a second record-query API inside that block.
 | R7 | Nodes dispatch only to compiled registered components by key/version, never metadata-selected URL/code import. Unknown/missing/incompatible runtime component shows an accessible visible placeholder at that node and siblings keep working. Normal writes reject unknown components; placeholder covers actual version skew/uninstall/recovery, not a validator bypass. |
 | R8 | Per-node error boundary and pending state retain surrounding page, focus and other successful blocks. Error text omits raw payloads/records/tokens/stack traces. Retry repeats only the failed safe read; mutation retry requires explicit user action and existing API concurrency/idempotency contract. |
 | R9 | Collection query and route-record data sources use the ordinary tenant SDK/Edge APIs, existing row/object/field policy, caller-specific schema and pagination. Being allowed to view never grants access to source data or actions. Source errors never fall back to privileged server rendering. |
-| R10 | Sources are lazy by enabled visible consumers, bounded and deduplicated by canonical input within one mounted view/principal/tenant only. Dependency changes cancel obsolete requests; old completions cannot overwrite new route/filter state. Changing tenant/principal clears state, subscriptions and data before paint. No all-pages fetch or hidden-source eager prefetch. |
-| R11 | Bindings use a closed data language; expressions use the existing versioned formula WASM semantics, never JS/eval/template execution. Missing/denied data stays missing; errors are typed, not coerced into authorization or unlimited queries. Visibility is presentation only and must resolve strictly boolean true to mount a subtree; hidden subtree starts no source/action/side effect. |
+| R10 | Consumer sources are lazy by enabled visible consumers; explicit control sources are specified in §3. Both are bounded and deduplicated by canonical input within one mounted view/principal/tenant only. Dependency changes cancel obsolete requests; old completions cannot overwrite new route/filter state. Changing tenant/principal clears state, subscriptions and data before paint. No all-pages fetch or implicit consumer-source eager prefetch. |
+| R11 | Bindings use a closed data language; expressions use the existing versioned formula WASM semantics, never JS/eval/template execution. Missing/denied data stays missing; errors are typed, not coerced into authorization or unlimited queries. Visibility is presentation only and must resolve strictly boolean true to mount a subtree; hidden subtree starts no consumer-data source/action/side effect. Explicit control reads follow §3 scheduling. |
 | R12 | Explicit event→action wiring is validated against descriptor payload schema. Navigate resolves tenant route IDs; dialog/state/toast are local; submit uses existing SDK form operations. No mutation from mounting, reading, formula evaluation, visibility change or automatic source refresh. Pending actions prevent accidental duplicate activation. |
 | R13 | All remote actions use the same signed-in caller and existing API policy/concurrency rules; no arbitrary URLs, headers, bearer values, SQL or code in metadata. Unknown/uninstalled module/service/flow adapters fail closed with actionable capability unavailable. Registered adapters preserve their authoritative permission and timeout checks. |
 | R14 | Configuration updates use existing transactional outbox/config-change lifecycle. Connected shells invalidate affected definitions and re-fetch with authorization; missed event recovery/version mismatch cannot retain a forbidden tree. Losing auth/session or receiving authoritative view404 unmounts old content, clears sources and dialogs. Changes converge within existing14 five-second healthy bound; no request-fill grace. |
@@ -110,7 +110,7 @@ owned by the acceptance deployment, not a private backdoor or runtime-only test 
 Example (recommended grammar, not an already published protocol):
 
 ```json
-{"schemaVersion":1,"state":{"showDetails":true},"sources":{},"actions":{},"nodes":[
+{"schemaVersion":1,"state":{"showDetails":{"schema":{"type":"boolean"},"default":true}},"sources":{},"actions":{},"nodes":[
  {"kind":"component","id":"heading","type":"kn.page-header","componentVersion":"1.0.0",
   "props":{"title":"Work queue"},"slots":{},"events":{}},
  {"kind":"component","id":"details","type":"kn.section","componentVersion":"1.0.0",
@@ -135,7 +135,7 @@ Only descriptor props marked `x-kn-bindable` accept bindings; literal-only props
 Binding's resolved value must validate against the original prop schema at runtime. Defaults
 apply only to absent props, never override explicit null; wrong type produces node-local error.
 Visibility is a separate boolean-or-binding node member, not injected into each props schema.
-State is typed serializable page-local data; no tokens/user/grant mutation. Formula context
+State is typed serializable page-local data as specified below; no tokens/user/grant mutation. Formula context
 and allowed functions must be explicitly added to the shared16 protocol/compiler, with same
 AST/type/runtime/budget rules in Core validation and WASM. Recommended context: explicit named
 `inputs` only, inferred from route strings, typed state and caller-schema source fields; those
@@ -164,11 +164,113 @@ Error boundaries are operational
 fault protection; components with render/lifecycle faults are tested in a built SDK harness,
 not by enabling a production throw endpoint.
 
+### Typed local state — technical closure proposal
+
+Each state map entry is **exactly** `{schema, default}`. `schema` is a closed, bounded subset
+of JSON Schema2020-12, not a sample value or mutable guessed type. All entries require an
+explicit default that validates before saving; initialization copies the validated literal,
+never invents a default from the first API result. Example:
+
+```json
+{"showDetails":{"schema":{"type":"boolean"},"default":false},
+ "selected":{"schema":{"type":["string","null"],"maxLength":64},"default":null},
+ "rows":{"schema":{"type":"array","maxItems":200,"items":{"type":"object",
+   "properties":{"key":{"type":"string","maxLength":64}},"required":["key"],
+   "additionalProperties":false}},"default":[]}}
+```
+
+The schema has one concrete type, optionally unioned with null; standalone null is allowed.
+String/boolean/integer/array/object/null are supported. Integers must have finite min/max within
+±9007199254740991; no unconstrained JSON `number` state. Exact decimal business values use
+string constrained by the inlined shared16 decimal-wire schema plus annotation
+`x-kn-formula-type:"NUMBER"`. This one proposed annotation selects the formula context's type;
+it does not change JSON Schema validity. Publication permits it only with the shared decimal
+wire constraints (or statically supported narrowing), never arbitrary text or JS-number coercion;
+Core and WASM use16's exact parser and overflow/budget diagnostics. The schema subset and this
+annotation must be added to the protocol's closed keyword allowlist together; do not introduce
+an unregistered `format` name. Date/date-time formats use16's existing typed conversion. Strings require finite maxLength;
+arrays require one homogeneous items schema and finite maxItems, no tuples/sparse holes;
+objects require properties, required subset and additionalProperties:false recursively.
+No external/recursive refs, conditionals, coercion or schema defaults. Missing optional object
+members stay absent; null is not absence and is accepted only where schema explicitly permits.
+All schema/value recursion counts toward existing view depth/byte budgets. `__proto__`,
+`prototype` and `constructor` are forbidden in all binding-accessible named maps and paths.
+
+For one mounted view version, schemas and declaration identity are immutable. `setState`
+atomically replaces one entire value: first resolve input under the current principal/view
+and source generation, then validate against that entry's frozen schema, then commit. No
+partial object merge, array widening, string-to-number conversion, fallback-to-default or
+implicit property creation. Failure leaves old value and source subscriptions unchanged and
+shows a safe local action diagnostic `VIEW_STATE_INVALID`; it never submits a request.
+Publication checks static assignability, so literal or definitely wrong binding types are
+refused, while runtime validation still covers source/route races and malicious responses.
+`$route` is string-or-missing and cannot change state schema or initialize it implicitly.
+A new compatible/incompatible view version remounts with its own validated defaults; preserving
+state across an author edit is not implicit. Client schema freezing is integrity/UX, never
+authority: existing record APIs remain authoritative.
+
+### Control reads, visibility and lazy consumer scheduling — technical closure proposal
+
+A source has explicit `activation:"control"|"consumer"` (consumer default). These are **read
+scheduling modes**, not permissions. Initially only read-only `query` and `record` sources may be control sources. Module/service/flow
+actions cannot be controls or become implicit mount work. Both call the same ordinary caller-bound SDK and obey
+all source/page/concurrency/timeout budgets; neither may mutate or bypass FLS/row/object rules.
+
+1. Control sources form a DAG whose inputs may depend only on route/state and other control
+   sources. They start once the view is admitted and their input dependencies resolve, even
+   if all eventual visual consumers are hidden. This is the author's explicit declaration
+   that these bounded reads decide presentation; no arbitrary hidden prefetch is inferred.
+2. Visibility may depend on local state/route/constants or **control** sources, directly or
+   through formula inputs. A consumer source in visibility, including its own guard, is a
+   validation error `VIEW_VISIBILITY_SOURCE_MODE`, in drafts too; it is never treated as
+   missing=false forever or promoted to an implicit eager read. A control source depending
+   on a consumer is `VIEW_CONTROL_DEPENDENCY`.
+3. Resolve ancestor guards before mounting descendants. Pending control inputs show safe
+   node pending chrome without mounting content; resolved strict true enables the subtree.
+   False/missing/null/error hides it. Denied/failed controls produce a safe view-level
+   `view-control-<name>-error` diagnostic, so an all-hidden page does not silently spin.
+   Diagnostics contain no source value, privileged metadata or raw response text.
+4. An enabled mounted consumer starts exactly the dependency closure of its referenced
+   consumer sources, once per canonical input/principal/tenant/view generation. Hidden
+   consumer data sources stay inactive unless independently required by another enabled
+   consumer. Hiding a subtree removes its holds; when no other live hold remains, abort its
+   pending reads and ignore late completions. Control reads may remain active because their
+   independent declaration is the hold. No implicit polling or all-pages expansion.
+5. Build and validate the complete binding/source dependency graph, including every filter,
+   record ID and formula-input edge. Reject self/indirect cycles `VIEW_SOURCE_CYCLE`, even
+   when an initial value would appear to break the cycle. User-triggered setState is a later
+   event, not an automatic source-completion action; mount/refresh never invokes it. Every
+   dependency change invalidates old work before scheduling new work within the original
+   remote-read deadline. An unavailable prerequisite cannot widen a query or become unfiltered.
+
+The cycle checker distinguishes **node enablement** from **rendered data**: dependency edges
+are parent-enable→child-enable, control-value→guard-enable, enabled-consumer→source-start,
+source-value→dependent-source-start, and source-value→rendered-prop. A rendered-prop edge does
+not feed enablement unless explicitly used in a guard (which only controls may supply).
+Control-source start has a view-admission/route/state hold, never a descendant-consumer hold.
+This prevents mistaking an ordinary pending data render for a dependency cycle while still
+rejecting genuine source/enablement loops. The graph includes hidden branches; no current
+boolean/default value can justify skipping validation of an edge.
+
+Thus "hidden subtree starts no source read" means **no consumer-data read solely for that
+hidden subtree**. Explicit control reads are the documented, bounded authorized exception,
+necessary for source-backed visibility; marking a source control is not an authorization
+claim. Example: a control source reads an allowed one-page feature/status record; a formula
+compares that typed status; only when true is a separate record list fetched. This preserves
+the reference data-backed visibility job without an impossible lazy-read deadlock. The runtime
+must retain explicit loading, empty, denied and error states, not silently substitute false
+for a still-pending read. These semantics remain a technical proposal for independent review,
+not a newly approved product choice.
+
 ### Sources, actions and bounds
 
 Collection source `{kind:"query", collection:<metadata key>, select:[<field keys>],
-filter:<existing SDK typed filter>, sort:<SDK sort>, pageSize:<bounded>, inputs:<bindings>}`;
-record source `{kind:"record", collection, id:<literal-or-route binding>, select}`. Do not
+filter:<existing SDK typed filter with value bindings>, sort:<SDK sort>, pageSize:<bounded>,
+activation:"consumer"|"control"}`;
+record source `{kind:"record", collection, id:<literal-or-binding>, select, activation}`.
+Activation defaults to `consumer`; limits/select/sort/collection names are literal validated
+metadata, never dynamic URL fragments. Source dependencies arise only from recognized binding
+positions (`id`, filter values and formula inputs within those), not an unused source-input map. Do not
 concatenate raw query strings. The definition never supplies tenant origin or credential.
 Reads consume current caller-specific schemas; unreadable field never appears in source scope.
 Only one page requested; navigation reuses SDK pagination links validated against same tenant
@@ -283,9 +385,9 @@ browser route mock can count as deployed authorization evidence.
 |---|---|
 | R1,R2,R3,C1 | `contracts.spec.ts`: published render exact JSON:API, unknown/draft/inactive uniform404, member permission404, direct member allow, foreign tenant isolation |
 | R4,R14 | `runtime.spec.ts` live edit and open-member restriction; conditional-read revoke and coherent version/update races: internal Core race suite + deployed multi-process authz cohort extension, required before Built (review blocker, not an invented passing fixture) |
-| R5,R6,R17,C2 | `contracts.spec.ts`: invalid node/prop/duplicateID/slot/binding diagnostics, incomplete draft vs publish, byte/tree/source limits |
+| R5,R6,R17,C2 | `contracts.spec.ts`: invalid node/prop/duplicateID/slot/binding diagnostics, immutable typed state defaults/setState assignability/external-ref refusal, consumer-in-visibility/control-dependency/cycle refusal, incomplete draft vs publish, byte/tree/source limits |
 | R7,R8,C4 | browser working layout/unknown-skew/node fault: `runtime.spec.ts` normal page; SDK built-runtime fault/skew harness required (internal list below) |
-| R9,R10,R11,C3,C5 | `runtime.spec.ts`: formula state visibility and hidden-source no fetch, denied-source no data escalation; SDK cancellation/dependency-race suite required |
+| R9,R10,R11,C3,C5 | `runtime.spec.ts`: typed-state event/visibility, explicit control-read enabled guard versus hidden consumer no-fetch, constant formula visibility, denied-source no data escalation; SDK cancellation/dependency-race suite required |
 | R12,R13 | `runtime.spec.ts`: keyboard state event action, no mount mutation, metadata URL/eval rejection in contracts |
 | R15,R18 | `runtime.spec.ts`: deep link/refresh stable node identities, keyboard/focus, dense responsive layout; packaged static view-target fixture needed before Built |
 | R16,C6 | catalog major coexistence/upgrader preview/concurrent apply: SDK/Core protocol golden and integration tests required before Built; blocked onQ3 |
@@ -294,6 +396,8 @@ Internal required tests (names are required implementation obligations, not exis
 Core `view_render_denied_equals_missing`, `view_render_admission_snapshot_races`,
 `view_validate_catalog_revision_race`, `view_validate_budgets_and_pointer_corpus`;
 SDK `view_sources_generation_cancellation`, `view_visibility_starts_no_hidden_sources`,
+`view_state_frozen_schema_atomic_replace`, `view_control_reads_dependency_order`,
+`view_source_visibility_cycle_rejected`,
 `view_error_boundary_preserves_siblings`, `view_unknown_major_visible_placeholder`,
 `view_formula_budget_conformance`, `view_principal_switch_clears_before_paint`,
 `view_remote_action_never_autoretries`, `view_upgrader_pure_concurrent_etag`;

@@ -81,6 +81,24 @@ test.describe('P2.29 view admission and validation', forSlice('p2/29'), () => {
     ['JS binding escape', () => definition([{ ...heading(), visible: { $eval: 'window.alert(1)' } }]), '/nodes/0/visible'],
     ['metadata URL action', () => ({ ...definition(), actions: { run: { kind: 'invoke', url: 'https://untrusted.invalid/api', headers: { Authorization: 'literal' } } } }), '/actions/run'],
     ['unknown contract major', () => ({ ...definition(), schemaVersion: 999 }), '/schemaVersion'],
+    ['untyped state sample', () => ({ ...definition(), state: { show: false } }), '/state/show'],
+    ['state default of the wrong type', () => ({ ...definition(), state: { show: { schema: { type: 'boolean' }, default: 'false' } } }), '/state/show/default'],
+    ['undeclared object state member', () => ({ ...definition(), state: { selection: { schema: { type: 'object', properties: { key: { type: 'string', maxLength: 64 } }, required: ['key'], additionalProperties: false }, default: { key: 'valid', extra: true } } } }), '/state/selection/default/extra'],
+    ['wrong setState value type', () => ({ ...definition(), state: { show: { schema: { type: 'boolean' }, default: false } }, actions: { showDetails: { kind: 'setState', name: 'show', value: 'true' } } }), '/actions/showDetails/value'],
+    ['null without explicit nullable state', () => ({ ...definition(), state: { show: { schema: { type: 'boolean' }, default: null } } }), '/state/show/default'],
+    ['heterogeneous state array value', () => ({ ...definition(), state: { rows: { schema: { type: 'array', maxItems: 2, items: { type: 'string', maxLength: 64 } }, default: ['valid', false] } } }), '/state/rows/default/1'],
+    ['unsafe integer state bounds', () => ({ ...definition(), state: { count: { schema: { type: 'integer', minimum: 0, maximum: 9007199254740992 }, default: 0 } } }), '/state/count/schema/maximum'],
+    ['action-backed control source', () => ({ ...definition(), sources: { run: { kind: 'invoke', activation: 'control', adapter: 'flow', operation: 'run' } } }), '/sources/run/kind'],
+    ['external state schema reference', () => ({ ...definition(), state: { show: { schema: { $ref: 'https://untrusted.invalid/state.json' }, default: false } } }), '/state/show/schema/$ref'],
+    ['consumer source used as its visibility guard', () => ({ ...definition([{ ...heading(), visible: { $source: 'rows', path: ['data', 0, 'id'] } }]), sources: { rows: { kind: 'query', activation: 'consumer', collection: 'users', select: ['id'], pageSize: 1 } } }), '/nodes/0/visible'],
+    ['control depending on a consumer source', () => ({ ...definition(), sources: {
+      consumer: { kind: 'query', activation: 'consumer', collection: 'collections', select: ['name'], pageSize: 1 },
+      control: { kind: 'query', activation: 'control', collection: 'collections', select: ['name'], pageSize: 1, filter: { name: { eq: { $source: 'consumer', path: ['data', 0, 'attributes', 'name'] } } } },
+    } }), '/sources/control/filter/name/eq'],
+    ['cyclic control sources', () => ({ ...definition(), sources: {
+      first: { kind: 'query', activation: 'control', collection: 'collections', select: ['name'], pageSize: 1, filter: { name: { eq: { $source: 'second', path: ['data', 0, 'attributes', 'name'] } } } },
+      second: { kind: 'query', activation: 'control', collection: 'collections', select: ['name'], pageSize: 1, filter: { name: { eq: { $source: 'first', path: ['data', 0, 'attributes', 'name'] } } } },
+    } }), '/sources'],
   ];
   for (const [label, build, pointer] of invalidDefinitions) {
     test(`validation rejects ${label} with an exact diagnostic pointer`, async ({ request }) => {
@@ -92,6 +110,19 @@ test.describe('P2.29 view admission and validation', forSlice('p2/29'), () => {
       expect((attrs.diagnostics as unknown[]).filter(object).some(item => item.severity === 'error' && item.pointer === pointer)).toBe(true);
     });
   }
+
+  test('bounded typed nullable array and object state defaults validate without coercion', async ({ request }) => {
+    const def = { ...definition(), state: {
+      show: { schema: { type: 'boolean' }, default: false },
+      amount: { schema: { type: 'string', pattern: '^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$', 'x-kn-formula-type': 'NUMBER', maxLength: 64 }, default: '0.1' },
+      selected: { schema: { type: ['string', 'null'], maxLength: 64 }, default: null },
+      rows: { schema: { type: 'array', maxItems: 200, items: { type: 'object', properties: { key: { type: 'string', maxLength: 64 } }, required: ['key'], additionalProperties: false } }, default: [{ key: 'selected' }] },
+    } };
+    const result = await validate(request, def);
+    expect(result.status).toBe(201);
+    expect(attributes(result.body).valid).toBe(true);
+    expect(attributes(result.body).diagnostics).toEqual([]);
+  });
 
   test('incomplete draft diagnoses an undeclared source but publishing refuses it', async ({ request }, info) => {
     const def = definition([{ ...heading(), visible: { $source: 'missing', path: ['data'] } }]);

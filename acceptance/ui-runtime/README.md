@@ -32,6 +32,11 @@ receives NO member object grant. Owned views are deleted in cleanup; no global/p
 changed, no direct DB access is used. Cleanup failures fail the case. No arbitrary route
 administration is needed: use the proposed seeded `/app/views/:view` resolver.
 
+State entries carry immutable bounded closed schemas plus validated defaults. Source-backed
+visibility requires explicit read-only control sources; hidden subtrees start no consumer-data
+reads solely for themselves, while declared bounded controls may run to decide visibility.
+Consumer visibility dependencies, control→consumer edges and source/enablement cycles are refused.
+
 The tests encode **recommended** JSON:API render/validation endpoints and definition grammar.
 Once product/security review resolves the contract, update schema/corpus and these fixtures
 in the same reviewed change before implementation; do not patch fixtures to hide runtime bugs.
