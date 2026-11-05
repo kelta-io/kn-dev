@@ -134,3 +134,11 @@ test('a grant write that stays 503 is not reported as created', async () => {
   await assert.rejects(grantOwnedRecordAccess(f.call, settle, true, collection, {canRead: true}), /timed out/);
   assert.equal(f.calls.filter(call => call.method === 'DELETE').length, 0);
 });
+test('a write that settle asks about twice is sent once', async () => {
+  const twice = async (_description, check) => { while (!(await check()) || !(await check())) { /* until two in a row */ } };
+  const f = fixture();
+  assert.equal(await grantOwnedRecordAccess(f.call, twice, true, collection, {canRead: true}), grant);
+  await releaseOwnedRecordAccess(f.call, twice, grant);
+  assert.equal(f.calls.filter(call => call.method === 'POST').length, 1);
+  assert.equal(f.calls.filter(call => call.method === 'DELETE').length, 1);
+});

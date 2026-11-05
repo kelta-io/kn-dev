@@ -48,6 +48,9 @@ async function fresh(call: FixtureCall, settle: FixtureSettle, path: string): Pr
 async function whileBusy(call: FixtureCall, settle: FixtureSettle, method: 'POST' | 'DELETE', path: string, body?: Record<string, unknown>): Promise<FixtureReply> {
   let result: FixtureReply = {status: 503, body: null};
   await settle(`${method} ${path}`, async () => {
+    // `settle` may ask again after an answer (a suite's helper wants two in a row, to cover two
+    // replicas): a write that was answered is never sent twice.
+    if (result.status !== 503) return true;
     result = await call(method, path, body);
     return result.status !== 503;
   });
