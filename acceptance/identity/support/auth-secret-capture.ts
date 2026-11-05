@@ -28,7 +28,11 @@ const responseFields = new Set(['access_token', 'id_token', 'refresh_token', 'cl
 const endpoint = /\/(?:oauth2\/)?(?:tokens?|direct-login|login|claim(?:-links)?|authorize|oidc-clients)(?:\/|$)|\/auth\//;
 function bounded(value: string): void { if (Buffer.byteLength(value) > BODY_LIMIT) throw new Error('capture limit'); }
 
-export interface AuthSecretCapture { finish(): Promise<void> }
+/** Why a capture failed closed: a fixed word, never a value, so a report can say it safely. */
+export type CaptureFailure = string;
+export interface AuthSecretCapture { finish(): Promise<void>; reasons(): CaptureFailure[] }
+const incomplete = (reasons: CaptureFailure[]): Error =>
+  Object.assign(new Error('authentication secret capture incomplete'), { reasons: [...reasons] });
 /** Exported parser seams are exercised with portable canaries; they never print input. */
 export function authValues(value: unknown, save: (value: string) => void, depth = 0, count = { n: 0 }, allowed = fields): void {
   if (++count.n > 2048 || depth > 8) throw new Error('capture limit');
@@ -53,11 +57,12 @@ export function captureCookies(header: string, save: (value: string) => void): v
 }
 
 export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture {
-  if (!process.env.KN_GATE_SECRETS) return { finish: async () => {} };
+  if (!process.env.KN_GATE_SECRETS) return { finish: async () => {}, reasons: () => [] };
   const complete = beginRunSecretCapture();
   const pending = new Set<Promise<void>>(), seen = new Set<string>();
   let failed = false, finished = false;
-  const fail = (): void => { failed = true; markRunSecretCaptureIncomplete(); };
+  const why = new Set<CaptureFailure>();
+  const fail = (reason: string): void => { failed = true; why.add(reason); markRunSecretCaptureIncomplete(); };
   const save = (value: string): void => {
     bounded(value);
     if (seen.has(value)) return;
@@ -70,8 +75,10 @@ export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture 
     }
   };
   const schedule = (work: () => Promise<void>): void => {
-    if (pending.size >= PENDING_LIMIT) { fail(); return; }
-    const task = Promise.resolve().then(work).catch(() => { fail(); });
+    if (pending.size >= PENDING_LIMIT) { fail('pending-limit'); return; }
+    const task = Promise.resolve().then(work).catch((error: unknown) => {
+      fail(error instanceof Error && error.message === 'capture limit' ? 'response-limit' : 'response-body');
+    });
     pending.add(task);
     void task.then(() => pending.delete(task));
   };
@@ -98,12 +105,12 @@ export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture 
         if ((headers['content-type'] ?? '').includes('application/json')) authValues(JSON.parse(body), save);
         else if ((headers['content-type'] ?? '').includes('application/x-www-form-urlencoded')) captureForm(body, save);
       }
-    } catch { fail(); }
+    } catch { fail('request'); }
   };
   const response = (res: CapturedResponse): void => {
-    let relevant = false;
-    try { relevant = endpoint.test(new URL(res.url()).pathname); } catch { fail(); return; }
-    if (!relevant) return;
+    let kind = '';
+    try { kind = endpoint.exec(new URL(res.url()).pathname)?.[0]?.replace(/\//g, '') || ''; } catch { fail('response-headers'); return; }
+    if (!kind) return;
     schedule(async () => {
       // The body is requested before anything is awaited: the browser drops a response's buffer
       // once the page navigates, and the headers' round trip is long enough to lose it. A body
@@ -125,7 +132,13 @@ export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture 
       // Playwright owns network buffering and exposes no portable streaming body API. Bound
       // our decode/parse independently, including chunked responses without Content-Length.
       const answer = await requested;
-      if ('error' in answer) throw answer.error;
+      if ('error' in answer) {
+        // Fixed words only: which endpoint family, and what kind of read error, never a value.
+        const text = answer.error instanceof Error ? answer.error.message : '';
+        const how = /No resource with given identifier|No data found/i.test(text) ? 'evicted' : /closed/i.test(text) ? 'closed' : /redirect/i.test(text) ? 'redirect' : 'other';
+        fail(`response-body[${kind}:${how}]`);
+        return;
+      }
       const body = answer.value;
       if (body.length > BODY_LIMIT) throw new Error('capture limit');
       const document: unknown = JSON.parse(body.toString('utf8'));
@@ -138,7 +151,7 @@ export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture 
   // Seed shared saved-state refresh cookies as well as future rotation responses.
   schedule(async () => { for (const cookie of await context.cookies()) if ((/^(?:__Secure-)?kn_rt$/.test(cookie.name) || SESSION_COOKIE.test(cookie.name)) && cookie.value) save(cookie.value); });
   return { async finish() {
-    if (finished) { if (failed) throw new Error('authentication secret capture incomplete'); return; }
+    if (finished) { if (failed) throw incomplete([...why]); return; }
     // One bounded teardown covers drains AND close. A timed-out observer keeps its private
     // pending marker: the runner must reject artifacts even if the process is terminated.
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -149,15 +162,15 @@ export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture 
           await context.close();
           while (pending.size) await Promise.all([...pending]);
         })(),
-        new Promise<void>(resolve => { timeout = setTimeout(() => { fail(); resolve(); }, 5000); }),
+        new Promise<void>(resolve => { timeout = setTimeout(() => { fail('teardown-timeout'); resolve(); }, 5000); }),
       ]);
-    } catch { fail(); }
+    } catch { fail('teardown'); }
     finally {
       if (timeout) clearTimeout(timeout);
       context.off('request', request); context.off('response', response);
       finished = true;
     }
     if (!failed) complete();
-    if (failed) throw new Error('authentication secret capture incomplete');
-  } };
+    if (failed) throw incomplete([...why]);
+  }, reasons: () => [...why] };
 }
