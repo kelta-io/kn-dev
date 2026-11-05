@@ -142,26 +142,29 @@ export async function captureAuthSecrets(context: CapturedContext): Promise<Auth
     authValues(document, save, 0, { n: 0 }, responseFields);
     credentialDocument(document, save);
   };
-  const handle = async (route: CapturedRoute): Promise<void> => {
+  // Only the fetch and the scan are tracked: they decide whether a secret was seen. Handing the
+  // response back to the page is not, since a page that has already moved on (a test ending on
+  // a navigation) may never take it, and teardown must not wait for that.
+  const intercept = async (route: CapturedRoute): Promise<void> => {
+    let scanned!: () => void;
+    const tracked = new Promise<void>(resolve => { scanned = resolve; });
+    pending.add(tracked);
+    void tracked.then(() => pending.delete(tracked));
     let res: CapturedResponse;
     try { res = await route.fetch({ maxRedirects: 0 }); }
-    catch { fail('response-fetch'); await route.abort().catch(() => {}); return; }
-    let kind = '';
-    try { kind = endpoint.exec(new URL(res.url()).pathname)?.[0]?.replace(/\//g, '') || ''; } catch { fail('response-headers'); }
-    try { await inspect(res); }
-    catch (error) {
-      // Fixed words only: which endpoint family, never a value.
-      fail(error instanceof Error && error.message === 'capture limit' ? 'response-limit' : `response-body[${kind}]`);
-    }
+    catch { fail('response-fetch'); scanned(); await route.abort().catch(() => {}); return; }
+    try {
+      let kind = '';
+      try { kind = endpoint.exec(new URL(res.url()).pathname)?.[0]?.replace(/\//g, '') || ''; } catch { fail('response-headers'); }
+      try { await inspect(res); }
+      catch (error) {
+        // Fixed words only: which endpoint family, never a value.
+        fail(error instanceof Error && error.message === 'capture limit' ? 'response-limit' : `response-body[${kind}]`);
+      }
+    } finally { scanned(); }
     // The page still gets its response, so one failed capture ends the run through finish() and
     // not through a hung navigation.
-    await route.fulfill({ response: res as never });
-  };
-  const intercept = (route: CapturedRoute): Promise<void> => {
-    const task = handle(route);
-    pending.add(task);
-    void task.then(() => pending.delete(task), () => pending.delete(task));
-    return task;
+    await route.fulfill({ response: res as never }).catch(() => {});
   };
   context.on('request', request);
   await context.route(matches, intercept);
@@ -176,6 +179,9 @@ export async function captureAuthSecrets(context: CapturedContext): Promise<Auth
       await Promise.race([
         (async () => {
           while (pending.size) await Promise.all([...pending]);
+          // Everything fetched has been scanned. Close would otherwise wait for a handler still
+          // handing a response to a page that has moved on, so no new request is routed first.
+          await context.unroute(matches, intercept).catch(() => {});
           await context.close();
           while (pending.size) await Promise.all([...pending]);
         })(),
@@ -185,7 +191,6 @@ export async function captureAuthSecrets(context: CapturedContext): Promise<Auth
     finally {
       if (timeout) clearTimeout(timeout);
       context.off('request', request);
-      await context.unroute(matches, intercept).catch(() => {});
       finished = true;
     }
     if (!failed) complete();

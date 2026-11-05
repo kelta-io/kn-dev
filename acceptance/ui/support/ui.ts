@@ -363,12 +363,33 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * One call of the tenant's API as the signed-in admin. A `503` is the platform saying the attempt
+ * rolled back while a replica converges after a metadata change (or the tenant is at its
+ * concurrency limit), and to retry: it is retried here for up to SETTLE_MS × 10, then returned.
+ */
 export async function api(
   request: APIRequestContext,
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
+): Promise<Reply> {
+  const deadline = Date.now() + SETTLE_MS * 10;
+  let reply = await apiOnce(request, method, path, body, headers);
+  while (reply.status === 503 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    reply = await apiOnce(request, method, path, body, headers);
+  }
+  return reply;
+}
+
+async function apiOnce(
+  request: APIRequestContext,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body: unknown,
+  headers: Record<string, string>,
 ): Promise<Reply> {
   if (UI_BASE_URL === '' || SLUG === '') {
     throw new Error('UI_BASE_URL and UI_TENANT_SLUG are required (see README.md)');
@@ -589,16 +610,8 @@ export class DataFactory {
     }
     for (const id of this.collections.splice(0).reverse()) {
       if (sliceBuilt('p2/14')) await awaitFixtureMetadata((method, path, body) => api(this.request, method, path, body), eventually);
-      let removed = await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
-      if (sliceBuilt('p2/14')) {
-        // A 503 rolled the attempt back while a replica converges: delete again, as the reads do.
-        await eventually(`owned collection cleanup ${id}`, async () => {
-          if (removed.status !== 503) return true;
-          removed = await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
-          return removed.status !== 503;
-        });
-        expect([204, 404], 'owned collection cleanup').toContain(removed.status);
-      }
+      const removed = await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+      if (sliceBuilt('p2/14')) expect([204, 404], 'owned collection cleanup').toContain(removed.status);
     }
     for (const id of this.globalPicklists.splice(0).reverse()) {
       if (sliceBuilt('p2/14')) await awaitFixtureMetadata((method, path, body) => api(this.request, method, path, body), eventually);

@@ -20,10 +20,13 @@ function randomName(prefix: string): string {
 
 /** The id of the profile named `name`, through the API. */
 async function profileIdOf(request: APIRequestContext, name: string): Promise<string> {
-  const reply = await api(request, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent(name)}`);
-  const rows = Array.isArray(reply.body.data) ? reply.body.data.filter(isRecord) : [];
-  expect(rows.length, `one profile named ${name}`).toBe(1);
-  return String(rows[0].id);
+  const rowsNamed = async (): Promise<Record<string, unknown>[]> => {
+    const reply = await api(request, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent(name)}`);
+    return Array.isArray(reply.body.data) ? reply.body.data.filter(isRecord) : [];
+  };
+  // The page saves asynchronously: the profile shows once the save has been answered.
+  await expect.poll(async () => (await rowsNamed()).length, { message: `one profile named ${name}` }).toBe(1);
+  return String((await rowsNamed())[0].id);
 }
 
 /** Rows of a grant collection for one profile, through the API. */
