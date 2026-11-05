@@ -621,7 +621,19 @@ fn phase_two_notify_and_mailpit_overlays_are_explicit_and_gate_ports_are_closed(
         "127.0.0.1:${KN_DEV_MAILPIT_PORT:-8025}:8025"
     );
     assert_eq!(gate["services"]["mailpit"]["ports"], serde_json::json!([]));
-    assert_eq!(services(&split), ["kn-edge", "kn-notify", "kn-notify-migrate"]);
+    assert_eq!(
+        services(&split),
+        ["kn-edge", "kn-identity", "kn-notify", "kn-notify-migrate"]
+    );
+    // Identity requires Notify's private intake in the split topology (it exits 78 without it).
+    assert_eq!(
+        split["services"]["kn-identity"]["environment"]["KN_NOTIFY_INTERNAL_URL"],
+        "http://kn-notify:8081"
+    );
+    assert_eq!(
+        split["services"]["kn-identity"]["depends_on"]["kn-notify"]["condition"],
+        "service_healthy"
+    );
     for name in ["kn-notify", "kn-notify-migrate"] {
         let service = &split["services"][name];
         assert_eq!(
