@@ -1454,6 +1454,34 @@ fn names(resources: &Value) -> Vec<String> {
         .collect()
 }
 
+/// A definition may create the collection inactive: it answers `201` with the collection and its
+/// fields, as for an active one, and the collection stays inactive.
+#[sqlx::test(migrations = false)]
+async fn define_answers_for_a_collection_created_inactive(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut body = definition("dormant", json!([{"name": "title", "type": "STRING"}]));
+    body["data"]["attributes"]["active"] = json!(false);
+    let response = h
+        .send(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(body),
+        )
+        .await;
+    let (status, body) = read(response).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["id"], json!("dormant"));
+    let collection = body["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["type"] == json!("collections"))
+        .expect("the collection is included");
+    assert_eq!(collection["attributes"]["active"], json!(false), "{body}");
+}
+
 /// C20 through the router; spec p2/40 → `collection-definitions`: `201` with `Location` equal to
 /// `links.self`, the `collection-definitions` resource linking the `collections` record and its
 /// `fields` in field order (audit fields first), both included; `displayFieldId` as a

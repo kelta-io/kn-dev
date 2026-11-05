@@ -71,11 +71,30 @@ pub async fn schema(
     registry: &SystemCollectionRegistry,
     name: &str,
 ) -> Result<Option<Value>, WriteError> {
+    schema_where(tx, registry, name, active).await
+}
+
+/// The attributes of collection `name` whether or not it is active: what defining a collection
+/// answers, since a definition may create it inactive. `None` only when no collection has that name.
+pub async fn schema_of_defined(
+    tx: &mut Tx<'_, '_>,
+    registry: &SystemCollectionRegistry,
+    name: &str,
+) -> Result<Option<Value>, WriteError> {
+    schema_where(tx, registry, name, |_| true).await
+}
+
+async fn schema_where(
+    tx: &mut Tx<'_, '_>,
+    registry: &SystemCollectionRegistry,
+    name: &str,
+    keep: fn(&Record) -> bool,
+) -> Result<Option<Value>, WriteError> {
     let (collections, fields) = kernel(registry)?;
     let Some(collection) = store::find_by(tx, collections, "name", &json!(name))
         .await?
         .into_iter()
-        .find(active)
+        .find(keep)
     else {
         return Ok(None);
     };

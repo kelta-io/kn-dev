@@ -225,17 +225,18 @@ async fn define_once(state: AuthzState, head: RequestHead, slug: String, bytes: 
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let schema = match collection_schema::schema(&mut Tx::Tenant(&mut tx), state.pipeline.registry(), &name).await {
-        Ok(Some(schema)) => schema,
-        Ok(None) => {
-            tx.rollback().await?;
-            return Err(ApiError::internal(&"a defined collection has no schema"));
-        }
-        Err(error) => {
-            tx.rollback().await?;
-            return Err(error.into());
-        }
-    };
+    let schema =
+        match collection_schema::schema_of_defined(&mut Tx::Tenant(&mut tx), state.pipeline.registry(), &name).await {
+            Ok(Some(schema)) => schema,
+            Ok(None) => {
+                tx.rollback().await?;
+                return Err(ApiError::internal(&"a defined collection has no schema"));
+            }
+            Err(error) => {
+                tx.rollback().await?;
+                return Err(error.into());
+            }
+        };
     let receipts = state
         .pipeline
         .emitter()
