@@ -39,21 +39,21 @@ kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4d
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
 kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros"] }
-kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "7c47f4485fd069919ec2cbec8f5e5b42facbfa5d" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "a85ea4913dd4b76e05a609e0db2e914355fd3780" }
 kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
 async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
 tokio-util = { version = "0.7", features = ["rt"] }
 opentelemetry = "0.33"
-core-api = { git = "https://github.com/kelta-io/kn-core", rev = "7c47f4485fd069919ec2cbec8f5e5b42facbfa5d" }
-core-catalogs = { git = "https://github.com/kelta-io/kn-core", rev = "7c47f4485fd069919ec2cbec8f5e5b42facbfa5d" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "7c47f4485fd069919ec2cbec8f5e5b42facbfa5d" }
+core-api = { git = "https://github.com/kelta-io/kn-core", rev = "a85ea4913dd4b76e05a609e0db2e914355fd3780" }
+core-catalogs = { git = "https://github.com/kelta-io/kn-core", rev = "a85ea4913dd4b76e05a609e0db2e914355fd3780" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", rev = "a85ea4913dd4b76e05a609e0db2e914355fd3780" }
 kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
 axum = "0.8"
 jiff = { version = "0.2", features = ["serde"] }
 kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
 insta = "1"
-core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "7c47f4485fd069919ec2cbec8f5e5b42facbfa5d" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", rev = "a85ea4913dd4b76e05a609e0db2e914355fd3780" }
 
 kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "25f71bf821cf4dadb6e14399ab09d2e14c8b6daa" }
 clap = { version = "4", features = ["derive"] }
