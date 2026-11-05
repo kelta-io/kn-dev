@@ -21,6 +21,7 @@ use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
 
 use crate::error::WriteError;
+use crate::validate::null_is_judged_by_schema;
 
 /// A record: field name → served value, with `id`.
 pub type Record = Map<String, Value>;
@@ -271,8 +272,9 @@ fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: &Value) -> 
         StorageType::Datetime => text(qb, "::timestamptz")?,
         StorageType::Json => {
             // A JSON field whose declared default is `null` holds JSON `null` (spec p2/06: a
-            // tier value of `null` is "no limit"); any other holds SQL `NULL` for `null`.
-            if value.is_null() && field.spec.default != Some(Value::Null) {
+            // tier value of `null` is "no limit"), and so does one whose schema judges `null`
+            // (`schemaFrom`); any other holds SQL `NULL` for `null`.
+            if value.is_null() && field.spec.default != Some(Value::Null) && !null_is_judged_by_schema(field) {
                 qb.push_bind(None::<String>);
             } else {
                 qb.push_bind(value.to_string());

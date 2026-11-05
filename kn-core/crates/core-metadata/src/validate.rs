@@ -71,7 +71,13 @@ pub async fn validate(
         if mode == Mode::Update && !present {
             continue;
         }
-        let value = body.get(name).unwrap_or(&Value::Null);
+        // An absent attribute is missing; an explicit `null` is judged by `check_value`.
+        let Some(value) = body.get(name) else {
+            if field.required {
+                errors.push(FieldError::new(name, "nullable", render("nullable", &[])));
+            }
+            continue;
+        };
         if !check_value(field, value, &mut errors) {
             continue;
         }
@@ -100,7 +106,7 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
         return false;
     }
     if value.is_null() {
-        if field.required {
+        if field.required && !null_is_judged_by_schema(field) {
             errors.push(FieldError::new(name, "nullable", render("nullable", &[])));
         }
         return false;
@@ -169,6 +175,14 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
         }
     }
     true
+}
+
+/// Whether an explicit `null` of `field` is a value its schema judges, not a missing one: a
+/// `JSON` field with `schemaFrom` takes its schema from a referenced row, which the owning
+/// validator hook reads and applies to the value (`null` included). The store keeps such a
+/// `null` as JSON `null`, never SQL `NULL`.
+pub fn null_is_judged_by_schema(field: &Field) -> bool {
+    field.storage() == StorageType::Json && field.spec.schema_from.is_some()
 }
 
 /// A value as a number for the min and max rules: a JSON number, or a `decimal` kept as its exact

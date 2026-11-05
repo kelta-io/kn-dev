@@ -1141,6 +1141,109 @@ async fn generic_setting_values_writes_are_checked(pool: PgPoolOptions, connect:
     );
 }
 
+/// A `null` value of a setting whose schema allows `null` (`quota.max-collections`: "no limit")
+/// is a value on the generic write path: created and updated as JSON `null` (never SQL `NULL`).
+/// An absent `value` is still missing, and a schema that forbids `null` still refuses it.
+#[sqlx::test(migrations = false)]
+async fn generic_setting_values_accept_null_where_the_schema_does(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const LIMIT: &str = "quota.max-collections";
+    let f = Fixture::new(pool, connect).await;
+    let pipeline = pipeline(&f.db, &f.registry, &f.settings).await;
+    let collection = f.registry.get(kn_settings::SETTING_VALUES).unwrap();
+    let actor = f.user_of(&f.a);
+    let request = Request {
+        actor: &actor,
+        correlation_id: None,
+    };
+    let body = |key: &str, value: Option<Value>| {
+        let mut body = Record::new();
+        body.insert("scope".into(), json!("tenant"));
+        body.insert("key".into(), json!(key));
+        if let Some(value) = value {
+            body.insert("value".into(), value);
+        }
+        body
+    };
+    let refused = |result: Result<core_metadata::pipeline::Written, WriteError>| match result {
+        Err(WriteError::Validation(errors)) => errors
+            .iter()
+            .map(|e| (e.field.clone().unwrap_or_default(), e.code().to_owned()))
+            .collect::<Vec<_>>(),
+        Ok(_) => Vec::new(),
+        Err(other) => panic!("{other}"),
+    };
+    let error = |field: &str, code: &str| vec![(field.to_owned(), code.to_owned())];
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let absent = pipeline
+        .create(&mut Tx::Tenant(&mut tx), &request, collection, body(LIMIT, None))
+        .await;
+    assert_eq!(refused(absent), error("value", "nullable"), "absent stays missing");
+    tx.rollback().await.unwrap();
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let forbidden = pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            collection,
+            body(PAGE, Some(Value::Null)),
+        )
+        .await;
+    assert!(
+        !refused(forbidden).is_empty(),
+        "a schema that forbids null refuses an explicit null"
+    );
+    tx.rollback().await.unwrap();
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let written = pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            collection,
+            body(LIMIT, Some(json!(5))),
+        )
+        .await
+        .unwrap();
+    let id: Uuid = written.record["id"].as_str().unwrap().parse().unwrap();
+    pipeline.emitter().outbox().commit(tx, written.pending).await.unwrap();
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let mut patch = Record::new();
+    patch.insert("value".into(), Value::Null);
+    let updated = pipeline
+        .update(&mut Tx::Tenant(&mut tx), &request, collection, id, patch)
+        .await
+        .unwrap();
+    assert_eq!(updated.record["value"], Value::Null);
+    pipeline.emitter().outbox().commit(tx, updated.pending).await.unwrap();
+    let stored = f
+        .count("SELECT count(*) FROM setting_value WHERE key = 'quota.max-collections' AND value = 'null'::jsonb")
+        .await;
+    assert_eq!(stored, 1, "an update to null stores JSON null");
+
+    let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
+    let created = pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            collection,
+            body("quota.max-users", Some(Value::Null)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.record["value"], Value::Null);
+    tx.rollback().await.unwrap();
+
+    // The settings service resolves a stored null as the tenant's value: no limit.
+    f.put(&actor, "quota.max-users", Target::Tenant(f.a.clone()), Value::Null)
+        .await;
+    let view = f.view(&f.a).await;
+    assert_eq!(source(&view, "quota.max-users"), "tenant");
+    assert_eq!(view.get::<Option<i64>>("quota.max-users").unwrap(), None);
+}
+
 /// The callers of the API tests, named by the `x-test-caller` header. Core's own source (the
 /// assertion check, core-authz) has its tests in `crate::authz_it`.
 struct Callers(Vec<(&'static str, Principal)>);

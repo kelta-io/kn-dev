@@ -62,6 +62,11 @@ p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
 - Tenant writes: the pipeline on `setting-values` in the caller's `TenantTx` (row, version and
   `ConfigChanged` commit together, C9). Its `setting-value-checks` validator runs checks 2, 3
   and 6 for generic CRUD too.
+- An explicit `null` of `setting-values.value` is a value, not a missing one: the generic validator
+  (`core_metadata::validate::null_is_judged_by_schema`) leaves a `JSON` field with `schemaFrom` to
+  the schema check above (an absent `value` still fails `required`), and the store keeps it as
+  JSON `null`, never SQL `NULL`. A definition whose schema allows `null` (`quota.*`: no limit)
+  accepts it; one that does not answers the schema's `type` error.
 - Platform and tier writes: one upsert or delete in a `PlatformTx("settings.write")` with a
   platform `ConfigChanged` on `kn.config.setting-platform-values.changed`, no version.
 - A delete of nothing is a success with no event (C13).
