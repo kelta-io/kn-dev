@@ -143,6 +143,8 @@ struct Rules {
     fields: BTreeMap<String, BTreeSet<String>>,
     /// Test-only denied setup/system permissions.
     permissions: BTreeSet<String>,
+    /// The authorization snapshot is closed: the gate has no evidence to give yet.
+    converging: bool,
     /// `caller` and `access <collection> <action>`, in call order.
     steps: Vec<String>,
 }
@@ -242,6 +244,10 @@ impl Gate for TestGate {
 
     fn credential(&self, _identity: &TenantScope) -> Option<kn_service::assertion::Credential> {
         None
+    }
+
+    fn authorization_converging(&self, _caller: &(TenantId, Uuid)) -> bool {
+        self.rules.lock().unwrap().converging
     }
 
     fn actor(&self, caller: &(TenantId, Uuid)) -> Option<Actor> {
@@ -653,6 +659,53 @@ async fn crud_round_trip(pool: PgPoolOptions, connect: PgConnectOptions) {
 
 /// Spec p2/02: a read scope the access stage narrows applies to the list (rows and count) and
 /// to a `GET`, which answers `404` for a record outside it.
+/// A write whose evidence cannot be taken because the authorization snapshot is closed is a
+/// replica converging, never a permission denial: it answers `503` and runs again, and it
+/// writes nothing until the evidence exists.
+#[sqlx::test(migrations = false)]
+async fn a_write_without_evidence_during_convergence_is_retried_not_denied(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    h.define("gadgets", Some("name"), gadget_fields(), true).await;
+    h.rules.lock().unwrap().converging = true;
+    let reopen = h.rules.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        reopen.lock().unwrap().converging = false;
+    });
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "gadgets",
+            Some(document(json!({"name": "alpha", "size": 3}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h.call(Method::GET, "gadgets", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().map(Vec::len), Some(1), "{body}");
+
+    h.rules.lock().unwrap().converging = true;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "gadgets",
+            Some(document(json!({"name": "beta", "size": 1}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["errors"][0]["code"], "DATABASE_BUSY", "{body}");
+    h.rules.lock().unwrap().converging = false;
+    let (_, body) = h.call(Method::GET, "gadgets", None).await;
+    assert_eq!(
+        body["data"].as_array().map(Vec::len),
+        Some(1),
+        "the refused write left a row: {body}"
+    );
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_narrowed_read_lists_and_gets_only_its_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;

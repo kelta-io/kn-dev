@@ -412,7 +412,7 @@ async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkB
             .unwrap_or_default();
         authorization
             .permissions(&caller.principal, fields)
-            .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?
+            .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?
     } else {
         legacy
     };

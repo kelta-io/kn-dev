@@ -438,11 +438,23 @@ impl TenantAuthorization {
                 if !same_metadata(expected, collection) {
                     return None;
                 }
-                Some(if matches!(action, Action::Read) {
-                    bundle.compiled.read_allowed(principal, *id).unwrap_or(false)
+                let decided = if matches!(action, Action::Read) {
+                    bundle.compiled.read_allowed(principal, *id)
                 } else {
-                    bundle.compiled.allowed(principal, *id, action).unwrap_or(false)
-                })
+                    bundle.compiled.allowed(principal, *id, action)
+                };
+                // A refusal denies, but never silently: it is not a policy that said no.
+                Some(decided.unwrap_or_else(|error| {
+                    tracing::error!(
+                        target: "security",
+                        event = "authz.error",
+                        tenant = %principal.tenant_id,
+                        collection = collection.name(),
+                        diagnostics = %error,
+                        "authorization decision errored; denied"
+                    );
+                    false
+                }))
             })
             .flatten()
     }

@@ -205,6 +205,13 @@ pub trait Gate: Send + Sync + 'static {
     fn authorization(&self, _caller: &Self::Caller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
         None
     }
+
+    /// `true` when this gate would give `caller` evidence but cannot yet: the tenant's
+    /// authorization snapshot is closed while a config change is applied. The attempt then
+    /// answers a retryable `503`, not a permission denial.
+    fn authorization_converging(&self, _caller: &Self::Caller) -> bool {
+        false
+    }
 }
 
 /// Nonpersisted setup checks share the record gate and bounded request deadline.
@@ -637,9 +644,13 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     // inherit it; the global state and other concurrent callers never retain it.
     let source_evidence = prepared_evidence.clone();
     let mut request_state = state.clone();
-    request_state.engine = state
-        .engine
-        .with_user_authorization(prepared_evidence.or_else(|| state.gate.authorization(&caller)));
+    let evidence = prepared_evidence.or_else(|| state.gate.authorization(&caller));
+    if evidence.is_none() && state.gate.authorization_converging(&caller) {
+        // The snapshot the collection was resolved against closed before the evidence could be
+        // taken. The write has not run: the whole attempt runs again within the refresh wait.
+        return Err(ApiError::busy("authorization snapshot unavailable").into());
+    }
+    request_state.engine = state.engine.with_user_authorization(evidence);
     let request_call = Call {
         state: &request_state,
         ctx,

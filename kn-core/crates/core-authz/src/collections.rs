@@ -185,7 +185,7 @@ async fn define_once(state: AuthzState, head: RequestHead, slug: String, bytes: 
     };
     let allowed = if let Some(authorization) = &state.authorization {
         let evidence = crate::records::verified_evidence(authorization, &caller.principal)
-            .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
+            .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
         decided(
             authorization,
             &caller.principal,
@@ -294,7 +294,7 @@ async fn definition_once(
     };
     if let Some(authorization) = &state.authorization {
         let evidence = crate::records::verified_evidence(authorization, &caller.principal)
-            .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
+            .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
         decided(
             authorization,
             &caller.principal,
@@ -537,7 +537,7 @@ async fn definitions_once(
     };
     if let Some(authorization) = &state.authorization {
         let evidence = crate::records::verified_evidence(authorization, &caller.principal)
-            .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
+            .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
         decided(
             authorization,
             &caller.principal,

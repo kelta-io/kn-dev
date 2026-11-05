@@ -409,6 +409,10 @@ impl Gate for RecordGate {
         verified_evidence(self.authorization.as_ref()?, principal)
     }
 
+    fn authorization_converging(&self, caller: &RecordCaller) -> bool {
+        matches!(caller, RecordCaller::User(principal) if principal.status == ACTIVE) && self.authorization.is_some()
+    }
+
     fn actor(&self, caller: &RecordCaller) -> Option<Actor> {
         match caller {
             RecordCaller::User(principal) => Some(Actor::User {
@@ -603,7 +607,10 @@ impl AccessHook for CedarPermission {
                 return Ok(());
             };
             let operation = operation(access);
-            let denied = || WriteError::Forbidden(forbidden_detail(operation.action(), context.collection.name()));
+            let deny = |reason: &'static str| {
+                tracing::warn!(reason, collection = context.collection.name(), "write denied");
+                WriteError::Forbidden(forbidden_detail(operation.action(), context.collection.name()))
+            };
             let converging = || WriteError::Unavailable {
                 code: "DATABASE_BUSY",
                 detail: "Authorization is converging; retry shortly".into(),
@@ -614,9 +621,9 @@ impl AccessHook for CedarPermission {
             let evidence = context
                 .user_authorization
                 .and_then(trusted_evidence)
-                .ok_or_else(denied)?;
+                .ok_or_else(|| deny("no-evidence"))?;
             if evidence.tenant != *tenant_id || evidence.user != *user_id || tx.tenant() != Some(*tenant_id) {
-                return Err(denied());
+                return Err(deny("evidence-mismatch"));
             }
             let stamp = evidence.version;
             // The collection and the caller's authorization were resolved at different
@@ -629,12 +636,12 @@ impl AccessHook for CedarPermission {
                 return Err(converging());
             }
             let Tx::Tenant(tx) = tx else {
-                return Err(denied());
+                return Err(deny("not-tenant-tx"));
             };
             let principal = principal::read(tx, *user_id, evidence.platform_admin)
                 .await
                 .map_err(WriteError::Database)?
-                .ok_or_else(denied)?;
+                .ok_or_else(|| deny("principal-missing"))?;
             let action = match access {
                 Access::Create => crate::access::Action::Create,
                 Access::Update => crate::access::Action::Edit,
@@ -642,7 +649,7 @@ impl AccessHook for CedarPermission {
             };
             match self.0.decision(&principal, stamp, context.collection, action) {
                 Some(true) => Ok(()),
-                Some(false) => Err(denied()),
+                Some(false) => Err(deny("policy")),
                 None => Err(converging()),
             }
         })

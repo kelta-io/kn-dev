@@ -401,12 +401,24 @@ impl Compiled {
         action: Action,
     ) -> Result<Option<(Request, Entities)>, Refused> {
         let Some(profile) = principal.profile_id else {
+            tracing::debug!(reason = "no-profile", "authorization request not built; denied");
             return Ok(None);
         };
         if principal.tenant_id != self.tenant || principal.status != "ACTIVE" || !self.profiles.contains(&profile) {
+            tracing::debug!(
+                reason = "principal-not-in-bundle",
+                same_tenant = principal.tenant_id == self.tenant,
+                active = principal.status == "ACTIVE",
+                profile_known = self.profiles.contains(&profile),
+                "authorization request not built; denied"
+            );
             return Ok(None);
         }
         let Some(kind) = self.resources.get(&collection) else {
+            tracing::debug!(
+                reason = "collection-not-in-bundle",
+                "authorization request not built; denied"
+            );
             return Ok(None);
         };
         let user_uid = uid("User", principal.user_id)?;
