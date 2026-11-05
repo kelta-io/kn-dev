@@ -23,6 +23,11 @@ use crate::principal::Principal;
 pub const AUTHZ_GENERATIONS: &str = "authz-generations";
 /// JSON's exact integer revision bound.
 pub const MAX_GENERATION: u64 = 9_007_199_254_740_991;
+/// A failed reload of one tenant is retried alone this many times, backing off from
+/// [`RETRY_FIRST`] to [`RETRY_LAST`], before the whole follower resynchronizes.
+const RETRY_ATTEMPTS: u32 = 10;
+const RETRY_FIRST: Duration = Duration::from_millis(250);
+const RETRY_LAST: Duration = Duration::from_secs(4);
 /// Every compiler input followed by the edge, with tenant lifecycle changes.
 pub const INPUT_NAMES: [&str; 10] = [
     AUTHZ_GENERATIONS,
@@ -256,6 +261,8 @@ pub struct TenantPolicies {
     heads: std::sync::Mutex<std::collections::HashMap<Uuid, (std::time::Instant, u64)>>,
     /// Tenants whose confirmed-behind reload is running: one at a time.
     confirming: std::sync::Mutex<std::collections::HashSet<Uuid>>,
+    /// Tenants whose failed reload is being retried alone ([`Self::apply_isolated`]).
+    retrying: std::sync::Mutex<std::collections::HashSet<Uuid>>,
     #[cfg(any(test, feature = "testing"))]
     test_connected: std::sync::atomic::AtomicBool,
 }
@@ -276,6 +283,7 @@ impl TenantPolicies {
             changed: tokio::sync::Notify::new(),
             heads: std::sync::Mutex::new(std::collections::HashMap::new()),
             confirming: std::sync::Mutex::new(std::collections::HashSet::new()),
+            retrying: std::sync::Mutex::new(std::collections::HashSet::new()),
             #[cfg(any(test, feature = "testing"))]
             test_connected: std::sync::atomic::AtomicBool::new(false),
         }
@@ -536,6 +544,86 @@ impl TenantPolicies {
             Ok(_) | Err(CallError::NotFound) => Ok(()),
             Err(error) => Err(error),
         }
+    }
+
+    /// [`Self::apply`] for the config dispatcher. A reload that fails for one tenant while the
+    /// follower is still connected and ready leaves that tenant closed (it is, since the failure)
+    /// and retries it alone, instead of failing the delivery: a failed delivery recreates the config
+    /// consumer and reloads every tenant, which closes the whole replica for seconds and, under a
+    /// stream of events, again and again. Anything else, and a tenant that stays unreachable
+    /// through every retry, fails as before.
+    pub async fn apply_isolated(self: &Arc<Self>, delivery: &ConfigDelivery) -> Result<(), CallError> {
+        let Some((tenant, _)) = (if delivery.is_reloaded() {
+            None
+        } else {
+            target(delivery).ok().flatten()
+        }) else {
+            return self.apply(delivery).await;
+        };
+        match self.apply(delivery).await {
+            Err(error) if self.connected() && self.is_ready() => {
+                tracing::warn!(%tenant, %error, "tenant policy reload failed; retrying this tenant alone");
+                self.retry_alone(tenant);
+                Ok(())
+            }
+            other => other,
+        }
+    }
+
+    fn is_ready(&self) -> bool {
+        self.state.read().is_ok_and(|state| state.ready)
+    }
+
+    /// One retry task per tenant: it backs off, stops as soon as the tenant needs no refresh or
+    /// the follower is no longer ready (a resynchronization then owns it), and gives up into the
+    /// whole-follower resynchronization after [`RETRY_ATTEMPTS`].
+    fn retry_alone(self: &Arc<Self>, tenant: Uuid) {
+        if !self.retrying.lock().is_ok_and(|mut set| set.insert(tenant)) {
+            return;
+        }
+        let this = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut delay = RETRY_FIRST;
+            for _ in 0..RETRY_ATTEMPTS {
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(RETRY_LAST);
+                if !this.connected() || !this.is_ready() || !this.refresh_pending_entry(tenant) {
+                    this.finish_retry(tenant);
+                    return;
+                }
+                match this.core.tenant(tenant).await {
+                    Ok(row) if row.is_routable() => {
+                        if this.reload(tenant).await.is_ok() {
+                            this.finish_retry(tenant);
+                            return;
+                        }
+                    }
+                    Ok(_) | Err(CallError::NotFound) => {
+                        this.finish_retry(tenant);
+                        return;
+                    }
+                    Err(_) => {}
+                }
+            }
+            this.finish_retry(tenant);
+            this.follower_lost();
+        });
+    }
+
+    fn finish_retry(&self, tenant: Uuid) {
+        if let Ok(mut set) = self.retrying.lock() {
+            set.remove(&tenant);
+        }
+    }
+
+    /// The entry is closed or behind its watermark (as [`Self::refresh_pending`], without the
+    /// transport and readiness conditions the retry checks itself).
+    fn refresh_pending_entry(&self, tenant: Uuid) -> bool {
+        self.state.read().is_ok_and(|state| {
+            state.tenants.get(&tenant).is_some_and(|entry| {
+                !entry.usable || entry.compiled.as_ref().is_none_or(|doc| doc.generation < entry.minimum)
+            })
+        })
     }
 
     /// True while the tenant's snapshot is closed only because a refresh is pending: the transport
@@ -1141,6 +1229,50 @@ mod tests {
         assert_eq!(fixture.check(), Ok(()));
         fixture.policies.invalidate(fixture.tenant, 0).unwrap();
         assert!(fixture.check().is_err());
+    }
+
+    fn tenant_event(tenant: Uuid) -> ConfigDelivery {
+        kn_nats::testing::config_delivery("tenants", None, tenant, kn_nats::config::ConfigChange::Updated)
+    }
+
+    #[tokio::test]
+    async fn one_tenants_failed_reload_is_retried_alone_and_does_not_fail_the_delivery() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        assert_eq!(fixture.check(), Ok(()));
+        // The tenant's refresh fails while the follower stays connected and ready.
+        fixture.core.fail_endpoint("tenant-policies", true);
+        fixture.policies.invalidate(fixture.tenant, 0).unwrap();
+        assert_eq!(
+            fixture.policies.apply_isolated(&tenant_event(fixture.tenant)).await,
+            Ok(())
+        );
+        assert!(fixture.policies.is_ready(), "no whole-follower resynchronization");
+        assert!(fixture.check().is_err(), "the failed tenant stays closed");
+        // Core recovers: the tenant's own retry reopens it without another event.
+        fixture.core.fail_endpoint("tenant-policies", false);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while fixture.check().is_err() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the tenant reopens by its own retry");
+        assert!(fixture.policies.is_ready());
+    }
+
+    #[tokio::test]
+    async fn a_disconnected_follower_still_fails_the_delivery() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.set_test_connected(false);
+        assert!(
+            fixture
+                .policies
+                .apply_isolated(&tenant_event(fixture.tenant))
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

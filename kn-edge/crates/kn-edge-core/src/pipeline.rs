@@ -712,7 +712,7 @@ impl Edge {
                 async move {
                     // Platform policy handler owns the one full reload after every pre-close.
                     if !delivery.is_reloaded() {
-                        edge.inner.tenant_policies.apply(&delivery).await?;
+                        edge.inner.tenant_policies.apply_isolated(&delivery).await?;
                     }
                     Ok(())
                 }
