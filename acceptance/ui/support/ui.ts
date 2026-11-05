@@ -624,7 +624,11 @@ export const test = base.extend<{ data: DataFactory; _authSecrets: void }>({
     try { await use(); } finally {
       const results = await Promise.allSettled([...authCaptures].map(capture => capture.finish()));
       authCaptures.clear();
-      if (results.some(result => result.status === 'rejected')) throw new Error('authentication secret capture incomplete');
+      const rejected = results.flatMap(result => (result.status === 'rejected' ? [result.reason as { reasons?: string[] }] : []));
+      if (rejected.length > 0) {
+        const reasons = [...new Set(rejected.flatMap(failure => failure.reasons ?? ['unknown']))];
+        throw new Error(`authentication secret capture incomplete (${reasons.join(', ')})`);
+      }
     }
   }, { auto: true }],
   data: async ({ request }, use) => {
