@@ -35,6 +35,32 @@ paths:
               schema: { $ref: '../../schemas/internal/tenancy-tenant.v1.schema.json#/$defs/list' }
         '401':
           description: A missing or wrong internal token.
+  /internal/tenants/by-slug/{slug}:
+    get:
+      operationId: getInternalTenantBySlug
+      summary: One tenant by slug, any status.
+      description: |
+        Caller: kn-edge, once before it answers `404` for a slug its registry does not know
+        (P2/14 read-your-writes: a tenant created through another replica is routable at once).
+        The same document as `getInternalTenant`, read from the `tenant` table in a `PlatformTx`.
+        The edge caches an unknown answer for at most 100 ms.
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The tenant.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/tenancy-tenant.v1.schema.json' }
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No such tenant.
   /internal/tenants/{id}:
     get:
       operationId: getInternalTenant
