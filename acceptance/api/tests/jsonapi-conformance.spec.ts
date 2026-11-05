@@ -484,10 +484,14 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
           expectRefusal(answer, 400, context);
         }
 
-        // C9: a create of the wrong type is 409 and changes nothing.
+        // C9: a create of the wrong type is 409 and changes nothing. The probe asks about the
+        // document, not about who may create: the declared member holds READ only on the owned
+        // fixture, and a caller without create permission is refused (403) before the type is
+        // looked at, so the admin, who may create, sends it.
         if (op.method === 'POST' && op.success === 201) {
+          const writer = op.caller === 'member' ? admin : client;
           const body = JSON.stringify({ data: { type: WRONG_TYPE, attributes: {} } });
-          expectRefusal(await send(request, client, 'POST', url, { Accept: JSON_API, 'Content-Type': JSON_API }, body), 409, context, undefined, 'TYPE_CONFLICT');
+          expectRefusal(await send(request, writer, 'POST', url, { Accept: JSON_API, 'Content-Type': JSON_API }, body), 409, context, undefined, 'TYPE_CONFLICT');
         }
 
         // C10: an update whose type or id differs from the URL is 409; one without id is 400.
