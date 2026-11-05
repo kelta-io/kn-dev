@@ -733,3 +733,89 @@ async fn waiters_on_one_head_do_not_starve_the_rebuild(pool: PgPoolOptions, conn
         assert!(waiter.await.unwrap(), "every waiter sees the published bundle");
     }
 }
+
+/// A tenant whose build is superseded by a newer event while the follower resynchronizes must not
+/// fail the resynchronization: failing it restarts the consumer and the whole reload, which under
+/// a stream of events never completes (spec p2/14 → the convergence window).
+#[sqlx::test(migrations = false)]
+async fn a_resynchronization_survives_a_build_superseded_by_a_newer_event(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use std::time::Duration;
+    let h = Harness::new(pool, connect).await;
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    let scope = h.scope(&h.b).await;
+    let tenant = scope.id();
+    let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let (replica, fired) = (Arc::clone(&replica), Arc::clone(&fired));
+        replica.clone().on_build(move |built| {
+            // The first build of `tenant` is overtaken by an event, as observe() would close it.
+            if built == tenant && !fired.swap(true, Ordering::SeqCst) {
+                replica.invalidate(tenant, core_authz::snapshot::Generation::default());
+            }
+        });
+    }
+    replica
+        .load_all()
+        .await
+        .expect("a superseded tenant does not fail the resynchronization");
+    assert!(fired.load(Ordering::SeqCst), "the build was superseded once");
+    assert!(
+        replica.settled(tenant, Duration::ZERO).await,
+        "and rebuilt by the resynchronization"
+    );
+    let other = h.scope(&h.a).await.id();
+    assert!(
+        replica.settled(other, Duration::ZERO).await,
+        "every other tenant is open too"
+    );
+}
+
+/// An event observed while the resynchronization runs closes a tenant the loop has already
+/// passed. The final sweep rebuilds it, so the resynchronization ends with every tenant open.
+#[sqlx::test(migrations = false)]
+async fn a_tenant_closed_after_its_rebuild_is_swept_before_the_resynchronization_ends(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    use std::time::Duration;
+    let h = Harness::new(pool, connect).await;
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    let first = Arc::new(std::sync::Mutex::new(None::<TenantId>));
+    let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let (replica, first, fired) = (Arc::clone(&replica), Arc::clone(&first), Arc::clone(&fired));
+        replica.clone().on_build(move |built| {
+            let mut first = first.lock().unwrap();
+            match *first {
+                None => *first = Some(built),
+                // The second tenant's build starts: an event for the first, already published.
+                Some(earlier) if earlier != built && !fired.swap(true, Ordering::SeqCst) => {
+                    replica.invalidate(earlier, core_authz::snapshot::Generation::default());
+                }
+                Some(_) => {}
+            }
+        });
+    }
+    replica.load_all().await.unwrap();
+    assert!(
+        fired.load(Ordering::SeqCst),
+        "an event closed a published tenant mid-loop"
+    );
+    for scope in [h.scope(&h.a).await, h.scope(&h.b).await] {
+        assert!(
+            replica.settled(scope.id(), Duration::ZERO).await,
+            "the final sweep reopened every tenant"
+        );
+    }
+}

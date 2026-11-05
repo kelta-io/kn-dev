@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::access::Action;
 use crate::compiler::{Compiled, Input, Refused};
-use crate::snapshot::{Generation, MetadataVersion, Snapshots};
+use crate::snapshot::{Generation, MetadataVersion, RecoveryTicket, Snapshots};
 use crate::tenant_edge::PolicyDocument;
 
 #[derive(Debug)]
@@ -33,8 +33,32 @@ pub struct TenantAuthorization {
     registry: SystemCollectionRegistry,
     snapshots: Snapshots<Bundle>,
     deliveries: kn_nats::config::ConfigRegistry<()>,
+    /// True while [`Self::load_all`] runs: a delivery that finds the follower closed then leaves
+    /// its tenant to the resynchronization's final sweep instead of failing.
+    resyncing: std::sync::atomic::AtomicBool,
+    /// Test seam: called once per tenant build, after its ticket and before its inputs load, so
+    /// a test can supersede the build the way a config event would.
+    #[cfg(any(test, feature = "testing"))]
+    mid_build: std::sync::Mutex<Option<BuildHook>>,
     #[cfg(any(test, feature = "testing"))]
     full_builds: std::sync::Mutex<BTreeMap<TenantId, u64>>,
+}
+
+/// A tenant superseded during a resynchronization is built again this many times, and the final
+/// sweep of still-closed tenants runs this many passes, before the newer observations own them.
+const RESYNC_ATTEMPTS: u32 = 3;
+const RESYNC_SWEEPS: u32 = 3;
+
+/// The test seam of [`TenantAuthorization::on_build`].
+#[cfg(any(test, feature = "testing"))]
+#[derive(Clone)]
+struct BuildHook(std::sync::Arc<dyn Fn(TenantId) + Send + Sync>);
+
+#[cfg(any(test, feature = "testing"))]
+impl std::fmt::Debug for BuildHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BuildHook")
+    }
 }
 
 fn refused(error: impl std::fmt::Display) -> Refused {
@@ -50,6 +74,9 @@ impl TenantAuthorization {
             registry,
             snapshots: Snapshots::default(),
             deliveries: kn_nats::config::ConfigRegistry::new(()),
+            resyncing: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(any(test, feature = "testing"))]
+            mid_build: Default::default(),
             #[cfg(any(test, feature = "testing"))]
             full_builds: Default::default(),
         }
@@ -60,6 +87,14 @@ impl TenantAuthorization {
     #[cfg(any(test, feature = "testing"))]
     pub fn publication_count(&self, tenant: TenantId) -> Option<u64> {
         self.snapshots.publication_count(tenant)
+    }
+
+    /// Installs the seam called once per tenant build, before its inputs load (tests only).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn on_build(&self, hook: impl Fn(TenantId) + Send + Sync + 'static) {
+        if let Ok(mut slot) = self.mid_build.lock() {
+            *slot = Some(BuildHook(std::sync::Arc::new(hook)));
+        }
     }
 
     /// Actual full SQL-load/compiler attempts; revalidation never increments this.
@@ -182,7 +217,19 @@ impl TenantAuthorization {
 
     /// Startup/full resynchronization reads the authoritative tenant list, including each
     /// tenant's current scope. It never publishes a partial tenant bundle.
+    ///
+    /// A tenant whose build is superseded by a newer observation does not fail the
+    /// resynchronization: that observation's own handler rebuilds it, and the final sweep rebuilds
+    /// any tenant still closed when the loop ends. Failing it instead would restart the consumer
+    /// and the whole resynchronization, which under a stream of events never completes.
     pub async fn load_all(&self) -> Result<(), Refused> {
+        self.resyncing.store(true, std::sync::atomic::Ordering::SeqCst);
+        let outcome = self.resynchronize().await;
+        self.resyncing.store(false, std::sync::atomic::Ordering::SeqCst);
+        outcome
+    }
+
+    async fn resynchronize(&self) -> Result<(), Refused> {
         self.follower_lost();
         let ticket = self
             .snapshots
@@ -197,17 +244,51 @@ impl TenantAuthorization {
         if !self.nats.is_connected() || !self.snapshots.resume(ticket) {
             return Err(refused("authorization transport changed during resynchronization"));
         }
-        for tenant in tenants {
+        for tenant in &tenants {
             if !tenant.is_routable() {
                 self.invalidate(tenant.id, Generation::default());
                 continue;
             }
-            if !self.rebuild(&tenant.scope()).await? && tenant.is_routable() {
+            self.rebuild_resynchronized(&tenant.scope(), ticket).await?;
+        }
+        // An event observed during the loop closed a tenant the loop had already passed.
+        for _ in 0..RESYNC_SWEEPS {
+            let closed: Vec<_> = tenants
+                .iter()
+                .filter(|tenant| tenant.is_routable() && !self.snapshots.is_usable(tenant.id))
+                .collect();
+            if closed.is_empty() {
+                break;
+            }
+            for tenant in closed {
+                self.rebuild_resynchronized(&tenant.scope(), ticket).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// One tenant of a resynchronization. A build superseded while the recovery epoch still holds
+    /// is tried again a few times and then left to the newer observation's handler; a lost
+    /// follower is the only failure.
+    async fn rebuild_resynchronized(&self, scope: &TenantScope, ticket: RecoveryTicket) -> Result<(), Refused> {
+        for _ in 0..RESYNC_ATTEMPTS {
+            if self.rebuild(scope).await? {
+                return Ok(());
+            }
+            if !self.snapshots.recovery_holds(ticket) {
                 return Err(refused(
                     "authorization publication invalidated during resynchronization",
                 ));
             }
+            let routable = core_tenancy::reads::tenant(&self.db, scope.id())
+                .await
+                .map_err(refused)?
+                .is_some_and(|tenant| tenant.is_routable());
+            if !routable {
+                return Ok(());
+            }
         }
+        tracing::debug!(tenant = %scope.id(), "tenant superseded through a resynchronization; its own delivery rebuilds it");
         Ok(())
     }
 
@@ -248,10 +329,14 @@ impl TenantAuthorization {
 
     async fn rebuild_delivery(&self, scope: &TenantScope) -> Result<bool, Refused> {
         self.invalidate(scope.id(), Generation::default());
-        let ticket = self
-            .snapshots
-            .begin_build(scope.id())
-            .ok_or_else(|| refused("authorization follower unavailable"))?;
+        let Some(ticket) = self.snapshots.begin_build(scope.id()) else {
+            // A resynchronization that has closed the follower rebuilds this tenant in its final
+            // sweep: this delivery's observation already closed it. Otherwise nothing will.
+            if self.resyncing.load(std::sync::atomic::Ordering::SeqCst) {
+                return Ok(false);
+            }
+            return Err(refused("authorization follower unavailable"));
+        };
         let (head, status) = crate::loader::head(&self.db, scope).await?;
         if !status.is_routable() {
             return Ok(false);
@@ -272,6 +357,13 @@ impl TenantAuthorization {
             .snapshots
             .begin_build(scope.id())
             .ok_or_else(|| refused("authorization follower unavailable"))?;
+        #[cfg(any(test, feature = "testing"))]
+        {
+            let hook = self.mid_build.lock().ok().and_then(|slot| slot.clone());
+            if let Some(BuildHook(hook)) = hook {
+                hook(scope.id());
+            }
+        }
         #[cfg(any(test, feature = "testing"))]
         {
             if let Ok(mut counts) = self.full_builds.lock() {

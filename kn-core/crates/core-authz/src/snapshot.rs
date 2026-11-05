@@ -156,6 +156,20 @@ impl<T> Snapshots<T> {
         true
     }
 
+    /// Whether the follower is still in the recovery epoch `ticket` captured and ready: no loss
+    /// was observed since. A rebuild that fails in such an epoch was superseded by a newer
+    /// observation of its tenant, not by a lost follower.
+    pub fn recovery_holds(&self, ticket: RecoveryTicket) -> bool {
+        self.state
+            .read()
+            .is_ok_and(|state| state.epoch != u64::MAX && state.epoch == ticket.0 && state.follower_ready)
+    }
+
+    /// Whether `tenant` has a usable published bundle.
+    pub fn is_usable(&self, tenant: TenantId) -> bool {
+        self.with_usable(tenant, |_, _| ()).is_some()
+    }
+
     /// Opens compilation after the transport has resynchronized. This never makes old
     /// snapshots usable: each tenant still needs authoritative input and metadata publication.
     pub fn follower_resynchronized(&self) {
