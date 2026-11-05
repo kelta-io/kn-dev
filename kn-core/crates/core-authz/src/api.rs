@@ -149,8 +149,15 @@ impl AuthzState {
     pub(crate) fn for_caller(&self, caller: &Caller) -> Result<Self, ApiError> {
         let mut state = self.clone();
         if let Some(authorization) = &self.authorization {
-            let evidence = crate::records::verified_evidence(authorization, &caller.principal)
-                .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
+            let evidence = crate::records::verified_evidence(authorization, &caller.principal).ok_or_else(|| {
+                // An active caller with no snapshot yet is a replica still converging; any
+                // other status stays a denial.
+                if caller.principal.status == "ACTIVE" {
+                    ApiError::busy(&"authorization snapshot unavailable")
+                } else {
+                    ApiError::forbidden("Authorization unavailable")
+                }
+            })?;
             state.pipeline = self.pipeline.with_user_authorization(Some(evidence));
         }
         Ok(state)

@@ -114,6 +114,7 @@ pub trait Gate: Send + Sync + 'static {
         scope: kn_db::TenantScope,
         _collection: &'a str,
         _resource: Option<&'a str>,
+        _operation: Operation,
     ) -> BoxFuture<'a, Result<WriteTransaction<'a>, ApiError>> {
         Box::pin(async move { Ok((db.begin_tenant(&scope).await.map_err(db_error)?, None)) })
     }
@@ -607,7 +608,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     let (mut tx, prepared_evidence) = if operation.is_write() {
         state
             .gate
-            .begin_write(&state.db, identity, scope, call.name, resource)
+            .begin_write(&state.db, identity, scope, call.name, resource, operation)
             .await?
     } else {
         (state.db.begin_tenant_read(&scope).await.map_err(db_error)?, None)

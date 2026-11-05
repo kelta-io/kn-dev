@@ -149,6 +149,7 @@ impl Gate for RecordGate {
         scope: TenantScope,
         collection: &'a str,
         resource: Option<&'a str>,
+        operation: core_api::records::Operation,
     ) -> BoxFuture<'a, Result<core_api::records::WriteTransaction<'a>, ApiError>> {
         Box::pin(async move {
             if !matches!(
@@ -201,10 +202,7 @@ impl Gate for RecordGate {
                 return Err(ApiError::busy("authorization revision changed"));
             }
             if !allowed {
-                return Err(ApiError::forbidden(
-                    if resource.is_some() { "edit" } else { "create" },
-                    collection,
-                ));
+                return Err(ApiError::forbidden(operation.action(), collection));
             }
             let target = resource.and_then(|s| Uuid::parse_str(s).ok());
             let guarded_existing = target.is_some() || collection != "users";
@@ -606,6 +604,11 @@ impl AccessHook for CedarPermission {
             };
             let operation = operation(access);
             let denied = || WriteError::Forbidden(forbidden_detail(operation.action(), context.collection.name()));
+            let converging = || WriteError::Unavailable {
+                code: "DATABASE_BUSY",
+                detail: "Authorization is converging; retry shortly".into(),
+                retry_after_secs: 1,
+            };
             // The public propagation trait is not itself a trusted constructor. Only the
             // gate's private concrete evidence may carry the verified admin fact.
             let evidence = context
@@ -616,12 +619,14 @@ impl AccessHook for CedarPermission {
                 return Err(denied());
             }
             let stamp = evidence.version;
+            // The collection and the caller's authorization were resolved at different
+            // generations: a replica still converging after a change. Retry, never a denial.
             if context
                 .collection
                 .authorization_version
                 .is_some_and(|resolved| resolved != stamp)
             {
-                return Err(denied());
+                return Err(converging());
             }
             let Tx::Tenant(tx) = tx else {
                 return Err(denied());
@@ -635,10 +640,11 @@ impl AccessHook for CedarPermission {
                 Access::Update => crate::access::Action::Edit,
                 Access::Delete => crate::access::Action::Delete,
             };
-            if !self.0.allowed(&principal, stamp, context.collection, action) {
-                return Err(denied());
+            match self.0.decision(&principal, stamp, context.collection, action) {
+                Some(true) => Ok(()),
+                Some(false) => Err(denied()),
+                None => Err(converging()),
             }
-            Ok(())
         })
     }
 }

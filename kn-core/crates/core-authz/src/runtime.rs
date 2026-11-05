@@ -274,17 +274,25 @@ impl TenantAuthorization {
             generation,
             input_hash: crate::snapshot::InputHash(stamp.input_hash),
         };
-        self.snapshots.with_current(principal.tenant_id, metadata, |bundle| {
-            bundle.metadata.version == stamp
-                && bundle.served.get(collection.name()).is_some_and(|(id, expected)| {
-                    same_metadata(expected, collection)
-                        && if matches!(action, Action::Read) {
-                            bundle.compiled.read_allowed(principal, *id).unwrap_or(false)
-                        } else {
-                            bundle.compiled.allowed(principal, *id, action).unwrap_or(false)
-                        }
+        // A bundle other than the one the collection was resolved against (another generation, a
+        // changed field definition) is a replica still converging, not a denial: `None`, which
+        // callers answer as retryable. Only the compiled decision itself is a stable `false`.
+        self.snapshots
+            .with_current(principal.tenant_id, metadata, |bundle| {
+                if bundle.metadata.version != stamp {
+                    return None;
+                }
+                let (id, expected) = bundle.served.get(collection.name())?;
+                if !same_metadata(expected, collection) {
+                    return None;
+                }
+                Some(if matches!(action, Action::Read) {
+                    bundle.compiled.read_allowed(principal, *id).unwrap_or(false)
+                } else {
+                    bundle.compiled.allowed(principal, *id, action).unwrap_or(false)
                 })
-        })
+            })
+            .flatten()
     }
 
     /// A fail-closed write/metadata predicate; read scopes use decision to preserve temporary

@@ -1080,7 +1080,14 @@ async fn actual_prepared_user_write_rejects_late_footprint_and_rolls_back_prior_
     );
     let identity = gate.identify(&head).await.unwrap();
     let (mut tx, evidence) = gate
-        .begin_write(&h.db, &identity, scope.clone(), "users", Some(&target))
+        .begin_write(
+            &h.db,
+            &identity,
+            scope.clone(),
+            "users",
+            Some(&target),
+            core_api::records::Operation::Update,
+        )
         .await
         .unwrap();
     let pipeline = h.pipeline.with_user_authorization(evidence);
@@ -1253,7 +1260,14 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
     );
     let identity = gate.identify(&head).await.unwrap();
     let (mut tx, evidence) = gate
-        .begin_write(&h.db, &identity, scope.clone(), USERS, None)
+        .begin_write(
+            &h.db,
+            &identity,
+            scope.clone(),
+            USERS,
+            None,
+            core_api::records::Operation::Create,
+        )
         .await
         .unwrap();
     let pipeline = h.pipeline.with_user_authorization(evidence.clone());
