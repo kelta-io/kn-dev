@@ -32,6 +32,9 @@ import {
 import { forSlice } from '../support/slices';
 
 
+/** Grants a module's package adds to the built-in profiles (kn-notify, spec p2/07). */
+const MODULE_GRANTS = ['SEND_EMAIL', 'VIEW_EMAIL_LOG'];
+
 test.describe('profiles', forSlice('p2/04'), () => {
   test('a profile admin creates, renames and deletes a custom profile', async ({ request }) => {
     // R1: name and description; a new profile is not built in
@@ -70,7 +73,10 @@ test.describe('profiles', forSlice('p2/04'), () => {
     for (const [name, granted] of Object.entries(BUILT_IN)) {
       const id = await profileId(request, name);
       const rows = await list(request, admin, 'profile-system-permissions', { profileId: id });
-      expect(rows.map((r) => String(r.attributes.permissionName)).sort(), name).toEqual([...granted].sort());
+      // Core's own grants; a module package adds its grants to System Administrator (kn-notify:
+      // SEND_EMAIL, VIEW_EMAIL_LOG; spec p2/07), which these tests do not list.
+      const core = rows.map((r) => String(r.attributes.permissionName)).filter((p) => !MODULE_GRANTS.includes(p));
+      expect(core.sort(), name).toEqual([...granted].sort());
       for (const row of rows) {
         expect(Object.keys(row.attributes), 'a grant has no `granted` (spec C2)').not.toContain('granted');
       }

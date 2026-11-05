@@ -533,7 +533,14 @@ export async function claimUser(
   registerGeneratedSecret(password);
   const browser = await playwright.request.newContext();
   try {
-    const page = await credentialRequest(reachIssuer(url.toString()), () => browser.get(reachIssuer(url.toString()), { headers: { Accept: 'text/html' }, failOnStatusCode: false }), "GET");
+    const open = () => credentialRequest(reachIssuer(url.toString()), () => browser.get(reachIssuer(url.toString()), { headers: { Accept: 'text/html' }, failOnStatusCode: false }), "GET");
+    // The link was minted by one replica; another may not have the new tenant yet (config
+    // changes broadcast, ROADMAP rule 3), so the page waits for it.
+    let page = await open();
+    for (let attempt = 0; attempt < 40 && page.status() === 404; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      page = await open();
+    }
     expect(page.status(), 'the claim page').toBe(200);
     const html = await page.text();
     const form = [...html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)].find((m) => /name="newPassword"/.test(m[2]));
@@ -641,4 +648,52 @@ export async function removeSettingValue(
   const current = await findSettingValue(request, client, key, scope);
   if (current === null) return null;
   return call(request, client, 'DELETE', `/api/admin/setting-values/${encodeURIComponent(current.id)}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Another tenant's setting values, as the platform admin writes them (spec p2/40 → Settings:
+// `/api/admin/tenants/{id}/setting-values`). A `platform`-exposure setting is hidden from a
+// tenant admin (spec p1/04: `404`), so a limit such a setting holds is set this way.
+// ---------------------------------------------------------------------------------------------
+
+async function tenantValue(
+  request: APIRequestContext,
+  operator: Client,
+  tenantId: string,
+  key: string,
+): Promise<{ id: string; value: unknown } | null> {
+  const result = await call(request, operator, 'GET', `/api/admin/tenants/${encodeURIComponent(tenantId)}/setting-values?filter[key]=${key}`);
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  const row = resourcesOf(result).find((item) => item.attributes.key === key);
+  return row === undefined ? null : { id: row.id, value: row.attributes.value };
+}
+
+/** Stores `value` for `key` at the tenant scope of `tenantId`; the write's result (201 or 200). */
+export async function writeTenantSettingValue(
+  request: APIRequestContext,
+  operator: Client,
+  tenantId: string,
+  key: string,
+  value: unknown,
+): Promise<ApiResult> {
+  const base = `/api/admin/tenants/${encodeURIComponent(tenantId)}/setting-values`;
+  const current = await tenantValue(request, operator, tenantId, key);
+  if (current !== null) {
+    return call(request, operator, 'PATCH', `${base}/${encodeURIComponent(current.id)}`, {
+      data: { type: 'setting-values', id: current.id, attributes: { value } },
+    });
+  }
+  return call(request, operator, 'POST', base, { data: { type: 'setting-values', attributes: { key, scope: 'tenant', value } } });
+}
+
+/** Removes the tenant-scope value of `key` for `tenantId`; null when none is stored. */
+export async function removeTenantSettingValue(
+  request: APIRequestContext,
+  operator: Client,
+  tenantId: string,
+  key: string,
+): Promise<ApiResult | null> {
+  const current = await tenantValue(request, operator, tenantId, key);
+  if (current === null) return null;
+  return call(request, operator, 'DELETE', `/api/admin/tenants/${encodeURIComponent(tenantId)}/setting-values/${encodeURIComponent(current.id)}`);
 }

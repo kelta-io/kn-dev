@@ -171,10 +171,12 @@ interface Fixtures {
   tokenUrl: string | null;
   /** The setting value the fixture stored, so `/api/admin/setting-values/{id}` resolves; null if tenant A had one. */
   settingValueId: string | null;
+  /** Any value tenant A stores (the fixture's, else one already there): what the item paths resolve to. */
+  anySettingValueId: string | null;
   memberReadGrants: string[];
 }
 
-const fixtures: Fixtures = { records: null, accountIds: [], tokenUrl: null, settingValueId: null, memberReadGrants: [] };
+const fixtures: Fixtures = { records: null, accountIds: [], tokenUrl: null, settingValueId: null, anySettingValueId: null, memberReadGrants: [] };
 
 /** A tenant-scope setting the fixture may store at its default when tenant A stores none. */
 const FIXTURE_SETTING = { key: 'users.locale.default', value: 'en_US' } as const;
@@ -189,7 +191,10 @@ async function resolve(request: APIRequestContext, op: Operation): Promise<strin
     if (name === 'slug') value = slugOf(callerOf(op));
     else if (name === 'collection') value = fx?.accounts.name ?? null;
     else if (name === 'id' && path.includes(fx?.accounts.name ?? '\u0000')) value = fixtures.accountIds[0] ?? null;
-    else if (name === 'version') value = '1';
+    else if (name === 'id' && /\/tenants\/[^/]+\/setting-values$/.test(path.slice(0, path.indexOf('{id}') - 1))) {
+      // A platform admin's view of tenant A's values: the one the fixture stored.
+      value = fixtures.anySettingValueId;
+    } else if (name === 'version') value = '1';
     else if (name === 'name') value = fx?.accounts.name ?? null;
     else if (name === 'type') value = 'collections';
     else if (name === 'userId') value = await firstId(request, callerOf(op), '/api/me', requiredMember());
@@ -374,13 +379,17 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
       }
       const values = await send(request, admin, 'GET', `${admin.base}/api/admin/setting-values`, { Accept: JSON_API });
       expect(values.status, show(values)).toBe(200);
-      if (Array.isArray((values.body as { data?: unknown } | null)?.data) && (values.body as { data: unknown[] }).data.length === 0) {
-        const stored = await send(request, admin, 'POST', `${admin.base}/api/admin/setting-values`, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify({
+      // The nested item paths serve tenant-scope values only.
+      const stored = ((values.body as { data?: { id?: string; attributes?: { scope?: string } }[] } | null)?.data ?? [])
+        .filter((row) => row.attributes?.scope === 'tenant');
+      if (Array.isArray((values.body as { data?: unknown } | null)?.data) && stored.length === 0) {
+        const made = await send(request, admin, 'POST', `${admin.base}/api/admin/setting-values`, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify({
           data: { type: 'setting-values', attributes: { key: FIXTURE_SETTING.key, scope: 'tenant', value: FIXTURE_SETTING.value } },
         }));
-        expect(stored.status, show(stored)).toBe(201);
-        fixtures.settingValueId = (stored.body as { data?: { id?: string } }).data?.id ?? null;
+        expect(made.status, show(made)).toBe(201);
+        fixtures.settingValueId = (made.body as { data?: { id?: string } }).data?.id ?? null;
       }
+      fixtures.anySettingValueId = fixtures.settingValueId ?? stored[0]?.id ?? null;
     });
 
     test.afterAll(async ({ request }) => {
