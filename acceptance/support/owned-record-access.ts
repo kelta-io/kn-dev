@@ -41,6 +41,19 @@ async function fresh(call: FixtureCall, settle: FixtureSettle, path: string): Pr
   return result;
 }
 
+/**
+ * A `503` is the platform saying the attempt rolled back while a replica converges after a
+ * metadata change, and to retry. A fixture write waits it out as its reads do.
+ */
+async function whileBusy(call: FixtureCall, settle: FixtureSettle, method: 'POST' | 'DELETE', path: string, body?: Record<string, unknown>): Promise<FixtureReply> {
+  let result: FixtureReply = {status: 503, body: null};
+  await settle(`${method} ${path}`, async () => {
+    result = await call(method, path, body);
+    return result.status !== 503;
+  });
+  return result;
+}
+
 /** No reads or writes in P1 or without explicit opt-in. Never guesses a profile/tenant UUID. */
 export async function grantOwnedRecordAccess(
   call: FixtureCall,
@@ -60,7 +73,7 @@ export async function grantOwnedRecordAccess(
   resource(await fresh(call, settle, `/api/profiles/${encodeURIComponent(profile)}`), 'profiles', profile);
   const owned = resource(await fresh(call, settle, `/api/collections/${encodeURIComponent(collectionId)}`), 'collections', collectionId);
   if (!object(owned.attributes) || owned.attributes.name !== collectionName) throw new Error('fixture collection name binding differs');
-  const created = await call('POST', '/api/profile-object-permissions', {data: {
+  const created = await whileBusy(call, settle, 'POST', '/api/profile-object-permissions', {data: {
     type: 'profile-object-permissions', attributes: flags, relationships: {
       profileId: {data: {type: 'profiles', id: profile}},
       collectionId: {data: {type: 'collections', id: collectionId}},
@@ -89,7 +102,7 @@ export async function grantOwnedRecordAccess(
 /** Delete the exact created grant before its collection; wait only for metadata admission. */
 export async function releaseOwnedRecordAccess(call: FixtureCall, settle: FixtureSettle, id: string): Promise<void> {
   resource(await fresh(call, settle, '/api/me'), 'principals');
-  const deleted = await call('DELETE', `/api/profile-object-permissions/${encodeURIComponent(id)}`);
+  const deleted = await whileBusy(call, settle, 'DELETE', `/api/profile-object-permissions/${encodeURIComponent(id)}`);
   if (deleted.status === 404) {
     const absent = await fresh(call, settle, `/api/profile-object-permissions/${encodeURIComponent(id)}`);
     if (absent.status !== 404) throw new Error('fixture grant cleanup absence not confirmed');

@@ -589,8 +589,16 @@ export class DataFactory {
     }
     for (const id of this.collections.splice(0).reverse()) {
       if (sliceBuilt('p2/14')) await awaitFixtureMetadata((method, path, body) => api(this.request, method, path, body), eventually);
-      const removed = await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
-      if (sliceBuilt('p2/14')) expect([204, 404], 'owned collection cleanup').toContain(removed.status);
+      let removed = await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+      if (sliceBuilt('p2/14')) {
+        // A 503 rolled the attempt back while a replica converges: delete again, as the reads do.
+        await eventually(`owned collection cleanup ${id}`, async () => {
+          if (removed.status !== 503) return true;
+          removed = await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+          return removed.status !== 503;
+        });
+        expect([204, 404], 'owned collection cleanup').toContain(removed.status);
+      }
     }
     for (const id of this.globalPicklists.splice(0).reverse()) {
       if (sliceBuilt('p2/14')) await awaitFixtureMetadata((method, path, body) => api(this.request, method, path, body), eventually);
