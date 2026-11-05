@@ -39,7 +39,7 @@ listing `p2/08`. The tag keeps them out of the Phase 1 gate by rule
 | `support/config.ts` | the read API, the vendored schemas compiled with ajv 2020 and the `x-kn-` vocabulary, the canonical layout check, R30, the walker | — |
 | `support/collection-schemas.ts` | (spec p2/10) the definitions read, canonical compact and `schemaHash`, the record form a schema implies and its comparison with a served record, a schema-only sample value, the suite's two `acc_p210_…` collections (references written as relationships, spec p2/40) | — |
 | `support/builders.ts` | one builder per writable config type, and the two-collection fixture of the graph and guard cases | — |
-| `schemas/` | kn-protocol's `schemas/config/config-type-schema.v1.schema.json` and `config-graph.v1.schema.json` (at `1833a4b`, kn-protocol#41), `schemas/jsonapi/document.schema.json` and `error-document.schema.json` (as `jsonapi-*.schema.json`, at `1833a4b`) and `schemas/metadata/collection-type-schema.v1.schema.json` (at `2b78014`) | — |
+| `schemas/` | kn-protocol's `schemas/config/config-type-schema.v1.schema.json` and `config-graph.v1.schema.json` (config-type-schema at kn-protocol `c33993e`, config-graph at `1833a4b`, kn-protocol#41), `schemas/jsonapi/document.schema.json` and `error-document.schema.json` (as `jsonapi-*.schema.json`, at `1833a4b`) and `schemas/metadata/collection-type-schema.v1.schema.json` (at `2b78014`) | — |
 
 The suite checks the canonical layout and key order of each schema, not its number formatting:
 kn-core's unit test reproduces the exact bytes (kn-protocol `schemas/config/canonical-vectors.json`).
