@@ -12,7 +12,7 @@ import { newCapturedContext } from '../../support/ui';
  */
 import type { Browser, Page, Response } from '@playwright/test';
 
-import { cspHash, directive, firstModuleScript, inlineScripts, watchCsp } from '../../support/csp';
+import { cspHash, directive, firstModuleScript, inlineScripts, shellScriptSrc, watchCsp } from '../../support/csp';
 import {
   END_USER_JS_BUDGET,
   MEMBER_DENIED_PATHS,
@@ -282,7 +282,7 @@ test.describe('Setup MFE (CSP)', forSlice('p2/09a'), () => {
       const headers = reply.headers();
       const csp = headers['content-security-policy'] ?? '';
       // C4: 'self' plus the hash the edge filled in from the shell's Kn-Script-Hashes (D3).
-      expect(directive(csp, 'script-src'), path).toEqual(["'self'", cspHash(scripts[0]?.text ?? '')]);
+      expect(directive(csp, 'script-src'), path).toEqual(shellScriptSrc([cspHash(scripts[0]?.text ?? '')]));
       expect(csp, path).not.toContain('{scriptHashes}');
       expect(csp, path).not.toContain('unsafe-inline');
       // C5: the edge removes every Kn-* header of an upstream response.

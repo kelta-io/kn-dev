@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
+import { sliceBuilt } from './slices';
 
 /** Collects CSP violations (the event and the console) from the next navigation on. */
 export async function watchCsp(page: Page): Promise<() => Promise<string[]>> {
@@ -70,4 +71,13 @@ export function firstModuleScript(html: string): number {
 /** The CSP hash source of an inline script's text: `'sha256-<base64>'`. */
 export function cspHash(text: string): string {
   return `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`;
+}
+
+/**
+ * The sources of a shell page's `script-src`: `'self'`, from p2/16 the narrow
+ * `'wasm-unsafe-eval'` the same-origin formula engine needs (kn-edge docs/operations.md), then
+ * the hash of each inline script the shell sent.
+ */
+export function shellScriptSrc(hashes: readonly string[]): string[] {
+  return ["'self'", ...(sliceBuilt('p2/16') ? ["'wasm-unsafe-eval'"] : []), ...hashes];
 }
