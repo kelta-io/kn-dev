@@ -147,6 +147,44 @@ users never bypass read-only, protected-record or other metadata guards.
   budget, which is unchanged; the budget is not raised to hide stale grants. A reload that
   fails leaves the tenant closed until the next event, so such requests answer `503` after the
   wait, not `403`.
+- **Read-your-writes across replicas (2026-11-05, local milestone run on two replicas).** The
+  convergence window above covers a refresh the replica already knows is pending. A write made
+  through replica A and followed at once by a request through replica B reaches B before B's
+  config event does: B's edge holds a usable, older snapshot and answers `403 Access denied`
+  for the collection or grant just created, and B's core decides on an older bundle (`403`, or
+  `503` after the previous amendment). The platform's guarantee is therefore: **a request is
+  decided on authorization at least as new as the last durable change the database holds for its
+  tenant when the request is served**, on every replica, with no client cooperation (no cookie,
+  header or token).
+  - *Core.* Every authenticated request already opens a tenant transaction to read the principal.
+    The same transaction reads the tenant's durable head, `authz_revision.revision` (one more
+    statement in the same round trip batch; no new connection). When the head is above the
+    installed bundle's generation, core closes the bundle to that minimum (the same call a
+    config event makes) and waits for the matching publication, for at most
+    `api.authz-refresh-wait-ms` (integer 0–10000, default 5000, `0` answers at once), then
+    decides on the published bundle; on expiry `503 DATABASE_BUSY` with `Retry-After`, never `403`.
+    A head at or below the installed generation costs nothing more.
+  - *Edge.* A route check that would answer **deny** for an authenticated principal of a known
+    tenant, on a snapshot that is usable and current by the rules above, confirms the snapshot is
+    not behind first: one call `GET /internal/tenants/{id}/authz-head` (internal token, the edge's
+    existing 2 s internal timeout) answers `{"generation": n}`, the durable head. When `n` is above
+    the snapshot's installed generation the edge treats it as a pending refresh with minimum `n`:
+    it waits for the publication (the same `edge.tenant-policies.refresh-wait-ms`), runs the
+    unchanged check once on the published snapshot and answers that result (`503 SERVICE_UNAVAILABLE`
+    with `Retry-After: 1` on expiry). When `n` is not above it, the deny stands, at once. Only
+    the deny path asks: an allow is unchanged (a revoke is bounded by the broadcast rules above,
+    which this does not loosen), and a failed or timed-out head call leaves the deny as it was
+    (`403`): the check never turns into an allow by any path except a newer published snapshot
+    run through the unchanged evaluation. Head answers are shared per tenant for at most 100 ms,
+    so a flood of denies costs the core at most ten calls a second per tenant per replica.
+  - *Unknown tenant.* A request for a slug the edge's tenant registry does not know asks core once
+    (`GET /internal/tenants/by-slug/{slug}`, the same internal token and timeout) before the `404`;
+    a tenant created through another replica is routable at once. An unknown slug core also does
+    not know keeps `404`, cached as unknown for at most 100 ms.
+  - Test map: a collection, a field, a profile grant and a tenant created through one replica are
+    readable and writable through the other on the first request (acceptance, two replicas);
+    unit tests: the head above the bundle waits for the publication, the head at the bundle
+    costs no wait, a head call that fails keeps `403`, a deny at the head is instant.
 
 ### Read/write integration and partial evaluation
 
@@ -347,6 +385,13 @@ Contract-first PR in kn-protocol before service consumption:
   `generation` is the durable committed `authz_revision`, not a compiler/pod counter. The
   request accepts nonnegative `minGeneration`; return 503 until a usable generation at least
   that revision exists. Never public-routed; 404 for an unknown tenant.
+- Internal `GET /internal/tenants/{id}/authz-head` (`openapi/internal/edge.yaml`): `200`
+  `{"generation": n}`, `n` the durable committed `authz_revision` read from the database in the
+  call's own transaction (never a pod counter, never the installed bundle); `401` without
+  `KN_INTERNAL_TOKEN`, `404` for an unknown tenant, `503` when the database is unavailable. Never
+  public-routed.
+- Internal `GET /internal/tenants/by-slug/{slug}`: the tenant's routing document as the tenant
+  feed serves it, `404` for an unknown slug; same authentication; never public-routed.
   Validate tenant/profile/generation explicitly; generated data contains no credentials or record values.
 - Extend `cedar/edge-route.cedarschema` and its strict `kn-routes` copy for authenticated
   tenant/profile binding and snapshot-derived current system grants. Consume the already
