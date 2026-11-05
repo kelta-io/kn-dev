@@ -184,6 +184,14 @@ const FIXTURE_SETTING = { key: 'users.locale.default', value: 'en_US' } as const
 /** `{collection}` → the fixture's accounts; `{id}` after it → an account; the rest by their reads. */
 async function resolve(request: APIRequestContext, op: Operation): Promise<string | null> {
   const fx = fixtures.records;
+  // Versions are kept for records of `config` collections only (kn-core metadata history), so the
+  // history routes are probed on the `collections` row of the owned fixture collection, whose
+  // version 1 is its creation; a user collection's record has none.
+  const history = /^\/api\/\{collection\}\/\{id\}\/(_diff|_history(?:\/\{version\})?)$/.exec(op.path);
+  if (history !== null) {
+    if (fx === null) return null;
+    return `/api/collections/${encodeURIComponent(fx.accounts.id)}/${(history[1] ?? '').replace('{version}', '1')}`;
+  }
   const names = [...op.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1] ?? '');
   let path = op.path;
   for (const name of names) {
@@ -494,12 +502,15 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
           expectRefusal(await send(request, writer, 'POST', url, { Accept: JSON_API, 'Content-Type': JSON_API }, body), 409, context, undefined, 'TYPE_CONFLICT');
         }
 
-        // C10: an update whose type or id differs from the URL is 409; one without id is 400.
+        // C10: an update whose type or id differs from the URL is 409; one without id is 400. As in
+        // C9 the probe asks about the document: a member who holds READ only is refused (403)
+        // before the document is looked at, so the admin sends the updates and the member reads.
         if (op.method === 'PATCH') {
+          const writer = op.caller === 'member' ? admin : client;
           const current = await send(request, client, 'GET', url, { Accept: JSON_API });
           const data = (current.body as { data?: { type?: string; id?: string } } | null)?.data;
           expect(typeof data?.type, `GET ${url}: ${show(current)}`).toBe('string');
-          const patch = (doc: unknown) => send(request, client, 'PATCH', url, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify(doc));
+          const patch = (doc: unknown) => send(request, writer, 'PATCH', url, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify(doc));
           expectRefusal(await patch({ data: { type: WRONG_TYPE, id: data?.id, attributes: {} } }), 409, context, undefined, 'TYPE_CONFLICT');
           expectRefusal(await patch({ data: { type: data?.type, id: 'conformance-other-id', attributes: {} } }), 409, context, undefined, 'ID_CONFLICT');
           expectRefusal(await patch({ data: { type: data?.type, attributes: {} } }), 400, context);

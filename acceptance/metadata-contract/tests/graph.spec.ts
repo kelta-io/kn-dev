@@ -116,7 +116,15 @@ test.describe('the dependency graph', forSlice('p2/08'), () => {
     // server's walk only: the test does not resolve those schemas.
     const underSchemaFrom = (e: Edge): boolean =>
       schemaFromPaths.some((s) => s.from === nodeId(e.from) && (e.path === s.path || e.path.startsWith(`${s.path}/`)));
-    const served = new Map(g.edges.filter((e) => !underSchemaFrom(e)).map((e) => [edgeId(e), e]));
+    // A formula's references are parsed from its expression by the server (spec p2/16): the test
+    // does not parse formulas, so those edges are checked for what they must be, not for a
+    // reference in the content.
+    const underFormula = (e: Edge): boolean => e.path === '/formula/expression' || e.path.startsWith('/formula/');
+    for (const e of g.edges.filter(underFormula)) {
+      expect(e.to.type, `${edgeId(e)}: a formula refers to fields`).toBe('fields');
+      expect(e.missing, `${edgeId(e)}: the referred field exists`).toBe(!nodes.has(nodeId(e.to)));
+    }
+    const served = new Map(g.edges.filter((e) => !underSchemaFrom(e) && !underFormula(e)).map((e) => [edgeId(e), e]));
     expect([...served.keys()].filter((id) => !found.has(id)), 'edges with no reference in the content').toEqual([]);
     expect([...found.keys()].filter((id) => !served.has(id)), 'references with no edge').toEqual([]);
     for (const [id, e] of served) {

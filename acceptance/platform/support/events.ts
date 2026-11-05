@@ -316,11 +316,26 @@ export async function fixtureSettle(description: string, check: () => Promise<bo
   throw new Error(`Timed out waiting for ${description}`);
 }
 
+/**
+ * A fixture write the stack refused with `503` (a replica a previous case restarted is not back,
+ * or the tenant is converging) is sent again for up to READY_TIMEOUT_MS: the refusal came before
+ * the write ran, and a repeat after one that ran fails visibly as a duplicate name.
+ */
+async function whileUnavailable<T extends { readonly status: number }>(send: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  let reply = await send();
+  while (reply.status === 503 && Date.now() < deadline) {
+    await sleep(500);
+    reply = await send();
+  }
+  return reply;
+}
+
 /** `name` defaults to a new unique name; two tenants may each create a fixture of one name. */
 export async function createFixture(request: APIRequestContext, client: Client, name = uniqueName('acc_p105'), recordAccess?: RecordAccess): Promise<Fixture> {
-  const created = await call(request, client, 'POST', '/api/collections', {
+  const created = await whileUnavailable(() => call(request, client, 'POST', '/api/collections', {
     data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, active: true } },
-  });
+  }));
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const id = resourceOf(created).id;
   const recordAccessGrant = await grantOwnedRecordAccess((method, path, body) => call(request, client, method, path, body),
@@ -334,9 +349,9 @@ export async function createFixture(request: APIRequestContext, client: Client, 
   for (const field of fields) {
     // Spec p1/07 Q13: fields are written at /api/fields with collectionId, a relationship (spec
     // p2/40 D6); the child route /api/collections/{id}/fields is Phase 2 (core.query.sub-resources).
-    const added = await call(request, client, 'POST', '/api/fields', {
+    const added = await whileUnavailable(() => call(request, client, 'POST', '/api/fields', {
       data: { type: 'fields', attributes: field, relationships: { collectionId: { data: { type: 'collections', id } } } },
-    });
+    }));
     expect(added.status, `${field.name}: ${JSON.stringify(added.body)}`).toBe(201);
   }
   await waitForFields(request, client, id, fields.map((field) => field.name));
