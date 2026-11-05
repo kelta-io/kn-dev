@@ -45,6 +45,10 @@ import { credentialText, registerGeneratedSecret, credentialRequest } from '../.
  *   SETTLE_MS          optional. How long a change may take to reach every replica and the edge
  *                      (default 2000; spec C11).
  */
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 
 function optional(name: string): string | null {
@@ -134,8 +138,45 @@ export const admin: Client = { label: 'tenant A admin', base: apiBase, token: op
 export const anonymous: Client = { label: 'anonymous', base: apiBase, token: null };
 
 const memberToken = optional('MEMBER_TOKEN');
+// The token is read at each use, not once: see `useMemberToken`.
 export const member: Client | null =
-  memberToken === null ? null : { label: 'tenant A member', base: apiBase, token: memberToken };
+  memberToken === null
+    ? null
+    : {
+        label: 'tenant A member',
+        base: apiBase,
+        get token(): string | null {
+          return handedMemberToken(memberToken) ?? memberToken;
+        },
+      };
+
+/** Where a replacement for this run's member token is kept: keyed by the token it replaces. */
+function memberTokenFile(original: string): string {
+  return join(tmpdir(), `kn-acceptance-member-${createHash('sha256').update(original).digest('hex').slice(0, 16)}`);
+}
+
+function handedMemberToken(original: string): string | null {
+  try {
+    const handed = readFileSync(memberTokenFile(original), 'utf8').trim();
+    return handed === '' ? null : handed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Replaces the member's bearer token for the rest of the run. Deactivating the member (spec R17)
+ * revokes every token minted before, and reactivation restores none: a case that does it hands the
+ * member a new one, so the cases that run after it, in whatever file, still have a member to call
+ * as. Playwright starts a new worker process when a case fails and loads each file in its own
+ * module instance, so the token is kept in a file (mode 0600, named by the token it replaces)
+ * that `member` reads at each use.
+ */
+export function useMemberToken(replacement: string): void {
+  if (member === null || memberToken === null) throw new Error('no tenant A member to give a token to');
+  registerGeneratedSecret(replacement);
+  writeFileSync(memberTokenFile(memberToken), replacement, { mode: 0o600 });
+}
 
 const noApiAccessToken = optional('NO_API_ACCESS_TOKEN');
 export const noApiAccess: Client | null =
