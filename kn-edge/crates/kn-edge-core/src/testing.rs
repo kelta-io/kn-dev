@@ -418,6 +418,8 @@ pub struct FakeCore {
     tenant_calls: AtomicUsize,
     tenant_policy_calls: AtomicUsize,
     pat_calls: AtomicUsize,
+    authz_head_calls: AtomicUsize,
+    authz_heads: Mutex<HashMap<Uuid, u64>>,
 }
 
 impl Default for FakeCore {
@@ -447,6 +449,8 @@ impl Default for FakeCore {
             tenant_calls: AtomicUsize::new(0),
             tenant_policy_calls: AtomicUsize::new(0),
             pat_calls: AtomicUsize::new(0),
+            authz_head_calls: AtomicUsize::new(0),
+            authz_heads: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -620,6 +624,16 @@ impl FakeCore {
         self.tenant_policy_calls.load(Ordering::SeqCst)
     }
 
+    /// What core's `authz-head` answers for `tenant` from now on (none: the call fails).
+    pub fn set_authz_head(&self, tenant: Uuid, generation: u64) {
+        self.authz_heads.lock().unwrap().insert(tenant, generation);
+    }
+
+    /// Calls to `GET /internal/tenants/{id}/authz-head`.
+    pub fn authz_head_calls(&self) -> usize {
+        self.authz_head_calls.load(Ordering::SeqCst)
+    }
+
     pub fn tenant_calls(&self) -> usize {
         self.tenant_calls.load(Ordering::SeqCst)
     }
@@ -670,6 +684,31 @@ impl CoreApi for FakeCore {
         let answer = self
             .down("tenants")
             .and_then(|()| self.state().tenants.get(&id).cloned().ok_or(CallError::NotFound));
+        async move { answer }.boxed()
+    }
+
+    fn tenant_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<TenantDoc, CallError>> {
+        self.tenant_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.down("tenants").and_then(|()| {
+            self.state()
+                .tenants
+                .values()
+                .find(|tenant| tenant.slug == slug)
+                .cloned()
+                .ok_or(CallError::NotFound)
+        });
+        async move { answer }.boxed()
+    }
+
+    fn authz_head(&self, tenant: Uuid) -> BoxFuture<'_, Result<u64, CallError>> {
+        self.authz_head_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self
+            .authz_heads
+            .lock()
+            .unwrap()
+            .get(&tenant)
+            .copied()
+            .ok_or_else(|| CallError::Unavailable("no authz head".into()));
         async move { answer }.boxed()
     }
 

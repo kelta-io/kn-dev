@@ -939,7 +939,12 @@ impl Edge {
             Scope::NotFound => return self.refuse(&answer, &not_found),
             Scope::Tenantless { base, with_root } => (*base, *with_root, None),
             Scope::Tenant { base, slug } => {
-                let Some(tenant) = self.inner.tenants.routable(slug) else {
+                let known = match self.inner.tenants.routable(slug) {
+                    Some(tenant) => Some(tenant),
+                    // Spec p2/14: a tenant created through another replica is routable at once.
+                    None => self.inner.tenants.learn(slug).await,
+                };
+                let Some(tenant) = known else {
                     return self.refuse(&answer, &EdgeError::TenantNotFound(slug.clone()));
                 };
                 if routing::is_reserved_after_slug(&location.rest) {
@@ -1226,28 +1231,72 @@ impl Edge {
             .tenant_policies
             .settled(doc.id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
             .await?;
-        self.inner
-            .principals
-            .authorize(doc.id, token.user, platform, |principal| {
-                // Status freshness and route admission use the same authenticated binding epoch.
-                if token.issued_at < principal.status_changed_at.as_second() {
-                    return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
-                }
-                self.inner
-                    .tenant_policies
-                    .check(&self.inner.policies, route, principal, AMR_OIDC)
-            })
-            .await
-            .map_err(|error| match error {
-                EdgeError::UserNotActive => refused("user-not-active", error),
-                other => other,
-            })?;
+        self.authorize_confirmed(doc.id, token.user, platform, |principal| {
+            // Status freshness and route admission use the same authenticated binding epoch.
+            if token.issued_at < principal.status_changed_at.as_second() {
+                return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
+            }
+            self.inner
+                .tenant_policies
+                .check(&self.inner.policies, route, principal, AMR_OIDC)
+        })
+        .await
+        .map_err(|error| match error {
+            EdgeError::UserNotActive => refused("user-not-active", error),
+            other => other,
+        })?;
         Ok(Some(Verified {
             user: token.user,
             expires_at: token.expires_at,
             jti: token.jti,
             amr: AMR_OIDC,
         }))
+    }
+
+    /// The principal and route check, with spec p2/14's confirm-before-deny: a deny is asked of
+    /// core's durable head first, and a snapshot that is behind it is refreshed and the check is
+    /// run once more on the published one. Any other answer, and a deny at the head, stands.
+    async fn authorize_confirmed(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        platform: &Values,
+        mut check: impl FnMut(&crate::principal::Principal) -> Result<(), EdgeError>,
+    ) -> Result<(), EdgeError> {
+        let wait = platform.millis(settings::TENANT_POLICY_REFRESH_WAIT);
+        let denied = |answer: &Result<(), EdgeError>| {
+            matches!(
+                answer,
+                Err(EdgeError::AccessDenied | EdgeError::InsufficientPermissions(_))
+            )
+        };
+        let mut first = self
+            .inner
+            .principals
+            .authorize(tenant, user, platform, &mut check)
+            .await;
+        // A config event can close the snapshot again between the wait and the check: a deny
+        // taken while a refresh is pending again is not a decision, so wait and decide anew.
+        for _ in 0..8 {
+            if !denied(&first) || !self.inner.tenant_policies.refresh_pending(tenant) {
+                break;
+            }
+            self.inner.tenant_policies.settled(tenant, wait).await?;
+            first = self
+                .inner
+                .principals
+                .authorize(tenant, user, platform, &mut check)
+                .await;
+        }
+        if denied(&first) && self.inner.tenant_policies.confirm_behind(tenant).await {
+            self.inner.tenant_policies.settled(tenant, wait).await?;
+            return self
+                .inner
+                .principals
+                .authorize(tenant, user, platform, &mut check)
+                .await;
+        }
+        first
     }
 
     /// Step 10 for a personal access token (kn-dev spec p2/01 → Edge), then the principal and
@@ -1290,22 +1339,20 @@ impl Edge {
             .tenant_policies
             .settled(tenant.id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
             .await?;
-        self.inner
-            .principals
-            .authorize(tenant.id, doc.user_id, platform, |principal| {
-                self.inner
-                    .tenant_policies
-                    .check(&self.inner.policies, route, principal, AMR_PAT)
-            })
-            .await
-            .map_err(|error| match error {
-                EdgeError::UserNotActive => {
-                    metrics().auth_refused("user-not-active");
-                    audit::auth_refused("user-not-active", &route.id, Some(tenant.id));
-                    error
-                }
-                other => other,
-            })?;
+        self.authorize_confirmed(tenant.id, doc.user_id, platform, |principal| {
+            self.inner
+                .tenant_policies
+                .check(&self.inner.policies, route, principal, AMR_PAT)
+        })
+        .await
+        .map_err(|error| match error {
+            EdgeError::UserNotActive => {
+                metrics().auth_refused("user-not-active");
+                audit::auth_refused("user-not-active", &route.id, Some(tenant.id));
+                error
+            }
+            other => other,
+        })?;
         self.inner.pats.record_use(tenant.id, &sha256);
         Ok(Verified {
             user: doc.user_id,

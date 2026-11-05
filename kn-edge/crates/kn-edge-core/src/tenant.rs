@@ -109,6 +109,8 @@ pub struct Tenants {
     core: Arc<dyn CoreApi>,
     current: Arc<ArcSwapOption<Snapshot>>,
     apply: Arc<tokio::sync::Mutex<()>>,
+    /// Slugs core answered unknown, and when ([`Self::learn`]).
+    unknown: Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
 }
 
 impl std::fmt::Debug for Tenants {
@@ -126,6 +128,7 @@ impl Tenants {
             core,
             current: Arc::new(ArcSwapOption::empty()),
             apply: Arc::new(tokio::sync::Mutex::new(())),
+            unknown: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         }
     }
 
@@ -179,6 +182,42 @@ impl Tenants {
         }
         self.current.store(Some(Arc::new(next)));
         Ok(())
+    }
+
+    /// Spec p2/14 → Read-your-writes across replicas. A slug this registry does not know asks
+    /// core once before the `404`: a tenant created through another replica is routable at once.
+    /// What core does not know is remembered for 100 ms, so unknown slugs cost core at most ten
+    /// calls a second each.
+    pub async fn learn(&self, slug: &str) -> Option<TenantDoc> {
+        const UNKNOWN_FOR: std::time::Duration = std::time::Duration::from_millis(100);
+        if !self.is_loaded() {
+            return None;
+        }
+        if let Ok(unknown) = self.unknown.lock()
+            && unknown.get(slug).is_some_and(|at| at.elapsed() < UNKNOWN_FOR)
+        {
+            return None;
+        }
+        match self.core.tenant_by_slug(slug).await {
+            Ok(tenant) if tenant.is_routable() => {
+                let _apply = self.apply.lock().await;
+                let current = self.current.load_full()?;
+                let mut next = (*current).clone();
+                next.upsert(tenant.clone());
+                self.current.store(Some(Arc::new(next)));
+                Some(tenant)
+            }
+            Ok(_) | Err(CallError::NotFound) => {
+                if let Ok(mut unknown) = self.unknown.lock() {
+                    unknown.retain(|_, at| at.elapsed() < UNKNOWN_FOR);
+                    if unknown.len() < 1024 {
+                        unknown.insert(slug.to_owned(), std::time::Instant::now());
+                    }
+                }
+                None
+            }
+            Err(_) => None,
+        }
     }
 
     /// The current snapshot (`None` before the first load).
@@ -303,5 +342,21 @@ mod tests {
         for status in ["PROVISIONING", "SUSPENDED", "DECOMMISSIONED", "active", "OTHER"] {
             assert!(!doc(status).is_routable(), "{status}");
         }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_slug_is_asked_of_core_once_and_a_tenant_created_elsewhere_is_routable() {
+        let core = Arc::new(FakeCore::default());
+        let tenants = Tenants::new(core.clone());
+        tenants.load().await.unwrap();
+        assert!(tenants.routable("later").is_none());
+        assert!(tenants.learn("later").await.is_none(), "core does not know it either");
+        let asked = core.tenant_calls();
+        assert!(tenants.learn("later").await.is_none());
+        assert_eq!(core.tenant_calls(), asked, "unknown is remembered for 100 ms");
+        let id = core.add_tenant("later", "ACTIVE");
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        assert_eq!(tenants.learn("later").await.map(|t| t.id), Some(id));
+        assert!(tenants.routable("later").is_some(), "now in the registry");
     }
 }

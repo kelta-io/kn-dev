@@ -25,6 +25,24 @@ pub trait CoreApi: Send + Sync {
     fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CallError>>;
     /// `GET /internal/tenants/{id}`.
     fn tenant(&self, id: Uuid) -> BoxFuture<'_, Result<TenantDoc, CallError>>;
+    /// `GET /internal/tenants/by-slug/{slug}` (spec p2/14 read-your-writes): a tenant the
+    /// registry has not heard of yet.
+    fn tenant_by_slug<'a>(&'a self, _slug: &'a str) -> BoxFuture<'a, Result<TenantDoc, CallError>> {
+        Box::pin(async {
+            Err(CallError::Unavailable(
+                "tenant by slug not implemented by Core client".into(),
+            ))
+        })
+    }
+    /// `GET /internal/tenants/{id}/authz-head` (spec p2/14 read-your-writes): the durable
+    /// committed authorization revision of the tenant.
+    fn authz_head(&self, _tenant: Uuid) -> BoxFuture<'_, Result<u64, CallError>> {
+        Box::pin(async {
+            Err(CallError::Unavailable(
+                "authz head not implemented by Core client".into(),
+            ))
+        })
+    }
     /// `GET /internal/edge-routes`, as JSON: the registry parses it, so a table that fails the
     /// schema is refused with its route ids, not lost as a call error.
     fn edge_routes(&self) -> BoxFuture<'_, Result<serde_json::Value, CallError>>;
@@ -227,6 +245,29 @@ impl CoreApi for CoreClient {
         Box::pin(async move { self.0.get_json(&format!("/internal/tenants/{id}")).await })
     }
 
+    fn tenant_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<TenantDoc, CallError>> {
+        Box::pin(async move {
+            self.0
+                .get_json(&format!("/internal/tenants/by-slug/{}", urlencoding_path(slug)))
+                .await
+        })
+    }
+
+    fn authz_head(&self, tenant: Uuid) -> BoxFuture<'_, Result<u64, CallError>> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Head {
+            generation: u64,
+        }
+        Box::pin(async move {
+            let head: Head = self
+                .0
+                .get_json(&format!("/internal/tenants/{tenant}/authz-head"))
+                .await?;
+            Ok(head.generation)
+        })
+    }
+
     fn edge_routes(&self) -> BoxFuture<'_, Result<serde_json::Value, CallError>> {
         Box::pin(async move { self.0.get_json("/internal/edge-routes").await })
     }
@@ -282,6 +323,20 @@ impl KeySource for IdentityClient {
     fn jwks(&self) -> BoxFuture<'_, Result<serde_json::Value, CallError>> {
         Box::pin(async move { self.0.get_json("/internal/jwks").await })
     }
+}
+
+/// A path segment with everything outside `[A-Za-z0-9-._~]` percent-encoded.
+fn urlencoding_path(segment: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
 }
 
 #[cfg(test)]

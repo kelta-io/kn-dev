@@ -252,6 +252,10 @@ pub struct TenantPolicies {
     transport: RwLock<Option<Nats>>,
     /// Woken by every publication and every follower loss: the refresh wait re-reads state.
     changed: tokio::sync::Notify,
+    /// The durable heads core answered, and when ([`Self::confirm_behind`]).
+    heads: std::sync::Mutex<std::collections::HashMap<Uuid, (std::time::Instant, u64)>>,
+    /// Tenants whose confirmed-behind reload is running: one at a time.
+    confirming: std::sync::Mutex<std::collections::HashSet<Uuid>>,
     #[cfg(any(test, feature = "testing"))]
     test_connected: std::sync::atomic::AtomicBool,
 }
@@ -270,6 +274,8 @@ impl TenantPolicies {
             state: RwLock::new(State::default()),
             transport: RwLock::new(None),
             changed: tokio::sync::Notify::new(),
+            heads: std::sync::Mutex::new(std::collections::HashMap::new()),
+            confirming: std::sync::Mutex::new(std::collections::HashSet::new()),
             #[cfg(any(test, feature = "testing"))]
             test_connected: std::sync::atomic::AtomicBool::new(false),
         }
@@ -502,7 +508,7 @@ impl TenantPolicies {
     /// recreates the config consumer and reloads every tenant, a few seconds) or the entry is known
     /// and not usable or below its minimum. Every other state answers at once through
     /// [`Self::check`], including a disconnected transport.
-    fn refresh_pending(&self, tenant: Uuid) -> bool {
+    pub(crate) fn refresh_pending(&self, tenant: Uuid) -> bool {
         if !self.connected() {
             return false;
         }
@@ -539,6 +545,65 @@ impl TenantPolicies {
                 };
             }
         }
+    }
+
+    /// Spec p2/14 → Read-your-writes across replicas: asked before a route check answers a deny.
+    /// Core's durable head (shared per tenant for 100 ms) is compared with the installed
+    /// generation. Behind: the tenant is closed to the head, a reload is started (one at a time)
+    /// and `true` answers that the caller must wait for the publication and decide again. At or
+    /// past it, no head, a disconnected transport or a failed call: `false`, and the deny stands.
+    /// Nothing here allows anything: the only way to an allow is a newer published snapshot run
+    /// through the unchanged check.
+    pub async fn confirm_behind(&self, tenant: Uuid) -> bool {
+        const SHARED_FOR: Duration = Duration::from_millis(100);
+        if !self.connected() {
+            return false;
+        }
+        let cached = self.heads.lock().ok().and_then(|heads| {
+            heads
+                .get(&tenant)
+                .filter(|(at, _)| at.elapsed() < SHARED_FOR)
+                .map(|(_, head)| *head)
+        });
+        let head = match cached {
+            Some(head) => head,
+            None => {
+                let Ok(head) = self.core.authz_head(tenant).await else {
+                    return false;
+                };
+                if let Ok(mut heads) = self.heads.lock() {
+                    heads.retain(|_, (at, _)| at.elapsed() < SHARED_FOR);
+                    if heads.len() < 4096 {
+                        heads.insert(tenant, (std::time::Instant::now(), head));
+                    }
+                }
+                head
+            }
+        };
+        if head > MAX_GENERATION || self.version(tenant).is_some_and(|(installed, _)| installed >= head) {
+            return false;
+        }
+        // Already closed to this revision: a second invalidation would cancel the reload that is
+        // publishing it, and every concurrent deny would do it again.
+        let closed = self
+            .state
+            .read()
+            .ok()
+            .and_then(|state| state.tenants.get(&tenant).map(|entry| entry.minimum))
+            .unwrap_or(0);
+        if closed < head && self.invalidate(tenant, head).is_err() {
+            return false;
+        }
+        let first = self.confirming.lock().is_ok_and(|mut running| running.insert(tenant));
+        if first {
+            // Best effort: a refused or late reply leaves the tenant closed for the event that
+            // is on its way, and the caller's wait then ends in a 503, never a 403.
+            let _ = self.reload(tenant).await;
+            if let Ok(mut running) = self.confirming.lock() {
+                running.remove(&tenant);
+            }
+        }
+        true
     }
 
     /// Both policy sets use the same bound entities and current profile grant names. The
@@ -774,6 +839,62 @@ mod tests {
         assert_eq!(
             fixture.check(),
             Err(EdgeError::InsufficientPermissions("API_ACCESS".into()))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_deny_at_the_head_is_instant_and_asks_core_once_per_hundred_milliseconds() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.core.set_authz_head(fixture.tenant, 5);
+        assert!(!fixture.policies.confirm_behind(fixture.tenant).await);
+        assert!(!fixture.policies.confirm_behind(fixture.tenant).await);
+        assert_eq!(fixture.core.authz_head_calls(), 1, "shared for 100 ms");
+        assert_eq!(
+            fixture.policies.version(fixture.tenant).unwrap().0,
+            5,
+            "nothing reloaded"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_deny_behind_the_head_refreshes_and_is_decided_on_the_published_snapshot() {
+        let fixture = Fixture::new().await;
+        // Installed generation 5 lacks the route's permission; another replica granted it at 7.
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(5, &["API_ACCESS"]));
+        fixture.policies.load_all().await.unwrap();
+        assert!(fixture.check().is_err(), "the stale snapshot denies");
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(7, &["API_ACCESS", "SYNTHETIC_ROUTE"]));
+        fixture.core.set_authz_head(fixture.tenant, 7);
+        assert!(fixture.policies.confirm_behind(fixture.tenant).await, "behind the head");
+        fixture
+            .policies
+            .settled(fixture.tenant, std::time::Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert_eq!(fixture.policies.version(fixture.tenant).unwrap().0, 7);
+        assert_eq!(fixture.check(), Ok(()), "decided on the published snapshot");
+    }
+
+    #[tokio::test]
+    async fn a_failed_head_call_or_a_disconnected_transport_keeps_the_deny() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        assert!(
+            !fixture.policies.confirm_behind(fixture.tenant).await,
+            "no head answered: the deny stands"
+        );
+        fixture.core.set_authz_head(fixture.tenant, 9);
+        fixture.policies.set_test_connected(false);
+        assert!(!fixture.policies.confirm_behind(fixture.tenant).await);
+        assert_eq!(
+            fixture.core.authz_head_calls(),
+            1,
+            "a disconnected transport asks nothing"
         );
     }
 
