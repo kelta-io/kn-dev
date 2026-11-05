@@ -377,8 +377,23 @@ impl TenantPolicies {
         let mut state = self.state.write().map_err(refused)?;
         let entry = state.tenants.entry(tenant).or_default();
         entry.minimum = entry.minimum.max(minimum);
-        entry.epoch = entry.epoch.saturating_add(1);
-        entry.usable = false;
+        // A revision the installed document already covers needs no refresh: closing the
+        // snapshot for it would deny requests until a refetch of the same document returns,
+        // and a stream of events would keep an in-flight refetch from ever publishing. The
+        // publish guard compares the document's generation to the watermark, so a reply that
+        // is behind is still refused without a new epoch. An event without a revision cannot
+        // be compared, and stays closed until refreshed.
+        let covered = minimum > 0
+            && entry
+                .compiled
+                .as_ref()
+                .is_some_and(|doc| doc.generation >= entry.minimum);
+        if !covered {
+            if minimum == 0 {
+                entry.epoch = entry.epoch.saturating_add(1);
+            }
+            entry.usable = false;
+        }
         Ok(())
     }
 
@@ -457,10 +472,18 @@ impl TenantPolicies {
             self.follower_lost();
             return Err(refused("tenant policy transport disconnected"));
         }
-        self.invalidate(tenant, 0)?;
+        // The event's own `observe` closed the snapshot for what it reported; a reload only
+        // makes sure the tenant has an entry to fetch into.
+        self.state.write().map_err(refused)?.tenants.entry(tenant).or_default();
         let ticket = self.begin(tenant)?;
-        let doc = self.core.tenant_edge_route_policies(tenant, ticket.minimum).await?;
-        let compiled = Compiled::compile(tenant, doc)?;
+        let doc = match self.core.tenant_edge_route_policies(tenant, ticket.minimum).await {
+            Ok(doc) => doc,
+            Err(error) => return Err(self.close_after_failed_reload(tenant, error)),
+        };
+        let compiled = match Compiled::compile(tenant, doc) {
+            Ok(compiled) => compiled,
+            Err(error) => return Err(self.close_after_failed_reload(tenant, error)),
+        };
         if !self.connected() {
             self.follower_lost();
             return Err(refused("tenant policy transport disconnected"));
@@ -469,6 +492,18 @@ impl TenantPolicies {
             return Err(refused("obsolete or below-watermark tenant policy reply"));
         }
         Ok(())
+    }
+
+    /// A reload that could not fetch or accept a document leaves the tenant closed, whatever the
+    /// snapshot held before: a failed refresh is never a reason to keep deciding on old policy.
+    fn close_after_failed_reload(&self, tenant: Uuid, error: CallError) -> CallError {
+        if let Ok(mut state) = self.state.write()
+            && let Some(entry) = state.tenants.get_mut(&tenant)
+        {
+            entry.epoch = entry.epoch.saturating_add(1);
+            entry.usable = false;
+        }
+        error
     }
 
     /// Synchronous pre-handler invalidation. Malformed notifications close all admission.
@@ -1087,6 +1122,37 @@ mod tests {
             Ok(())
         );
         assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn an_event_the_installed_document_covers_keeps_the_snapshot_usable() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        assert_eq!(fixture.check(), Ok(()));
+        // The same revision again, and an older one: nothing to refresh.
+        fixture.policies.invalidate(fixture.tenant, 5).unwrap();
+        fixture.policies.invalidate(fixture.tenant, 4).unwrap();
+        assert!(!fixture.policies.refresh_pending(fixture.tenant));
+        assert_eq!(fixture.check(), Ok(()));
+        // A newer revision, and an event that names none, close it until refreshed.
+        fixture.policies.invalidate(fixture.tenant, 6).unwrap();
+        assert!(fixture.check().is_err());
+        warm(&fixture, 6).await;
+        assert_eq!(fixture.check(), Ok(()));
+        fixture.policies.invalidate(fixture.tenant, 0).unwrap();
+        assert!(fixture.check().is_err());
+    }
+
+    #[tokio::test]
+    async fn a_failed_reload_closes_a_snapshot_that_was_usable() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        assert_eq!(fixture.check(), Ok(()));
+        let mut doc = fixture.doc(6, &["API_ACCESS"]);
+        doc.schema.push_str("entity Injected;");
+        fixture.core.set_tenant_policy_document(fixture.tenant, doc);
+        assert!(fixture.policies.reload(fixture.tenant).await.is_err());
+        assert!(fixture.check().is_err());
     }
 
     #[tokio::test]
