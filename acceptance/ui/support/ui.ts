@@ -613,14 +613,14 @@ const authCaptures = new Set<AuthSecretCapture>();
 /** Manual contexts need the same capture as the automatic page fixture. */
 export async function newCapturedContext(browser: Browser, options: Parameters<Browser['newContext']>[0] = {}): Promise<BrowserContext> {
   const context = await browser.newContext(options);
-  authCaptures.add(captureAuthSecrets(context));
+  authCaptures.add(await captureAuthSecrets(context));
   return context;
 }
 
 /** `test` with the signed-in admin's data factory, cleaned up after each test. */
 export const test = base.extend<{ data: DataFactory; _authSecrets: void }>({
   _authSecrets: [async ({ context }, use) => {
-    authCaptures.add(captureAuthSecrets(context));
+    authCaptures.add(await captureAuthSecrets(context));
     try { await use(); } finally {
       const results = await Promise.allSettled([...authCaptures].map(capture => capture.finish()));
       authCaptures.clear();

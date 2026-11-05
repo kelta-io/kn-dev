@@ -9,14 +9,21 @@ interface CapturedRequest {
 }
 interface CapturedResponse {
   url(): string;
-  headersArray(): Promise<Array<{ name: string; value: string }>>;
+  headersArray(): Array<{ name: string; value: string }>;
   body(): Promise<Buffer>;
+}
+interface CapturedRoute {
+  fetch(options: { maxRedirects: number }): Promise<CapturedResponse>;
+  // Playwright takes its own response class here; `never` keeps this surface structural, and the
+  // only value ever passed is what `fetch` returned.
+  fulfill(options: { response: never }): Promise<void>;
+  abort(): Promise<void>;
 }
 interface CapturedContext {
   on(event: 'request', listener: (request: CapturedRequest) => void): unknown;
-  on(event: 'response', listener: (response: CapturedResponse) => void): unknown;
   off(event: 'request', listener: (request: CapturedRequest) => void): unknown;
-  off(event: 'response', listener: (response: CapturedResponse) => void): unknown;
+  route(match: (url: URL) => boolean, handler: (route: CapturedRoute) => Promise<void>): Promise<unknown>;
+  unroute(match: (url: URL) => boolean, handler: (route: CapturedRoute) => Promise<void>): Promise<unknown>;
   cookies(): Promise<Array<{ name: string; value: string }>>;
   close(): Promise<void>;
 }
@@ -56,7 +63,8 @@ export function captureCookies(header: string, save: (value: string) => void): v
   credentialCookies(header, save);
 }
 
-export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture {
+/** Resolves once the route is installed, so no navigation can start before the capture sees it. */
+export async function captureAuthSecrets(context: CapturedContext): Promise<AuthSecretCapture> {
   if (!process.env.KN_GATE_SECRETS) return { finish: async () => {}, reasons: () => [] };
   const complete = beginRunSecretCapture();
   const pending = new Set<Promise<void>>(), seen = new Set<string>();
@@ -107,47 +115,56 @@ export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture 
       }
     } catch { fail('request'); }
   };
-  const response = (res: CapturedResponse): void => {
+  const matches = (url: URL): boolean => endpoint.test(url.pathname);
+  // The browser drops a JSON response's buffer under `/auth/` once the page navigates, so a
+  // `response` listener loses the token body to a race. The route reads each response here,
+  // before the page sees any of it, and hands the same response on unchanged. Redirects are
+  // not followed: the browser takes them itself, and each hop passes through this route.
+  const inspect = async (res: CapturedResponse): Promise<void> => {
+    const headers = res.headersArray();
+    if (headers.length > 256 || headers.reduce((n, h) => n + Buffer.byteLength(h.name) + Buffer.byteLength(h.value), 0) > BODY_LIMIT) throw new Error('capture limit');
+    for (const { name, value } of headers) {
+      if (name.toLowerCase() === 'set-cookie') captureCookies(value, save);
+      if (name.toLowerCase() === 'location') {
+        const url = new URL(value, res.url());
+        captureForm(url.search.slice(1), save);
+      }
+    }
+    const contentType = headers.find(h => h.name.toLowerCase() === 'content-type')?.value ?? '';
+    if (!contentType.includes('json')) return;
+    const declared = headers.find(h => h.name.toLowerCase() === 'content-length')?.value;
+    if (declared !== undefined && (!/^\d+$/.test(declared) || Number(declared) > BODY_LIMIT)) throw new Error('capture limit');
+    // Playwright owns network buffering and exposes no portable streaming body API. Bound
+    // our decode/parse independently, including chunked responses without Content-Length.
+    const body = await res.body();
+    if (body.length > BODY_LIMIT) throw new Error('capture limit');
+    const document: unknown = JSON.parse(body.toString('utf8'));
+    authValues(document, save, 0, { n: 0 }, responseFields);
+    credentialDocument(document, save);
+  };
+  const handle = async (route: CapturedRoute): Promise<void> => {
+    let res: CapturedResponse;
+    try { res = await route.fetch({ maxRedirects: 0 }); }
+    catch { fail('response-fetch'); await route.abort().catch(() => {}); return; }
     let kind = '';
-    try { kind = endpoint.exec(new URL(res.url()).pathname)?.[0]?.replace(/\//g, '') || ''; } catch { fail('response-headers'); return; }
-    if (!kind) return;
-    schedule(async () => {
-      // The body is requested before anything is awaited: the browser drops a response's buffer
-      // once the page navigates, and the headers' round trip is long enough to lose it. A body
-      // nothing needs (not JSON, a redirect) is ignored, whatever its request did.
-      const requested = res.body().then((value) => ({ value }), (error: unknown) => ({ error }));
-      const headers = await res.headersArray();
-      if (headers.length > 256 || headers.reduce((n, h) => n + Buffer.byteLength(h.name) + Buffer.byteLength(h.value), 0) > BODY_LIMIT) throw new Error('capture limit');
-      for (const { name, value } of headers) {
-        if (name.toLowerCase() === 'set-cookie') captureCookies(value, save);
-        if (name.toLowerCase() === 'location') {
-          const url = new URL(value, res.url());
-          captureForm(url.search.slice(1), save);
-        }
-      }
-      const contentType = headers.find(h => h.name.toLowerCase() === 'content-type')?.value ?? '';
-      if (!contentType.includes('json')) return;
-      const declared = headers.find(h => h.name.toLowerCase() === 'content-length')?.value;
-      if (declared !== undefined && (!/^\d+$/.test(declared) || Number(declared) > BODY_LIMIT)) throw new Error('capture limit');
-      // Playwright owns network buffering and exposes no portable streaming body API. Bound
-      // our decode/parse independently, including chunked responses without Content-Length.
-      const answer = await requested;
-      if ('error' in answer) {
-        // Fixed words only: which endpoint family, and what kind of read error, never a value.
-        const text = answer.error instanceof Error ? answer.error.message : '';
-        const how = /No resource with given identifier|No data found/i.test(text) ? 'evicted' : /closed/i.test(text) ? 'closed' : /redirect/i.test(text) ? 'redirect' : 'other';
-        fail(`response-body[${kind}:${how}]`);
-        return;
-      }
-      const body = answer.value;
-      if (body.length > BODY_LIMIT) throw new Error('capture limit');
-      const document: unknown = JSON.parse(body.toString('utf8'));
-      authValues(document, save, 0, { n: 0 }, responseFields);
-      credentialDocument(document, save);
-    });
+    try { kind = endpoint.exec(new URL(res.url()).pathname)?.[0]?.replace(/\//g, '') || ''; } catch { fail('response-headers'); }
+    try { await inspect(res); }
+    catch (error) {
+      // Fixed words only: which endpoint family, never a value.
+      fail(error instanceof Error && error.message === 'capture limit' ? 'response-limit' : `response-body[${kind}]`);
+    }
+    // The page still gets its response, so one failed capture ends the run through finish() and
+    // not through a hung navigation.
+    await route.fulfill({ response: res as never });
+  };
+  const intercept = (route: CapturedRoute): Promise<void> => {
+    const task = handle(route);
+    pending.add(task);
+    void task.then(() => pending.delete(task), () => pending.delete(task));
+    return task;
   };
   context.on('request', request);
-  context.on('response', response);
+  await context.route(matches, intercept);
   // Seed shared saved-state refresh cookies as well as future rotation responses.
   schedule(async () => { for (const cookie of await context.cookies()) if ((/^(?:__Secure-)?kn_rt$/.test(cookie.name) || SESSION_COOKIE.test(cookie.name)) && cookie.value) save(cookie.value); });
   return { async finish() {
@@ -167,7 +184,8 @@ export function captureAuthSecrets(context: CapturedContext): AuthSecretCapture 
     } catch { fail('teardown'); }
     finally {
       if (timeout) clearTimeout(timeout);
-      context.off('request', request); context.off('response', response);
+      context.off('request', request);
+      await context.unroute(matches, intercept).catch(() => {});
       finished = true;
     }
     if (!failed) complete();

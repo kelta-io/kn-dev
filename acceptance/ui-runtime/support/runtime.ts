@@ -6,7 +6,7 @@ import { credentialRequest, credentialText } from '../../support/credential-resu
 export { expect };
 export const test = base.extend<{ _authCapture: void }>({
   _authCapture: [async ({ context }, use) => {
-    const capture = captureAuthSecrets(context);
+    const capture = await captureAuthSecrets(context);
     try { await use(); } finally { await capture.finish(); }
   }, { auto: true }],
 });
