@@ -77,6 +77,19 @@ const READ_ALL: &str = "SELECT id, slug, name, edition, status, data_schema, \
 const READ_ONE: &str = "SELECT id, slug, name, edition, status, data_schema, \
      (extract(epoch FROM status_changed_at) * 1000000)::bigint FROM tenant WHERE id = $1";
 
+/// One tenant row by slug, in [`row`]'s column order.
+const READ_BY_SLUG: &str = "SELECT id, slug, name, edition, status, data_schema, \
+     (extract(epoch FROM status_changed_at) * 1000000)::bigint FROM tenant WHERE slug = $1";
+
+/// The tenant row with `slug`, if there is one.
+pub async fn read_by_slug(tx: &mut PlatformTx<'_>, slug: &str) -> Result<Option<Tenant>, TenantReadError> {
+    let found: Option<Row> = sqlx::query_as(READ_BY_SLUG)
+        .bind(slug)
+        .fetch_optional(tx.conn())
+        .await?;
+    found.map(row).transpose()
+}
+
 /// One `tenant` row as [`READ_ALL`] selects it.
 pub(crate) type Row = (Uuid, String, String, String, String, String, i64);
 

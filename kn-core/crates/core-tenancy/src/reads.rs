@@ -43,3 +43,11 @@ pub async fn tenant(db: &Db, id: TenantId) -> Result<Option<Tenant>, TenantReadE
     tx.commit().await?;
     Ok(found)
 }
+
+/// The tenant with `slug`, whatever its status (`GET /internal/tenants/by-slug/{slug}`).
+pub async fn tenant_by_slug(db: &Db, slug: &str) -> Result<Option<Tenant>, TenantReadError> {
+    let mut tx = db.begin_platform(INTERNAL_TX).await?;
+    let found = registry::read_by_slug(&mut tx, slug).await?;
+    tx.commit().await?;
+    Ok(found)
+}

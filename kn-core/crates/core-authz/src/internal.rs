@@ -91,7 +91,9 @@ where
             crate::identity_security::uncached(crate::identity_security::subject),
         )
         .get("/internal/tenants", list_tenants)
+        .get("/internal/tenants/by-slug/{slug}", get_tenant_by_slug)
         .get("/internal/tenants/{id}", get_tenant)
+        .get("/internal/tenants/{id}/authz-head", get_authz_head)
         .get("/internal/message-templates/{tenantId}/{key}", get_message_templates)
         .get("/internal/principals/{tenantId}/{userId}", get_principal)
         .post("/internal/users/lookup", lookup)
@@ -142,6 +144,38 @@ async fn get_tenant(
         Some(tenant) => Ok(json(StatusCode::OK, reads::tenant_doc(&tenant))),
         None => Err(ApiError::not_found(format!("Tenant '{}' not found", id.as_uuid()))),
     }
+}
+
+/// `GET /internal/tenants/by-slug/{slug}` (spec p2/14 read-your-writes): the same document as
+/// `get_tenant`, for an edge that does not know the slug yet.
+async fn get_tenant_by_slug(
+    State(state): State<InternalState>,
+    headers: HeaderMap,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    check(&state, &headers)?;
+    match reads::tenant_by_slug(&state.db, &slug).await? {
+        Some(tenant) => Ok(json(StatusCode::OK, reads::tenant_doc(&tenant))),
+        None => Err(ApiError::not_found(format!("Tenant '{slug}' not found"))),
+    }
+}
+
+/// `GET /internal/tenants/{id}/authz-head` (spec p2/14 read-your-writes): the durable committed
+/// authorization revision, read from the database now; never the installed bundle's generation.
+async fn get_authz_head(
+    State(state): State<InternalState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    check(&state, &headers)?;
+    let id = tenant_id(uuid(&id, "id")?)?;
+    let Some(tenant) = reads::tenant(&state.db, id).await? else {
+        return Err(ApiError::not_found(format!("Tenant '{}' not found", id.as_uuid())));
+    };
+    let (generation, _) = crate::loader::head(&state.db, &tenant.scope())
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
+    Ok(json(StatusCode::OK, json!({ "generation": generation.value() })))
 }
 
 async fn get_message_templates(

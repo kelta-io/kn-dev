@@ -591,3 +591,145 @@ async fn ordinary_same_head_delivery_cannot_reopen_suspended_or_unreadable_tenan
     );
     assert_eq!(h.running.stop().await, kn_service::Exit::Clean);
 }
+
+/// A request that arrives while a config change has closed its tenant's bundle waits for the
+/// rebuild instead of failing (spec p2/14 → the convergence window).
+#[sqlx::test(migrations = false)]
+async fn a_request_waits_for_the_rebuild_after_a_config_change(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use std::time::Duration;
+    let h = Harness::new(pool, connect).await;
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    replica.load_all().await.unwrap();
+    let scope = h.scope(&h.b).await;
+    let tenant = scope.id();
+    assert!(replica.settled(tenant, Duration::ZERO).await, "usable once loaded");
+
+    replica.invalidate(tenant, core_authz::snapshot::Generation::default());
+    assert!(
+        !replica.settled(tenant, Duration::from_millis(60)).await,
+        "closed: out of time answers false"
+    );
+
+    let rebuild = {
+        let replica = Arc::clone(&replica);
+        let scope = scope.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            replica.rebuild(&scope).await.unwrap()
+        })
+    };
+    assert!(
+        replica.settled(tenant, Duration::from_secs(10)).await,
+        "the rebuild reopens it within the wait"
+    );
+    assert!(rebuild.await.unwrap());
+}
+
+/// A request whose own transaction reads a durable head above the installed bundle closes the
+/// tenant to it and waits for the publication (spec p2/14 → Read-your-writes across replicas).
+#[sqlx::test(migrations = false)]
+async fn a_head_above_the_bundle_waits_for_the_publication(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use std::time::Duration;
+    let h = Harness::new(pool, connect).await;
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    replica.load_all().await.unwrap();
+    let scope = h.scope(&h.b).await;
+    let tenant = scope.id();
+    let (installed, _) = {
+        let mut tx = h.db.begin_tenant_read(&scope).await.unwrap();
+        let revision: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
+            .bind(tenant.as_uuid())
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        (revision, ())
+    };
+    // A head at the bundle costs no wait; so does one below it.
+    assert!(replica.at_least(tenant, installed, Duration::ZERO).await);
+    assert!(replica.at_least(tenant, 0, Duration::ZERO).await);
+
+    // Another replica committed a change this one has not heard of: the head is above the bundle.
+    {
+        let mut tx = h.db.begin_platform("test: another replica's commit").await.unwrap();
+        sqlx::query("UPDATE authz_revision SET revision = revision + 5 WHERE tenant_id = $1")
+            .bind(tenant.as_uuid())
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let head = installed + 5;
+    assert!(
+        !replica.at_least(tenant, head, Duration::from_millis(60)).await,
+        "no event, no rebuild: out of time answers false, never a stale bundle"
+    );
+    let rebuild = {
+        let replica = Arc::clone(&replica);
+        let scope = scope.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            replica.rebuild(&scope).await.unwrap()
+        })
+    };
+    assert!(
+        replica.at_least(tenant, head, Duration::from_secs(10)).await,
+        "the rebuild at the new head reopens it"
+    );
+    assert!(rebuild.await.unwrap());
+}
+
+/// Many requests waiting on one head must not cancel the rebuild that publishes it: closing the
+/// tenant again for every waiter would starve the build for good.
+#[sqlx::test(migrations = false)]
+async fn waiters_on_one_head_do_not_starve_the_rebuild(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use std::time::Duration;
+    let h = Harness::new(pool, connect).await;
+    let replica = Arc::new(TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        h.nats.clone(),
+    ));
+    replica.load_all().await.unwrap();
+    let scope = h.scope(&h.b).await;
+    let tenant = scope.id();
+    let installed: i64 = {
+        let mut tx = h.db.begin_tenant_read(&scope).await.unwrap();
+        let revision = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
+            .bind(tenant.as_uuid())
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        revision
+    };
+    {
+        let mut tx = h.db.begin_platform("test: another replica's commit").await.unwrap();
+        sqlx::query("UPDATE authz_revision SET revision = revision + 3 WHERE tenant_id = $1")
+            .bind(tenant.as_uuid())
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let head = installed + 3;
+    let waiters: Vec<_> = (0..24)
+        .map(|_| {
+            let replica = Arc::clone(&replica);
+            tokio::spawn(async move { replica.at_least(tenant, head, Duration::from_secs(20)).await })
+        })
+        .collect();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(replica.rebuild(&scope).await.unwrap(), "the rebuild publishes");
+    for waiter in waiters {
+        assert!(waiter.await.unwrap(), "every waiter sees the published bundle");
+    }
+}

@@ -167,6 +167,11 @@ impl<T> Snapshots<T> {
         }
     }
 
+    /// The durable revision `tenant` is already closed to (zero when none).
+    pub fn watermark(&self, tenant: TenantId) -> Option<Generation> {
+        self.state.read().ok()?.tenants.get(&tenant).map(|t| t.watermark)
+    }
+
     /// Observes an invalidation before starting any asynchronous work. Duplicate/older
     /// deliveries cannot lower a watermark or reopen a previously invalidated generation.
     pub fn invalidate(&self, tenant: TenantId, generation: Generation) {

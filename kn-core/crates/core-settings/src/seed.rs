@@ -124,6 +124,7 @@ mod tests {
         ("query.aggregate.avg-scale", r#"6"#, "P T N", "platform", false),
         ("api.request-timeout-seconds", r#"25"#, "P", "platform", false),
         ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
+        ("api.authz-refresh-wait-ms", r#"5000"#, "P", "platform", false),
         // Spec p1/09a X4e: the claim page's link, blank (no link) until Phase 2.
         ("platform.ui-base-url", r#""""#, "P", "platform", false),
         ("platform.public-base-url", r#""""#, "P", "platform", false),

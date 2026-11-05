@@ -62,6 +62,10 @@ pub const CASCADE_MAX_RECORDS: &str = "query.cascade.max-records";
 pub const REQUEST_TIMEOUT_SECONDS: &str = "api.request-timeout-seconds";
 /// `api.retry-after-seconds` (finding 16).
 pub const RETRY_AFTER_SECONDS: &str = "api.retry-after-seconds";
+/// `api.authz-refresh-wait-ms`: how long a request waits for its tenant's authorization to
+/// converge after a config change (a rebuild in progress, or a bundle that moved between the
+/// caller's evidence and the collection) before it answers `503`; `0` answers at once.
+pub const AUTHZ_REFRESH_WAIT: &str = "api.authz-refresh-wait-ms";
 
 /// What a record request does to its collection, for the access stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1167,10 +1171,26 @@ async fn serve<G: Gate>(
         op,
     };
     let mut fresh = Fresh::Registry;
+    // A 503 DATABASE_BUSY is a replica still converging (the bundle was rebuilt between the
+    // caller's evidence and the collection, or is being rebuilt): the attempt rolled back, so
+    // the whole attempt runs again within the refresh wait before the client sees the 503.
+    let converge_until = tokio::time::Instant::now()
+        + state
+            .settings
+            .platform()
+            .millis_or(AUTHZ_REFRESH_WAIT, Duration::from_millis(5000));
     loop {
         state.metrics.attempts.add(1, &[]);
         match attempt(&call, fresh).await {
             Ok(response) => return Ok(response),
+            Err(Failure::Api(error))
+                if error.status() == StatusCode::SERVICE_UNAVAILABLE
+                    && error.code() == "DATABASE_BUSY"
+                    && tokio::time::Instant::now() < converge_until =>
+            {
+                state.metrics.retries.add(1, &[]);
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
             Err(Failure::Api(error)) => return Err(error),
             Err(Failure::Stale) if fresh == Fresh::Registry => {
                 state.metrics.retries.add(1, &[]);

@@ -7899,6 +7899,22 @@
             "platform"
           ],
           "category": "api",
+          "default": 5000,
+          "description": "How long a request waits for its tenant's authorization bundle to be rebuilt after a config change before it answers 503 DATABASE_BUSY. 0 answers at once.",
+          "exposure": "platform",
+          "key": "api.authz-refresh-wait-ms",
+          "label": "Authorization refresh wait",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "api",
           "default": 1,
           "description": "The Retry-After of a 503 DATABASE_BUSY answer.",
           "exposure": "platform",

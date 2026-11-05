@@ -46,7 +46,12 @@ pub struct Authenticator {
     tenants: TenantRegistry,
     db: Db,
     authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
+    settings: Option<kn_settings::Settings>,
 }
+
+/// `api.authz-refresh-wait-ms`: how long a request waits for its tenant's authorization
+/// bundle to be rebuilt after a config change before it answers `503` (`0` answers at once).
+pub const SNAPSHOT_REFRESH_WAIT: &str = core_api::records::AUTHZ_REFRESH_WAIT;
 
 impl std::fmt::Debug for Authenticator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -68,7 +73,14 @@ impl Authenticator {
             tenants,
             db,
             authorization: None,
+            settings: None,
         }
+    }
+
+    /// The settings the request-time waits read (`api.authz-refresh-wait-ms`).
+    pub fn with_settings(mut self, settings: kn_settings::Settings) -> Self {
+        self.settings = Some(settings);
+        self
     }
 
     /// Production current-grant source and request-evidence binding for the settings API.
@@ -102,6 +114,15 @@ impl Authenticator {
     pub async fn signed_in(&self, head: &RequestHead) -> Result<Caller, Refusal> {
         let (tenant, assertion) = self.tenant(head)?;
         let user = assertion.subject.ok_or(Refusal::Unauthorized)?;
+        if let (Some(authorization), Some(settings)) = (&self.authorization, &self.settings) {
+            let wait = settings
+                .platform()
+                .millis_or(SNAPSHOT_REFRESH_WAIT, std::time::Duration::from_millis(5000));
+            if !wait.is_zero() {
+                // Out of time is still a 503 further on: this only spares the common case.
+                authorization.settled(tenant.id, wait).await;
+            }
+        }
         let platform_admin = principal::grant_held(&self.db, tenant.id, user)
             .await
             .map_err(|e| Refusal::Unavailable(e.to_string()))?;
@@ -113,7 +134,26 @@ impl Authenticator {
         let read = principal::read(&mut tx, user, platform_admin)
             .await
             .map_err(|e| Refusal::Unavailable(e.to_string()))?;
+        // The durable head, in the same transaction: a change made through another replica is
+        // already committed here, whether or not its event has reached this one.
+        let head: Option<i64> = if self.authorization.is_some() {
+            sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
+                .bind(tenant.id.as_uuid())
+                .fetch_optional(tx.conn())
+                .await
+                .map_err(|e| Refusal::Unavailable(e.to_string()))?
+        } else {
+            None
+        };
         tx.commit().await.map_err(|e| Refusal::Unavailable(e.to_string()))?;
+        if let (Some(head), Some(authorization), Some(settings)) = (head, &self.authorization, &self.settings) {
+            let wait = settings
+                .platform()
+                .millis_or(SNAPSHOT_REFRESH_WAIT, std::time::Duration::from_millis(5000));
+            if !authorization.at_least(tenant.id, head, wait).await {
+                return Err(Refusal::Unavailable("authorization is converging".into()));
+            }
+        }
         match read {
             Some(principal) if principal.status == ACTIVE => Ok(Caller {
                 tenant,

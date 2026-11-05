@@ -1264,6 +1264,12 @@ async fn missing_or_wrong_internal_token_is_401(pool: PgPoolOptions, connect: Pg
     let routes = [
         (Method::GET, "/internal/tenants".to_owned(), None),
         (Method::GET, format!("/internal/tenants/{}", h.a.uuid()), None),
+        (Method::GET, "/internal/tenants/by-slug/tenant-a".to_owned(), None),
+        (
+            Method::GET,
+            format!("/internal/tenants/{}/authz-head", h.a.uuid()),
+            None,
+        ),
         (
             Method::GET,
             format!("/internal/principals/{}/{}", h.a.uuid(), h.a.admin),
@@ -1304,6 +1310,35 @@ async fn internal_reads(pool: PgPoolOptions, connect: PgConnectOptions) {
         .internal(
             Method::GET,
             &format!("/internal/tenants/{}", Uuid::now_v7()),
+            Some(TOKEN),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Spec p2/14: one tenant by slug, and the durable authorization head.
+    let (status, body) = h
+        .internal(Method::GET, "/internal/tenants/by-slug/tenant-b", Some(TOKEN), None)
+        .await;
+    assert_eq!((status, body["id"].clone()), (StatusCode::OK, json!(h.b.uuid())));
+    let (status, _) = h
+        .internal(Method::GET, "/internal/tenants/by-slug/nobody", Some(TOKEN), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = h
+        .internal(
+            Method::GET,
+            &format!("/internal/tenants/{}/authz-head", h.a.uuid()),
+            Some(TOKEN),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["generation"].as_u64().is_some(), "{body}");
+    let (status, _) = h
+        .internal(
+            Method::GET,
+            &format!("/internal/tenants/{}/authz-head", Uuid::now_v7()),
             Some(TOKEN),
             None,
         )

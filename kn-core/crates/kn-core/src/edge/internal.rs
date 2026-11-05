@@ -175,6 +175,16 @@ pub async fn tenant_edge_route_policies(
     let Some(authorization) = state.authorization else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    // Spec p2/14 → Read-your-writes: the edge asks for a durable revision this replica may not
+    // have heard of yet. Close the bundle to it and wait for the publication, inside the
+    // edge's own 2 s call timeout, instead of answering 503 and making the edge ask again.
+    if let Ok(wanted) = i64::try_from(minimum.value())
+        && wanted > 0
+    {
+        authorization
+            .at_least_requested(&tenant.scope(), wanted, std::time::Duration::from_millis(1500))
+            .await;
+    }
     match authorization.edge_document(&tenant.scope(), minimum).await {
         Ok(Some(document)) => axum::Json(document).into_response(),
         Ok(None) => StatusCode::SERVICE_UNAVAILABLE.into_response(),

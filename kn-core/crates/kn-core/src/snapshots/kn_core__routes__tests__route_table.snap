@@ -14,7 +14,9 @@ POST /internal/identity-security/password-policy
 POST /internal/identity-security/admissions
 POST /internal/identity-security/subjects
 GET /internal/tenants
+GET /internal/tenants/by-slug/{slug}
 GET /internal/tenants/{id}
+GET /internal/tenants/{id}/authz-head
 GET /internal/message-templates/{tenantId}/{key}
 GET /internal/principals/{tenantId}/{userId}
 POST /internal/users/lookup

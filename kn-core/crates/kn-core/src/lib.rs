@@ -189,7 +189,9 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         settings::relay(&settings),
     ));
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
-    let auth = Authenticator::new(verifier, tenants.clone(), db.clone()).with_authorization(authorization.clone());
+    let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
+        .with_authorization(authorization.clone())
+        .with_settings(settings.clone());
     let engine = Engine::new(pipeline.clone(), collections.clone()).with_metadata_source(authorization.clone());
     let realtime = realtime::service(
         RecordGate::new(auth.clone(), db.clone())

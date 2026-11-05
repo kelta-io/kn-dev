@@ -72,6 +72,66 @@ impl TenantAuthorization {
             .unwrap_or(0)
     }
 
+    /// Waits, up to `wait`, until `tenant`'s bundle is usable: a config change closes it
+    /// synchronously and the rebuild publishes it again, so a request that arrives in between
+    /// is a replica converging, not a failure (spec p2/14 → the convergence window). `true`
+    /// when usable now or when it became so; `false` when `wait` ran out first.
+    pub async fn settled(&self, tenant: TenantId, wait: std::time::Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            if self.snapshots.with_usable(tenant, |_, _| ()).is_some() {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Makes the tenant's bundle at least as new as `head`, the durable revision a request's own
+    /// transaction just read (spec p2/14 → Read-your-writes across replicas). A bundle already at
+    /// or past it costs nothing. Otherwise the tenant is closed to that minimum, exactly as a
+    /// config event closes it, and the call waits up to `wait` for the matching publication.
+    /// `true` when the bundle is usable at `head` or newer.
+    pub async fn at_least(&self, tenant: TenantId, head: i64, wait: std::time::Duration) -> bool {
+        let Some(minimum) = Generation::new(head) else {
+            return true;
+        };
+        if self
+            .snapshots
+            .with_usable(tenant, |_, version| version.generation >= minimum)
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        // Closed to this revision already: a second invalidation would only cancel the rebuild
+        // that is publishing it, and every waiting request would do it again.
+        if !self.snapshots.watermark(tenant).is_some_and(|closed| closed >= minimum) {
+            self.invalidate(tenant, minimum);
+        }
+        self.settled(tenant, wait).await
+    }
+
+    /// [`Self::at_least`] for a revision somebody else asked for (the edge's `minGeneration`):
+    /// only a revision the database actually holds is waited for. One above the durable head
+    /// does not exist yet; closing the tenant to it could never be reopened, so it answers
+    /// `false` and changes nothing.
+    pub async fn at_least_requested(
+        &self,
+        scope: &kn_db::TenantScope,
+        minimum: i64,
+        wait: std::time::Duration,
+    ) -> bool {
+        let Ok((head, _)) = crate::loader::head(&self.db, scope).await else {
+            return false;
+        };
+        if i64::try_from(head.value()).map_or(true, |head| minimum > head) {
+            return false;
+        }
+        self.at_least(scope.id(), minimum, wait).await
+    }
+
     /// Observed disconnect, gap, or failed resynchronization closes admission synchronously.
     pub fn follower_lost(&self) {
         self.snapshots.follower_lost();

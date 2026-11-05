@@ -124,6 +124,46 @@ fn includes(params: &QueryParams) -> Result<(bool, bool), ApiError> {
     Ok(wanted)
 }
 
+/// The caller's decision on `collections` at the bundle their evidence names: `403` when the
+/// compiled decision is a stable no, `503` while the bundle is not the one the collection was
+/// resolved against (a replica converging after a config change).
+fn decided(
+    authorization: &crate::runtime::TenantAuthorization,
+    principal: &core_identity_data::me::Principal,
+    stamp: core_model::AuthorizationVersion,
+    collections: &core_model::Collection,
+    action: crate::access::Action,
+    word: &str,
+) -> Result<(), ApiError> {
+    match authorization.decision(principal, stamp, collections, action) {
+        Some(true) => Ok(()),
+        Some(false) => Err(ApiError::forbidden(&forbidden_detail(word, COLLECTIONS))),
+        None => Err(ApiError::busy(&"authorization is converging")),
+    }
+}
+
+/// Runs `attempt` again while it answers `503` (a replica converging after a config change:
+/// the attempt rolled back, its evidence is read afresh) within `api.authz-refresh-wait-ms`.
+async fn converging<T, F, Fut>(settings: &kn_settings::Settings, mut attempt: F) -> Result<T, ApiError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, ApiError>>,
+{
+    let until = tokio::time::Instant::now()
+        + settings.platform().millis_or(
+            core_api::records::AUTHZ_REFRESH_WAIT,
+            std::time::Duration::from_millis(5000),
+        );
+    loop {
+        match attempt().await {
+            Err(error) if error.status() == StatusCode::SERVICE_UNAVAILABLE && tokio::time::Instant::now() < until => {
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            other => return other,
+        }
+    }
+}
+
 /// `POST /{slug}/api/collection-definitions`.
 pub(crate) async fn define(
     State(state): State<AuthzState>,
@@ -131,6 +171,13 @@ pub(crate) async fn define(
     Path(slug): Path<String>,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
+    converging(&state.settings, || {
+        define_once(state.clone(), head.clone(), slug.clone(), bytes.clone())
+    })
+    .await
+}
+
+async fn define_once(state: AuthzState, head: RequestHead, slug: String, bytes: Bytes) -> Result<Response, ApiError> {
     let caller = state.auth.signed_in(&head).await?;
     let state = state.for_caller(&caller)?;
     let Some(collections) = state.pipeline.registry().get(COLLECTIONS) else {
@@ -139,12 +186,15 @@ pub(crate) async fn define(
     let allowed = if let Some(authorization) = &state.authorization {
         let evidence = crate::records::verified_evidence(authorization, &caller.principal)
             .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
-        authorization.allowed(
+        decided(
+            authorization,
             &caller.principal,
             evidence.authorization_version(),
             collections,
             crate::access::Action::Create,
-        )
+            "create",
+        )?;
+        true
     } else {
         may_define(collections, &caller)
     };
@@ -222,6 +272,19 @@ pub(crate) async fn definition(
     Path((slug, name)): Path<(String, String)>,
     params: QueryParams,
 ) -> Result<Response, ApiError> {
+    converging(&state.settings, || {
+        definition_once(state.clone(), head.clone(), slug.clone(), name.clone(), params.clone())
+    })
+    .await
+}
+
+async fn definition_once(
+    state: AuthzState,
+    head: RequestHead,
+    slug: String,
+    name: String,
+    params: QueryParams,
+) -> Result<Response, ApiError> {
     let (with_collection, with_fields) = includes(&params)?;
     let caller = state.auth.signed_in(&head).await?;
     let state = state.for_caller(&caller)?;
@@ -232,14 +295,14 @@ pub(crate) async fn definition(
     if let Some(authorization) = &state.authorization {
         let evidence = crate::records::verified_evidence(authorization, &caller.principal)
             .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
-        if !authorization.allowed(
+        decided(
+            authorization,
             &caller.principal,
             evidence.authorization_version(),
             collections,
             crate::access::Action::Read,
-        ) {
-            return Err(ApiError::forbidden(&forbidden_detail("read", COLLECTIONS)));
-        }
+            "read",
+        )?;
     }
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
     let read = async {
@@ -442,6 +505,18 @@ pub(crate) async fn definitions(
     Path(slug): Path<String>,
     params: QueryParams,
 ) -> Result<Response, ApiError> {
+    converging(&state.settings, || {
+        definitions_once(state.clone(), head.clone(), slug.clone(), params.clone())
+    })
+    .await
+}
+
+async fn definitions_once(
+    state: AuthzState,
+    head: RequestHead,
+    slug: String,
+    params: QueryParams,
+) -> Result<Response, ApiError> {
     let (with_collection, with_fields) = includes(&params)?;
     let names = name_filters(&params)?;
     let descending = descending(&params)?;
@@ -463,14 +538,14 @@ pub(crate) async fn definitions(
     if let Some(authorization) = &state.authorization {
         let evidence = crate::records::verified_evidence(authorization, &caller.principal)
             .ok_or_else(|| ApiError::forbidden("Authorization unavailable"))?;
-        if !authorization.allowed(
+        decided(
+            authorization,
             &caller.principal,
             evidence.authorization_version(),
             collections,
             crate::access::Action::Read,
-        ) {
-            return Err(ApiError::forbidden(&forbidden_detail("read", COLLECTIONS)));
-        }
+            "read",
+        )?;
     }
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
     let read = collection_schema::all(&mut Tx::Tenant(&mut tx), registry).await;
