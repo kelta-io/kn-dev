@@ -14,4 +14,13 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["junit"]] : [["list"]],
   use: { trace: "retain-on-failure" },
+  projects: [
+    { name: "api", testIgnore: /users\.spec\.ts$/ },
+    // users.spec.ts deactivates the stack's one tenant A member, which revokes every token the
+    // gate minted for it (spec R17): no case that holds MEMBER_TOKEN may run after it. Playwright
+    // does not order files, so the file is a project of its own, listed last: with one worker the
+    // projects run in the order they are listed. (`dependencies` would run the first project in
+    // full, ignoring the gate's --grep-invert.)
+    { name: "api-after-all", testMatch: /users\.spec\.ts$/ },
+  ],
 });
