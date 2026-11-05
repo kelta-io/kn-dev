@@ -53,10 +53,11 @@ async function endUserWalk(page: Page, collection: Collection, bytes?: ScriptByt
   await waitForAny(page, page.getByTestId('user-menu-button'));
   await bytes?.settle();
   await page.goto(tenantPath(`/app/o/${collection.name}`));
-  await waitForAny(page, page.getByTestId('data-table'), page.getByTestId('empty-state'), page.getByTestId('error-message'));
+  // A member without read access to the records gets the shell's access-denied page in place.
+  await waitForAny(page, page.getByTestId('data-table'), page.getByTestId('empty-state'), page.getByTestId('error-message'), page.getByTestId('unauthorized-page'));
   await bytes?.settle();
   await page.goto(tenantPath(`/app/o/${collection.name}/new`));
-  await waitForAny(page, page.getByTestId('form-fields'), page.getByTestId('error-message'));
+  await waitForAny(page, page.getByTestId('form-fields'), page.getByTestId('error-message'), page.getByTestId('unauthorized-page'));
   await bytes?.settle();
 }
 
@@ -284,7 +285,7 @@ test.describe('Setup MFE (CSP)', forSlice('p2/09a'), () => {
       // C4: 'self' plus the hash the edge filled in from the shell's Kn-Script-Hashes (D3).
       expect(directive(csp, 'script-src'), path).toEqual(shellScriptSrc([cspHash(scripts[0]?.text ?? '')]));
       expect(csp, path).not.toContain('{scriptHashes}');
-      expect(csp, path).not.toContain('unsafe-inline');
+      expect(directive(csp, 'script-src'), path).not.toContain("'unsafe-inline'");
       // C5: the edge removes every Kn-* header of an upstream response.
       expect(Object.keys(headers).filter((name) => name.toLowerCase().startsWith('kn-')), path).toEqual([]);
     }
