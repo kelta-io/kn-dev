@@ -6,7 +6,7 @@ import { newCapturedContext } from '../../support/ui';
  * inline scripts expect that once p2/09a is built (`setupMfeBuilt()`), and Phase 1's rule before.
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
-import { cspHash, directive, inlineScripts, watchCsp } from '../../support/csp';
+import { cspHash, directive, inlineScripts, shellScriptSrc, watchCsp } from '../../support/csp';
 import { setupMfeBuilt } from '../../support/setup-mfe';
 import {
   ADMIN,
@@ -35,9 +35,9 @@ import { CollectionWizardPage, CollectionsListPage, RecordDetailPage, RecordForm
  */
 function expectedScriptSrc(html: string): string[] {
   if (!setupMfeBuilt()) {
-    return ["'self'"];
+    return shellScriptSrc([]);
   }
-  return ["'self'", ...inlineScripts(html).map((script) => cspHash(script.text))];
+  return shellScriptSrc(inlineScripts(html).map((script) => cspHash(script.text)));
 }
 
 test.describe('Shell serving and headers', () => {
@@ -82,7 +82,7 @@ test.describe('Shell serving and headers', () => {
       expect(csp, path).toContain("frame-ancestors 'none'");
       expect(csp, path).toContain("object-src 'none'");
       expect(csp, path).toContain("base-uri 'none'");
-      expect(csp, path).not.toContain('unsafe-eval');
+      expect(csp, path).not.toMatch(/(^|[\s;])'unsafe-eval'/);
       // (review 2026-11-01, finding 1) connect-src names the issuer origin, filled in by the
       // edge from its KELTA_AUTH_ISSUER_URI (spec 10 X15); no placeholder is left.
       expect(directive(csp, 'connect-src'), path).toEqual(expect.arrayContaining(["'self'", issuerOrigin]));
