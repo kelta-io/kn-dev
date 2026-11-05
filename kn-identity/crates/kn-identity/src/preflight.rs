@@ -272,6 +272,40 @@ mod tests {
         served.stop().await;
     }
 
+    /// A method none of a JSON:API route's handlers serves is a JSON:API error with `Allow`
+    /// (spec p2/40 C11); the OAuth and HTML routes keep axum's empty `405`.
+    #[tokio::test]
+    async fn a_wrong_method_on_a_json_api_route_is_a_json_api_error() {
+        let h = harness_with(lazy_db(), vec![(CORS_ORIGINS, json!([LISTED]))], false).await;
+        let tenant = h.tenant("acme").await;
+        let served = Served::start(h.state.clone()).await;
+        for path in [
+            "/acme/auth/password/change",
+            "/acme/claim-links",
+            "/acme/user-invitations",
+            "/acme/admin-password-resets",
+            "/acme/user-delivery-work/00000000-0000-0000-0000-000000000001",
+        ] {
+            let (status, headers, body) = h.call(&served, tenant, "PUT", path, None).await;
+            assert_eq!(status, 405, "{path}");
+            assert_eq!(
+                headers.get("content-type").and_then(|v| v.to_str().ok()),
+                Some(kn_jsonapi::MEDIA_TYPE),
+                "{path}"
+            );
+            assert!(headers.get("allow").is_some_and(|v| !v.is_empty()), "{path}: Allow");
+            let document: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert!(kn_jsonapi::check::document(&document).is_empty(), "{path}: {body}");
+            assert_eq!(document["errors"][0]["status"], "405", "{path}");
+            assert_eq!(document["errors"][0]["code"], "METHOD_NOT_ALLOWED", "{path}");
+        }
+        let (status, headers, body) = h.call(&served, tenant, "PUT", "/acme/login", None).await;
+        assert_eq!(status, 405);
+        assert!(headers.get("content-type").is_none(), "an HTML route's 405 stays empty");
+        assert!(body.is_empty(), "{body}");
+        served.stop().await;
+    }
+
     /// The other methods of a preflighted path still answer; a path without a preflight route
     /// keeps answering `OPTIONS` with `405`.
     #[tokio::test]

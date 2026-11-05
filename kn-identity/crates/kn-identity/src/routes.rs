@@ -14,12 +14,15 @@
 //! kn-jsonapi [`Policy`], so negotiation (`406`, `415`, the query check's `400`) answers before
 //! the handler resolves the tenant or reads the body (spec p2/40 D3).
 
-use kn_jsonapi::Policy;
-use kn_service::{RouteEntry, Routes};
+use axum::extract::State;
+use axum::http::{Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use kn_jsonapi::{ErrorObject, Policy};
+use kn_service::{RequestId, RouteEntry, Routes};
 
 use crate::oidc::{authorize, logout, revocation, signin, token, userinfo};
 use crate::password::{change, forced};
-use crate::web::AppState;
+use crate::web::{AppState, api_error};
 use crate::{claim, direct, oidc, preflight};
 
 /// kn-identity's JSON:API routes (spec p2/40 D1): rule 2 of the agent guide covers them.
@@ -79,6 +82,48 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
             "/{slug}/user-delivery-work/{operationId}",
             preflight::user_delivery_work,
         )
+        .method_not_allowed_fallback(method_not_allowed)
+}
+
+/// Whether `path` is one of `template`'s paths (`{…}` stands for one non-empty segment).
+fn fits(template: &str, path: &str) -> bool {
+    let template: Vec<&str> = template.split('/').collect();
+    let path: Vec<&str> = path.split('/').collect();
+    template.len() == path.len()
+        && template
+            .iter()
+            .zip(&path)
+            .all(|(want, got)| (want.starts_with('{') && !got.is_empty()) || want == got)
+}
+
+/// The answer to a method none of a path's routes serves. On a JSON:API route it is a JSON:API
+/// error (spec p2/40 C11, rule 2 of the agent guide), with the `Allow` header the router adds;
+/// on any other route (OAuth, HTML) it stays axum's empty `405`.
+async fn method_not_allowed(
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    request_id: RequestId,
+) -> Response {
+    let path = uri.path();
+    if !JSON_API_PATHS.iter().any(|template| fits(template, path)) {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    let shown = path
+        .strip_prefix('/')
+        .and_then(|rest| rest.split_once('/'))
+        .and_then(|(slug, rest)| state.tenants.by_slug(slug).map(|_| format!("/{rest}")))
+        .unwrap_or_else(|| path.to_owned());
+    api_error(
+        &request_id,
+        &shown,
+        ErrorObject::new(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "METHOD_NOT_ALLOWED",
+            format!("Method {method} is not allowed on this path"),
+        )
+        .with_title("Method Not Allowed"),
+    )
 }
 
 /// The public routes over `state`.
