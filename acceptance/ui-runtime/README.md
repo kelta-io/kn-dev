@@ -48,9 +48,28 @@ static package view targets and major upgraders additionally require the precise
 integration obligations listed in spec§6. Those missing executable fixtures prevent a Built
 claim; the initial cases do not stand in for them.
 
+## Draft P2/22, P2/23 and P2/28 cases
+
+`tests/menus.spec.ts`, `tests/themes.spec.ts` and `tests/list-views.spec.ts` are the draft cases of
+[menus](../../specs/p2/22-menus.md), [themes and user settings](../../specs/p2/23-themes-user-settings.md)
+and [list views](../../specs/p2/28-list-views.md), awaiting Craig's review. None has run, and they
+are outside the closed cohort like the rest of this suite. `support/config.ts` holds their helpers.
+
+They read the environment above. `UI_NO_LISTVIEWS_TOKEN` is optional: a member without
+`MANAGE_LISTVIEWS`, when `MEMBER_TOKEN` holds it. The fixture collections need the record-access
+opt-in of `acceptance/support/owned-record-access.ts`. Browser cases change tenant-wide menus and
+settings, so those groups run serially, and no other writer may share the tenant.
+
+```
+KN_PHASE=2 KN_SLICES=p2/22,p2/23,p2/28 npm test
+```
+
 ## Inventory rows
 
 | Test | Inventory rows | Tags |
 |---|---|---|
 | `tests/contracts.spec.ts` | `core.ui-meta.page-render` | @p2-29 |
 | `tests/runtime.spec.ts` | `core.ui-meta.page-render`, `core.ui-meta.custom-pages-app` | @p2-29 |
+| `tests/menus.spec.ts` | `core.ui-meta.menus`, `core.ui-meta.saved-views-favorites` | @p2-22 |
+| `tests/themes.spec.ts` | `core.ui-meta.saved-views-favorites` | @p2-23 |
+| `tests/list-views.spec.ts` | `core.ui-meta.list-views`, `core.ui-meta.saved-views-favorites`, `shell.list-view-modes` | @p2-28 |

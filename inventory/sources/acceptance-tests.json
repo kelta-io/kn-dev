@@ -955,7 +955,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 55,
+    "line": 71,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-render"
@@ -965,9 +965,36 @@
     ]
   },
   {
+    "id": "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 75,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "core.ui-meta.list-views",
+      "core.ui-meta.saved-views-favorites",
+      "shell.list-view-modes"
+    ],
+    "tags": [
+      "@p2-28"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/ui-runtime/tests/menus.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 73,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "core.ui-meta.menus",
+      "core.ui-meta.saved-views-favorites"
+    ],
+    "tags": [
+      "@p2-22"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 56,
+    "line": 72,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.custom-pages-app",
@@ -975,6 +1002,18 @@
     ],
     "tags": [
       "@p2-29"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/ui-runtime/tests/themes.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 74,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "core.ui-meta.saved-views-favorites"
+    ],
+    "tags": [
+      "@p2-23"
     ]
   },
   {

@@ -31,7 +31,6 @@ import {
   chainEntry,
   checkCallers,
   deleteValue,
-  effectiveOf,
   effectivesOf,
   errorsOf,
   expectError,
@@ -46,12 +45,14 @@ import {
   ownTenantId,
   platform,
   putValue,
+  removeOwnValue,
   removeValue,
   resourcesOf,
   restoreValue,
   saveValue,
   until,
   valueBody,
+  writeOwnValue,
   writeValue,
   type ApiError,
   type EffectiveSetting,
@@ -95,7 +96,7 @@ test.describe('settings API', () => {
     for (const key of TENANT_KEYS) await removeValue(request, admin, key, 'tenant');
     if (PROFILE_USER_IDS !== null) {
       await removeValue(request, admin, PAGE, 'profile', PROFILE_USER_IDS.profileId);
-      await call(request, member, 'DELETE', `/api/me/settings/${PAGE}`);
+      await removeOwnValue(request, member, PAGE);
     }
   });
 
@@ -220,15 +221,15 @@ test.describe('settings API', () => {
       if (PROFILE_USER_VALUES) {
         const { userId, profileId } = needProfileUser();
         await putValue(request, admin, PAGE, 'profile', 45, profileId);
-        const own = await call(request, member, 'PUT', `/api/me/settings/${PAGE}`, valueBody(50));
-        expect(own.status, JSON.stringify(own.body)).toBe(200);
+        const own = await writeOwnValue(request, member, PAGE, 50);
+        expect([200, 201], JSON.stringify(own.body)).toContain(own.status);
         steps.push(
           {
             value: 50,
             scope: 'user',
             scopeId: userId,
             remove: async () => {
-              expect((await call(request, member, 'DELETE', `/api/me/settings/${PAGE}`)).status).toBe(204);
+              expect((await removeOwnValue(request, member, PAGE))?.status).toBe(204);
             },
           },
           {
@@ -328,17 +329,17 @@ test.describe('settings API', () => {
   });
 
   test('member edits own user value', forSlice('p2/23'), async ({ request }) => {
-    // spec C5, C6: `userEditable` and /api/me/settings (not in Phase 1, spec Q29; slice p2/23)
+    // spec C5, C6: `userEditable` and /api/me/setting-values (not in Phase 1, spec Q29; spec p2/23 C1)
     needProfileUser();
-    const put = await call(request, member, 'PUT', `/api/me/settings/${PAGE}`, valueBody(33));
-    expect(put.status, JSON.stringify(put.body)).toBe(200);
-    expect(effectiveOf(put)).toMatchObject({ value: 33, source: { scope: 'user' } });
+    const put = await writeOwnValue(request, member, PAGE, 33);
+    expect([200, 201], JSON.stringify(put.body)).toContain(put.status);
+    expect(await meRead(request, member, PAGE)).toMatchObject({ value: 33, source: { scope: 'user' } });
     expect((await adminRead(request, admin, PAGE)).value, 'a user value never changes the tenant level').not.toBe(33);
-    expect((await call(request, member, 'DELETE', `/api/me/settings/${PAGE}`)).status).toBe(204);
+    expect((await removeOwnValue(request, member, PAGE))?.status).toBe(204);
     const after = await until(() => meRead(request, member, PAGE), (read) => read.source.scope !== 'user');
     expect(after.source.scope).not.toBe('user');
 
-    const notEditable = await call(request, member, 'PUT', `/api/me/settings/${HTTP_MAX}`, valueBody(100));
+    const notEditable = await writeOwnValue(request, member, HTTP_MAX, 100);
     expectError(notEditable, 404, 'NOT_FOUND');
   });
 
@@ -463,7 +464,7 @@ test.describe('settings API', () => {
     if (profileId !== null) {
       writes.push(
         writeValue(request, admin, PAGE, 'profile', valueBody(46), profileId),
-        call(request, member, 'PUT', `/api/me/settings/${PAGE}`, valueBody(51)),
+        writeOwnValue(request, member, PAGE, 51),
       );
     }
     for (const write of await Promise.all(writes)) expect([200, 201], JSON.stringify(write.body)).toContain(write.status);
