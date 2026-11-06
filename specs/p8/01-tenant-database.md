@@ -280,7 +280,7 @@ exists. Scope `P` is platform, `T` is tier, `N` is tenant; every one is protecte
 | `db.external.pool-idle-seconds` | P | `300` | Then the connection closes. `min_connections` is 0. |
 | `db.external.breaker-failures` | P | `5` | Consecutive failures that open a tenant's breaker. |
 | `db.external.breaker-open-seconds` | P | `15` | Also the `Retry-After`. |
-| `db.external.control-seconds-per-minute` | P, T, N | `30` | Control-slot time one tenant may hold per pod, in a rolling minute (R15). |
+| `db.external.control-seconds-per-minute` | P, T, N | `30` | Control-slot time one tenant may hold per pod, in a rolling minute, enforced only while others wait (R15). |
 | `db.external.relay-poll-seconds` | P | `5` | The relay's fallback poll. |
 | `db.external.relay-max-message-bytes` | P | `1048576` | |
 | `db.external.relay-messages-per-second` | P, T, N | `200` | Per tenant, per pod (R42). |
@@ -423,8 +423,10 @@ reads only platform schemas.
 
 Per pod and per tenant, a breaker opens on any of three signals: `db.external.breaker-failures`
 consecutive connect or timeout failures; a failure rate of half or more over the last 20 requests;
-or held control-slot time above `db.external.control-seconds-per-minute`. The last one is what
-stops a server that hangs most requests and answers a few to reset the counter. Every
+or, only while other tenants' external requests are waiting for a slot, held control-slot time
+above `db.external.control-seconds-per-minute`. The last one stops a server that hangs most
+requests and answers a few to reset the counter, and a busy healthy tenant never trips it while
+slots are free. Every
 `db.external.breaker-open-seconds` a probe dials and runs `SELECT 1` on the `ExternalDb` alone,
 holding no control connection. Breakers are runtime health, not configuration, so they need no
 broadcast.
@@ -466,12 +468,12 @@ No reference job exists, so the Reference column cites the Kelta Next rule each 
 | R7 | No API, event, log line, metric or error ever holds the password. Only a `Secret<T>` carries it, from the vault's resolver to the connect options. | rule 5 |
 | R8 | One database serves one tenant. A `(host, port, database)` already held by another tenant's row, on either endpoint, answers `409`, in words that do not name that tenant. `instance` backs this up (R11). | new |
 | R9 | `host`, `port`, `database`, `directHost`, `directPort`, `pooler` and `attachId` never change, and the row is never deleted once the tenant is `ACTIVE`. A trigger refuses both, whatever the path. `username`, `password` and `caCertificate` rotate through the vault; the credential's name does not change, and it cannot be deleted. | Craig, 2026-11-06 |
-| R10 | **Checks**, each with a closed verdict. *At creation:* egress (R20), TLS (R21), SCRAM (R22) on both endpoints; PostgreSQL 15 or later; the role contract, exactly spec p1/02's migrate step 2; UTF8 and `C` collation; an empty database, meaning no schema but `public`, and no `public.tenant`, or, on a `VERIFYING` retry after a crash or a budget cut, one whose only extra schema is `kn_data`, with its tables empty or its `instance` holding this tenant's attach id. *Recurring, on every `sync` and every new connection:* all of those but emptiness, plus `instance` (R11). The extensions a field type needs are checked when a field of that type is created. | spec p1/02, p1/08 X10 |
+| R10 | **Checks**, each with a closed verdict. *At creation:* egress (R20), TLS (R21), SCRAM (R22) on both endpoints; PostgreSQL 15 or later; the role contract, exactly spec p1/02's migrate step 2; UTF8 and `C` collation; an empty database, meaning no schema but `public`, and no `public.tenant`, or, on a `VERIFYING` retry after a crash or a budget cut, one whose only extra schema is `kn_data`, with its tables as the applied migrations left them (`outbox_partition` seeded, the rest empty) or its `instance` holding this tenant's attach id. *Recurring, on every `sync` and every new connection:* all of those but emptiness, plus `instance` (R11). The extensions a field type needs are checked when a field of that type is created. | spec p1/02, p1/08 X10 |
 | R11 | Attach writes `kn_data.instance` once, with the tenant id and the attach id. A database carrying any other row is refused (`ALREADY_ATTACHED`), which also stops a second attempt reusing a failed one's database. Every new pool connection checks the row; a mismatch closes it and opens the breaker. It guards against mistakes, not attackers (Threat model). | new |
 | R12 | `sync` runs its session-level work on the direct endpoint, never through a transaction pooler. `pooler: transaction` with no `directHost` is refused. | spec p1/02 migrate contract |
 | R13 | A write to a user collection on `EXTERNAL` inserts, updates and deletes no control-plane row. Row locks are allowed. | new |
 | R14 | `RecordTx::Split` acquires `data` before `control`, except for DDL (Definition changes), and commits `data` before it ends `control`. No request holds a control connection while it waits to acquire `data`. | new |
-| R15 | Across a pod, external requests hold at most `db.external.control-share-percent` of `DATABASE_POOL_MAX`, and one tenant at most `db.external.control-per-tenant` of it, which stays below the share. Past either they wait for `db.external.acquire-timeout-ms`, then answer `503 TENANT_DATABASE_UNAVAILABLE`. Admission's short read is not counted. Hung tenants can never use up the platform pool, so default tenants are unaffected. One tenant holds at most `db.external.control-seconds-per-minute` of slot time, however it behaves. At the defaults a share of 5 is 300 slot-seconds a minute, so ten fully hostile tenants on one pod are needed to starve the other external tenants, and for one breaker window after several hang at once other external tenants may briefly answer `503`. An operator with many external tenants raises `DATABASE_POOL_MAX`. | rule 8 |
+| R15 | Across a pod, external requests hold at most `db.external.control-share-percent` of `DATABASE_POOL_MAX`, and one tenant at most `db.external.control-per-tenant` of it, which stays below the share. Past either they wait for `db.external.acquire-timeout-ms`, then answer `503 TENANT_DATABASE_UNAVAILABLE`. Admission's short read is not counted. Hung tenants can never use up the platform pool, so default tenants are unaffected. While others wait, one tenant holds at most `db.external.control-seconds-per-minute` of slot time, however it behaves. At the defaults a share of 5 is 300 slot-seconds a minute, so ten fully hostile tenants on one pod are needed to starve the other external tenants, and for one breaker window after several hang at once other external tenants may briefly answer `503`. An operator with many external tenants raises `DATABASE_POOL_MAX`. | rule 8 |
 | R16 | Reads of one user collection stay one snapshot: `begin_record_read` opens the `REPEATABLE READ` snapshot on `data`. An `include` level reads from the plane of its target, so an include across planes is two snapshots. | spec p1/08 C30 |
 | R17 | No foreign key crosses databases. A reference field to a system collection on an external tenant is a plain `uuid`: a write checks the target on the control transaction, a target deleted later reads as a null relationship and never a `500`. A `MASTER_DETAIL` to a system collection is refused at definition time with `400`. | spec p1/07 item 7, Q8 |
 | R18 | A visible definition implies its storage. No sequence of crashes leaves a field whose column is absent. | spec p1/07 item 11, C1 |
@@ -566,9 +568,9 @@ with a TLS Postgres, a test CA, and a hostile stub server. None has run.
 | R1 | every earlier gate suite, unchanged; `kn_db::record_tx::default_tenant_is_one_platform_transaction` | gate; kn-sdk-rust |
 | R2, R3, R4, R5, R6, R8, R9, R39, R40 | `tenant-database.spec.ts › Creation`, `› Fixed for life`; `kn_core::tenancy::it::location_trigger_refuses_update_and_delete` | acceptance; kn-core |
 | R7 | `tenant-database.spec.ts › the password is never served`; gate `scan-secrets.sh` on every log | acceptance |
-| R10, R11, R12 | `tenant-database.spec.ts › Checks`; `core_tenancy::tenant_database::it::*`, `verifying_retry_keeps_its_own_kn_data` | acceptance; kn-core |
+| R10, R11, R12 | `tenant-database.spec.ts › Checks`; `core_tenancy::tenant_database::it::*`, `verifying_retry_keeps_its_own_kn_data`, `retry_after_migrations_before_instance` | acceptance; kn-core |
 | R13, R14 | `kn_db::record_tx::split_order`, `core_api::record_write_changes_no_control_row` | kn-sdk-rust, kn-core |
-| R15, R29 | `failure.spec.ts › a hung database leaves other tenants alone` (default and external); `core_api::a_partly_answering_server_is_cut_by_slot_time`, `probes_hold_no_control_slot` | acceptance; kn-core |
+| R15, R29 | `failure.spec.ts › a hung database leaves other tenants alone` (default and external); `core_api::a_partly_answering_server_is_cut_by_slot_time`, `probes_hold_no_control_slot`, `a_busy_healthy_tenant_keeps_its_slots` | acceptance; kn-core |
 | R16 | `core_query::records_it::external_read_is_one_snapshot` | kn-core |
 | R17 | `records.spec.ts › a reference to a system row`, `› master-detail to a system collection is refused` | acceptance |
 | R18, R19 | `core_storage::external_ddl::crash_at_every_step` (fault injection between each pair of steps), `recreate_after_pending_drop`, `intent_runner_rechecks_under_the_lock`, `orphan_unique_index_is_cleared`, `sync_aborts_on_lost_lock`, `planted_definitions_do_not_drive_sync` | kn-core |
