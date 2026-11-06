@@ -1,7 +1,8 @@
 # P8.01 — Tenant database (security): a tenant's records in a database it names, reached with a vault credential
 
 > **Status:** ⚪ Draft. Craig accepted every §5 recommendation on 2026-11-06; independent security
-> review is still open. No code, no contract and no test exists.
+> review closed the same day at `bcaa47b`, for the spec text only. Spikes p8-a and p8-b are not done.
+> No code, no contract and no test exists.
 > **Repos:** kn-sdk-rust (`kn-db`, `kn-outbox`), kn-core, kn-protocol, kn-shell, kn-dev ·
 > **Extractor session:** Claude Code extractor session, 2026-11-06 · **Implementer session:** none yet
 > **Reference:** `kelta-io/kelta` at `2fe937b2c8a1649e5d80c64e7c352473b20c64f9`. Today's Kelta has no
