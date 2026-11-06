@@ -1043,8 +1043,8 @@ approval or runtime permission is inferred.
 | C15 | Capacity is per tenant, in lanes; actions on someone else, and refresh-token reuse, keep a lane that sign-in floods, self-service and edge traffic do not draw on (a sign-in can reach it once, by replaying a spent token, C19), and a tenant at its storage watermark answers 503. | yes | A flood at one tenant must not spend another's lanes; revoking an attacker must outlast the attack; a full disk fails every write |
 | C16 | The signed assertion carries the client address (`cip`); audit reads it from there. | no | `X-Forwarded-For` is outside the signature |
 | C17 | A deactivated user's failed sign-in records `unknown-login` with `user` null, so `filter[user][eq]` misses it and `filter[actorLogin][eq]=<login>` finds it. | no | Core's `ACTIVE` lookup is the only status gate on the password path; widening it to name the account would remove that gate. Narrowed from the first draft's `inactive-user` |
-| C19 | Refresh-token reuse ends the grant's session and revokes every grant bound to it, not the grant alone (spec p1/09b). | yes | Otherwise a live session mints grants with no audited step and replays each one, past the member limit. Reuse signals theft, and OAuth guidance is to end the family. A holder of a spent token can sign the session out once |
 | C18 | A member's own audited work is limited: past `audit.member.max-per-minute` the action answers `429 AUDIT_LIMIT_EXCEEDED` and commits nothing. | yes | Without it one member can walk a tenant to its watermark at will, and recovery is manual (Q6) |
+| C19 | Refresh-token reuse ends the grant's session and revokes every grant bound to it, not the grant alone (spec p1/09b). | yes | Otherwise a live session mints grants with no audited step and replays each one, past the member limit. Reuse signals theft, and OAuth guidance is to end the family. A holder of a spent token can sign the session out once |
 
 ## 4. Not ported
 

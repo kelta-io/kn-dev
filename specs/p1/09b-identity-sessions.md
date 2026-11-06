@@ -194,8 +194,8 @@ its compare-and-swap fails. It rolls back, revokes the grant with that `code_has
 5. The grant belongs to another client → `400` `invalid_grant`; `security` line
    `refresh.client_mismatch`; nothing revoked.
 6. The grant is revoked → `400` `invalid_grant`; `security` line
-   `refresh.revoked_grant_presented`. The token is rotated → **reuse**: revoke the grant (reason
-   `refresh-reuse`), `security` line `refresh.reuse_detected`, `400` `invalid_grant`. The token's
+   `refresh.revoked_grant_presented`. The token is rotated → **reuse**: end the grant's session and revoke
+   every grant bound to it (reason `refresh-reuse`; spec p2/11 C19), `security` line `refresh.reuse_detected`, `400` `invalid_grant`. The token's
    or the grant's refresh expiry has passed → `400` `invalid_grant`.
    (review 2026-11-01, finding 11) Steps 4, 5 and 6 answer the same body, `error_description`
    included, so the answer does not tell a live family from a dead or foreign one.
