@@ -138,12 +138,19 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     owned.add('ui-routes', String(resource(won!.body).id));
   });
 
-  test('setup routes stay reachable', async ({ request }) => {
+  test('setup routes change like any row and keep a permission', async ({ request }) => {
     const users = await seeded(request, 'core.users');
-    for (const change of [{ enabled: false }, { area: 'app' }, { chrome: 'none' }, { permissions: [] }, { target: { kind: 'redirect', ref: 'core.app' } }]) {
-      expectFieldError(await update(request, 'ui-routes', users.id, change), 'route_setup_protected', Object.keys(change)[0]);
+    const view = await makeView(request, owned);
+    const before = (await api(request, 'GET', `/api/ui-routes/${users.id}`)).body;
+    const { target, permissions, chrome } = attributes(before);
+    try {
+      for (const change of [{ target: viewTarget(view.name) }, { permissions: ['CUSTOMIZE_APPLICATION'] }, { chrome: 'none' }, { enabled: false }]) {
+        expect((await update(request, 'ui-routes', users.id, change)).status, Object.keys(change)[0]).toBe(200);
+      }
+      expectFieldError(await update(request, 'ui-routes', users.id, { permissions: [] }), 'route_setup_permission', 'permissions');
+    } finally {
+      expect((await update(request, 'ui-routes', users.id, { target, permissions, chrome, enabled: true })).status).toBe(200);
     }
-    expect((await api(request, 'DELETE', `/api/ui-routes/${users.id}`)).status).toBe(403);
   });
 
   test('a portal caller gets only portal rows', async ({ request }) => {
@@ -164,6 +171,12 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     expectFieldError(reply, 'route_setup_code', 'chrome');
     const code = await write(request, 'ui-routes', routeRow(`/${segment()}`, { kind: 'component', ref: 'core.setup-hub' }));
     expectFieldError(code, 'route_setup_code', 'target');
+    const block = { kind: 'component', id: 'hub', type: 'core.setup-hub', componentVersion: '1.0.0', props: {}, slots: {}, events: {} };
+    const view = await makeView(request, owned, definition([block]));
+    expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}`, viewTarget(view.name))), 'route_setup_code', 'target');
+    const plain = await makeView(request, owned);
+    await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(plain.name)));
+    expect((await update(request, 'ui-views', plain.id, { definition: definition([block]) })).status).toBe(400);
   });
 
   test('the stamp follows the caller\'s document', async ({ request }) => {

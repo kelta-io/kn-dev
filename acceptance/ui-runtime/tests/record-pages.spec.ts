@@ -135,14 +135,17 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     expect(JSON.stringify(rows)).not.toContain(other.name);
   });
 
-  test('setup record pages ignore slots', async ({ page, request }) => {
-    const view = await makeView(request, owned, recordPage('users'));
-    await makeSlot(request, owned, { slot: 'detail.page', collection: 'users', target: viewOf(view.name) });
+  test('setup screens take only setup slots', async ({ page, request }) => {
+    const app = await makeView(request, owned, recordPage('users', 'App arrangement'));
+    const setup = await makeView(request, owned, recordPage('users', 'Setup arrangement'));
+    await makeSlot(request, owned, { slot: 'detail.page', collection: 'users', target: viewOf(app.name) });
+    const row = await makeSlot(request, owned, { slot: 'detail.page', area: 'setup', collection: 'users', target: viewOf(setup.name) });
     const users = await api(request, 'GET', '/api/users?page[size]=1');
     await signIn(page);
     await page.goto(shellPath(`/users/${(users.body.data as { id: string }[])[0].id}`));
-    await expect(page.getByTestId('record-detail')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Arranged' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Setup arrangement' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'App arrangement' })).toHaveCount(0);
+    expect(JSON.stringify(await manifest(request, required('MEMBER_TOKEN')))).not.toContain(row.name);
   });
 
   test('action tab and toolbar slots render in order', async ({ page, request }) => {

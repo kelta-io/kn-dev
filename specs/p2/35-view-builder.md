@@ -13,7 +13,10 @@ An admin composes a page from the catalog's blocks with no code: place, nest, se
 wire actions, preview, save, publish. Today's builder does this for custom pages (23 tenants, 23
 pages). This slice generalizes it to edit **any `ui-views` row**, record pages included (p2/34),
 with its palette and inspector driven by descriptors, and with the server's validator on every edit.
-It is `setup` bundle code (README → Setup pages are bundle code): no member's browser loads it.
+Its screens are views of blocks, and its blocks are `setup` bundle code: no member's browser loads
+them. **Admin is metadata (p2/41; Craig, 2026-11-06):** the builder edits setup views like any
+other, its own included. **p2/41 owns:** the seeded setup views (this one's too), reset and safe
+mode. **This spec owns:** the builder's blocks and behavior.
 Black-box cases: `acceptance/ui-runtime/tests/builder.spec.ts`. The reference has no browser test of
 its canvas (`.claude/docs/status.md:103`), so these are the first.
 
@@ -30,8 +33,8 @@ here), 33 (the link to Routes & Navigation; the feature works without it).
 
 | # | Rule | Reference |
 |---|---|---|
-| R1 | `core.views` at `/views` lists views: display name, name, published, active, updated. Search and paging from `kn.record-list`. Row actions: edit, delete with confirm. Delete of a view in use shows `409 IN_USE` with its dependants. | `PB/PageBuilderPage.tsx:1316-1459` |
-| R2 | New view asks display name and name (grammar p2/29) and creates an unpublished view. A deep link `/views/:name/edit` opens the builder, and refresh keeps it. Today refresh drops to the list. | `PB/PageBuilderPage.tsx:127-151`, `:756`; `UI/App.tsx:816` |
+| R1 | `core.views` at `/views`, a seeded view holding `kn.record-list`, lists views: display name, name, published, active, updated. Search and paging from `kn.record-list`. Row actions: edit, delete with confirm. Delete of a view in use shows `409 IN_USE` with its dependants. | `PB/PageBuilderPage.tsx:1316-1459` |
+| R2 | New view asks display name and name (grammar p2/29) and creates an unpublished view. The route `core.views.edit` at `/views/:name/edit` is a seeded view holding the builder's blocks (palette, canvas, inspector, diagnostics), which an admin may rearrange. The deep link opens the builder, and refresh keeps it. Today refresh drops to the list. | `PB/PageBuilderPage.tsx:127-151`, `:756`; `UI/App.tsx:816` |
 | R3 | The palette lists every catalog entry with placement `view`, grouped by `category`, by `displayName`, with search (new). Click appends to the selection or root; drag drops into any slot at an index. An entry the slot cannot hold is refused at drop. | `PB/palette/Palette.tsx:21`, `PB/PageBuilderPage.tsx:823`, `PB/canvas/dnd/useCanvasDnd.ts:92` |
 | R4 | The canvas shows the node tree in the runtime's layout. Select by click or keyboard, Escape deselects, reorder and nest by drag with a cycle guard, delete with no confirm (undo covers it). Each slot of a descriptor is a drop zone; `multiple: false` holds one. A hidden node stays shown, ghosted. New node ids are generated, unique in the view. | `PB/canvas/SelectableNode.tsx:65-141`, `PB/canvas/Canvas.tsx:70`, `useCanvasDnd.ts:103` |
 | R5 | The inspector is generated from the node's `propsSchema` by 19's form generator (`x-kn-order`, `x-kn-widget`, `x-kn-ref` pickers). A required prop is marked; a prop's default is shown, not written. | `PB/inspector/Inspector.tsx:74`; spec p2/09 → 35 |
@@ -50,9 +53,10 @@ here), 33 (the link to Routes & Navigation; the feature works without it).
 | R18 | A node whose component is unknown or an old major stays visible with a placeholder and cannot be silently dropped. "Upgrade" calls 29's preview, shows the new definition and diagnostics, and applies through the normal `PATCH`. Nothing upgrades on its own. | 29 → Update; `PB/canvas/SelectableNode.tsx:59` |
 | R19 | After publish, the builder offers "Open" (`/app/views/:view`) and "Add a route" (Routes & Navigation with the target filled). A menu entry is then by route (22). | `UI/pages/MenuBuilderPage/MenuBuilderPage.tsx:535` |
 | R20 | Everything is keyboard operable: moves have buttons and keys (up, down, into, out), drag has a keyboard sensor with localized announcements, Delete removes the selection. Canvas and panels are labelled regions with translated names; axe reports no serious or critical violation. | `useCanvasDnd.ts:69`, `PB/canvas/dnd/announcements.ts:10`; hardcoded label `Canvas.tsx:72` |
-| R21 | `core.views.*` require `CUSTOMIZE_APPLICATION` (`VIEW_SETUP` alone gets no route). The server re-checks every write. A view's secret-free definition holds no credentials; the builder offers no URL, header or code field. | `UI/App.tsx:811`; 29 R13 |
-| R22 | The builder is a lazy chunk of the `setup` bundle, loaded only on its routes. No descriptor enters end-user chunks (B9), and a member's walk requests nothing under `/ui/setup/`. New drag-and-drop code counts against the setup budget, not the end-user budget. A dependency added for it is its own manifest PR. | 09a; p2/09 S3 |
+| R21 | Who may open the builder comes from rows: the `permissions` of `core.views.*`, seeded `CUSTOMIZE_APPLICATION`, and the views' own `requiredPermission`. No block holds a permission. The server re-checks every write against the `ui-views` collection's `writePermission`, so a loosened route row grants no write. A view's secret-free definition holds no credentials; the builder offers no URL, header or code field. | `UI/App.tsx:811`; 29 R13; p2/41 |
+| R22 | The builder's blocks and descriptors are block code in the `setup` bundle, in a lazy chunk loaded only on its routes. No descriptor enters end-user chunks (B9), and a member's walk requests nothing under `/ui/setup/`. New drag-and-drop code counts against the setup budget, not the end-user budget. A dependency added for it is its own manifest PR. | 09a; p2/09 S3 |
 | R23 | A view at the limits stays editable: 500 nodes on the canvas responds within one frame budget for selection, by virtualizing or collapsing. Limits come from settings. | 29 R17 |
+| R24 | Setup views open in the builder like any view, including the view the builder is running in. Setup blocks show in the palette, marked for setup screens; placing one in a view an app route or assignment uses gets the server's refusal (p2/33 R20) as a diagnostic. Saving the builder's own view goes through R12 and R9 and then follows 29's live update like any view, with the draft already stored. A save that breaks the builder is recovered by revert, reset or safe mode (p2/41), never by a guard here. | Craig, 2026-11-06 |
 
 ## 3. Deliberate changes
 
@@ -106,13 +110,15 @@ No other product question: the rest follow p2/29's approved decisions.
 | R17 | `tests/builder.spec.ts › history restores as a new version` | ui-runtime |
 | R20 | `tests/builder.spec.ts › the builder works by keyboard and passes axe` | ui-runtime |
 | R21, R22 | `tests/builder.spec.ts › a member reaches no builder and loads no builder code` | ui-runtime |
+| R24 | `tests/builder.spec.ts › the builder edits a setup view and its own view` | ui-runtime |
 | R18, R23 | Internal (required before Built): setup `builder_keeps_unknown_nodes`, `builder_upgrade_uses_preview_and_patch`, `builder_500_nodes_stay_responsive`, `builder_stale_validation_is_ignored` | kn-shell |
 
 ## 7. Contracts and handoff
 
 No new protocol contract. Seeded rows: `core.views` (sortOrder 10 is the existing plan for
-`userInterface` pages; the implementer takes the free slot), `core.views.new`, `core.views.edit`;
-descriptors for the builder's pages in `mfe/setup/src/descriptors/`; entries in `exposes.json`.
+`userInterface` pages; the implementer takes the free slot), `core.views.new`, `core.views.edit`,
+each targeting a seeded view (p2/41); descriptors for the builder's blocks in
+`mfe/setup/src/descriptors/`; entries in `exposes.json`.
 `@kn/view-runtime` (29) exports the runtime with a `preview` mode: inert actions come from that mode,
 so the builder holds no second renderer. Test ids: `builder-palette`, `builder-canvas`,
 `builder-inspector`, `builder-diagnostics`, `builder-node-<id>`, `builder-save`, `builder-publish`,

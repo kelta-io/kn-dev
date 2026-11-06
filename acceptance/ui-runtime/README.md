@@ -54,7 +54,7 @@ claim; the initial cases do not stand in for them.
 specs [33](../../specs/p2/33-routes-navigation.md), [34](../../specs/p2/34-record-pages-slots.md)
 and [35](../../specs/p2/35-view-builder.md), whose decisions Craig made on 2026-11-06. Nothing they call is
 built. Their cases use `forSlice`, stay outside Phase 1 and the closed cohort, and CI only
-typechecks and lists them. Selectors and paths are the specs' proposals: the implementer settles
+typechecks and lists them. Setup views they name are seeded by p2/41. Selectors and paths are the specs' proposals: the implementer settles
 them in the slice's PR. Owned rows go through `support/routing.ts`, because `name()` in
 `support/runtime.ts` is not in the `ui-views.name` grammar.
 

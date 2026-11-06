@@ -25,6 +25,10 @@ in one `dl`, with inline edit, Edit, Delete and the route's `actions`. `kn.secti
 `component.v1` has placements `route` and `record-action`; 29 adds `view`. No related-list block
 exists. The collection schema serves no reverse references. Nothing of this slice is built.
 
+**Admin is metadata (p2/41; Craig, 2026-11-06).** Setup screens are views and take slots like any
+page. **p2/41 owns:** the seeded setup views and their assignments, reset and safe mode. **This spec
+owns:** the slot mechanism, including `area`, which keeps setup code off member pages (R16).
+
 Dependencies: 04 (profiles), 29 (views, render, `filter_manifest_targets`), 03 (a child list by a
 filter on its reference field), 24 (hidden fields), 33 (the manifest's version and `manifest.changed`).
 35 edits these views but does not block this slice; 19's generic editor edits assignments.
@@ -59,24 +63,24 @@ practice every user gets the collection's oldest default DETAIL layout
 
 | # | Rule | Reference |
 |---|---|---|
-| R14 | `ui-slot-assignments` is a tenant config type with natural key `name` (route-name grammar; tenant rows start `tenant.`), through the generic record API, pipeline, history and outbox. Attributes: `slot`, `collection` (nullable), `profile` (nullable), `target`, `title`, `sortOrder` (default 0), `active` (default true). Writes need `CUSTOMIZE_APPLICATION`; reads need `VIEW_SETUP`. | ROADMAP §4; README Cut or merged |
+| R14 | `ui-slot-assignments` is a tenant config type with natural key `name` (route-name grammar; tenant rows start `tenant.`), through the generic record API, pipeline, history and outbox. Attributes: `slot`, `area` (`app` or `setup`, default `app`), `collection` (nullable), `profile` (nullable), `target`, `title`, `sortOrder` (default 0), `active` (default true). Writes need `CUSTOMIZE_APPLICATION`; reads need `VIEW_SETUP`. | ROADMAP §4; README Cut or merged |
 | R15 | Slots are `detail.page`, `form.page`, `detail.tab`, `detail.rail`, `detail.actions`, `list.toolbar`, `form.section`, `shell.header`, `shell.overlay`. The first seven need a `collection`; the two shell slots refuse one (`slot_scope`). `detail.tab` needs `title`. | README row 34 |
-| R16 | `target` is `{kind:"view",ref}` or `{kind:"component",ref,params}`. Pages take views only. `detail.actions` and `list.toolbar` take components only. A component needs placement `slot` (C2), and `bundle` null, so setup code is refused (`slot_setup_code`, as p2/33 R20). A view must be published and active while the row is active. `$route` is the only binding in `params`. `ref`, `collection` and `profile` are restrict edges of the graph. | 09a; p2/33 C7 |
+| R16 | `target` is `{kind:"view",ref}` or `{kind:"component",ref,params}`. Pages take views only. `detail.actions` and `list.toolbar` take components only. A component needs placement `slot` (C2). A view must be published and active while the row is active. `$route` is the only binding in `params`. `ref`, `collection` and `profile` are restrict edges of the graph. An assignment with `area: setup` may name setup code, directly or through a view's blocks; one with `area: app` may not (`slot_setup_code`, as p2/33 R20), since one collection's slot would otherwise pull setup code onto a member's record page. | 09a; p2/33 C7, R20 |
 | R17 | Resolution for one caller. **Single slots** (`detail.page`, `form.page`): the row with this collection and the caller's profile wins, else this collection with no profile, else the default. Two active rows with the same slot, collection and profile are refused (`slot_duplicate`). **Multiple slots:** every active row with no profile or the caller's profile, by `sortOrder`, then `name`. | `usePageLayout.ts:168-201`, order kept without record type |
-| R18 | The manifest gains the relationship `slotAssignments`, always included: only the rows R17 applies to this caller, after `filter_manifest_targets`. A view the caller may not render is absent, and a single slot falls to its next candidate. Other profiles' rows never reach the caller. The stamp and `manifest.changed` cover it (p2/33 R25, R26). | ROADMAP §5; annex G05 |
-| R19 | Slots render only on a route that asks: `target.params.slots: true`. Seeded `core.app.records`, `.record`, `.record-new` and `.record-edit` set it. `core.users.*`, `core.resources.*` and `core.collections.*` do not, so a tenant's page cannot break a setup screen. | admin variant: `UI/pages/ResourceDetailPage/ResourceDetailPage.tsx:754` |
+| R18 | The manifest gains the relationship `slotAssignments`, always included: only the rows R17 applies to this caller, after `filter_manifest_targets`. Rows of area `setup` come only to a caller the manifest gives a setup route. A view the caller may not render is absent, and a single slot falls to its next candidate. Other profiles' rows never reach the caller. The stamp and `manifest.changed` cover it (p2/33 R25, R26). | ROADMAP §5; annex G05 |
+| R19 | Slots render only on a route that asks, `target.params.slots: true`, and only rows of that route's area. Seeded `core.app.records`, `.record`, `.record-new` and `.record-edit` set it with area `app`; seeded setup record routes set it with area `setup`. An app assignment therefore never changes a setup screen, and the reverse. A setup screen broken by its own assignment has p2/41's safety net. | admin variant: `UI/pages/ResourceDetailPage/ResourceDetailPage.tsx:754`; p2/41 |
 | R20 | `detail.actions` items join More actions, after the route's `actions`, by R17's order. `kn.action-button` (placements `view`, `slot`): `label`, `icon`, `route`, `params`; navigate only in Phase 2, by route name. A component receives no token and no action power beyond its descriptor. | README Cut or merged; `UI/components/QuickActions/QuickActionsMenu.tsx` |
 | R21 | `detail.tab` items are tabs after the view's own tabs; deep link with `?tab=<name>`. `detail.rail` items stack in the rail, which appears only when it has content. `list.toolbar` items sit in the list's toolbar. `form.section` items render after the form's fields. | `ObjectDetailPage.tsx:285`, `:984`; `UI/components/ListViewToolbar/ListViewToolbar.tsx:93` |
-| R22 | `shell.header` items render in `AppChrome`'s header before the user menu, `shell.overlay` after `main`. Each has its own error boundary. Setup chrome renders neither. An unknown component shows the visible placeholder. | ROADMAP §4; reference is hard-coded: `UI/App.tsx:699`, `UI/shells/EndUserShell/EndUserShell.tsx:108` |
+| R22 | `shell.header` items render in `AppChrome`'s header before the user menu, `shell.overlay` after `main`. Each has its own error boundary. App chrome renders rows of area `app`, setup chrome rows of area `setup`. An unknown component shows the visible placeholder. | ROADMAP §4; reference is hard-coded: `UI/App.tsx:699`, `UI/shells/EndUserShell/EndUserShell.tsx:108` |
 | R23 | A member's walk through record pages with assignments loads nothing under `/ui/setup/`. | 09a, Q6 |
 | R24 | Assignment count is a quota, `quota.ui-slot-assignments`, default 1000. Writes take the tenant fence of annex p2/29, because they feed view admission. | p2/06; annex |
 | R25 | An open shell applies an assignment change within 5 seconds, as a route change (p2/33 R28). A mounted record page remounts only if its own slot changed. | p2/33 |
 | R26 | `ui-views` and `ui-slot-assignments` apply by natural key: applying the same files twice changes nothing and the plan is empty (31). This is the layout tree's idempotence. A bad item is refused with a `source.pointer`, and nothing is applied. | `PageLayoutTreeService.java:31`, `:465`; `core.ui-meta.layout-tree-api` |
 | R27 | Tenant isolation: a foreign row id answers `404`. | rule 4 |
 
-Admin UI: `core.slot-assignments` at `/slot-assignments`, `CUSTOMIZE_APPLICATION`, category
-`userInterface`, is slice 19's generated list and form (design call 7), with a filter by
-collection and slot. There is no bespoke page. The collection's page links "Record page" to the
+Admin UI: `core.slot-assignments` at `/slot-assignments`, seeded permission
+`CUSTOMIZE_APPLICATION`, category `userInterface`, is a seeded view over slice 19's generated list
+and form (design call 7), with a filter by collection and slot. There is no bespoke page. The collection's page links "Record page" to the
 builder (p2/35 R16).
 
 ## 3. Deliberate changes
@@ -143,7 +147,7 @@ tenants' forms already run without them. A reviewed `$form` binding joins 29 whe
 | R13 | `tests/record-pages.spec.ts › inline edit in a view keeps if-match` | ui-runtime |
 | R14, R24, R27 | `tests/record-pages.spec.ts › assignments are admin config` | ui-runtime |
 | R15, R17, R18 | `tests/record-pages.spec.ts › a profile gets its page and only its rows` | ui-runtime |
-| R19 | `tests/record-pages.spec.ts › setup record pages ignore slots` | ui-runtime |
+| R19 | `tests/record-pages.spec.ts › setup screens take only setup slots` | ui-runtime |
 | R20, R21 | `tests/record-pages.spec.ts › action tab and toolbar slots render in order` | ui-runtime |
 | R22, R23 | `tests/record-pages.spec.ts › shell slots render and load no setup code` | ui-runtime |
 | R25 | `tests/record-pages.spec.ts › an open page follows an assignment change` | ui-runtime |
@@ -158,7 +162,7 @@ Protocol first: `ui-slot-assignments.v1` config type and target schema; `ui-mani
 `relatedLists`; `errors.yaml` codes (`slot_view_mismatch`, `slot_scope`, `slot_setup_code`,
 `slot_duplicate`, `VIEW_FIELD_DUPLICATE`, `VIEW_FORM_REQUIRED_FIELD_MISSING`); quota
 `quota.ui-slot-assignments`. Seeded rows: `slots: true` on four `core.app.*` routes,
-`core.slot-assignments`. A pure `defaultRecordView(schema)` in `@kn/blocks` gives 35 its starting
+`core.slot-assignments`, and `slots: true` on the setup record routes (their views are p2/41's). A pure `defaultRecordView(schema)` in `@kn/blocks` gives 35 its starting
 definition; the runtime default stays `kn.record-detail` with empty slots, so a new field appears
 without a stored view.
 

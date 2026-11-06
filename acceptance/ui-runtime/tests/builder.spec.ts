@@ -178,6 +178,24 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     expect(saved.nodes.map(item => item.id)).toEqual(['heading']);
   });
 
+  test('the builder edits a setup view and its own view', async ({ page, request }) => {
+    await signIn(page);
+    for (const name of ['core.routes', 'core.views.edit']) {
+      const found = await api(request, 'GET', `/api/ui-views?filter[name][eq]=${encodeURIComponent(name)}`);
+      const row = (found.body.data as { id: string }[])[0];
+      const before = attributes({ data: row }).definition;
+      await page.goto(editor(name));
+      await expect(page.getByTestId('builder-canvas')).toBeVisible();
+      try {
+        await addFromPalette(page, 'Section');
+        await save(page);
+        expect(JSON.stringify((await stored(request, row.id)).definition)).toContain('kn.section');
+      } finally {
+        expect((await update(request, 'ui-views', row.id, { definition: before })).status).toBe(200);
+      }
+    }
+  });
+
   test('a member reaches no builder and loads no builder code', async ({ page, request }) => {
     const view = await makeView(request, owned);
     const urls: string[] = [];
