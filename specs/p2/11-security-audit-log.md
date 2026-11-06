@@ -1,8 +1,8 @@
 # P2.11 — Security audit log (security): the `event-types` catalog, audit events through the outbox, the audit log and sign-in history
 
 > **Status:** Unapproved technical revision — draft for independent review.
-> Craig chose the recommendations for Q1–Q4 on 2026-11-05. Q5 and security approval remain
-> pending; no runtime implementation/live pass.
+> Craig chose the recommendations for Q1–Q5 on 2026-11-05. Security approval remains pending;
+> no runtime implementation/live pass.
 > Security slice (Phase 2 README → Security slices; agent guide rule 10). The security paths are:
 > kn-identity's audit emission on its sign-in, session, password and claim-link paths (preserving public reason indistinguishability; audited SQL actions fail503 on
 > persistence/backpressure failure as specified below); kn-edge's denial reporter; kn-core's internal intake
@@ -682,8 +682,8 @@ root review; no Craig Q1–Q5 approval or runtime permission is inferred.
 
 ### Questions for Craig
 
-Craig chose the recommendation for each of Q1–Q4 on 2026-11-05. Q5 stays open: that choice does
-not cover it.
+Craig chose the recommendation for each of Q1–Q5 on 2026-11-05. For Q5 that is the fail-503
+choice: an audited action commits nothing while its audit capacity or storage is unavailable.
 
 - **Q1. Who reads a tenant's audit log by permission fallback?** Today anyone with `API_ACCESS` (F4). *Recommendation:*
   `MANAGE_USERS` (the readPermission of `audit-events` and the pages), the permission of the people
