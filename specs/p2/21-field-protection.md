@@ -1,6 +1,6 @@
 # P2.21 — Field protection
 
-> **Status:** ⚪ Draft: product decisions Q1–Q3 recorded 2026-11-06; technical contract and test matrix complete against current source; independent security review recorded in Annex D; awaiting Craig's approval. Craig's merge of this PR is the approval. Not implemented: do not build from it until merged.
+> **Status:** ⚪ Draft: product decisions Q1–Q4 recorded 2026-11-06; technical contract and test matrix complete against current source; independent security review recorded in Annex D; awaiting Craig's approval. Craig's merge of this PR is the approval. Not implemented: do not build from it until merged.
 > **Repos:** kn-protocol, kn-core, kn-sdk-rust (`kn-db`), kn-dev (`kn`, acceptance); consumers kn-sdk-web, kn-shell.
 > **Extractor:** root, 2026-11-03; completed 2026-11-06. These sessions read reference Java or its spike: a distinct session implements this slice.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Vectors: spike g at `ef88109646df22b979fea913a0791732a4f6e0df`.
@@ -44,11 +44,11 @@ one AEAD in the platform (`kn-identity/src/delivery/crypto.rs`, aws-lc-rs).
 |---|---|---|
 | R1 | `encrypted` and `classification` are field attributes. The logical type, its validation and its schema are unchanged. `ENCRYPTED` stays a refused type. | Phase 2 plan 21; p2/05. |
 | R2 | A protected value is validated and coerced as its type, sealed, and read back in the form a plain field of that type serves: exact decimals, `null`, omission and `""` included. A datetime is rounded to microseconds, as `timestamptz` does. A JSON value is equal as JSON; `jsonb`'s key reordering and duplicate-key handling do not apply, so key order may differ from a plain field's (Annex A codec). | `store::push_value`, `StorageType::normalize`, `instant_string`. |
-| R3 | Sealing is AES-256-GCM with a fresh CSPRNG 12-byte nonce and 16-byte tag. No fixed or derived nonce, no plaintext fallback, no random-key fallback; a failed seal is an internal error and commits nothing. A malformed envelope, wrong key, altered byte or key id outside the ring yields no value, on every read path, and fails only that value: the attribute is left out of its resource, the resource's `meta.unavailableFields` names it, and the request still answers `200`. Only a field the caller is served is named, and a served formula that depends on the value counts as one: a failed open is a denied input, so that formula is suppressed and named too, never computed from a missing value. `unavailableFields` merges with `formulaErrors` in `meta`. The failure is logged and counted (`kn_field_open_failures_total{reason}`) with ids and a reason, never bytes. Writing a new value repairs it, since a write never opens the old one. | `EncryptionService`; spike g; Annex A. A database writer can then destroy a value, not a page or a collection. |
+| R3 | Sealing is AES-256-GCM with a fresh CSPRNG 12-byte nonce and 16-byte tag. No fixed or derived nonce, no plaintext fallback, no random-key fallback; a failed seal is an internal error and commits nothing. A malformed envelope, wrong key, altered byte or key id outside the ring yields no value, on every read path, and fails only that value: the attribute is left out of its resource, the resource's `meta.unavailableFields` names it, and the request still answers `200`. Only a field the caller is served is named, and a served formula that depends on the value counts as one: a failed open is a denied input, so that formula is suppressed and named too, never computed from a missing value. `unavailableFields` merges with `formulaErrors` in `meta`. The failure is logged and counted (`kn_field_open_failures_total{reason}`, `reason` one of `malformed`, `unknown-key`, `tag`) with ids and a reason, never bytes. Writing a new value repairs it, since a write never opens the old one. | `EncryptionService`; spike g; Annex A. A database writer can then destroy a value, not a page or a collection. |
 | R4 | `enc:v1` and the tenant-derived `BYTEA` format stay readable through two named legacy readers with their exact original semantics, selected by the caller. Neither is reachable from a record read, and no reader falls back to another. A column of an encrypted field holds only the new envelope. | §4; spike g `RESULT.md` §4–5. |
-| R5 | Past the split, no protected value is in the generic `Record` or any `Serialize` type. The parsed request body is the one `Record` that ever holds one: at the entry of a write, before any clone, hook or stage, protected values leave it for a `Secret<…>` map (Annex B), and no read path selects a server-only column. Errors, `Debug`, tracing, events, history, diffs, provenance hashes, schema defaults and examples, and config exports cannot carry it. A plaintext value reaching a log line through an internal error is a defect: `store::push_value`'s `{value}` message goes (`store.rs:209`). | Critical rule 5; C5. |
+| R5 | A protected field is an `encrypted` one, which every tenant `secret` is; a package `serverOnly` field is not protected, and stays in a platform writer's body. Past the split, no protected value is in the generic `Record` or any `Serialize` type, with two exceptions inside `Projection`: the one row's formula input `Map`, which lives for that evaluation, and the served attribute itself. The parsed request body is the one `Record` that ever holds one: at the entry of a write, before any clone, hook or stage, protected values leave it for a `Secret<…>` map (Annex B), and no read path selects a server-only column. Errors, `Debug`, tracing, events, history, diffs, provenance hashes, schema defaults and examples, and config exports cannot carry it. A plaintext value reaching a log line through an internal error is a defect: `store::push_value`'s `{value}` message goes (`store.rs:209`). | Critical rule 5; C5. |
 | R6 | Every read path in Annex B applies one current projection: server-only absent; encrypted opened only for a field the caller is served, under a **read** decision. A write's response is no read: it opens an encrypted value only when the caller's `Operation::Read` scope admits that record and field, and otherwise leaves the attribute out. A write-only caller gets none. Projection is current, so a stored history snapshot of a field that is server-only now is filtered at read. | `records.rs:678-704`: a write response projects with the write scope; `history::get`, `diff` return stored snapshots unfiltered; 19 and 30 consume this. |
-| R7 | An encrypted value is plaintext in exactly one place: the response projection. It is not in the pipeline's `before`/`after` records, hooks, event `data` or `previousData`, history snapshots, or any index. On `UPDATED`, `changedFields` names every supplied protected field and the value is never compared, so a write is no equality oracle, and an update supplying only protected fields still emits its event. `CREATED` and `DELETED` keep their empty `changedFields` (p1/05 R5, R7). | Without this, the outbox and `KELTA_RECORDS` would hold a durable plaintext copy; `pipeline.rs:736` would otherwise see no change. |
+| R7 | A stored encrypted value is opened in exactly two places: the response projection, and rewrap, which seals it again at once (a secret, only there); `clear` only tests that a value opens and discards the result. A written value is plaintext only in the `Secret` map until it is sealed. Neither is in the pipeline's `before`/`after` records, hooks, event `data` or `previousData`, history snapshots, or any index. On `UPDATED`, `changedFields` names every supplied protected field and the value is never compared, so a write is no equality oracle, and an update supplying only protected fields still emits its event. `CREATED` and `DELETED` keep their empty `changedFields` (p1/05 R5, R7). | Without this, the outbox and `KELTA_RECORDS` would hold a durable plaintext copy; `pipeline.rs:736` would otherwise see no change. |
 | R8 | Filters (every operator, `isnull` included), sorts, `groupBy`, measures and the display-field lookup over an encrypted field answer `400 INVALID_QUERY` with `meta.field`, never echoing the filter value. A secret or server-only field answers exactly as an unknown field (p1/08 C15). No predicate is silently dropped, and nothing is filtered after pagination. A row condition may not name a protected field. | Q2; `grammar::query_field` is the one chokepoint; `get::lookup` goes through it. |
 | R9 | A field's protection is fixed at creation: `encrypted` and the `secret` class can be neither added nor removed afterwards (`400 VALIDATION_FAILED`). `pii` and `sensitive` may change. To protect an existing plaintext field, add a new protected field, copy values through the API, then delete the old field. | C7. No in-place conversion, so no race and no half-converted column. |
 | R10 | On a tenant field, `classification: secret` makes it server-only and encrypted. `serverOnly` stays refused on a tenant field (`'serverOnly' cannot be set by a tenant`), so nothing can declassify it; `encrypted: false` with `secret` is refused. A package field cannot be `secret` at all: it keeps `serverOnly`, a plaintext column with no shipped use, and may be `pii` or `sensitive`. | Q1; p1/07 §Attributes; p2/08 P10. |
@@ -60,7 +60,7 @@ one AEAD in the platform (`kn-identity/src/delivery/crypto.rs`, aws-lc-rs).
 | R16 | A formula may read an encrypted field; its result follows 24's dependency rule. A formula whose dependency closure reaches a secret is refused at save with `FORMULA_INVALID`, and runtime suppression stays behind it. | p2/16; `formulas.rs`; `core-api/src/formulas.rs:89`. |
 | R17 | Keys come from `KELTA_ENCRYPTION_KEY` and `KELTA_ENCRYPTION_KEY_PREVIOUS`, read once at startup. Neither is a setting, a metadata value or an export. A malformed key refuses to start (`78`). Key bytes and plaintext never reach a log or error. | Rule 5, rule 6; Annex C. |
 | R18 | New ciphertext is bound to tenant, collection, record, field, companion part, storage type, codec version, envelope version and key id. All come from the transaction and the resolved definition, never from the request. A copy into another slot fails to open. Legacy formats have no such binding and this spec does not claim it. | Annex A; `TenantTx::tenant`. |
-| R19 | Rotating the field key loses no value and stops no record read or write: rings are read-before-write, and `kn protection rewrap` re-seals without changing a record's `updatedAt`, version or events. Identity's sealed intents keep p2/17's rule (Annex C). | Annex C. |
+| R19 | Rotating the field key loses no value and, where identity does not share the variable, stops no record read or write (where it does, step 3's window applies): rings are read-before-write, and `kn protection rewrap` re-seals without changing a record's `updatedAt`, version or events. Identity's sealed intents keep p2/17's rule (Annex C). | Annex C. |
 
 ## 3. Deliberate changes
 
@@ -69,7 +69,7 @@ one AEAD in the platform (`kn-identity/src/delivery/crypto.rs`, aws-lc-rs).
 | C1 | Protection is metadata over the field's type; no `ENCRYPTED` type. | yes | Phase 2 plan; p2/05. |
 | C2 | No random key when the master key is absent (FieldEncryptionService's fallback). | operator | `KELTA_ENCRYPTION_KEY` is required at startup (p1/01). |
 | C3 | New writes use a versioned, context-bound envelope in a `bytea` column, with legacy readers kept apart. | storage | Spike g finding 5: `enc:v1` has no key id and no binding. |
-| C4 | Tenant `secret` fields are write-only, not dropped. | yes | A silently dropped value would make the field unusable: no platform writer exists for a tenant field. Q4. |
+| C4 | Tenant `secret` fields are write-only, not dropped. | yes | A silently dropped value would make the field unusable: no platform writer exists for a tenant field. Decided: Q4. |
 | C5 | Store reads stop selecting protected columns; `store::Record` never holds them. The filters stay as a second line. | no | Rule 5 by construction, where a filter was only a convention. |
 | C6 | `RecordChanged` omits encrypted fields as well as server-only ones; `RecordWrite.server_only` becomes `withheld`, plus `written_protected`, listed in `changedFields` unconditionally. | events | R7. Consumers re-read; the realtime check already answers `Undecidable` for an absent field (D9). |
 | C7 | Protection is immutable from creation. Plaintext-to-encrypted conversion is not built. | yes | p2/05 counted 0 `ENCRYPTED` fields in production, and spike g found the old type stored cleartext. 31 is not built. The copy leaves plaintext in the old column until the field is deleted, and in backups and old events after that. |
@@ -125,16 +125,13 @@ the read-before-write ring and `kn protection rewrap` (Annex C); legacy readers 
 record path (§4); protection fixed at creation (C7); `secret` also implies `encrypted`, because a
 value nobody may read should not sit in cleartext in the database.
 
-**Open for Craig.**
+**Decided by Craig, 2026-11-06, on this spec's recommendation.**
 
-4. **Q4. Tenant `secret` fields: write-only or dropped?** (C4, R11) *Recommendation: write-only.*
-   p1/03 R5 drops a caller's value on a server-only field. That is right for a package field with
-   a platform writer. A tenant field has no such writer, so dropping means `201`, value lost, and a
-   field that can never hold anything. Write-only makes the attribute useful: a tenant stores a
-   token now, and a Phase 3 flow or module reads it through its own reviewed capability. Its cost
-   is the one change to R8's "retain the contract", and no reader exists until Phase 3. The
-   alternative is to refuse `secret` on tenant fields until that reader exists, leaving `pii` and
-   `sensitive` as the only tenant classes in Phase 2.
+4. **Q4.** Tenant `secret` fields are write-only (C4, R11). p1/03 R5's drop stays for a package
+   `serverOnly` field, which would have a platform writer (none ships). No reader exists until Phase 3: a flow or
+   module reads a secret through its own reviewed capability.
+
+No product question remains open.
 
 ## 6. Test map
 
@@ -147,7 +144,7 @@ The rest are internal tests the implementer writes; `core-protection` is the new
 | R2 | `› every encryptable type reads back as its plain twin does`, `› null, omitted and empty stay distinct`, `› a currency and its companion read back as a plain currency does` | `acceptance/api` |
 | R2 | `core_protection::codec::tests::vectors`, `::refuses_wrong_length_and_trailing_bytes` | kn-core unit |
 | R3, R18, C3 | `core_protection::envelope::tests::frozen_vectors` (14 positive, 17 negative of `specs/p2/fixtures/21-field-envelope-v1-vectors.json`), `::nonces_are_fresh`, `::key_domains_differ_from_identity` | kn-core unit |
-| R3, C11 | `core_query::it::an_unreadable_value_is_left_out_and_named_in_meta` (altered tag, altered `kid`, unknown `kid`, on get, list, include and a write response), `::one_unreadable_row_does_not_fail_the_page`, `::a_write_overwrites_an_unreadable_value`, `::a_failed_seal_commits_nothing` | kn-core integration |
+| R3, C11 | `core_query::it::an_unreadable_value_is_left_out_and_named_in_meta` (altered tag, altered `kid`, unknown `kid`, on get, list, include and a write response), `::one_unreadable_row_does_not_fail_the_page`, `::a_write_overwrites_an_unreadable_value`, `::a_record_with_an_unreadable_value_deletes`, `::an_unserved_or_sparse_excluded_field_is_not_named`, `::each_failed_open_counts_its_reason`, `::a_failed_seal_commits_nothing` | kn-core integration |
 | R18 | `core_query::it::a_ciphertext_copied_to_another_record_field_or_tenant_does_not_open` (SQL copy between slots and tenants) | kn-core integration |
 | R3 | `core_query::it::the_table_and_outbox_rows_hold_no_plaintext` | kn-core integration |
 | R4 | `core_protection::legacy::tests::enc_v1_vectors` (positives, `java_lenient_inputs`, `invalid`), `::tenant_field_vectors` (both master lengths, Unicode, empty, wrong tenant, tamper), `::diagnostics_hold_no_key_or_plaintext`, `::vector_files_match_their_sha256` | kn-core unit |
@@ -155,20 +152,20 @@ The rest are internal tests the implementer writes; `core-protection` is the new
 | R5, R17 | `core_protection::tests::secret_has_no_serialize` (compile-fail), `::debug_and_errors_hold_no_sentinel`; `core_metadata::store::tests::a_read_never_selects_a_protected_column`; `core_metadata::pipeline::tests::a_store_error_never_names_a_value`; `kn_core::it::log_capture_holds_no_sentinel` | kn-core unit, integration |
 | R6 | `field-protection.spec.ts › a secret is accepted and never served on any record read`; `acceptance/authz` `field-protection.spec.ts › a caller without READ gets no encrypted value from a write response`; `core_api::records::it::a_row_scoped_reader_gets_no_encrypted_value_from_a_write_response`; `core_query::it::included_resources_project_protected_fields`; `core_metadata::history::tests::a_snapshot_is_projected_at_read`, `::diff_of_a_now_server_only_field_is_empty`; `kn_core::realtime::it::a_protected_field_never_reaches_a_socket` | `acceptance/api`, kn-core |
 | R7, C6 | `field-protection-events.spec.ts › no event carries a protected value, and an update of only protected fields names them` | `acceptance/platform` |
-| R7 | `core_metadata::pipeline::tests::hooks_and_clones_never_see_a_protected_value`, `::a_body_naming_a_protected_field_is_internal`, `::a_protected_only_update_emits_one_event`, `core_outbox::tests::withheld_fields_leave_every_image` | kn-core unit |
+| R7 | `core_query::engine::tests::sent_and_hooks_never_see_a_protected_value`; `core_metadata::pipeline::tests::a_body_naming_a_protected_field_is_internal` (through `create_with` and `update_if`), `::a_platform_write_of_a_package_server_only_field_is_not_internal`, `::a_protected_only_update_emits_one_event`, `::an_identical_resend_emits_an_event`, `core_outbox::tests::withheld_fields_leave_every_image` | kn-core unit |
 | R7, R11 | `field-protection.spec.ts › every resend of a secret counts as a write, so an update is no equality oracle` | `acceptance/api` |
 | R8 | `› an encrypted field answers sparse reads and refuses every query over its content`, `› queries treat a secret as an unknown field` | `acceptance/api` |
 | R8 | `core_query::grammar::tests::a_row_condition_on_a_protected_field_is_refused`, `core_query::get::tests::a_protected_display_field_is_no_lookup` | kn-core unit |
 | R9, C7 | `› encryption and the secret class are fixed at creation`, `› pii and sensitive can change after creation and show in the definition` | `acceptance/api` |
 | R10 | `› a tenant cannot set serverOnly, so a secret has no public override`, `› a field definition refuses an unencrypted secret`; `core_metadata::checks::tests::package_secret_is_refused` | `acceptance/api`, kn-core unit |
-| R11, C4 | `› a secret is marked write-only in the definition and has no default or example`; `core_metadata::pipeline::tests::a_package_server_only_value_is_still_dropped` | `acceptance/api`, kn-core unit |
+| R11, C4 | `› a secret is marked write-only in the definition and has no default or example`; `core_metadata::pipeline::tests::a_package_server_only_value_is_still_dropped`; `core_query::it::a_secret_clears_with_null_unless_required` | `acceptance/api`, kn-core unit |
 | R12 | `› a secret must be supplied on create and survives an unrelated edit`; `core_query::it::an_omitted_secret_keeps_its_ciphertext_bytes`; `core_metadata::history::tests::revert_writes_no_protected_field` | `acceptance/api`, kn-core |
 | R13, C9, C10 | `› a field definition refuses …` (14 cases), `› a reference field cannot be encrypted`, `› a protected field cannot become the display field or join a unique constraint`, `› a later edit cannot add what a protected field refuses`; `core_metadata::fields::tests::custom_type_of_a_refused_storage_is_refused` (`uuid`, `many`, a `uuid` companion), `core_metadata::define::tests::the_wizard_refuses_a_protected_display_field` | `acceptance/api`, kn-core unit |
 | R14 | `core_metadata::checks::tests::encrypted_on_a_system_collection_is_refused`; `core_storage::plan::tests::a_companion_of_an_encrypted_field_is_bytea`; `› an encrypted field answers sparse reads …` (companion filter) | kn-core unit, `acceptance/api` |
 | R15, C8 | `› a field definition refuses a searchable sensitive field`, `› pii and sensitive can change …` | `acceptance/api` |
 | R16 | `› a formula cannot read a secret, directly or through another formula`; `core_metadata::formulas::tests::a_transitive_secret_dependency_is_refused`, `core_query::it::a_formula_reads_an_encrypted_input`, `core_api::formulas::tests::a_failed_open_suppresses_a_dependent_formula_and_merges_meta` | `acceptance/api`, kn-core |
 | R17 | `kn_core::config::tests::previous_keys_parse_and_refuse` (malformed, duplicate, equal to current, over the limit: exit `78`, value not printed); `kn::tests::protection_commands_are_declared` | kn-core, kn-dev |
-| R19 | `kn_core::protection::it::rewrap_reseals_without_touching_updated_at_events_or_versions`, `::rewrap_resumes_after_a_crash`, `::a_rerun_takes_a_row_locked_during_rewrap`, `::rewrap_ends_with_an_unlocked_count`, `::rewrap_passes_rows_it_cannot_open_and_reports_them`, `::rewrap_covers_inactive_fields_and_companions`, `::status_exits_1_while_a_row_is_on_an_old_key`, `::a_ring_entry_reads_while_current_writes` | kn-core integration |
+| R19 | `kn_core::protection::it::rewrap_reseals_without_touching_updated_at_events_or_versions`, `::rewrap_resumes_after_a_crash`, `::a_rerun_takes_a_row_locked_during_rewrap`, `::rewrap_ends_with_an_unlocked_count`, `::rewrap_passes_rows_it_cannot_open_and_reports_them`, `::rewrap_covers_inactive_fields_and_companions`, `::rewrap_reports_each_row_with_its_reason`, `::rewrap_refuses_a_kid_other_than_the_current_key`, `::commands_reach_a_decommissioned_tenant`, `::status_exits_1_while_a_row_is_on_an_old_key`, `::status_shows_known_false_for_a_key_outside_the_ring`, `::status_shows_a_malformed_row_with_a_null_key_id`, `::recovery_from_a_wrong_key_loses_no_field_value`, `::key_id_matches_the_envelope_kid`, `::a_rewrap_refusal_prints_no_kid`, `::clear_refuses_a_value_that_opens`, `::clear_refuses_a_plain_field`, `::clear_loses_to_a_concurrent_write`, `::clear_needs_the_exact_unmatched_kid`, `::clear_reaches_a_decommissioned_tenant_and_an_inactive_field`, `::clear_empties_a_required_field`, `::a_ring_entry_reads_while_current_writes` | kn-core integration |
 | All | Gate: exact-source candidate on both topologies, twice fresh, with the secret scan on a stack holding protected values | kn-dev gate (p2/39) |
 
 ## 7. Contracts touched
@@ -288,7 +285,7 @@ companions and flags):
 | `PICKLIST`, `MULTI_PICKLIST` | no | C9 |
 
 **Physical storage.** `core-storage::plan` gives a protected field and its companions
-`ColumnType::Bytea` and no index beyond `NOT NULL` where required. A stale pod cannot store
+`ColumnType::Bytea` and no index. The column is nullable like every field column (`reconcile.rs:473`), and `required` is judged in the pipeline. A stale pod cannot store
 plaintext: protection is fixed at creation, so a pod either does not know the field yet (the
 attribute is unknown) or knows it as protected, and a `bytea` column refuses a typed bind anyway.
 
@@ -306,9 +303,10 @@ handed to the pipeline and the engine.
    Each protected field's value moves from the body into a `Secret` map, and an API caller's
    package `serverOnly` value is discarded there, by a new `package_server_only()`; a tenant
    secret is not in that list. Only names stay: the hooks' context gains `protected_supplied`,
-   for 24's write admission. The map is a typed argument of `Pipeline::create` and `update`, and
-   the pipeline answers `Internal` for a body naming a protected field, so a direct caller fails
-   closed. Today's direct callers (cascade, settings, authz, provision, define) carry none.
+   for 24's write admission. The map is a typed argument of `Pipeline::create_with` and `update_if`,
+   the two every write passes through (`create` and `update` delegate to them), and both answer
+   `Internal` for a body naming a protected field, so a direct caller fails closed. Today's direct
+   callers (cascade, settings, collections, provision, define) carry none.
 2. **Stages 1, 1a, 2–5 run on the remaining body.** `UserField::spec()` sets `server_only` from the class. Stage 4 has nothing to do:
    `systemMaintained` is refused on a protected field.
 3. **Coerce and check the map beside stages 6–8** with the same `coerce`, `normalize` and
@@ -320,7 +318,7 @@ handed to the pipeline and the engine.
 
 A delete and a cascade open nothing, so a record with an unreadable value can still be deleted.
 
-**Read.** The only open site is `core_api::formulas::Projection`. `sql.rs` selects the ciphertext
+**Read.** The only open site on a read is `core_api::formulas::Projection`. `sql.rs` selects the ciphertext
 of encrypted fields beside `served_columns`; `engine` returns it as a `Sealed` map beside each
 `Record` (no `Serialize`); `Projection` opens, after admission, the attributes it serves and a
 formula's dependency closure, on list, get, `include` and write responses alike. A failed open
@@ -360,21 +358,34 @@ most 4), only opens. Startup refuses (`78`) a malformed entry, a duplicate, or a
 the current key. `open` picks by `kid`, never by trial.
 
 **Operator commands** (`kn-core`'s, embedded in `kn` like `outbox dead`; `DATABASE_*`, the keys, no
-NATS):
+NATS; `key-id` needs none of these):
 
+`status`, `rewrap` and `clear` run with a serving pod's key values; the first two walk every tenant
+row of any status, `DECOMMISSIONED` included (`registry::read_all`, not `reads::tenants`).
+
+- `kn protection key-id`: reads a Base64 key from stdin, prints its `kid`, touches nothing else.
 - `kn protection status [--tenant <slug>] [--json]`: per tenant, collection, field and part, rows
-  per key id, inactive fields and collections included. Exit `0` when every row is on the current
+  per key id with `known` (whether this ring holds it), inactive fields and collections included.
+  A value too short to carry a key id shows `keyId: null`. Exit `0` when every row is on the current
   key, `1` when not, `78` on bad config. Ids and counts only.
-- `kn protection rewrap [--tenant <slug>] [--batch-size <n>]` (default 500): one `TenantTx` per
-  batch (rule 4). Walks each column by a keyset cursor (`id > $last ORDER BY id`), taking rows with
+- `kn protection rewrap --to-kid <kid> [--tenant <slug>] [--batch-size <n>]` (default 500): refuses
+  (`78`) before touching a row unless `<kid>` is the current key's, so a wrong key in the operator's
+  shell cannot re-seal a tenant's rows. The refusal never prints the current `kid`. One `TenantTx` per batch (rule 4). Walks each column by a keyset cursor (`id > $last ORDER BY id`), taking rows with
   `substring(col from 4 for 8) <> $current` `FOR UPDATE SKIP LOCKED`; opens with the ring, seals with the current key and a fresh nonce, updates that column only:
   `updatedAt`, versions and events stay. Idempotent; a crash resumes at the next batch.
-  A row that fails to open is reported by id, left as it is and passed, so bad rows cannot starve
+  A row that fails to open is reported with `id`, `field`, `part` and `reason` (R3), left as it is and passed, so bad rows cannot starve
   later ones. `SKIP LOCKED` hides a locked row from the walk, so the command ends with an unlocked
   count of rows off the current key, and exits `1` unless it is zero. A rerun takes what remains. A rewrite through the API repairs a bad row.
+- `kn protection clear --tenant <slug> --collection <id> --field <id> [--part <suffix>] --record <id>
+  [--unmatched-kid <kid>]`: sets that one column to `NULL`, in a `TenantTx` of any tenant status, with
+  no `updatedAt`, version or event change, and logs the ids. It locks the row (`FOR UPDATE`) and judges
+  the value under that lock, so a concurrent repair wins. It refuses (`78`) a field that is not
+  encrypted. It refuses (exit `1`) a value that opens, and a value whose `kid` is outside the ring
+  unless `--unmatched-kid` names that exact `kid`. The column is nullable, so a `required` field
+  clears too, and stays empty until written.
 
 **Who holds the key.** Each service reads its own `KELTA_ENCRYPTION_KEY`. `kn-core` uses it for
-fields, and kn-identity for sealed delivery intents (p2/17: no ring, quiesce and drain). kn-notify
+fields, and kn-identity for sealed delivery intents (p2/17: no ring, quiesce and drain; no quiesce control exists, so that is a maintenance window with its producers stopped). kn-notify
 reads it at bootstrap and uses nothing derived from it; kn-edge does not read it. No value sealed
 by one service is opened by another, so **in a split install `kn-core` rotates alone**, and identity
 rotates later on its own terms. That needs a value per service: `compose.split.yaml` shares one
@@ -383,26 +394,46 @@ process with one variable, so step 3 applies to it.
 
 **Rotation runbook.**
 
-1. Generate the new key K2 and note its `kid`.
+1. Generate the new key K2 and, there, note its `kid` with `kn protection key-id`.
 2. Roll K2 into `KELTA_ENCRYPTION_KEY_PREVIOUS` on every `kn-core`. Every pod can now read it.
-3. Where identity shares the variable: quiesce producers and drain sealed intents (p2/17), first.
+3. Where identity shares the variable: stop identity's producers and drain sealed intents (p2/17),
+   first, and keep them stopped until every identity pod runs K2.
 4. Roll `KELTA_ENCRYPTION_KEY=K2`, `KELTA_ENCRYPTION_KEY_PREVIOUS=K1` on every `kn-core`.
-5. Run `kn protection status` and check no row shows `known: false`. Run `kn protection rewrap`,
-   then `status`, until it exits `0` or only rows that failed to open remain.
-6. Remove K1 from the ring. Keep it in cold storage for as long as a backup sealed under it is kept.
+5. Once no pod on the old value remains, run `kn protection status`. For a line with `known: false`
+   and a `keyId` a held key matches, put that key in the ring first. Run `kn protection rewrap --to-kid <K2's kid>`, then `status`,
+   until `status` exits `0`. Rows that stay behind are handled below; nothing else ends this step.
+6. Remove K1 from the ring, then run `status` again: a line with K1's `kid` (a late write, a restored
+   backup) puts K1 back and returns to step 5. A key that must still read legacy values stays in the
+   ring until Phase 7 ends (§4), unless it is compromised. Keep K1 in cold storage until no live row or kept backup carries
+   its `kid`.
 
-A row that fails to open under a key the ring holds is already lost, so it does not hold up step 6:
-record its ids. Its owner writes a new value; a `required` field's value that nobody knows needs the
-record deleted, or `required` lifted and the value set to `null`.
+**A row rewrap cannot open.** With reason `unknown-key` and a key someone holds, put that key in the
+ring. With `tag` or `malformed`, a `keyId: null`, or a `kid` no held key matches (an altered row), the
+value is lost: record the ids and tell the owner. **Each is resolved before step 6:** the owner writes
+a new value or deletes the record, or the operator runs `kn protection clear`, which also reaches what
+the API cannot: a silent owner, a `DECOMMISSIONED` tenant, an inactive field. So step 5 always has an
+end. Left in place, the row would count as `unknown-key` on every read once K1 leaves, hiding a real
+wrong key, and block the next rotation.
+
+**Abandoning a rotation.** While no pod has had K2 as current and `status` shows no row under it, drop
+K2. Otherwise K2 stays in the ring until `status` shows none: follow the recovery below, with K1 as
+the right key. Either way, restart stopped producers once every identity pod runs one key.
 
 **A wrong key is quiet by design** (R3 answers `200`): every read loses its values while writes
 seal under the wrong `kid`. So the runbook alerts on `kn_field_open_failures_total{reason="unknown-key"}`
-above zero, and runs `status` after every key change. Recovery loses nothing: put the right key
-back as current and the wrong one in the ring, then rewrap.
+above zero, and runs `status` after every key change; a secret is never opened on a read, so for a
+tenant with only secrets `status` alone shows it. Recovery loses no field value: put the right key
+back as current and the wrong one in the ring, then rewrap to the right key's `kid`. Where identity
+shared the variable, intents sealed under the wrong key cannot open (it has no ring): they expire
+and are reissued.
 
 Step 2 before step 4 is the read-before-write rule: no pod meets a `kid` it cannot open. Skipping
 it costs unavailable values for the roll's duration (R3), never a loss. Compromise of a key is the
-same runbook, done at once; old backups stay exposed to the old key.
+same runbook, done at once. While a compromised key is in the ring, its holder with database write
+can forge a value that opens, so it leaves as soon as `status` exits `0`, lost rows cleared, and
+never stays for a legacy read. Rotation does not undo a forgery already made: rewrap re-seals it under the new key, so after a
+compromise with database write, values are trusted only by comparison with a backup from before it.
+Old backups stay exposed to it.
 
 ## Annex D — Review record
 
@@ -433,4 +464,21 @@ four minors, closed here:
 | N4 Rewrap: hidden locked rows, an unrepairable `required` value | Unlocked count at the end; lost rows do not block step 6 |
 | N5 A wrong key is silent | Annex C: alert, `status` after each key change, recovery |
 
-The round 2 fixes were made after that review and have had no third pass.
+**Round 3, over the round 2 fixes and Q4: no blocker; four majors and nine minors, closed here.** It
+found N3–N5 only partly closed. Q4 held.
+
+| Finding | Closed by |
+|---|---|
+| A rewrap in a shell without the ring could end step 5 and retire a needed key | `reason` reported; step 5 ends only at `status` `0`; `known` required, with a branch; key kept while a row or backup carries it |
+| A wrong key in the operator's shell could re-seal every row | `rewrap --to-kid`, refused `78`; `key-id` gives its value where the key is generated |
+| `NOT NULL where required` contradicted reconcile and the recovery | Annex A: nullable, `required` in the pipeline |
+| A lost row left after step 6 broke the alert and the next rotation | Lost rows resolved before step 6; `kn protection clear` reaches every row, so step 5 ends; a compromised key leaves as soon as `status` exits `0` |
+| Minors: R19 against the window; quiesce's end and means; identity on recovery; no abort path; early retirement (old pods, `DECOMMISSIONED`, legacy key); `create_with`/`update_if` and the caller list; R5, R7 absolutes; "protected" undefined; `reason` values and the secret blind spot; `keyId` of a malformed row | Annex C steps 3, 5, 6, Abandoning, recovery; Annex B step 1; R3, R5, R7; `keyId: null` |
+| Untested rules | §6: tests added; the clone test moved to `core_query::engine` |
+
+Two closure passes followed, by the same reviewer. The first found the `clear` gap in the lost-row fix
+(a row the API cannot reach), a false "no exposure" claim for a compromised key, and no independent
+source for `--to-kid`: closed by `clear`, the compromise paragraph and `key-id`. The second confirmed
+those and found `clear` could destroy a live value (a race, a plain field, an unbound ring), R7's
+count and forgeries surviving rotation: closed as it specified, in `clear`, R7 and the compromise
+paragraph. Verdict: no blocker. Those last fixes, made to the reviewer's text, had no further pass.
