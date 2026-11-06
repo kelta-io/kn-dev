@@ -62,8 +62,10 @@ Any newer application code requires a new candidate rather than an implicit HEAD
 
 Every deployable records repository, full40 source commit, optional build subdirectory and
 `repository@sha256:<digest>`. Every first-party library records repository and full40 commit.
-Existing third-party release tags (for example the Pingora fork) may remain, but must resolve
-to the recorded exact commit and use one dependency identity throughout the graph. A tag,
+Existing exact upstream Git tags (including already-released first-party dependencies and
+the Pingora fork) may remain, but must peel to the recorded exact commit and use one dependency
+identity throughout the graph. This permits integration-testing a later consumer of a released
+upstream tag without creating any tag or releasing that consumer. A tag,
 when present as descriptive metadata, must resolve correctly; it is never invented to pass
 candidate validation. Infrastructure and Playwright images remain digest-pinned.
 

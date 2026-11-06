@@ -1,3 +1,4 @@
+import { credentialText, credentialRequest, generatedPassword, registerGeneratedSecret, SESSION_COOKIE as CAPTURE_SESSION_COOKIE } from '../../support/credential-results';
 /**
  * P1.09a — shared environment and helpers for the identity specs in ../tests (spec:
  * kn-dev/specs/p1/09a-identity-core.md, reviewed 2026-11-01). Not a test file.
@@ -221,7 +222,9 @@ export function randomToken(bytes = 16): string {
 
 /** A PKCE verifier: 32 random bytes, base64url (43 characters, RFC 7636 §4.1). */
 export function newVerifier(): string {
-  return randomBytes(32).toString('base64url');
+  const verifier = randomBytes(32).toString('base64url');
+  registerGeneratedSecret(verifier);
+  return verifier;
 }
 
 /** The S256 challenge of a verifier. */
@@ -230,11 +233,10 @@ export function s256(verifier: string): string {
 }
 
 /**
- * A password that passes the seeded rules (length, the common-password list, personal data):
- * random letters and digits only, so it holds no dictionary word in practice.
+ * A password that passes the seeded rules (length, the common-password list, personal data).
  */
 export function newPassword(): string {
-  return `Kq7${randomBytes(18).toString('base64url').replace(/[-_]/g, 'x')}`;
+  return generatedPassword();
 }
 
 /** An email no other run uses, at the reserved `example.com` domain (RFC 2606). */
@@ -308,7 +310,7 @@ export interface Fetched {
 }
 
 async function fetched(response: APIResponse): Promise<Fetched> {
-  const text = await response.text();
+  const text = await credentialText(response);
   let json: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(text);
@@ -325,11 +327,11 @@ export async function getDiscovery(
   headers: Record<string, string> = {},
 ): Promise<{ response: Fetched; document: Discovery }> {
   const response = await fetched(
-    await request.get(reach(`${issuer}/.well-known/openid-configuration`, issuer), {
+    await credentialRequest(reach(`${issuer}/.well-known/openid-configuration`, issuer), () => request.get(reach(`${issuer}/.well-known/openid-configuration`, issuer), {
       headers: { Accept: 'application/json', ...headers },
       failOnStatusCode: false,
       maxRedirects: 0,
-    }),
+    }), "GET"),
   );
   expect(response.status, `discovery of ${issuer}: ${response.text.slice(0, 300)}`).toBe(200);
   return { response, document: response.json as unknown as Discovery };
@@ -338,7 +340,7 @@ export async function getDiscovery(
 export async function getJwks(request: APIRequestContext, issuer = env.issuer): Promise<Jwk[]> {
   const { document } = await getDiscovery(request, issuer);
   const response = await fetched(
-    await request.get(reach(document.jwks_uri, issuer), { failOnStatusCode: false, maxRedirects: 0 }),
+    await credentialRequest(reach(document.jwks_uri, issuer), () => request.get(reach(document.jwks_uri, issuer), { failOnStatusCode: false, maxRedirects: 0 }), "GET"),
   );
   expect(response.status, response.text.slice(0, 300)).toBe(200);
   const keys = response.json.keys;
@@ -422,8 +424,7 @@ export function formWith(page: Page, field: string): Form | null {
 export type Cookie = Awaited<ReturnType<APIRequestContext['storageState']>>['cookies'][number];
 
 /** A session cookie's name (review 2026-11-01, findings 10 and 13). The notice cookie ends in `-notice`. */
-export const SESSION_COOKIE =
-  /^(?:__Host-)?[A-Za-z0-9_]{1,40}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const SESSION_COOKIE = CAPTURE_SESSION_COOKIE;
 
 export class Browser {
   private constructor(
@@ -438,7 +439,7 @@ export class Browser {
 
   private async page(url: string, response: APIResponse): Promise<Page> {
     const headers = response.headers();
-    const text = await response.text();
+    const text = await credentialText(response);
     const location = headers.location === undefined ? null : new URL(headers.location, url).toString();
     return {
       url,
@@ -451,21 +452,21 @@ export class Browser {
   }
 
   async get(url: string, headers: Record<string, string> = {}): Promise<Page> {
-    const response = await this.request.get(reach(url, this.issuer), {
+    const response = await credentialRequest(reach(url, this.issuer), () => this.request.get(reach(url, this.issuer), {
       headers: { Accept: 'text/html', ...headers },
       maxRedirects: 0,
       failOnStatusCode: false,
-    });
+    }), "GET");
     return this.page(url, response);
   }
 
   async postForm(url: string, form: Record<string, string>, headers: Record<string, string> = {}): Promise<Page> {
-    const response = await this.request.post(reach(url, this.issuer), {
+    const response = await credentialRequest(reach(url, this.issuer), () => this.request.post(reach(url, this.issuer), {
       form,
       headers: { Accept: 'text/html', ...headers },
       maxRedirects: 0,
       failOnStatusCode: false,
-    });
+    }), "POST");
     return this.page(url, response);
   }
 
@@ -658,12 +659,12 @@ export async function tokenRequest(
 ): Promise<Fetched> {
   const { document } = await getDiscovery(request, issuer);
   return fetched(
-    await request.post(reach(document.token_endpoint, issuer), {
+    await credentialRequest(reach(document.token_endpoint, issuer), () => request.post(reach(document.token_endpoint, issuer), {
       form,
       headers: { Accept: 'application/json', ...headers },
       failOnStatusCode: false,
       maxRedirects: 0,
-    }),
+    }), "POST"),
   );
 }
 
@@ -725,7 +726,7 @@ export async function userinfo(
   const { document } = await getDiscovery(request, issuer);
   const url = reach(document.userinfo_endpoint, issuer);
   const options = { headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' }, failOnStatusCode: false, maxRedirects: 0 };
-  return fetched(method === 'GET' ? await request.get(url, options) : await request.post(url, options));
+  return fetched(method === 'GET' ? await credentialRequest(url, () => request.get(url, options), "GET") : await credentialRequest(url, () => request.post(url, options), "POST"));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -869,12 +870,12 @@ export async function call(
   if (body !== undefined) {
     headers['Content-Type'] = 'application/vnd.api+json';
   }
-  const response = await request.fetch(`${api.base}${path}`, {
+  const response = await credentialRequest(`${api.base}${path}`, () => request.fetch(`${api.base}${path}`, {
     method,
     headers,
     data: body === undefined ? undefined : JSON.stringify(body),
     failOnStatusCode: false,
-  });
+  }), method);
   const result = await fetched(response);
   return { status: result.status, headers: result.headers, body: result.json };
 }
@@ -925,7 +926,8 @@ export async function createUser(
   request: APIRequestContext,
   api: ApiClient,
   profile = 'Standard User',
-): Promise<{ id: string; email: string }> {
+  options: { userType?: 'INTERNAL' | 'PORTAL' } = {},
+): Promise<{ id: string; email: string; identityWorkId?: string; identityWorkGeneration?: string }> {
   const profiles = await call(request, api, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent(profile)}`);
   expect(profiles.status, JSON.stringify(profiles.body)).toBe(200);
   const rows = profiles.body.data;
@@ -936,13 +938,17 @@ export async function createUser(
     // spec p2/40 D6: a reference field is a relationship only
     data: {
       type: 'users',
-      attributes: { email, firstName: 'Acceptance', lastName: 'User' },
+      attributes: { email, firstName: 'Acceptance', lastName: 'User', ...options },
       relationships: { profileId: { data: { type: 'profiles', id: profileId } } },
     },
   });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const data = created.body.data;
-  return { id: String(isRecord(data) ? data.id : ''), email };
+  const meta = isRecord(data) && isRecord(data.meta) ? data.meta : {};
+  const work = isRecord(meta.identityWork) ? meta.identityWork : {};
+  return { id: String(isRecord(data) ? data.id : ''), email,
+    ...(typeof work.id === 'string' ? { identityWorkId: work.id } : {}),
+    ...(typeof work.subjectGeneration === 'string' ? { identityWorkGeneration: work.subjectGeneration } : {}) };
 }
 
 export async function setUserStatus(request: APIRequestContext, api: ApiClient, id: string, status: string): Promise<ApiResult> {
@@ -976,7 +982,7 @@ export async function mintClaimLink(
     attributes.tenantId = tenantId;
   }
   const issuer = issuerOf(api);
-  const response = await request.post(reach(`${issuer}/claim-links`, issuer), {
+  const response = await credentialRequest(reach(`${issuer}/claim-links`, issuer), () => request.post(reach(`${issuer}/claim-links`, issuer), {
     data: JSON.stringify({ data: { type: 'claim-links', attributes } }),
     headers: {
       Accept: 'application/vnd.api+json',
@@ -986,7 +992,7 @@ export async function mintClaimLink(
     },
     failOnStatusCode: false,
     maxRedirects: 0,
-  });
+  }), "POST");
   const result = await fetched(response);
   return { status: result.status, headers: result.headers, body: result.json };
 }
@@ -1013,7 +1019,16 @@ export async function redeemClaimLink(
   const url = new URL(claimUrl);
   const token = url.hash.replace(/^#/, '');
   url.hash = '';
-  const form = await browser.get(url.toString());
+  // The link was minted by one replica; another may not have the new tenant yet (config
+  // changes broadcast, ROADMAP rule 3), so the page waits for it.
+  let form = await browser.get(url.toString());
+  await eventually('every replica knows the tenant of the claim link', async () => {
+    if (form.status !== 404 || !form.text.includes('TENANT_NOT_FOUND')) {
+      return true;
+    }
+    form = await browser.get(url.toString());
+    return form.status !== 404;
+  });
   expect(form.status, form.text.slice(0, 300)).toBe(200);
   const fields = formWith(form, 'newPassword');
   expect(fields, 'the claim page has a newPassword form').not.toBeNull();
@@ -1137,12 +1152,12 @@ export async function directLogin(
   issuer = env.issuer,
 ): Promise<Fetched> {
   return fetched(
-    await request.post(reach(`${issuer}/auth/direct-login`, issuer), {
+    await credentialRequest(reach(`${issuer}/auth/direct-login`, issuer), () => request.post(reach(`${issuer}/auth/direct-login`, issuer), {
       data: typeof body === 'string' ? body : JSON.stringify(body),
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       failOnStatusCode: false,
       maxRedirects: 0,
-    }),
+    }), "POST"),
   );
 }
 

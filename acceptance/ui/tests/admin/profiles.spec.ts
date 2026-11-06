@@ -20,10 +20,13 @@ function randomName(prefix: string): string {
 
 /** The id of the profile named `name`, through the API. */
 async function profileIdOf(request: APIRequestContext, name: string): Promise<string> {
-  const reply = await api(request, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent(name)}`);
-  const rows = Array.isArray(reply.body.data) ? reply.body.data.filter(isRecord) : [];
-  expect(rows.length, `one profile named ${name}`).toBe(1);
-  return String(rows[0].id);
+  const rowsNamed = async (): Promise<Record<string, unknown>[]> => {
+    const reply = await api(request, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent(name)}`);
+    return Array.isArray(reply.body.data) ? reply.body.data.filter(isRecord) : [];
+  };
+  // The page saves asynchronously: the profile shows once the save has been answered.
+  await expect.poll(async () => (await rowsNamed()).length, { message: `one profile named ${name}` }).toBe(1);
+  return String((await rowsNamed())[0].id);
 }
 
 /** Rows of a grant collection for one profile, through the API. */
@@ -67,8 +70,13 @@ class ProfileEditor {
     return this.page.getByRole('tab', { name });
   }
 
+  /** Saves, then waits for the editor to re-read its rows: the API shows a grant before the tab
+   * does, and an edit made on the old rows writes nothing. */
   async save(): Promise<void> {
-    await this.page.getByRole('tabpanel').getByRole('button', { name: 'Save' }).click();
+    const save = this.page.getByRole('tabpanel').getByRole('button', { name: 'Save' });
+    await save.click();
+    await expect(save).not.toHaveAttribute('aria-busy', 'true', { timeout: 30_000 });
+    await expect(save).toBeDisabled();
   }
 }
 
@@ -106,7 +114,7 @@ test.describe('Profiles', forSlice('p2/04'), () => {
 
   test("an admin sets a profile's object permissions", async ({ page, request, data }) => {
     // R16: four checkboxes per collection; clearing every flag deletes the grant
-    const collection = await data.defineCollection({ fields: [{ name: 'title', type: 'STRING' }] });
+    const collection = await data.defineCollection({ fields: [{ name: 'title', type: 'STRING' }] }, {deferRecordRouteUntilAuthorized: true});
     const id = await createProfileThroughApi(request, randomName('Acc profile'));
     const editor = new ProfileEditor(page);
     await editor.goto(id);
@@ -132,7 +140,7 @@ test.describe('Profiles', forSlice('p2/04'), () => {
         { name: 'title', type: 'STRING' },
         { name: 'secret', displayName: 'Secret', type: 'STRING' },
       ],
-    });
+    }, {deferRecordRouteUntilAuthorized: true});
     const id = await createProfileThroughApi(request, randomName('Acc profile'));
     const editor = new ProfileEditor(page);
     await editor.goto(id);
@@ -152,7 +160,7 @@ test.describe('Profiles', forSlice('p2/04'), () => {
 
   test('a built-in profile is read-only except its object and field permissions', async ({ page, request, data }) => {
     // R13, C5: no Edit or Delete, system permissions disabled; object grants still save
-    const collection = await data.defineCollection();
+    const collection = await data.defineCollection({}, {deferRecordRouteUntilAuthorized: true});
     const id = await profileIdOf(request, 'Standard User');
     const editor = new ProfileEditor(page);
     await editor.goto(id);

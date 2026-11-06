@@ -29,6 +29,7 @@
  * The depth case needs tenant A at the default `query.include.max-depth` (3).
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type FixtureCall } from '../../support/owned-record-access';
 import { eventually } from '../support/collections';
 import {
   call,
@@ -51,8 +52,8 @@ import {
   type Resource,
   type UserCollection,
 } from '../support/records';
-import { forSlice } from '../support/slices';
-import { ALLOW_MUTATION, removeSettingValue, WAITS, writeSettingValue } from '../support/tenancy';
+import { forSlice, sliceBuilt } from '../support/slices';
+import { admin, ALLOW_MUTATION, need, ownTenantId, platform, removeTenantSettingValue, WAITS, writeTenantSettingValue } from '../support/tenancy';
 
 // ==================== Fixture ====================
 
@@ -67,13 +68,13 @@ interface IncludeFixture {
 type Seed = Record<string, Resource>;
 
 async function createIncludeFixture(request: APIRequestContext, prefix: string): Promise<IncludeFixture> {
-  const regions = await createNamedCollection(request, tenantA, `${prefix}_regions`, [{ name: 'name', type: 'STRING' }]);
-  const companies = await createNamedCollection(request, tenantA, `${prefix}_companies`, [{ name: 'name', type: 'STRING' }]);
+  const regions = await createNamedCollection(request, tenantA, `${prefix}_regions`, [{ name: 'name', type: 'STRING' }], true, {canRead: true, canCreate: true});
+  const companies = await createNamedCollection(request, tenantA, `${prefix}_companies`, [{ name: 'name', type: 'STRING' }], true, {canRead: true, canCreate: true});
   const accounts = await createNamedCollection(request, tenantA, `${prefix}_accounts`, [
     { name: 'name', type: 'STRING' },
     { name: 'slug', type: 'STRING', required: true, uniqueConstraint: true },
     { name: 'region', type: 'LOOKUP', relationshipName: 'Region', relationships: targetOf(regions.id) },
-  ]);
+  ], true, {canRead: true, canCreate: true});
   await setDisplayField(request, tenantA, accounts, 'slug');
   const contacts = await createNamedCollection(request, tenantA, `${prefix}_contacts`, [
     {
@@ -85,11 +86,11 @@ async function createIncludeFixture(request: APIRequestContext, prefix: string):
     },
     { name: 'company', type: 'LOOKUP', relationshipName: 'Company', relationships: targetOf(companies.id) },
     { name: 'firstName', type: 'STRING' },
-  ]);
+  ], true, {canRead: true, canCreate: true, canDelete: true});
   const notes = await createNamedCollection(request, tenantA, `${prefix}_notes`, [
     { name: 'contact', type: 'MASTER_DETAIL', relationshipName: 'Notes', inverseName: 'notes', relationships: targetOf(contacts.id) },
     { name: 'body', type: 'STRING' },
-  ]);
+  ], true, {canRead: true, canCreate: true});
   return { regions, companies, accounts, contacts, notes };
 }
 
@@ -126,7 +127,7 @@ async function deleteIncludeFixture(request: APIRequestContext, fx: IncludeFixtu
     return;
   }
   for (const collection of [fx.notes, fx.contacts, fx.accounts, fx.companies, fx.regions]) {
-    await deleteCollection(request, tenantA, collection.id);
+    await deleteCollection(request, tenantA, collection);
   }
 }
 
@@ -497,24 +498,38 @@ test.describe('P2.03 record include', forSlice('p2/03'), () => {
   test('an include the caller may not read is left out', async ({ request }) => {
     // `users` has readPermission [VIEW_ALL_DATA, MODIFY_ALL_DATA, MANAGE_USERS] (spec p1/08 Q9); a
     // Standard User holds none, the admin does.
-    test.skip(memberA === null, WAITS.member);
+    if (sliceBuilt('p2/14')) expect(memberA, 'selected P2 fixture requires MEMBER_TOKEN').not.toBeNull();
+    else test.skip(memberA === null, WAITS.member);
     const member = memberA as Client;
     const f = fixture();
     const path = `/api/${f.accounts.name}?include=createdBy,region`;
     const asAdmin = await get(request, path);
     expect(includedOf(asAdmin).some((resource) => resource.type === 'users'), show(asAdmin)).toBe(true);
-    const asMember = await get(request, path, member);
-    // The denied path is dropped, the readable one stays, and the request is not 403.
-    expect(includedOf(asMember).filter((resource) => resource.type === 'users')).toEqual([]);
-    expect(includedKeys(asMember)).toEqual([key(f.regions, 'reg-1'), key(f.regions, 'reg-2')].sort());
-    // The to-one linkage is the record's own field value.
-    for (const account of primaryOf(asMember)) {
-      expect(linkOf(account, 'createdBy'), String(account.id)).not.toBeNull();
+    const transport = (client: Client): FixtureCall => (method, path, body) =>
+      call(request, client, method, path, body === undefined ? {} : {body});
+    const grants: string[] = [];
+    try {
+      // Only the positive user-collection read is granted; users/setup denials stay intact.
+      for (const collection of [f.accounts, f.regions]) {
+        const grant = await grantOwnedRecordAccess(transport(tenantA), eventually, sliceBuilt('p2/14'), collection,
+          {canRead: true}, transport(member));
+        if (grant !== undefined) grants.push(grant);
+      }
+      const asMember = await get(request, path, member);
+      // The denied path is dropped, the readable one stays, and the request is not 403.
+      expect(includedOf(asMember).filter((resource) => resource.type === 'users')).toEqual([]);
+      expect(includedKeys(asMember)).toEqual([key(f.regions, 'reg-1'), key(f.regions, 'reg-2')].sort());
+      // The to-one linkage is the record's own field value.
+      for (const account of primaryOf(asMember)) {
+        expect(linkOf(account, 'createdBy'), String(account.id)).not.toBeNull();
+      }
+      // A direct read of the user is what the include would not serve.
+      const creator = relationshipOf(primaryOf(asMember)[0], 'createdBy')?.data;
+      const userId = isRecord(creator) ? String(creator.id) : '';
+      expect((await call(request, member, 'GET', `/api/users/${userId}`)).status).toBe(403);
+    } finally {
+      for (const grant of grants.reverse()) await releaseOwnedRecordAccess(transport(tenantA), eventually, grant);
     }
-    // A direct read of the user is what the include would not serve.
-    const creator = relationshipOf(primaryOf(asMember)[0], 'createdBy')?.data;
-    const userId = isRecord(creator) ? String(creator.id) : '';
-    expect((await call(request, member, 'GET', `/api/users/${userId}`)).status).toBe(403);
   });
 
   // ---- Limits (C7) ----
@@ -523,7 +538,10 @@ test.describe('P2.03 record include', forSlice('p2/03'), () => {
     test.skip(!ALLOW_MUTATION, WAITS.mutation);
     const f = fixture();
     const setting = 'query.include.max-resources';
-    const set = await writeSettingValue(request, tenantA, setting, 2);
+    // A `platform`-exposure limit: the platform admin sets tenant A's value (spec p1/04).
+    const operator = need(platform, WAITS.platform);
+    const tenantId = await ownTenantId(request, admin);
+    const set = await writeTenantSettingValue(request, operator, tenantId, setting, 2);
     expect([200, 201], JSON.stringify(set.body)).toContain(set.status);
     try {
       // Three contacts are more than 2: refused whole, never truncated.
@@ -535,7 +553,7 @@ test.describe('P2.03 record include', forSlice('p2/03'), () => {
       // Two regions fit.
       expect(includedKeys(await get(request, `/api/${f.accounts.name}?include=region`)).length).toBe(2);
     } finally {
-      await removeSettingValue(request, tenantA, setting);
+      await removeTenantSettingValue(request, operator, tenantId, setting);
     }
   });
 });
@@ -545,7 +563,7 @@ test.describe('P2.03 record include', forSlice('p2/03'), () => {
 test.describe('P2.03 inverse names', forSlice('p2/03'), () => {
   gateOnRecordSlices();
 
-  const created: string[] = [];
+  const created: UserCollection[] = [];
 
   test.afterAll(async ({ playwright }) => {
     const context = await playwright.request.newContext();
@@ -560,10 +578,10 @@ test.describe('P2.03 inverse names', forSlice('p2/03'), () => {
 
   async function pair(request: APIRequestContext): Promise<{ parent: UserCollection; child: UserCollection }> {
     const prefix = uniqueName('acc_p203n');
-    const parent = await createNamedCollection(request, tenantA, `${prefix}_parents`, [{ name: 'title', type: 'STRING' }]);
-    created.push(parent.id);
-    const child = await createNamedCollection(request, tenantA, `${prefix}_children`, [{ name: 'label', type: 'STRING' }]);
-    created.push(child.id);
+    const parent = await createNamedCollection(request, tenantA, `${prefix}_parents`, [{ name: 'title', type: 'STRING' }], true, {canRead: true});
+    created.push(parent);
+    const child = await createNamedCollection(request, tenantA, `${prefix}_children`, [{ name: 'label', type: 'STRING' }], true, {canRead: true});
+    created.push(child);
     return { parent, child };
   }
 

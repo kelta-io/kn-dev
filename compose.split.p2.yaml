@@ -1,0 +1,68 @@
+# Phase 2 split modules, layered after the released split topology.
+x-kn-phase: 2
+services:
+  kn-notify-migrate:
+    image: ${KN_NOTIFY_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [migrate]
+    environment:
+      DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+      DATABASE_PASSWORD: kn-dev
+      NATS_URL: nats://nats:4222
+    depends_on:
+      kn-identity-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  kn-notify:
+    image: ${KN_NOTIFY_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [serve]
+    environment:
+      DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+      DATABASE_PASSWORD: kn-dev
+      NATS_URL: nats://nats:4222
+      KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
+      KN_ASSERTION_PUBLIC_KEYS: '-----BEGIN PUBLIC KEY-----
+      
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9YewDqnKjgjQWoWXIH5SRXQYU2xe
+      
+        wHJDQIuFhvyulz+8UmI6RXsVTzVk8h7/hmZqGMd6D7qjf5vDnXQ3D/5+Tw==
+      
+        -----END PUBLIC KEY-----
+      
+        '
+      KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+      KN_CORE_URL: http://kn-core:8080
+      KN_NOTIFY_INTERNAL_PORT: "8081"
+    depends_on:
+      kn-core:
+        condition: service_healthy
+      kn-notify-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - wget
+      - -q
+      - -T
+      - '2'
+      - -O
+      - /dev/null
+      - http://127.0.0.1:8080/actuator/health/readiness
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    stop_grace_period: 35s
+
+  kn-identity:
+    environment:
+      KN_NOTIFY_INTERNAL_URL: http://kn-notify:8081
+    depends_on:
+      kn-notify:
+        condition: service_healthy
+
+  kn-edge:
+    environment:
+      KN_NOTIFY_URL: http://kn-notify:8080
+    depends_on:
+      kn-notify:
+        condition: service_healthy

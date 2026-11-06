@@ -1,3 +1,4 @@
+import { newCapturedContext } from '../../support/ui';
 /**
  * Kelta Next suite for `acceptance/ui/shell/` (spec 11 Serving, Runtime config, Security
  * headers and CSP; C2, C3, C16, C25). From slice p2/09a (spec p2/09a C4) `index.html` holds one
@@ -5,7 +6,7 @@
  * inline scripts expect that once p2/09a is built (`setupMfeBuilt()`), and Phase 1's rule before.
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
-import { cspHash, directive, inlineScripts, watchCsp } from '../../support/csp';
+import { cspHash, directive, inlineScripts, shellScriptSrc, watchCsp } from '../../support/csp';
 import { setupMfeBuilt } from '../../support/setup-mfe';
 import {
   ADMIN,
@@ -34,9 +35,9 @@ import { CollectionWizardPage, CollectionsListPage, RecordDetailPage, RecordForm
  */
 function expectedScriptSrc(html: string): string[] {
   if (!setupMfeBuilt()) {
-    return ["'self'"];
+    return shellScriptSrc([]);
   }
-  return ["'self'", ...inlineScripts(html).map((script) => cspHash(script.text))];
+  return shellScriptSrc(inlineScripts(html).map((script) => cspHash(script.text)));
 }
 
 test.describe('Shell serving and headers', () => {
@@ -81,7 +82,7 @@ test.describe('Shell serving and headers', () => {
       expect(csp, path).toContain("frame-ancestors 'none'");
       expect(csp, path).toContain("object-src 'none'");
       expect(csp, path).toContain("base-uri 'none'");
-      expect(csp, path).not.toContain('unsafe-eval');
+      expect(csp, path).not.toMatch(/(^|[\s;])'unsafe-eval'/);
       // (review 2026-11-01, finding 1) connect-src names the issuer origin, filled in by the
       // edge from its KELTA_AUTH_ISSUER_URI (spec 10 X15); no placeholder is left.
       expect(directive(csp, 'connect-src'), path).toEqual(expect.arrayContaining(["'self'", issuerOrigin]));
@@ -108,14 +109,14 @@ test.describe('Shell serving and headers', () => {
     test.skip(!slicesBuilt('07'), runsWhen('07'));
     test.setTimeout(180_000);
     const violations = await watchCsp(page);
-    const target = await data.titledCollection();
+    const target = await data.titledCollection({canRead: true, canCreate: true, canDelete: true});
     const referring = await data.defineCollection({
       displayField: 'title',
       fields: [
         { name: 'title', displayName: 'Title', type: 'STRING', required: true },
         { name: 'link', displayName: 'Link', type: 'LOOKUP', referenceTarget: target.name },
       ],
-    });
+    }, {recordAccess: {canRead: true, canCreate: true}});
     await data.createRecord(target, { title: 'Reference target' });
     const doomed = await data.createRecord(target, { title: 'To delete' });
 
@@ -170,7 +171,7 @@ test.describe('Shell serving and headers', () => {
     const { origin: issuerOrigin, issuer } = await issuerOf(request);
     test.skip(issuerOrigin === new URL(UI_BASE_URL).origin, WAITS.splitTopology);
     test.setTimeout(120_000);
-    const context = await browser.newContext({ storageState: SIGNED_OUT });
+    const context = await newCapturedContext(browser, { storageState: SIGNED_OUT });
     const page = await context.newPage();
     const violations = await watchCsp(page);
     const visited = new Set<string>();

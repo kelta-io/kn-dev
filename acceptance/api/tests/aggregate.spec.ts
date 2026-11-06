@@ -22,6 +22,7 @@
  * The rounding case needs tenant A at the default `query.aggregate.avg-scale` (6).
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type FixtureCall } from '../../support/owned-record-access';
 import { eventually } from '../support/collections';
 import {
   call,
@@ -41,8 +42,8 @@ import {
   type Resource,
   type UserCollection,
 } from '../support/records';
-import { forSlice } from '../support/slices';
-import { ALLOW_MUTATION, removeSettingValue, WAITS, writeSettingValue } from '../support/tenancy';
+import { forSlice, sliceBuilt } from '../support/slices';
+import { admin, ALLOW_MUTATION, need, ownTenantId, platform, removeTenantSettingValue, WAITS, writeTenantSettingValue } from '../support/tenancy';
 
 interface Group {
   readonly key: Record<string, unknown>;
@@ -96,7 +97,7 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
     const context = await playwright.request.newContext();
     try {
       const prefix = uniqueName('acc_p203a');
-      regions = await createNamedCollection(context, tenantA, `${prefix}_regions`, [{ name: 'name', type: 'STRING' }]);
+      regions = await createNamedCollection(context, tenantA, `${prefix}_regions`, [{ name: 'name', type: 'STRING' }], true, {canRead: true, canCreate: true});
       tickets = await createNamedCollection(context, tenantA, `${prefix}_tickets`, [
         { name: 'status', type: 'STRING' },
         { name: 'priority', type: 'STRING' },
@@ -104,7 +105,7 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
         { name: 'score', type: 'DOUBLE' },
         { name: 'opened', type: 'DATE' },
         { name: 'region', type: 'LOOKUP', relationshipName: 'Region', relationships: targetOf(regions.id) },
-      ]);
+      ], true, {canRead: true, canCreate: true});
       seed.r1 = await createRecord(context, tenantA, regions.name, { name: 'North' });
       seed.r2 = await createRecord(context, tenantA, regions.name, { name: 'South' });
       const region = (label: string) => ({ region: { data: { type: regions?.name, id: seed[label].id } } });
@@ -129,7 +130,7 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
     try {
       for (const collection of [tickets, regions]) {
         if (collection !== null) {
-          await deleteCollection(context, tenantA, collection.id);
+          await deleteCollection(context, tenantA, collection);
         }
       }
     } finally {
@@ -258,19 +259,36 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
   test('a member reads as on the list', async ({ request }) => {
     // The read scope is the list's (spec Access contract; Q1): a user collection with no
     // readPermission answers the member as the admin; `users` refuses the member as its list does.
-    test.skip(memberA === null, WAITS.member);
+    if (sliceBuilt('p2/14')) expect(memberA, 'selected P2 fixture requires MEMBER_TOKEN').not.toBeNull();
+    else test.skip(memberA === null, WAITS.member);
     const member = memberA as Client;
-    const asMember = await aggregate(request, 'groupBy=status', member);
-    expect(countsOf(asMember)).toEqual(countsOf(await aggregate(request, 'groupBy=status')));
-    const users = await call(request, member, 'GET', '/api/users/_aggregate');
-    expectError(users, 403, 'FORBIDDEN');
-    expect((await call(request, member, 'GET', '/api/users')).status).toBe(403);
+    const transport = (client: Client): FixtureCall => (method, path, body) =>
+      call(request, client, method, path, body === undefined ? {} : {body});
+    const grants: string[] = [];
+    try {
+      // Only the positive user-collection read is granted; users/setup denials stay intact.
+      for (const collection of [tickets!]) {
+        const grant = await grantOwnedRecordAccess(transport(tenantA), eventually, sliceBuilt('p2/14'), collection,
+          {canRead: true}, transport(member));
+        if (grant !== undefined) grants.push(grant);
+      }
+      const asMember = await aggregate(request, 'groupBy=status', member);
+      expect(countsOf(asMember)).toEqual(countsOf(await aggregate(request, 'groupBy=status')));
+      const users = await call(request, member, 'GET', '/api/users/_aggregate');
+      expectError(users, 403, 'FORBIDDEN');
+      expect((await call(request, member, 'GET', '/api/users')).status).toBe(403);
+    } finally {
+      for (const grant of grants.reverse()) await releaseOwnedRecordAccess(transport(tenantA), eventually, grant);
+    }
   });
 
   test('past max-groups the aggregate is refused', async ({ request }) => {
     test.skip(!ALLOW_MUTATION, WAITS.mutation);
     const setting = 'query.aggregate.max-groups';
-    const set = await writeSettingValue(request, tenantA, setting, 2);
+    // A `platform`-exposure limit: the platform admin sets tenant A's value (spec p1/04).
+    const operator = need(platform, WAITS.platform);
+    const tenantId = await ownTenantId(request, admin);
+    const set = await writeTenantSettingValue(request, operator, tenantId, setting, 2);
     expect([200, 201], JSON.stringify(set.body)).toContain(set.status);
     try {
       const path = `/api/${name()}/_aggregate?groupBy=status`;
@@ -281,7 +299,7 @@ test.describe('P2.03 aggregates', forSlice('p2/03'), () => {
       expect(countsOf(await aggregate(request, 'groupBy=priority'))).toEqual([['high', 3], ['low', 2]]);
       expect(countsOf(await aggregate(request, ''))).toEqual([['', 5]]);
     } finally {
-      await removeSettingValue(request, tenantA, setting);
+      await removeTenantSettingValue(request, operator, tenantId, setting);
     }
   });
 

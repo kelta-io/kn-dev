@@ -1,0 +1,86 @@
+[
+  {
+    "type": "collections",
+    "encodedKeyBytes": 1200,
+    "conservativeChunks": 7,
+    "conservativePathBytes": 1242
+  },
+  {
+    "type": "components",
+    "encodedKeyBytes": 1200,
+    "conservativeChunks": 7,
+    "conservativePathBytes": 1241
+  },
+  {
+    "type": "field-types",
+    "encodedKeyBytes": 600,
+    "conservativeChunks": 4,
+    "conservativePathBytes": 633
+  },
+  {
+    "type": "fields",
+    "encodedKeyBytes": 2403,
+    "conservativeChunks": 14,
+    "conservativePathBytes": 2461
+  },
+  {
+    "type": "global-picklists",
+    "encodedKeyBytes": 1200,
+    "conservativeChunks": 7,
+    "conservativePathBytes": 1247
+  },
+  {
+    "type": "message-templates",
+    "encodedKeyBytes": 1623,
+    "conservativeChunks": 10,
+    "conservativePathBytes": 1680
+  },
+  {
+    "type": "permissions",
+    "encodedKeyBytes": 1200,
+    "conservativeChunks": 7,
+    "conservativePathBytes": 1242
+  },
+  {
+    "type": "profile-field-permissions",
+    "encodedKeyBytes": 5466,
+    "conservativeChunks": 31,
+    "conservativePathBytes": 5594
+  },
+  {
+    "type": "profile-object-permissions",
+    "encodedKeyBytes": 4263,
+    "conservativeChunks": 24,
+    "conservativePathBytes": 4371
+  },
+  {
+    "type": "profile-system-permissions",
+    "encodedKeyBytes": 4263,
+    "conservativeChunks": 24,
+    "conservativePathBytes": 4371
+  },
+  {
+    "type": "profiles",
+    "encodedKeyBytes": 3060,
+    "conservativeChunks": 18,
+    "conservativePathBytes": 3132
+  },
+  {
+    "type": "setting-values",
+    "encodedKeyBytes": 1557,
+    "conservativeChunks": 9,
+    "conservativePathBytes": 1608
+  },
+  {
+    "type": "ui-routes",
+    "encodedKeyBytes": 1200,
+    "conservativeChunks": 7,
+    "conservativePathBytes": 1240
+  },
+  {
+    "type": "ui-setup-categories",
+    "encodedKeyBytes": 1200,
+    "conservativeChunks": 7,
+    "conservativePathBytes": 1250
+  }
+]

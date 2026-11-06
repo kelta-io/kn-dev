@@ -23,7 +23,7 @@ test.describe('End-user home', () => {
   });
 
   test('shows quick create section', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     await gotoHome(page);
 
     await expect(page.getByText('Quick Actions').first()).toBeVisible();
@@ -32,7 +32,7 @@ test.describe('End-user home', () => {
   });
 
   test('shows recent records section', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     const id = await data.createRecord(collection, { title: 'Recently Opened' });
     await page.goto(tenantPath(`/app/o/${collection.name}/${id}`));
     await expect(page.getByTestId('field-values')).toBeVisible();
@@ -58,7 +58,7 @@ test.describe('End-user navigation', () => {
   });
 
   test('navigates between collections', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true});
 
     await page.goto(tenantPath(`/app/o/${collection.name}`));
     await expect(page).toHaveURL(new RegExp(`/app/o/${collection.name}`));
@@ -68,7 +68,7 @@ test.describe('End-user navigation', () => {
   });
 
   test('shows collection tabs in nav', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true});
     await gotoHome(page);
 
     const nav = page.locator('#main-navigation');

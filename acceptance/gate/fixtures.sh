@@ -55,6 +55,7 @@ shopt -s inherit_errexit
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLATFORM_DIR="${KN_GATE_PLATFORM_DIR:-$HERE/../platform}"
+source "$HERE/../platform/secret-inventory.sh"
 HTTP_TIMEOUT="${HTTP_TIMEOUT:-30}"
 SETTLE_SECONDS="${KN_GATE_SETTLE_SECONDS:-30}"
 
@@ -74,6 +75,8 @@ CORS_ORIGIN=https://cors.example.test
 
 die() { printf 'fixtures: %s\n' "$1" >&2; exit 1; }
 step() { printf 'fixtures: %s\n' "$1" >&2; }
+KN_PHASE="${KN_PHASE:-1}"
+[[ "$KN_PHASE" =~ ^[1-9][0-9]*$ ]] || die "KN_PHASE must be a positive phase number"
 
 # --- inputs ------------------------------------------------------------------------------------
 
@@ -99,6 +102,13 @@ secrets_dir="$(dirname "$KN_GATE_SECRETS")"
 [[ "$(stat -f -c %T "$secrets_dir")" == tmpfs ]] || die "$secrets_dir is not on a tmpfs: the secrets must never reach a disk"
 [[ ! -e "$KN_GATE_SECRETS" ]] || die "$KN_GATE_SECRETS exists: each run writes a new one"
 
+# Keep a pending inventory boundary over the entire initial fixture transaction, including
+# ambiguous claim mint failures before a reply can be decoded. Only this child sets the guard.
+if [[ "${KN_GATE_FIXTURE_CAPTURE_ACTIVE:-}" != 1 ]]; then
+  export KN_GATE_FIXTURE_CAPTURE_ACTIVE=1
+  exec node "$HERE/register-secret.mjs" supervise bash "$0" "$@"
+fi
+
 umask 077
 WORK="$(mktemp -d -p "$secrets_dir" .fixtures.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -110,10 +120,11 @@ export ADMIN_USER="${KN_GATE_PG_USER:-postgres}" ADMIN_PASSWORD="$KN_GATE_PG_PAS
 NATS_URL="${KN_GATE_NATS_URL:-nats://nats:4222}"
 export COMPOSE="$KN_GATE_COMPOSE"
 
-# A password the stack's rules accept: 35 characters, 16 random bytes, no word. kn-identity refuses
-# a password holding any 3-character segment of the account's email local part or name (`gate`
-# of gate-a@…, `Gate Fixture`), so the prefix is no such segment and the rest is hex.
-new_password() { printf 'Pw-%s' "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; }
+# A password the stack's rules accept: at least 19 characters, 16 random bytes, no word. kn-identity
+# refuses a password holding any 3-character segment of the account's email local part or name
+# (`gate` of gate-a@…, `Gate Fixture`, `acc` of acc-sess-…@), so the prefix is no such segment and
+# the rest is digits: hex can spell `acc`.
+new_password() { printf 'Pw-%s' "$(od -An -N16 -tu1 /dev/urandom | tr -d ' \n')"; }
 
 # --- HTTP --------------------------------------------------------------------------------------
 
@@ -132,7 +143,7 @@ errors_of() { jq -c '.errors // empty' "$1" 2>/dev/null | head -c 300 || true; }
 token() {
   local name="$1" issuer="$2" username="$3" password="${!4}" client="${5:-kelta-cli}"
   ISSUER="$issuer" USERNAME="$username" PASSWORD="$password" CLIENT_ID="$client" \
-    "$PLATFORM_DIR/identity-token.sh" >"$WORK/$name.tokens" 2>"$WORK/$name.err" \
+    node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-token.sh" >"$WORK/$name.tokens" 2>"$WORK/$name.err" \
     || die "$username could not sign in at $issuer with $client: $(tail -n 1 "$WORK/$name.err")"
   printf 'Authorization: Bearer %s\n' "$(sed -n 's/^ACCESS_TOKEN=//p' "$WORK/$name.tokens")" >"$WORK/$name.h"
 }
@@ -149,10 +160,26 @@ api() {
   fi
 }
 
+# New-tenant seeding can cause a fail-closed config resynchronization. Before mutating
+# platform settings, require this known API_ACCESS admin's read-only identity response to
+# become usable within p2/14's existing five-second convergence budget. No write is retried.
+wait_platform_authorization() {
+  local status deadline=$((SECONDS + 5))
+  while :; do
+    status="$(api platform "$WORK/platform-ready" GET "$PLATFORM_BASE" /api/me)"
+    [[ "$status" != 200 ]] || return 0
+    if [[ "$status" != 403 && "$status" != 503 ]] || ((SECONDS >= deadline)); then
+      die "platform authorization readiness answered $status $(errors_of "$WORK/platform-ready")"
+    fi
+    sleep 1
+  done
+}
+
 # put_setting <key> <json value>: the platform value, as the platform admin: a `setting-values`
 # resource (kn-dev spec p2/40 → Settings), PATCHed when one is stored, else POSTed.
 put_setting() {
   local status id
+  step "setting value $1"
   status="$(api platform "$WORK/values" GET "$PLATFORM_BASE" \
     "/api/admin/setting-values?filter%5Bkey%5D=$1&filter%5Bscope%5D=platform")"
   [[ "$status" == 200 ]] || die "GET the platform value of $1 answered $status $(errors_of "$WORK/values")"
@@ -205,8 +232,15 @@ exp_of() {
 first_access() {
   local prefix="$1" slug="${2:-}" password out
   password="$(new_password)"
-  out="$(OIDC_PASSWORD="$password" TENANT_SLUG="$slug" "$PLATFORM_DIR/identity-first-access.sh" 2>"$WORK/first-access.err")" \
-    || die "first access${slug:+ for $slug}: $(tail -n 1 "$WORK/first-access.err")"
+  remember_secret "$password"
+  out="$(OIDC_PASSWORD="$password" TENANT_SLUG="$slug" SETTLE_SECONDS="$SETTLE_SECONDS" node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-first-access.sh" 2>"$WORK/first-access.err")" \
+    || {
+      # Classify the private nested error before cleanup; the supervisor's final redacted
+      # line alone cannot distinguish a missing claim link from an HTTP failure.
+      printf 'fixtures-cause: ' >&2
+      node "$HERE/fixture-diagnostic.mjs" "$WORK/first-access.err" >&2
+      die "first access${slug:+ for $slug}: $(tail -n 1 "$WORK/first-access.err")"
+    }
   printf -v "${prefix}_ISSUER" '%s' "$(sed -n 's/^OIDC_ISSUER=//p' <<<"$out")"
   printf -v "${prefix}_USERNAME" '%s' "$(sed -n 's/^OIDC_USERNAME=//p' <<<"$out")"
   printf -v "${prefix}_PASSWORD" '%s' "$password"
@@ -218,10 +252,13 @@ first_access() {
 # by tenant A's admin and redeemed as the claim page's form posts it.
 claim() {
   local issuer="$1" user_id="$2" password="${!3}" status link claim_url action origin title
+  remember_secret "$password"
   status="$(api a "$WORK/link" POST "$issuer" /claim-links \
     "$(jq -cn --arg u "$user_id" '{data: {type: "claim-links", attributes: {userId: $u}}}')")"
   [[ "$status" == 201 ]] || die "minting a claim link answered $status $(errors_of "$WORK/link")"
   link="$(jq -r '.data.attributes.url // empty' "$WORK/link")"
+  remember_secret "$link"
+  remember_secret "${link#*#}"
   rm -f "$WORK/link"
   [[ "$link" =~ ^(https?://[^/]+)(/.*)?/claim#[A-Za-z0-9_-]+$ ]] || die "the claim-link answer holds no claim link"
   origin="${BASH_REMATCH[1]}"
@@ -237,7 +274,9 @@ claim() {
     | http "$WORK/claimed.html" POST "$action" -H 'Accept: text/html' \
         -H 'Content-Type: application/x-www-form-urlencoded' -H "Origin: $origin" --data-binary @-)"
   title="$(sed -n 's/.*<title>\([^<]*\)<\/title>.*/\1/p' "$WORK/claimed.html" | head -n 1)"
-  [[ "$status" == 200 && "$title" == "Password set" ]] || die "redeeming the claim link answered $status \"$title\""
+  if [[ "$status" != 200 ]] || ! grep -Fq '<h1>Password set</h1>' "$WORK/claimed.html"; then
+    die "redeeming the claim link answered $status \"$title\""
+  fi
 }
 
 # tenant_user <var prefix> <email> <profile name>: a tenant A user on that profile, with a password.
@@ -284,7 +323,15 @@ A_REDIRECT_URI="http://127.0.0.1:53682/$TENANT_A/auth/callback"
 
 step "platform settings: direct login, edge CORS, the gate clients"
 token platform "$PLATFORM_ISSUER" "$PLATFORM_USERNAME" PLATFORM_PASSWORD
+step "platform authorization readiness"
+wait_platform_authorization
 put_setting identity.direct-login.enabled true
+if [[ "$KN_PHASE" != 1 ]]; then
+put_setting notify.smtp.host '"mailpit"'
+put_setting notify.smtp.port 1025
+put_setting notify.smtp.tls '"none"'
+put_setting notify.from.address '"notifications@example.com"'
+fi
 put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
 status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"
 [[ "$status" == 200 ]] || die "GET identity.clients answered $status $(errors_of "$WORK/clients")"
@@ -345,8 +392,8 @@ tenant_user SECOND "$SECOND_EMAIL" "System Administrator"
 step "the forced-change accounts"
 FORCED_PASSWORD="$(new_password)"
 out="$(FORCED_PASSWORD="$FORCED_PASSWORD" ISSUER_BASE="$ISSUER_BASE" DIRECT_LOGIN=1 \
-  OIDC_REDIRECT_URI="$A_REDIRECT_URI" "$PLATFORM_DIR/identity-sessions.sh" 2>"$WORK/forced.err")" \
-  || die "identity-sessions.sh: $(grep -m1 '^FAIL' <<<"$out" || tail -n 1 "$WORK/forced.err")"
+  OIDC_REDIRECT_URI="$A_REDIRECT_URI" node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-sessions.sh" 2>"$WORK/forced.err")" \
+  || die "identity-sessions.sh: $(grep -m1 '^FAIL' <<<"$out" || tail -n 2 "$WORK/forced.err")"
 forced() { sed -n "s/^$1=//p" <<<"$out"; }
 FORCED_ISSUER="$(forced FORCED_ISSUER)" FORCED_USERNAME="$(forced FORCED_USERNAME)"
 FORCED_REDIRECT_URI="$(forced FORCED_REDIRECT_URI)"
@@ -361,7 +408,7 @@ step "writing $KN_GATE_SECRETS"
   echo "# acceptance/gate/fixtures.sh, $(date -u +%Y-%m-%dT%H:%M:%SZ). Secret: never print, upload or copy it."
   for name in TOPOLOGY ORIGIN ISSUER_BASE COMPOSE NATS_URL CORS_ORIGIN \
     PG_HOST PG_PORT PG_DATABASE PG_USER PG_PASSWORD \
-    TOKEN_CLIENT CONFIDENTIAL_CLIENT REFRESH_CLIENT REFRESH_REDIRECT_URI \
+    TOKEN_CLIENT EXPIRING_CLIENT CONFIDENTIAL_CLIENT REFRESH_CLIENT REFRESH_REDIRECT_URI \
     PLATFORM_SLUG PLATFORM_ISSUER PLATFORM_USERNAME PLATFORM_PASSWORD \
     TENANT_A A_ISSUER A_USERNAME A_PASSWORD A_LOGIN_NAME A_REDIRECT_URI \
     TENANT_B B_ISSUER B_USERNAME B_PASSWORD \

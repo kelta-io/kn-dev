@@ -50,3 +50,17 @@ describe("the runner Dockerfile", () => {
     for (const dir of installed) assert.match(code, new RegExp(`^COPY ${dir}/package\\.json ${dir}/package-lock\\.json ${dir}/$`, "m"));
   });
 });
+
+test('installed Node transport uses locked runner tooling, never a baked application archive', () => {
+  assert.match(code, /python3 -m venv \/opt\/kn-gate-python/);
+  assert.match(code, /--require-hashes -r scripts\/requirements-distribution.txt/);
+  for (const module of ['distribution.py', 'candidate_distribution.py', 'candidate_sources.py', 'candidate_node.py', 'node_sdk_probe.py', 'node_sdk_bundle.py']) assert(code.includes(module));
+  assert(!/^COPY.*sdk-node\.tgz/m.test(code));
+  const host=readFileSync(path.join(REPO_ROOT,'scripts/gate.sh'),'utf8');
+  assert(host.includes('tool_inputs='));
+  assert(host.includes('scripts/node_sdk_bundle.py'));
+  assert.match(host,/node_sdk_bundle\.py" --distribution "\$DIST" --output "\$stage\/sdk-node"/);
+  assert(host.includes('KN_NODE_SDK_PREPARED=/run/kn-gate/sdk-node'));
+  // `docker cp` cannot reach the runner's tmpfs: the probe would find nothing there.
+  assert(!/docker cp [^\n]*\/run\/kn-gate/.test(host));
+});

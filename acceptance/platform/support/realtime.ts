@@ -18,6 +18,8 @@
  *   REVOCATION_BOUND_MS     optional. How long a revocation may take to reach a socket (default
  *                           1500: spec p1/09b's 1 s plus a margin, as in acceptance/edge).
  */
+import { mintPublicToken } from '../../support/credential-command';
+
 function optional(name: string): string | null {
   const value = process.env[name];
   return value === undefined || value.trim() === '' ? null : value.trim();
@@ -25,6 +27,19 @@ function optional(name: string): string | null {
 
 export const SOCKET_REVOCABLE_TOKEN = optional('SOCKET_REVOCABLE_TOKEN');
 export const SHORT_LIVED_TOKEN = optional('SHORT_LIVED_TOKEN');
+/** Mint at the case boundary: a suite-start 60-second token would expire before this job. */
+export async function freshRealtimeToken(expiring: boolean): Promise<string> {
+  const supplied = expiring ? SHORT_LIVED_TOKEN : SOCKET_REVOCABLE_TOKEN;
+  if (supplied !== null) return supplied;
+  const required = (name: string): string => {
+    const value = optional(name);
+    if (value === null) throw new Error(`realtime credential fixture requires ${name}`);
+    return value;
+  };
+  return (await mintPublicToken({issuer: required('REALTIME_ISSUER'), username: required('REALTIME_USERNAME'),
+    password: required('REALTIME_PASSWORD'), clientId: required(expiring ? 'REALTIME_EXPIRING_CLIENT_ID' : 'REALTIME_CLIENT_ID')})).accessToken;
+}
+
 export const REVOCATION_BOUND_MS = Number(optional('REVOCATION_BOUND_MS') ?? '1500');
 
 export const WAITS = {

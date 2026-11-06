@@ -31,6 +31,11 @@
  */
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { captureAuthSecrets, type AuthSecretCapture } from '../../identity/support/auth-secret-capture';
+import { registerRunSecret } from '../../support/run-secrets.mjs';
+import type { Browser, BrowserContext } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, awaitFixtureMetadata, type RecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from './slices';
 import {
   expect,
   test as base,
@@ -328,6 +333,7 @@ export function apiToken(): string {
   }
   const fromEnv = optional('API_TOKEN');
   if (fromEnv !== null) {
+    registerRunSecret(fromEnv);
     cachedToken = fromEnv;
     return fromEnv;
   }
@@ -337,6 +343,7 @@ export function apiToken(): string {
     if (entry !== undefined) {
       const token = (JSON.parse(entry.value) as { accessToken?: unknown }).accessToken;
       if (typeof token === 'string' && token !== '') {
+        registerRunSecret(token);
         cachedToken = token;
         return token;
       }
@@ -356,12 +363,33 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * One call of the tenant's API as the signed-in admin. A `503` is the platform saying the attempt
+ * rolled back while a replica converges after a metadata change (or the tenant is at its
+ * concurrency limit), and to retry: it is retried here for up to SETTLE_MS × 10, then returned.
+ */
 export async function api(
   request: APIRequestContext,
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
+): Promise<Reply> {
+  const deadline = Date.now() + SETTLE_MS * 10;
+  let reply = await apiOnce(request, method, path, body, headers);
+  while (reply.status === 503 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    reply = await apiOnce(request, method, path, body, headers);
+  }
+  return reply;
+}
+
+async function apiOnce(
+  request: APIRequestContext,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body: unknown,
+  headers: Record<string, string>,
 ): Promise<Reply> {
   if (UI_BASE_URL === '' || SLUG === '') {
     throw new Error('UI_BASE_URL and UI_TENANT_SLUG are required (see README.md)');
@@ -424,6 +452,10 @@ export interface FieldInput {
   readonly displayName?: string;
   readonly type: string;
   readonly required?: boolean;
+  /** Approved15 field configuration, sent unchanged to the ordinary definition API. */
+  readonly picklist?: Record<string, unknown>;
+  /** p2/16: prospective computed definition, carried by the common collection-definitions body. */
+  readonly formula?: { readonly expression: string; readonly returnType: 'TEXT' | 'NUMBER' | 'BOOLEAN' };
   /** LOOKUP and MASTER_DETAIL: the target collection's name (sent as `reference.collection`). */
   readonly referenceTarget?: string;
 }
@@ -446,6 +478,8 @@ export interface DefineInput {
 export class DataFactory {
   private readonly collections: string[] = [];
   private readonly userEmails: string[] = [];
+  private readonly recordAccessGrants: string[] = [];
+  private readonly globalPicklists: string[] = [];
 
   constructor(private readonly request: APIRequestContext) {}
 
@@ -454,7 +488,10 @@ export class DataFactory {
    * until its record route answers. An inactive one answers 404 on every record route (spec 07
    * R22, spec 08 R2): waits until the collection itself reads back inactive.
    */
-  async defineCollection(input: DefineInput = {}): Promise<Collection> {
+  async defineCollection(
+    input: DefineInput = {},
+    options: { readonly deferRecordRouteUntilAuthorized?: boolean; readonly recordAccess?: RecordAccess } = {},
+  ): Promise<Collection> {
     const name = input.name ?? uniqueName('c');
     const displayName = input.displayName ?? `Acc ${name}`;
     // A definition names a reference target as `reference: {collection}` (spec 07 → `_define`);
@@ -482,24 +519,30 @@ export class DataFactory {
     const collection = isRecord(relationships) && isRecord(relationships.collection) ? relationships.collection.data : undefined;
     const id = String(isRecord(collection) ? collection.id : '');
     this.collections.push(id);
+    const grant = await grantOwnedRecordAccess((method, path, body) => api(this.request, method, path, body), eventually, sliceBuilt('p2/14'), {id,name}, options.recordAccess);
+    if (grant !== undefined) this.recordAccessGrants.push(grant);
     if (input.active === false) {
       await eventually(`inactive collection ${name}`, async () => {
         const reply = await api(this.request, 'GET', `/api/collections/${id}`);
         const data = reply.body.data;
         return reply.status === 200 && isRecord(data) && isRecord(data.attributes) && data.attributes.active === false;
       });
-    } else {
+    } else if (!(sliceBuilt('p2/14') && options.deferRecordRouteUntilAuthorized)) {
       await this.waitForRecordRoute(name);
+    } else {
+      await eventually(`definition metadata ${name}`, async () => (await api(this.request, 'GET', `/api/collections/${id}`)).status === 200);
     }
+    //14 callers may need to create an object grant first. Such tests must explicitly
+    // await real admitted record access after the grant; this is not a skipped test.
     return { id, name, displayName };
   }
 
   /** A collection with a required STRING `title` as its display field (the record suites). */
-  async titledCollection(): Promise<Collection> {
+  async titledCollection(recordAccess?: RecordAccess): Promise<Collection> {
     return this.defineCollection({
       displayField: 'title',
       fields: [{ name: 'title', displayName: 'Title', type: 'STRING', required: true }],
-    });
+    }, {recordAccess});
   }
 
   /** Registers a collection the UI created, so it is removed after the test. */
@@ -514,6 +557,9 @@ export class DataFactory {
       }
     }
   }
+
+  /** A global picklist this test created; remove only after its owned collections. */
+  trackGlobalPicklist(id: string): void { this.globalPicklists.push(id); }
 
   /** A user the UI creates, by email: set INACTIVE after the test (users are never deleted, spec 06 C12). */
   trackUser(email: string): void {
@@ -557,8 +603,20 @@ export class DataFactory {
 
   /** Force-deletes every collection this test made (any status: cleanup); deactivates its users. */
   async cleanUp(): Promise<void> {
+    const grantFailures: unknown[] = [];
+    for (const id of this.recordAccessGrants.splice(0).reverse()) {
+      try { await releaseOwnedRecordAccess((method, path, body) => api(this.request, method, path, body), eventually, id); }
+      catch (failure) { grantFailures.push(failure); }
+    }
     for (const id of this.collections.splice(0).reverse()) {
-      await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+      if (sliceBuilt('p2/14')) await awaitFixtureMetadata((method, path, body) => api(this.request, method, path, body), eventually);
+      const removed = await api(this.request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
+      if (sliceBuilt('p2/14')) expect([204, 404], 'owned collection cleanup').toContain(removed.status);
+    }
+    for (const id of this.globalPicklists.splice(0).reverse()) {
+      if (sliceBuilt('p2/14')) await awaitFixtureMetadata((method, path, body) => api(this.request, method, path, body), eventually);
+      const deleted = await api(this.request, 'DELETE', `/api/global-picklists/${id}`);
+      expect(deleted.status, 'owned global picklist cleanup').toBe(204);
     }
     for (const email of this.userEmails.splice(0)) {
       const found = await api(this.request, 'GET', `/api/users?filter[email][eq]=${encodeURIComponent(email)}`);
@@ -568,11 +626,32 @@ export class DataFactory {
         });
       }
     }
+    if (grantFailures.length > 0) throw new AggregateError(grantFailures, 'owned fixture grant cleanup failed');
   }
 }
 
+const authCaptures = new Set<AuthSecretCapture>();
+/** Manual contexts need the same capture as the automatic page fixture. */
+export async function newCapturedContext(browser: Browser, options: Parameters<Browser['newContext']>[0] = {}): Promise<BrowserContext> {
+  const context = await browser.newContext(options);
+  authCaptures.add(await captureAuthSecrets(context));
+  return context;
+}
+
 /** `test` with the signed-in admin's data factory, cleaned up after each test. */
-export const test = base.extend<{ data: DataFactory }>({
+export const test = base.extend<{ data: DataFactory; _authSecrets: void }>({
+  _authSecrets: [async ({ context }, use) => {
+    authCaptures.add(await captureAuthSecrets(context));
+    try { await use(); } finally {
+      const results = await Promise.allSettled([...authCaptures].map(capture => capture.finish()));
+      authCaptures.clear();
+      const rejected = results.flatMap(result => (result.status === 'rejected' ? [result.reason as { reasons?: string[] }] : []));
+      if (rejected.length > 0) {
+        const reasons = [...new Set(rejected.flatMap(failure => failure.reasons ?? ['unknown']))];
+        throw new Error(`authentication secret capture incomplete (${reasons.join(', ')})`);
+      }
+    }
+  }, { auto: true }],
   data: async ({ request }, use) => {
     const factory = new DataFactory(request);
     await use(factory);

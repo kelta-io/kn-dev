@@ -16,6 +16,9 @@
  * and TENANT_B_TOKEN for the cross-tenant case.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type FixtureCall } from '../../support/owned-record-access';
+import { eventually } from '../support/collections';
+import { sliceBuilt } from '../support/slices';
 import {
   anonymous,
   call,
@@ -67,7 +70,7 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
   test.beforeAll(async ({ playwright }) => {
     const context = await playwright.request.newContext();
     try {
-      fx = await createRecordFixture(context, tenantA, uniqueName('acc_p108r'));
+      fx = await createRecordFixture(context, tenantA, uniqueName('acc_p108r'), {canRead: true, canCreate: true, canEdit: true, canDelete: true});
       seed = await seedRecordFixture(context, tenantA, fx);
     } finally {
       await context.dispose();
@@ -76,7 +79,7 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
 
   test.afterEach(async ({ request }) => {
     for (const { client, collection } of made.reverse()) {
-      await deleteCollection(request, client, collection.id);
+      await deleteCollection(request, client, collection);
     }
     made.length = 0;
   });
@@ -98,7 +101,7 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
   }
 
   async function made1(request: APIRequestContext, client: Client, name: string): Promise<UserCollection> {
-    const collection = await createNamedCollection(request, client, name, [{ name: 'title', type: 'STRING' }]);
+    const collection = await createNamedCollection(request, client, name, [{ name: 'title', type: 'STRING' }], true, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
     made.push({ client, collection });
     return collection;
   }
@@ -157,7 +160,8 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
     // C34, Q9 (finding 9): `collections` and `fields` carry writePermission
     // [CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA]; a collection definition (spec p2/40, was `_define`)
     // is a create on `collections`.
-    test.skip(memberA === null, 'needs MEMBER_TOKEN');
+    if (sliceBuilt('p2/14')) expect(memberA, 'selected P2 fixture requires MEMBER_TOKEN').not.toBeNull();
+    else test.skip(memberA === null, 'needs MEMBER_TOKEN');
     const member = memberA as Client;
     const accounts = fixture().accounts;
     const name = uniqueName('acc_p108r_member');
@@ -180,8 +184,19 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
 
     // Reads of `collections` and records of a user collection need no setup permission.
     expect((await call(request, member, 'GET', `/api/collections/${accounts.id}`)).status).toBe(200);
-    const record = await postRecord(request, member, accounts.name, { name: 'By member', slug: uniqueName('s') });
-    expect(record.status, show(record)).toBe(201);
+    const transport = (client: Client): FixtureCall => (method, path, body) =>
+      call(request, client, method, path, body === undefined ? {} : { body });
+    if (sliceBuilt('p2/14')) {
+      expect((await postRecord(request, member, accounts.name, { name: 'Before grant', slug: uniqueName('s') })).status).toBe(403);
+    }
+    const grant = await grantOwnedRecordAccess(transport(tenantA), eventually, sliceBuilt('p2/14'), accounts,
+      { canRead: true, canCreate: true }, transport(member));
+    try {
+      const record = await postRecord(request, member, accounts.name, { name: 'By member', slug: uniqueName('s') });
+      expect(record.status, show(record)).toBe(201);
+    } finally {
+      if (grant !== undefined) await releaseOwnedRecordAccess(transport(tenantA), eventually, grant);
+    }
   });
 
   test('an inactive collection is 404', async ({ request }) => {
@@ -222,10 +237,14 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
   });
 
   test('GET on a write-only static path is 405', async ({ request }) => {
-    // C3 (review 2026-11-01, finding 24): today 404; the path is a POST-only static route
-    // (`POST /api/collection-definitions`, spec p2/40 → `collection-definitions`).
-    errorAnswer(await call(request, tenantA, 'GET', '/api/collection-definitions'), 405, 'METHOD_NOT_ALLOWED',
-      'Method GET is not supported for this endpoint');
+    // C3 (review 2026-11-01, finding 24): the path shape answers 405, never 404, for a method the
+    // path does not serve. Phase 2 left no POST-only static path with a GET list
+    // (`collection-definitions` lists); the one that remains, `POST /api/formula-checks`, is a
+    // transient check that has no GET (spec p2/16 answers `404`), so the static-path case is
+    // the unsupported method on `/api/tenants`.
+    errorAnswer(await call(request, tenantA, 'DELETE', '/api/tenants'), 405, 'METHOD_NOT_ALLOWED',
+      'Method DELETE is not supported for this endpoint');
+    expectError(await call(request, tenantA, 'GET', '/api/formula-checks'), 404, 'NOT_FOUND');
   });
 
   test("another tenant's record is 404", async ({ request }) => {
@@ -302,9 +321,10 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
   });
 
   test('a body that is not an object is 400', async ({ request }) => {
-    // R20 (review 2026-11-01, finding 29): the body, and a top-level `data`, must be objects.
+    // R20 (review 2026-11-01, finding 29), as spec p2/40 A7 restates it: a write is a JSON:API
+    // document, so a body, or a top-level `data`, that is not an object is not one.
     const accounts = fixture().accounts.name;
-    const detail = 'Request body must be a JSON object';
+    const detail = 'Request body must be a JSON:API document with a data object';
     for (const raw of ['[]', '"text"', '42', 'null', '{"data": []}', '{"data": "x"}']) {
       const reply = await call(request, tenantA, 'POST', `/api/${accounts}`, { raw, contentType: 'application/vnd.api+json' });
       errorAnswer(reply, 400, 'INVALID_PAYLOAD', detail);
@@ -514,7 +534,7 @@ test.describe('P1.08 record routes (Kelta Next)', () => {
   test('a new collection and field are served at once', async ({ request }) => {
     // C21: no wait for a broadcast; shows the rule only with two or more replicas behind the edge.
     for (let round = 0; round < 5; round += 1) {
-      const collection = await createNamedCollection(request, tenantA, uniqueName('acc_p108r_new'), [{ name: 'title', type: 'STRING' }], false);
+      const collection = await createNamedCollection(request, tenantA, uniqueName('acc_p108r_new'), [{ name: 'title', type: 'STRING' }], false, {canRead: true, canCreate: true, canEdit: true, canDelete: true});
       made.push({ client: tenantA, collection });
       const created = await postRecord(request, tenantA, collection.name, { title: `round ${round}` });
       expect(created.status, show(created)).toBe(201);

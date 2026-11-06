@@ -1,4 +1,4 @@
-# The runner image's context is the kn-dev root; only acceptance/ goes in.
+# Runner context: acceptance plus the exact pinned verification tools; no application source.
 *
 !acceptance
 **/node_modules
@@ -6,3 +6,16 @@
 **/test-results
 **/playwright-report
 **/.auth
+
+!scripts
+scripts/*
+!scripts/requirements-distribution.txt
+!scripts/distribution.py
+!scripts/candidate_distribution.py
+!scripts/candidate_sources.py
+!scripts/candidate_node.py
+!scripts/node_sdk_probe.py
+!scripts/node_sdk_bundle.py
+!schemas
+schemas/*
+!schemas/distribution.schema.json

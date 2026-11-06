@@ -61,6 +61,10 @@ PSQL_TIMEOUT="${PSQL_TIMEOUT:-30}"
 # rand_hex <bytes>: 2 × bytes lower-case hex digits.
 rand_hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
+# rand_digits <n>: n random bytes as decimal digits. For passwords: kn-identity refuses one holding
+# a 3-character segment of the account's email local part, and hex can spell `acc` of `acc-…@`.
+rand_digits() { od -An -N"$1" -tu1 /dev/urandom | tr -d ' \n'; }
+
 # new_uuid_v7: a UUIDv7-shaped id (48-bit Unix milliseconds, version 7, RFC 4122 variant).
 new_uuid_v7() {
   local ms h r
@@ -284,3 +288,5 @@ COMMIT;
 SQL
 }
 on_exit remove_fixture_tenants
+
+source "$(dirname "${BASH_SOURCE[0]}")/secret-inventory.sh"

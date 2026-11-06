@@ -272,6 +272,20 @@ fail closed: no output leaves the runner. Inspection is bounded to 128 MiB per f
 exceeding a bound fails the run rather than skipping content. Python 3 is installed in the
 runner. Tests use actual deflated credential canaries, nested archives, corruption and limits.
 
+UI setup sign-in, automatic page contexts and manual contexts also register dynamic OAuth
+request codes/verifiers/refresh tokens/client secrets, JSON token responses and rotated
+`kn_rt` cookies in the private inventory. The shared observer uses framework-independent structural interfaces;
+it requires neither the types nor the runtime of another suite's Playwright installation. It drains in-flight captures at teardown
+under a5s total bound. Failed/incomplete capture leaves a private `.minted.incomplete` or
+pending `.capture-*` marker: the scanner exits2 before any hit report and releases no output.
+The inventory is read with O_NOFOLLOW and verified0600/owned/single-link, bounded32MiB;
+responses are decoded only up to64KiB, with64 pending reads, bounded object traversal and
+4096 distinct values per context. Playwright owns transport buffering and has no portable
+streaming response API; these bounds apply to collector decoding, not a claim of network-
+buffer enforcement. Portable canaries exercise delayed responses, rotation, capture failure,
+timeout, encoded credentials and private-inventory alias rejection. A portable coverage check prevents UI tests from bypassing the captured fixture or manual-context factory. This tooling does not establish deployed acceptance.
+
+
 ## The runner image
 
 Built by `gate.sh prepare` from the kn-dev root (the context `Dockerfile.dockerignore` narrows
@@ -338,3 +352,47 @@ Before pulling or starting a stack, the runner requires successful, nonempty ima
 production. It never substitutes inherited images on exporter failure or pulls a partial
 list. Failed container enumeration/inspection prevents a provenance receipt. Phase2 runners
 receive `MAILPIT_URL=http://mailpit:8025` alongside their exact pinned image environment.
+
+### Ordinary record fixtures on P2/14
+
+`acceptance/support/owned-record-access.ts` prepares only explicitly requested capabilities for
+an owned positive fixture. It resolves the beneficiary's real `/api/me` profile, verifies the
+normal admin's profile/collection metadata, creates one `profile-object-permissions` row, and
+checks returned and persisted bindings and capability bits. Missing flags are false. The helper
+is inactive on P1, and generic collection creation never grants record access. Grant IDs are
+tracked and removed before the owned collection through normal APIs. Negative authorization
+cases retain their ungranted state. No new environment opt-in or implicit server grant exists.
+
+P2's collection wizard record check has an explicit authorization prerequisite after definition
+creation, so it does not claim adjacent-public-HTTP atomicity. P1 retains that adjacency. Native
+Core `create_collection_then_record`, `failed_ddl_rolls_back_the_definition`, and
+`failed_definition_write_rolls_back_the_ddl` cover database/pipeline atomicity and rollback
+(Core c2822a14, successful main run 41657705063); these are distinct from unrun deployed checks.
+
+The selected Notify cases require Mailpit and include actual numeric rendering/comparisons plus
+create/list/get JSON:API negotiation and error envelopes. The new picklist UI cases use real
+controls. Local typecheck, discovery and helper canaries do not establish deployed acceptance.
+
+## Separate milestone evidence
+
+[Completed-source milestones](../milestones/README.md) reuse evaluator/runner primitives
+under an explicit allowlisted host opt-in, with closed wrappers and distinct result kinds.
+They do not satisfy this complete phase gate. Unset mode still requires its checked p<n> list;
+the official verdict tool rejects milestone manifests, resolved cases and run/aggregate kinds.
+
+
+### Execution completion (new official runs)
+
+`verdict` writes a provisional evaluation with `passed: false`. Its exit status reports
+case evaluation only so the host can finish collecting and scanning results. The host then
+requires the private fixture inventory and successful secret scanning, copies only permitted
+output, attempts bounded teardown once, records the actual fixture/digest/scan/cleanup
+checks, and seals the evaluation. A failed first cleanup cannot become a clean result through
+the EXIT fallback. An incomplete scan exports no runner results.
+
+`receipt` and `seal` bind checks to the exact evaluation hash, phase/list, topology/run,
+distribution, tests commit and workflow attempt. Pending results cannot aggregate; sealed
+failures cannot be resealed green. The official merge reader and independent Python parity
+reader verify these bindings. Phase 2+ refuses historical unsealed run shapes. Previously
+recorded Phase 1 evidence remains readable; it is not retroactively certified by this change.
+Milestone receipts retain their separate namespace and cannot enter the official gate.

@@ -22,10 +22,10 @@ test.describe('P2.16 formulas', forSlice('p2/16'), () => {
       { name: 'notes', type: 'STRING' },
       { name: 'double_value', type: 'FORMULA', formula: { expression: 'quantity * 2', returnType: 'NUMBER' }, fieldOrder: 90 },
       { name: 'summary', type: 'FORMULA', formula: { expression: "TEXT(double_value) + ' units'", returnType: 'TEXT' }, fieldOrder: 1 },
-    ], { name: uniqueName('acc_p216') });
+    ], { name: uniqueName('acc_p216') }, {recordAccess: {canRead: true, canCreate: true, canEdit: true}});
   });
   test.afterEach(async ({ request }) => {
-    if (collection) await deleteCollection(request, tenantA, collection.id);
+    if (collection) await deleteCollection(request, tenantA, collection);
   });
   async function patchFormula(request: Request, name: string, formula: Record<string, unknown>) {
     const id = collection.fieldIds[name];
@@ -142,7 +142,8 @@ test.describe('P2.16 formulas', forSlice('p2/16'), () => {
     }
   });
   test('check endpoint enforces tenant and setup permission', async ({ request }) => {
-    test.skip(member === null || tenantB === null, 'needs MEMBER_TOKEN and TENANT_B credentials');
+    expect(member, 'selected milestone requires MEMBER_TOKEN').not.toBeNull();
+    expect(tenantB, 'selected milestone requires tenant B credentials').not.toBeNull();
     const body = { data: { type: 'formula-checks', attributes: { expression: 'quantity * 2', returnType: 'NUMBER' },
       relationships: { collectionId: { data: { type: 'collections', id: collection.id } } } } };
     expect((await call(request, member!, 'POST', '/api/formula-checks', body)).status).toBe(403);

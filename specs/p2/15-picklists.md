@@ -131,6 +131,12 @@ Java shapes. If changed, update tests before handoff to a separate implementer s
 | C4 | generated config schemas and graph edges | metadata-contract generic items/schema suite |
 | R5 | cycles, cross-collection controllers, invalid mappings | kn-core metadata validation unit tests during implementation |
 
+The four `acceptance/ui/tests/admin/picklist-fields.spec.ts` cases additionally drive the
+actual field editor, scalar/multi controls, labels/colors/active ordering, inactive historical
+values, unrestricted input, dependencies, and global label refresh. They use explicit ordinary
+P2/14 object grants for their owned collections. Typecheck/discovery is local evidence only;
+both-topology browser acceptance remains unrun.
+
 ## 7. Contracts touched
 
 kn-protocol adds schemas/metadata/picklist-options.v1.schema.json, fields.picklist and global

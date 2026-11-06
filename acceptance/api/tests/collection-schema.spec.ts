@@ -33,19 +33,19 @@ test.describe('P1.07 collection schema', () => {
 
   test.afterEach(async ({ request }) => {
     for (const collection of made.reverse()) {
-      await deleteCollection(request, tenantA, collection.id);
+      await deleteCollection(request, tenantA, collection);
     }
     made.length = 0;
   });
 
   test('the schema lists active fields in order', async ({ request }) => {
-    const target = await createUserCollection(request, tenantA);
+    const target = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(target);
     const collection = await createUserCollection(request, tenantA, [
       { name: 'title', type: 'STRING', required: true, description: 'The title' },
       { name: 'ref', type: 'LOOKUP', relationships: targetOf(target.id), relationshipName: 'Target' },
       { name: 'hidden', type: 'STRING' },
-    ]);
+    ], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(collection);
     const off = await patch(request, tenantA, 'fields', collection.fieldIds.hidden, { active: false });
     expect(off.status, show(off)).toBe(200);
@@ -87,7 +87,7 @@ test.describe('P1.07 collection schema', () => {
     expect(unknown.status, show(unknown)).toBe(404);
     expect(JSON.stringify(unknown.body)).toContain('COLLECTION_NOT_FOUND');
 
-    const collection = await createUserCollection(request, tenantA);
+    const collection = await createUserCollection(request, tenantA, [], {}, {deferRecordRouteUntilAuthorized: true});
     made.push(collection);
     const off = await patch(request, tenantA, 'collections', collection.id, { active: false });
     expect(off.status, show(off)).toBe(200);

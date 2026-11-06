@@ -108,9 +108,15 @@ pub struct Serve {
 impl Serve {
     /// `kn serve` with [`serve_vars`] and the log filter `log`.
     pub fn start(url: &str, nats: &NatsServer, port: u16, log: &str) -> Self {
+        Self::start_with_issuer(url, nats, port, port, log)
+    }
+
+    /// A replica on a distinct public port sharing another replica's advertised issuer.
+    pub fn start_with_issuer(url: &str, nats: &NatsServer, port: u16, issuer_port: u16, log: &str) -> Self {
         let mut child = kn()
             .arg("serve")
             .envs(serve_vars(url, nats, port))
+            .env("KELTA_AUTH_ISSUER_URI", issuer_base(issuer_port))
             .env("KN_LOG", log)
             .stdout(Stdio::piped())
             .spawn()
@@ -131,7 +137,7 @@ impl Serve {
         }
     }
 
-    /// `kn serve` on `port`, ready: every startup task of core, identity and the edge done.
+    /// `kn serve` on `port`, ready: every startup task of Core, Identity, Notify and the edge done.
     pub fn ready(url: &str, nats: &NatsServer, port: u16) -> Self {
         let serve = Self::start(url, nats, port, "warn");
         wait_for("readiness", Duration::from_secs(90), || {
@@ -157,6 +163,30 @@ impl Serve {
                 self.seen.join("\n")
             );
         }
+    }
+
+    /// Bounded existing authorization audit diagnostics, without dumping service logs or credentials.
+    pub fn authorization_diagnostics(&mut self) -> Vec<Value> {
+        self.seen.extend(self.logged.try_iter());
+        self.seen
+            .iter()
+            .filter_map(|line| {
+                let value: Value = serde_json::from_str(line).ok()?;
+                let fields = value.get("fields").unwrap_or(&value);
+                let event = fields.get("event")?.as_str()?;
+                if !matches!(event, "authz.error" | "authz.denied") {
+                    return None;
+                }
+                let mut safe = serde_json::Map::new();
+                for key in ["event", "route", "diagnostics", "permission", "forbid"] {
+                    if let Some(value) = fields.get(key) {
+                        safe.insert(key.to_owned(), value.clone());
+                    }
+                }
+                Some(Value::Object(safe))
+            })
+            .take(20)
+            .collect()
     }
 
     /// SIGTERM: serve shuts down and exits `0`.

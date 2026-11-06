@@ -724,3 +724,8 @@ member, second-tenant, platform and issuer fixtures. All are required once selec
 coalescing evidence uses committed first/closed-window phases (including zero-repeat summaries),
 exhausts pagination and accounts for both attempts across source replicas. It does not infer
 absence from a2s/3s sleep. Protocol additions and all listed fault tests await review/build.
+
+Positive collection/record fixture setup waits up to five seconds after each metadata write
+for an authenticated GET of its exact owned definition (collection and field UUIDs/names).
+Only this setup barrier polls transient 403/404/503; it never retries writes or grants access.
+Raw write helpers and `wait=false` keep immediate-visibility assertions unchanged.

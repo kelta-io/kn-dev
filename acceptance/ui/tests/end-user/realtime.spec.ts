@@ -8,19 +8,38 @@
  * with the spec; not yet run. Every case skips until slice p2/02 is built (`forSlice('p2/02')`,
  * ../../support/slices.ts, which also tags it `@p2-02`). Environment: see ../../support/ui.ts.
  */
-import type { Page, WebSocketRoute } from '@playwright/test';
+import type { Page, WebSocket, WebSocketRoute } from '@playwright/test';
 
 import { expect, requireSlices, test } from '../../support/ui';
 import { RecordDetailPage, RecordListPage } from '../../support/pages';
 import { forSlice } from '../../support/slices';
 
-/** Resolves once the server acknowledges a subscription to `collection` on any socket of the page. */
-function waitForSubscribed(page: Page, collection: string): Promise<void> {
-  return new Promise((resolve) => {
+const realtimeSockets = new WeakMap<Page, WebSocket[]>();
+
+/** The page's realtime sockets from the first call on, so a later wait can join one already open. */
+function socketsOf(page: Page): WebSocket[] {
+  let sockets = realtimeSockets.get(page);
+  if (sockets === undefined) {
+    const known: WebSocket[] = [];
+    sockets = known;
+    realtimeSockets.set(page, known);
     page.on('websocket', (ws) => {
-      if (!ws.url().includes('/ws/realtime')) {
-        return;
+      if (ws.url().includes('/ws/realtime')) {
+        known.push(ws);
       }
+    });
+  }
+  return sockets;
+}
+
+/**
+ * Resolves once the server acknowledges a subscription to `collection` on any socket of the page,
+ * including one opened before this call (a tab keeps one socket across pages).
+ */
+function waitForSubscribed(page: Page, collection: string): Promise<void> {
+  const open = [...socketsOf(page)];
+  return new Promise((resolve) => {
+    const watch = (ws: WebSocket): void => {
       ws.on('framereceived', (frame) => {
         try {
           const message = JSON.parse(String(frame.payload)) as Record<string, unknown>;
@@ -31,6 +50,12 @@ function waitForSubscribed(page: Page, collection: string): Promise<void> {
           // not JSON: ignore
         }
       });
+    };
+    open.forEach(watch);
+    page.on('websocket', (ws) => {
+      if (ws.url().includes('/ws/realtime')) {
+        watch(ws);
+      }
     });
   });
 }
@@ -81,7 +106,7 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
   requireSlices();
 
   test('an open record page shows a change made elsewhere', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true, canEdit: true});
     const id = await data.createRecord(collection, { title: `Before ${Date.now()}` });
 
     const subscribed = waitForSubscribed(page, collection.name);
@@ -95,7 +120,7 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
   });
 
   test('an open list shows a record created elsewhere', async ({ page, data }) => {
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
 
     const subscribed = waitForSubscribed(page, collection.name);
     await RecordListPage.app(page, collection.name).goto();
@@ -108,8 +133,8 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
 
   test('one socket serves the tab across pages', async ({ page, data }) => {
     // spec S1: one socket per tab; pages add and drop subscriptions on it
-    const first = await data.titledCollection();
-    const second = await data.titledCollection();
+    const first = await data.titledCollection({canRead: true});
+    const second = await data.titledCollection({canRead: true});
     const tap = await SocketTap.on(page);
 
     const firstSubscribed = waitForSubscribed(page, first.name);
@@ -125,7 +150,7 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
 
   test('after a gap the list shows a record created while the socket was down', async ({ page, data }) => {
     // spec S3, C13: on reconnect the provider resubscribes and refetches what it subscribes to
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true, canCreate: true});
     const tap = await SocketTap.on(page);
 
     const subscribed = waitForSubscribed(page, collection.name);
@@ -146,7 +171,7 @@ test.describe('Realtime updates', forSlice('p2/02'), () => {
 
   test('after a 4001 close the provider reconnects with a fresh token', async ({ page, data }) => {
     // spec S4: 4001 means re-authenticate; the provider refreshes the access token first
-    const collection = await data.titledCollection();
+    const collection = await data.titledCollection({canRead: true});
     const tap = await SocketTap.on(page);
 
     const subscribed = waitForSubscribed(page, collection.name);

@@ -97,3 +97,19 @@ None.
 
 `CLAUDE.md` → Split stack (what the homelab app is); `compose.split.yaml`'s header; this status
 line; homelab-argo `kelta-next-staging/README.md`.
+
+
+## Unreleased source-candidate previews
+
+An explicitly requested staging preview can use exact source commits without new version tags
+or changing the released `distribution.yaml`. Dispatch the distribution workflow on main with
+its closed `candidate_request` and `mirror_to_staging: true`. The existing authoritative source,
+CI, artifact, Cargo/Node/WASM and immutable-image checks run first. The copy planner requires
+the freshly retained four-member packet, exact workflow/run binding and unchanged hashes;
+only the six first-party images at their verified digests can be copied. Destination digests
+are checked after copying. Registry credentials are confined to a temporary auth directory.
+
+Then update the homelab staging manifest pins from that exact candidate, include required
+service/migration wiring, validate and merge its PR, and verify Argo sync and actual served
+versions. A preview is not a released distribution or evidence that the Phase 2 integration
+gate passed. Record known runtime limitations alongside its exact source/proof identity.

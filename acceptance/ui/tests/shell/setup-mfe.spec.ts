@@ -1,3 +1,4 @@
+import { newCapturedContext } from '../../support/ui';
 /**
  * P2.09a — the setup UI as a micro-frontend (spec: kn-dev/specs/p2/09a-setup-mfe.md §6). A user
  * who may open no setup route never loads a setup file and stays under the end-user JavaScript
@@ -11,7 +12,7 @@
  */
 import type { Browser, Page, Response } from '@playwright/test';
 
-import { cspHash, directive, firstModuleScript, inlineScripts, watchCsp } from '../../support/csp';
+import { cspHash, directive, firstModuleScript, inlineScripts, shellScriptSrc, watchCsp } from '../../support/csp';
 import {
   END_USER_JS_BUDGET,
   MEMBER_DENIED_PATHS,
@@ -52,16 +53,17 @@ async function endUserWalk(page: Page, collection: Collection, bytes?: ScriptByt
   await waitForAny(page, page.getByTestId('user-menu-button'));
   await bytes?.settle();
   await page.goto(tenantPath(`/app/o/${collection.name}`));
-  await waitForAny(page, page.getByTestId('data-table'), page.getByTestId('empty-state'), page.getByTestId('error-message'));
+  // A member without read access to the records gets the shell's access-denied page in place.
+  await waitForAny(page, page.getByTestId('data-table'), page.getByTestId('empty-state'), page.getByTestId('error-message'), page.getByTestId('unauthorized-page'));
   await bytes?.settle();
   await page.goto(tenantPath(`/app/o/${collection.name}/new`));
-  await waitForAny(page, page.getByTestId('form-fields'), page.getByTestId('error-message'));
+  await waitForAny(page, page.getByTestId('form-fields'), page.getByTestId('error-message'), page.getByTestId('unauthorized-page'));
   await bytes?.settle();
 }
 
 /** A page in a context signed in as the member user. */
 async function memberPage(browser: Browser): Promise<Page> {
-  const context = await browser.newContext({ baseURL: UI_BASE_URL, storageState: STORAGE.member });
+  const context = await newCapturedContext(browser, { baseURL: UI_BASE_URL, storageState: STORAGE.member });
   return context.newPage();
 }
 
@@ -82,7 +84,7 @@ async function expectAppStillWorks(page: Page): Promise<void> {
 }
 
 async function collectionFor(data: DataFactory): Promise<Collection> {
-  return data.titledCollection();
+  return data.titledCollection({canRead: true, canCreate: true});
 }
 
 test.describe('Setup MFE (member)', forSlice('p2/09a'), () => {
@@ -281,9 +283,9 @@ test.describe('Setup MFE (CSP)', forSlice('p2/09a'), () => {
       const headers = reply.headers();
       const csp = headers['content-security-policy'] ?? '';
       // C4: 'self' plus the hash the edge filled in from the shell's Kn-Script-Hashes (D3).
-      expect(directive(csp, 'script-src'), path).toEqual(["'self'", cspHash(scripts[0]?.text ?? '')]);
+      expect(directive(csp, 'script-src'), path).toEqual(shellScriptSrc([cspHash(scripts[0]?.text ?? '')]));
       expect(csp, path).not.toContain('{scriptHashes}');
-      expect(csp, path).not.toContain('unsafe-inline');
+      expect(directive(csp, 'script-src'), path).not.toContain("'unsafe-inline'");
       // C5: the edge removes every Kn-* header of an upstream response.
       expect(Object.keys(headers).filter((name) => name.toLowerCase().startsWith('kn-')), path).toEqual([]);
     }

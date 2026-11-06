@@ -49,6 +49,8 @@
  *   LARGE_EVENT_BYTES   optional. The oversized body's length (default: just over the slim limit).
  *   SEARCH_CHECK        optional. "1" runs the search-index part of the lost-event check.
  */
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess, type RecordAccess } from '../../support/owned-record-access';
+import { sliceBuilt } from './slices';
 import { exec } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
@@ -302,15 +304,42 @@ export function range(count: number): number[] {
 export interface Fixture {
   readonly id: string;
   readonly name: string;
+  readonly recordAccessGrant?: string;
+}
+
+export async function fixtureSettle(description: string, check: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await sleep(250);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+
+/**
+ * A fixture write the stack refused with `503` (a replica a previous case restarted is not back,
+ * or the tenant is converging) is sent again for up to READY_TIMEOUT_MS: the refusal came before
+ * the write ran, and a repeat after one that ran fails visibly as a duplicate name.
+ */
+async function whileUnavailable<T extends { readonly status: number }>(send: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  let reply = await send();
+  while (reply.status === 503 && Date.now() < deadline) {
+    await sleep(500);
+    reply = await send();
+  }
+  return reply;
 }
 
 /** `name` defaults to a new unique name; two tenants may each create a fixture of one name. */
-export async function createFixture(request: APIRequestContext, client: Client, name = uniqueName('acc_p105')): Promise<Fixture> {
-  const created = await call(request, client, 'POST', '/api/collections', {
+export async function createFixture(request: APIRequestContext, client: Client, name = uniqueName('acc_p105'), recordAccess?: RecordAccess): Promise<Fixture> {
+  const created = await whileUnavailable(() => call(request, client, 'POST', '/api/collections', {
     data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, active: true } },
-  });
+  }));
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const id = resourceOf(created).id;
+  const recordAccessGrant = await grantOwnedRecordAccess((method, path, body) => call(request, client, method, path, body),
+    fixtureSettle, sliceBuilt('p2/14'), {id, name}, recordAccess);
   const fields = [
     { name: 'name', displayName: 'Name', fieldType: 'string' },
     { name: 'note', displayName: 'Note', fieldType: 'string' },
@@ -320,14 +349,14 @@ export async function createFixture(request: APIRequestContext, client: Client, 
   for (const field of fields) {
     // Spec p1/07 Q13: fields are written at /api/fields with collectionId, a relationship (spec
     // p2/40 D6); the child route /api/collections/{id}/fields is Phase 2 (core.query.sub-resources).
-    const added = await call(request, client, 'POST', '/api/fields', {
+    const added = await whileUnavailable(() => call(request, client, 'POST', '/api/fields', {
       data: { type: 'fields', attributes: field, relationships: { collectionId: { data: { type: 'collections', id } } } },
-    });
+    }));
     expect(added.status, `${field.name}: ${JSON.stringify(added.body)}`).toBe(201);
   }
   await waitForFields(request, client, id, fields.map((field) => field.name));
   await waitForRecordRoute(request, client, name, READY_TIMEOUT_MS);
-  return { id, name };
+  return { id, name, ...(recordAccessGrant === undefined ? {} : {recordAccessGrant}) };
 }
 
 /** Waits until two reads in a row show every named field (a field add reaches replicas async). */
@@ -372,7 +401,11 @@ export async function waitForRecordRoute(
 }
 
 export async function deleteFixture(request: APIRequestContext, client: Client, fixture: Fixture): Promise<void> {
-  await call(request, client, 'DELETE', `/api/collections/${fixture.id}`);
+  if (fixture.recordAccessGrant !== undefined) {
+    await releaseOwnedRecordAccess((method, path, body) => call(request, client, method, path, body), fixtureSettle, fixture.recordAccessGrant);
+  }
+  const removed = await call(request, client, 'DELETE', `/api/collections/${fixture.id}?confirmDestructive=true`);
+  if (sliceBuilt('p2/14')) expect(removed.status, JSON.stringify(removed.body)).toBe(204);
 }
 
 export async function createRecord(

@@ -1,7 +1,7 @@
 # P2.11 — Security audit log (security): the `event-types` catalog, audit events through the outbox, the audit log and sign-in history
 
 > **Status:** Unapproved technical revision — draft for independent re-review.
-> Craig chose the recommendations for Q1–Q5 on 2026-11-05; Q6 is open. Revised 2026-11-05 for the
+> Craig chose the recommendations for Q1–Q5 on 2026-11-05 and reaffirmed Q5 on 2026-11-06; Q6 is open. Revised 2026-11-05 for the
 > blocking security review on kn-dev PR 221 (B1, B2, M1–M7, m1–m6). Security approval remains
 > pending; no runtime implementation/live pass.
 > Security slice (Phase 2 README → Security slices; agent guide rule 10). The security paths are:
@@ -972,6 +972,12 @@ Craig chose the recommendation for each of Q1–Q5 on 2026-11-05. For Q5 that is
 choice: an audited action commits nothing while its audit capacity or storage is unavailable. The
 2026-11-05 review revision keeps all five; it narrows Q4 under flood (below) and changes how Q5 is
 built, not what it answers. Q6 is new and open.
+
+Craig reaffirmed Q5 on 2026-11-06, after the fourth review, with its costs stated. Two addresses
+can fill a tenant's in-flight count on a process, which refuses sign-in, password change and forced
+change; admin containment in Core is unaffected. With `ordinary` closed, an admin without a live
+session cannot sign in; the exits are refresh, a platform admin from another tenant, and an
+operator. Whether the failure floor holds at p99 is unmeasured.
 
 - **Q1. Who reads a tenant's audit log by permission fallback?** Today anyone with `API_ACCESS` (F4). *Recommendation:*
   `MANAGE_USERS` (the readPermission of `audit-events` and the pages), the permission of the people
