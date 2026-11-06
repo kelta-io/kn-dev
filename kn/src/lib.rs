@@ -6,6 +6,7 @@
 //! identity serve a loopback listener only the edge calls ([`serve`], spec p1/01 Q10).
 
 pub mod cli;
+pub mod config_export;
 pub mod identity_commands;
 pub mod serve;
 

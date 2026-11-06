@@ -27,6 +27,8 @@ print_stdout = "warn"
 # The health-only listener of KN_EDGE_HEALTH_PORT (kn-service's health router).
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
+# `kn config export`: the tree's verification (spec p2/20).
+core-config-tree = { git = "https://github.com/kelta-io/kn-core", rev = "8c08bed5da1262c63dd42ed92c0b4eac4f54a9de" }
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "57835d18ab96637ca8807b8a1d2bcaa60e5717a6" }
 kn-core = { git = "https://github.com/kelta-io/kn-core", rev = "8c08bed5da1262c63dd42ed92c0b4eac4f54a9de" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "57835d18ab96637ca8807b8a1d2bcaa60e5717a6" }
@@ -38,10 +40,19 @@ kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", rev = "03
 kn-notify = { git = "https://github.com/kelta-io/kn-notify", rev = "72bdf813c1630757f0fab2bebb95d1083bc9e470" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "57835d18ab96637ca8807b8a1d2bcaa60e5717a6" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "57835d18ab96637ca8807b8a1d2bcaa60e5717a6" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+serde_json = "1"
+sha2 = "0.11"
+thiserror = "2"
 # The Pingora fork carries the tokio 1.54 fix; Identity no longer caps Tokio.
-tokio = { version = "1.48", features = ["net"] }
+tokio = { version = "1.48", features = ["net", "rt", "time"] }
 url = "2.5"
 tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+# `kn config export`: handle-relative publication (spec p2/20 annex).
+rustix = { version = "1.1.5", features = ["fs"] }
 
 [dev-dependencies]
 # tests/process.rs: the access token's claims (its `jti`) in the OIDC requests through `kn serve`.
@@ -59,10 +70,7 @@ kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "57835d18a
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 # tests/compose.rs: the dev stack's edge signing key.
 p256 = { version = "0.14", features = ["pem", "pkcs8"] }
-# tests/process.rs: HTTP to `kn serve` (no TLS: a loopback listener).
-reqwest = { version = "0.13", default-features = false }
 serde-saphyr = "2"
-serde_json = "1"
 sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio"] }
 tokio = { version = "1.48", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 # tests/edge.rs: a WebSocket client (spec p2/02; the version kn-core's socket uses).

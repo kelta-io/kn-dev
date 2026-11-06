@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use kn_core::cli::{EventsCommand, OutboxCommand, StreamsCommand};
 
+use crate::config_export::ConfigCommand;
 use crate::identity_commands::IdentityCommand;
 
 /// Kelta Next, every service in one process.
@@ -50,6 +51,12 @@ pub enum Command {
     /// kn-identity's `bootstrap` and `identity-client-secret`.
     #[command(flatten)]
     Identity(IdentityCommand),
+    /// The tenant's configuration through the public API (spec p2/20): needs no service value.
+    Config {
+        /// The subcommand.
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
 }
 
 impl Cli {
@@ -96,6 +103,7 @@ pub fn main() -> ExitCode {
         Command::Events { command } => kn_core::cli::events_with(crate::BUILD.name, command, crate::DECLARED_VARS),
         Command::Streams { command } => kn_core::cli::streams_with(crate::BUILD.name, command, crate::DECLARED_VARS),
         Command::Identity(command) => command.run(),
+        Command::Config { command } => command.run(),
     }
 }
 

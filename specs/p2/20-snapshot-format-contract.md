@@ -3,8 +3,9 @@
 > Extractor/design proposal, 2026-11-03. Independent SPEC security review closed at
 > `d7e84fdfc1872b62fbca775ae8c382919395a6a6` on2026-11-03. Product Q1/Q2
 > approved by Craig on2026-11-03; approved Phase2 tree membership, canonical JSON, overlays and secret exclusion
-> are unchanged. No SDK capability, export runtime, filesystem adapter or deployed proof is
-> asserted implemented. The reference-reading extractor MUST NOT implement Rust20.
+> are unchanged. The SDK capability, export runtime and Unix filesystem adapter are built (main
+> spec §6 → Build evidence); the Windows adapter and deployed proof are not. The
+> reference-reading extractor MUST NOT implement Rust20.
 
 Read with [the main spec](20-config-tree-export.md) and [the independent findings](20-technical-review-contract.md).
 The latter records original findings; this annex supplies reviewable resolutions, not a claim
