@@ -55,7 +55,7 @@ failures are stack findings:
 | `tests/jsonapi-conformance.spec.ts`, `support/jsonapi.ts`, `conformance/operations.json` | Playwright `request` spec over every OpenAPI operation, its checker and the vendored operations list (kn-dev spec p2/40; see JSON:API conformance below) | p2/40 R1–R15, C2–C4, C7, C8 |
 | `tests/components.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/09: the `components` catalog, read-only; every case `forSlice('p2/09')`; "the setup bundle exposes only catalogued keys" also needs p2/09a). No inventory row: slice p2/09 has none | p2/09 R1–R5, C1–C5 |
 | `tests/quota-enforcement.spec.ts` | Playwright `request` spec, slice p2/06 (`@p2-06`); every case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (the platform admin sets tenant A's limit to its usage, then puts it back) | p2/06 R6–R8, R15, C2–C4, C6, C10 |
-| `tests/audit-events.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/11; see Security audit log below) | p2/11 R1–R6, C1, C2, C5, C6, C8, Q4 |
+| `tests/audit-events.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/11; see Security audit log below) | p2/11 R1–R6, C1, C2, C5, C6, C8, C11, C14–C16, Q4 |
 
 Spec 03's Kelta Next cases on the system collections join `tests/system-collections.spec.ts` when
 slice 03's suite lands here.
@@ -558,8 +558,14 @@ expected to fail until the slice is built.
 - Each case makes its own tenant A users (claim link, then direct login: `OIDC_ISSUER_BASE` and a
   stack with direct login on) and deactivates them at the end. The lockout case locks its own
   fresh user; the coalescing cases use a fresh login or a fresh user, so their window is new.
-- `MEMBER_TOKEN` (the read gate), `TENANT_B_*` (isolation) and `PLATFORM_TOKEN` (the platform log;
-  it grants and revokes the platform-admin grant of a fresh user) skip their case when unset.
+- `MEMBER_TOKEN` (the read gate), `TENANT_B_*` (isolation, the paired platform row and the flood
+  case's other tenant) and `PLATFORM_TOKEN` (the platform log; it grants and revokes the
+  platform-admin grant of a fresh user and creates tenants) are required once p2/11 is selected.
+- The runner must not be in `edge.trusted-proxies`: the spoofed `X-Forwarded-For` case expects the
+  edge to ignore the header. The platform admin's home tenant must not be tenant B.
+- The flood case sends 100 unique-login attempts to a tenant it creates, at the seeded
+  `identity.audit.admission.*` values, from one address, so it reaches the address count only. It
+  leaves that tenant behind, as the tenant cases do.
 
 ## Personal access tokens (slice p2/01)
 
@@ -698,6 +704,26 @@ Ten HTTP cases in `tests/formulas.spec.ts` use `forSlice('p2/16')`. Typecheck an
 discovery are extraction checks; no deployed implementation pass is claimed. The permission
 case needs MEMBER_TOKEN and TENANT_B credentials. Native and shipped WASM conformance
 vectors remain implementation checks, not satisfied by the historical spike.
+
+### Slice p2/11 technical-review draft
+
+The 20 API audit cases remain proposed requirements, not deployed evidence: 15 from the first
+draft and 5 from the review of PR 221 (spoofed client address, password change, tenant lifecycle,
+paired platform row, flood isolation). On a disposable
+stack, prepare the actual platform settings `identity.audit.coalesce-seconds=10` and
+`edge.audit.coalesce-seconds=10` through the ordinary settings API, then restart the candidate
+producers so their normal initial settings/follower readiness barrier loads those values.
+Keep these values fixed for this suite. Do not replace the startup barrier with a sleep or
+change production defaults merely for a test. The suite verifies effective values and each
+actual first event's10s deadline; wrong/stale policy fails. Restoring the fixture's saved values
+belongs in the preparation wrapper's unconditional cleanup, including preparation/startup failure.
+The wrapper is still implementation work; no prepared/running11 stack is claimed here.
+
+Run `npx playwright test tests/audit-events.spec.ts` with11 selected and the standard tenant,
+member, second-tenant, platform and issuer fixtures. All are required once selected. Negative
+coalescing evidence uses committed first/closed-window phases (including zero-repeat summaries),
+exhausts pagination and accounts for both attempts across source replicas. It does not infer
+absence from a2s/3s sleep. Protocol additions and all listed fault tests await review/build.
 
 Positive collection/record fixture setup waits up to five seconds after each metadata write
 for an authenticated GET of its exact owned definition (collection and field UUIDs/names).

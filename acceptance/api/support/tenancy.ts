@@ -569,6 +569,7 @@ export async function claimUser(
   const data = isRecord(minted.body.data) ? minted.body.data : {};
   const url = new URL(String(isRecord(data.attributes) ? data.attributes.url : ''));
   const claimToken = url.hash.replace(/^#/, '');
+  registerGeneratedSecret(claimToken);
   url.hash = '';
   const password = generatedPassword();
   const browser = await playwright.request.newContext();
