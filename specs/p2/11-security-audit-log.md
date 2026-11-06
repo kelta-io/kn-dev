@@ -1,7 +1,7 @@
 # P2.11 — Security audit log (security): the `event-types` catalog, audit events through the outbox, the audit log and sign-in history
 
 > **Status:** Unapproved technical revision — draft for independent re-review.
-> Craig chose the recommendations for Q1–Q5 on 2026-11-05 and reaffirmed Q5 on 2026-11-06. Craig chose Q6's recommendation on 2026-11-06, before the fifth review showed a member can reach the watermark; Q6 awaits his reconfirmation. Revised 2026-11-05 for the
+> Craig chose the recommendations for Q1–Q5 on 2026-11-05 and reaffirmed Q5 on 2026-11-06. Craig chose Q6's recommendation on 2026-11-06 and, once the fifth review showed a member can reach the watermark, added the member limit. Revised 2026-11-05 for the
 > blocking security review on kn-dev PR 221 (B1, B2, M1–M7, m1–m6). Security approval remains
 > pending; no runtime implementation/live pass.
 > Security slice (Phase 2 README → Security slices; agent guide rule 10). The security paths are:
@@ -481,6 +481,27 @@ Capacity is per tenant, per source and per lane. Requests share no platform budg
 - **With `ordinary` closed** nobody signs in at that tenant, an admin included (step 2), so containment
   serves only those already in. The exits are a live session's refresh, a platform admin signed in at
   another tenant, and the operator, who restores delivery or raises a limit.
+- **Member limit.** One member's own audited work is capped, so a stolen or hostile account cannot
+  walk a tenant to its watermark. The rule uses the containment lane's test: an event whose actor is its
+  own `user` counts against `audit.member.max-per-minute`, per tenant and actor, per source and process.
+  Actions on someone else never count, so an admin's bulk import, a bundle apply and containment are
+  untouched, and so do `operator`, `system` and `platform-admin` actors. `session.ended` does not count:
+  sign-out must work, and each one needs a session, which needs a counted sign-in.
+  - **Check.** `kn_audit::enqueue` counts in memory beside the lane check. `password.change-failed` is
+    counted at step 2 instead, with the lane decision, since it uses `enqueue_decided`. The count is a
+    fixed 60 s window: one map, cleared whole when the window rolls, so nothing needs eviction and an
+    entry exists only for an actor who wrote in this window. An action that later rolls back stays
+    counted. A process restart resets it.
+  - **Over the limit** the action commits nothing and answers `429` with `Retry-After` set to the
+    window's end: `AUDIT_LIMIT_EXCEEDED` on a JSON:API route, the existing unavailable page on a form.
+    A right password over the limit answers it after the hash, which tells nothing to someone who
+    already holds that password. Wrong passwords have no account actor, so they never reach it and the
+    answers of One answer for every failure do not change.
+  - **Evidence.** A refusal writes no audit event, since that row is what the limit bounds. It counts
+    `kn_audit_member_limited_total` and writes one `security` line per actor and window.
+  - **Bound.** At the seeded 120, one member adds at most 2 events a second per source and process.
+    With both sources on two replicas that is 8 a second, about 15 days to 10 GiB at 1 KiB a row, with
+    the 80 % alert days before. These are estimates, not measurements.
 - **When it is checked.** `kn_audit::enqueue` checks the lane in memory, so every path is covered. Only
   a failed attempt's outcome write, decided once before lookup (One answer for every failure), and the
   window closer use `enqueue_decided`: a closed event's charge was taken with its repeats, so a closed
@@ -539,11 +560,12 @@ accounts are outside that figure, up to the admission rate.
   and replaying their spent tokens, at the cost of a code flow each.
 - A tenant with `ordinary` closed keeps only the named exits.
 - A fault that fails outcome writes leaves wrong guesses uncounted, at the admission rate at worst.
-- One signed-in member can reach the storage watermark. Edge denials stop at the intake close, but
-  ordinary audited work has no floor or limiter: PAT mint and revoke churn adds rows as fast as the
-  member calls. At 1 KiB a row and 100 calls a second, 10 GiB lasts about 30 hours (an estimate, not a
-  measurement). Recovery is manual (Q6), so the effect outlasts the attack. An admin with a live session
-  can still deactivate the member, through `containment`.
+- The member limit slows a member's walk to the watermark and does not stop it: about 15 days for one
+  member at the seeded values, shorter for several accounts together or with more replicas. Recovery is
+  manual (Q6), so the effect outlasts the attack. An admin with a live session can still deactivate the
+  member, through `containment`.
+- A thief who holds a member's credential can spend that member's limit, refusing the member's own
+  sign-in and password change for as long as it keeps writing. An admin's containment is unaffected.
 - A deactivated user's failed sign-ins are under their typed login, not their `user` (C17).
 
 ### One answer for every failure
@@ -852,6 +874,7 @@ it does not mutate values immediately before an attempt and hope a broadcast alr
 | `audit.pending.containment-bytes` | core, read by kn-identity | integer 1048576–1073741824 | 16777216 | platform | `containment` lane, per tenant and source; also its margin past the storage watermark |
 | `audit.intake.max-pending-bytes` | core | integer 1048576–1073741824 | 16777216 | platform | `intake` lane, per tenant |
 | `audit.storage.max-bytes` | core | integer 1073741824–1099511627776 | 10737418240 | platform, tier, tenant | per-tenant storage watermark (Q6) |
+| `audit.member.max-per-minute` | core, read by kn-identity | integer 1–100000 | 120 | platform, tier, tenant | a member's own audited events a minute, per tenant, source and process (Member limit) |
 | `audit.storage.intake-close-percent` | core | integer 10–100 | 50 | platform, tier, tenant | stored bytes, as a percent of `audit.storage.max-bytes`, at which `intake` closes |
 | `audit.capacity.refresh-ms` | core, read by kn-identity | integer 100–60000 | 1000 | platform | how often the pending pass runs; the closer's longest sleep |
 | `audit.pending.republish-seconds` | core, read by kn-identity | integer 60–86400 | 600 | platform | least time between a pending record's publication attempts |
@@ -991,6 +1014,7 @@ approval or runtime permission is inferred.
 | C15 | Capacity is per tenant, in lanes; actions on someone else, and refresh-token reuse, keep a lane that sign-in floods, self-service and edge traffic do not draw on (a live session can still reach it by replaying spent tokens, Accepted residuals), and a tenant at its storage watermark answers 503. | yes | A flood at one tenant must not spend another's lanes; revoking an attacker must outlast the attack; a full disk fails every write |
 | C16 | The signed assertion carries the client address (`cip`); audit reads it from there. | no | `X-Forwarded-For` is outside the signature |
 | C17 | A deactivated user's failed sign-in records `unknown-login` with `user` null, so `filter[user][eq]` misses it and `filter[actorLogin][eq]=<login>` finds it. | no | Core's `ACTIVE` lookup is the only status gate on the password path; widening it to name the account would remove that gate. Narrowed from the first draft's `inactive-user` |
+| C18 | A member's own audited work is limited: past `audit.member.max-per-minute` the action answers `429 AUDIT_LIMIT_EXCEEDED` and commits nothing. | yes | Without it one member can walk a tenant to its watermark at will, and recovery is manual (Q6) |
 
 ## 4. Not ported
 
@@ -1010,8 +1034,8 @@ approval or runtime permission is inferred.
 Craig chose the recommendation for each of Q1–Q5 on 2026-11-05. For Q5 that is the fail-503
 choice: an audited action commits nothing while its audit capacity or storage is unavailable. The
 2026-11-05 review revision keeps all five; it narrows Q4 under flood (below) and changes how Q5 is
-built, not what it answers. Craig chose Q6's recommendation on 2026-11-06; the fifth review then
-added a fact that choice did not have, so Q6 awaits his reconfirmation (below).
+built, not what it answers. Craig chose Q6's recommendation on 2026-11-06; after the fifth review
+he added the member limit to it (below).
 
 Craig reaffirmed Q5 on 2026-11-06, after the fourth review, with its costs stated. Two addresses
 can fill a tenant's in-flight count on a process, which refuses sign-in, password change and forced
@@ -1050,7 +1074,7 @@ operator. Whether the failure floor holds at p99 is unmeasured.
   audit product with visible gaps, requiring a separately reviewed revision of the durability/
   atomicity promises and tests. Finite storage cannot guarantee both uninterrupted actions and
   lossless audit under an unbounded outage. No implementation may silently choose that alternative.
-- **Q6 (reconfirmation pending). What happens to a tenant at its audit storage watermark before Phase 3?** Phase 2 has no
+- **Q6. What happens to a tenant at its audit storage watermark before Phase 3?** Phase 2 has no
   retention sweep and no receipt GC, so `audit.storage.max-bytes` is a hard stop: every audited
   ordinary action of that tenant, sign-in included, answers 503 until an operator raises the value.
   Q5 already says the action fails; what it does not say is that recovery is manual, or how much room
@@ -1061,8 +1085,8 @@ operator. Whether the failure floor holds at p99 is unmeasured.
   takes every tenant down together. **Craig chose the recommendation on 2026-11-06.** The fifth review
   then showed the watermark is not only organic growth: one signed-in member can reach it (Accepted
   residuals), and recovery stays manual. Edge traffic can no longer do so, since `intake` closes at half
-  the watermark. Craig's reconfirmation is pending with that fact stated; a per-member audited-write
-  limit is a further alternative.
+  the watermark. **Told this, Craig kept manual recovery and added the member limit (Audit capacity,
+  C18) on 2026-11-06.**
 
 ### Design calls (recommended; the reviewer may overturn)
 
@@ -1179,6 +1203,7 @@ Black-box cases are Kelta Next cases tagged `forSlice('p2/11')`.
 | C14 | kn-identity `audit::admission::tests::refuses_before_any_sql_or_core_call`, `::a_permit_lasts_through_the_floor_and_the_detached_write`, `::a_disconnect_keeps_the_permit_through_the_floor` (redeem and sign-in), `::address_cannot_take_the_tenant_count`, `::ipv6_counts_by_its_64`, `::no_cip_shares_one_key`, `::keys_on_the_signed_address`; `audit::it::many_addresses_at_one_tenant_leave_hash_slots_for_another` (many `cip` values, a full tenant count, the seeded queue); `::eight_flooded_tenants_fill_the_queue_as_stated`; `::redeem_shares_the_admission`; `::refused_redeem_holds_the_floor_and_checks_the_lane` (malformed, unknown, expired, revoked, redeemed, policy); `::change_paths_take_the_tenant_count` | unit, integration |
 | C15 | kn-core and kn-identity `audit::capacity::tests::tenants_do_not_share_a_lane`, `::lane_level_counts_pending_and_open_windows`, `::tenant_with_no_view_is_open`, `::platform_events_have_no_lane`; `audit::capacity::it::pass_runs_in_one_tenant_tx_each` | unit, integration |
 | C15 (containment) | kn-identity `audit::it::reuse_revokes_while_ordinary_is_closed`, `::reuse_answers_503_and_keeps_the_grant_when_the_lane_is_full`, `::spent_token_retries_the_revoke_after_a_503`, `::refused_containment_logs_and_counts`, `::replayed_logout_hint_emits_no_session_ended`, `::self_service_events_draw_on_ordinary`, `::refresh_passes_with_ordinary_closed`; kn-core `audit::it::admin_revoke_and_deactivation_pass_while_ordinary_is_closed`, `::self_revoke_loop_cannot_reach_containment`, `::platform_admin_acts_with_ordinary_closed`; `audit::capacity::tests::only_reuse_is_anonymous_in_containment` | integration, unit |
+| C18 | `kn_audit::tests::self_acted_events_count_and_others_do_not`, `::session_ended_never_counts`, `::the_window_clears_whole`; kn-core `audit::it::pat_churn_past_the_limit_answers_429_and_commits_nothing`, `::bulk_user_writes_by_an_admin_are_not_limited`, `::refusal_writes_no_event_and_counts`; kn-identity `audit::it::right_password_over_the_limit_answers_429_after_the_hash`, `::wrong_password_never_meets_the_member_limit`, `::sign_out_passes_over_the_limit`, `::change_failed_counts_at_step_two` | unit, integration |
 | C15 (storage) | kn-core `audit_writer::it::usage_counts_rows_receipts_and_keys_in_the_insert_transaction`; `audit::it::watermark_closes_ordinary_then_raising_it_reopens`; `::intake_closes_at_its_percent_and_ordinary_stays_open`; `::containment_passes_the_watermark_by_its_margin`; kn-identity `audit::it::empty_lookup_reopens_lanes_after_the_limit_is_raised`, `::containment_closes_only_past_the_margin` | integration |
 | C6, M2 | kn-core `audit::intake::it::closed_intake_lane_drops_counts_and_answers_204`, `::summary_without_an_accepted_first_is_labelled_incomplete`, `::intake_never_charges_ordinary`; kn-edge `audit::coalesce::tests::rotating_user_agent_opens_no_window` | integration, unit |
 | B2 | kn-identity `audit::it::revocation_marker_is_published_with_kn_audit_full`; kn-core `audit::it::config_and_inval_are_published_with_kn_audit_full`; `audit::it::no_audit_row_reaches_the_ordinary_outbox`; kn-outbox `it::commit_wakes_both_relays`; kn-identity `audit::tests::publish_subjects_cover_exactly_its_entries` | integration, unit |
@@ -1255,7 +1280,7 @@ No fault result is claimed by typecheck/discovery.
     `identity.audit.admission.*` settings.
 - **kn-core**: the `event-types` and `audit-events` collections and records, the two `ui-routes`
   rows and the detail route, `audit.retention-days`, `audit.pending.*`, `audit.intake.*`,
-  `audit.storage.*`, `audit.capacity.*`, `audit.event.charge-bytes`, `events.stream.kn-audit.*`, `events.consumer.*`
+  `audit.storage.*`, `audit.member.*`, `audit.capacity.*`, `audit.event.charge-bytes`, `events.stream.kn-audit.*`, `events.consumer.*`
   setting definitions; the migration (Storage's core tables, the schema `audit_queue`,
   `event_dead_letter`, `platform_event_dead_letter`); `kn events dead`; the pending pass and the audit
   relay.
@@ -1270,7 +1295,7 @@ No fault result is claimed by typecheck/discovery.
   configuration, not generic TTL stream defaults.
 - **kn-dev**: `kn outbox dead` and `kn::services()` gain the two audit queues and their relays.
 - **kn-sdk-web**: `RecordList` `defaultSort` and `fixedFilters`.
-- No new error code.
+- One new error code: `AUDIT_LIMIT_EXCEEDED` (`429`, with `Retry-After`), in kn-protocol.
 
 ## 8. Docs to update
 
