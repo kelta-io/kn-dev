@@ -55,7 +55,13 @@ The minimum tenant projection is ONE fresh SQL statement AFTER all fences are he
 - exact current subject exists/status/type, current profile identity/existence and17 semantic
   epochs/incarnation when available (valid profile absence is not a fabricated profile);
 - current API_ACCESS and permission-catalog facts needed for this request;
-- view `{id,name,active,published,requiredPermission,immutableConfigVersion W}` only;
+- view `{id,name,active,published,area,requiredPermission,immutableConfigVersion W}` only, and,
+  for a view of area `setup` (any `area` but exactly `app`), the setup-access bit of p2/41: the
+  caller's type, and whether an enabled `ui-routes` row of area `setup` lists a setup-grade
+  permission the caller holds. It is computed in this same statement from this tenant's rows, with
+  the setup-grade names passed in as a parameter from the embedded catalog, because SQL cannot read
+  it. `MANAGE_TENANTS` counts only through the guarded platform-grant read below. W is correlation
+  only: a row changed by SQL does not move it (p2/41);
 - authoritative tenant catalog generation C, tenant-limit generation L, global UI-input
   generation G and schema/format version, from the selected purpose-scoped observation plus fresh tenant projection below.
 
@@ -91,16 +97,17 @@ follower loss/dependency failure is503, never a fabricated absence.
    fingerprint, catalog/limit tuple(C,L,G), schema epoch and compatible deployment stamp all
    match. Missing profile/API_ACCESS never inherits a cached profile permission bag. Capture
    the current local invalidation ticket and follower epoch. `with_input` alone cannot do this.
-5. Only after allow: load ONE definition by exact tenant+view UUID+W on the SAME TenantTx;
-   bounded bytes/nodes/refs, no record-data preload. Its access/version projection must still
-   match. Read only the current compatible compiled catalog/limits; no request-side load,
+5. Only after allow: load ONE definition by exact tenant+view UUID on the SAME TenantTx, from the
+   live row (p2/41: a SQL edit moves no version);
+   bounded bytes/nodes/refs, no record-data preload. Its access fields must still
+   match the projection. Read only the current compatible compiled catalog/limits; no request-side load,
    recompile, refresh, stale policy, last-good bundle or whole-bundle input-hash memo fallback.
 6. Before producing the fully buffered reply, recheck the captured runtime ticket/epoch and
    complete stamp in a synchronous current-bundle guard. No await/DB call inside a registry
    mutex closure. Commit the read transaction within its original deadline; on failure discard
    the buffer. This is a read's linearization point, not permission to stream an old tree after
    a later observed invalidation. Every await must be followed by current-ticket checking.
-7. Return an authorized opaque view UUID plus W and the exact source stamp as response meta;
+7. Return an authorized opaque view UUID plus W, `contentHash` and the exact source stamp as response meta;
    natural-key reuse after delete cannot make an older UUID/version match a new view. These
    fields are correlation/integrity data, never capabilities. Reply private no-store. If any conditional304 support is retained, it must run this entire
    admission protocol first; W/ETag/version strings are never bearer capabilities. Initial
@@ -280,6 +287,7 @@ without current G or a second PlatformTx under tenant fences is not an alternati
 | Current tenant/subject/profile/API_ACCESS and optional permission | New minimal Core-owned tenant projection, existing14 authz_revision +17 semantic epochs | Core identity user hooks; profile/system-permission CRUD; profile delete/cleanup; permission catalog; tenant lifecycle/provision; trusted/bulk/package/apply/revert paths | Same tenant fence; current R and subject tuple; no cached PrincipalSource permission bag. Missing counters/overflow/restore fail closed. |
 | MANAGE_TENANTS | Effective current grant, never profile row | core-authz grant/revoke; target lifecycle, cleanup/restore |17 footprint/LAST_ADMIN rules; B reads exact current fact on the same guarded privileged connection and binds it to post-narrow current subject/epochs. No new blanket bypass. |
 | View access header + definition W | NEW ui-views metadata, ordinary committed config version/history | create/edit/delete/revert, publication/active/permission changes; package defaults/overrides/install/upgrade; future apply engine | UI SHARED→tenant EXCLUSIVE; W+outbox atomically; access dependency invalidation before reuse. Definition and header same physical read; no arbitrary owner-side writes bypass versioning. |
+| Setup access (p2/41) | Enabled `ui-routes` rows of area `setup` with their setup-grade permissions, read in the admission statement | create/edit/delete/revert/reset of `ui-routes`; package install/upgrade; future apply engine | UI SHARED→tenant EXCLUSIVE; outbox atomically; a `ui-routes` event invalidates setup watches. A direct SQL write takes no fence and binds at the next admission |
 | Tenant component descriptors C | Existing tenant component rows; NEW monotone catalog generation and compiled view-safe catalog | Loader/install/upgrade/uninstall/revert, descriptor/placement/schema/version changes, package overrides where allowed | Same tenant fence; C+outbox atomically; view-input lifecycle compiles complete bounded compatible catalog, not a request fill. Removing referenced majors obeys graph restrict. |
 | Global ceilings/default/schema G | Existing labelled platform settings/definition sources, NEW UI-global generation | SettingsService platform writes; definition package loaders/upgrades; migrations/bootstrap; bulk/plan/apply/revert; tier path IF explicitly admitted by these definitions | UI EXCLUSIVE before all other guards; same source+G+outbox transaction. B proves the fixed labelled read and in-transaction source revalidation; no asynchronous tenant copy. No UI limits cached from a different G. |
 | Tenant requested limits L | Existing tenant setting-values pipeline, NEW effective-view-limits projection/compiled bundle | tenant setting create/edit/delete/revert, package defaults; tenant edition/lifecycle/provision if precedence can change | UI SHARED→tenant EXCLUSIVE; L, effective values/source digests and outbox atomically. Effective bound is min(valid tenant request, valid current platform ceiling), no unsupported profile/user/tier fallback. |
@@ -390,6 +398,16 @@ protected-target fact travels in these frames. Denied and unknown use the same d
 5. After close, recompute by fresh ViewReader admission. Deny ends the watch; unavailability
    keeps it closed. Reopening needs a NEW current admission/ack, never a larger client version
    string. Duplicate/out-of-order events may overinvalidate but cannot restore old authority.
+
+### Views of area `setup` (p2/41)
+
+A view of area `setup`, and every safe-mode view, departs from this section in exactly the ways
+p2/41 → Setup views and the watch lists: it may paint on a fresh HTTP admission with no ack, re-admitting
+by render at each recheck tick (ceiling 300 seconds), and any tick that does not answer 200 closes the
+gate, so the revocation bound while unwatched is one interval; its watch closes
+only on its own inputs; reason `refresh` means this view's content changed and re-reads in place; a
+close keeps the host's drafts for the same tenant, principal, sign-in session, route, params, view and
+node. `access`, `resync`, `unavailable` and `denied` still unmount at once. App views keep every rule below.
 
 ### Browser generation and clearing rules
 
