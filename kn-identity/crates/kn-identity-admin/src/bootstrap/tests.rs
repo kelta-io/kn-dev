@@ -472,6 +472,61 @@ async fn a_rerun_changes_nothing_and_grants_again_without_an_effective_admin(
     assert_eq!(grants_in_effect(&tdb).await, 1);
 }
 
+/// The audit events of `name`, from their pending records.
+async fn audit_events(tdb: &TestDatabase, name: &str) -> Vec<serde_json::Value> {
+    let mut admin = tdb.admin().await;
+    let rows: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT payload FROM identity.audit_pending ORDER BY created_at, event_id")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    rows.iter()
+        .map(|row| serde_json::from_slice::<serde_json::Value>(row).unwrap())
+        .filter(|event| event["eventType"] == name)
+        .collect()
+}
+
+/// Spec p2/11 → R6: `kn bootstrap` with a password records the first password, by the operator.
+#[sqlx::test(migrations = false)]
+async fn bootstrap_password_records_the_initial_change(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let cfg = config(&tdb, SLUG, EMAIL, Some(PASSWORD));
+    let report = bootstrap(&cfg, &BootstrapArgs::default()).await.unwrap();
+    let changed = audit_events(&tdb, "password.changed").await;
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert_eq!(changed[0]["payload"]["actor"]["type"], "operator");
+    assert_eq!(changed[0]["payload"]["user"], serde_json::json!(report.admin));
+    assert_eq!(changed[0]["payload"]["details"]["initial"], true);
+    bootstrap(&cfg, &BootstrapArgs::default()).await.unwrap();
+    assert_eq!(
+        audit_events(&tdb, "password.changed").await.len(),
+        1,
+        "a rerun changes nothing"
+    );
+}
+
+/// Spec p2/11 → R6: `--reset-admin-credential` records `credential.reset`, and the link it mints
+/// records `claim-link.created`, both by the operator.
+#[sqlx::test(migrations = false)]
+async fn reset_admin_credential_records_credential_reset(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let cfg = config(&tdb, SLUG, EMAIL, Some(PASSWORD));
+    let first = bootstrap(&cfg, &BootstrapArgs::default()).await.unwrap();
+    let dir = scratch_dir();
+    let args = BootstrapArgs {
+        claim_link_out: Some(dir.join("link")),
+        reset_admin_credential: true,
+    };
+    bootstrap(&cfg, &args).await.unwrap();
+    let reset = audit_events(&tdb, "credential.reset").await;
+    assert_eq!(reset.len(), 1, "{reset:?}");
+    assert_eq!(reset[0]["payload"]["actor"]["type"], "operator");
+    assert_eq!(reset[0]["payload"]["user"], serde_json::json!(first.admin));
+    let created = audit_events(&tdb, "claim-link.created").await;
+    assert_eq!(created.len(), 1, "{created:?}");
+    assert_eq!(created[0]["payload"]["actor"]["type"], "operator");
+}
+
 /// Finding 17: `--reset-admin-credential` replaces the credential with a link; an existing file
 /// refuses it before anything changes.
 #[sqlx::test(migrations = false)]

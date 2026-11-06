@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use futures::StreamExt as _;
 use jiff::Timestamp;
 use kn_config::Secret;
 use kn_db::testing::TestDatabase;
@@ -28,35 +29,35 @@ use crate::store::sql;
 use crate::testing::{Harness, ISSUER_BASE, Served};
 use crate::web::TenantCtx;
 
-const SLUG: &str = "acme";
-const CLIENT: &str = "kelta-platform";
-const REDIRECT: &str = "http://localhost:5173/acme/auth/callback";
+pub(crate) const SLUG: &str = "acme";
+pub(crate) const CLIENT: &str = "kelta-platform";
+pub(crate) const REDIRECT: &str = "http://localhost:5173/acme/auth/callback";
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
-const PASSWORD: &str = "a long sign-in passphrase 7";
-const NEW_PASSWORD: &str = "orbit lantern meadow cobalt 42";
+pub(crate) const PASSWORD: &str = "a long sign-in passphrase 7";
+pub(crate) const NEW_PASSWORD: &str = "orbit lantern meadow cobalt 42";
 
 /// One response.
-struct Answer {
-    status: u16,
-    headers: HeaderMap,
-    body: String,
+pub(crate) struct Answer {
+    pub(crate) status: u16,
+    pub(crate) headers: HeaderMap,
+    pub(crate) body: String,
 }
 
 impl Answer {
-    fn location(&self) -> String {
+    pub(crate) fn location(&self) -> String {
         self.headers
             .get("location")
             .map(|v| v.to_str().unwrap().to_owned())
             .unwrap_or_default()
     }
 
-    fn json(&self) -> Value {
+    pub(crate) fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap_or(Value::Null)
     }
 
     /// The query pairs of the `Location`.
-    fn location_query(&self) -> BTreeMap<String, String> {
+    pub(crate) fn location_query(&self) -> BTreeMap<String, String> {
         url::Url::parse(&self.location())
             .unwrap()
             .query_pairs()
@@ -67,10 +68,10 @@ impl Answer {
 
 /// A browser's cookies.
 #[derive(Default)]
-struct Jar(BTreeMap<String, String>);
+pub(crate) struct Jar(pub(crate) BTreeMap<String, String>);
 
 impl Jar {
-    fn take(&mut self, answer: &Answer) {
+    pub(crate) fn take(&mut self, answer: &Answer) {
         for value in answer.headers.get_all(SET_COOKIE) {
             let text = value.to_str().unwrap();
             let pair = text.split(';').next().unwrap();
@@ -83,7 +84,7 @@ impl Jar {
         }
     }
 
-    fn header(&self) -> String {
+    pub(crate) fn header(&self) -> String {
         self.0
             .iter()
             .map(|(k, v)| format!("{k}={v}"))
@@ -91,25 +92,25 @@ impl Jar {
             .join("; ")
     }
 
-    fn session(&self) -> Option<String> {
+    pub(crate) fn session(&self) -> Option<String> {
         self.0.values().find(|v| v.contains('.')).cloned()
     }
 }
 
 /// A migrated database, a harness over it with the tenant `acme`, and the routes served.
-struct Stack {
-    tdb: TestDatabase,
-    h: Harness,
-    tenant: Uuid,
-    served: Served,
-    http: reqwest::Client,
+pub(crate) struct Stack {
+    pub(crate) tdb: TestDatabase,
+    pub(crate) h: Harness,
+    pub(crate) tenant: Uuid,
+    pub(crate) served: Served,
+    pub(crate) http: reqwest::Client,
 }
 
-async fn stack(pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
+pub(crate) async fn stack(pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
     stack_with(pool, connect, Vec::new(), false).await
 }
 
-async fn stack_with(
+pub(crate) async fn stack_with(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
     values: Vec<(&str, Value)>,
@@ -118,7 +119,7 @@ async fn stack_with(
     stack_with_pool_max(pool, connect, values, direct_login_allowed, None).await
 }
 
-async fn stack_with_pool_max(
+pub(crate) async fn stack_with_pool_max(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
     values: Vec<(&str, Value)>,
@@ -127,7 +128,7 @@ async fn stack_with_pool_max(
 ) -> Stack {
     stack_with_notify(pool, connect, values, direct_login_allowed, pool_max, None).await
 }
-async fn stack_with_notify(
+pub(crate) async fn stack_with_notify(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
     values: Vec<(&str, Value)>,
@@ -162,6 +163,7 @@ async fn stack_with_notify(
     h.core.put_tenant(tenant, SLUG);
     h.state.tenants.load().await.unwrap();
     h.state.outbox.load(&h.state.db).await.unwrap();
+    h.state.audit.outbox().load(&h.state.db).await.unwrap();
     h.core
         .enable_security_fixture(h.state.db.clone(), Duration::from_secs(30));
     let served = Served::start(h.state.clone()).await;
@@ -181,11 +183,11 @@ async fn stack_with_notify(
 
 impl Stack {
     /// A user in the database and in core.
-    async fn user(&self, email: &str) -> Principal {
+    pub(crate) async fn user(&self, email: &str) -> Principal {
         self.user_with_kind(email, "INTERNAL").await
     }
     /// Create the immutable user classification at source; never mutate it as a test bypass.
-    async fn user_with_kind(&self, email: &str, kind: &str) -> Principal {
+    pub(crate) async fn user_with_kind(&self, email: &str, kind: &str) -> Principal {
         let id = Uuid::now_v7();
         let mut admin = self.tdb.admin().await;
         sqlx::query(
@@ -205,12 +207,12 @@ impl Stack {
         user
     }
 
-    fn tenant_id(&self) -> TenantId {
+    pub(crate) fn tenant_id(&self) -> TenantId {
         TenantId::from_uuid(self.tenant).unwrap()
     }
 
     /// A user with an argon2id password.
-    async fn user_with_password(&self, email: &str, password: &str) -> Principal {
+    pub(crate) async fn user_with_password(&self, email: &str, password: &str) -> Principal {
         let user = self.user(email).await;
         let values = self.h.state.settings.platform();
         let hash = self
@@ -225,7 +227,7 @@ impl Stack {
         user
     }
 
-    async fn store_hash(&self, user: Uuid, hash: &Secret<String>) {
+    pub(crate) async fn store_hash(&self, user: Uuid, hash: &Secret<String>) {
         let mut tx = self
             .h
             .state
@@ -237,7 +239,7 @@ impl Stack {
         tx.commit().await.unwrap();
     }
 
-    async fn credential(&self, user: Uuid) -> Option<sql::Credential> {
+    pub(crate) async fn credential(&self, user: Uuid) -> Option<sql::Credential> {
         let mut tx = self
             .h
             .state
@@ -251,7 +253,7 @@ impl Stack {
     }
 
     /// One request through the process, with the edge's assertion for `sub`.
-    async fn send(
+    pub(crate) async fn send(
         &self,
         method: &str,
         path: &str,
@@ -277,7 +279,7 @@ impl Stack {
         Answer { status, headers, body }
     }
 
-    async fn form(&self, path: &str, jar: &Jar, pairs: &[(&str, &str)]) -> Answer {
+    pub(crate) async fn form(&self, path: &str, jar: &Jar, pairs: &[(&str, &str)]) -> Answer {
         let body = form_urlencoded::Serializer::new(String::new())
             .extend_pairs(pairs)
             .finish();
@@ -291,7 +293,7 @@ impl Stack {
         .await
     }
 
-    fn authorize_path(extra: &[(&str, &str)]) -> String {
+    pub(crate) fn authorize_path(extra: &[(&str, &str)]) -> String {
         let mut pairs = vec![
             ("response_type", "code"),
             ("client_id", CLIENT),
@@ -310,12 +312,12 @@ impl Stack {
     }
 
     /// `GET authorize` with the jar's cookies.
-    async fn authorize(&self, jar: &mut Jar) -> Answer {
+    pub(crate) async fn authorize(&self, jar: &mut Jar) -> Answer {
         self.authorize_with(jar, &[]).await
     }
 
     /// `GET authorize` with the jar's cookies and `extra` parameters.
-    async fn authorize_with(&self, jar: &mut Jar, extra: &[(&str, &str)]) -> Answer {
+    pub(crate) async fn authorize_with(&self, jar: &mut Jar, extra: &[(&str, &str)]) -> Answer {
         let answer = self
             .send(
                 "GET",
@@ -330,12 +332,18 @@ impl Stack {
     }
 
     /// Authorize, then the sign-in form posted with `password`: the form post's answer.
-    async fn sign_in(&self, jar: &mut Jar, email: &str, password: &str) -> Answer {
+    pub(crate) async fn sign_in(&self, jar: &mut Jar, email: &str, password: &str) -> Answer {
         self.sign_in_with(jar, email, password, &[]).await
     }
 
     /// [`Self::sign_in`] with `extra` authorization parameters.
-    async fn sign_in_with(&self, jar: &mut Jar, email: &str, password: &str, extra: &[(&str, &str)]) -> Answer {
+    pub(crate) async fn sign_in_with(
+        &self,
+        jar: &mut Jar,
+        email: &str,
+        password: &str,
+        extra: &[(&str, &str)],
+    ) -> Answer {
         let answer = self.authorize_with(jar, extra).await;
         assert_eq!(answer.status, 302, "{}", answer.body);
         let login = answer.location().strip_prefix(ISSUER_BASE).unwrap().to_owned();
@@ -359,13 +367,13 @@ impl Stack {
     }
 
     /// A code for `email` (signs in through the form).
-    async fn code(&self, jar: &mut Jar, email: &str) -> String {
+    pub(crate) async fn code(&self, jar: &mut Jar, email: &str) -> String {
         let posted = self.sign_in(jar, email, PASSWORD).await;
         assert_eq!(posted.status, 303, "{}", posted.body);
         posted.location_query()["code"].clone()
     }
 
-    async fn redeem(&self, code: &str) -> Answer {
+    pub(crate) async fn redeem(&self, code: &str) -> Answer {
         self.form(
             &format!("/{SLUG}/oauth2/token"),
             &Jar::default(),
@@ -380,7 +388,7 @@ impl Stack {
         .await
     }
 
-    async fn userinfo(&self, access_token: &str) -> Answer {
+    pub(crate) async fn userinfo(&self, access_token: &str) -> Answer {
         self.send(
             "GET",
             &format!("/{SLUG}/userinfo"),
@@ -392,7 +400,7 @@ impl Stack {
     }
 
     /// A tenant context as a handler gets it.
-    fn ctx(&self) -> TenantCtx {
+    pub(crate) fn ctx(&self) -> TenantCtx {
         let path = format!("/{SLUG}/login");
         let mut headers = axum::http::HeaderMap::new();
         headers.insert(
@@ -411,28 +419,37 @@ impl Stack {
 
     /// One sign-in check; a proof is committed, as a sign-in commits it after writing the
     /// session.
-    async fn check(&self, login: &str, password: &str) -> Check {
+    pub(crate) async fn check(&self, login: &str, password: &str) -> Check {
         let values = self.h.state.settings.tenant(self.tenant_id()).await.unwrap();
+        let attempt = crate::audit::attempt::admitted(&self.h.state, &self.ctx()).await;
+        let how = crate::oidc::signin::SignInHow {
+            client_id: "kelta-platform",
+            method: crate::oidc::signin::PASSWORD,
+        };
         let checked = check_password(
             &self.h.state,
+            &attempt,
             &self.ctx(),
             &values,
             login,
             Secret::new(password.to_owned()),
+            how,
         )
         .await;
         match checked {
             Checked::Ok(_, proven) => {
-                proven.tx.commit().await.unwrap();
+                let proven = *proven;
+                proven.audit.commit(&self.h.state.audit, proven.tx).await.unwrap();
                 Check::Ok
             }
             Checked::MustChange(_, _) => Check::MustChange,
             Checked::Failed => Check::Failed,
+            Checked::Limited(_) => Check::Unavailable,
             Checked::Unavailable => Check::Unavailable,
         }
     }
 
-    async fn mint(&self, caller: Uuid, target: Uuid) -> Answer {
+    pub(crate) async fn mint(&self, caller: Uuid, target: Uuid) -> Answer {
         let body = json!({ "data": { "type": "claim-links", "attributes": { "userId": target } } });
         self.send(
             "POST",
@@ -444,7 +461,7 @@ impl Stack {
         .await
     }
 
-    async fn claim(&self, token: &str, password: &str) -> Answer {
+    pub(crate) async fn claim(&self, token: &str, password: &str) -> Answer {
         self.form(
             &format!("/{SLUG}/claim"),
             &Jar::default(),
@@ -458,7 +475,7 @@ impl Stack {
     }
 
     /// A tenant admin who may mint.
-    async fn admin_caller(&self) -> Principal {
+    pub(crate) async fn admin_caller(&self) -> Principal {
         let mut caller = self.user("admin@example.test").await;
         let profile = Uuid::now_v7();
         let mut admin = self.tdb.admin().await;
@@ -482,7 +499,7 @@ impl Stack {
         caller
     }
 
-    async fn open_links(&self, user: Uuid) -> i64 {
+    pub(crate) async fn open_links(&self, user: Uuid) -> i64 {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar(
             "SELECT count(*) FROM identity.claim_link WHERE user_id = $1 AND redeemed_at IS NULL AND revoked_at IS NULL",
@@ -499,7 +516,7 @@ impl Stack {
 impl Stack {
     /// Signs `email` in through the form in `jar` and redeems the code: the token answer, and a
     /// jar with the refresh cookie the answer set.
-    async fn tokens(&self, jar: &mut Jar, email: &str) -> (Value, Jar) {
+    pub(crate) async fn tokens(&self, jar: &mut Jar, email: &str) -> (Value, Jar) {
         let code = self.code(jar, email).await;
         let answer = self.redeem(&code).await;
         assert_eq!(answer.status, 200, "{}", answer.body);
@@ -509,7 +526,7 @@ impl Stack {
     }
 
     /// A refresh with the refresh cookie in `refresh` (the platform SPA's way).
-    async fn refresh(&self, refresh: &mut Jar) -> Answer {
+    pub(crate) async fn refresh(&self, refresh: &mut Jar) -> Answer {
         let answer = self
             .form(
                 &format!("/{SLUG}/oauth2/token"),
@@ -523,7 +540,7 @@ impl Stack {
 
     /// `GET` (query) or `POST` (form) `I/connect/logout` with `jar`'s cookies; the jar takes the
     /// answer's cookies.
-    async fn end_session(&self, jar: &mut Jar, method: &str, pairs: &[(&str, &str)]) -> Answer {
+    pub(crate) async fn end_session(&self, jar: &mut Jar, method: &str, pairs: &[(&str, &str)]) -> Answer {
         let encoded = form_urlencoded::Serializer::new(String::new())
             .extend_pairs(pairs)
             .finish();
@@ -551,13 +568,13 @@ impl Stack {
     }
 
     /// The KV key of the session in `jar`.
-    fn session_key_of(&self, user: Uuid, jar: &Jar) -> String {
+    pub(crate) fn session_key_of(&self, user: Uuid, jar: &Jar) -> String {
         let id = jar.session().unwrap().split_once('.').unwrap().1.to_owned();
         crate::session::session_key(self.tenant, user, &id)
     }
 
     /// Whether `key` still holds a session value (any idle state).
-    async fn has_session(&self, key: &str) -> bool {
+    pub(crate) async fn has_session(&self, key: &str) -> bool {
         self.h
             .state
             .kv
@@ -568,7 +585,7 @@ impl Stack {
     }
 
     /// The user's unrevoked grants.
-    async fn live_grants(&self, user: Uuid) -> i64 {
+    pub(crate) async fn live_grants(&self, user: Uuid) -> i64 {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar("SELECT count(*) FROM identity.grant WHERE user_id = $1 AND revoked_at IS NULL")
             .bind(user)
@@ -578,7 +595,7 @@ impl Stack {
     }
 
     /// The revoke reasons of the user's revoked grants.
-    async fn revoke_reasons(&self, user: Uuid) -> Vec<String> {
+    pub(crate) async fn revoke_reasons(&self, user: Uuid) -> Vec<String> {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar(
             "SELECT revoke_reason FROM identity.grant WHERE user_id = $1 AND revoked_at IS NOT NULL ORDER BY id",
@@ -591,7 +608,7 @@ impl Stack {
 
     /// Waits until `waiters` transactions of this test database wait for an advisory lock.
     /// Purges a session the way every ending path does: `session::purge` under the user lock.
-    async fn purge_session(&self, user: Uuid, key: &str) {
+    pub(crate) async fn purge_session(&self, user: Uuid, key: &str) {
         let mut tx = self
             .h
             .state
@@ -606,7 +623,7 @@ impl Stack {
 
     /// Cancels the statements waiting on an advisory lock once `waiters` wait: each waiting
     /// call fails as a database error would.
-    async fn cancel_lock_waiters(&self, waiters: i64) {
+    pub(crate) async fn cancel_lock_waiters(&self, waiters: i64) {
         self.wait_for_lock_waiters(waiters).await;
         let mut admin = self.tdb.admin().await;
         sqlx::query(
@@ -618,7 +635,7 @@ impl Stack {
         .unwrap();
     }
 
-    async fn wait_for_lock_waiters(&self, waiters: i64) {
+    pub(crate) async fn wait_for_lock_waiters(&self, waiters: i64) {
         let mut admin = self.tdb.admin().await;
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
@@ -640,7 +657,7 @@ impl Stack {
 
 /// A sign-in check's outcome in a test ([`Stack::check`]).
 #[derive(Debug)]
-enum Check {
+pub(crate) enum Check {
     Ok,
     MustChange,
     Failed,
@@ -649,7 +666,7 @@ enum Check {
 
 /// A grant seeded the way code redemption writes one: its id, its access token (and `jti`),
 /// its ID token, and its refresh token for a client with `refreshTokens`.
-struct Seeded {
+pub(crate) struct Seeded {
     grant: Uuid,
     jti: Uuid,
     access: String,
@@ -659,7 +676,7 @@ struct Seeded {
 
 /// One `identity.outbox` row, as kn-identity's relay would publish it.
 #[derive(Debug)]
-struct Queued {
+pub(crate) struct Queued {
     subject: String,
     headers: Value,
     payload: Value,
@@ -667,7 +684,7 @@ struct Queued {
 
 /// One `identity.grant_token` row (times in epoch microseconds, the database clock).
 #[derive(Debug)]
-struct TokenRow {
+pub(crate) struct TokenRow {
     generation: i32,
     jti: Uuid,
     access_expires_us: i64,
@@ -688,7 +705,7 @@ impl Stack {
     /// A grant of `client_id` for `user`, written as code redemption writes one (generation 0,
     /// under the user lock, `iat` on the transaction's clock), for a client the form flow of
     /// these tests does not reach.
-    async fn seed_grant(&self, user: &Principal, client_id: &str, sid: Option<Uuid>) -> Seeded {
+    pub(crate) async fn seed_grant(&self, user: &Principal, client_id: &str, sid: Option<Uuid>) -> Seeded {
         let values = self.h.state.settings.tenant(self.tenant_id()).await.unwrap();
         let client = values.client(client_id).unwrap();
         let scope = client.scopes.clone();
@@ -763,7 +780,7 @@ impl Stack {
     }
 
     /// A refresh of a client that keeps its refresh token in the body.
-    async fn refresh_body(&self, client_id: &str, token: &str, scope: Option<&str>) -> Answer {
+    pub(crate) async fn refresh_body(&self, client_id: &str, token: &str, scope: Option<&str>) -> Answer {
         let mut pairs = vec![
             ("grant_type", "refresh_token"),
             ("client_id", client_id),
@@ -777,7 +794,7 @@ impl Stack {
     }
 
     /// `POST I/oauth2/revoke` with `pairs`, the issuer's `Origin` and `headers`.
-    async fn revoke_with(&self, pairs: &[(&str, &str)], headers: &[(&str, String)]) -> Answer {
+    pub(crate) async fn revoke_with(&self, pairs: &[(&str, &str)], headers: &[(&str, String)]) -> Answer {
         let body = form_urlencoded::Serializer::new(String::new())
             .extend_pairs(pairs)
             .finish();
@@ -794,7 +811,7 @@ impl Stack {
     }
 
     /// Every row waiting in kn-identity's outbox, oldest first.
-    async fn queued(&self) -> Vec<Queued> {
+    pub(crate) async fn queued(&self) -> Vec<Queued> {
         let mut admin = self.tdb.admin().await;
         let rows: Vec<(String, String, Vec<u8>)> =
             sqlx::query_as("SELECT kind, headers::text, payload FROM identity.outbox ORDER BY seq")
@@ -811,14 +828,14 @@ impl Stack {
     }
 
     /// The subjects of the markers waiting in kn-identity's outbox, sorted.
-    async fn marker_subjects(&self) -> Vec<String> {
+    pub(crate) async fn marker_subjects(&self) -> Vec<String> {
         let mut subjects: Vec<String> = self.queued().await.into_iter().map(|q| q.subject).collect();
         subjects.sort();
         subjects
     }
 
     /// The tokens of `grant`, oldest first.
-    async fn token_rows(&self, grant: Uuid) -> Vec<TokenRow> {
+    pub(crate) async fn token_rows(&self, grant: Uuid) -> Vec<TokenRow> {
         let mut admin = self.tdb.admin().await;
         let rows: Vec<(i32, Uuid, i64, Option<i64>, bool, i64)> = sqlx::query_as(
             "SELECT generation, access_jti, (extract(epoch FROM access_expires_at) * 1000000)::bigint, \
@@ -845,7 +862,7 @@ impl Stack {
     }
 
     /// The user's only grant.
-    async fn grant_of(&self, user: Uuid) -> Uuid {
+    pub(crate) async fn grant_of(&self, user: Uuid) -> Uuid {
         let mut admin = self.tdb.admin().await;
         sqlx::query_scalar("SELECT id FROM identity.grant WHERE user_id = $1")
             .bind(user)
@@ -855,7 +872,7 @@ impl Stack {
     }
 
     /// `(expires_at, refresh_expires_at)` of a grant, in epoch microseconds.
-    async fn grant_times(&self, grant: Uuid) -> (i64, Option<i64>) {
+    pub(crate) async fn grant_times(&self, grant: Uuid) -> (i64, Option<i64>) {
         let mut admin = self.tdb.admin().await;
         sqlx::query_as(
             "SELECT (extract(epoch FROM expires_at) * 1000000)::bigint, \
@@ -1355,18 +1372,23 @@ async fn unknown_and_no_credential_logins_fail_alike(pool: PgPoolOptions, connec
     }
 }
 
-/// R11 (finding 8): failure timing is equal. 200 attempts each of an unknown login, a wrong
-/// password, a locked account and a user without a credential, the four kinds side by side, on
-/// the seeded 400 ms floor.
-/// Every kind's work (lookup, credential read, one argon2id and one bcrypt, the count) stays
-/// under the failure floor at the 99th percentile, so each answer takes the floor plus the same
-/// 0–50 ms jitter whatever the kind; the trimmed means (10 % cut at each end) of the answers are
-/// within 10 ms. Medians within 5 ms (the draft's rule) fail about one run in seven on the
-/// jitter alone (spec p1/09a §6, design call recorded there).
+/// R11 (finding 8), spec p2/11 → Equal timing: failure timing is equal. 200 attempts each of a
+/// wrong password, a locked account, a user without a credential, an unknown login's repeats, and
+/// new windows that pass the cap into the aggregate, the kinds side by side, on the seeded 400 ms
+/// floor. Every attempt answers `Failed`, so every kind's work (lookup, credential read, one
+/// argon2id and one bcrypt, the outcome write) finished under the floor: an overrun answers `503`.
+/// Each answer takes the floor plus the same 0–50 ms jitter whatever the kind; the trimmed means
+/// (10 % cut at each end) of the answers are within 10 ms. Medians within 5 ms (the draft's rule)
+/// fail about one run in seven on the jitter alone (spec p1/09a §6, design call recorded there).
 #[sqlx::test(migrations = false)]
 async fn failure_timing_is_equal(pool: PgPoolOptions, connect: PgConnectOptions) {
     const ATTEMPTS: usize = 200;
-    let s = stack_with(pool, connect, Vec::new(), false).await;
+    let values = vec![
+        (crate::settings::ADMISSION_TENANT, json!(64)),
+        (crate::settings::ADMISSION_ADDRESS, json!(64)),
+        (crate::settings::AUDIT_MAX_WINDOWS, json!(100)),
+    ];
+    let s = stack_with(pool, connect, values, false).await;
     let wrong = s.user_with_password("ada@example.test", PASSWORD).await;
     s.user("nopass@example.test").await;
     let locked = s.user_with_password("locked@example.test", PASSWORD).await;
@@ -1379,32 +1401,29 @@ async fn failure_timing_is_equal(pool: PgPoolOptions, connect: PgConnectOptions)
     .execute(&mut admin)
     .await
     .unwrap();
-    let values = s.h.state.settings.tenant(s.tenant_id()).await.unwrap();
     let kind = |login: &'static str| {
-        let (s, values) = (&s, values.clone());
+        let s = &s;
         async move {
             let mut admin = s.tdb.admin().await;
-            let (mut works, mut times) = (Vec::with_capacity(ATTEMPTS), Vec::with_capacity(ATTEMPTS));
-            for _ in 0..ATTEMPTS {
+            let mut times = Vec::with_capacity(ATTEMPTS);
+            for attempt in 0..ATTEMPTS {
                 // A wrong password stays a wrong password: its count never reaches the lock.
                 sqlx::query("UPDATE identity.password_credential SET failed_attempts = 0 WHERE user_id = $1")
                     .bind(wrong.user_id)
                     .execute(&mut admin)
                     .await
                     .unwrap();
+                let typed = login.replace('#', &attempt.to_string());
                 let started = tokio::time::Instant::now();
-                let checked = s.check(login, "wrong password here").await;
-                assert!(matches!(checked, Check::Failed), "{login}");
-                works.push(started.elapsed());
-                crate::password::pad_failure(started, values.min_failure()).await;
+                let checked = s.check(&typed, "wrong password here").await;
+                assert!(matches!(checked, Check::Failed), "{typed}: {checked:?}");
                 times.push(started.elapsed());
             }
-            works.sort_unstable();
             times.sort_unstable();
             let cut = ATTEMPTS / 10;
             let kept = &times[cut..ATTEMPTS - cut];
             let mean = kept.iter().sum::<Duration>() / u32::try_from(kept.len()).unwrap();
-            (login, works[ATTEMPTS * 99 / 100], mean)
+            (login, mean)
         }
     };
     let means = futures::future::join_all([
@@ -1412,19 +1431,129 @@ async fn failure_timing_is_equal(pool: PgPoolOptions, connect: PgConnectOptions)
         kind("ada@example.test"),
         kind("locked@example.test"),
         kind("nopass@example.test"),
+        kind("window-#@example.test"),
     ])
     .await;
-    for (login, p99, _) in &means {
-        assert!(
-            *p99 < values.min_failure(),
-            "{login}: the work reaches the floor: {means:?}"
-        );
-    }
     let (min, max) = (
-        means.iter().map(|m| m.2).min().unwrap(),
-        means.iter().map(|m| m.2).max().unwrap(),
+        means.iter().map(|m| m.1).min().unwrap(),
+        means.iter().map(|m| m.1).max().unwrap(),
     );
     assert!(max - min <= Duration::from_millis(10), "{means:?}");
+}
+
+/// Spec p2/11 → Equal timing: under a load that makes `503`s, every kind's rate of them is equal.
+/// A slow core pushes the outcome write past the seeded floor for a share of the attempts the test
+/// tunes to, kinds randomly interleaved in one load phase, 2,000 attempts per kind; a two-sided two-proportion
+/// test of every pair, Bonferroni-corrected over the pairs. Nightly: `#[ignore]`.
+#[sqlx::test(migrations = false)]
+#[ignore = "nightly: about 10 minutes"]
+async fn failure_rate_is_equal(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const ATTEMPTS: usize = 2_000;
+    const KINDS: [&str; 5] = [
+        "nobody@example.test",
+        "ada-%@example.test",
+        "locked@example.test",
+        "nopass@example.test",
+        "window-#@example.test",
+    ];
+    /// z for two-sided 0.01 over ten pairs (Bonferroni): p = 0.001.
+    const Z: f64 = 3.29;
+    const CONCURRENT: usize = 16;
+    /// Accounts of the wrong-password kind, so none reaches the lock's threshold of ten.
+    const ACCOUNTS: usize = 260;
+    /// Attempts of one tuning round.
+    const TUNING: usize = 100;
+    let values = vec![
+        (crate::settings::ADMISSION_TENANT, json!(64)),
+        (crate::settings::ADMISSION_ADDRESS, json!(64)),
+        (crate::settings::AUDIT_MAX_WINDOWS, json!(100)),
+        (crate::settings::LOCKOUT_THRESHOLD, json!(10)),
+    ];
+    let s = stack_with(pool, connect, values, false).await;
+    let first = s.user_with_password("ada-0@example.test", PASSWORD).await;
+    let hash = s.credential(first.user_id).await.unwrap().password_hash;
+    for account in 1..ACCOUNTS {
+        let user = s.user(&format!("ada-{account}@example.test")).await;
+        s.store_hash(user.user_id, &hash).await;
+    }
+    s.user("nopass@example.test").await;
+    let locked = s.user_with_password("locked@example.test", PASSWORD).await;
+    let mut admin = s.tdb.admin().await;
+    sqlx::query(
+        "UPDATE identity.password_credential SET locked_until = now() + interval '1 day', failed_attempts = 5 \
+         WHERE user_id = $1",
+    )
+    .bind(locked.user_id)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let next_account = std::sync::atomic::AtomicUsize::new(0);
+    let run = |schedule: Vec<usize>, first: usize| {
+        let (s, next_account) = (&s, &next_account);
+        async move {
+            let unavailable = std::sync::Arc::new(Mutex::new([0_usize; KINDS.len()]));
+            futures::stream::iter(schedule.into_iter().enumerate())
+                .map(|(n, kind)| {
+                    let unavailable = unavailable.clone();
+                    async move {
+                        let account = if KINDS[kind].contains('%') {
+                            next_account.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % ACCOUNTS
+                        } else {
+                            0
+                        };
+                        let typed = KINDS[kind]
+                            .replace('#', &(first + n).to_string())
+                            .replace('%', &account.to_string());
+                        if matches!(s.check(&typed, "wrong password here").await, Check::Unavailable) {
+                            unavailable.lock().unwrap()[kind] += 1;
+                        }
+                    }
+                })
+                .buffer_unordered(CONCURRENT)
+                .collect::<Vec<()>>()
+                .await;
+            *unavailable.lock().unwrap()
+        }
+    };
+    // The load: a core call long enough that about half of the writes outrun the floor. The node's
+    // speed decides how long that is, so the test finds it.
+    let (mut low, mut high) = (0_u64, 800_u64);
+    for round in 0..8 {
+        let delay = (low + high) / 2;
+        s.h.core
+            .delay_security_subjects(Duration::from_millis(delay / 2), Duration::from_millis(delay * 3 / 2));
+        let schedule: Vec<usize> = (0..TUNING).map(|n| n % KINDS.len()).collect();
+        let refused: usize = run(schedule, 1_000_000 * (round + 1)).await.iter().sum();
+        match refused * 100 / TUNING {
+            0..35 => low = delay,
+            66.. => high = delay,
+            _ => break,
+        }
+    }
+    let mut schedule: Vec<usize> = (0..KINDS.len())
+        .flat_map(|k| std::iter::repeat_n(k, ATTEMPTS))
+        .collect();
+    for index in (1..schedule.len()).rev() {
+        let other = usize::try_from(crate::util::random_below(u64::try_from(index + 1).unwrap())).unwrap();
+        schedule.swap(index, other);
+    }
+    let counts = run(schedule, 0).await;
+    let n = f64::from(u32::try_from(ATTEMPTS).unwrap());
+    let rates: Vec<f64> = counts
+        .iter()
+        .map(|c| f64::from(u32::try_from(*c).unwrap()) / n)
+        .collect();
+    for rate in &rates {
+        assert!((0.2..=0.8).contains(rate), "the load is not tuned: {rates:?}");
+    }
+    for (a, first) in rates.iter().enumerate() {
+        for (b, second) in rates.iter().enumerate().skip(a + 1) {
+            let pooled = (first + second) / 2.0;
+            let error = (pooled * (1.0 - pooled) * 2.0 / n).sqrt();
+            let z = (first - second).abs() / error;
+            assert!(z < Z, "{} and {}: {rates:?}", KINDS[a], KINDS[b]);
+        }
+    }
 }
 
 /// R13, finding 12: a bcrypt credential signs in and is rehashed to argon2id; the rehash never
@@ -1656,6 +1785,7 @@ async fn grant_holders_at_redeem(pool: PgPoolOptions, connect: PgConnectOptions)
             .begin_tenant(&crate::store::scope(s.tenant_id()))
             .await
             .unwrap();
+    let mut staged = crate::audit::Staged::new();
     let minted = claim::mint(
         &mut tx,
         target.user_id,
@@ -1665,10 +1795,12 @@ async fn grant_holders_at_redeem(pool: PgPoolOptions, connect: PgConnectOptions)
             caller: None,
             platform_admin: true,
         },
+        &s.h.state.audit,
+        &mut staged,
     )
     .await
     .unwrap();
-    tx.commit().await.unwrap();
+    staged.commit(&s.h.state.audit, tx).await.unwrap();
     let redeemed = s.claim(minted.token.expose(), NEW_PASSWORD).await;
     assert_eq!(redeemed.status, 200, "{}", redeemed.body);
 }

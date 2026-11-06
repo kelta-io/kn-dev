@@ -231,7 +231,31 @@ impl Revocations {
     pub async fn commit(self, outbox: &Outbox, tx: TenantTx<'_>) -> Result<Vec<RevokedGrant>, RevokeError> {
         let tenant = tx.tenant().as_uuid();
         outbox.commit(tx, self.pending).await?;
-        for grant in &self.grants {
+        Ok(Self::log(tenant, self.grants))
+    }
+
+    /// [`Revocations::commit_with`] for a transaction that also wrote audit events: one commit
+    /// wakes both relays.
+    ///
+    /// # Errors
+    ///
+    /// The commit failed: nothing was revoked.
+    pub async fn commit_audited(
+        mut self,
+        outbox: &Outbox,
+        tx: TenantTx<'_>,
+        additional: Vec<PendingReceipt>,
+        audit: crate::audit::Staged,
+        queue: &kn_audit::AuditQueue,
+    ) -> Result<Vec<RevokedGrant>, RevokeError> {
+        let tenant = tx.tenant().as_uuid();
+        self.pending.extend(additional);
+        audit.commit_with(queue, outbox, self.pending, tx).await?;
+        Ok(Self::log(tenant, self.grants))
+    }
+
+    fn log(tenant: Uuid, grants: Vec<RevokedGrant>) -> Vec<RevokedGrant> {
+        for grant in &grants {
             tracing::info!(
                 target: "security",
                 action = "grant.revoked",
@@ -245,6 +269,6 @@ impl Revocations {
             );
             crate::metrics::grant_revoked(grant.reason, grant.markers);
         }
-        Ok(self.grants)
+        grants
     }
 }

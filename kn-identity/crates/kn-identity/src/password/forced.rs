@@ -17,21 +17,27 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Method, Uri};
 use axum::response::{IntoResponse, Response};
 use jiff::Timestamp;
+use kn_audit::Actor;
 use kn_config::Secret;
+use kn_service::RequestId;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use uuid::Uuid;
 
+use crate::audit::attempt::{Attempt, Refusal, detach, limited};
+use crate::audit::links::{self, Acting};
+use crate::audit::outcome::{CONFLICT, POLICY, Purpose, settle_change};
+use crate::audit::{Staged, events};
 use crate::core_client::{CoreError, LoginMatch};
 use crate::oidc::signin::{
-    CredentialCheck, OTHER_BROWSER, check_credential, cookie_spec, finish_sign_in, origin_of, restart_sign_in,
+    CredentialCheck, Matched, OTHER_BROWSER, check_credential, cookie_spec, finish_sign_in, origin_of, restart_sign_in,
     start_session,
 };
 use crate::oidc::{PENDING_OVERHEAD_BYTES, Pending};
 use crate::pages::{
     CURRENT_PASSWORD_INCORRECT, ChangeForm, PASSWORD_CHANGED_MEANWHILE, PASSWORD_REUSED, PASSWORDS_DIFFER,
 };
-use crate::password::{pad_failure, policy};
+use crate::password::policy;
 use crate::session::{self, CookieValue};
 use crate::settings::Values;
 use crate::store::kv::{Bucket, Expires, KvError};
@@ -180,8 +186,19 @@ enum Unchanged {
     Rules(Vec<String>),
     /// Another request used the ticket.
     TicketUsed,
-    /// The database, the outbox or KV failed.
+    /// The member limit.
+    Limited(std::time::Duration),
+    /// The database, the outbox, KV or the audit lane failed.
     Unavailable,
+}
+
+impl Unchanged {
+    fn audit(error: kn_audit::AuditError) -> Self {
+        match error {
+            kn_audit::AuditError::MemberLimited { retry_after } => Self::Limited(retry_after),
+            _ => Self::Unavailable,
+        }
+    }
 }
 
 /// `POST I/change-password`.
@@ -190,6 +207,7 @@ pub async fn submit(
     Path(slug): Path<String>,
     method: Method,
     uri: Uri,
+    request_id: RequestId,
     headers: HeaderMap,
     body: String,
 ) -> Response {
@@ -200,19 +218,30 @@ pub async fn submit(
     };
     let deadline = started + state.settings.platform().delivery().decision_deadline;
     let tenant_name = ctx.tenant.name.clone();
-    tokio::time::timeout_at(
-        deadline,
-        submit_bounded(state.clone(), ctx, headers, body, started, deadline),
+    let task = state.clone();
+    detach(
+        &state,
+        started,
+        &request_id,
+        || state.pages.for_tenant(&tenant_name).unavailable(),
+        move |attempt| async move {
+            let tenant_name = ctx.tenant.name.clone();
+            tokio::time::timeout_at(
+                deadline,
+                submit_bounded(task.clone(), attempt, ctx, headers, body, deadline),
+            )
+            .await
+            .unwrap_or_else(|_| task.pages.for_tenant(&tenant_name).unavailable())
+        },
     )
     .await
-    .unwrap_or_else(|_| state.pages.for_tenant(&tenant_name).unavailable())
 }
 async fn submit_bounded(
     state: AppState,
+    attempt: Attempt,
     ctx: crate::web::TenantCtx,
     headers: HeaderMap,
     body: String,
-    started: Instant,
     deadline: Instant,
 ) -> Response {
     let form = ForcedForm::parse(&body);
@@ -256,6 +285,17 @@ async fn submit_bounded(
     if form.new.expose() != form.confirm.expose() {
         return refuse("confirmation", PASSWORDS_DIFFER);
     }
+    // The ticket and the binding are proven, so a refused one holds no permit (spec p2/11 → Scope).
+    if !attempt.admit(&ctx, &headers).await {
+        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+    }
+    let decided = match attempt.decide_member(ticket.user_id) {
+        Ok(decided) => decided,
+        Err(Refusal::Closed) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Err(Refusal::Limited(retry_after)) => {
+            return limited(state.pages.for_tenant(&ctx.tenant.name).unavailable(), retry_after);
+        }
+    };
     let found = match state.core.lookup(ctx.id(), &ticket.login).await {
         Ok(found) if found.user_id == ticket.user_id => Some(found),
         Ok(_) | Err(CoreError::NotFound) => None,
@@ -271,21 +311,28 @@ async fn submit_bounded(
     let reused = form.new.expose() == form.current.expose();
     let user = found.as_ref().map(|f| f.user_id);
     let current = Secret::new(form.current.expose().clone());
-    let checked = check_credential(&state, &scope, &tenant_values, user, current).await;
+    let purpose = Purpose::Change { user: ticket.user_id };
+    let checked = check_credential(&attempt, decided, purpose, &scope, &tenant_values, user, current).await;
     let (found, matched) = match (found, checked) {
         (Some(found), CredentialCheck::Matched(matched)) => (found, matched),
         (_, CredentialCheck::Busy | CredentialCheck::Unavailable) => {
             return state.pages.for_tenant(&ctx.tenant.name).unavailable();
         }
         (_, CredentialCheck::Failed | CredentialCheck::Matched(_)) => {
-            pad_failure(started, tenant_values.min_failure()).await;
             return refuse("current-password", CURRENT_PASSWORD_INCORRECT);
         }
     };
+    let Matched {
+        credential, decided, ..
+    } = *matched;
+    let settled = async |decided, reason| settle_change(&attempt, decided, ticket.user_id, reason).await;
     let Some(observed) = observed else {
         return refuse("current-password", CURRENT_PASSWORD_INCORRECT);
     };
     if reused {
+        if !settled(decided, POLICY).await {
+            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        }
         return refuse("reused", PASSWORD_REUSED);
     }
     let admitted = match state.core.password_policy(ctx.id(), deadline).await {
@@ -294,6 +341,9 @@ async fn submit_bounded(
     };
     let violations = policy::violations(&admitted.rules(), form.new.expose(), "", "");
     if !violations.is_empty() {
+        if !settled(decided, POLICY).await {
+            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        }
         return refuse("rule", &violations.join("; "));
     }
     let new = Secret::new(form.new.expose().clone());
@@ -350,7 +400,6 @@ async fn submit_bounded(
             if epoch != ticket.credential_epoch || ticket.credential_epoch <= 0 {
                 return Err(Unchanged::Conflict);
             }
-            let credential = &matched.credential;
             let written = sql::change_password(&mut tx, &lock, credential.id, &credential.password_hash, &hashed)
                 .await
                 .map_err(|_| Unchanged::Unavailable)?;
@@ -367,6 +416,27 @@ async fn submit_bounded(
             )
             .await
             .map_err(|_| Unchanged::Unavailable)?;
+            // The event before the ticket's take and the purges, which cannot roll back: a closed
+            // lane or the member limit spends nothing and ends nothing.
+            let listed = list_sessions(&state, &tx, &lock).await.ok_or(Unchanged::Unavailable)?;
+            let sessions = live(&listed);
+            let event = events::password_changed(
+                Actor::user(found.user_id),
+                found.user_id,
+                true,
+                false,
+                u32::try_from(sessions).unwrap_or(u32::MAX),
+            );
+            let event = attempt.stamp(event).build().map_err(|_| Unchanged::Unavailable)?;
+            let mut audit = Staged::new();
+            audit
+                .enqueue(&state.audit, &mut tx, event)
+                .await
+                .map_err(Unchanged::audit)?;
+            let actor = Acting::user(found.user_id);
+            links::stage_revoked(&state.audit, &mut tx, &mut audit, &actor, found.user_id)
+                .await
+                .map_err(Unchanged::audit)?;
             match state.kv.take(Bucket::Tickets, &key, read.revision).await {
                 Ok(()) => {}
                 Err(KvError::Conflict) => return Err(Unchanged::TicketUsed),
@@ -377,7 +447,9 @@ async fn submit_bounded(
                 .revoke(&state.outbox, &mut tx, &lock, Selector::User, Reason::PasswordChange)
                 .await
                 .map_err(|_| Unchanged::Unavailable)?;
-            let sessions = end_sessions(&state, &tx, &lock).await.ok_or(Unchanged::Unavailable)?;
+            purge_sessions(&state, &tx, &lock, listed)
+                .await
+                .ok_or(Unchanged::Unavailable)?;
             let db_now = sql::now(&mut tx).await.map_err(|_| Unchanged::Unavailable)?;
             // The new session under the same lock, after the purges and before the commit (review
             // finding 7): a later change or sweep ends it too.
@@ -385,7 +457,7 @@ async fn submit_bounded(
                 .await
                 .map_err(|_| Unchanged::Unavailable)?;
             let grants = revocations
-                .commit_with(&state.outbox, tx, vec![notice])
+                .commit_audited(&state.outbox, tx, vec![notice], audit, &state.audit)
                 .await
                 .map_err(|_| Unchanged::Unavailable)?;
             Ok((started, grants.len(), sessions))
@@ -396,9 +468,22 @@ async fn submit_bounded(
     .await;
     let (started, grants, sessions) = match changed {
         Ok(done) => done,
-        Err(Unchanged::Conflict) => return refuse("conflict", PASSWORD_CHANGED_MEANWHILE),
-        Err(Unchanged::Rules(broken)) => return refuse("rule", &broken.join("; ")),
+        Err(Unchanged::Conflict) => {
+            if !settled(decided, CONFLICT).await {
+                return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+            }
+            return refuse("conflict", PASSWORD_CHANGED_MEANWHILE);
+        }
+        Err(Unchanged::Rules(broken)) => {
+            if !settled(decided, POLICY).await {
+                return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+            }
+            return refuse("rule", &broken.join("; "));
+        }
         Err(Unchanged::TicketUsed) => return restart(),
+        Err(Unchanged::Limited(retry_after)) => {
+            return limited(state.pages.for_tenant(&ctx.tenant.name).unavailable(), retry_after);
+        }
         Err(Unchanged::Unavailable) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
     };
     sessions_ended(&ctx, found.user_id, sessions);
@@ -423,19 +508,43 @@ async fn submit_bounded(
     .await
 }
 
-/// Purges every session key of the locked user, the caller's included (spec p1/09b finding
-/// 13), under `tx`'s user lock. Answers how many live sessions ended; `None` when KV failed (the
-/// caller rolls back).
+/// Purges every session key of the locked user, for a path that writes no event naming the count
+/// first. Answers how many live sessions ended; `None` when KV failed (the caller rolls back).
 pub(crate) async fn end_sessions(state: &Identity, tx: &kn_db::TenantTx<'_>, lock: &sql::UserLock) -> Option<usize> {
-    let listed = session::list(&state.kv, tx.tenant().as_uuid(), lock.user(), state.clock.now())
+    let listed = list_sessions(state, tx, lock).await?;
+    let ended = live(&listed);
+    purge_sessions(state, tx, lock, listed).await?;
+    Some(ended)
+}
+
+/// The session keys of the locked user, the caller's included (spec p1/09b finding 13), under
+/// `tx`'s user lock. `None` when KV failed (the caller rolls back).
+pub(crate) async fn list_sessions(
+    state: &Identity,
+    tx: &kn_db::TenantTx<'_>,
+    lock: &sql::UserLock,
+) -> Option<Vec<session::Listed>> {
+    session::list(&state.kv, tx.tenant().as_uuid(), lock.user(), state.clock.now())
         .await
-        .ok()?;
-    let mut ended = 0;
+        .ok()
+}
+
+/// How many of `listed` are live sessions.
+pub(crate) fn live(listed: &[session::Listed]) -> usize {
+    listed.iter().filter(|entry| entry.value.is_some()).count()
+}
+
+/// Purges `listed` under `tx`'s user lock. `None` when KV failed (the caller rolls back).
+pub(crate) async fn purge_sessions(
+    state: &Identity,
+    tx: &kn_db::TenantTx<'_>,
+    lock: &sql::UserLock,
+    listed: Vec<session::Listed>,
+) -> Option<()> {
     for entry in listed {
         session::purge(&state.kv, tx, lock, &entry.key).await.ok()?;
-        ended += usize::from(entry.value.is_some());
     }
-    Some(ended)
+    Some(())
 }
 
 /// The `security` line and the metric of sessions a password change ended.

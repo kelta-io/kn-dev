@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use jiff::Timestamp;
+use kn_audit::receipts::{Lookup, LookupRequest, LookupResponse};
 use kn_config::{Live, Secret};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -15,7 +16,7 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 10] = [
+pub const ROUTES: [(&str, &str); 11] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -26,7 +27,11 @@ pub const ROUTES: [(&str, &str); 10] = [
     ("POST", security::AUTOMATIC_POLICY),
     ("POST", security::PASSWORD_POLICY),
     ("POST", security::CREATION_RECEIPTS),
+    ("POST", AUDIT_RECEIPTS),
 ];
+
+/// The audit receipt lookup (spec p2/11 → Durable transfer).
+pub const AUDIT_RECEIPTS: &str = "/internal/audit-receipts/lookup";
 
 /// A tenant of `/internal/tenants`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -205,6 +210,9 @@ pub trait CoreApi: Send + Sync + 'static {
     fn lookup<'a>(&'a self, tenant: Uuid, login: &'a str) -> BoxFuture<'a, Result<LoginMatch, CoreError>>;
     /// `POST /internal/users/{userId}/logins` `{tenantId}`.
     fn record_login(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// `POST /internal/audit-receipts/lookup`: which of these events core has stored, and its
+    /// storage states. Read-only, on the core timeout.
+    fn audit_receipts(&self, request: LookupRequest) -> BoxFuture<'_, Result<Lookup, CoreError>>;
 }
 
 /// Core over HTTP.
@@ -362,6 +370,16 @@ impl CoreApi for HttpCore {
                 .map(drop)
         })
     }
+
+    fn audit_receipts(&self, request: LookupRequest) -> BoxFuture<'_, Result<Lookup, CoreError>> {
+        Box::pin(async move {
+            let body = serde_json::to_value(&request).map_err(|e| CoreError::Unavailable(e.to_string()))?;
+            let bytes = self.post(AUDIT_RECEIPTS, body, AUDIT_RECEIPTS).await?;
+            let response: LookupResponse =
+                serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))?;
+            Ok(Lookup::from(response))
+        })
+    }
 }
 
 #[cfg(test)]
@@ -462,6 +480,12 @@ mod tests {
                 .await
                 .is_err()
         );
+        let lookup = LookupRequest {
+            tenant_id: t,
+            source: crate::audit::PRODUCER.to_owned(),
+            items: Vec::new(),
+        };
+        assert!(core.audit_receipts(lookup).await.is_err());
         let called: BTreeSet<(String, String)> = seen
             .lock()
             .unwrap()

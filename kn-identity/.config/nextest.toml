@@ -2,3 +2,7 @@
 [[profile.default.overrides]]
 filter = 'package(kn-identity) & test(=it::failure_timing_is_equal)'
 threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
+filter = 'package(kn-identity) & test(=it::failure_rate_is_equal)'
+threads-required = "num-test-threads"

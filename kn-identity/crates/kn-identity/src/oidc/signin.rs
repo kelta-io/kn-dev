@@ -7,6 +7,7 @@ use axum::response::{IntoResponse, Response};
 use jiff::Timestamp;
 use kn_config::Secret;
 use kn_db::{TenantScope, TenantTx};
+use kn_service::RequestId;
 use tokio::time::Instant;
 use url::Url;
 use uuid::Uuid;
@@ -14,9 +15,12 @@ use uuid::Uuid;
 use super::authorize::issue_code;
 use super::claims::Subject;
 use super::{Grant, Pending, pending_key};
+use crate::audit::Staged;
+use crate::audit::attempt::{self, Attempt, Decided, detach};
+use crate::audit::events;
+use crate::audit::outcome::{self, Failure, Purpose, Reason};
 use crate::core_client::{CoreError, LoginMatch};
 use crate::pages::{SignInForm, restart_location};
-use crate::password::pad_failure;
 use crate::session::{self, CookieSpec, CookieValue, Session};
 use crate::settings::Values;
 use crate::store::kv::{Bucket, KvError};
@@ -35,11 +39,14 @@ pub enum Checked<'a> {
     /// The password matched a credential flagged `force_change` (spec p1/09b → Forced change at
     /// sign-in): no session, no code and no token until the user changes it. Not a failure.
     MustChange(Box<LoginMatch>, i64),
-    /// Any failure: unknown login, no credential, locked, wrong password.
+    /// Any failure: unknown login, no credential, locked, wrong password. Answered at the floor,
+    /// after its outcome write committed.
     Failed,
-    /// The check could not run (core, the database, a full hashing queue): `503`, counted
-    /// nowhere.
+    /// The check could not run (core, the database, a full hashing queue, a closed lane, an outcome
+    /// write that failed or outran the floor): `503`.
     Unavailable,
+    /// A right password, over the member limit: `429` after the hash, nothing committed.
+    Limited(std::time::Duration),
 }
 
 /// A sign-in's proof (spec p1/09b, review finding 7): the open transaction that took the user
@@ -55,6 +62,8 @@ pub struct Proven<'a> {
     pub lock: UserLock,
     /// Its `now()` (a new session's `createdAt`, a grant's `iat`).
     pub db_now: Timestamp,
+    /// The `sign-in.succeeded` it wrote: the commit goes through [`Staged::commit`].
+    pub audit: Staged,
 }
 
 /// A credential whose password matched.
@@ -64,7 +73,23 @@ pub struct Matched {
     pub credential: sql::Credential,
     /// A new hash of current parameters, when the stored one is not.
     pub rehash: Option<Secret<String>>,
+    /// The attempt's lane decision, for a failure found after the match.
+    pub decided: Decided,
 }
+
+/// How a sign-in signs in: what its events name.
+#[derive(Clone, Copy, Debug)]
+pub struct SignInHow<'a> {
+    /// The client.
+    pub client_id: &'a str,
+    /// `sign-in.succeeded`'s `method`: [`PASSWORD`] or [`DIRECT_LOGIN`].
+    pub method: &'static str,
+}
+
+/// The sign-in form's `method`.
+pub const PASSWORD: &str = "password";
+/// Direct login's `method`.
+pub const DIRECT_LOGIN: &str = "direct-login";
 
 /// The outcome of [`check_credential`].
 #[derive(Debug)]
@@ -81,17 +106,20 @@ pub enum CredentialCheck {
 
 /// One check of `password` against the credential of `user` (`None`: an unknown login, which
 /// reads [`NO_USER`]). Every attempt reads one credential row and runs one argon2id and one
-/// bcrypt computation; a wrong password of a credential that is not locked is counted (R12)
-/// before this answers. A match writes nothing: the caller decides (sign-in resets the count and
-/// rehashes; a password change writes the new hash).
+/// bcrypt computation; a failed outcome then goes through the outcome write and answers at the
+/// floor (spec p2/11 → One answer for every failure). A match writes nothing: the caller decides
+/// (sign-in resets the count and rehashes; a password change writes the new hash).
 pub async fn check_credential(
-    state: &Identity,
+    attempt: &Attempt,
+    decided: Decided,
+    purpose: Purpose,
     scope: &TenantScope,
     values: &Values,
     user: Option<Uuid>,
     password: Secret<String>,
 ) -> CredentialCheck {
-    let deadline = Instant::now() + state.settings.platform().delivery().decision_deadline;
+    let state = attempt.state();
+    attempt.set_floor(values.min_failure());
     let credential = async {
         let mut tx = state.db.begin_tenant(scope).await.ok()?;
         let credential = sql::credential(&mut tx, user.unwrap_or(NO_USER)).await.ok()?;
@@ -103,7 +131,12 @@ pub async fn check_credential(
         return CredentialCheck::Unavailable;
     };
     let now = state.clock.now();
-    let usable = credential.filter(|c| !c.is_locked(now) && user.is_some());
+    let (usable, unusable): (Option<sql::Credential>, Option<Reason>) = match credential {
+        _ if user.is_none() => (None, Some(Reason::UnknownLogin)),
+        None => (None, Some(Reason::NoCredential)),
+        Some(c) if c.is_locked(now) => (None, Some(Reason::Locked)),
+        Some(c) => (Some(c), None),
+    };
     let stored = usable.as_ref().map(|c| Secret::new(c.password_hash.expose().clone()));
     let checked = match state
         .hasher
@@ -113,85 +146,44 @@ pub async fn check_credential(
         Ok(checked) => checked,
         Err(_) => return CredentialCheck::Busy,
     };
-    let Some(credential) = usable else {
-        return CredentialCheck::Failed;
+    attempt.add_queue_wait(checked.queue_wait);
+    let failure = match usable {
+        Some(credential) if checked.matched => {
+            return CredentialCheck::Matched(Box::new(Matched {
+                credential,
+                rehash: checked.rehash,
+                decided,
+            }));
+        }
+        Some(credential) => Failure::Wrong(Box::new(credential)),
+        None => Failure::Other(unusable.unwrap_or(Reason::UnknownLogin)),
     };
-    if checked.matched {
-        return CredentialCheck::Matched(Box::new(Matched {
-            credential,
-            rehash: checked.rehash,
-        }));
-    }
-    let counted = tokio::time::timeout_at(deadline, async {
-        // A lock notice needs current recipient/generation/protection facts. Resolve those
-        // outside B; no scarce transaction is held while Core answers.
-        let observed = state
-            .core
-            .security_subject(scope.id().as_uuid(), credential.user_id, deadline)
-            .await
-            .ok()?;
-        let mut tx = state.db.begin_tenant(scope).await.ok()?;
-        let lock = crate::delivery::fence::lock(&mut tx, credential.user_id, deadline)
-            .await
-            .ok()?;
-        let current = crate::delivery::fence::target(&mut tx, &lock, &observed, deadline)
-            .await
-            .ok()??;
-        if !current.active_password_user() {
-            return Some(());
-        }
-        let before = sql::credential_for_update(&mut tx, &lock).await.ok()??;
-        let now = sql::fresh_now(&mut tx).await.ok()?;
-        // A stale verification may not update a newer password's failure history. Repeated
-        // attempts during an existing lock do not create another committed transition.
-        if before.id != credential.id || before.password_hash != credential.password_hash || before.is_locked(now) {
-            return Some(());
-        }
-        let duration = values.lockout_duration().as_secs();
-        sql::count_failure(&mut tx, credential.id, values.lockout_threshold(), duration)
-            .await
-            .ok()?;
-        let after = sql::credential_for_update(&mut tx, &lock).await.ok()??;
-        let now = sql::fresh_now(&mut tx).await.ok()?;
-        if let Some(unlock_at) = after.locked_until.filter(|until| *until > now) {
-            let notice = crate::delivery::notices::enqueue(
-                state,
-                &mut tx,
-                &lock,
-                &current,
-                crate::delivery::notices::Transition::AccountLocked(unlock_at),
-            )
-            .await
-            .ok()?;
-            state.outbox.commit(tx, vec![notice]).await.ok()?;
-        } else {
-            tx.commit().await.ok()?;
-        }
-        Some(())
-    })
-    .await
-    .ok()
-    .flatten();
-    match counted {
-        Some(()) => CredentialCheck::Failed,
-        None => CredentialCheck::Unavailable,
+    if outcome::settle(attempt, decided, purpose, failure, values).await {
+        CredentialCheck::Failed
+    } else {
+        CredentialCheck::Unavailable
     }
 }
 
-/// The sign-in check of `login` and `password` in `ctx`'s tenant ([`check_credential`]). A
-/// match takes the user lock and re-reads the credential: a hash that changed since it was
-/// verified (a password change, a claim, another rehash) fails the attempt like a wrong password
-/// and counts nothing. Then the count is reset and the hash rehashed. A flagged credential
-/// commits that and answers [`Checked::MustChange`]; any other answers [`Checked::Ok`] with the
-/// transaction still open.
+/// The sign-in check of `login` and `password` in `ctx`'s tenant ([`check_credential`]). Step 2 of
+/// One answer for every failure comes first. A match takes the user lock and re-reads the
+/// credential: a hash that changed since it was verified (a password change, a claim, another
+/// rehash) fails the attempt and counts nothing. Then the count is reset, the hash rehashed and
+/// `sign-in.succeeded` enqueued. A flagged credential commits that and answers
+/// [`Checked::MustChange`]; any other answers [`Checked::Ok`] with the transaction still open.
 pub async fn check_password<'a>(
     state: &'a Identity,
+    attempt: &Attempt,
     ctx: &TenantCtx,
     values: &Values,
     login: &str,
     password: Secret<String>,
+    how: SignInHow<'_>,
 ) -> Checked<'a> {
     let Some(scope) = ctx.scope() else {
+        return Checked::Unavailable;
+    };
+    let Ok(decided) = attempt.decide() else {
         return Checked::Unavailable;
     };
     let found = match state.core.lookup(ctx.id(), login).await {
@@ -200,32 +192,52 @@ pub async fn check_password<'a>(
         Err(CoreError::Unavailable(_)) => return Checked::Unavailable,
     };
     let user = found.as_ref().map(|m| m.user_id);
-    let matched = match check_credential(state, &scope, values, user, password).await {
+    let purpose = Purpose::SignIn {
+        login: login.to_owned(),
+        user,
+        client_id: Some(how.client_id.to_owned()),
+    };
+    let matched = match check_credential(attempt, decided, purpose.clone(), &scope, values, user, password).await {
         CredentialCheck::Matched(matched) => matched,
         CredentialCheck::Failed => return Checked::Failed,
         CredentialCheck::Busy | CredentialCheck::Unavailable => return Checked::Unavailable,
     };
     let Some(found) = found else {
-        return Checked::Failed;
+        return Checked::Unavailable;
     };
-    let verified = &matched.credential;
+    let Matched {
+        credential: verified,
+        rehash,
+        decided,
+    } = *matched;
     let Ok(mut tx) = state.db.begin_tenant(&scope).await else {
         return Checked::Unavailable;
     };
     let Ok(lock) = sql::lock_user(&mut tx, found.user_id).await else {
         return Checked::Unavailable;
     };
+    let stale = |reason| async move {
+        if outcome::settle(attempt, decided, purpose, Failure::Other(reason), values).await {
+            Checked::Failed
+        } else {
+            Checked::Unavailable
+        }
+    };
     let current = match sql::credential_for_update(&mut tx, &lock).await {
         Ok(Some(current)) => current,
-        Ok(None) => return Checked::Failed,
+        Ok(None) => {
+            drop(tx);
+            return stale(Reason::NoCredential).await;
+        }
         Err(_) => return Checked::Unavailable,
     };
     if current.id != verified.id || current.password_hash.expose() != verified.password_hash.expose() {
-        return Checked::Failed;
+        drop(tx);
+        return stale(Reason::StaleCredential).await;
     }
     let written = async {
         sql::reset_failures(&mut tx, current.id).await.ok()?;
-        if let Some(new) = &matched.rehash {
+        if let Some(new) = &rehash {
             sql::rehash(&mut tx, current.id, &current.password_hash, new)
                 .await
                 .ok()?;
@@ -236,16 +248,37 @@ pub async fn check_password<'a>(
     let Some(db_now) = written else {
         return Checked::Unavailable;
     };
+    // Direct login answers 403 to a flagged credential: it signed nobody in.
+    let mut audit = Staged::new();
+    if !current.force_change || how.method != DIRECT_LOGIN {
+        let event = events::sign_in_succeeded(found.user_id, how.client_id, how.method, current.force_change);
+        let Ok(event) = attempt.stamp(event).build() else {
+            return Checked::Unavailable;
+        };
+        match audit.enqueue(&state.audit, &mut tx, event).await {
+            Ok(()) => {}
+            Err(kn_audit::AuditError::MemberLimited { retry_after }) => return Checked::Limited(retry_after),
+            Err(_) => return Checked::Unavailable,
+        }
+    }
     if current.force_change {
         let Ok(epoch) = crate::delivery::store::credential_epoch(&mut tx, &lock).await else {
             return Checked::Unavailable;
         };
-        return match tx.commit().await {
+        return match audit.commit(&state.audit, tx).await {
             Ok(()) => Checked::MustChange(Box::new(found), epoch),
             Err(_) => Checked::Unavailable,
         };
     }
-    Checked::Ok(Box::new(found), Box::new(Proven { tx, lock, db_now }))
+    Checked::Ok(
+        Box::new(found),
+        Box::new(Proven {
+            tx,
+            lock,
+            db_now,
+            audit,
+        }),
+    )
 }
 
 /// The token subject of a lookup match.
@@ -342,12 +375,13 @@ pub async fn page(
     response
 }
 
-/// `POST I/login`.
+/// `POST I/login`: one attempt, detached from the request.
 pub async fn submit(
     State(state): State<AppState>,
     Path(slug): Path<String>,
     method: Method,
     uri: Uri,
+    request_id: RequestId,
     headers: HeaderMap,
     body: String,
 ) -> Response {
@@ -356,6 +390,28 @@ pub async fn submit(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
+    let tenant_name = ctx.tenant.name.clone();
+    let task = state.clone();
+    detach(
+        &state,
+        started,
+        &request_id,
+        || state.pages.for_tenant(&tenant_name).unavailable(),
+        move |attempt| submit_attempt(task, attempt, ctx, headers, body),
+    )
+    .await
+}
+
+async fn submit_attempt(
+    state: AppState,
+    attempt: Attempt,
+    ctx: TenantCtx,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    if !attempt.admit(&ctx, &headers).await {
+        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+    }
     let form = pairs(&body);
     let field = |name: &str| single(&form, name).ok().flatten().unwrap_or_default().to_owned();
     let (auth_request, authorize_url) = (field("auth_request"), field("authorize_url"));
@@ -400,11 +456,17 @@ pub async fn submit(
     }
     let password = Secret::new(field("password"));
     let login = field("username");
-    let checked = check_password(&state, &ctx, &tenant_values, &login, password).await;
+    let how = SignInHow {
+        client_id: &pending.value.grant.client_id,
+        method: PASSWORD,
+    };
+    let checked = check_password(&state, &attempt, &ctx, &tenant_values, &login, password, how).await;
     let (found, proven, credential_epoch) = match checked {
         Checked::Unavailable => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Checked::Limited(retry_after) => {
+            return attempt::limited(state.pages.for_tenant(&ctx.tenant.name).unavailable(), retry_after);
+        }
         Checked::Failed => {
-            pad_failure(started, tenant_values.min_failure()).await;
             let action = ctx.path("/login");
             let form = SignInForm {
                 action: &action,
@@ -435,11 +497,16 @@ pub async fn submit(
     }
     match proven {
         Some(proven) => {
-            let Proven { tx, lock, db_now } = *proven;
+            let Proven {
+                tx,
+                lock,
+                db_now,
+                audit,
+            } = *proven;
             let Ok(started) = start_session(&state, &ctx, &tenant_values, &found, &tx, &lock, db_now).await else {
                 return state.pages.for_tenant(&ctx.tenant.name).unavailable();
             };
-            if tx.commit().await.is_err() {
+            if audit.commit(&state.audit, tx).await.is_err() {
                 return state.pages.for_tenant(&ctx.tenant.name).unavailable();
             }
             finish_sign_in(

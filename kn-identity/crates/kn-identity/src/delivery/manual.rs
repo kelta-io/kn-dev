@@ -5,6 +5,8 @@ use super::{
     crypto::Purpose,
     fence, store,
 };
+use crate::audit::Staged;
+use crate::audit::links::{self, Acting};
 use crate::{
     claim::{Minted, Minter},
     core_client::security::{self, Action, AdmissionRequest, Resource},
@@ -136,7 +138,12 @@ async fn run(
         )
         .await
         .map_err(|_| Failure::Unavailable)?;
-        tx.commit().await.map_err(|_| Failure::Unavailable)?;
+        let mut audit = Staged::new();
+        let acting = Acting::caller(tenant, actor);
+        links::stage_minted(&state.audit, &mut tx, &mut audit, &acting, target.user, id, expires_at)
+            .await
+            .map_err(|_| Failure::Unavailable)?;
+        audit.commit(&state.audit, tx).await.map_err(|_| Failure::Unavailable)?;
         for old in revoked {
             crate::claim::audit(
                 "claim_link.revoked",

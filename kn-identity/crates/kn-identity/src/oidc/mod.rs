@@ -263,12 +263,19 @@ mod tests {
         h.core.set_failing(true);
         let ctx = h.ctx(tenant, "acme");
         let values = h.state.settings.platform();
+        let attempt = crate::audit::attempt::admitted(&h.state, &ctx).await;
+        let how = crate::oidc::signin::SignInHow {
+            client_id: "kelta-platform",
+            method: crate::oidc::signin::PASSWORD,
+        };
         let checked = crate::oidc::signin::check_password(
             &h.state,
+            &attempt,
             &ctx,
             &values,
             "ada@example.test",
             kn_config::Secret::new("whatever it is 123".to_owned()),
+            how,
         )
         .await;
         assert!(matches!(checked, crate::oidc::signin::Checked::Unavailable));

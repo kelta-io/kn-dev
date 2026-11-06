@@ -13,12 +13,13 @@ use kn_config::Secret;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::audit::{Staged, events};
 use crate::clients::Client;
 use crate::config::IssuerBase;
 use crate::core_client::{CoreError, LoginMatch};
 use crate::oidc::claims::{Issue, Issued, Subject, issue};
 use crate::oidc::token::TokenError;
-use crate::session::read_cookie;
+use crate::session::{self, read_cookie};
 use crate::settings::Values;
 use crate::store::revoke::{Reason, Revocations, RevokeError, Selector};
 use crate::store::sql::{self, NextGeneration, RefreshRow};
@@ -355,19 +356,7 @@ async fn run(
     }
     if locked.rotated_at.is_some() {
         // A concurrent rotation won: this is a reuse.
-        let mut revocations = Revocations::new();
-        revocations
-            .revoke(
-                &state.outbox,
-                &mut tx,
-                &lock,
-                Selector::Grant(grant.id),
-                Reason::RefreshReuse,
-            )
-            .await
-            .map_err(|_| unavailable())?;
-        revocations.commit(&state.outbox, tx).await.map_err(|_| unavailable())?;
-        log_reuse(ctx, &locked);
+        reuse_locked(state, ctx, &locked, tx, lock).await?;
         return Err(Refused::Error {
             error: TokenError::BadRequest("invalid_grant", DEAD_TOKEN),
             outcome: "reuse",
@@ -471,15 +460,77 @@ async fn current_subject(
 }
 
 /// Reuse of a spent token (C1): revoke the grant and say so.
+/// The catalog name of the reuse event.
+const TOKEN_REUSE: &str = "token.reuse-detected";
+
 async fn reuse(state: &Identity, ctx: &TenantCtx, row: &RefreshRow) -> Result<(), Refused> {
-    revoke(
-        state,
-        ctx,
-        row.grant.user_id,
-        Selector::Grant(row.grant.id),
-        Reason::RefreshReuse,
+    let scope = ctx.scope().ok_or_else(unavailable)?;
+    let mut tx = state.db.begin_tenant(&scope).await.map_err(|_| unavailable())?;
+    let lock = sql::lock_user(&mut tx, row.grant.user_id)
+        .await
+        .map_err(|_| unavailable())?;
+    reuse_locked(state, ctx, row, tx, lock).await
+}
+
+/// Reuse under the user lock, in one transaction (spec p1/09b step 6, p2/11 C19): revoke every grant
+/// bound to the grant's session, or the grant alone without one; enqueue; purge the session;
+/// commit. If the revoke found no live grant a concurrent presentation won, and this one writes
+/// no event and no line. The purge cannot roll back, so it follows the lane check. Any failure
+/// answers `503` with the grant live, and the next presentation of the spent token retries.
+async fn reuse_locked(
+    state: &Identity,
+    ctx: &TenantCtx,
+    row: &RefreshRow,
+    mut tx: kn_db::TenantTx<'_>,
+    lock: sql::UserLock,
+) -> Result<(), Refused> {
+    let grant = &row.grant;
+    let selector = grant.session_sid.map_or(Selector::Grant(grant.id), Selector::Session);
+    let mut revocations = Revocations::new();
+    let revoked = revocations
+        .revoke(&state.outbox, &mut tx, &lock, selector, Reason::RefreshReuse)
+        .await
+        .map_err(|_| unavailable())?;
+    if revoked == 0 {
+        tx.rollback().await.map_err(|_| unavailable())?;
+        return Ok(());
+    }
+    // A closed lane counts and logs in `enqueue`; every other failure of the action does so here.
+    let refused = || {
+        state.audit.capacity().containment_refused(ctx.id(), TOKEN_REUSE);
+        unavailable()
+    };
+    let event = events::token_reuse(
+        grant.user_id,
+        grant.id,
+        &grant.client_id,
+        u32::try_from(revoked).unwrap_or(u32::MAX),
     )
-    .await?;
+    .client(Some(kn_audit::Client::new(ctx.assertion.client_ip, None)))
+    .build()
+    .map_err(|_| refused())?;
+    let mut audit = Staged::new();
+    match audit.enqueue(&state.audit, &mut tx, event).await {
+        Ok(()) => {}
+        Err(kn_audit::AuditError::LaneClosed(_)) => return Err(unavailable()),
+        Err(_) => return Err(refused()),
+    }
+    if let Some(sid) = grant.session_sid {
+        let listed = session::list(&state.kv, ctx.id(), grant.user_id, state.clock.now())
+            .await
+            .map_err(|_| refused())?;
+        for entry in listed {
+            if entry.value.as_ref().is_some_and(|session| session.public_sid == sid) {
+                session::purge(&state.kv, &tx, &lock, &entry.key)
+                    .await
+                    .map_err(|_| refused())?;
+            }
+        }
+    }
+    revocations
+        .commit_audited(&state.outbox, tx, Vec::new(), audit, &state.audit)
+        .await
+        .map_err(|_| refused())?;
     log_reuse(ctx, row);
     Ok(())
 }

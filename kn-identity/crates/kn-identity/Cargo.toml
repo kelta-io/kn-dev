@@ -34,6 +34,7 @@ futures.workspace = true
 http.workspace = true
 jiff.workspace = true
 lettre.workspace = true
+kn-audit.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
 kn-jsonapi.workspace = true
@@ -61,6 +62,7 @@ core-events.workspace = true
 core-outbox.workspace = true
 insta.workspace = true
 kn-core.workspace = true
+kn-audit = { workspace = true, features = ["testing"] }
 kn-db = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }

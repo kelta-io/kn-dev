@@ -86,7 +86,9 @@ The effect (`logout::end`) is one `TenantTx` under the user lock of the hint's `
 - revoke `Selector::Session(sid)` (`sign-out`) for the hint's `sid` and each ended session's
   `sid`;
 - purge the keys, commit;
-- log `security` `end_session.completed` (tenant, user, client, `sid`s, grants), never the hint.
+- log `security` `end_session.completed` (tenant, user, client, `sid`s, grants), never the hint;
+  `session.ended` goes on the audit queue before the purge, only when something ended
+  (spec p2/11; a replayed hint emits nothing).
 
 A purge or commit failure answers `503` "Sign-out did not finish. Try again." with
 `Retry-After: 1`. Success is a `302` to the URI (plus `state`), or the `200` "Signed out —

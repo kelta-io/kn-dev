@@ -37,9 +37,11 @@ use core_metadata::{Actor, Pipeline};
 use core_outbox::Emitter;
 use core_tenancy::provision::normalize_slug;
 use core_tenancy::{NewTenant, ProvisionError, Provisioner, TenantRegistry};
+use kn_audit::AuditQueue;
 use kn_config::{ConfigError, ConfigErrors, Database, DatabaseBootstrap, Secret, ServiceVars, Telemetry};
 use kn_db::migrate::check_schema;
 use kn_db::{Db, DbOptions, PlatformTx, TenantId, TenantTx};
+use kn_identity::audit::{self, Staged, events};
 use kn_identity::claim::{self, MintError, Minter};
 use kn_identity::config::{
     self as identity_config, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_PASSWORD, BOOTSTRAP_TENANT_NAME,
@@ -523,6 +525,10 @@ async fn first_access(
     admin: &Admin,
 ) -> Result<Access, BootstrapError> {
     let scope = store::scope(tenant);
+    // A one-shot command: its rows wait for the serving processes' audit relays.
+    let queue = store::audit_queue(audit::capacity_view());
+    queue.outbox().load(db).await.map_err(failed("audit queue"))?;
+    let mut staged = Staged::new();
     let mut tx = db.begin_tenant(&scope).await.map_err(failed("database"))?;
     tx.security_metadata_shared(tenant)
         .await
@@ -552,9 +558,11 @@ async fn first_access(
                 Some(RESET_REASON),
             );
         }
-        let url = mint_link(&mut tx, values, config, slug, admin).await?;
+        let url = mint_link(&mut tx, values, config, slug, admin, &queue, &mut staged).await?;
+        let reset = events::credential_reset(admin.id).build().map_err(failed("audit"))?;
+        staged.enqueue(&queue, &mut tx, reset).await.map_err(failed("audit"))?;
         file.write(&url)?;
-        tx.commit().await.map_err(failed("commit"))?;
+        staged.commit(&queue, tx).await.map_err(failed("commit"))?;
         file.keep();
         security("bootstrap.credential_reset", slug, &admin.email);
         return Ok(Access::CredentialReset);
@@ -592,15 +600,22 @@ async fn first_access(
         sql::insert_credential(&mut tx, admin.id, &hash, true)
             .await
             .map_err(failed("credential"))?;
-        tx.commit().await.map_err(failed("commit"))?;
+        let changed = events::password_changed(kn_audit::Actor::operator(), admin.id, false, true, 0)
+            .build()
+            .map_err(failed("audit"))?;
+        staged
+            .enqueue(&queue, &mut tx, changed)
+            .await
+            .map_err(failed("audit"))?;
+        staged.commit(&queue, tx).await.map_err(failed("commit"))?;
         security("bootstrap.credential_set", slug, &admin.email);
         return Ok(Access::PasswordSet);
     }
     if let Some(path) = &args.claim_link_out {
         let mut file = OutFile::create(path)?;
-        let url = mint_link(&mut tx, values, config, slug, admin).await?;
+        let url = mint_link(&mut tx, values, config, slug, admin, &queue, &mut staged).await?;
         file.write(&url)?;
-        tx.commit().await.map_err(failed("commit"))?;
+        staged.commit(&queue, tx).await.map_err(failed("commit"))?;
         file.keep();
         security("bootstrap.claim_link_minted", slug, &admin.email);
         return Ok(Access::LinkWritten);
@@ -617,6 +632,8 @@ async fn mint_link(
     config: &Config,
     slug: &str,
     admin: &Admin,
+    queue: &AuditQueue,
+    staged: &mut Staged,
 ) -> Result<Secret<String>, BootstrapError> {
     let now = sql::fresh_now(tx).await.map_err(failed("clock"))?;
     let expires_at = now + values.bootstrap_link_ttl();
@@ -624,7 +641,7 @@ async fn mint_link(
         caller: None,
         platform_admin: true,
     };
-    match claim::mint(tx, admin.id, &admin.email, expires_at, minter).await {
+    match claim::mint(tx, admin.id, &admin.email, expires_at, minter, queue, staged).await {
         Ok(minted) => Ok(claim::url(&config.issuer.tenant_issuer(slug), &minted.token)),
         Err(MintError::Conflict) => Err(BootstrapError::MintConflict),
         Err(MintError::CredentialExists) => Err(BootstrapError::Failed("the admin has a credential".into())),

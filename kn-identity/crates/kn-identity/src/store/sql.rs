@@ -502,6 +502,45 @@ pub async fn revoke_link(tx: &mut TenantTx<'_>, link: Uuid, reason: &str) -> Res
     .map(drop)
 }
 
+/// A link a redeem cannot use, with why: `open_link` answers nothing for these, as for an unknown
+/// token, so `claim-link.redeem-failed` asks here (spec p2/11 → One answer for every failure).
+#[derive(Debug, Clone, Copy)]
+pub struct FailedLink {
+    /// The link.
+    pub id: Uuid,
+    /// Its user.
+    pub user_id: Uuid,
+    /// `redeemed`, `revoked` or `expired`.
+    pub reason: &'static str,
+}
+
+/// The link of `hash` in any state, `None` for an unknown token. A link still open was refused
+/// on its subject, so it reads as `expired`: that is the page the caller saw.
+pub async fn failed_link(tx: &mut TenantTx<'_>, hash: &Secret<[u8; 32]>) -> Result<Option<FailedLink>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let row = sqlx::query(
+        "SELECT id, user_id, redeemed_at IS NOT NULL, revoked_at IS NOT NULL FROM identity.claim_link \
+         WHERE tenant_id = $1 AND token_hash = $2",
+    )
+    .bind(tenant)
+    .bind(&hash.expose()[..])
+    .fetch_optional(tx.conn())
+    .await?;
+    row.map(|row| {
+        let (redeemed, revoked): (bool, bool) = (row.try_get(2)?, row.try_get(3)?);
+        Ok(FailedLink {
+            id: row.try_get(0)?,
+            user_id: row.try_get(1)?,
+            reason: match (redeemed, revoked) {
+                (true, _) => "redeemed",
+                (_, true) => "revoked",
+                _ => "expired",
+            },
+        })
+    })
+    .transpose()
+}
+
 /// Marks a link redeemed.
 pub async fn redeem_link(tx: &mut TenantTx<'_>, link: Uuid) -> Result<bool, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();

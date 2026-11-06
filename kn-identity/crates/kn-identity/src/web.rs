@@ -52,6 +52,12 @@ pub struct Identity {
     pub db: Db,
     /// kn-identity's own outbox (schema `identity`): the revocation markers (spec p1/09b).
     pub outbox: Outbox,
+    /// kn-identity's audit queue (schema `identity_audit_queue`) and its capacity view (spec p2/11).
+    pub audit: kn_audit::AuditQueue,
+    /// Pre-authentication admission (spec p2/11).
+    pub admission: Arc<dyn crate::audit::admission::PreAuthAdmission>,
+    /// The detached attempts and their outcome writes, joined at shutdown.
+    pub attempts: tokio_util::task::TaskTracker,
     /// The hashing pool.
     pub hasher: Hasher,
     /// The `Kn-Assertion` verifier (audience [`crate::AUDIENCE`]).

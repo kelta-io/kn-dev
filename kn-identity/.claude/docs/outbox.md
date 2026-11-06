@@ -19,6 +19,9 @@ Only the tenant queue is used: every marker is enqueued in the revoking `TenantT
 are `check_catalog` exceptions (`kn_outbox::testing::catalog_exceptions_in`), as core's are.
 kn-identity writes no core table and has no access to core's outbox.
 
+The audit queue is a second set of these tables in schema `identity_audit_queue` (`audit.md`), so
+a full `KN_AUDIT` stream cannot hold a revocation marker back.
+
 `store::outbox()` is `Outbox::in_schema(outbox_schema())`, with `outbox_schema()` =
 `QueueSchema::named("identity")`. Every kn-outbox statement on it (enqueue, commit, the relay,
 `dead`, `testing`) reads and writes `identity.*` (kn-outbox X3). Core's outbox is

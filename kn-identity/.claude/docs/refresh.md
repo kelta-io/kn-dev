@@ -57,8 +57,11 @@ The steps run in this order; the code numbers them.
 5. **Another client's token** is dead and revokes nothing (`refresh.client_mismatch`,
    finding 9).
 6. **Revoked grant:** dead (`refresh.revoked_grant_presented`). **Spent token** (`rotated_at`
-   set): reuse. The grant is revoked (`refresh-reuse`) in a transaction of its own under the user
-   lock, WARN `refresh.reuse_detected`, then dead (C1). **Expired** token or family: dead.
+   set): reuse. The grant's session ends and every grant bound to it is revoked (`refresh-reuse`)
+   in a transaction of its own under the user lock, with `token.reuse-detected` on the audit queue
+   (spec p2/11 C19; `audit.md`), WARN `refresh.reuse_detected`, then dead (C1). A revoke that finds
+   nothing live writes no event; a closed `containment` lane or a failed purge answers `503` and
+   keeps the grant, so the spent token retries. **Expired** token or family: dead.
 7. **Scope:** an optional `scope` must be a non-empty subset of the grant's, or `400`
    `invalid_scope` (R15). The new tokens carry the asked scope; the grant keeps its own.
 8. **The user check** against core, with no database lock held (C4):

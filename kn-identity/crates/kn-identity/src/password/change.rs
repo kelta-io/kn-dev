@@ -20,18 +20,23 @@
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use kn_audit::Actor;
 use kn_config::Secret;
 use kn_jsonapi::{ErrorObject, Resource, Source};
 use kn_service::RequestId;
 use serde_json::Value;
 use tokio::time::Instant;
 
+use crate::audit::attempt::{Attempt, Refusal, detach, limited};
+use crate::audit::links::{self, Acting};
+use crate::audit::outcome::{CONFLICT, POLICY, Purpose, settle_change};
+use crate::audit::{Staged, events};
 use crate::core_client::CoreError;
-use crate::oidc::signin::{CredentialCheck, check_credential};
+use crate::oidc::signin::{CredentialCheck, Matched, check_credential};
 use crate::oidc::userinfo::{bearer_of, verify_bearer};
 use crate::pages::{CURRENT_PASSWORD_INCORRECT, PASSWORD_CHANGED_MEANWHILE, PASSWORD_REUSED, security_headers};
-use crate::password::forced::{end_sessions, refused, sessions_ended};
-use crate::password::{pad_failure, policy};
+use crate::password::forced::{list_sessions, live, purge_sessions, refused, sessions_ended};
+use crate::password::policy;
 use crate::store::revoke::{Reason, Revocations, Selector};
 use crate::store::sql::{self, LiveGrant};
 use crate::web::{
@@ -112,6 +117,16 @@ impl Answers<'_> {
             HeaderValue::from_static(r#"Bearer error="invalid_token""#),
         );
         response
+    }
+
+    /// The member limit (spec p2/11 → Member limit).
+    fn limited(&self, retry_after: std::time::Duration) -> Response {
+        let error = ErrorObject::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "AUDIT_LIMIT_EXCEEDED",
+            "Too many audited actions: try again later",
+        );
+        limited(self.one(error), retry_after)
     }
 
     fn unavailable(&self, retry: bool) -> Response {
@@ -213,8 +228,19 @@ enum Unchanged {
     /// The new password breaks a rule that needs the user's own email or name, known only
     /// under the lock: `400`, like every other rule.
     Rules(Vec<String>),
-    /// The database, the outbox or KV failed.
+    /// The member limit: `429`.
+    Limited(std::time::Duration),
+    /// The database, the outbox, KV or the audit lane failed.
     Unavailable,
+}
+
+impl Unchanged {
+    fn audit(error: kn_audit::AuditError) -> Self {
+        match error {
+            kn_audit::AuditError::MemberLimited { retry_after } => Self::Limited(retry_after),
+            _ => Self::Unavailable,
+        }
+    }
 }
 
 /// `POST I/auth/password/change`.
@@ -236,7 +262,26 @@ pub async fn change(
         request_id: &request_id,
         path: uri.path(),
     };
-    let mut response = run(&state, &ctx, &headers, body, &answers, started).await;
+    let (task, id, path, task_headers) = (
+        state.clone(),
+        request_id.clone(),
+        uri.path().to_owned(),
+        headers.clone(),
+    );
+    let mut response = detach(
+        &state,
+        started,
+        &request_id,
+        || answers.unavailable(false),
+        move |attempt| async move {
+            let answers = Answers {
+                request_id: &id,
+                path: &path,
+            };
+            run(&task, attempt, &ctx, &task_headers, body, &answers, started).await
+        },
+    )
+    .await;
     security_headers(response.headers_mut());
     cors(
         &headers,
@@ -249,6 +294,7 @@ pub async fn change(
 
 async fn run(
     state: &Identity,
+    attempt: Attempt,
     ctx: &TenantCtx,
     headers: &HeaderMap,
     body: String,
@@ -258,7 +304,7 @@ async fn run(
     let deadline = started + state.settings.platform().delivery().decision_deadline;
     tokio::time::timeout_at(
         deadline,
-        run_bounded(state, ctx, headers, body, answers, started, deadline),
+        run_bounded(state, &attempt, ctx, headers, body, answers, deadline),
     )
     .await
     .unwrap_or_else(|_| answers.unavailable(false))
@@ -266,11 +312,11 @@ async fn run(
 
 async fn run_bounded(
     state: &Identity,
+    attempt: &Attempt,
     ctx: &TenantCtx,
     headers: &HeaderMap,
     body: String,
     answers: &Answers<'_>,
-    started: Instant,
     deadline: Instant,
 ) -> Response {
     let caller = match authenticate(state, ctx, headers).await {
@@ -287,6 +333,15 @@ async fn run_bounded(
     let (Some(tenant_id), Some(scope)) = (ctx.tenant_id(), ctx.scope()) else {
         return answers.unavailable(false);
     };
+    // A caller is authenticated by now, so a refused one holds no permit (spec p2/11 → Scope).
+    if !attempt.admit(ctx, headers).await {
+        return answers.unavailable(true);
+    }
+    let decided = match attempt.decide_member(caller.user) {
+        Ok(decided) => decided,
+        Err(Refusal::Closed) => return answers.unavailable(true),
+        Err(Refusal::Limited(retry_after)) => return answers.limited(retry_after),
+    };
     let Ok(values) = state.settings.tenant(tenant_id).await else {
         return answers.unavailable(false);
     };
@@ -302,11 +357,12 @@ async fn run_bounded(
         Err(_) => return answers.unavailable(false),
     };
     let reused = new.expose() == current.expose();
-    let matched = match check_credential(state, &scope, &values, Some(caller.user), current).await {
+    let purpose = Purpose::Change { user: caller.user };
+    let checked = check_credential(attempt, decided, purpose, &scope, &values, Some(caller.user), current).await;
+    let matched = match checked {
         CredentialCheck::Matched(matched) => matched,
         CredentialCheck::Failed => {
             refused(ctx, caller.user, "current-password");
-            pad_failure(started, values.min_failure()).await;
             return answers.one(
                 ErrorObject::new(
                     StatusCode::BAD_REQUEST,
@@ -320,13 +376,22 @@ async fn run_bounded(
         CredentialCheck::Busy => return answers.unavailable(true),
         CredentialCheck::Unavailable => return answers.unavailable(false),
     };
+    let Matched {
+        credential, decided, ..
+    } = *matched;
     if reused {
         refused(ctx, caller.user, "reused");
+        if !settle_change(attempt, decided, caller.user, POLICY).await {
+            return answers.unavailable(false);
+        }
         return answers.validation(&[PASSWORD_REUSED.to_owned()]);
     }
     let violations = policy::violations(&admitted.rules(), new.expose(), "", "");
     if !violations.is_empty() {
         refused(ctx, caller.user, "rule");
+        if !settle_change(attempt, decided, caller.user, POLICY).await {
+            return answers.unavailable(false);
+        }
         return answers.validation(&violations);
     }
     let hashed = match state
@@ -385,7 +450,6 @@ async fn run_bounded(
             {
                 return Err(Unchanged::Unauthorized);
             }
-            let credential = &matched.credential;
             let written = sql::change_password(&mut tx, &lock, credential.id, &credential.password_hash, &hashed)
                 .await
                 .map_err(|_| Unchanged::Unavailable)?;
@@ -413,9 +477,32 @@ async fn run_bounded(
                 )
                 .await
                 .map_err(|_| Unchanged::Unavailable)?;
-            let sessions = end_sessions(state, &tx, &lock).await.ok_or(Unchanged::Unavailable)?;
+            // The event before the purge, which cannot roll back: a closed lane or the member limit
+            // ends nothing.
+            let listed = list_sessions(state, &tx, &lock).await.ok_or(Unchanged::Unavailable)?;
+            let sessions = live(&listed);
+            let event = events::password_changed(
+                Actor::user(caller.user),
+                caller.user,
+                false,
+                false,
+                u32::try_from(sessions).unwrap_or(u32::MAX),
+            );
+            let event = attempt.stamp(event).build().map_err(|_| Unchanged::Unavailable)?;
+            let mut audit = Staged::new();
+            audit
+                .enqueue(&state.audit, &mut tx, event)
+                .await
+                .map_err(Unchanged::audit)?;
+            let actor = Acting::user(caller.user);
+            links::stage_revoked(&state.audit, &mut tx, &mut audit, &actor, caller.user)
+                .await
+                .map_err(Unchanged::audit)?;
+            purge_sessions(state, &tx, &lock, listed)
+                .await
+                .ok_or(Unchanged::Unavailable)?;
             let grants = revocations
-                .commit_with(&state.outbox, tx, vec![notice])
+                .commit_audited(&state.outbox, tx, vec![notice], audit, &state.audit)
                 .await
                 .map_err(|_| Unchanged::Unavailable)?;
             Ok((grants.len(), sessions))
@@ -427,8 +514,12 @@ async fn run_bounded(
     let (grants, sessions) = match changed {
         Ok(done) => done,
         Err(Unchanged::Unauthorized) => return answers.unauthorized(),
+        Err(Unchanged::Limited(retry_after)) => return answers.limited(retry_after),
         Err(Unchanged::Conflict) => {
             refused(ctx, caller.user, "conflict");
+            if !settle_change(attempt, decided, caller.user, CONFLICT).await {
+                return answers.unavailable(false);
+            }
             return answers.one(ErrorObject::new(
                 StatusCode::CONFLICT,
                 "CONFLICT",
@@ -437,6 +528,9 @@ async fn run_bounded(
         }
         Err(Unchanged::Rules(broken)) => {
             refused(ctx, caller.user, "rule");
+            if !settle_change(attempt, decided, caller.user, POLICY).await {
+                return answers.unavailable(false);
+            }
             return answers.validation(&broken);
         }
         Err(Unchanged::Unavailable) => return answers.unavailable(false),

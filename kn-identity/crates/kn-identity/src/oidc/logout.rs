@@ -35,6 +35,7 @@ use uuid::Uuid;
 use super::authorize::redirect_with;
 use super::refresh::RefreshCookie;
 use super::signin::origin_of;
+use crate::audit::{Staged, events};
 use crate::clients;
 use crate::keys::Typ;
 use crate::pages::{SignOutForm, security_headers};
@@ -296,13 +297,32 @@ pub async fn end(
             .await
             .map_err(|e| e.to_string())?;
     }
+    // Only a sign-out that ended something is one: a replayed hint emits nothing. The event comes
+    // before the purge, which cannot roll back.
+    let mut audit = Staged::new();
+    let revoked = revocations.grants().len();
+    if sessions > 0 || revoked > 0 {
+        let event = events::session_ended(
+            request.user,
+            request.client_id.as_deref(),
+            u32::try_from(sessions).unwrap_or(u32::MAX),
+            u32::try_from(revoked).unwrap_or(u32::MAX),
+        )
+        .client(Some(kn_audit::Client::new(ctx.assertion.client_ip, None)))
+        .build()
+        .map_err(|e| e.to_string())?;
+        audit
+            .enqueue(&state.audit, &mut tx, event)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     for key in &keys {
         session::purge(&state.kv, &tx, &lock, key)
             .await
             .map_err(|e| e.to_string())?;
     }
     let grants = revocations
-        .commit(&state.outbox, tx)
+        .commit_audited(&state.outbox, tx, Vec::new(), audit, &state.audit)
         .await
         .map_err(|e| e.to_string())?
         .len();

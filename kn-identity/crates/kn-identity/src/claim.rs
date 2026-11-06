@@ -19,6 +19,10 @@ use kn_service::RequestId;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::audit::Staged;
+use crate::audit::attempt::{Attempt, detach};
+use crate::audit::links::{self, Acting};
+use crate::audit::outcome::{Refused, settle_redeem};
 use crate::core_client::{CoreError, Principal};
 use crate::pages::security_headers;
 use crate::store::sql;
@@ -130,6 +134,8 @@ pub async fn mint(
     login: &str,
     expires_at: Timestamp,
     minter: Minter,
+    queue: &kn_audit::AuditQueue,
+    staged: &mut Staged,
 ) -> Result<Minted, MintError> {
     let tenant = tx.tenant();
     tx.security_metadata_shared(tenant)
@@ -175,6 +181,12 @@ pub async fn mint(
     )
     .await
     .map_err(|_| sqlx::Error::Protocol("claim link storage unavailable".into()))?;
+    let acting = minter
+        .caller
+        .map_or_else(Acting::operator, |caller| Acting::caller(tenant.as_uuid(), caller));
+    links::stage_minted(queue, tx, staged, &acting, user, id, expires_at)
+        .await
+        .map_err(|_| sqlx::Error::Protocol("claim link audit unavailable".into()))?;
     for old in revoked {
         audit(
             "claim_link.revoked",
@@ -371,18 +383,48 @@ pub async fn page(
         .claim(StatusCode::OK, &ctx.path("/claim"), "", &[])
 }
 
-/// `POST I/claim`: steps 1 to 5 of the claim page.
+/// `POST I/claim`: steps 1 to 5 of the claim page, as one attempt detached from the request.
 pub async fn redeem(
     State(state): State<AppState>,
     Path(slug): Path<String>,
     method: Method,
     uri: Uri,
+    request_id: RequestId,
     headers: HeaderMap,
     body: String,
 ) -> Response {
+    let started = tokio::time::Instant::now();
     let ctx = match resolve(&state, &headers, &method, &uri, &slug) {
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
+    };
+    let tenant_name = ctx.tenant.name.clone();
+    let task = state.clone();
+    detach(
+        &state,
+        started,
+        &request_id,
+        || state.pages.for_tenant(&tenant_name).unavailable(),
+        move |attempt| redeem_attempt(task, attempt, ctx, headers, body),
+    )
+    .await
+}
+
+/// A redeem that changes no password holds its permit through the floor, and answers there (spec
+/// p2/11 → One answer for every failure); step 2 comes before its first read.
+async fn redeem_attempt(
+    state: AppState,
+    attempt: Attempt,
+    ctx: crate::web::TenantCtx,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let pages = state.pages.for_tenant(&ctx.tenant.name);
+    if !attempt.admit(&ctx, &headers).await {
+        return pages.unavailable();
+    }
+    let Ok(decided) = attempt.decide() else {
+        return pages.unavailable();
     };
     let deadline = tokio::time::Instant::now() + state.settings.platform().delivery().decision_deadline;
     let form = pairs(&body);
@@ -391,11 +433,21 @@ pub async fn redeem(
     let (new_password, confirm) = (field("newPassword"), field("confirmPassword"));
     let action = ctx.path("/claim");
     let (Some(scope), Some(tenant_id)) = (ctx.scope(), ctx.tenant_id()) else {
-        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        attempt.pad().await;
+        return pages.unavailable();
     };
+    let Ok(values) = state.settings.tenant(tenant_id).await else {
+        attempt.pad().await;
+        return pages.unavailable();
+    };
+    attempt.set_floor(values.min_failure());
     // Step 1: the open link.
     let Some(hash) = hash_of(&token) else {
-        return state.pages.for_tenant(&ctx.tenant.name).link_expired();
+        return if settle_redeem(&attempt, decided, Refused::Malformed, &values).await {
+            pages.link_expired()
+        } else {
+            pages.unavailable()
+        };
     };
     let link = tokio::time::timeout_at(deadline, async {
         let mut tx = state.db.begin_tenant(&scope).await.ok()?;
@@ -408,43 +460,60 @@ pub async fn redeem(
     .ok()
     .flatten();
     let Some(link) = link else {
-        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        attempt.pad().await;
+        return pages.unavailable();
     };
+    let copy = Secret::new(*hash.expose());
     let Some(link) = link else {
-        return state.pages.for_tenant(&ctx.tenant.name).link_expired();
+        return if settle_redeem(&attempt, decided, Refused::Token(copy), &values).await {
+            pages.link_expired()
+        } else {
+            pages.unavailable()
+        };
     };
     if link.subject_generation.is_none() || link.credential_epoch.is_none() {
-        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        attempt.pad().await;
+        return pages.unavailable();
     }
+    use crate::delivery::redeem::{self, Outcome};
+    match redeem::apply(
+        &state,
+        &attempt,
+        tenant_id,
+        &link,
+        &hash,
+        Secret::new(new_password),
+        &confirm,
+        deadline,
+    )
+    .await
     {
-        use crate::delivery::redeem::{self, Outcome};
-        match redeem::apply(
-            &state,
-            tenant_id,
-            &link,
-            &hash,
-            Secret::new(new_password),
-            &confirm,
-            deadline,
-        )
-        .await
-        {
-            Err(_) => state.pages.for_tenant(&ctx.tenant.name).unavailable(),
-            Ok(Outcome::Expired) => state.pages.for_tenant(&ctx.tenant.name).link_expired(),
-            Ok(Outcome::Invalid(errors)) => {
-                state
-                    .pages
-                    .for_tenant(&ctx.tenant.name)
-                    .claim(StatusCode::BAD_REQUEST, &action, &token, &errors)
+        Err(_) => {
+            attempt.pad().await;
+            pages.unavailable()
+        }
+        Ok(Outcome::Expired) => {
+            if settle_redeem(&attempt, decided, Refused::Token(copy), &values).await {
+                pages.link_expired()
+            } else {
+                pages.unavailable()
             }
-            Ok(Outcome::Changed(base)) => {
-                audit("claim_link.redeemed", link.id, ctx.id(), link.user_id, None, None);
-                let sign_in = base.map(|base| format!("{base}/{}", ctx.tenant.slug));
-                state
-                    .pages
-                    .for_tenant(&ctx.tenant.name)
-                    .password_set(sign_in.as_deref())
+        }
+        Ok(Outcome::Invalid(errors)) => {
+            let refused = Refused::Policy {
+                link: link.id,
+                user: link.user_id,
+            };
+            if settle_redeem(&attempt, decided, refused, &values).await {
+                pages.claim(StatusCode::BAD_REQUEST, &action, &token, &errors)
+            } else {
+                pages.unavailable()
             }
+        }
+        Ok(Outcome::Changed(base)) => {
+            audit("claim_link.redeemed", link.id, ctx.id(), link.user_id, None, None);
+            let sign_in = base.map(|base| format!("{base}/{}", ctx.tenant.slug));
+            pages.password_set(sign_in.as_deref())
         }
     }
 }
@@ -466,7 +535,11 @@ pub async fn revoke_for_event(
     let revoked = sql::revoke_open_links(&mut tx, user, "user-changed", Some(before))
         .await
         .map_err(|e| e.to_string())?;
-    tx.commit().await.map_err(|e| e.to_string())?;
+    let mut staged = Staged::new();
+    links::stage_revoked(&state.audit, &mut tx, &mut staged, &Acting::system(), user)
+        .await
+        .map_err(|e| e.to_string())?;
+    staged.commit(&state.audit, tx).await.map_err(|e| e.to_string())?;
     for link in &revoked {
         audit("claim_link.revoked", *link, tenant, user, None, Some("user-changed"));
     }
@@ -494,14 +567,18 @@ pub async fn sweep(state: &Identity) -> Result<usize, String> {
             };
             if stale {
                 let mut tx = state.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
-                let links = sql::revoke_open_links(&mut tx, user, "user-changed", None)
+                let swept = sql::revoke_open_links(&mut tx, user, "user-changed", None)
                     .await
                     .map_err(|e| e.to_string())?;
-                tx.commit().await.map_err(|e| e.to_string())?;
-                for link in &links {
+                let mut staged = Staged::new();
+                links::stage_revoked(&state.audit, &mut tx, &mut staged, &Acting::system(), user)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                staged.commit(&state.audit, tx).await.map_err(|e| e.to_string())?;
+                for link in &swept {
                     audit("claim_link.revoked", *link, tenant.id, user, None, Some("user-changed"));
                 }
-                revoked += links.len();
+                revoked += swept.len();
             }
         }
     }

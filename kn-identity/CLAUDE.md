@@ -36,6 +36,7 @@ paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2
 | `registry`, `core_client` | the tenant registry (core's `/internal/tenants`, changed only by `tenants` deliveries) and every call to core (`KN_INTERNAL_TOKEN`, a live timeout) | p1/09a → Internal calls |
 | `store/sql`, `store/kv` | every SQL statement (schema `identity`, `migrations/`: `0001` the tables, `0002` kn-identity's outbox), the user lock (`UserLock`, `lock_user`), grants and their tokens (`insert_grant`, `refresh_token`, `rotate`), and the four KV buckets (`KN_IDENTITY_PENDING`, `_CODES`, `_SESSIONS`, `_TICKETS`; a session is purged only through `purge_session`, which needs a `UserLock`); `Kv::keys`, the headers-only key listing (`Listing::Tenant` has its own bound, `TENANT_LISTING_TIMEOUT`) | p1/09a → Storage; p1/09b → Storage |
 | `store` (`outbox_schema`, `outbox`) | kn-identity's own outbox: kn-outbox's `Outbox` over `QueueSchema::named("identity")` | p1/09b → kn-identity's outbox |
+| `audit` | the security audit log's kn-identity side: the audit queue, `Staged`, the catalog's producer entries (`events`), `PreAuthAdmission`/`LocalAdmission` (`admission`), the detached attempt and its floor (`attempt`), the outcome write (`outcome`), coalescing windows (`coalesce`), capacity levels (`capacity`), the pending pass (`pending`), link events (`links`); `.claude/docs/audit.md` | p2/11 |
 | `migrate`, `wiring` | `kn-identity migrate` (migrations + the `provision-identity-buckets` step, which sizes each bucket with the platform value of `identity.stream.<slug>.max-bytes` through core's job reader and also provisions `KN_REVOCATIONS`) and the lifecycle parts: schema and bucket checks, the `KN_REVOCATIONS` check, the outbox partitions, settings load, config events, kn-identity's outbox relay, claim-link revocations, the tenant sweep, NATS health, the `/actuator/info` entry (`info`), shutdown | p1/02, p1/05; p1/09b → kn-identity's outbox |
 | `it`, `it/*` | integration tests over a migrated database and the served routes (`Stack`): `it::refresh`, `it::revoke`, `it::store`, `it::outbox`, `it::sessions`, `it::logout`, `it::password`, `it::sweeps`, `it::secrets` | p1/09a §6; p1/09b §6 |
 | `pages`, `templates/` | the seeded sign-in, claim, change-password, message, signed-out and sign-out error pages (autoescaped) and their security headers | p1/09a → Security headers; p1/09b C7, C16 |
@@ -46,7 +47,7 @@ paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2
 
 Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `keys.md`, `passwords.md`,
 `claim-links.md`, `kv.md`, `secrets.md`, `asvs.md`, `conformance.md`, `sessions.md` (browser
-sessions, end-session and the status sweeps), `refresh.md` (grants, rotation, reuse, the user
+sessions, end-session and the status sweeps), `audit.md` (audit emission, admission, coalescing, capacity), `refresh.md` (grants, rotation, reuse, the user
 check, the refresh cookie and its `Origin` rule), `revocation.md` (the revoke procedure, the
 revocation endpoint, markers and their bound), `locking.md` (the user lock and who takes it),
 `outbox.md` (kn-identity's own outbox, its relay, settings and operations).
@@ -69,14 +70,15 @@ revocation endpoint, markers and their bound), `locking.md` (the user lock and w
   `serve` never migrates: its `schema check` and `bucket check` startup tasks keep it not ready
   and name the migrate command.
 - Startup: `schema check`, `bucket check`, `revocations bucket check` (`KN_REVOCATIONS` exists),
-  `outbox partitions` (kn-identity's outbox), `settings load` (subscribe to `KN_CONFIG` first, then
+  `outbox partitions` (kn-identity's outbox), `audit outbox partitions` (the audit queue), `settings load` (subscribe to `KN_CONFIG` first, then
   load the tenant registry and the settings). Background: `settings events` (critical),
   `identity outbox relay` (critical; `.claude/docs/outbox.md`),
+  `audit outbox relay`, `audit pending pass`, `audit window closer` (`.claude/docs/audit.md`),
   `claim-link revocations` (restartable: the gap sweep, then the durable consumer on
   `KN_INVAL`: the user rule, then the claim-link rule), `tenant sweep` (restartable: the durable
   consumer `kn-identity-tenant-sweep` on `kn.config.tenants.>`, and the tenant part when the
   config dispatcher sees a `reloaded` delivery), `identity delivery work` (restartable durable consumer plus separately owned fair retained-intent recovery; no automatic expiry for linkless notices), the `internal listener` (critical, when its
-  port is set). Shutdown drains NATS, then closes the
+  port is set). Shutdown joins the detached sign-in attempts, drains NATS, then closes the
   pool.
 - `/actuator/info` carries one entry next to `build`: `identity.directLogin` with `allowed`
   (`KN_IDENTITY_DIRECT_LOGIN_ALLOWED`) and `enabled` (the setting's current value), read at each
@@ -164,7 +166,8 @@ The NATS tests (`it::provisions_identity_buckets`, `it::nats_kv_*`, `it::sweep_r
 `it::sessions::nats_listing_*`, `it::sweeps::reloaded_*`, `it::sweeps::tenant_reactivated_*`,
 `it::outbox::bucket_failure_stalls_only_the_identity_relay`)
 start their own NATS 2.11 container through `kn_nats::testing::NatsServer` (Docker). CI runs the
-org template with `postgres: true` and `nats: true`. `conformance.yml` runs the OpenID
+org template with `postgres: true` and `nats: true`. `nightly.yml` runs the `#[ignore]`d tests
+(`it::failure_rate_is_equal`, spec p2/11 → Equal timing; not a required check). `conformance.yml` runs the OpenID
 conformance plans nightly and on demand (not a required check; `.claude/docs/conformance.md`).
 
 ## Dependencies

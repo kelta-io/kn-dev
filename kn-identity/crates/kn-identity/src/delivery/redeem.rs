@@ -3,6 +3,12 @@
 //! metadata/user/link locks on one ordinary tenant transaction. No sign-in is created.
 use super::{crypto::Purpose, fence, store};
 use crate::{
+    audit::{
+        Staged,
+        attempt::Attempt,
+        events,
+        links::{self, Acting},
+    },
     core_client::security::{self, Generation},
     password::policy,
     store::{
@@ -29,8 +35,10 @@ pub enum Outcome {
 pub struct Unavailable;
 
 /// Redeems a captured purpose/generation/epoch capability within one original request budget.
+#[allow(clippy::too_many_arguments, reason = "one request's captured values")]
 pub async fn apply(
     state: &crate::web::Identity,
+    attempt: &Attempt,
     tenant: TenantId,
     link: &sql::OpenLink,
     hash: &Secret<[u8; 32]>,
@@ -38,12 +46,17 @@ pub async fn apply(
     confirm: &str,
     deadline: Instant,
 ) -> Result<Outcome, Unavailable> {
-    tokio::time::timeout_at(deadline, run(state, tenant, link, hash, password, confirm, deadline))
-        .await
-        .map_err(|_| Unavailable)?
+    tokio::time::timeout_at(
+        deadline,
+        run(state, attempt, tenant, link, hash, password, confirm, deadline),
+    )
+    .await
+    .map_err(|_| Unavailable)?
 }
+#[allow(clippy::too_many_arguments, reason = "one request's captured values")]
 async fn run(
     state: &crate::web::Identity,
+    attempt: &Attempt,
     tenant: TenantId,
     link: &sql::OpenLink,
     hash: &Secret<[u8; 32]>,
@@ -137,7 +150,11 @@ async fn run(
                 .map_err(|_| Unavailable)?;
             sqlx::query("UPDATE identity.delivery_intent SET state='CANCELED',sealed_request=NULL,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND link_id=$3 AND state IN ('PENDING','RETRYING')")
                 .bind(tenant.as_uuid()).bind(link.user_id).bind(link.id).execute(tx.conn()).await.map_err(|_|Unavailable)?;
-            tx.commit().await.map_err(|_| Unavailable)?;
+            let mut staged = Staged::new();
+            links::stage_revoked(&state.audit, &mut tx, &mut staged, &Acting::system(), link.user_id)
+                .await
+                .map_err(|_| Unavailable)?;
+            staged.commit(&state.audit, tx).await.map_err(|_| Unavailable)?;
             crate::claim::audit(
                 "claim_link.refused",
                 link.id,
@@ -215,8 +232,22 @@ async fn run(
             .revoke(&state.outbox, &mut tx, &lock, Selector::User, Reason::PasswordChange)
             .await
             .map_err(|_| Unavailable)?;
+        // The redeemer is the link's user, so its events draw on `ordinary`.
+        let mut audit = Staged::new();
+        let event = attempt
+            .stamp(events::claim_link_redeemed(link.user_id, link.id))
+            .build()
+            .map_err(|_| Unavailable)?;
+        audit
+            .enqueue(&state.audit, &mut tx, event)
+            .await
+            .map_err(|_| Unavailable)?;
+        let actor = Acting::user(link.user_id);
+        links::stage_revoked(&state.audit, &mut tx, &mut audit, &actor, link.user_id)
+            .await
+            .map_err(|_| Unavailable)?;
         revocations
-            .commit_with(&state.outbox, tx, vec![notice])
+            .commit_audited(&state.outbox, tx, vec![notice], audit, &state.audit)
             .await
             .map_err(|_| Unavailable)?;
         return Ok(Outcome::Changed(values.ui_base_url()));

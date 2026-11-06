@@ -18,6 +18,7 @@ use kn_service::{
 use kn_settings::{BACKSTOP_DEFAULT, BACKSTOP_KEY, CONFIG_NAMES, View};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::password::Hasher;
 use crate::registry::{TENANTS, Tenants};
@@ -44,6 +45,16 @@ pub const OUTBOX_PARTITIONS: &str = "outbox partitions";
 pub const REVOCATIONS_CHECK: &str = "revocations bucket check";
 /// kn-identity's outbox relay.
 pub const OUTBOX_RELAY: &str = "identity outbox relay";
+/// The startup task that loads the audit queue's partitions.
+pub const AUDIT_PARTITIONS: &str = "audit outbox partitions";
+/// The background task that drains the audit queue (spec p2/11 → Durable transfer).
+pub const AUDIT_RELAY: &str = "audit outbox relay";
+/// The background task that sums the lanes and re-publishes what core has not stored.
+pub const AUDIT_PENDING_PASS: &str = "audit pending pass";
+/// The background task that closes coalescing windows past their deadline.
+pub const AUDIT_WINDOW_CLOSER: &str = "audit window closer";
+/// The shutdown step that joins detached attempts and their outcome writes.
+pub const ATTEMPTS_JOIN: &str = "attempts join";
 /// The config broadcast consumer's name.
 pub const CONFIG_CONSUMER: &str = "kn-identity-config";
 fn millis(view: &View, key: &str, fallback: Duration) -> Duration {
@@ -278,6 +289,68 @@ pub fn outbox_relay(db: &Db, outbox: Outbox, nats: Nats, settings: &IdentitySett
     })
 }
 
+/// The partitions of the audit queue are loaded (spec p2/11 → Durable transfer).
+pub fn audit_partitions(db: Db, outbox: Outbox) -> StartupTask {
+    StartupTask::new(AUDIT_PARTITIONS, move || {
+        let (db, outbox) = (db.clone(), outbox.clone());
+        async move {
+            outbox.load(&db).await?;
+            Ok(())
+        }
+    })
+}
+
+fn audit_relay_of(db: &Db, outbox: Outbox, nats: Nats, settings: &IdentitySettings) -> Relay {
+    let settings = settings.clone();
+    let live = Live::from_fn(move || crate::audit::pending::relay_settings(&settings));
+    Relay::new(db, outbox, Arc::new(nats), live)
+}
+
+/// The relay over the audit queue, beside kn-identity's outbox relay and independent of it: a full
+/// `KN_AUDIT` stalls only this one. Critical, like that relay.
+pub fn audit_relay(db: &Db, outbox: Outbox, nats: Nats, settings: &IdentitySettings) -> BackgroundTask {
+    let relay = Arc::new(audit_relay_of(db, outbox, nats, settings));
+    BackgroundTask::critical(AUDIT_RELAY, move |cancel| {
+        let relay = relay.clone();
+        async move { relay.run(cancel).await.map_err(BoxError::from) }
+    })
+}
+
+/// The pending pass (restartable: it holds no state a restart loses).
+pub fn audit_pending_pass(state: AppState, nats: Nats) -> BackgroundTask {
+    BackgroundTask::restartable(AUDIT_PENDING_PASS, move |cancel| {
+        let (state, nats) = (state.clone(), nats.clone());
+        async move {
+            let relay = audit_relay_of(&state.db, state.audit.outbox().clone(), nats, &state.settings);
+            crate::audit::pending::run(state, relay, cancel).await;
+            Ok(())
+        }
+    })
+}
+
+/// The window closer (restartable: every window is a row).
+pub fn audit_window_closer(state: AppState) -> BackgroundTask {
+    BackgroundTask::restartable(AUDIT_WINDOW_CLOSER, move |cancel| {
+        let state = state.clone();
+        async move {
+            crate::audit::coalesce::run(state, cancel).await;
+            Ok(())
+        }
+    })
+}
+
+/// The admission limits, read live.
+pub fn admission_limits(settings: &IdentitySettings) -> Live<crate::audit::admission::Limits> {
+    let settings = settings.clone();
+    Live::from_fn(move || {
+        let values = settings.platform();
+        crate::audit::admission::Limits {
+            tenant: values.admission_tenant(),
+            address: values.admission_address(),
+        }
+    })
+}
+
 /// Claim-link revocation (restartable: each start sweeps first, the reconnect and gap rule).
 pub fn claim_link_revocations(state: AppState, nats: Nats) -> BackgroundTask {
     BackgroundTask::restartable(CLAIM_LINK_REVOCATIONS, move |cancel| {
@@ -346,8 +419,16 @@ pub fn nats_health(nats: Nats) -> HealthCheck {
 }
 
 /// Drain NATS, then close the pool.
-pub fn shutdown_steps(db: Db, nats: Nats) -> [ShutdownStep; 2] {
+pub fn shutdown_steps(db: Db, nats: Nats, attempts: TaskTracker) -> [ShutdownStep; 3] {
     [
+        // Before the KV and the database go: a detached attempt's write finishes or reaches its
+        // deadline here, so it stays counted.
+        ShutdownStep::with_deadline(ATTEMPTS_JOIN, ShutdownPhase::Messaging, move |deadline| async move {
+            attempts.close();
+            if tokio::time::timeout_at(deadline, attempts.wait()).await.is_err() {
+                tracing::warn!("detached attempts outlived the shutdown deadline");
+            }
+        }),
         ShutdownStep::with_deadline("nats", ShutdownPhase::Messaging, move |deadline| async move {
             if let Err(error) = nats
                 .drain(deadline.saturating_duration_since(tokio::time::Instant::now()))

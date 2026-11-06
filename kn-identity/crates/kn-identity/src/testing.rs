@@ -53,12 +53,64 @@ pub(crate) struct StubCore {
     security_subject_pauses: Mutex<HashMap<Uuid, SubjectPause>>,
     automatic_value: Mutex<Option<bool>>,
     automatic_calls: AtomicUsize,
+    receipts: Mutex<Receipts>,
+    subjects_failing: std::sync::atomic::AtomicBool,
+    subject_delay: Mutex<Option<(std::time::Duration, std::time::Duration)>>,
+    stale_subjects: AtomicUsize,
+    subject_asked: Mutex<Vec<Uuid>>,
+}
+
+/// What the stub answers to the receipt lookup: nothing stored, no storage state, until a test says.
+#[derive(Default)]
+pub(crate) struct Receipts {
+    /// The events core stored.
+    pub(crate) stored: HashSet<Uuid>,
+    /// Every event counts as stored.
+    pub(crate) store_all: bool,
+    /// The storage states.
+    pub(crate) at_watermark: bool,
+    pub(crate) past_margin: bool,
+    /// The lookup fails.
+    pub(crate) failing: bool,
+    /// Calls made.
+    pub(crate) calls: usize,
+    /// Run during each lookup, as the pass waits on core.
+    pub(crate) during: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// A transaction to open during each lookup, to prove the pool has a free connection.
+    pub(crate) probe: Option<(Db, kn_db::TenantScope)>,
+    /// Whether it opened.
+    pub(crate) probed: bool,
 }
 
 /// A user's first and last name, as the lookup answers them.
 type Names = (Option<String>, Option<String>);
 
 impl StubCore {
+    /// Changes what the receipt lookup answers.
+    pub(crate) fn receipts(&self, change: impl FnOnce(&mut Receipts)) {
+        change(&mut self.receipts.lock().unwrap());
+    }
+
+    /// Makes every `security_subject` call fail.
+    pub(crate) fn fail_security_subjects(&self, failing: bool) {
+        self.subjects_failing.store(failing, Ordering::SeqCst);
+    }
+
+    /// Delays every `security_subject` call by a random time in `low..high`.
+    pub(crate) fn delay_security_subjects(&self, low: std::time::Duration, high: std::time::Duration) {
+        *self.subject_delay.lock().unwrap() = Some((low, high));
+    }
+
+    /// Answers the next `count` `security_subject` calls with a revision the fence refuses.
+    pub(crate) fn stale_security_subjects(&self, count: usize) {
+        self.stale_subjects.store(count, Ordering::SeqCst);
+    }
+
+    /// The users each `security_subject` call asked about.
+    pub(crate) fn security_subjects(&self) -> Vec<Uuid> {
+        self.subject_asked.lock().unwrap().clone()
+    }
+
     pub(crate) fn automatic_policy_value(&self, value: bool) {
         *self.automatic_value.lock().unwrap() = Some(value);
     }
@@ -273,11 +325,17 @@ impl CoreApi for StubCore {
     ) -> BoxFuture<'_, Result<crate::core_client::security::SubjectObservation, crate::core_client::security::Error>>
     {
         Box::pin(async move {
-            if *self.failing.lock().unwrap() {
+            if *self.failing.lock().unwrap() || self.subjects_failing.load(Ordering::SeqCst) {
                 return Err(crate::core_client::security::Error::Unavailable);
             }
 
             use crate::core_client::security::{Error, testing as fixtures};
+            self.subject_asked.lock().unwrap().push(user);
+            let delay = *self.subject_delay.lock().unwrap();
+            if let Some((low, high)) = delay {
+                let spread = u64::try_from((high - low).as_millis()).unwrap_or(1).max(1);
+                tokio::time::sleep(low + std::time::Duration::from_millis(crate::util::random_below(spread))).await;
+            }
             let pause = self.security_subject_pauses.lock().unwrap().get(&user).cloned();
             if let Some((entered, release)) = pause {
                 entered.notify_one();
@@ -300,10 +358,17 @@ impl CoreApi for StubCore {
             tx.security_metadata_shared(tenant)
                 .await
                 .map_err(|_| Error::Unavailable)?;
-            let row = core_identity_data::security::target(&mut tx, user)
+            let mut row = core_identity_data::security::target(&mut tx, user)
                 .await
                 .map_err(|_| Error::Unavailable)?
                 .ok_or(Error::NotFound)?;
+            let stale = self
+                .stale_subjects
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1))
+                .is_ok();
+            if stale {
+                row.coordination.revision = "999999999".to_owned();
+            }
             let now = crate::store::sql::fresh_now(&mut tx)
                 .await
                 .map_err(|_| Error::Unavailable)?;
@@ -449,6 +514,50 @@ impl CoreApi for StubCore {
             Ok(())
         })
     }
+
+    fn audit_receipts(
+        &self,
+        request: kn_audit::receipts::LookupRequest,
+    ) -> BoxFuture<'_, Result<kn_audit::receipts::Lookup, CoreError>> {
+        use kn_audit::receipts::{LookupAnswer, LookupResponse, ReceiptState, StorageAnswer};
+        Box::pin(async move {
+            let during = {
+                let mut receipts = self.receipts.lock().unwrap();
+                receipts.calls += 1;
+                receipts.during.clone()
+            };
+            if let Some(during) = during {
+                during();
+            }
+            let probe = self.receipts.lock().unwrap().probe.clone();
+            if let Some((db, scope)) = probe {
+                let opened = tokio::time::timeout(std::time::Duration::from_secs(2), db.begin_tenant(&scope)).await;
+                let probed = matches!(opened, Ok(Ok(_)));
+                self.receipts.lock().unwrap().probed = probed;
+            }
+            let receipts = self.receipts.lock().unwrap();
+            if receipts.failing {
+                return Err(CoreError::Unavailable("stub lookup failing".to_owned()));
+            }
+            let items = request
+                .items
+                .iter()
+                .map(|item| LookupAnswer {
+                    event_id: item.event_id,
+                    state: if receipts.store_all || receipts.stored.contains(&item.event_id) {
+                        ReceiptState::Stored
+                    } else {
+                        ReceiptState::Missing
+                    },
+                })
+                .collect();
+            let storage = StorageAnswer {
+                at_watermark: receipts.at_watermark,
+                past_containment_margin: receipts.past_margin,
+            };
+            Ok(LookupResponse { items, storage }.into())
+        })
+    }
 }
 
 /// A clock the test sets.
@@ -571,6 +680,7 @@ pub(crate) async fn harness_with_notify(
     let kv = Arc::new(MemoryKv::new());
     let signer = TestSigner::new();
     let clock = Arc::new(ManualClock::new());
+    let admission_settings = settings.clone();
     let state = Arc::new(Identity {
         issuer: IssuerBase::parse(ISSUER_BASE).unwrap(),
         keys: Arc::new(SigningKeys::from_jwk_set(&jwk_set()).unwrap()),
@@ -591,6 +701,11 @@ pub(crate) async fn harness_with_notify(
         kv: KvStore::new(kv.clone()),
         db,
         outbox: crate::store::outbox(),
+        audit: crate::store::audit_queue(crate::audit::capacity_view()),
+        admission: Arc::new(crate::audit::admission::LocalAdmission::new(
+            crate::wiring::admission_limits(&admission_settings),
+        )),
+        attempts: tokio_util::task::TaskTracker::new(),
         hasher: Hasher::new(4),
         verifier: Verifier::new(signer.keys(), crate::AUDIENCE),
         clock: clock.clone(),

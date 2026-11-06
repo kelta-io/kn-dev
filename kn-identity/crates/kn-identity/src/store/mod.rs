@@ -27,14 +27,33 @@ pub fn outbox() -> kn_outbox::Outbox {
     kn_outbox::Outbox::in_schema(outbox_schema())
 }
 
+/// The schema of kn-identity's audit queue (spec p2/11 → Durable transfer): never `identity`, so
+/// a full `KN_AUDIT` stalls audit alone.
+pub const AUDIT_QUEUE_SCHEMA: &str = "identity_audit_queue";
+
+/// The queue tables of kn-identity's audit queue.
+pub fn audit_queue_schema() -> kn_outbox::QueueSchema {
+    kn_outbox::QueueSchema::named(&SchemaName::parse(AUDIT_QUEUE_SCHEMA).unwrap_or_else(|_| unreachable_schema()))
+}
+
+/// kn-identity's audit queue over `capacity`, its partitions not loaded yet.
+pub fn audit_queue(capacity: std::sync::Arc<kn_audit::CapacityView>) -> kn_audit::AuditQueue {
+    kn_audit::AuditQueue::new(
+        kn_outbox::Outbox::in_schema(audit_queue_schema()),
+        kn_audit::PendingStore::named(&identity_schema()),
+        crate::audit::PRODUCER,
+        capacity,
+    )
+}
+
 fn identity_schema() -> SchemaName {
     // `identity` is a valid schema name; parse cannot fail on it.
     SchemaName::parse(SCHEMA).unwrap_or_else(|_| unreachable_schema())
 }
 
-#[allow(clippy::panic, reason = "the constant is a valid schema name; a test proves it")]
+#[allow(clippy::panic, reason = "the constants are valid schema names; a test proves it")]
 fn unreachable_schema() -> SchemaName {
-    panic!("`identity` is not a valid schema name")
+    panic!("a schema constant is not a valid schema name")
 }
 
 #[cfg(test)]
@@ -62,6 +81,7 @@ mod tests {
     #[test]
     fn identity_is_a_valid_schema_name() {
         assert_eq!(super::identity_schema().as_str(), super::SCHEMA);
+        assert_eq!(super::audit_queue_schema().name(), super::AUDIT_QUEUE_SCHEMA);
     }
 
     /// Spec p1/09b Secrets (finding 6): the passwords of both change routes and the ticket are

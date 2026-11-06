@@ -5,6 +5,8 @@ use super::{
     fence, store,
     trigger::Trigger,
 };
+use crate::audit::Staged;
+use crate::audit::links::{self, Acting};
 use crate::{
     core_client::security::{self, AutomaticPolicy},
     store::sql,
@@ -258,7 +260,23 @@ async fn run(
             },
         )
         .await?;
-        state.outbox.commit(tx, vec![wake]).await.map_err(|_| Unavailable)?;
+        let mut staged = Staged::new();
+        let acting = actor.map_or_else(Acting::system, |actor| Acting::caller(trigger.tenant(), actor));
+        links::stage_minted(
+            &state.audit,
+            &mut tx,
+            &mut staged,
+            &acting,
+            trigger.user(),
+            link,
+            expires_at,
+        )
+        .await
+        .map_err(|_| Unavailable)?;
+        staged
+            .commit_with(&state.audit, &state.outbox, vec![wake], tx)
+            .await
+            .map_err(|_| Unavailable)?;
         for old in revoked {
             crate::claim::audit(
                 "claim_link.revoked",

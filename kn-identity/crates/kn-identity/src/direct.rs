@@ -6,14 +6,15 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use kn_config::Secret;
+use kn_service::RequestId;
 use serde::Deserialize;
 use serde_json::json;
 use tokio::time::Instant;
 use uuid::Uuid;
 
+use crate::audit::attempt::{Attempt, detach, limited};
 use crate::oidc::claims::{Issue, issue};
-use crate::oidc::signin::{Checked, Proven, check_password, subject_of_match};
-use crate::password::pad_failure;
+use crate::oidc::signin::{Checked, DIRECT_LOGIN, Proven, SignInHow, check_password, subject_of_match};
 use crate::store::sql::{self, NewGrant};
 use crate::web::{AppState, json_no_store, resolve, temporarily_unavailable};
 
@@ -38,10 +39,27 @@ pub async fn direct_login(
     Path(slug): Path<String>,
     method: Method,
     uri: Uri,
+    request_id: RequestId,
     headers: HeaderMap,
     body: String,
 ) -> Response {
     let started = Instant::now();
+    let task = state.clone();
+    detach(&state, started, &request_id, temporarily_unavailable, move |attempt| {
+        attempt_login(task, attempt, slug, method, uri, headers, body)
+    })
+    .await
+}
+
+async fn attempt_login(
+    state: AppState,
+    attempt: Attempt,
+    slug: String,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
     let values = state.settings.platform();
     if !enabled(state.direct_login_allowed, values.direct_login_enabled()) {
         return StatusCode::NOT_FOUND.into_response();
@@ -63,6 +81,9 @@ pub async fn direct_login(
     if body.tenant_slug.is_some_and(|s| s != ctx.tenant.slug) {
         return bad("tenantSlug does not match the issuer");
     }
+    if !attempt.admit(&ctx, &headers).await {
+        return temporarily_unavailable();
+    }
     let Some(client) = values.client(&values.direct_login_client()) else {
         tracing::error!("identity.direct-login.client-id names no client");
         return temporarily_unavailable();
@@ -74,7 +95,21 @@ pub async fn direct_login(
         Ok(v) => v,
         Err(_) => return temporarily_unavailable(),
     };
-    let (found, proven) = match check_password(&state, &ctx, &tenant_values, &username, Secret::new(password)).await {
+    let how = SignInHow {
+        client_id: &client.client_id,
+        method: DIRECT_LOGIN,
+    };
+    let checked = check_password(
+        &state,
+        &attempt,
+        &ctx,
+        &tenant_values,
+        &username,
+        Secret::new(password),
+        how,
+    )
+    .await;
+    let (found, proven) = match checked {
         Checked::Ok(found, proven) => (found, proven),
         // Spec p1/09b C17: a flagged credential gets no token until its user changes it at the
         // sign-in form. The password was right, so this is not counted as a failure.
@@ -88,8 +123,14 @@ pub async fn direct_login(
             );
         }
         Checked::Unavailable => return temporarily_unavailable(),
+        Checked::Limited(retry_after) => {
+            let body = json!({
+                "error": "audit_limit_exceeded",
+                "error_description": "Too many requests",
+            });
+            return limited(json_no_store(StatusCode::TOO_MANY_REQUESTS, &body), retry_after);
+        }
         Checked::Failed => {
-            pad_failure(started, tenant_values.min_failure()).await;
             return json_no_store(
                 StatusCode::UNAUTHORIZED,
                 &json!({ "error": "invalid_credentials", "error_description": "Authentication failed" }),
@@ -103,6 +144,7 @@ pub async fn direct_login(
         mut tx,
         lock,
         db_now: issued_at,
+        audit,
     } = *proven;
     let recorded = async {
         let tokens = issue(
@@ -138,7 +180,7 @@ pub async fn direct_login(
         )
         .await
         .ok()?;
-        tx.commit().await.ok()?;
+        audit.commit(&state.audit, tx).await.ok()?;
         Some(tokens)
     }
     .await;

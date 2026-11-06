@@ -6,6 +6,7 @@
 //! [`service`] is the one wiring of the service, used by the split binary (`kn-identity serve`,
 //! [`cli`]) and by the all-in-one `kn` binary in kn-dev.
 
+pub mod audit;
 pub mod claim;
 pub mod cli;
 pub mod clients;
@@ -117,6 +118,7 @@ pub fn service(
         );
     }
     let outbox = store::outbox();
+    let audit = store::audit_queue(audit::capacity_view());
     let state = Arc::new(Identity {
         issuer: identity.issuer.clone(),
         keys: identity.keys.clone(),
@@ -131,11 +133,17 @@ pub fn service(
         kv: KvStore::new(nats_kv.clone()),
         db: db.clone(),
         outbox: outbox.clone(),
+        audit: audit.clone(),
+        admission: Arc::new(audit::admission::LocalAdmission::new(wiring::admission_limits(
+            &settings,
+        ))),
+        attempts: tokio_util::task::TaskTracker::new(),
         hasher: Hasher::new(settings.platform().hash_workers()),
         verifier: Verifier::new(keys, AUDIENCE),
         clock: Arc::new(SystemClock),
         pages: Pages::new(),
     });
+    let attempts = state.attempts.clone();
     let mut routes = routes::routes(state.clone());
     if topology == Topology::AllInOne {
         routes = routes.merge(internal::routes(state.clone()))?;
@@ -164,9 +172,18 @@ pub fn service(
         .startup_task(wiring::revocations_check(nats.clone(), migrate_command))
         .startup_task(wiring::delivery_queue_check(nats.clone(), settings.clone()))
         .startup_task(wiring::outbox_partitions(db.clone(), outbox.clone()))
+        .startup_task(wiring::audit_partitions(db.clone(), audit.outbox().clone()))
         .startup_task(settings_load)
         .background_task(settings_events)
         .background_task(wiring::outbox_relay(&db, outbox, nats.clone(), &settings))
+        .background_task(wiring::audit_relay(
+            &db,
+            audit.outbox().clone(),
+            nats.clone(),
+            &settings,
+        ))
+        .background_task(wiring::audit_pending_pass(state.clone(), nats.clone()))
+        .background_task(wiring::audit_window_closer(state.clone()))
         .background_task(wiring::claim_link_revocations(state.clone(), nats.clone()))
         .background_task(wiring::delivery_worker(state.clone(), nats.clone()))
         .background_task(wiring::tenant_sweep(state.clone(), nats.clone(), reloaded))
@@ -175,7 +192,7 @@ pub fn service(
     if let Some(port) = identity.internal_port {
         service = service.background_task(internal::listener(state, port));
     }
-    for step in wiring::shutdown_steps(db, nats) {
+    for step in wiring::shutdown_steps(db, nats, attempts) {
         service = service.shutdown_step(step);
     }
     Ok(service)

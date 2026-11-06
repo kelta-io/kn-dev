@@ -43,6 +43,8 @@ pub struct Checked {
     /// On a match against a bcrypt hash or argon2 of other parameters: the new `{argon2}` hash
     /// to store (the rehash guard writes it only if the stored hash is unchanged).
     pub rehash: Option<Secret<String>>,
+    /// How long the check waited for a hashing slot.
+    pub queue_wait: Duration,
 }
 
 impl std::fmt::Debug for Checked {
@@ -247,7 +249,9 @@ impl Hasher {
         let argon_dummy = self.argon2_dummy(params);
         let bcrypt_dummy = self.bcrypt_dummy.clone();
         let counts = self.counts.clone();
+        let queued = Instant::now();
         self.run(queue, move || {
+            let queue_wait = queued.elapsed();
             let pw = password.expose().as_bytes();
             let stored = stored.as_ref().map(|s| s.expose().as_str()).unwrap_or_default();
             let (matched, needs_rehash) = match verify::scheme(stored) {
@@ -274,7 +278,11 @@ impl Hasher {
             } else {
                 None
             };
-            Checked { matched, rehash }
+            Checked {
+                matched,
+                rehash,
+                queue_wait,
+            }
         })
         .await
     }
@@ -309,14 +317,9 @@ impl Drop for Left {
     }
 }
 
-/// When a failure may answer: `started` plus `min` plus 0–[`FAILURE_JITTER_MS`] ms.
-pub fn failure_deadline(started: Instant, min: Duration) -> Instant {
-    started + min + Duration::from_millis(crate::util::random_below(FAILURE_JITTER_MS + 1))
-}
-
-/// Waits until [`failure_deadline`] (finding 8: every failure waits the minimum).
-pub async fn pad_failure(started: Instant, min: Duration) {
-    tokio::time::sleep_until(failure_deadline(started, min)).await;
+/// A failure's 0–[`FAILURE_JITTER_MS`] ms, drawn once per attempt.
+pub fn failure_jitter() -> Duration {
+    Duration::from_millis(crate::util::random_below(FAILURE_JITTER_MS + 1))
 }
 
 #[cfg(test)]
@@ -467,15 +470,11 @@ mod tests {
         }
     }
 
-    /// Finding 8: a failure answers no sooner than the minimum, at most 50 ms later.
-    #[tokio::test(start_paused = true)]
-    async fn every_failure_waits_the_minimum() {
-        for _ in 0..20 {
-            let started = Instant::now();
-            pad_failure(started, Duration::from_millis(400)).await;
-            let waited = started.elapsed();
-            assert!(waited >= Duration::from_millis(400), "{waited:?}");
-            assert!(waited <= Duration::from_millis(450), "{waited:?}");
+    /// Finding 8: a failure answers at most 50 ms past the minimum.
+    #[test]
+    fn jitter_is_at_most_fifty_ms() {
+        for _ in 0..200 {
+            assert!(failure_jitter() <= Duration::from_millis(FAILURE_JITTER_MS));
         }
     }
 }

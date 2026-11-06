@@ -22,6 +22,9 @@ so debug builds stay under the floor.
 The hashing pool has half the CPUs as workers; `identity.password.hash-queue` bounds the
 waiting requests (a full queue answers `503`).
 
+Since spec p2/11 the floor belongs to the detached attempt (`audit::attempt`) and every failure
+writes its outcome under it: `audit.md`.
+
 ## Lockout
 
 `identity.password.lockout-threshold` consecutive failures lock the credential for

@@ -52,8 +52,9 @@ pub const PACKAGE_JSON: &str = include_str!("../package/package.json");
 pub const OWNER: &str = "module:kn-identity";
 /// The prefixes kn-identity reads from core's layers: its own keys, plus the service, cache and
 /// telemetry knobs every process reads (spec p1/04), and the config subscription's knobs.
-pub const PREFIXES: [&str; 8] = [
+pub const PREFIXES: [&str; 9] = [
     "identity.",
+    "audit.",
     "edge.request.",
     "platform.",
     "service.",
@@ -139,6 +140,14 @@ pub const CLAIM_LINK_TTL: &str = "identity.claim-link.ttl-seconds";
 pub const BOOTSTRAP_LINK_TTL: &str = "identity.bootstrap.claim-link-ttl-minutes";
 /// `identity.core-call.timeout-ms`.
 pub const CORE_TIMEOUT: &str = "identity.core-call.timeout-ms";
+/// `identity.audit.coalesce-seconds`.
+pub const AUDIT_COALESCE: &str = "identity.audit.coalesce-seconds";
+/// `identity.audit.max-open-windows`.
+pub const AUDIT_MAX_WINDOWS: &str = "identity.audit.max-open-windows";
+/// `identity.audit.admission.tenant-in-flight`.
+pub const ADMISSION_TENANT: &str = "identity.audit.admission.tenant-in-flight";
+/// `identity.audit.admission.address-in-flight`.
+pub const ADMISSION_ADDRESS: &str = "identity.audit.admission.address-in-flight";
 /// Core's `platform.ui-base-url` (X4 e): the claim page's "Continue to sign in" link.
 pub const UI_BASE_URL: &str = "platform.ui-base-url";
 
@@ -261,6 +270,12 @@ impl Values {
         }
     }
 
+    /// The value of a key core owns (spec p2/11 → Settings: `audit.*`), not in kn-identity's
+    /// package: `None` until core's layers name it.
+    pub fn core_u64(&self, key: &str) -> Option<u64> {
+        self.view.get::<u64>(key).ok()
+    }
+
     fn get_u64(&self, key: &str) -> u64 {
         let value = self.get::<u64>(key);
         let Some(definition) = self.compiled.definition(key) else {
@@ -292,6 +307,26 @@ impl Values {
             stream_max_bytes: i64::try_from(self.get_u64("identity.delivery.stream-max-bytes")).unwrap_or(1048576),
             quarantine_max_bytes: self.get_u64("identity.delivery.quarantine-max-bytes"),
         }
+    }
+
+    /// `identity.audit.coalesce-seconds`.
+    pub fn audit_coalesce(&self) -> Duration {
+        Duration::from_secs(self.get_u64(AUDIT_COALESCE))
+    }
+
+    /// `identity.audit.max-open-windows`.
+    pub fn audit_max_windows(&self) -> i64 {
+        i64::try_from(self.get_u64(AUDIT_MAX_WINDOWS)).unwrap_or(i64::MAX)
+    }
+
+    /// `identity.audit.admission.tenant-in-flight`.
+    pub fn admission_tenant(&self) -> usize {
+        usize::try_from(self.get_u64(ADMISSION_TENANT)).unwrap_or(usize::MAX)
+    }
+
+    /// `identity.audit.admission.address-in-flight`.
+    pub fn admission_address(&self) -> usize {
+        usize::try_from(self.get_u64(ADMISSION_ADDRESS)).unwrap_or(usize::MAX)
     }
 
     /// Current hashing-pool setting; zero means the CPU-derived default.

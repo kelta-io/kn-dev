@@ -18,6 +18,7 @@ core-metadata.workspace = true
 core-outbox.workspace = true
 core-tenancy.workspace = true
 jiff.workspace = true
+kn-audit.workspace = true
 kn-config.workspace = true
 kn-core.workspace = true
 kn-db.workspace = true

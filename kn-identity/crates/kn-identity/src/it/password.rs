@@ -53,7 +53,7 @@ impl Stack {
     }
 
     /// A user whose credential `kn bootstrap` flagged (`force_change`).
-    async fn flagged_user(&self, email: &str, password: &str) -> Principal {
+    pub(crate) async fn flagged_user(&self, email: &str, password: &str) -> Principal {
         let user = self.user_with_password(email, password).await;
         self.flag(user.user_id).await;
         user
@@ -73,7 +73,14 @@ impl Stack {
     }
 
     /// Posts the change form with `ticket` from `jar`.
-    async fn change_form(&self, jar: &mut Jar, ticket: &str, current: &str, new: &str, confirm: &str) -> Answer {
+    pub(crate) async fn change_form(
+        &self,
+        jar: &mut Jar,
+        ticket: &str,
+        current: &str,
+        new: &str,
+        confirm: &str,
+    ) -> Answer {
         let answer = self
             .form(
                 &format!("/{SLUG}/change-password"),
@@ -92,7 +99,7 @@ impl Stack {
     }
 
     /// Signs a flagged user in: the change form's ticket.
-    async fn ticket(&self, jar: &mut Jar, email: &str) -> String {
+    pub(crate) async fn ticket(&self, jar: &mut Jar, email: &str) -> String {
         let form = self.sign_in(jar, email, PASSWORD).await;
         assert_eq!(form.status, 200, "{}", form.body);
         assert!(form.body.contains("You must change your password before continuing."));
@@ -582,6 +589,34 @@ async fn concurrent_changes_one_wins(pool: PgPoolOptions, connect: PgConnectOpti
     );
     assert_eq!(s.failed_attempts(ada.user_id).await, 0, "the loser counts nothing");
     assert!(s.signs_in("ada@example.test", winner_password).await);
+}
+
+/// Spec p2/11: a wait on the user lock past the floor still answers the race's loser `409`.
+#[sqlx::test(migrations = false)]
+async fn conflict_past_the_floor_answers_409(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    let (tokens, _) = s.tokens(&mut Jar::default(), "ada@example.test").await;
+    let access = access_of(&tokens);
+    let mut barrier =
+        s.h.state
+            .db
+            .begin_tenant(&crate::store::scope(s.tenant_id()))
+            .await
+            .unwrap();
+    sql::lock_user(&mut barrier, ada.user_id).await.unwrap();
+    let (first, second, ()) = tokio::join!(
+        s.change(Some(&access), PASSWORD, NEW_PASSWORD),
+        s.change(Some(&access), PASSWORD, THIRD_PASSWORD),
+        async {
+            s.wait_for_lock_waiters(2).await;
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            barrier.commit().await.unwrap();
+        }
+    );
+    let mut statuses = [first.status, second.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [201, 409], "{} / {}", first.body, second.body);
 }
 
 /// C17, Q18: a direct login records its grant, so a password change revokes it.

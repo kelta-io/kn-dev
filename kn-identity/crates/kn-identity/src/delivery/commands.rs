@@ -1,5 +1,7 @@
 //! Closed public command input; recipients, issuer URLs, variables, purpose and client IDs
 //! are never caller choices. Runtime handlers obtain authority separately from Core A.
+use crate::audit::Staged;
+use crate::audit::links::{self, Acting};
 use axum::http::StatusCode;
 use kn_jsonapi::{ErrorObject, Source};
 use serde::{Deserialize, Deserializer};
@@ -344,8 +346,21 @@ impl Plan<'_> {
         if let Some(audit) = &mut reset_audit {
             audit.outcome = "COMMIT_UNCONFIRMED";
         }
+        let mut staged = Staged::new();
+        let acting = Acting::caller(self.tenant, actor);
+        links::stage_minted(
+            &self.state.audit,
+            &mut tx,
+            &mut staged,
+            &acting,
+            self.user,
+            link,
+            expires_at,
+        )
+        .await
+        .map_err(|_| Failure::Unavailable)?;
         revocations
-            .commit_with(&self.state.outbox, tx, vec![wake])
+            .commit_audited(&self.state.outbox, tx, vec![wake], staged, &self.state.audit)
             .await
             .map_err(|_| Failure::Unavailable)?;
         if let Some(audit) = &mut reset_audit {
