@@ -8,6 +8,6 @@
     "acceptance/metadata-contract": 10,
     "acceptance/platform": 25,
     "acceptance/ui": 35,
-    "acceptance/ui-runtime": 6
+    "acceptance/ui-runtime": 9
   }
 }

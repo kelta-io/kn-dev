@@ -3066,6 +3066,7 @@
   tests:
     - "e2e:admin/customization/list-views.spec.ts › *"
     - "kn-acc:ui/tests/admin/customization/list-views.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts"
   notes: |
     planned: slice p2/28
 
@@ -3088,6 +3089,9 @@
     - "e2e:end-user/favorites-server-backed.spec.ts › *"
     - "harness:UserPreferenceScenarioTest#*"
     - "kn-acc:ui/tests/end-user/favorites-server-backed.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/menus.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/themes.spec.ts"
   notes: |
     Recents stay localStorage-only.
     planned: slice p2/28
@@ -3123,6 +3127,7 @@
     - "kn-acc:api/tests/endpoints/apps-pages.spec.ts › Endpoint index: menus › PUT /api/ui-menus/{name}/tree"
     - "kn-acc:ui/tests/admin/building/menu-builder.spec.ts"
     - "kn-acc:ui/tests/end-user/navigation.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/menus.spec.ts"
   notes: |
     finding: MenuBuilder does not persist nesting; submenus are authorable only via API/MCP.
     planned: slice p2/22
@@ -6797,6 +6802,7 @@
     - "e2e:journeys/record-parity.spec.ts › * › the filter builder ANDs its conditions and keeps them in the URL"
     - "kn-acc:ui/tests/journeys/record-parity.spec.ts › * › the filter builder ANDs its conditions and keeps them in the URL"
     - "kn-acc:ui/tests/journeys/record-parity.spec.ts › * › the view switcher shows the records as a board"
+    - "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts"
   notes: |
     Filter builder is AND-only.
     planned: slice p2/28

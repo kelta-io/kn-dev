@@ -360,12 +360,19 @@ export interface StoredValue {
 }
 
 /**
- * The attributes that name a scope's value: `key`, `scope` and, for `tier`, the tier code.
- * `profile` and `user` values are not in Phase 2 (spec p1/04 Q29); their id goes in an attribute
- * of the scope's name until their contract lands.
+ * The attributes that name a scope's value: `key`, `scope` and, for `tier`, the tier code. A
+ * `profile` value names its profile by the `profileId` relationship (spec p2/23); a `user` value
+ * is written through OWN_VALUES_PATH, never here.
  */
 function scopeAttributes(key: string, scope: Scope, scopeId?: string): Record<string, unknown> {
-  return scope === 'tenant' || scope === 'platform' ? { key, scope } : { key, scope, [scope]: scopeId ?? '' };
+  return scope === 'tier' ? { key, scope, tier: scopeId ?? '' } : { key, scope };
+}
+
+/** The `profileId` relationship of a `profile` value (spec p2/23), or nothing for other scopes. */
+function scopeRelationships(scope: Scope, scopeId?: string): Record<string, unknown> {
+  return scope === 'profile'
+    ? { relationships: { profileId: { data: { type: 'profiles', id: scopeId ?? '' } } } }
+    : {};
 }
 
 /**
@@ -379,7 +386,8 @@ export async function findValue(
   scope: Scope,
   scopeId?: string,
 ): Promise<string | null> {
-  const query = `?filter%5Bkey%5D=${encodeURIComponent(key)}&filter%5Bscope%5D=${encodeURIComponent(scope)}`;
+  const profile = scope === 'profile' ? `&filter%5BprofileId%5D=${encodeURIComponent(scopeId ?? '')}` : '';
+  const query = `?filter%5Bkey%5D=${encodeURIComponent(key)}&filter%5Bscope%5D=${encodeURIComponent(scope)}${profile}`;
   const result = await call(request, lookup, 'GET', `${VALUES_PATH}${query}`);
   if (result.status !== 200 || !Array.isArray(result.body.data)) {
     return null;
@@ -428,7 +436,7 @@ export async function writeValue(
     return patch(id);
   }
   const attributes = { ...scopeAttributes(key, scope, scopeId), ...(data !== null && isRecord(data.attributes) ? data.attributes : {}) };
-  const created = await call(request, client, 'POST', VALUES_PATH, data === null ? body : { data: { ...data, attributes } });
+  const created = await call(request, client, 'POST', VALUES_PATH, data === null ? body : { data: { ...data, attributes, ...scopeRelationships(scope, scopeId) } });
   const existing = conflictId(created);
   return existing === null ? created : patch(existing);
 }
@@ -477,6 +485,51 @@ export async function deleteValue(
   if (result !== null) {
     expect(result.status, `${client.label} DELETE ${scope} ${key}: ${JSON.stringify(result.body)}`).toBe(204);
   }
+}
+
+/**
+ * The caller's own values (spec p2/23): a `setting-values` resource per key, under
+ * `/api/me/setting-values`, with the owner set by the server.
+ */
+export const OWN_VALUES_PATH = '/api/me/setting-values';
+
+async function findOwnValue(request: APIRequestContext, client: Client, key: string): Promise<string | null> {
+  const result = await call(request, client, 'GET', `${OWN_VALUES_PATH}?filter%5Bkey%5D=${encodeURIComponent(key)}`);
+  if (result.status !== 200 || !Array.isArray(result.body.data)) return null;
+  return resourcesOf(result).find((row) => row.attributes.key === key)?.id ?? null;
+}
+
+/**
+ * Writes the caller's own value of `key`: PATCH of the stored value when there is one, else POST
+ * (a `409` `CONFLICT` falls back to PATCH of its `meta.id`). Returns the last answer, asserting nothing.
+ */
+export async function writeOwnValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  value: unknown,
+): Promise<ApiResult> {
+  const patch = (id: string) =>
+    call(request, client, 'PATCH', `${OWN_VALUES_PATH}/${encodeURIComponent(id)}`, {
+      data: { type: 'setting-values', id, attributes: { value } },
+    });
+  const id = await findOwnValue(request, client, key);
+  if (id !== null) return patch(id);
+  const created = await call(request, client, 'POST', OWN_VALUES_PATH, {
+    data: { type: 'setting-values', attributes: { key, value } },
+  });
+  const existing = conflictId(created);
+  return existing === null ? created : patch(existing);
+}
+
+/** Removes the caller's own value of `key`. Null when none is stored. */
+export async function removeOwnValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+): Promise<ApiResult | null> {
+  const id = await findOwnValue(request, client, key);
+  return id === null ? null : call(request, client, 'DELETE', `${OWN_VALUES_PATH}/${encodeURIComponent(id)}`);
 }
 
 /** The effective value an admin sees at tenant level, with its chain and definition. */

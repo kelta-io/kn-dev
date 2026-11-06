@@ -1,0 +1,338 @@
+/** Draft P2/28 cases (specs/p2/28-list-views.md): saved views and list modes. None has run. */
+import type { APIRequestContext, Page } from '@playwright/test';
+import { forSlice } from '../support/slices';
+import { api, expect, signIn, test, type Json } from '../support/runtime';
+import {
+  attrs, createCollection, createRecord, createRow, jsonapi, dropCollection, dropRow, errorsOf, expectRefused, memberToken,
+  pointers, removeOwnSetting, requestedPaths, rows, tenantB, tenantPath, unique, writeTenantSetting, type OwnedCollection,
+} from '../support/config';
+
+const stages = { values: ['open', 'won'].map(value => ({ value, label: value, active: true })) };
+const fields: Json[] = [
+  { name: 'title', type: 'STRING' },
+  { name: 'amount', type: 'INTEGER' },
+  { name: 'stage', type: 'PICKLIST', picklist: stages },
+  { name: 'dueAt', type: 'DATETIME' },
+  { name: 'coverUrl', type: 'URL' },
+];
+const access = { canRead: true, canCreate: true, canEdit: true, canDelete: true };
+const relation = (collection: OwnedCollection) => ({ collectionId: { data: { type: 'collections', id: collection.id } } });
+const view = (extra: Json = {}) => ({ name: unique('view'), displayName: 'Acceptance view', columns: ['title', 'amount'], ...extra });
+const listPath = (collection: OwnedCollection, query = '') => tenantPath(`/app/o/${collection.name}${query}`);
+
+function shared(request: APIRequestContext, collection: OwnedCollection, attributes: Json = view()): Promise<string> {
+  return createRow(request, '/api/list-views', 'list-views', attributes, relation(collection));
+}
+function personal(request: APIRequestContext, collection: OwnedCollection, attributes: Json = view(), token?: string): Promise<string> {
+  return createRow(request, '/api/me/list-views', 'list-views', attributes, relation(collection), token);
+}
+async function open(page: Page, collection: OwnedCollection, query = '', member = true): Promise<void> {
+  await signIn(page, member);
+  await page.goto(listPath(collection, query));
+}
+
+test.describe('P2.28 list views', forSlice('p2/28'), () => {
+  let collection: OwnedCollection;
+  test.beforeAll(async ({ request }) => { collection = await createCollection(request, fields, access); });
+  test.afterAll(async ({ request }) => { await dropCollection(request, collection); });
+
+  test('a shared view round-trips and goes with its collection', async ({ request }) => {
+    const own = await createCollection(request, fields, access);
+    const body = view({ filters: [{ field: 'stage', op: 'eq', value: 'open' }], sort: [{ field: 'amount', direction: 'desc' }, { field: 'title', direction: 'asc' }], pageSize: 25, mode: 'table' });
+    const id = await shared(request, own, body);
+    expect(attrs((await api(request, 'GET', `/api/list-views/${id}`)).body.data as Json)).toMatchObject(body);
+    await dropCollection(request, own);
+    expectRefused(await api(request, 'GET', `/api/list-views/${id}`), 404, 'NOT_FOUND');
+  });
+
+  test('only MANAGE_LISTVIEWS writes a shared view', async ({ request }) => {
+    const id = await shared(request, collection);
+    try {
+      const noGrant = process.env.UI_NO_LISTVIEWS_TOKEN ?? memberToken();
+      expectRefused(await api(request, 'PATCH', `/api/list-views/${id}`, jsonapi('list-views', { displayName: 'No' }, undefined, id), { token: noGrant }), 403, 'FORBIDDEN');
+      expect((await api(request, 'GET', `/api/list-views/${id}`, undefined, { token: noGrant })).status, 'reading needs only the collection').toBe(200);
+    } finally { await dropRow(request, `/api/list-views/${id}`); }
+  });
+
+  test('a bad view is refused with a pointer per field', async ({ request }) => {
+    const cases: Array<[Json, string]> = [
+      [{ columns: [] }, '/data/attributes/columns'],
+      [{ columns: ['nope'] }, '/data/attributes/columns/0'],
+      [{ columns: ['title', 'title'] }, '/data/attributes/columns/1'],
+      [{ filters: [{ field: 'nope', op: 'eq', value: 'x' }] }, '/data/attributes/filters/0/field'],
+      [{ filters: [{ field: 'amount', op: 'contains', value: 'x' }] }, '/data/attributes/filters/0/op'],
+      [{ sort: [{ field: 'nope', direction: 'asc' }] }, '/data/attributes/sort/0/field'],
+      [{ mode: 'kanban', modeConfig: { kanban: { laneField: 'title' } } }, '/data/attributes/modeConfig/kanban/laneField'],
+      [{ mode: 'calendar', modeConfig: { calendar: { dateField: 'title' } } }, '/data/attributes/modeConfig/calendar/dateField'],
+      [{ mode: 'gallery', modeConfig: { gallery: { imageField: 'title' } } }, '/data/attributes/modeConfig/gallery/imageField'],
+    ];
+    for (const [extra, pointer] of cases) {
+      const reply = await api(request, 'POST', '/api/list-views', jsonapi('list-views', view(extra), relation(collection)));
+      expectRefused(reply, 400);
+      expect(pointers(reply)).toContain(pointer);
+    }
+  });
+
+  test('a second default is refused and names the first', async ({ request }) => {
+    const first = await shared(request, collection, view({ isDefault: true }));
+    try {
+      const second = await api(request, 'POST', '/api/list-views', jsonapi('list-views', view({ isDefault: true }), relation(collection)));
+      expectRefused(second, 409, 'DEFAULT_VIEW_EXISTS');
+      expect(JSON.stringify(errorsOf(second)[0]?.meta)).toContain(first);
+      const mine = await personal(request, collection, view({ isDefault: true }), memberToken());
+      await dropRow(request, `/api/me/list-views/${mine}`, memberToken());
+    } finally { await dropRow(request, `/api/list-views/${first}`); }
+  });
+
+  test('a personal view stays private', async ({ request }) => {
+    const token = memberToken();
+    const id = await personal(request, collection, view(), token);
+    try {
+      expectRefused(await api(request, 'GET', `/api/list-views/${id}`), 404, 'NOT_FOUND');
+      expectRefused(await api(request, 'GET', `/api/me/list-views/${id}`), 404, 'NOT_FOUND');
+      expect(rows((await api(request, 'GET', `/api/list-views?filter[collectionId][eq]=${collection.id}`)).body).map(row => row.id)).not.toContain(id);
+      const items = await api(request, 'GET', '/api/admin/config/types/list-views/items?page[size]=200');
+      expect(JSON.stringify(items.body)).not.toContain(id);
+      expect(rows((await api(request, 'GET', `/api/me/list-views?filter[collectionId][eq]=${collection.id}`, undefined, { token })).body).map(row => row.id)).toEqual([id]);
+    } finally { await dropRow(request, `/api/me/list-views/${id}`, token); }
+  });
+
+  test('personal views stop at the limit', async ({ request }) => {
+    const token = memberToken();
+    const restore = await writeTenantSetting(request, 'ui.list-views.max-personal-per-collection', 1);
+    const id = await personal(request, collection, view(), token);
+    try {
+      const over = await api(request, 'POST', '/api/me/list-views', jsonapi('list-views', view(), relation(collection)), { token });
+      expectRefused(over, 400);
+      expect(pointers(over)).toContain('/data');
+    } finally {
+      await dropRow(request, `/api/me/list-views/${id}`, token);
+      await restore();
+    }
+  });
+
+  test('a shared view protects its field and a personal one does not', async ({ request }) => {
+    const own = await createCollection(request, [...fields, { name: 'extra', type: 'STRING' }, { name: 'other', type: 'STRING' }], access);
+    const token = memberToken();
+    const fieldId = async (name: string) => String(rows((await api(request, 'GET', `/api/fields?filter[collectionId][eq]=${own.id}&filter[name][eq]=${name}`)).body)[0]?.id);
+    const sharedId = await shared(request, own, view({ columns: ['title', 'extra'] }));
+    const personalId = await personal(request, own, view({ columns: ['title', 'other'] }), token);
+    try {
+      expectRefused(await api(request, 'DELETE', `/api/fields/${await fieldId('extra')}`), 409, 'IN_USE');
+      expect((await api(request, 'DELETE', `/api/fields/${await fieldId('other')}`)).status).toBe(204);
+      expect((await api(request, 'GET', `/api/me/list-views/${personalId}`, undefined, { token })).status, 'the view stays, with a dangling column').toBe(200);
+    } finally {
+      await dropRow(request, `/api/me/list-views/${personalId}`, token);
+      await dropRow(request, `/api/list-views/${sharedId}`);
+      await dropCollection(request, own);
+    }
+  });
+
+  test('a view of an unreadable collection is not listed', async ({ request }) => {
+    const closed = await createCollection(request, fields);
+    const id = await shared(request, closed);
+    try {
+      const token = memberToken();
+      expectRefused(await api(request, 'GET', `/api/list-views/${id}`, undefined, { token }), 404, 'NOT_FOUND');
+      expect(rows((await api(request, 'GET', '/api/list-views', undefined, { token })).body).map(row => row.id)).not.toContain(id);
+    } finally {
+      await dropRow(request, `/api/list-views/${id}`);
+      await dropCollection(request, closed);
+    }
+  });
+
+  test('another tenant\'s view is not found', async ({ request }) => {
+    const id = await shared(request, collection);
+    try { expectRefused(await api(request, 'GET', `/api/list-views/${id}`, undefined, tenantB()), 404, 'NOT_FOUND'); }
+    finally { await dropRow(request, `/api/list-views/${id}`); }
+  });
+});
+
+test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
+  test.describe.configure({ mode: 'serial' });
+  let collection: OwnedCollection;
+  const records: string[] = [];
+  test.beforeAll(async ({ request }) => {
+    collection = await createCollection(request, fields, access);
+    for (const [title, amount, stage, cover] of [['Alpha', 10, 'open', 'https://images.invalid/a.png'], ['Beta', 20, 'open', 'http://images.invalid/b.png'], ['Gamma', 30, 'won', '']] as const) {
+      records.push(await createRecord(request, collection.name, { title, amount, stage, dueAt: '2026-11-16T23:30:00Z', ...(cover === '' ? {} : { coverUrl: cover }) }));
+    }
+  });
+  test.afterAll(async ({ request }) => { await dropCollection(request, collection); });
+
+  test('columns, multi-sort and filters reach the URL and a saved view', async ({ browser, page, request }) => {
+    const token = memberToken();
+    await open(page, collection);
+    await page.getByTestId('column-chooser').click();
+    await page.getByTestId('column-toggle-amount').click();
+    await page.getByTestId('column-up-amount').focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await page.getByRole('columnheader', { name: 'stage' }).click();
+    await page.getByRole('columnheader', { name: 'amount' }).click({ modifiers: ['Shift'] });
+    await expect(page).toHaveURL(/sort=stage%2C?amount|sort=stage,amount/);
+    await page.getByTestId('filter-add').click();
+    await page.getByTestId('filter-row-0').getByLabel('Field').selectOption('stage');
+    await page.getByTestId('filter-row-0').getByLabel('Value').fill('open');
+    await page.getByTestId('filter-add').click();
+    await page.getByTestId('filter-row-1').getByLabel('Field').selectOption('amount');
+    await page.getByTestId('filter-row-1').getByLabel('Operator').selectOption('gt');
+    await page.getByTestId('filter-row-1').getByLabel('Value').fill('15');
+    await expect(page.getByRole('row').filter({ hasText: 'Beta' })).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: 'Alpha' })).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.get('filter')).toContain('stage');
+    const name = unique('Saved');
+    await page.getByTestId('save-view-button').click();
+    await page.getByLabel('View name').fill(name);
+    await page.getByRole('button', { name: 'Save view' }).click();
+    const other = await browser.newContext();
+    try {
+      const second = await other.newPage();
+      await open(second, collection);
+      await second.getByTestId('view-selector').click();
+      await second.getByRole('option', { name }).click();
+      await expect(second.getByRole('row').filter({ hasText: 'Beta' })).toBeVisible();
+      await expect(second.getByRole('row').filter({ hasText: 'Alpha' })).toHaveCount(0);
+    } finally {
+      await other.close();
+      for (const row of rows((await api(request, 'GET', `/api/me/list-views?filter[collectionId][eq]=${collection.id}`, undefined, { token })).body)) {
+        await dropRow(request, `/api/me/list-views/${String(row.id)}`, token);
+      }
+    }
+  });
+
+  test('a personal default wins and the URL wins over it', async ({ page, request }) => {
+    const token = memberToken();
+    const publicId = await shared(request, collection, view({ isDefault: true, filters: [{ field: 'title', op: 'eq', value: 'Alpha' }] }));
+    const mineId = await personal(request, collection, view({ isDefault: true, filters: [{ field: 'title', op: 'eq', value: 'Beta' }] }), token);
+    try {
+      await open(page, collection);
+      await expect(page.getByRole('row').filter({ hasText: 'Beta' })).toBeVisible();
+      await expect(page.getByRole('row').filter({ hasText: 'Alpha' })).toHaveCount(0);
+      await page.goto(listPath(collection, `?view=${publicId}`));
+      await expect(page.getByRole('row').filter({ hasText: 'Alpha' })).toBeVisible();
+      await expect(page.getByRole('row').filter({ hasText: 'Beta' })).toHaveCount(0);
+    } finally {
+      await dropRow(request, `/api/me/list-views/${mineId}`, token);
+      await dropRow(request, `/api/list-views/${publicId}`);
+    }
+  });
+
+  test('a link opens the exact state', async ({ page }) => {
+    const filter = encodeURIComponent(JSON.stringify([{ field: 'stage', op: 'eq', value: 'won' }]));
+    await open(page, collection, `?filter=${filter}&sort=-amount&page=1&pageSize=10`);
+    await expect(page.getByRole('row').filter({ hasText: 'Gamma' })).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: 'Alpha' })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: 'amount' })).toHaveAttribute('aria-sort', 'descending');
+  });
+
+  test('a switched mode is the user\'s alone', async ({ browser, page, request }) => {
+    const id = await shared(request, collection, view({ mode: 'table' }));
+    const token = memberToken();
+    try {
+      await open(page, collection, `?view=${id}`);
+      await page.getByTestId('mode-switcher').click();
+      await page.getByTestId('mode-gallery').click();
+      await expect(page.getByTestId('gallery-grid')).toBeVisible();
+      expect(attrs((await api(request, 'GET', `/api/list-views/${id}`)).body.data as Json).mode, 'the shared row is unchanged').toBe('table');
+      await page.goto(listPath(collection, `?view=${id}`));
+      await expect(page.getByTestId('gallery-grid')).toBeVisible();
+      const context = await browser.newContext();
+      const admin = await context.newPage();
+      await open(admin, collection, `?view=${id}`, false);
+      await expect(admin.getByRole('table')).toBeVisible();
+      await context.close();
+    } finally {
+      await removeOwnSetting(request, 'ui.list.mode-choices', token);
+      await dropRow(request, `/api/list-views/${id}`);
+    }
+  });
+
+  test('group totals are true across pages', async ({ page }) => {
+    await open(page, collection, '?group=stage&pageSize=10&sort=title');
+    await expect(page.getByTestId('group-header-open')).toContainText('2');
+    await expect(page.getByTestId('group-header-open')).toContainText('30');
+    await page.goto(listPath(collection, '?group=stage&pageSize=1&sort=title'));
+    await expect(page.getByTestId('group-header-open'), 'one row shows, the total is the whole result').toContainText('2');
+  });
+
+  test('the view switcher shows the records as a board', async ({ page }) => {
+    await open(page, collection, '?mode=kanban');
+    await expect(page.getByTestId('kanban-board')).toBeVisible();
+    await expect(page.getByTestId('kanban-lane-open').getByTestId(`kanban-card-${records[0]}`)).toBeVisible();
+    await expect(page.getByTestId('kanban-lane-won').getByTestId(`kanban-card-${records[2]}`)).toBeVisible();
+  });
+
+  test('a move by keyboard patches and a refusal snaps back', async ({ page, request }) => {
+    const id = String(records[1]);
+    await open(page, collection, '?mode=kanban');
+    await page.getByTestId(`kanban-move-${id}`).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: 'won' }).click();
+    await expect(page.getByTestId('kanban-lane-won').getByTestId(`kanban-card-${id}`)).toBeVisible();
+    await expect.poll(async () => attrs((await api(request, 'GET', `/api/${collection.name}/${id}`)).body.data as Json).stage).toBe('won');
+    await api(request, 'PATCH', `/api/${collection.name}/${id}`, jsonapi(collection.name, { title: 'Beta' }, undefined, id));
+    await page.getByTestId(`kanban-move-${id}`).click();
+    await page.getByRole('menuitem', { name: 'open' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.getByTestId('kanban-lane-won').getByTestId(`kanban-card-${id}`), 'a stale move is refused').toBeVisible();
+    await api(request, 'PATCH', `/api/${collection.name}/${id}`, jsonapi(collection.name, { stage: 'open' }, undefined, id));
+  });
+
+  test('the calendar places a datetime on the user\'s day', async ({ browser }) => {
+    const context = await browser.newContext({ timezoneId: 'Asia/Tokyo' });
+    try {
+      const page = await context.newPage();
+      await open(page, collection, '?mode=calendar');
+      await expect(page.getByTestId('calendar-grid')).toBeVisible();
+      for (let step = 0; step < 24 && (await page.getByTestId('calendar-day-2026-11-17').count()) === 0; step += 1) await page.getByTestId('calendar-next').click();
+      await expect(page.getByTestId('calendar-day-2026-11-17'), '23:30 UTC is the next day in Tokyo').toContainText('Alpha');
+    } finally { await context.close(); }
+  });
+
+  test('the gallery shows an https image and a placeholder', async ({ page }) => {
+    await open(page, collection, '?mode=gallery');
+    await expect(page.getByTestId('gallery-grid')).toBeVisible();
+    await expect(page.getByTestId(`gallery-placeholder-${records[1]}`), 'http is not loaded').toBeVisible();
+    await expect(page.getByTestId(`gallery-placeholder-${records[2]}`), 'no image').toBeVisible();
+    await expect(page.getByTestId(`gallery-card-${records[0]}`)).toContainText('Alpha');
+  });
+
+  test('page sizes come from the setting', async ({ page, request }) => {
+    const restore = await writeTenantSetting(request, 'ui.list.page-sizes', [5, 15]);
+    try {
+      await open(page, collection);
+      await expect(page.getByRole('combobox', { name: 'Rows per page' }).getByRole('option')).toHaveText(['5', '15']);
+    } finally { await restore(); }
+  });
+
+  test('a view that cannot apply reads nothing', async ({ page, request }) => {
+    const own = await createCollection(request, [...fields, { name: 'gone', type: 'STRING' }], access);
+    await createRecord(request, own.name, { title: 'Hidden by the filter' });
+    const token = memberToken();
+    const id = await personal(request, own, view({ filters: [{ field: 'gone', op: 'eq', value: 'x' }] }), token);
+    const field = rows((await api(request, 'GET', `/api/fields?filter[collectionId][eq]=${own.id}&filter[name][eq]=gone`)).body)[0];
+    await dropRow(request, `/api/fields/${String(field?.id)}`);
+    const paths = requestedPaths(page);
+    try {
+      await open(page, own, `?view=${id}`);
+      await expect(page.getByTestId('view-unavailable')).toBeVisible();
+      await expect(page.getByText('Hidden by the filter')).toHaveCount(0);
+      expect(paths.filter(path => path.endsWith(`/api/${own.name}`)), 'no record read').toEqual([]);
+    } finally {
+      await dropRow(request, `/api/me/list-views/${id}`, token);
+      await dropCollection(request, own);
+    }
+  });
+
+  test('a member gets no controls for a shared view', async ({ page, request }) => {
+    const id = await shared(request, collection);
+    try {
+      await open(page, collection, `?view=${id}`);
+      await page.getByTestId('view-selector').click();
+      await expect(page.getByRole('button', { name: 'Rename' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Publish' })).toHaveCount(0);
+    } finally { await dropRow(request, `/api/list-views/${id}`); }
+  });
+});
