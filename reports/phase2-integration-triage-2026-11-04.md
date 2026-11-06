@@ -1,5 +1,8 @@
 # Phase 2 integration triage — run 41791575780 (cohort 4970)
 
+> **Historical record.** This run failed; later cohorts passed milestones p2-b8 and p2-b9
+> (`candidates/evidence/`). The candidate fixes and the Next section below are no longer open work.
+
 Source: artifacts all-in-one 13304921605 and split 13305135991, run 1 only (both topologies
 failed Run1). Counts are Playwright `unexpected` per suite; first-error signatures were
 clustered by status/code. Nothing here is a pass claim. No case, assertion or frozen hash was
