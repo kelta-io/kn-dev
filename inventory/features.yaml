@@ -1384,6 +1384,9 @@
   docs: []
   tests:
     - "harness:OidcProviderSecretScenarioTest#clientSecretRoundTrip"
+    - "kn-dev:acceptance/api/tests/field-protection.spec.ts"
+    - "kn-dev:acceptance/platform/tests/field-protection-events.spec.ts"
+    - "kn-dev:acceptance/authz/tests/field-protection.spec.ts"
   notes: |
     Kelta Next must decrypt today's AES-GCM ciphertexts (spike g).
     planned: slice p2/21
@@ -1401,6 +1404,8 @@
   docs: []
   tests:
     - "harness:ServerOnlyFieldScenarioTest#*"
+    - "kn-dev:acceptance/api/tests/field-protection.spec.ts"
+    - "kn-dev:acceptance/platform/tests/field-protection-events.spec.ts"
   notes: |
     Kelta Next types these as `Secret<T>` with no Serialize impl (Critical rule 5).
     planned: slice p2/21

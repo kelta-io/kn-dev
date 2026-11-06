@@ -73,6 +73,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | Test | Inventory rows |
 |---|---|
 | `tests/formulas.spec.ts` | `core.formula.formula-fields`, `core.metadata.extended-field-types` |
+| `tests/field-protection.spec.ts` | `core.authz.field-encryption`, `core.authz.server-only-fields` |
 | `tests/picklists.spec.ts` | `core.metadata.picklists`, `core.metadata.extended-field-types` |
 | `tests/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/rollups.spec.ts` | `core.formula.rollup-summary`, `core.metadata.extended-field-types` |
@@ -734,3 +735,9 @@ Positive collection/record fixture setup waits up to five seconds after each met
 for an authenticated GET of its exact owned definition (collection and field UUIDs/names).
 Only this setup barrier polls transient 403/404/503; it never retries writes or grants access.
 Raw write helpers and `wait=false` keep immediate-visibility assertions unchanged.
+
+## Slice p2/21 executable specification
+
+`tests/field-protection.spec.ts` holds draft cases gated with `forSlice('p2/21')`, from
+[the spec](../../specs/p2/21-field-protection.md). They typecheck and list; none has run against
+an implementation.
