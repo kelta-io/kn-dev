@@ -1,6 +1,6 @@
 # P2.28 — List views and list modes
 
-> **Status:** ⚪ Draft, awaiting Craig's review. Nothing here is implemented; the draft cases in
+> **Status:** ⚪ Draft, decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Nothing here is implemented; the draft cases in
 > `acceptance/ui-runtime/tests/list-views.spec.ts` have not run.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
@@ -196,16 +196,13 @@ controls `list-view-columns`, `filter-builder` and `list-view-mode` (field `widg
 | Per-view `density`, `stickyFirstColumn` | C8, C9 | |
 | Swimlanes, WIP limits, lane reorder | Not delivered today either. | `ARC/5-kanban.md` §1 |
 
-## 5. Open questions
+## 5. Resolved product decisions — Craig, 2026-11-06
 
-For Craig.
-
-- **Q1. Can anyone but the owner see a personal view?** This also covers favorites (22) and user
-  settings (23). Today's Kelta keeps them owner-only. *Recommendation:* owner only, with no admin
-  override: not a platform admin, not `VIEW_ALL_DATA`, not through the config API or audit trail. A
-  saved filter can name a person or a value. Support works by asking the user to share the link or
-  publish the view. The cost: an admin cannot clean up after a user who leaves, so the rows stay
-  until the user is deleted or anonymized.
+- **Q1. A personal view is visible to its owner only**, with no admin override: not a platform
+  admin, not `VIEW_ALL_DATA`, not through the config API or the audit trail. This also covers
+  favorites (22) and user settings (23). A saved filter can name a person or a value. Support works
+  by asking the user to share the link or publish the view. Accepted cost: an admin cannot clean up
+  after a user who leaves, so the rows stay until the user is deleted or anonymized (P8).
 
 ## 6. Test map
 

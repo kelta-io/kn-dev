@@ -1,6 +1,6 @@
 # P2.22 — Menus by route id, favorites, command palette
 
-> **Status:** ⚪ Draft, awaiting Craig's review. Nothing here is implemented; the draft cases in
+> **Status:** ⚪ Draft, decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Nothing here is implemented; the draft cases in
 > `acceptance/ui-runtime/tests/menus.spec.ts` have not run.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
@@ -221,9 +221,10 @@ the hub entry come from slice 19 under `userInterface` (spec p2/09), which is th
 | `/chat` shape | Telehealth owns its route (Guiding rule 9). | inventory `!ui-nav-grammar:chat` |
 | Recents on the server | They stay in the browser: spec p1/11 kept them there, and a write per navigation buys little. | inventory note; `1-user-preferences.md` §8 |
 
-## 5. Open questions
+## 5. Resolved product decisions — Craig, 2026-11-06
 
-None for this slice. The privacy question that covers personal rows is p2/28 Q1.
+No question was specific to this slice. Favorites and every other personal row follow p2/28 Q1,
+resolved: owner only, with no admin override (P1–P3).
 
 ## 6. Test map
 

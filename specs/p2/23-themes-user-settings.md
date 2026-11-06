@@ -1,6 +1,6 @@
 # P2.23 — Themes and user settings
 
-> **Status:** ⚪ Draft, awaiting Craig's review. Nothing here is implemented; the draft cases in
+> **Status:** ⚪ Draft, decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Nothing here is implemented; the draft cases in
 > `acceptance/ui-runtime/tests/themes.spec.ts` and `acceptance/platform/tests/settings-api.spec.ts`
 > (`@p2-23`) have not run.
 > **Repos:** kn-protocol, kn-sdk-rust, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
@@ -171,19 +171,16 @@ from slice 19, under `userInterface`.
 | Fonts and radii in a theme | No job. A font needs `font-src`; the catalog's scale is fixed. | ROADMAP UI §4 lists tokens, logo, density, dark mode |
 | Sign-in page branding | Q1. | |
 
-## 5. Open questions
+## 5. Resolved product decisions — Craig, 2026-11-06
 
-For Craig.
-
-- **Q1. Do sign-in pages carry the tenant's logo and colors in Phase 2?** Today no page before
-  sign-in has tenant branding, and spec p1/11 C4 keeps the anonymous surface to the tenant view and
-  discovery. Branding them means a public theme read and a change to kn-identity's pages.
-  *Recommendation:* not in Phase 2. Themes start after sign-in; branded sign-in lands with portal
-  sign-in in Phase 5, where a tenant's own customers see it.
-- **Q2. May a tenant save a brand color that fails WCAG AA?** A brand's own color can fail 4.5:1 on
-  white. *Recommendation:* refuse it. The editor shows which pair fails and by how much, and an
-  admin adjusts it or changes the foreground token. Warning instead would let one tenant ship an
-  unreadable product, and the fix later is theirs to find.
+- **Q1. Sign-in pages are not themed in Phase 2.** Themes start after sign-in. Spec p1/11 C4 keeps
+  the anonymous surface to the tenant view and discovery, so Phase 2 adds no public theme read and
+  no change to kn-identity's pages. Branded sign-in lands with portal sign-in in Phase 5, where a
+  tenant's own customers see it.
+- **Q2. A color that fails WCAG AA is refused.** The write answers `400` per failing pair (C9). The
+  editor shows which pair fails and by how much, and an admin adjusts it or changes the foreground
+  token. There is no warn-only mode.
+- **User values are owner only**, with no admin override: p2/28 Q1, resolved (C2).
 
 ## 6. Test map
 

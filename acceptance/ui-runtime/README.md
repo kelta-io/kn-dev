@@ -52,7 +52,7 @@ claim; the initial cases do not stand in for them.
 
 `tests/menus.spec.ts`, `tests/themes.spec.ts` and `tests/list-views.spec.ts` are the draft cases of
 [menus](../../specs/p2/22-menus.md), [themes and user settings](../../specs/p2/23-themes-user-settings.md)
-and [list views](../../specs/p2/28-list-views.md), awaiting Craig's review. None has run, and they
+and [list views](../../specs/p2/28-list-views.md), decisions recorded on 2026-11-06. None has run, and they
 are outside the closed cohort like the rest of this suite. `support/config.ts` holds their helpers.
 
 They read the environment above. `UI_NO_LISTVIEWS_TOKEN` is optional: a member without
