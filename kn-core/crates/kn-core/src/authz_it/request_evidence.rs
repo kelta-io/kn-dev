@@ -49,6 +49,7 @@ async fn create_user(h: &Harness, pipeline: &Pipeline, actor: &Actor, email: &st
             &Request {
                 actor,
                 correlation_id: None,
+                client: None,
             },
             h.registry.get(USERS).unwrap(),
             record(json!({"email": email})),
@@ -148,6 +149,7 @@ async fn request_evidence_rejects_forgery_mismatch_and_concurrent_cross_user_reu
             &Request {
                 actor: &actor,
                 correlation_id: None,
+                client: None,
             },
             &read_only,
             record(json!({"email": "readonly@example.test"})),

@@ -6,12 +6,15 @@
 
 use std::sync::Arc;
 
+use core_metadata::audit;
 use core_metadata::hooks::{DeleteGuard, EffectHook, HookContext, HooksBuilder, NormalizeHook, ValidatorHook};
 use core_metadata::messages::render;
 use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, FieldError, WriteError};
 use core_outbox::Event;
 use futures::future::BoxFuture;
+use kn_audit::Target;
+use kn_audit::details::{UserProfileChanged, UserStatusChanged};
 use kn_nats::{CacheInvalidated, EventContext, event_types};
 use kn_outbox::{EventScope, PartitionKey, PendingReceipt, Subject};
 use serde_json::Value;
@@ -48,8 +51,79 @@ pub fn bind(builder: HooksBuilder) -> HooksBuilder {
         .validator(USERS, "anonymized-status", Arc::new(AnonymizedStatus))
         .validator(USERS, "service-users", Arc::new(ServiceUsers))
         .effect(USERS, "principal-inval", Arc::new(PrincipalInval))
+        .effect(USERS, "audit-changes", Arc::new(AuditChanges))
         .effect(USERS, "pat-revoke", Arc::new(crate::pats::RevokeOnDeactivation))
         .delete_guard(USERS, "no-delete", Arc::new(NoDelete))
+}
+
+/// Records a change of `profileId` or `status` (spec p2/11 → The audit entries), in the write's
+/// transaction, so every write path does: the API, a bundle apply, a deactivation by a sweep. A
+/// created user records nothing: nothing changed.
+#[derive(Debug)]
+pub struct AuditChanges;
+
+const PROFILE_NAME: &str = "SELECT name FROM profile WHERE tenant_id = $1 AND id = $2";
+
+async fn profile_name(tx: &mut Tx<'_, '_>, tenant: Uuid, record: &Record) -> Result<Option<String>, WriteError> {
+    let Some(id) = text(record, "profileId").and_then(|id| Uuid::parse_str(id).ok()) else {
+        return Ok(None);
+    };
+    let query = sqlx::query_scalar::<_, String>(PROFILE_NAME).bind(tenant).bind(id);
+    Ok(match tx {
+        Tx::Tenant(tx) => query.fetch_optional(tx.conn()).await?,
+        Tx::PlatformFor(tx, _) | Tx::Platform(tx) => query.fetch_optional(tx.conn()).await?,
+    })
+}
+
+impl EffectHook for AuditChanges {
+    fn after_write<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        Box::pin(async move {
+            let Some(previous) = previous else {
+                return Ok(Vec::new());
+            };
+            let profile_changed = previous.get("profileId") != stored.get("profileId");
+            let status_changed = previous.get("status") != stored.get("status");
+            if !profile_changed && !status_changed {
+                return Ok(Vec::new());
+            }
+            let id = text(stored, "id")
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .ok_or_else(|| WriteError::Internal("a user without an id".into()))?;
+            let tenant = tx
+                .tenant()
+                .ok_or_else(|| WriteError::Internal("users needs a tenant transaction".into()))?;
+            let queue = audit::queue(&context)?;
+            let event = |name: &str| {
+                audit::builder(name, context.actor, context.correlation_id, context.client)
+                    .user(Some(id))
+                    .target(Some(Target::new("user", id.to_string(), None)))
+            };
+            let mut pending = Vec::new();
+            if profile_changed {
+                let details = UserProfileChanged {
+                    from: profile_name(tx, tenant.as_uuid(), previous).await?,
+                    to: profile_name(tx, tenant.as_uuid(), stored).await?,
+                };
+                let built = event("user.profile-changed").details(&details).build();
+                pending.push(audit::record(queue, tx, built.map_err(audit::refused)?).await?);
+            }
+            if status_changed {
+                let details = UserStatusChanged {
+                    from: text(previous, "status").unwrap_or_default().to_owned(),
+                    to: text(stored, "status").unwrap_or_default().to_owned(),
+                };
+                let built = event("user.status-changed").details(&details).build();
+                pending.push(audit::record(queue, tx, built.map_err(audit::refused)?).await?);
+            }
+            Ok(pending)
+        })
+    }
 }
 
 /// A platform writer (`migrate`, a package install, the converter, login recording): the only

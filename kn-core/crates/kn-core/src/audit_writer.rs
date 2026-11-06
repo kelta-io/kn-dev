@@ -1,0 +1,444 @@
+//! The audit writer (spec p2/11 → Durable transfer): the one durable consumer of `KN_AUDIT`. It
+//! checks each event against its subject, headers and catalog entry, then stores the row, its
+//! receipt and the tenant's usage in one transaction, and only then acks. A receipt means every row
+//! of the event is committed, so `STORED` is the source's proof.
+//!
+//! The catalog it checks against is `kn_audit`'s embedded const, not a registry: nothing here can
+//! go stale, so no `ConfigChanged` handler is needed. No normal write pipeline, history or realtime
+//! event runs for this immutable log.
+
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+use kn_audit::{AuditEnvelope, PlatformActor, Scope, check_received, digest, headers};
+use kn_db::{Db, TenantId, TenantScope};
+use kn_nats::headers::TENANT_ID;
+use kn_nats::streams::KN_AUDIT;
+use kn_nats::work::{DeadLetter, Start, WorkFailure, WorkHandler, WorkMessage, WorkSubscription};
+use serde_json::Value;
+use uuid::Uuid;
+
+use core_tenancy::TenantRegistry;
+
+use crate::audit::{AuditMetrics, DetailsSchemas, scope_of, window_of};
+
+/// The durable consumer group.
+pub const CONSUMER: &str = "kn-core-audit-writer";
+
+/// What a receipt counts toward `audit_storage_usage`, beside the event's own bytes.
+pub(crate) const RECEIPT_BYTES: i64 = 96;
+
+/// The writer's subscription: a WorkQueue stream takes its first message first.
+pub const SUBSCRIPTION: WorkSubscription = WorkSubscription {
+    stream: &KN_AUDIT,
+    consumer: CONSUMER,
+    filter_subjects: &[],
+    start: Start::First,
+};
+
+/// The label of a platform write.
+const PLATFORM_TX: &str = "audit-writer";
+
+const RECEIPT: &str = "SELECT digest FROM audit_receipt WHERE tenant_id = $1 AND event_id = $2";
+
+const INSERT_RECEIPT: &str = "INSERT INTO audit_receipt (event_id, tenant_id, producer, digest, window_id, phase, stored_at) \
+     VALUES ($1, $2, $3, $4, $5, $6, now()) ON CONFLICT DO NOTHING RETURNING 1";
+
+const INSERT_EVENT: &str = "INSERT INTO audit_event (id, tenant_id, occurred_at, event_type, category, severity, \
+     actor_type, actor_id, actor_login, user_id, target_type, target_id, target_name, client_ip, user_agent, \
+     correlation_id, details) \
+     VALUES ($1, $2, $3::text::timestamptz, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)";
+
+const USAGE: &str = "INSERT INTO audit_storage_usage (tenant_id, stored_bytes, stored_rows, updated_at) \
+     VALUES ($1, $2, 1, now()) ON CONFLICT (tenant_id) DO UPDATE SET \
+     stored_bytes = audit_storage_usage.stored_bytes + $2, \
+     stored_rows = audit_storage_usage.stored_rows + 1, updated_at = now()";
+
+const PLATFORM_RECEIPT: &str = "SELECT digest FROM platform_audit_receipt WHERE event_id = $1";
+
+const INSERT_PLATFORM_RECEIPT: &str = "INSERT INTO platform_audit_receipt (event_id, producer, digest, window_id, phase, stored_at) \
+     VALUES ($1, $2, $3, $4, $5, now()) ON CONFLICT DO NOTHING RETURNING 1";
+
+const INSERT_PLATFORM_EVENT: &str = "INSERT INTO platform_audit_event (id, occurred_at, event_type, category, severity, \
+     actor_type, actor_user_id, actor_tenant_id, target_tenant_id, target_type, target_id, target_name, client_ip, \
+     user_agent, correlation_id, details) \
+     VALUES ($1, $2::text::timestamptz, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) \
+     ON CONFLICT (id) DO NOTHING";
+
+const DEAD_TENANT: &str = "INSERT INTO event_dead_letter (id, tenant_id, consumer, stream, stream_seq, subject, event_id, \
+     headers, payload, deliveries, last_error) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
+     ON CONFLICT (tenant_id, consumer, stream, stream_seq) DO NOTHING";
+
+const DEAD_PLATFORM: &str = "INSERT INTO platform_event_dead_letter (id, consumer, stream, stream_seq, subject, event_id, \
+     headers, payload, deliveries, last_error) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+     ON CONFLICT (consumer, stream, stream_seq) DO NOTHING";
+
+fn transient(error: impl std::fmt::Display) -> WorkFailure {
+    WorkFailure::Transient(error.to_string())
+}
+
+fn permanent(reason: &str) -> WorkFailure {
+    WorkFailure::Permanent(reason.to_owned())
+}
+
+/// One checked event.
+struct Received<'a> {
+    envelope: AuditEnvelope,
+    entry: &'static kn_audit::CatalogEntry,
+    producer: &'a str,
+    digest: Vec<u8>,
+    platform_actor: Option<PlatformActor>,
+    details: Value,
+    bytes: i64,
+}
+
+/// `KN_AUDIT`'s work handler.
+#[derive(Clone)]
+pub struct AuditWriter {
+    db: Db,
+    tenants: TenantRegistry,
+    metrics: AuditMetrics,
+    details: DetailsSchemas,
+}
+
+impl std::fmt::Debug for AuditWriter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuditWriter").finish_non_exhaustive()
+    }
+}
+
+impl AuditWriter {
+    /// A writer on `db`.
+    pub fn new(db: Db, tenants: TenantRegistry, metrics: AuditMetrics, details: DetailsSchemas) -> Self {
+        Self {
+            db,
+            tenants,
+            metrics,
+            details,
+        }
+    }
+
+    /// The checks a message must pass before anything is written.
+    fn receive<'a>(&self, message: &'a WorkMessage) -> Result<Received<'a>, WorkFailure> {
+        let envelope: AuditEnvelope =
+            serde_json::from_slice(&message.payload).map_err(|_| permanent("the envelope is malformed"))?;
+        if message.message_id.is_some_and(|id| id != envelope.event_id) {
+            return Err(permanent("Nats-Msg-Id and eventId differ"));
+        }
+        let producer = message.header(headers::PRODUCER);
+        let schema_version = message.header(headers::SCHEMA_VERSION);
+        let platform_actor = message.header(headers::PLATFORM_ACTOR);
+        let entry = check_received(
+            &envelope,
+            &message.subject,
+            message.header(TENANT_ID),
+            producer,
+            schema_version,
+            platform_actor,
+        )
+        .map_err(permanent)?;
+        let details: Value =
+            serde_json::from_str(envelope.payload.details.get()).map_err(|_| permanent("details are malformed"))?;
+        if !self.details.accepts(entry.name, &details) {
+            return Err(permanent("details do not fit the entry's schema"));
+        }
+        let (Some(producer), Some(schema_version)) = (producer, schema_version) else {
+            return Err(permanent("missing producer header"));
+        };
+        let digest = digest(producer, schema_version, platform_actor, &message.payload);
+        Ok(Received {
+            entry,
+            producer,
+            digest: digest.as_bytes().to_vec(),
+            platform_actor: platform_actor.and_then(PlatformActor::parse),
+            details,
+            bytes: i64::try_from(message.payload.len()).unwrap_or(i64::MAX),
+            envelope,
+        })
+    }
+
+    async fn store(&self, message: &WorkMessage) -> Result<(), WorkFailure> {
+        let event = self.receive(message)?;
+        match event.entry.scope {
+            Scope::Platform => self.store_platform(&event).await,
+            Scope::Tenant => self.store_tenant(&event).await,
+        }
+    }
+
+    /// The platform row, keyed by the event id: first, in its own transaction, since one
+    /// transaction cannot write both tables. A crash after it replays onto this row.
+    async fn store_paired(&self, event: &Received<'_>, actor: PlatformActor, tenant: Uuid) -> Result<(), WorkFailure> {
+        let mut tx = self.db.begin_platform(PLATFORM_TX).await.map_err(transient)?;
+        insert_platform_row(
+            tx.conn(),
+            event,
+            Some(actor.user),
+            Some(actor.home_tenant),
+            Some(tenant),
+        )
+        .await
+        .map_err(transient)?;
+        tx.commit().await.map_err(transient)
+    }
+
+    async fn store_tenant(&self, event: &Received<'_>) -> Result<(), WorkFailure> {
+        let envelope = &event.envelope;
+        let tenant = envelope
+            .tenant_id
+            .ok_or_else(|| permanent("a tenant entry has no tenant"))?;
+        let id = TenantId::from_uuid(tenant).map_err(|_| permanent("not a tenant id"))?;
+        let scope = scope_of(&self.db, &self.tenants, id)
+            .await
+            .map_err(transient)?
+            .ok_or_else(|| permanent("unknown tenant"))?;
+        let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
+        let known: Option<Vec<u8>> = sqlx::query_scalar(RECEIPT)
+            .bind(tenant)
+            .bind(envelope.event_id)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(transient)?;
+        tx.rollback().await.map_err(transient)?;
+        if let Some(digest) = known {
+            return self.replayed(&digest, event);
+        }
+        if let Some(actor) = event.platform_actor {
+            self.store_paired(event, actor, tenant).await?;
+        }
+        let (window, phase) = window_of(&event.details);
+        let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
+        let inserted: Option<i32> = sqlx::query_scalar(INSERT_RECEIPT)
+            .bind(envelope.event_id)
+            .bind(tenant)
+            .bind(event.producer)
+            .bind(event.digest.as_slice())
+            .bind(window)
+            .bind(phase.as_deref())
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(transient)?;
+        if inserted.is_none() {
+            tx.rollback().await.map_err(transient)?;
+            // A racing copy stored it (the next delivery finds the receipt), or another event holds
+            // this window phase, which no delivery can fix.
+            return if window.is_some() {
+                Err(permanent("a second event for one window phase"))
+            } else {
+                Err(transient("the receipt raced another delivery"))
+            };
+        }
+        let payload = &envelope.payload;
+        let target = payload.target.as_ref();
+        let client = payload.client.as_ref();
+        sqlx::query(INSERT_EVENT)
+            .bind(envelope.event_id)
+            .bind(tenant)
+            .bind(&envelope.timestamp)
+            .bind(event.entry.name)
+            .bind(event.entry.category)
+            .bind(event.entry.severity.as_str())
+            .bind(payload.actor.actor_type.as_str())
+            .bind(payload.actor.user_id)
+            .bind(payload.actor.login.as_deref())
+            .bind(payload.user)
+            .bind(target.map(|t| t.target_type.as_str()))
+            .bind(target.map(|t| t.id.as_str()))
+            .bind(target.and_then(|t| t.name.as_deref()))
+            .bind(client.and_then(|c| c.ip.as_deref()))
+            .bind(client.and_then(|c| c.user_agent.as_deref()))
+            .bind(envelope.correlation_id.as_deref())
+            .bind(&event.details)
+            .execute(tx.conn())
+            .await
+            .map_err(transient)?;
+        sqlx::query(USAGE)
+            .bind(tenant)
+            .bind(event.bytes.saturating_add(RECEIPT_BYTES))
+            .execute(tx.conn())
+            .await
+            .map_err(transient)?;
+        tx.commit().await.map_err(transient)
+    }
+
+    async fn store_platform(&self, event: &Received<'_>) -> Result<(), WorkFailure> {
+        let envelope = &event.envelope;
+        let mut tx = self.db.begin_platform(PLATFORM_TX).await.map_err(transient)?;
+        let known: Option<Vec<u8>> = sqlx::query_scalar(PLATFORM_RECEIPT)
+            .bind(envelope.event_id)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(transient)?;
+        if let Some(digest) = known {
+            tx.rollback().await.map_err(transient)?;
+            return self.replayed(&digest, event);
+        }
+        let (window, phase) = window_of(&event.details);
+        let inserted: Option<i32> = sqlx::query_scalar(INSERT_PLATFORM_RECEIPT)
+            .bind(envelope.event_id)
+            .bind(event.producer)
+            .bind(event.digest.as_slice())
+            .bind(window)
+            .bind(phase.as_deref())
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(transient)?;
+        if inserted.is_none() {
+            tx.rollback().await.map_err(transient)?;
+            return Err(transient("the receipt raced another delivery"));
+        }
+        let actor = &envelope.payload.actor;
+        insert_platform_row(tx.conn(), event, actor.user_id, actor.tenant_id, None)
+            .await
+            .map_err(transient)?;
+        tx.commit().await.map_err(transient)
+    }
+
+    /// An event whose id has a receipt: an identical replay is done, a different digest is never
+    /// written over.
+    fn replayed(&self, stored: &[u8], event: &Received<'_>) -> Result<(), WorkFailure> {
+        if stored == event.digest.as_slice() {
+            return Ok(());
+        }
+        self.metrics.conflict();
+        Err(permanent("the event id is stored with another digest"))
+    }
+
+    /// The tenant a dead letter may be filed under: only when subject, header and envelope agree
+    /// and it exists. Anything else goes to the platform table.
+    async fn trusted(&self, message: &WorkMessage) -> Result<Option<TenantScope>, String> {
+        let Some(tenant) = tenant_claimed(message) else {
+            return Ok(None);
+        };
+        scope_of(&self.db, &self.tenants, tenant).await
+    }
+
+    async fn file(&self, letter: &DeadLetter) -> Result<(), String> {
+        let message = &letter.message;
+        let headers = serde_json::to_value(
+            message
+                .headers
+                .iter()
+                .map(|(name, value)| (name.clone(), Value::String(value.clone())))
+                .collect::<serde_json::Map<String, Value>>(),
+        )
+        .map_err(|e| e.to_string())?;
+        let id = Uuid::now_v7();
+        let seq = i64::try_from(message.stream_seq).unwrap_or(i64::MAX);
+        let deliveries = i32::try_from(message.deliveries).unwrap_or(i32::MAX);
+        let event_id = event_id_of(message);
+        match self.trusted(message).await? {
+            Some(scope) => {
+                let mut tx = self.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+                sqlx::query(DEAD_TENANT)
+                    .bind(id)
+                    .bind(scope.id().as_uuid())
+                    .bind(letter.consumer)
+                    .bind(letter.stream)
+                    .bind(seq)
+                    .bind(&message.subject)
+                    .bind(event_id)
+                    .bind(&headers)
+                    .bind(message.payload.as_ref())
+                    .bind(deliveries)
+                    .bind(&letter.last_error)
+                    .execute(tx.conn())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                tx.commit().await.map_err(|e| e.to_string())
+            }
+            None => {
+                let mut tx = self.db.begin_platform(PLATFORM_TX).await.map_err(|e| e.to_string())?;
+                sqlx::query(DEAD_PLATFORM)
+                    .bind(id)
+                    .bind(letter.consumer)
+                    .bind(letter.stream)
+                    .bind(seq)
+                    .bind(&message.subject)
+                    .bind(event_id)
+                    .bind(&headers)
+                    .bind(message.payload.as_ref())
+                    .bind(deliveries)
+                    .bind(&letter.last_error)
+                    .execute(tx.conn())
+                    .await
+                    .map_err(|e| e.to_string())?;
+                tx.commit().await.map_err(|e| e.to_string())
+            }
+        }
+    }
+}
+
+/// The tenant subject, header and envelope all name.
+fn tenant_claimed(message: &WorkMessage) -> Option<TenantId> {
+    let token = message.subject.strip_prefix("kn.audit.")?.split('.').next()?;
+    let subject = Uuid::parse_str(token).ok()?;
+    let header = Uuid::parse_str(message.header(TENANT_ID)?).ok()?;
+    let body: Value = serde_json::from_slice(&message.payload).ok()?;
+    let envelope = Uuid::parse_str(body.get("tenantId")?.as_str()?).ok()?;
+    (subject == header && header == envelope)
+        .then(|| TenantId::from_uuid(subject).ok())
+        .flatten()
+}
+
+fn event_id_of(message: &WorkMessage) -> Option<Uuid> {
+    message.message_id.or_else(|| {
+        let body: Value = serde_json::from_slice(&message.payload).ok()?;
+        Uuid::parse_str(body.get("eventId")?.as_str()?).ok()
+    })
+}
+
+async fn insert_platform_row<'c, C>(
+    conn: C,
+    event: &Received<'_>,
+    actor_user: Option<Uuid>,
+    actor_tenant: Option<Uuid>,
+    target_tenant: Option<Uuid>,
+) -> Result<(), sqlx::Error>
+where
+    C: sqlx::Executor<'c, Database = sqlx::Postgres>,
+{
+    let envelope = &event.envelope;
+    let payload = &envelope.payload;
+    let target = payload.target.as_ref();
+    let client = payload.client.as_ref();
+    sqlx::query(INSERT_PLATFORM_EVENT)
+        .bind(envelope.event_id)
+        .bind(&envelope.timestamp)
+        .bind(event.entry.name)
+        .bind(event.entry.category)
+        .bind(event.entry.severity.as_str())
+        .bind(payload.actor.actor_type.as_str())
+        .bind(actor_user)
+        .bind(actor_tenant)
+        .bind(target_tenant)
+        .bind(target.map(|t| t.target_type.as_str()))
+        .bind(target.map(|t| t.id.as_str()))
+        .bind(target.and_then(|t| t.name.as_deref()))
+        .bind(client.and_then(|c| c.ip.as_deref()))
+        .bind(client.and_then(|c| c.user_agent.as_deref()))
+        .bind(envelope.correlation_id.as_deref())
+        .bind(&event.details)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+impl WorkHandler for AuditWriter {
+    fn handle<'a>(&'a self, message: &'a WorkMessage) -> BoxFuture<'a, Result<(), WorkFailure>> {
+        Box::pin(self.store(message))
+    }
+
+    fn dead_letter<'a>(&'a self, letter: &'a DeadLetter) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(self.file(letter))
+    }
+}
+
+/// The handler as the work runtime takes it.
+pub fn handler(writer: AuditWriter) -> Arc<dyn WorkHandler> {
+    Arc::new(writer)
+}
+
+pub mod dead;
+
+#[cfg(test)]
+mod it;

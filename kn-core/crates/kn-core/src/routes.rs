@@ -14,6 +14,7 @@ use core_authz::{AuthzState, InternalState, RecordGate};
 use core_settings::api::ApiState;
 use core_settings::internal::{LayersState, QuotaUsageState};
 
+use crate::audit::AuditState;
 use crate::edge::internal::EdgeState;
 use crate::realtime::CoreRealtime;
 use kn_service::{RouteEntry, Routes};
@@ -27,6 +28,7 @@ pub struct CoreState {
     authz: AuthzState,
     internal: InternalState,
     edge: EdgeState,
+    audit: AuditState,
     records: RecordsState<RecordGate>,
     realtime: CoreRealtime,
 }
@@ -47,6 +49,7 @@ impl CoreState {
         authz: AuthzState,
         internal: InternalState,
         edge: EdgeState,
+        audit: AuditState,
         records: RecordsState<RecordGate>,
         realtime: CoreRealtime,
     ) -> Self {
@@ -57,9 +60,16 @@ impl CoreState {
             authz,
             internal,
             edge,
+            audit,
             records,
             realtime,
         }
+    }
+}
+
+impl FromRef<CoreState> for AuditState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.audit.clone()
     }
 }
 
@@ -116,6 +126,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_settings::internal::add_quota_usage(routes);
     let routes = core_authz::internal::add(routes);
     let routes = crate::edge::internal::add(routes);
+    let routes = crate::audit::add(routes);
     let routes = core_authz::api::add(routes);
     let routes = core_authz::pats::add(routes);
     let routes = core_settings::api::add(routes);

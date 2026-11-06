@@ -61,6 +61,14 @@ impl Harness {
     }
 }
 
+fn audit_of(h: &Harness) -> pats::Audit<'_> {
+    pats::Audit {
+        queue: h.emitter.audit().unwrap(),
+        correlation_id: None,
+        client: None,
+    }
+}
+
 /// R2, C1, C8, C9: a mint answers the token once as a `personal-access-tokens` resource
 /// (`no-store`, `Location`, `createdBy` a relationship); only the hash is stored; the list never
 /// holds the token; a revoke is `204`, keeps the row and writes the marker.
@@ -197,12 +205,21 @@ async fn concurrent_mints_respect_the_limit(pool: PgPoolOptions, connect: PgConn
         tenant_id: h.a.id,
         user_id: h.a.admin,
     };
+    let h = &h;
     let results = futures::stream::iter(0..8)
         .map(|i| {
             let (db, scope, actor) = (h.db.clone(), scope.clone(), actor);
             async move {
                 let mut tx = db.begin_tenant(&scope).await.unwrap();
-                let minted = pats::mint(&mut tx, h.a.admin, &actor, &attributes(&format!("t{i}")), limits).await;
+                let minted = pats::mint(
+                    &mut tx,
+                    &audit_of(h),
+                    h.a.admin,
+                    &actor,
+                    &attributes(&format!("t{i}")),
+                    limits,
+                )
+                .await;
                 if minted.is_ok() {
                     tx.commit().await.unwrap();
                 }
@@ -239,7 +256,15 @@ async fn service_user_cannot_hold_a_token(pool: PgPoolOptions, connect: PgConnec
     .await;
     let mut tx = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
     let actor = Actor::Platform("test");
-    let refused = pats::mint(&mut tx, user, &actor, &attributes("svc"), Limits::default()).await;
+    let refused = pats::mint(
+        &mut tx,
+        &audit_of(&h),
+        user,
+        &actor,
+        &attributes("svc"),
+        Limits::default(),
+    )
+    .await;
     assert!(matches!(refused, Err(PatError::Service)), "{refused:?}");
 }
 
@@ -412,6 +437,7 @@ async fn revoke_enqueues_the_marker_in_its_transaction(pool: PgPoolOptions, conn
         let _rolled_back = pats::revoke(
             &mut marker_tx,
             h.emitter.outbox(),
+            &audit_of(&h),
             h.a.admin,
             &id.to_string(),
             &actor,
@@ -484,6 +510,7 @@ async fn pat_lookup_reads_only_the_named_tenant(pool: PgPoolOptions, connect: Pg
     let other = pats::revoke(
         &mut marker_tx,
         h.emitter.outbox(),
+        &audit_of(&h),
         h.a.admin,
         &id.to_string(),
         &actor,
@@ -491,7 +518,7 @@ async fn pat_lookup_reads_only_the_named_tenant(pool: PgPoolOptions, connect: Pg
     )
     .await;
     assert!(matches!(other, Err(PatError::NotFound(_))));
-    let none = pats::revoke_all(&mut marker_tx, h.emitter.outbox(), h.a.admin, &actor)
+    let none = pats::revoke_all(&mut marker_tx, h.emitter.outbox(), &audit_of(&h), h.a.admin, &actor)
         .await
         .unwrap();
     assert!(none.is_empty());

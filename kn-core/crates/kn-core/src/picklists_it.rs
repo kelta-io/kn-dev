@@ -68,6 +68,7 @@ async fn global_options_change_only_on_committed_config_delivery(pool: PgPoolOpt
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let global = h.pipeline.registry().get("global-picklists").unwrap();
     let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();

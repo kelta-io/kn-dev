@@ -32,7 +32,6 @@ use kn_db::testing::TestDatabase;
 use kn_db::{Db, TenantId, TenantScope, TenantTx};
 use kn_nats::testing::NatsServer;
 use kn_nats::{Nats, NatsOptions};
-use kn_outbox::Outbox;
 use kn_service::assertion::testing::TestSigner;
 use kn_service::assertion::{Credential, Verifier};
 use kn_service::{Exit, Process, Routes, Service, SignalSender, Signals, Timings};
@@ -163,7 +162,7 @@ impl Harness {
         let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
         settings.load().await.unwrap();
         let registry = Arc::new(crate::wiring::registry().unwrap());
-        let emitter = Emitter::new(Outbox::connect(&db).await.unwrap(), || None);
+        let emitter = crate::testing::emitter_on(&db).await;
         let grants = Grants::new(db.clone(), TenantRegistry::new(db.clone()), emitter.clone());
         let hooks = crate::wiring::hooks(&registry, &settings, &grants).unwrap();
         let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
@@ -315,6 +314,7 @@ impl Harness {
             let request = Request {
                 actor,
                 correlation_id: None,
+                client: None,
             };
             let collection = self.registry.get(kind).unwrap();
             let written = self
@@ -340,6 +340,7 @@ impl Harness {
         let request = Request {
             actor,
             correlation_id: None,
+            client: None,
         };
         let collection = self.registry.get(kind).unwrap();
         let written = match id {
@@ -708,6 +709,7 @@ async fn rolled_back_write_sends_nothing(pool: PgPoolOptions, connect: PgConnect
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let written = h
         .pipeline

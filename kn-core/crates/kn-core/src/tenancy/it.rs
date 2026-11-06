@@ -24,7 +24,6 @@ use kn_db::testing::TestDatabase;
 use kn_db::{Db, TenantId, TenantScope};
 use kn_nats::config::ConfigChange;
 use kn_nats::testing::{config_delivery, reloaded_delivery};
-use kn_outbox::Outbox;
 use kn_service::TenantStatus;
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -58,7 +57,7 @@ struct Fixture {
 }
 
 async fn emitter(db: &Db) -> Emitter {
-    Emitter::new(Outbox::connect(db).await.unwrap(), || None)
+    crate::testing::emitter_on(db).await
 }
 
 fn record(value: Value) -> Record {
@@ -170,6 +169,7 @@ impl Fixture {
         let request = Request {
             actor,
             correlation_id: None,
+            client: None,
         };
         let users = self.registry.get(USERS).unwrap();
         match self
@@ -209,6 +209,7 @@ impl Fixture {
         let request = Request {
             actor,
             correlation_id: None,
+            client: None,
         };
         let users = self.registry.get(USERS).unwrap();
         match self
@@ -722,6 +723,7 @@ async fn each_listed_field_enqueues_principal_inval(pool: PgPoolOptions, connect
     let request = Request {
         actor: &PROVISIONING,
         correlation_id: None,
+        client: None,
     };
     f.pipeline
         .update(
@@ -856,6 +858,7 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
         actor,
         user_authorization: None,
         correlation_id: None,
+        client: None,
         registry: &f.registry,
         emitter: &f.emitter,
         pipeline: &f.pipeline,
@@ -898,6 +901,7 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
     let request = Request {
         actor: &caller,
         correlation_id: None,
+        client: None,
     };
     let refused = f
         .pipeline

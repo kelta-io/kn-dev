@@ -25,7 +25,6 @@ use core_tenancy::{NewTenant, Provisioner, TenantRegistry};
 use kn_db::testing::TestDatabase;
 use kn_db::{Db, DbOptions, TenantId, TenantScope};
 use kn_nats::testing::NatsServer;
-use kn_outbox::Outbox;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -118,7 +117,7 @@ impl Harness {
         let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
         settings.load().await.unwrap();
         let registry = Arc::new(crate::wiring::registry().unwrap());
-        let emitter = Emitter::new(Outbox::connect(&db).await.unwrap(), || None);
+        let emitter = crate::testing::emitter_on(&db).await;
         let grants = Grants::new(db.clone(), TenantRegistry::new(db.clone()), emitter.clone());
         let hooks = crate::wiring::hooks(&registry, &settings, &grants).unwrap();
         let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
@@ -271,6 +270,7 @@ impl Harness {
         let request = Request {
             actor,
             correlation_id: None,
+            client: None,
         };
         let users = self.registry.get(USERS).unwrap();
         let written = match id {
@@ -898,14 +898,17 @@ async fn platform_admins_are_granted_and_revoked(pool: PgPoolOptions, connect: P
 #[sqlx::test(migrations = false)]
 async fn concurrent_revokes_keep_one_effective_admin(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    h.grants.grant(&PLATFORM, None, h.b.uuid(), h.b.admin).await.unwrap();
     let mut admin = h.tdb.admin().await;
     let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM platform_admin WHERE revoked_at IS NULL ORDER BY id")
         .fetch_all(&mut admin)
         .await
         .unwrap();
     assert_eq!(ids.len(), 2);
-    let (one, two) = tokio::join!(h.grants.revoke(&PLATFORM, ids[0]), h.grants.revoke(&PLATFORM, ids[1]));
+    let (one, two) = tokio::join!(
+        h.grants.revoke(&PLATFORM, None, ids[0]),
+        h.grants.revoke(&PLATFORM, None, ids[1])
+    );
     let outcomes = [
         one.map_err(|e| e.code().to_owned()),
         two.map_err(|e| e.code().to_owned()),
@@ -935,7 +938,7 @@ async fn deactivating_the_last_holder_is_refused(pool: PgPoolOptions, connect: P
         Err(WriteError::Conflict { code, .. }) => assert_eq!(code, LAST_PLATFORM_ADMIN),
         other => panic!("not refused: {other:?}"),
     }
-    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    h.grants.grant(&PLATFORM, None, h.b.uuid(), h.b.admin).await.unwrap();
     h.write_user(&h.a, &platform_admin, Some(h.a.admin), inactive)
         .await
         .unwrap();
@@ -993,7 +996,7 @@ async fn permission_stage_by_actor(pool: PgPoolOptions, connect: PgConnectOption
 #[sqlx::test(migrations = false)]
 async fn grant_holder_is_managed_by_platform_admins(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    h.grants.grant(&PLATFORM, None, h.b.uuid(), h.b.admin).await.unwrap();
     let manager = h
         .user(&h.b, "manager@tenant-b.example.com", "System Administrator")
         .await;
@@ -1037,7 +1040,7 @@ async fn grant_holder_is_managed_by_platform_admins(pool: PgPoolOptions, connect
             .fetch_one(&mut admin)
             .await
             .unwrap();
-    h.grants.revoke(&PLATFORM, grant).await.unwrap();
+    h.grants.revoke(&PLATFORM, None, grant).await.unwrap();
     h.write_user(
         &h.b,
         &as_manager,
@@ -1071,7 +1074,7 @@ async fn grant_and_holder_write_are_ordered_by_the_early_guard_and_row_lock(
         .unwrap();
     let grants = h.grants.clone();
     let (tenant, user) = (h.b.uuid(), h.b.admin);
-    let pending = tokio::spawn(async move { grants.grant(&PLATFORM, tenant, user).await });
+    let pending = tokio::spawn(async move { grants.grant(&PLATFORM, None, tenant, user).await });
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!pending.is_finished(), "the grant waits for the row lock");
     sqlx::query("UPDATE platform_user SET status = 'INACTIVE' WHERE tenant_id = $1 AND id = $2")
@@ -2155,6 +2158,7 @@ async fn every_write_path_checks_the_permission(pool: PgPoolOptions, connect: Pg
         let request = Request {
             actor,
             correlation_id: None,
+            client: None,
         };
         let written = h
             .pipeline

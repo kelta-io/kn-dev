@@ -377,7 +377,7 @@ async fn causal_receipt_rolls_back_with_source_and_outlives_relay_without_mutabl
     connect: PgConnectOptions,
 ) {
     let (tdb, db, scope, _p, user) = initialized(pool, connect).await;
-    let emitter = Emitter::new(Outbox::connect(&db).await.unwrap(), || None);
+    let emitter = crate::testing::emitter_on(&db).await;
     let work = core_events::invitations::WorkReference {
         id: Uuid::now_v7(),
         subject_generation: stamp(&db, &scope, user).await,
@@ -483,7 +483,7 @@ async fn two_of_two_concurrent_production_user_disables_keep_one_effective_admin
     connect: PgConnectOptions,
 ) {
     let h = Harness::new(pool, connect).await;
-    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    h.grants.grant(&PLATFORM, None, h.b.uuid(), h.b.admin).await.unwrap();
     let a = h.a.admin.to_string();
     let b = h.b.admin.to_string();
     let (first, second) = tokio::join!(
@@ -567,7 +567,7 @@ async fn parallel_two_of_two_api_access_revocations_leave_one_usable_administrat
     connect: PgConnectOptions,
 ) {
     let h = Harness::new(pool, connect).await;
-    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    h.grants.grant(&PLATFORM, None, h.b.uuid(), h.b.admin).await.unwrap();
     let (a, aa) = custom_administrator_profile(&h, &h.a, "A usable").await;
     let (b, bb) = custom_administrator_profile(&h, &h.b, "B usable").await;
     assert_eq!(
@@ -608,7 +608,7 @@ async fn parallel_two_of_two_profile_removals_leave_one_usable_administrator(
     connect: PgConnectOptions,
 ) {
     let h = Harness::new(pool, connect).await;
-    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    h.grants.grant(&PLATFORM, None, h.b.uuid(), h.b.admin).await.unwrap();
     let first_id = h.a.admin.to_string();
     let second_id = h.b.admin.to_string();
     let (first, second) = tokio::join!(
@@ -637,7 +637,7 @@ async fn subjects_return_conservative_facts_for_ineligible_targets_and_missing_e
     connect: PgConnectOptions,
 ) {
     let h = Harness::new(pool, connect).await;
-    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    h.grants.grant(&PLATFORM, None, h.b.uuid(), h.b.admin).await.unwrap();
     let mut tx =
         h.db.begin_platform("test: current ineligible subject facts")
             .await
@@ -874,6 +874,7 @@ async fn warm_admission_denies_profile_reassignment_and_delayed_api_access_revoc
             &Request {
                 actor: &actor,
                 correlation_id: None,
+                client: None,
             },
             h.registry.get("profile-system-permissions").unwrap(),
             access,
@@ -898,7 +899,7 @@ async fn simultaneous_user_disable_and_grant_revoke_preserve_one_usable_administ
     connect: PgConnectOptions,
 ) {
     let h = Harness::new(pool, connect).await;
-    h.grants.grant(&PLATFORM, h.b.uuid(), h.b.admin).await.unwrap();
+    h.grants.grant(&PLATFORM, None, h.b.uuid(), h.b.admin).await.unwrap();
     let grant = {
         let mut admin = h.tdb.admin().await;
         sqlx::query_scalar::<_, Uuid>(
@@ -921,7 +922,7 @@ async fn simultaneous_user_disable_and_grant_revoke_preserve_one_usable_administ
         .unwrap();
     let first_id = h.a.admin.to_string();
     let remove = h.patch(&h.a, h.a.admin, "users", &first_id, json!({"status":"INACTIVE"}));
-    let revoke = h.grants.revoke(&PLATFORM, grant);
+    let revoke = h.grants.revoke(&PLATFORM, None, grant);
     let release = async {
         let mut admin = h.tdb.admin().await;
         tokio::time::timeout(Duration::from_secs(5),async{loop{
@@ -1098,6 +1099,7 @@ async fn actual_prepared_user_write_rejects_late_footprint_and_rolls_back_prior_
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     pipeline
         .update(
@@ -1281,6 +1283,7 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
             &Request {
                 actor: &actor,
                 correlation_id: None,
+                client: None,
             },
             h.registry.get(USERS).unwrap(),
             record(json!({"email":"bound-source@example.test"})),

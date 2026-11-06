@@ -21,7 +21,6 @@ use core_tenancy::TenantRegistry;
 use kn_config::Secret;
 use kn_db::testing::TestDatabase;
 use kn_db::{Db, SchemaName, TenantId, TenantScope};
-use kn_outbox::Outbox;
 use kn_settings::Settings;
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -44,7 +43,7 @@ struct Fixture {
 }
 
 async fn emitter(db: &Db) -> Emitter {
-    Emitter::new(Outbox::connect(db).await.unwrap(), || None)
+    crate::testing::emitter_on(db).await
 }
 
 impl Fixture {
@@ -107,6 +106,7 @@ impl Fixture {
         let request = Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         let collection = self.registry.get(USERS).unwrap();
         let body = json!({"email": format!("user{n}@example.test"), "userType": "INTERNAL", "status": "ACTIVE"});

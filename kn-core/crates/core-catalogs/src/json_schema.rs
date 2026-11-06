@@ -441,6 +441,9 @@ pub fn format_matches(format: &str, s: &str) -> bool {
         "ipv4" => s.parse::<Ipv4Addr>().is_ok(),
         "ipv6" => s.parse::<Ipv6Addr>().is_ok(),
         "cidr" => is_cidr(s),
+        // Catalog schemas only (the audit `detailsSchema`s): a setting definition cannot name these.
+        "date-time" => s.parse::<jiff::Timestamp>().is_ok(),
+        "uuid" => uuid::Uuid::try_parse(s).is_ok(),
         _ => false,
     }
 }
@@ -520,6 +523,10 @@ mod tests {
         assert_eq!(one(json!({"maxLength": 2}), json!("abc")), ["maxLength"]);
         assert_eq!(one(json!({"pattern": "^[a-z]+$"}), json!("A")), ["pattern"]);
         assert_eq!(one(json!({"format": "email"}), json!("nope")), ["format"]);
+        assert_eq!(one(json!({"format": "date-time"}), json!("yesterday")), ["format"]);
+        assert!(one(json!({"format": "date-time"}), json!("2026-11-02T12:00:00.123456Z")).is_empty());
+        assert_eq!(one(json!({"format": "uuid"}), json!("nope")), ["format"]);
+        assert!(one(json!({"format": "uuid"}), json!("0193a1b2-0000-7000-8000-000000000001")).is_empty());
         assert_eq!(one(json!({"required": ["a"]}), json!({})), ["required"]);
         assert_eq!(
             one(

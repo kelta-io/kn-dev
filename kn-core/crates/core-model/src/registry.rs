@@ -1117,7 +1117,7 @@ fn resolve(
                 report(format!("naturalKey names {f}, which is not a field"));
             }
         }
-        None if origin != Origin::Platform && origin != Origin::User => {
+        None if origin != Origin::Platform && origin != Origin::User && spec.kind != Kind::Log => {
             report("naturalKey is required when there is no name field".to_owned());
         }
         None => {}

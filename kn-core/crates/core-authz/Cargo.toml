@@ -14,6 +14,7 @@ workspace = true
 testing = []
 
 [dependencies]
+kn-audit.workspace = true
 axum.workspace = true
 cedar-policy.workspace = true
 core-api.workspace = true

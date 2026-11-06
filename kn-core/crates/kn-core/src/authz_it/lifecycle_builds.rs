@@ -472,6 +472,7 @@ async fn real_pipeline_input_write_advances_head_and_rolls_back_atomically(
     let request = Request {
         actor: &PLATFORM,
         correlation_id: None,
+        client: None,
     };
     let revision = |db: Db, scope: TenantScope| async move {
         let mut tx = db.begin_tenant_read(&scope).await.unwrap();

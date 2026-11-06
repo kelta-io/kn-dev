@@ -392,6 +392,7 @@ async fn rollback_enqueues_nothing(pool: PgPoolOptions, connect: PgConnectOption
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let written = f
         .pipeline
@@ -573,6 +574,7 @@ async fn revert_restores_and_writes_a_new_version(pool: PgPoolOptions, connect: 
             let request = Request {
                 actor: &user,
                 correlation_id: None,
+                client: None,
             };
             let result = f
                 .pipeline
@@ -831,6 +833,7 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
         let request = Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         tokio::task::yield_now().await;
         let context = pipeline.context(pipeline.registry().get("tools").unwrap(), &request);
@@ -856,6 +859,7 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     assert!(
         global

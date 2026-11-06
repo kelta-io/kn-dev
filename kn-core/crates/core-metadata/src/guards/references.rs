@@ -500,6 +500,7 @@ impl DeleteGuard for ReferenceGuard {
             let request = Request {
                 actor: &DEFINITIONS,
                 correlation_id: context.correlation_id,
+                client: None,
             };
             let mut pending = Vec::new();
             // Dependants first: the reverse of the graph's order.

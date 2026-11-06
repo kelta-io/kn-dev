@@ -48,7 +48,24 @@ pub(crate) async fn nats() -> (NatsServer, Nats) {
     if let Err(e) = kn_nats::buckets::provision(&nats, &kn_nats::buckets::CORE_BUCKETS).await {
         panic!("provision the core buckets: {e}");
     }
+    if let Err(e) = kn_nats::streams::audit::provision(&nats, 64 << 20, Duration::from_secs(120)).await {
+        panic!("provision KN_AUDIT: {e}");
+    }
     (server, nats)
+}
+
+/// An emitter on `db` whose audit queue's partitions are loaded, as `service()` builds one.
+pub(crate) async fn emitter_on(db: &Db) -> Emitter {
+    Emitter::new(Outbox::connect(db).await.unwrap(), || None).with_audit(audit_queue_on(db).await)
+}
+
+/// Core's audit queue on `db`, its partitions loaded.
+pub(crate) async fn audit_queue_on(db: &Db) -> kn_audit::AuditQueue {
+    let outbox = crate::audit::outbox();
+    if let Err(e) = outbox.load(db).await {
+        panic!("load the audit partitions: {e}");
+    }
+    crate::audit::queue(outbox)
 }
 
 /// A NATS server without streams, and a connection named after the binary.

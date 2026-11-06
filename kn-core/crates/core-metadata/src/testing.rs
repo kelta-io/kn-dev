@@ -405,6 +405,7 @@ impl Fixture {
         let request = crate::Request {
             actor,
             correlation_id: Some("req-1"),
+            client: None,
         };
         let result = self
             .pipeline
@@ -431,6 +432,7 @@ impl Fixture {
         let request = crate::Request {
             actor,
             correlation_id: Some("req-2"),
+            client: None,
         };
         let result = self
             .pipeline
@@ -458,6 +460,7 @@ impl Fixture {
         let request = crate::Request {
             actor,
             correlation_id: Some("req-3"),
+            client: None,
         };
         let result = self
             .pipeline

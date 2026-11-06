@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+kn-audit.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
 kn-nats.workspace = true

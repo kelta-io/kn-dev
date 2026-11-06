@@ -9,6 +9,8 @@
 //! registries have loaded (slices p1/04, p1/06). Later slices add the core's other startup
 //! tasks, background tasks and health checks here, and nowhere else.
 
+pub mod audit;
+pub mod audit_writer;
 pub mod cli;
 pub mod collections;
 mod concurrency;
@@ -168,7 +170,12 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         nats.clone(),
     ));
     let outbox = Outbox::new();
-    let emitter = settings::emitter(outbox.clone(), &nats, &settings);
+    // Spec p2/11: audit rows have their own queue and relay.
+    let audit_outbox = audit::outbox();
+    let audit_queue = audit::queue(audit_outbox.clone());
+    let audit_metrics = audit::AuditMetrics::new();
+    let audit_details = audit::DetailsSchemas::load()?;
+    let emitter = settings::emitter(outbox.clone(), &nats, &settings).with_audit(audit_queue.clone());
     let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
     let hooks = wiring::hooks_with_authorization(&registry, &settings, &grants, &authorization)
         .map_err(|problems| problems.join("; "))?;
@@ -187,6 +194,24 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         outbox.clone(),
         Arc::new(nats.clone()),
         settings::relay(&settings),
+    ));
+    let audit_relay = Arc::new(Relay::new(
+        &db,
+        audit_outbox.clone(),
+        Arc::new(nats.clone()),
+        settings::relay(&settings),
+    ));
+    let audit_pass = audit::pending::Source::new(db.clone(), settings.clone(), tenants.clone(), audit_metrics.clone());
+    let audit_writer = Arc::new(kn_nats::work::Work::new(
+        &nats,
+        audit_writer::SUBSCRIPTION,
+        audit_writer::handler(audit_writer::AuditWriter::new(
+            db.clone(),
+            tenants.clone(),
+            audit_metrics.clone(),
+            audit_details.clone(),
+        )),
+        settings::work(&settings),
     ));
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
@@ -247,7 +272,16 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         InternalState::new(db.clone(), internal_token.clone())
             .with_templates(registry.clone())
             .with_authorization(authorization.clone()),
-        edge::internal::EdgeState::new(db.clone(), internal_token).with_authorization(authorization.clone()),
+        edge::internal::EdgeState::new(db.clone(), internal_token.clone()).with_authorization(authorization.clone()),
+        audit::AuditState {
+            db: db.clone(),
+            token: internal_token,
+            settings: settings.clone(),
+            tenants: tenants.clone(),
+            queue: audit_queue.clone(),
+            metrics: audit_metrics,
+            details: audit_details,
+        },
         RecordsState::new(
             RecordGate::new(auth.clone(), db.clone())
                 .with_authorization(authorization.clone())
@@ -299,11 +333,42 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         .startup_task(startup::schema_check(db.clone(), migrate_command))
         .startup_task(startup::package_check(db.clone(), package_hash, migrate_command))
         .startup_task(startup::outbox_partitions(db.clone(), outbox))
+        .startup_task(startup::audit_outbox_partitions(db.clone(), audit_outbox))
         .startup_task(startup::stream_check(nats.clone(), migrate_command))
+        .startup_task(startup::audit_stream_check(nats.clone(), migrate_command))
         .startup_task(settings_load)
         .background_task(BackgroundTask::critical(OUTBOX_RELAY, move |cancel| {
             let relay = relay.clone();
             async move { relay.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(audit::AUDIT_RELAY, {
+            let relay = audit_relay.clone();
+            move |cancel| {
+                let relay = relay.clone();
+                async move { relay.run(cancel).await.map_err(BoxError::from) }
+            }
+        }))
+        .background_task(BackgroundTask::critical(audit::AUDIT_WRITER, move |cancel| {
+            let writer = audit_writer.clone();
+            async move { writer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(audit::PENDING_PASS, {
+            let db = db.clone();
+            let probe_nats = nats.clone();
+            let probe_settings = settings::relay(&settings);
+            move |cancel| {
+                let (db, queue, source) = (db.clone(), audit_queue.clone(), audit_pass.clone());
+                let probe = Relay::new(
+                    &db,
+                    queue.outbox().clone(),
+                    Arc::new(probe_nats.clone()),
+                    probe_settings.clone(),
+                );
+                async move {
+                    audit::pending::run(db, queue, probe, source, cancel).await;
+                    Ok(())
+                }
+            }
         }))
         .before_ready_task(settings_events)
         .health_check(lifecycle::nats_health(nats.clone()));

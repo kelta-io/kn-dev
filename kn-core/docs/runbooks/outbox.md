@@ -21,6 +21,7 @@ also accepts the `KN_*` variables of the other services it runs (kn-identity's),
 |---|---|---|
 | `outbox_dead` or `platform_outbox_dead` non-empty (`kn.outbox.dead_rows` > 0) | a message was larger than NATS accepts | [Dead rows](#dead-rows) |
 | oldest row older than 60 s (`kn.outbox.oldest_age_seconds`) | the relay is not keeping up, or a partition is stuck | [Stuck partition](#stuck-partition) |
+| `event_dead_letter` or `platform_event_dead_letter` non-empty | the audit writer refused an event | [Audit queues and dead letters](#audit-queues-and-dead-letters) |
 | `backend_xmin` age above 5 minutes | a long transaction holds back vacuum; the outbox heap grows | [xmin hold-back](#xmin-hold-back) |
 
 ## Dead rows
@@ -58,6 +59,28 @@ the body plus headers is above the server's `max_payload`. Every other error is 
 
 A tenant cannot be deleted while it has `outbox` rows (`ON DELETE RESTRICT`); the tenant
 deletion job waits for them to drain and deletes its `outbox_dead` rows.
+
+## Audit queues and dead letters
+
+Audit events use their own queue, schema `audit_queue` (`identity_audit_queue` for kn-identity), with
+their own relay. `kn-core outbox dead list` covers these queues too, and its `schema` column names
+them; a stuck audit partition is handled as [below](#stuck-partition), on that schema's tables. A full
+`KN_AUDIT` stalls these relays and nothing else: see
+[`audit-capacity.md`](audit-capacity.md).
+
+The writer's refusals are a different thing: an event that reached `KN_AUDIT` and could not be stored
+(unknown type, wrong producer, tenants that disagree). They wait in `event_dead_letter` and
+`platform_event_dead_letter`:
+
+```bash
+kn-core events dead list --limit 50
+kn-core events dead replay <id>    # publish it unchanged, delete the row, log a `security` line
+kn-core events dead discard <id>   # delete the row, log a `security` line
+```
+
+Replay only once the cause is fixed. A row whose tenant did not agree is evidence of a producer bug
+or a forged message: read it before you discard it. The pending record stays at its source until a
+receipt exists, so a discarded event that was genuine is published again by the pending pass.
 
 ## Stuck partition
 

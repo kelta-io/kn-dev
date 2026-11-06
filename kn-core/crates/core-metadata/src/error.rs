@@ -94,6 +94,16 @@ pub enum WriteError {
         /// `Retry-After`, in seconds.
         retry_after_secs: u32,
     },
+    /// `429` with its own code and `Retry-After` (spec p2/11: `AUDIT_LIMIT_EXCEEDED`).
+    #[error("{detail}")]
+    Limited {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+        /// `Retry-After`, in seconds.
+        retry_after_secs: u32,
+    },
     /// A database failure: `500`.
     #[error("database: {0}")]
     Database(#[from] sqlx::Error),
@@ -116,6 +126,7 @@ impl WriteError {
             WriteError::Validation(_) => 400,
             WriteError::NotFound => 404,
             WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
+            WriteError::Limited { .. } => 429,
             WriteError::Unavailable { .. } => 503,
             _ => 500,
         }
@@ -144,7 +155,9 @@ impl WriteError {
             WriteError::Validation(_) => "VALIDATION_FAILED",
             WriteError::NotFound => "NOT_FOUND",
             WriteError::ConfirmationRequired { .. } => "CONFIRMATION_REQUIRED",
-            WriteError::Conflict { code, .. } | WriteError::Unavailable { code, .. } => code,
+            WriteError::Conflict { code, .. }
+            | WriteError::Unavailable { code, .. }
+            | WriteError::Limited { code, .. } => code,
             _ => "INTERNAL_ERROR",
         }
     }

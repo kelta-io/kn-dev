@@ -3911,7 +3911,7 @@
             "module": "@kn/blocks",
             "name": "RecordList"
           },
-          "description": "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is the collection's name.",
+          "description": "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is its title, else the collection's name.",
           "displayName": "Record list",
           "events": [],
           "icon": "table",
@@ -3943,6 +3943,13 @@
                 "type": "array",
                 "uniqueItems": true,
                 "x-kn-order": 2
+              },
+              "defaultSort": {
+                "description": "One field, `-` first for descending; used until the user sorts.",
+                "pattern": "^-?[a-zA-Z][a-zA-Z0-9_]*$",
+                "title": "Default sort",
+                "type": "string",
+                "x-kn-order": 5
               },
               "filters": {
                 "items": {
@@ -4007,6 +4014,33 @@
                 "type": "array",
                 "x-kn-order": 3
               },
+              "fixedFilters": {
+                "description": "Filters always sent and never shown; one that cannot be sent leaves the list's records unread.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "A query operator the field's type accepts.",
+                      "type": "string"
+                    },
+                    "value": {
+                      "description": "A scalar, or a list of strings for a list operator."
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "title": "Fixed filters",
+                "type": "array",
+                "x-kn-order": 6
+              },
               "routes": {
                 "additionalProperties": false,
                 "description": "The names of the sibling list, detail, new and edit routes; the shell fills their `collection` and `id` parameters.",
@@ -4066,6 +4100,12 @@
                 "type": "array",
                 "uniqueItems": true,
                 "x-kn-order": 4
+              },
+              "title": {
+                "description": "The page's heading; default the collection's name.",
+                "title": "Title",
+                "type": "string",
+                "x-kn-order": 7
               }
             },
             "required": [
@@ -4110,6 +4150,10 @@
                 "id": "header-{field}"
               },
               {
+                "description": "Shown instead of the list when a fixed filter cannot be sent.",
+                "id": "list-misconfigured"
+              },
+              {
                 "description": "Opens the new route; hidden when the caller may not create.",
                 "id": "new-button"
               },
@@ -4128,7 +4172,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -5463,6 +5507,1217 @@
             "root": "change-password-page"
           },
           "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "description": "The tenant's security audit log (spec p2/11). Inserted by the audit writer, never updated.",
+      "displayName": "Audit events",
+      "fields": [
+        {
+          "description": "A catalog name.",
+          "name": "eventType",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Copied from the entry when stored.",
+          "name": "category",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        },
+        {
+          "description": "Copied from the entry when stored.",
+          "name": "severity",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "When the action happened.",
+          "name": "occurredAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "user, platform-admin, operator, system or anonymous.",
+          "name": "actorType",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "column": "actor_id",
+          "description": "The acting user; null unless actorType is user.",
+          "name": "actor",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The typed login, on sign-in.failed only.",
+          "name": "actorLogin",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 320
+          }
+        },
+        {
+          "column": "user_id",
+          "description": "The account the event is about.",
+          "name": "user",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "name": "targetType",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        },
+        {
+          "name": "targetId",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "name": "targetName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 320
+          }
+        },
+        {
+          "name": "clientIp",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 45
+          }
+        },
+        {
+          "name": "userAgent",
+          "type": "TEXT"
+        },
+        {
+          "name": "correlationId",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "Valid against the entry's detailsSchema.",
+          "name": "details",
+          "required": true,
+          "type": "JSON"
+        }
+      ],
+      "kind": "log",
+      "name": "audit-events",
+      "readOnly": true,
+      "readPermission": [
+        "MANAGE_USERS"
+      ],
+      "table": "audit_event"
+    },
+    {
+      "description": "Every event the platform publishes, with its stream, producers and, for audit entries, severity, lane and details schema (spec p2/11). Only packages write it.",
+      "displayField": "displayName",
+      "displayName": "Event types",
+      "fields": [
+        {
+          "description": "The envelope's eventType.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          }
+        },
+        {
+          "description": "The label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What it means.",
+          "name": "description",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "The group the pages filter by.",
+          "name": "category",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "tenant, platform or tenant-or-platform.",
+          "name": "scope",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20,
+            "pattern": "^(tenant|platform|tenant-or-platform)$"
+          }
+        },
+        {
+          "description": "The stream it is published on.",
+          "name": "stream",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The subject pattern, as documentation.",
+          "name": "subject",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "The kn-protocol schema file of the payload.",
+          "name": "payloadSchema",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The services that emit it.",
+          "name": "producers",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "default": false,
+          "description": "Stored in the audit log.",
+          "name": "audit",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "On an audit entry: info or warning.",
+          "name": "severity",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10,
+            "pattern": "^(info|warning)$"
+          }
+        },
+        {
+          "description": "On a tenant audit entry: the capacity lane.",
+          "name": "lane",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20,
+            "pattern": "^(ordinary|containment|intake)$"
+          }
+        },
+        {
+          "description": "On an audit entry: the JSON Schema of details.",
+          "name": "detailsSchema",
+          "type": "JSON"
+        },
+        {
+          "description": "The slice that added it.",
+          "name": "since",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "event-types",
+      "naturalKey": [
+        "name"
+      ],
+      "readOnly": true,
+      "table": "event_type"
+    },
+    {
+      "collection": "event-types",
+      "records": [
+        {
+          "audit": false,
+          "category": "record",
+          "description": "A record was created through the write pipeline.",
+          "displayName": "Record created",
+          "name": "record.created",
+          "payloadSchema": "record-changed.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p1/05",
+          "stream": "KELTA_RECORDS",
+          "subject": "kelta.record.changed.<tenantId>.<collectionName>"
+        },
+        {
+          "audit": false,
+          "category": "record",
+          "description": "A record was updated through the write pipeline.",
+          "displayName": "Record updated",
+          "name": "record.updated",
+          "payloadSchema": "record-changed.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p1/05",
+          "stream": "KELTA_RECORDS",
+          "subject": "kelta.record.changed.<tenantId>.<collectionName>"
+        },
+        {
+          "audit": false,
+          "category": "record",
+          "description": "A record was deleted through the write pipeline.",
+          "displayName": "Record deleted",
+          "name": "record.deleted",
+          "payloadSchema": "record-changed.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p1/05",
+          "stream": "KELTA_RECORDS",
+          "subject": "kelta.record.changed.<tenantId>.<collectionName>"
+        },
+        {
+          "audit": false,
+          "category": "config",
+          "description": "A config row or platform resource changed; registries reload it.",
+          "displayName": "Configuration changed",
+          "name": "kn.config.changed",
+          "payloadSchema": "config-changed.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant-or-platform",
+          "since": "p1/03",
+          "stream": "KN_CONFIG",
+          "subject": "kn.config.<collection>.changed.<tenantId> (tenant) or kn.config.<resource>.changed (platform). Spec p1/04 adds kn.config.setting-values.changed.<tenantId>, kn.config.setting-definitions.changed, kn.config.setting-platform-values.changed and kn.config.tiers.changed. Spec p1/06 adds kn.config.tenants.changed.<tenantId>, kn.config.profile-system-permissions.changed.<tenantId> and kn.config.platform-admins.changed"
+        },
+        {
+          "audit": false,
+          "category": "cache",
+          "description": "Drop one cache entry on every process that holds it.",
+          "displayName": "Cache entry invalidated",
+          "name": "kn.cache.invalidated",
+          "payloadSchema": "cache-invalidated.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant-or-platform",
+          "since": "p1/05",
+          "stream": "KN_INVAL",
+          "subject": "kn.inval.<cache>.<key>. Spec p1/06 adds kn.inval.principal.<userId> (cache principal, key the user id)"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "A password check passed: the code flow continued, or direct login answered.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "forcedChange": {
+                "type": "boolean"
+              },
+              "method": {
+                "enum": [
+                  "password",
+                  "direct-login"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "forcedChange"
+            ],
+            "type": "object"
+          },
+          "displayName": "Signed in",
+          "lane": "ordinary",
+          "name": "sign-in.succeeded",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.sign-in.succeeded"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "A password check failed and its outcome write committed. Failures other than a wrong password are coalesced: a first event at once, a closed event with the count when the window ends.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "reason": {
+                "enum": [
+                  "wrong-password",
+                  "unknown-login",
+                  "no-credential",
+                  "inactive-user",
+                  "locked",
+                  "stale-credential"
+                ],
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Sign-in failed",
+          "lane": "ordinary",
+          "name": "sign-in.failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.sign-in.failed"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "Failed sign-ins reached the lockout threshold.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "failedAttempts": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "lockedUntil": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "failedAttempts",
+              "lockedUntil"
+            ],
+            "type": "object"
+          },
+          "displayName": "Account locked",
+          "lane": "ordinary",
+          "name": "account.locked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.account.locked"
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "The user signed out: sessions ended and their grants revoked.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "grantsRevoked": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sessions": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sessions",
+              "grantsRevoked"
+            ],
+            "type": "object"
+          },
+          "displayName": "Signed out",
+          "lane": "ordinary",
+          "name": "session.ended",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.session.ended"
+        },
+        {
+          "audit": true,
+          "category": "session",
+          "description": "A rotated refresh token was presented again; its session ended and every grant bound to it was revoked.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "grantsRevoked": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "clientId",
+              "grantsRevoked"
+            ],
+            "type": "object"
+          },
+          "displayName": "Refresh token reused",
+          "lane": "containment",
+          "name": "token.reuse-detected",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.token.reuse-detected"
+        },
+        {
+          "audit": true,
+          "category": "credential",
+          "description": "A user's password was set or changed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "forced": {
+                "type": "boolean"
+              },
+              "initial": {
+                "type": "boolean"
+              },
+              "sessionsEnded": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "forced",
+              "initial",
+              "sessionsEnded"
+            ],
+            "type": "object"
+          },
+          "displayName": "Password changed",
+          "lane": "containment",
+          "name": "password.changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.password.changed"
+        },
+        {
+          "audit": true,
+          "category": "credential",
+          "description": "A password change was refused.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "enum": [
+                  "current-password-invalid",
+                  "policy",
+                  "conflict"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Password change failed",
+          "lane": "ordinary",
+          "name": "password.change-failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.password.change-failed"
+        },
+        {
+          "audit": true,
+          "category": "credential",
+          "description": "A claim link was minted for a user.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "expiresAt": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "expiresAt"
+            ],
+            "type": "object"
+          },
+          "displayName": "Sign-in link created",
+          "lane": "ordinary",
+          "name": "claim-link.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.claim-link.created"
+        },
+        {
+          "audit": true,
+          "category": "credential",
+          "description": "A claim link was redeemed and the user set a password.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "required": [],
+            "type": "object"
+          },
+          "displayName": "Sign-in link redeemed",
+          "lane": "ordinary",
+          "name": "claim-link.redeemed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.claim-link.redeemed"
+        },
+        {
+          "audit": true,
+          "category": "credential",
+          "description": "An open claim link was revoked.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "maxLength": 50,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Sign-in link revoked",
+          "lane": "containment",
+          "name": "claim-link.revoked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.claim-link.revoked"
+        },
+        {
+          "audit": true,
+          "category": "credential",
+          "description": "A claim link could not be redeemed. Coalesced per client address.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "reason": {
+                "enum": [
+                  "unknown",
+                  "expired",
+                  "revoked",
+                  "redeemed",
+                  "policy"
+                ],
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Sign-in link refused",
+          "lane": "ordinary",
+          "name": "claim-link.redeem-failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.claim-link.redeem-failed"
+        },
+        {
+          "audit": true,
+          "category": "credential",
+          "description": "A user's password was removed so it must be set again.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "required": [],
+            "type": "object"
+          },
+          "displayName": "Credential reset",
+          "lane": "ordinary",
+          "name": "credential.reset",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.credential.reset"
+        },
+        {
+          "audit": true,
+          "category": "api-token",
+          "description": "A personal access token was minted.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "expiresAt": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "expiresAt"
+            ],
+            "type": "object"
+          },
+          "displayName": "API token created",
+          "lane": "ordinary",
+          "name": "pat.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.pat.created"
+        },
+        {
+          "audit": true,
+          "category": "api-token",
+          "description": "A personal access token was revoked.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "enum": [
+                  "self",
+                  "admin",
+                  "user-inactive"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "API token revoked",
+          "lane": "containment",
+          "name": "pat.revoked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.pat.revoked"
+        },
+        {
+          "audit": true,
+          "category": "user",
+          "description": "A user's profile changed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "to": {
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          "displayName": "Profile changed",
+          "lane": "ordinary",
+          "name": "user.profile-changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.user.profile-changed"
+        },
+        {
+          "audit": true,
+          "category": "user",
+          "description": "A user's status changed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "maxLength": 20,
+                "type": "string"
+              },
+              "to": {
+                "maxLength": 20,
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          "displayName": "Status changed",
+          "lane": "containment",
+          "name": "user.status-changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.user.status-changed"
+        },
+        {
+          "audit": true,
+          "category": "access",
+          "description": "The edge's route check denied a signed-in caller. Coalesced per user, route and method.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "authMethod": {
+                "enum": [
+                  "jwt",
+                  "pat"
+                ],
+                "type": "string"
+              },
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "method": {
+                "maxLength": 10,
+                "pattern": "^[A-Z]+$",
+                "type": "string"
+              },
+              "permission": {
+                "maxLength": 100,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "method",
+              "permission",
+              "authMethod"
+            ],
+            "type": "object"
+          },
+          "displayName": "Access denied",
+          "lane": "intake",
+          "name": "access.denied",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-edge"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.access.denied"
+        },
+        {
+          "audit": true,
+          "category": "platform",
+          "description": "A tenant was provisioned.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "required": [],
+            "type": "object"
+          },
+          "displayName": "Tenant created",
+          "name": "tenant.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.tenant.created"
+        },
+        {
+          "audit": true,
+          "category": "platform",
+          "description": "A tenant's status changed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "maxLength": 20,
+                "type": "string"
+              },
+              "to": {
+                "maxLength": 20,
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          "displayName": "Tenant status changed",
+          "name": "tenant.status-changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.tenant.status-changed"
+        },
+        {
+          "audit": true,
+          "category": "platform",
+          "description": "A user was given the platform-admin grant.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "granteeTenantId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "granteeTenantId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Platform admin granted",
+          "name": "platform-admin.granted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-admin.granted"
+        },
+        {
+          "audit": true,
+          "category": "platform",
+          "description": "A platform-admin grant was revoked.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "granteeTenantId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "granteeTenantId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Platform admin revoked",
+          "name": "platform-admin.revoked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-admin.revoked"
+        },
+        {
+          "audit": false,
+          "category": "notify",
+          "description": "Private delivery work atomically committed with a notification message; IDs only, no outward mail event.",
+          "displayName": "Email queued",
+          "name": "kn.notify.email.queued",
+          "payloadSchema": "notify-email-queued.v1.schema.json",
+          "producers": [
+            "kn-notify"
+          ],
+          "scope": "tenant",
+          "since": "p2/07",
+          "stream": "KN_NOTIFY",
+          "subject": "kn.notify.email.queued.<tenantId>"
+        },
+        {
+          "audit": false,
+          "category": "identity",
+          "description": "Private durable identity work; no credentials or email content.",
+          "displayName": "identityInvitationRequested",
+          "name": "identity.invitation-requested",
+          "payloadSchema": "identity-invitation-requested.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p2/17",
+          "stream": "KN_IDENTITY_WORK",
+          "subject": "kn.identity.invitation-requested.<tenantId>"
+        },
+        {
+          "audit": false,
+          "category": "identity",
+          "description": "Private durable identity work; no credentials or email content.",
+          "displayName": "identityDeliveryRequested",
+          "name": "identity.delivery-requested",
+          "payloadSchema": "identity-delivery-requested.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "since": "p2/17",
+          "stream": "KN_IDENTITY_WORK",
+          "subject": "kn.identity.delivery-requested.<tenantId>"
         }
       ]
     },
@@ -7452,6 +8707,185 @@
             "ref": "core.component-detail"
           },
           "title": "Component"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Who did what, when and from where",
+          "enabled": true,
+          "icon": "shield",
+          "name": "core.security-audit",
+          "path": "/security-audit",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 50,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": "audit-events",
+              "columns": [
+                "occurredAt",
+                "eventType",
+                "user",
+                "actorType",
+                "targetName",
+                "clientIp"
+              ],
+              "defaultSort": "-occurredAt",
+              "filters": [
+                {
+                  "control": "select",
+                  "field": "category",
+                  "label": "Category",
+                  "op": "eq",
+                  "options": [
+                    {
+                      "label": "sign-in",
+                      "value": "sign-in"
+                    },
+                    {
+                      "label": "session",
+                      "value": "session"
+                    },
+                    {
+                      "label": "credential",
+                      "value": "credential"
+                    },
+                    {
+                      "label": "api-token",
+                      "value": "api-token"
+                    },
+                    {
+                      "label": "user",
+                      "value": "user"
+                    },
+                    {
+                      "label": "access",
+                      "value": "access"
+                    },
+                    {
+                      "label": "platform",
+                      "value": "platform"
+                    }
+                  ]
+                },
+                {
+                  "control": "select",
+                  "field": "severity",
+                  "label": "Severity",
+                  "op": "eq",
+                  "options": [
+                    {
+                      "label": "info",
+                      "value": "info"
+                    },
+                    {
+                      "label": "warning",
+                      "value": "warning"
+                    }
+                  ]
+                },
+                {
+                  "control": "text",
+                  "field": "eventType",
+                  "label": "Event",
+                  "op": "eq"
+                },
+                {
+                  "control": "text",
+                  "field": "user",
+                  "label": "User",
+                  "op": "eq"
+                }
+              ],
+              "routes": {
+                "detail": "core.security-audit.event",
+                "list": "core.security-audit"
+              },
+              "title": "Security audit log"
+            },
+            "ref": "kn.record-list"
+          },
+          "title": "Security audit log"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Every sign-in and failed attempt",
+          "enabled": true,
+          "icon": "shield",
+          "name": "core.login-history",
+          "path": "/login-history",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 60,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": "audit-events",
+              "columns": [
+                "occurredAt",
+                "eventType",
+                "user",
+                "actorLogin",
+                "clientIp",
+                "userAgent"
+              ],
+              "defaultSort": "-occurredAt",
+              "filters": [
+                {
+                  "control": "text",
+                  "field": "user",
+                  "label": "User",
+                  "op": "eq"
+                }
+              ],
+              "fixedFilters": [
+                {
+                  "field": "category",
+                  "op": "eq",
+                  "value": "sign-in"
+                }
+              ],
+              "routes": {
+                "detail": "core.security-audit.event",
+                "list": "core.login-history"
+              },
+              "title": "Sign-in history"
+            },
+            "ref": "kn.record-list"
+          },
+          "title": "Sign-in history"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.security-audit.event",
+          "path": "/security-audit/:id",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "collection": "audit-events",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "detail": "core.security-audit.event",
+                "list": "core.security-audit"
+              }
+            },
+            "ref": "kn.record-detail"
+          },
+          "title": "Audit event"
         }
       ]
     },
@@ -8946,6 +10380,273 @@
             "minLength": 1,
             "type": "string",
             "x-kn-check": "formula-time-zone"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 365,
+          "description": "How many days audit rows are kept; read by the retention job (Phase 3).",
+          "exposure": "admin",
+          "key": "audit.retention-days",
+          "label": "Audit retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 30,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 268435456,
+          "description": "The KN_AUDIT stream's byte bound; applied by migrate and streams sync. A full stream refuses publication.",
+          "exposure": "platform",
+          "key": "audit.queue.max-bytes",
+          "label": "Audit stream size",
+          "schema": {
+            "maximum": 4294967296,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 120000,
+          "description": "The KN_AUDIT stream's duplicate window.",
+          "exposure": "platform",
+          "key": "events.stream.kn-audit.duplicate-window-ms",
+          "label": "Stream kn-audit: duplicate window",
+          "schema": {
+            "maximum": 31536000000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 67108864,
+          "description": "The ordinary lane's limit, per tenant and source.",
+          "exposure": "platform",
+          "key": "audit.pending.max-bytes",
+          "label": "Ordinary audit lane",
+          "schema": {
+            "maximum": 4294967296,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 16777216,
+          "description": "The containment lane's limit, per tenant and source; also its margin past the storage watermark.",
+          "exposure": "platform",
+          "key": "audit.pending.containment-bytes",
+          "label": "Containment audit lane",
+          "schema": {
+            "maximum": 1073741824,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 16777216,
+          "description": "The intake lane's limit, per tenant.",
+          "exposure": "platform",
+          "key": "audit.intake.max-pending-bytes",
+          "label": "Intake audit lane",
+          "schema": {
+            "maximum": 1073741824,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 10737418240,
+          "description": "Per-tenant stored audit bytes at which ordinary closes.",
+          "exposure": "platform",
+          "key": "audit.storage.max-bytes",
+          "label": "Audit storage watermark",
+          "protected": true,
+          "schema": {
+            "maximum": 1099511627776,
+            "minimum": 1073741824,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 120,
+          "description": "A member's own audited events a minute, per tenant, source and process.",
+          "exposure": "platform",
+          "key": "audit.member.max-per-minute",
+          "label": "Member audit limit",
+          "protected": true,
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "audit",
+          "default": 50,
+          "description": "Stored bytes, as a percent of the watermark, at which intake closes.",
+          "exposure": "platform",
+          "key": "audit.storage.intake-close-percent",
+          "label": "Intake close percent",
+          "protected": true,
+          "schema": {
+            "maximum": 100,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 1000,
+          "description": "How often the pending pass runs; the window closer's longest sleep.",
+          "exposure": "platform",
+          "key": "audit.capacity.refresh-ms",
+          "label": "Audit pass interval",
+          "schema": {
+            "maximum": 60000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 600,
+          "description": "Least time between a pending record's publication attempts.",
+          "exposure": "platform",
+          "key": "audit.pending.republish-seconds",
+          "label": "Audit republish interval",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "audit",
+          "default": 1024,
+          "description": "Charge per observation.",
+          "exposure": "platform",
+          "key": "audit.event.charge-bytes",
+          "label": "Audit charge",
+          "schema": {
+            "maximum": 65536,
+            "minimum": 256,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 25000,
+          "description": "How long a work consumer's handler may run; below the ack wait.",
+          "exposure": "platform",
+          "key": "events.consumer.handler-timeout-ms",
+          "label": "Work consumer handler timeout",
+          "schema": {
+            "maximum": 600000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 30000,
+          "description": "The work consumer's ack wait.",
+          "exposure": "platform",
+          "key": "events.consumer.ack-wait-ms",
+          "label": "Work consumer ack wait",
+          "schema": {
+            "maximum": 3600000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 5,
+          "description": "Deliveries before a message moves to the dead letter.",
+          "exposure": "platform",
+          "key": "events.consumer.max-deliver",
+          "label": "Work consumer max deliver",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 2000,
+          "description": "The delay of a redelivery.",
+          "exposure": "platform",
+          "key": "events.consumer.nak-delay-ms",
+          "label": "Work consumer nak delay",
+          "schema": {
+            "maximum": 3600000,
+            "minimum": 0,
+            "type": "integer"
           }
         }
       ],

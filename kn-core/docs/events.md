@@ -82,6 +82,34 @@ max age, when shorter) is refused.
 - **Work** (one process per group, redelivery, dead letters): specified in spec p1/05, built with
   its first user.
 
+## Audit (spec p2/11)
+
+`KN_AUDIT` is a stream apart: `WorkQueue` retention, no max age, `DiscardNew` at
+`audit.queue.max-bytes`, one durable consumer, `kn-core-audit-writer`, that stores from the first
+message. Nothing else reads it. Events reach it only through the audit queue (schema `audit_queue`
+in core, `identity_audit_queue` in kn-identity) and that queue's own relay, so a full `KN_AUDIT`
+stalls audit delivery alone: `KN_CONFIG`, `KN_INVAL` and kn-identity's revocation markers keep
+flowing.
+
+- **Catalog.** `event-types` (a read-only system collection, kn-protocol
+  `schemas/events/event-types.v1.yaml`) lists every event; the `audit: true` entries add `severity`,
+  `lane` and `detailsSchema`. `core_catalogs::event_types` checks the package records against
+  `kn_audit::catalog`, the closed list the writer accepts.
+- **Producers.** An action commits its audit event with it: `kn_audit::enqueue` writes the pending
+  record and the queue row in the action's transaction, or the action does not commit. Edge reports
+  come through `POST /internal/audit-events` (`audit::intake`).
+- **Writer** (`audit_writer`). It checks the entry, the producer, the tenant, the schema version and
+  the details; files anything it refuses as a dead letter (`event_dead_letter`, or
+  `platform_event_dead_letter` when the tenant cannot be trusted), never acks one away. It writes the
+  platform row of a platform admin's action first, then the tenant row and the receipt: a receipt
+  therefore implies both rows.
+- **Pending pass** (`audit::pending`). Reads receipts through `POST /internal/audit-receipts/lookup`,
+  deletes a pending record only on `STORED`, republishes after `audit.pending.republish-seconds`,
+  and refreshes each tenant's lanes from its own `TenantTx`. It republishes nothing while a queue
+  head is old or its probe fails.
+
+Runbook: [`runbooks/audit-capacity.md`](runbooks/audit-capacity.md).
+
 ## Operating
 
 The relay runs in every `serve` process (`events.outbox.relay.*`). Runbook:

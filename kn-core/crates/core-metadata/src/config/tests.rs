@@ -21,6 +21,7 @@ fn phase1_types() {
         [
             "collections",
             "components",
+            "event-types",
             "field-types",
             "fields",
             "global-picklists",

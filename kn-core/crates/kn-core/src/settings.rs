@@ -217,6 +217,23 @@ pub fn emitter(outbox: Outbox, nats: &Nats, settings: &Settings) -> Emitter {
     Emitter::new(outbox, move || nats.server_max_payload()).with_max_payload_setting(max_payload(settings))
 }
 
+/// `events.consumer.*`: the work consumer's knobs (spec p1/05 → Settings).
+pub fn work(settings: &Settings) -> Live<kn_nats::work::WorkSettings> {
+    let settings = settings.clone();
+    Live::from_fn(move || {
+        let view = settings.platform();
+        let d = kn_nats::work::WorkSettings::default();
+        kn_nats::work::WorkSettings {
+            ack_wait: millis(&view, "events.consumer.ack-wait-ms", d.ack_wait),
+            handler_timeout: millis(&view, "events.consumer.handler-timeout-ms", d.handler_timeout),
+            max_deliver: u32::try_from(view.u64_or("events.consumer.max-deliver", u64::from(d.max_deliver)))
+                .unwrap_or(d.max_deliver),
+            nak_delay: millis(&view, "events.consumer.nak-delay-ms", d.nak_delay),
+            concurrency: d.concurrency,
+        }
+    })
+}
+
 /// `cache.backstop-ttl-seconds`: the period of the registry's backstop reload.
 pub fn backstop(settings: &Settings) -> Live<Duration> {
     let settings = settings.clone();
@@ -500,6 +517,27 @@ pub fn stream_values(registry: Registry) -> impl Fn(&StreamDecl) -> StreamValues
             max_age,
             duplicate_window,
         }
+    }
+}
+
+/// `KN_AUDIT`'s values (spec p2/11 → Settings).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuditStream {
+    /// `audit.queue.max-bytes`.
+    pub max_bytes: u64,
+    /// `events.stream.kn-audit.duplicate-window-ms`.
+    pub duplicate_window: Duration,
+}
+
+/// The values `provision-streams` gives `KN_AUDIT`, from `registry`.
+pub fn audit_stream(registry: &Registry) -> AuditStream {
+    let view = View::new(Arc::new(registry.clone()), None);
+    AuditStream {
+        max_bytes: view.u64_or("audit.queue.max-bytes", 268_435_456),
+        duplicate_window: view.millis_or(
+            "events.stream.kn-audit.duplicate-window-ms",
+            Duration::from_millis(120_000),
+        ),
     }
 }
 

@@ -59,6 +59,9 @@ pub struct Request<'a> {
     pub actor: &'a Actor,
     /// The request id (`meta.requestId`), the events' `correlationId`.
     pub correlation_id: Option<&'a str>,
+    /// The request's client, for the audit event of this write (spec p2/11); `None` for work with
+    /// no request.
+    pub client: Option<&'a kn_audit::Client>,
 }
 
 /// Evidence minted only after this pipeline creates the exact tenant record. It cannot be
@@ -338,6 +341,7 @@ impl Pipeline {
             actor: request.actor,
             user_authorization: self.user_authorization.as_deref(),
             correlation_id: request.correlation_id,
+            client: request.client,
             registry: &self.registry,
             emitter: &self.emitter,
             pipeline: self,

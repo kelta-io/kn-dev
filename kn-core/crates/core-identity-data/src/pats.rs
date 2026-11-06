@@ -14,6 +14,8 @@
 
 use core_metadata::store::Tx;
 use core_metadata::{Actor, FieldError, WriteError};
+use kn_audit::details::{PatCreated, PatRevoked};
+use kn_audit::{AuditError, AuditEvent, AuditEventBuilder, AuditQueue, Target};
 use kn_config::Secret;
 use kn_db::TenantId;
 use kn_db::TenantTx;
@@ -156,6 +158,9 @@ pub enum PatError {
     /// The outbox.
     #[error(transparent)]
     Outbox(#[from] OutboxError),
+    /// The audit event could not be written: the action rolls back.
+    #[error(transparent)]
+    Audit(kn_audit::AuditError),
     /// The random source.
     #[error("random source: {0}")]
     Random(getrandom::Error),
@@ -204,6 +209,8 @@ impl Default for Limits {
 /// What a mint answers: the row and the token, once.
 #[derive(Debug)]
 pub struct Minted {
+    /// Its `pat.created` audit event; commit with the transaction.
+    pub pending: Vec<PendingReceipt>,
     /// The row.
     pub token: Token,
     /// The token itself; never stored, logged or listed.
@@ -398,6 +405,7 @@ fn actor_user(actor: &Actor) -> Option<Uuid> {
 /// `pat.created` line.
 pub async fn mint(
     tx: &mut TenantTx<'_>,
+    audit: &Audit<'_>,
     owner: Uuid,
     actor: &Actor,
     attributes: &Map<String, Value>,
@@ -463,8 +471,23 @@ pub async fn mint(
     let row = get(tx, owner, id)
         .await?
         .ok_or_else(|| PatError::NotFound(id.to_string()))?;
+    let details = PatCreated {
+        expires_at: row.expires_at.to_string(),
+    };
+    let event = audit
+        .event("pat.created", actor, owner, id, Some(row.name.clone()))
+        .details(&details)
+        .build()
+        .map_err(PatError::Audit)?;
+    let pending = kn_audit::enqueue(audit.queue, tx, event)
+        .await
+        .map_err(PatError::Audit)?;
     security("pat.created", id, tenant, owner, actor, None);
-    Ok(Minted { token: row, secret })
+    Ok(Minted {
+        pending: vec![pending],
+        token: row,
+        secret,
+    })
 }
 
 fn name_unique() -> PatError {
@@ -505,6 +528,25 @@ fn revoked(rows: Vec<RevokedRow>) -> Result<Vec<Revoked>, PatError> {
         .collect()
 }
 
+/// What a token's audit event carries beside the action: the source's queue and the request.
+#[derive(Clone, Copy, Debug)]
+pub struct Audit<'a> {
+    /// The audit queue.
+    pub queue: &'a AuditQueue,
+    /// The request id.
+    pub correlation_id: Option<&'a str>,
+    /// The request's client.
+    pub client: Option<&'a kn_audit::Client>,
+}
+
+impl Audit<'_> {
+    fn event(&self, name: &str, actor: &Actor, owner: Uuid, token: Uuid, label: Option<String>) -> AuditEventBuilder {
+        core_metadata::audit::builder(name, actor, self.correlation_id, self.client)
+            .user(Some(owner))
+            .target(Some(Target::new("pat", token.to_string(), label)))
+    }
+}
+
 /// Where a marker is enqueued: the write's own transaction.
 pub enum MarkerTx<'c, 't> {
     /// A `TenantTx` (the request paths).
@@ -518,6 +560,13 @@ impl MarkerTx<'_, '_> {
         match self {
             Self::Tenant(t) => t.tenant(),
             Self::Platform(_, tenant) => *tenant,
+        }
+    }
+
+    async fn audited(&mut self, queue: &AuditQueue, event: AuditEvent) -> Result<PendingReceipt, AuditError> {
+        match self {
+            Self::Tenant(t) => kn_audit::enqueue(queue, t, event).await,
+            Self::Platform(p, tenant) => kn_audit::enqueue_for(queue, p, *tenant, event).await,
         }
     }
 
@@ -535,11 +584,12 @@ impl MarkerTx<'_, '_> {
 pub async fn revoke(
     tx: &mut MarkerTx<'_, '_>,
     outbox: &Outbox,
+    audit: &Audit<'_>,
     owner: Uuid,
     id: &str,
     actor: &Actor,
     reason: RevokeReason,
-) -> Result<PendingReceipt, PatError> {
+) -> Result<Vec<PendingReceipt>, PatError> {
     let not_found = || PatError::NotFound(id.to_owned());
     let token_id = Uuid::parse_str(id).map_err(|_| not_found())?;
     let tenant = tx.tenant();
@@ -553,9 +603,17 @@ pub async fn revoke(
         MarkerTx::Platform(p, _) => query.fetch_all(p.conn()).await?,
     };
     let revoked = revoked(rows)?.into_iter().next().ok_or_else(not_found)?;
-    let pending = tx.enqueue(outbox, &revoked).await?;
+    let marker = tx.enqueue(outbox, &revoked).await?;
+    let event = audit
+        .event("pat.revoked", actor, owner, revoked.id, None)
+        .details(&PatRevoked {
+            reason: reason.as_str().to_owned(),
+        })
+        .build()
+        .map_err(PatError::Audit)?;
+    let audited = tx.audited(audit.queue, event).await.map_err(PatError::Audit)?;
     security("pat.revoked", revoked.id, tenant, owner, actor, Some(reason));
-    Ok(pending)
+    Ok(vec![marker, audited])
 }
 
 /// Revokes every token of `owner` that is not revoked (a user who left `ACTIVE`, R12, C7), a
@@ -563,6 +621,7 @@ pub async fn revoke(
 pub async fn revoke_all(
     tx: &mut MarkerTx<'_, '_>,
     outbox: &Outbox,
+    audit: &Audit<'_>,
     owner: Uuid,
     actor: &Actor,
 ) -> Result<Vec<PendingReceipt>, PatError> {
@@ -578,6 +637,14 @@ pub async fn revoke_all(
     let mut pending = Vec::new();
     for token in revoked(rows)? {
         pending.push(tx.enqueue(outbox, &token).await?);
+        let event = audit
+            .event("pat.revoked", actor, owner, token.id, None)
+            .details(&PatRevoked {
+                reason: RevokeReason::UserInactive.as_str().to_owned(),
+            })
+            .build()
+            .map_err(PatError::Audit)?;
+        pending.push(tx.audited(audit.queue, event).await.map_err(PatError::Audit)?);
         security(
             "pat.revoked",
             token.id,
@@ -687,9 +754,15 @@ impl core_metadata::hooks::EffectHook for RevokeOnDeactivation {
                 Tx::Tenant(t) => MarkerTx::Tenant(t),
                 Tx::PlatformFor(p, _) | Tx::Platform(p) => MarkerTx::Platform(p, tenant),
             };
-            revoke_all(&mut marker_tx, outbox, user, context.actor)
+            let audit = Audit {
+                queue: core_metadata::audit::queue(&context)?,
+                correlation_id: context.correlation_id,
+                client: context.client,
+            };
+            revoke_all(&mut marker_tx, outbox, &audit, user, context.actor)
                 .await
                 .map_err(|e| match e {
+                    PatError::Audit(e) => core_metadata::audit::refused(e),
                     PatError::Db(e) => WriteError::from(e),
                     e => WriteError::Internal(e.to_string()),
                 })

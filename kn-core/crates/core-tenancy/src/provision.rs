@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use core_metadata::audit;
 use core_metadata::hooks::{EffectHook, HookContext};
 use core_metadata::loader::Loader;
 use core_metadata::messages::render;
@@ -164,6 +165,18 @@ impl Provisioner {
         correlation_id: Option<&str>,
         new: NewTenant,
     ) -> Result<ProvisionedTenant, ProvisionError> {
+        self.provision_from(tx, actor, correlation_id, None, new).await
+    }
+
+    /// [`Provisioner::provision`] for a request: `client` joins the `tenant.created` audit event.
+    pub async fn provision_from(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        actor: &Actor,
+        correlation_id: Option<&str>,
+        client: Option<&kn_audit::Client>,
+        new: NewTenant,
+    ) -> Result<ProvisionedTenant, ProvisionError> {
         let registry = self.pipeline.registry();
         let package = registry.package();
         // 1. (C21)
@@ -186,7 +199,11 @@ impl Provisioner {
             .into());
         }
         let id = TenantId::generate();
-        let request = Request { actor, correlation_id };
+        let request = Request {
+            actor,
+            correlation_id,
+            client,
+        };
         let collection = |name: &str| {
             registry
                 .get(name)
@@ -259,6 +276,27 @@ impl Provisioner {
             .and_then(|s| Uuid::parse_str(s).ok())
             .ok_or_else(|| WriteError::Internal("a created user without an id".into()))?;
         pending.extend(user.pending);
+        // Spec p2/11: the platform log's event, in this transaction, so a refused enqueue fails
+        // the provisioning.
+        let queue = self
+            .pipeline
+            .emitter()
+            .audit()
+            .ok_or_else(|| WriteError::Internal("provisioning needs the audit queue".into()))?;
+        let event = audit::platform_builder("tenant.created", actor, correlation_id, client)
+            .target(Some(kn_audit::Target::new(
+                "tenant",
+                id.as_uuid().to_string(),
+                Some(slug.clone()),
+            )))
+            .details(&kn_audit::details::TenantCreated {})
+            .build_platform()
+            .map_err(|e| WriteError::Internal(e.to_string()))?;
+        pending.push(
+            kn_audit::enqueue_platform(queue, tx, event)
+                .await
+                .map_err(audit::refused)?,
+        );
         // C26: one security line per platform action, with the actor.
         tracing::info!(
             target: "security",

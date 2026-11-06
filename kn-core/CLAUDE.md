@@ -168,6 +168,19 @@ each new crate stays small (Gate 0 build budget).
   `settings::max_payload`); stream ages and windows come from `events.stream.<slug>.*` when
   `provision-streams` or `streams sync` runs.
 
+## Security audit (spec p2/11)
+
+- `audit/` holds the source side (`capacity`, `pending`, `receipts`, `intake`) and `audit_writer/` the
+  `KN_AUDIT` consumer and `kn events dead`. `core-metadata::audit` builds events for write hooks; the
+  queue reaches them through `Emitter::audit()`. Runbooks: `docs/runbooks/audit-capacity.md`,
+  `docs/runbooks/outbox.md`; streams and guarantees: `docs/events.md`.
+- An audited action enqueues in its own transaction and maps `AuditError` with
+  `core_metadata::audit::refused`: 503 for a closed lane, `429 AUDIT_LIMIT_EXCEEDED` with
+  `Retry-After` for the member limit. Never swallow it: the event and the action commit together.
+- A new event is an entry in kn-protocol's catalog first, then `kn_audit`, then the package records.
+- `Emitter`s that run audited paths need `.with_audit(queue)`, the bootstrap's too.
+- Tests share `audit::it::Fixture`; `messages()` gives what the relay would deliver.
+
 ## Adding to the core service
 
 Everything goes through `service()` in `src/lib.rs`, explicitly:

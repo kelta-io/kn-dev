@@ -26,6 +26,8 @@ POST /internal/pats/last-used
 GET /internal/edge-routes
 GET /internal/edge-route-policies
 GET /internal/tenants/{id}/edge-route-policies
+POST /internal/audit-events
+POST /internal/audit-receipts/lookup
 GET /{slug}/api/me
 GET /{slug}/api/me/permissions
 GET /{slug}/api/ui/manifest
@@ -33,6 +35,8 @@ GET /{slug}/api/admin/tenants
 POST /{slug}/api/admin/tenants
 GET /{slug}/api/admin/tenants/{id}
 PATCH /{slug}/api/admin/tenants/{id}
+GET /{slug}/api/admin/audit-events
+GET /{slug}/api/admin/audit-events/{id}
 GET /{slug}/api/admin/platform-admins
 POST /{slug}/api/admin/platform-admins
 GET /{slug}/api/admin/platform-admins/{id}

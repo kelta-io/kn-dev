@@ -227,6 +227,25 @@ its `ConfigChanged` handler (spec p1/04 C22).
 The exact table list is pinned by `core_tables_are_exactly`; a new table updates the snapshot in
 the PR that adds it.
 
+### Security audit (migration 0021, spec p2/11)
+
+| Table | Holds |
+|---|---|
+| `event_type` | the `event-types` catalog, read-only |
+| `audit_event`, `platform_audit_event` | the log; nothing updates or deletes a row in Phase 2 |
+| `audit_receipt`, `platform_audit_receipt` | the writer's dedup ledger: event id, digest, source |
+| `audit_intake_key` | intake's retry key per edge item: digest, window, phase |
+| `audit_storage_usage` | per tenant, the stored bytes and rows the watermark reads, changed in the insert's transaction |
+| `audit_pending`, `platform_audit_pending` | the source's durable handoff: bytes, digest, lane, charge, next attempt |
+| `event_dead_letter`, `platform_event_dead_letter` | what the writer refused |
+
+Stored bytes count each body plus a fixed 96 for its receipt, or 96 for an intake key. The schema
+`audit_queue` holds kn-outbox's five queue tables, written out in the migration, with its own
+partition rows: `kn-core`'s audit relay reads it, the ordinary relay never does. Its row count is the
+audit partition count, changed only with both queues empty and every writer stopped. A pinned role
+has no privilege on any table above. The audit relay needs its own pool connection, so size a pool
+for it as for the ordinary relay.
+
 ## Module schemas
 
 A module's tables live in its own schema, written by the module's migrations (history table

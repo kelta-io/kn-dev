@@ -37,6 +37,18 @@ pub struct Caller {
     pub principal: Principal,
     /// Credential origin from the verified signed assertion, never inferred from Actor.
     pub amr: Option<kn_service::assertion::Amr>,
+    /// The request's client for an audit event: the signed address and the `User-Agent` (spec
+    /// p2/11); `None` with no address and no agent.
+    pub client: Option<kn_audit::Client>,
+}
+
+/// The audit `client` of a request: `ip` from the verified assertion, never from a header.
+pub fn audit_client(ip: Option<std::net::IpAddr>, head: &RequestHead) -> Option<kn_audit::Client> {
+    let agent = head
+        .headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent))
 }
 
 /// Verifies assertions and reads principals.
@@ -112,6 +124,7 @@ impl Authenticator {
 
     /// Steps 1 to 4: a signed-in caller.
     pub async fn signed_in(&self, head: &RequestHead) -> Result<Caller, Refusal> {
+        let request_head = head;
         let (tenant, assertion) = self.tenant(head)?;
         let user = assertion.subject.ok_or(Refusal::Unauthorized)?;
         if let (Some(authorization), Some(settings)) = (&self.authorization, &self.settings) {
@@ -159,6 +172,7 @@ impl Authenticator {
                 tenant,
                 principal,
                 amr: assertion.amr,
+                client: audit_client(assertion.client_ip, request_head),
             }),
             _ => Err(Refusal::Unauthorized),
         }

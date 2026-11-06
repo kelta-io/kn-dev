@@ -96,6 +96,7 @@ async fn version_in_same_transaction(pool: PgPoolOptions, connect: PgConnectOpti
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let mut tx = begin(&db, f.tenant).await;
     let written = f

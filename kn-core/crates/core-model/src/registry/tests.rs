@@ -27,6 +27,8 @@ fn built_from_embedded_package_without_db() {
             "fields",
             "field-types",
             "components",
+            "audit-events",
+            "event-types",
             "global-picklists",
             "setting-values",
             "permissions",

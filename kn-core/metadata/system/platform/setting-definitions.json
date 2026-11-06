@@ -1469,6 +1469,273 @@
       ],
       "exposure": "admin",
       "protected": false
+    },
+    {
+      "key": "audit.retention-days",
+      "label": "Audit retention",
+      "description": "How many days audit rows are kept; read by the retention job (Phase 3).",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 3650
+      },
+      "default": 365,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "audit.queue.max-bytes",
+      "label": "Audit stream size",
+      "description": "The KN_AUDIT stream's byte bound; applied by migrate and streams sync. A full stream refuses publication.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 4294967296
+      },
+      "default": 268435456,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-audit.duplicate-window-ms",
+      "label": "Stream kn-audit: duplicate window",
+      "description": "The KN_AUDIT stream's duplicate window.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.pending.max-bytes",
+      "label": "Ordinary audit lane",
+      "description": "The ordinary lane's limit, per tenant and source.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 4294967296
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.pending.containment-bytes",
+      "label": "Containment audit lane",
+      "description": "The containment lane's limit, per tenant and source; also its margin past the storage watermark.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 1073741824
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.intake.max-pending-bytes",
+      "label": "Intake audit lane",
+      "description": "The intake lane's limit, per tenant.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 1073741824
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.storage.max-bytes",
+      "label": "Audit storage watermark",
+      "description": "Per-tenant stored audit bytes at which ordinary closes.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1073741824,
+        "maximum": 1099511627776
+      },
+      "default": 10737418240,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "audit.member.max-per-minute",
+      "label": "Member audit limit",
+      "description": "A member's own audited events a minute, per tenant, source and process.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "audit.storage.intake-close-percent",
+      "label": "Intake close percent",
+      "description": "Stored bytes, as a percent of the watermark, at which intake closes.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 100
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "audit.capacity.refresh-ms",
+      "label": "Audit pass interval",
+      "description": "How often the pending pass runs; the window closer's longest sleep.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.pending.republish-seconds",
+      "label": "Audit republish interval",
+      "description": "Least time between a pending record's publication attempts.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.event.charge-bytes",
+      "label": "Audit charge",
+      "description": "Charge per observation.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 65536
+      },
+      "default": 1024,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.consumer.handler-timeout-ms",
+      "label": "Work consumer handler timeout",
+      "description": "How long a work consumer's handler may run; below the ack wait.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 600000
+      },
+      "default": 25000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.consumer.ack-wait-ms",
+      "label": "Work consumer ack wait",
+      "description": "The work consumer's ack wait.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 3600000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.consumer.max-deliver",
+      "label": "Work consumer max deliver",
+      "description": "Deliveries before a message moves to the dead letter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.consumer.nak-delay-ms",
+      "label": "Work consumer nak delay",
+      "description": "The delay of a redelivery.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

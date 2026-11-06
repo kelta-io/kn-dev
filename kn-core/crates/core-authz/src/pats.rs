@@ -77,6 +77,7 @@ fn refused(error: PatError) -> ApiError {
         PatError::Service => ApiError::forbidden(&error.to_string()),
         PatError::TooMany(_) => ApiError::new(StatusCode::CONFLICT, TOO_MANY_TOKENS, error.to_string()),
         PatError::NotFound(_) | PatError::UserNotFound(_) => ApiError::not_found(error.to_string()),
+        PatError::Audit(e) => core_metadata::audit::refused(e).into(),
         PatError::Db(e) => ApiError::from(kn_db::DbError::from(e)),
         e @ (PatError::Outbox(_) | PatError::Random(_)) => ApiError::internal(&e),
     }
@@ -228,11 +229,19 @@ async fn mint(state: &AuthzState, scope: &Scope, attributes: &Map<String, Value>
         max_live: view.u64_or(MAX_LIVE_SETTING, MAX_LIVE_DEFAULT),
         max_lifetime_days: view.u64_or(MAX_LIFETIME_SETTING, MAX_LIFETIME_DEFAULT),
     };
+    let audit = audit(state, &scope.caller)?;
     let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
-    let minted = pats::mint(&mut tx, scope.owner, &scope.actor(), attributes, limits)
+    let mut minted = pats::mint(&mut tx, &audit, scope.owner, &scope.actor(), attributes, limits)
         .await
         .map_err(refused)?;
-    tx.commit().await?;
+    let pending = std::mem::take(&mut minted.pending);
+    state
+        .pipeline
+        .emitter()
+        .outbox()
+        .commit(tx, pending)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
     let resource = scope.resource(&minted.token, Some(minted.secret.expose()))?;
     let location = scope.self_link(minted.token.id);
     let rendered = Document::resource(resource)
@@ -245,19 +254,31 @@ async fn mint(state: &AuthzState, scope: &Scope, attributes: &Map<String, Value>
     .into_response())
 }
 
+/// A token's audit values for `caller`'s request.
+fn audit<'a>(state: &'a AuthzState, caller: &'a Caller) -> Result<pats::Audit<'a>, ApiError> {
+    let queue = state
+        .pipeline
+        .emitter()
+        .audit()
+        .ok_or_else(|| ApiError::internal(&"no audit queue"))?;
+    Ok(pats::Audit {
+        queue,
+        correlation_id: None,
+        client: caller.client.as_ref(),
+    })
+}
+
 async fn revoke(state: &AuthzState, scope: &Scope, id: &str, reason: RevokeReason) -> Result<Response, ApiError> {
     let outbox = state.pipeline.emitter().outbox();
+    let audit = audit(state, &scope.caller)?;
     let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
     let pending = {
         let mut marker_tx = MarkerTx::Tenant(&mut tx);
-        pats::revoke(&mut marker_tx, outbox, scope.owner, id, &scope.actor(), reason)
+        pats::revoke(&mut marker_tx, outbox, &audit, scope.owner, id, &scope.actor(), reason)
             .await
             .map_err(refused)?
     };
-    outbox
-        .commit(tx, vec![pending])
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
+    outbox.commit(tx, pending).await.map_err(|e| ApiError::internal(&e))?;
     Ok(Rendered::no_content().into_response())
 }
 

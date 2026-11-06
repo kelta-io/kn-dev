@@ -1,0 +1,135 @@
+{
+  "name": "event-types",
+  "displayName": "Event types",
+  "description": "Every event the platform publishes, with its stream, producers and, for audit entries, severity, lane and details schema (spec p2/11). Only packages write it.",
+  "table": "event_type",
+  "readOnly": true,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      },
+      "description": "The envelope's eventType."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The label."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "What it means."
+    },
+    {
+      "name": "category",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 50,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "description": "The group the pages filter by."
+    },
+    {
+      "name": "scope",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 20,
+        "pattern": "^(tenant|platform|tenant-or-platform)$"
+      },
+      "description": "tenant, platform or tenant-or-platform."
+    },
+    {
+      "name": "stream",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The stream it is published on."
+    },
+    {
+      "name": "subject",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "The subject pattern, as documentation."
+    },
+    {
+      "name": "payloadSchema",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "The kn-protocol schema file of the payload."
+    },
+    {
+      "name": "producers",
+      "type": "JSON",
+      "required": true,
+      "description": "The services that emit it."
+    },
+    {
+      "name": "audit",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "Stored in the audit log."
+    },
+    {
+      "name": "severity",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(info|warning)$"
+      },
+      "description": "On an audit entry: info or warning."
+    },
+    {
+      "name": "lane",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 20,
+        "pattern": "^(ordinary|containment|intake)$"
+      },
+      "description": "On a tenant audit entry: the capacity lane."
+    },
+    {
+      "name": "detailsSchema",
+      "type": "JSON",
+      "description": "On an audit entry: the JSON Schema of details."
+    },
+    {
+      "name": "since",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 20
+      },
+      "description": "The slice that added it."
+    }
+  ]
+}

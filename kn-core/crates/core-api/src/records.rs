@@ -156,6 +156,11 @@ pub trait Gate: Send + Sync + 'static {
         Ok(self.holds(caller, permission))
     }
 
+    /// The client address the verified identity carries, for an audit event; never a header's.
+    fn client_ip(&self, _identity: &Self::Identity) -> Option<std::net::IpAddr> {
+        None
+    }
+
     /// The verified identity's user; `None` for an anonymous caller.
     fn subject(&self, identity: &Self::Identity) -> Option<Uuid>;
 
@@ -846,17 +851,25 @@ async fn perform<G: Gate>(
         state,
         ctx,
         head,
+        identity,
         view,
         op,
         ..
     } = *call;
     let params = params(head);
+    let agent = head
+        .headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    let ip = state.gate.client_ip(identity);
+    let client = (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent));
     // A write needs an actor; a read does not.
     let request = || {
         actor
             .map(|actor| Request {
                 actor,
                 correlation_id: Some(ctx.request_id.as_str()),
+                client: client.as_ref(),
             })
             .ok_or_else(ApiError::unauthorized)
     };

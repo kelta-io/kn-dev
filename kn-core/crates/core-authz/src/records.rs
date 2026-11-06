@@ -73,6 +73,7 @@ pub struct Identity {
     user: Option<User>,
     credential: Option<Credential>,
     amr: Option<kn_service::assertion::Amr>,
+    client_ip: Option<std::net::IpAddr>,
 }
 
 /// The assertion's user and the grant read for it in step 2.
@@ -277,6 +278,7 @@ impl Gate for RecordGate {
                 user,
                 credential: assertion.credential,
                 amr: assertion.amr,
+                client_ip: assertion.client_ip,
             })
         })
     }
@@ -350,6 +352,10 @@ impl Gate for RecordGate {
 
     fn subject(&self, identity: &Identity) -> Option<Uuid> {
         identity.user.map(|user| user.id)
+    }
+
+    fn client_ip(&self, identity: &Identity) -> Option<std::net::IpAddr> {
+        identity.client_ip
     }
 
     fn credential(&self, identity: &Identity) -> Option<Credential> {

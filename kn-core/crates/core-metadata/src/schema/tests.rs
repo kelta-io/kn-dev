@@ -43,6 +43,7 @@ fn phase1_types_snapshot() {
         [
             "collections",
             "components",
+            "event-types",
             "field-types",
             "fields",
             "global-picklists",

@@ -3,6 +3,7 @@
 //! setting definitions and `json` type rules share (spec p1/04, p2/05 D16).
 
 pub mod document_schema;
+pub mod event_types;
 pub mod field_types;
 pub mod json_schema;
 pub mod storage;

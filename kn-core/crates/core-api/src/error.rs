@@ -137,6 +137,8 @@ pub struct ApiError {
     status: StatusCode,
     errors: Vec<ErrorObject>,
     retry_after: bool,
+    /// An exact `Retry-After` in seconds, over the setting's.
+    retry_after_exact: Option<u32>,
 }
 
 fn field_error(error: &FieldError) -> ErrorObject {
@@ -158,6 +160,7 @@ impl ApiError {
             status: error.status(),
             errors: vec![error],
             retry_after: false,
+            retry_after_exact: None,
         }
     }
 
@@ -333,10 +336,20 @@ impl From<WriteError> for ApiError {
                 status,
                 errors: fields.iter().map(field_error).collect(),
                 retry_after: false,
+                retry_after_exact: None,
             },
             WriteError::Unavailable { code, detail, .. } => Self {
                 retry_after: true,
                 ..Self::new(StatusCode::SERVICE_UNAVAILABLE, code, detail)
+            },
+            WriteError::Limited {
+                code,
+                detail,
+                retry_after_secs,
+            } => Self {
+                retry_after: true,
+                retry_after_exact: Some(retry_after_secs),
+                ..Self::new(status, code, detail)
             },
             WriteError::ReadOnly(collection) => Self::worded(
                 StatusCode::FORBIDDEN,
@@ -412,6 +425,7 @@ impl From<EngineError> for ApiError {
                     status: StatusCode::CONFLICT,
                     errors,
                     retry_after: false,
+                    retry_after_exact: None,
                 }
             }
             EngineError::ReferencedRecord { collection, id } => Self::worded(
@@ -476,9 +490,10 @@ impl Context {
         };
         let mut response = kn_jsonapi::errors(error.status, &error.errors, &meta).into_response();
         if error.retry_after {
-            response
-                .headers_mut()
-                .insert(header::RETRY_AFTER, HeaderValue::from(self.retry_after_secs));
+            response.headers_mut().insert(
+                header::RETRY_AFTER,
+                HeaderValue::from(error.retry_after_exact.map_or(self.retry_after_secs, u64::from)),
+            );
         }
         response
     }

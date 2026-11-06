@@ -93,8 +93,10 @@ pub fn provision_streams(nats: kn_config::Nats, binary: &'static str) -> Step {
     Step::new(PROVISION_STREAMS, move |db| {
         let nats = nats.clone();
         Box::pin(async move {
-            let values = crate::settings::stream_values(core_settings::layers::job_registry(db).await);
-            provision(&nats, binary, values)
+            let registry = core_settings::layers::job_registry(db).await;
+            let audit = crate::settings::audit_stream(&registry);
+            let values = crate::settings::stream_values(registry);
+            provision(&nats, binary, values, audit)
                 .await
                 .map(drop)
                 .map_err(|e| failure(&e))
@@ -111,10 +113,20 @@ pub async fn provision(
     nats: &kn_config::Nats,
     binary: &'static str,
     values: impl Fn(&StreamDecl) -> StreamValues,
+    audit: crate::settings::AuditStream,
 ) -> Result<Vec<Provisioned>, NatsError> {
     let connection = Nats::connect(nats, binary, NatsOptions::default())?;
     connection.wait_connected(NATS_CONNECT_TIMEOUT).await?;
     let streams = kn_nats::streams::provision(&connection, &CORE_STREAMS, values).await;
+    // Spec p2/11: `KN_AUDIT` is a no-expiry WorkQueue stream with its own declaration.
+    let audited = kn_nats::streams::audit::provision(&connection, audit.max_bytes, audit.duplicate_window).await;
+    let streams = match (streams, audited) {
+        (Ok(mut done), Ok(outcome)) => {
+            done.push(outcome);
+            Ok(done)
+        }
+        (Err(e), _) | (_, Err(e)) => Err(e),
+    };
     let buckets = kn_nats::buckets::provision(&connection, &CORE_BUCKETS).await;
     if let Err(error) = connection.drain(NATS_DRAIN_TIMEOUT).await {
         tracing::warn!(%error, "NATS drain failed");
@@ -465,9 +477,17 @@ mod tests {
         nats.jetstream().update_stream(changed).await.unwrap();
         assert_eq!(stream_max_age(&nats, "KN_INVAL").await, Duration::from_secs(3600));
 
-        let outcome = provision(&server.config(), BUILD.name, StreamDecl::defaults)
-            .await
-            .unwrap();
+        let outcome = provision(
+            &server.config(),
+            BUILD.name,
+            StreamDecl::defaults,
+            crate::settings::AuditStream {
+                max_bytes: 1 << 26,
+                duplicate_window: Duration::from_secs(120),
+            },
+        )
+        .await
+        .unwrap();
         assert!(
             outcome.contains(&Provisioned::Updated("KN_INVAL".into())),
             "{outcome:?}"

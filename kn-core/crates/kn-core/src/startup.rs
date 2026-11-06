@@ -15,6 +15,12 @@ pub(crate) const SCHEMA_CHECK: &str = "schema check";
 /// Name of the outbox partition load.
 pub(crate) const OUTBOX_PARTITIONS: &str = "outbox partitions";
 
+/// Name of the audit queue's partition load.
+pub(crate) const AUDIT_OUTBOX_PARTITIONS: &str = "audit outbox partitions";
+
+/// Name of the `KN_AUDIT` check.
+pub(crate) const AUDIT_STREAM_CHECK: &str = "audit stream check";
+
 /// Name of the package check.
 pub(crate) const PACKAGE_CHECK: &str = "package check";
 
@@ -70,6 +76,30 @@ pub(crate) fn outbox_partitions(db: Db, outbox: Outbox) -> StartupTask {
         async move {
             let partitions = outbox.load(&db).await?;
             tracing::info!(partitions, "outbox partitions loaded");
+            Ok(())
+        }
+    })
+}
+
+/// `serve` stays not ready until the audit queue's partitions are loaded (spec p2/11).
+pub(crate) fn audit_outbox_partitions(db: Db, outbox: Outbox) -> StartupTask {
+    StartupTask::new(AUDIT_OUTBOX_PARTITIONS, move || {
+        let (db, outbox) = (db.clone(), outbox.clone());
+        async move {
+            let partitions = outbox.load(&db).await?;
+            tracing::info!(partitions, "audit outbox partitions loaded");
+            Ok(())
+        }
+    })
+}
+
+/// `serve` stays not ready until `KN_AUDIT` exists with its no-expiry shape (spec p2/11); it
+/// creates nothing.
+pub(crate) fn audit_stream_check(nats: Nats, migrate_command: &'static str) -> StartupTask {
+    StartupTask::new(AUDIT_STREAM_CHECK, move || {
+        let nats = nats.clone();
+        async move {
+            kn_nats::streams::audit::check(&nats, migrate_command).await?;
             Ok(())
         }
     })
@@ -245,6 +275,9 @@ mod tests {
             .await
             .unwrap();
         kn_nats::buckets::provision(&nats, &kn_nats::buckets::CORE_BUCKETS)
+            .await
+            .unwrap();
+        kn_nats::streams::audit::provision(&nats, 64 << 20, Duration::from_secs(120))
             .await
             .unwrap();
         running.wait_ready().await;

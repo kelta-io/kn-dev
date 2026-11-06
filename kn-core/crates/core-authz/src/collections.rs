@@ -210,6 +210,7 @@ async fn define_once(state: AuthzState, head: RequestHead, slug: String, bytes: 
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
     let defined = match define::define(&state.pipeline, &mut Tx::Tenant(&mut tx), &request, &body).await {

@@ -27,7 +27,6 @@ use kn_db::testing::{Convention, Exception, TestDatabase, check_catalog, history
 use kn_db::{Db, TenantId, TenantScope};
 use kn_nats::config::ConfigChange;
 use kn_nats::testing::{config_delivery, reloaded_delivery};
-use kn_outbox::Outbox;
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use uuid::Uuid;
@@ -44,7 +43,7 @@ const SHORT_LOCK_TIMEOUT: &str = "DELETE FROM setting_platform_value WHERE key =
      VALUES (gen_random_uuid(), 'platform', 'metadata.ddl.lock-timeout-ms', '200', now())";
 
 async fn emitter(db: &Db) -> Emitter {
-    Emitter::new(Outbox::connect(db).await.unwrap(), || None)
+    crate::testing::emitter_on(db).await
 }
 
 fn record(value: Value) -> Record {
@@ -168,6 +167,7 @@ impl Fixture {
         let request = Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         let collection = self.registry.get(kind).unwrap();
         match self
@@ -196,6 +196,7 @@ impl Fixture {
         let request = Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         let collection = self.registry.get(kind).unwrap();
         match self
@@ -220,6 +221,7 @@ impl Fixture {
         let request = Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         let collection = self.registry.get(kind).unwrap();
         match self
@@ -245,6 +247,7 @@ impl Fixture {
         let request = Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         match define::define(&self.pipeline, &mut Tx::Tenant(&mut tx), &request, &body).await {
             Ok(mut defined) => {
@@ -536,6 +539,7 @@ async fn drop_table_in_delete_transaction(pool: PgPoolOptions, connect: PgConnec
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let collections = f.registry.get(COLLECTIONS).unwrap();
     let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
@@ -964,6 +968,7 @@ async fn concurrent_field_adds_serialize(pool: PgPoolOptions, connect: PgConnect
             let request = Request {
                 actor,
                 correlation_id: None,
+                client: None,
             };
             let body = record(json!({"collectionId": id.to_string(), "name": name, "fieldType": "STRING"}));
             let written = f
@@ -999,6 +1004,7 @@ async fn a_create_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let collections = f.registry.get(COLLECTIONS).unwrap();
     let fields = f.registry.get(FIELDS).unwrap();
@@ -1051,6 +1057,7 @@ async fn a_delete_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let collections = f.registry.get(COLLECTIONS).unwrap();
     let fields = f.registry.get(FIELDS).unwrap();
@@ -1100,6 +1107,7 @@ async fn a_field_add_never_deadlocks_with_its_collection_delete(pool: PgPoolOpti
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let collections = f.registry.get(COLLECTIONS).unwrap();
     let fields = f.registry.get(FIELDS).unwrap();

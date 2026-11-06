@@ -47,6 +47,8 @@ pub struct HookContext<'a> {
     pub user_authorization: Option<&'a dyn UserAuthorization>,
     /// The request id, the events' `correlationId`.
     pub correlation_id: Option<&'a str>,
+    /// The request's client, for an effect hook's audit event.
+    pub client: Option<&'a kn_audit::Client>,
     /// The system collections, to read related rows.
     pub registry: &'a SystemCollectionRegistry,
     /// The write's emitter, for an effect hook's own events (spec p1/06: `kn.inval.principal`).

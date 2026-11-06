@@ -3,12 +3,19 @@ source: crates/kn-core/src/schema.rs
 expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
+audit_event
+audit_intake_key
+audit_pending
+audit_receipt
+audit_storage_usage
 authz_revision
 collection
 component
 edge_route
 edge_route_policy
 edge_route_version
+event_dead_letter
+event_type
 field
 field_type
 global_picklist
@@ -27,6 +34,10 @@ package_state
 permission
 personal_access_token
 platform_admin
+platform_audit_event
+platform_audit_pending
+platform_audit_receipt
+platform_event_dead_letter
 platform_outbox
 platform_outbox_dead
 platform_user

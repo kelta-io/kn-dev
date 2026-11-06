@@ -48,6 +48,23 @@ pub enum Command {
         #[command(subcommand)]
         command: StreamsCommand,
     },
+    /// Messages a work consumer gave up on.
+    Events {
+        /// What to do.
+        #[command(subcommand)]
+        command: EventsCommand,
+    },
+}
+
+/// `kn-core events …`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
+pub enum EventsCommand {
+    /// The work consumers' dead letters, of every tenant and of the platform.
+    Dead {
+        /// What to do.
+        #[command(subcommand)]
+        command: DeadCommand,
+    },
 }
 
 /// `kn-core outbox …`.
@@ -140,7 +157,31 @@ pub fn main() -> ExitCode {
         Command::Migrate => crate::migrate::main(),
         Command::Outbox { command } => outbox(command),
         Command::Streams { command } => streams(crate::BUILD.name, command),
+        Command::Events { command } => events(crate::BUILD.name, command),
     }
+}
+
+/// `events …`: reads the `DATABASE_*` values, and the `NATS_*` values to replay. Exit `0` when
+/// done, `1` when it failed or found nothing to act on, `78` on a config problem.
+pub fn events(binary: &'static str, command: EventsCommand) -> ExitCode {
+    events_with(binary, command, &[])
+}
+
+/// [`events`] in a binary that also runs other services: the config read accepts the `KN_*`
+/// names `declared` lists.
+pub fn events_with(binary: &'static str, command: EventsCommand, declared: &[ServiceVars]) -> ExitCode {
+    let EventsCommand::Dead { command } = command;
+    let (nats, database) = match stream_config(declared) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    run_command(async move {
+        let db = Db::connect(&database.database, DbOptions::default())?;
+        let found =
+            crate::audit_writer::dead::run(&db, &nats.nats, binary, command, &mut std::io::stdout().lock()).await;
+        db.close().await;
+        found
+    })
 }
 
 /// `outbox …` on kn-core's own outbox: reads only the `DATABASE_*` values. Exit `0` when done,
@@ -173,7 +214,7 @@ pub fn outbox_with(command: OutboxCommand, declared: &[ServiceVars], modules: &[
 
 /// kn-core's queue schema, then each of `modules` once.
 fn outbox_schemas(modules: &[QueueSchema]) -> Vec<QueueSchema> {
-    let mut schemas = vec![QueueSchema::core()];
+    let mut schemas = vec![QueueSchema::core(), crate::audit::outbox_schema()];
     for schema in modules {
         if !schemas.contains(schema) {
             schemas.push(*schema);
@@ -226,8 +267,9 @@ pub fn streams_with(binary: &'static str, command: StreamsCommand, declared: &[S
                 let db = Db::connect(&database.database, DbOptions::default())?;
                 let registry = core_settings::layers::job_registry(&db).await;
                 db.close().await;
+                let audit = crate::settings::audit_stream(&registry);
                 let values = crate::settings::stream_values(registry);
-                sync_streams(&nats.nats, binary, values, &mut std::io::stdout().lock()).await?;
+                sync_streams(&nats.nats, binary, values, audit, &mut std::io::stdout().lock()).await?;
                 Ok(true)
             })
         }
@@ -341,9 +383,10 @@ pub async fn sync_streams(
     nats: &kn_config::Nats,
     binary: &'static str,
     values: impl Fn(&kn_nats::StreamDecl) -> kn_nats::streams::StreamValues,
+    audit: crate::settings::AuditStream,
     out: &mut dyn Write,
 ) -> Result<(), BoxError> {
-    for outcome in crate::migrate::provision(nats, binary, values).await? {
+    for outcome in crate::migrate::provision(nats, binary, values, audit).await? {
         writeln!(out, "{outcome:?}")?;
     }
     Ok(())
@@ -601,7 +644,7 @@ mod tests {
         tdb.run_as_platform(&kn_outbox::testing::tables_sql_in(&module)).await;
         let db = tdb.db();
         let schemas = outbox_schemas(&[QueueSchema::named(&module), QueueSchema::core()]);
-        assert_eq!(schemas.len(), 2, "core first, each schema once");
+        assert_eq!(schemas.len(), 3, "core first, each schema once");
         let (core_row, module_row, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         dead_row(&tdb, core_row).await;
         dead_row_in(&tdb, dead_insert!("mod_a.outbox_dead"), module_row).await;
@@ -757,6 +800,10 @@ mod tests {
             &server.config(),
             crate::BUILD.name,
             kn_nats::StreamDecl::defaults,
+            crate::settings::AuditStream {
+                max_bytes: 1 << 26,
+                duplicate_window: Duration::from_secs(120),
+            },
             &mut out,
         )
         .await
@@ -773,6 +820,10 @@ mod tests {
             &server.config(),
             crate::BUILD.name,
             kn_nats::StreamDecl::defaults,
+            crate::settings::AuditStream {
+                max_bytes: 1 << 26,
+                duplicate_window: Duration::from_secs(120),
+            },
             &mut out,
         )
         .await

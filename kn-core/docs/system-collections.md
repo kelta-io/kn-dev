@@ -16,6 +16,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`fields`](#fields) | `field` | kernel | `config` |
 | [`field-types`](#field-types) | `field_type` | kernel | `config` |
 | [`components`](#components) | `component` | core package | `config` |
+| [`audit-events`](#audit-events) | `audit_event` | core package | `log` |
+| [`event-types`](#event-types) | `event_type` | core package | `config` |
 | [`global-picklists`](#global-picklists) | `global_picklist` | core package | `config` |
 | [`setting-values`](#setting-values) | `setting_value` | core package | `config` |
 | [`permissions`](#permissions) | `permission` | core package | `config` |
@@ -208,6 +210,63 @@ Immutable: `key`.
 | `slots` | `JSON` | `slots` | required | Where the component renders other components; ordered by `name`. |
 | `testIds` | `JSON` | `test_ids` | required | testIds |
 | `a11y` | `JSON` | `a11y` | required | a11y |
+
+## `audit-events`
+
+The tenant's security audit log (spec p2/11). Inserted by the audit writer, never updated.
+
+Audit events · table `audit_event` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `eventType` | `STRING` | `event_type` | required, ≤ 100 chars | A catalog name. |
+| `category` | `STRING` | `category` | required, ≤ 50 chars | Copied from the entry when stored. |
+| `severity` | `STRING` | `severity` | required, ≤ 10 chars | Copied from the entry when stored. |
+| `occurredAt` | `DATETIME` | `occurred_at` | required | When the action happened. |
+| `actorType` | `STRING` | `actor_type` | required, ≤ 20 chars | user, platform-admin, operator, system or anonymous. |
+| `actor` | `LOOKUP` → `users` | `actor_id` |  | The acting user; null unless actorType is user. |
+| `actorLogin` | `STRING` | `actor_login` | ≤ 320 chars | The typed login, on sign-in.failed only. |
+| `user` | `LOOKUP` → `users` | `user_id` |  | The account the event is about. |
+| `targetType` | `STRING` | `target_type` | ≤ 50 chars |  |
+| `targetId` | `STRING` | `target_id` | ≤ 200 chars |  |
+| `targetName` | `STRING` | `target_name` | ≤ 320 chars |  |
+| `clientIp` | `STRING` | `client_ip` | ≤ 45 chars |  |
+| `userAgent` | `TEXT` | `user_agent` |  |  |
+| `correlationId` | `STRING` | `correlation_id` | ≤ 200 chars |  |
+| `details` | `JSON` | `details` | required | Valid against the entry's detailsSchema. |
+
+## `event-types`
+
+Every event the platform publishes, with its stream, producers and, for audit entries, severity, lane and details schema (spec p2/11). Only packages write it.
+
+Event types · table `event_type` · core package · kind `config` · tenancy `tenant` · read-only · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The envelope's eventType. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | required, ≤ 500 chars | What it means. |
+| `category` | `STRING` | `category` | required, ≤ 50 chars, pattern `^[a-z][a-z0-9-]*$` | The group the pages filter by. |
+| `scope` | `STRING` | `scope` | required, ≤ 20 chars, pattern `^(tenant\|platform\|tenant-or-platform)$` | tenant, platform or tenant-or-platform. |
+| `stream` | `STRING` | `stream` | required, ≤ 100 chars | The stream it is published on. |
+| `subject` | `STRING` | `subject` | required, ≤ 1000 chars | The subject pattern, as documentation. |
+| `payloadSchema` | `STRING` | `payload_schema` | required, ≤ 200 chars | The kn-protocol schema file of the payload. |
+| `producers` | `JSON` | `producers` | required | The services that emit it. |
+| `audit` | `BOOLEAN` | `audit` | default `false` | Stored in the audit log. |
+| `severity` | `STRING` | `severity` | ≤ 10 chars, pattern `^(info\|warning)$` | On an audit entry: info or warning. |
+| `lane` | `STRING` | `lane` | ≤ 20 chars, pattern `^(ordinary\|containment\|intake)$` | On a tenant audit entry: the capacity lane. |
+| `detailsSchema` | `JSON` | `details_schema` |  | On an audit entry: the JSON Schema of details. |
+| `since` | `STRING` | `since` | ≤ 20 chars | The slice that added it. |
 
 ## `global-picklists`
 

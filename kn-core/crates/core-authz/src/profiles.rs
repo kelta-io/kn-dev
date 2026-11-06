@@ -319,6 +319,7 @@ impl DeleteGuard for GrantsFollow {
             let request = Request {
                 actor: &GRANT_CLEANUP,
                 correlation_id: context.correlation_id,
+                client: None,
             };
             let mut pending = Vec::new();
             for (collection, grant) in grants {

@@ -17,6 +17,8 @@ collections delete-effect user-definitions
 collections ownership system-definition-guard
 components validator reference-guard
 components delete-guard reference-guard
+event-types validator reference-guard
+event-types delete-guard reference-guard
 field-types validator tenant-field-types
 field-types validator reference-guard
 field-types delete-guard reference-guard
@@ -82,5 +84,6 @@ users validator login-names-unique
 users validator anonymized-status
 users validator service-users
 users effect principal-inval
+users effect audit-changes
 users effect pat-revoke
 users delete-guard no-delete

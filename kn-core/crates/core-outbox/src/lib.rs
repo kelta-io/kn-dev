@@ -18,6 +18,7 @@
 use std::fmt;
 use std::sync::Arc;
 
+use kn_audit::AuditQueue;
 use kn_config::Live;
 use kn_db::{PlatformTx, TenantId, TenantTx};
 use kn_nats::headers::{TRACEPARENT, TRACESTATE};
@@ -248,6 +249,7 @@ type ServerMaxPayload = Arc<dyn Fn() -> Option<usize> + Send + Sync>;
 #[derive(Clone)]
 pub struct Emitter {
     outbox: Outbox,
+    audit: Option<AuditQueue>,
     server_max_payload: ServerMaxPayload,
     max_payload_setting: Live<u64>,
 }
@@ -267,9 +269,25 @@ impl Emitter {
     pub fn new(outbox: Outbox, server_max_payload: impl Fn() -> Option<usize> + Send + Sync + 'static) -> Self {
         Self {
             outbox,
+            audit: None,
             server_max_payload: Arc::new(server_max_payload),
             max_payload_setting: Live::fixed(0),
         }
+    }
+
+    /// The same emitter with core's audit queue (spec p2/11). Without one, an audited write fails:
+    /// an action never commits without its audit event.
+    #[must_use]
+    pub fn with_audit(self, audit: AuditQueue) -> Self {
+        Self {
+            audit: Some(audit),
+            ..self
+        }
+    }
+
+    /// The audit queue.
+    pub fn audit(&self) -> Option<&AuditQueue> {
+        self.audit.as_ref()
     }
 
     /// The same emitter with `events.max-payload-bytes` (default `0`: the server's

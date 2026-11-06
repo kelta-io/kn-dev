@@ -63,8 +63,8 @@ pub const API_ACCESS: &str = "API_ACCESS";
 pub const TENANTS_LIST_TX: &str = "tenants-list";
 
 /// The page size settings (spec p1/04; read like slice p1/08's list, R9, R10).
-const PAGE_SIZE_DEFAULT: &str = "query.page-size.default";
-const PAGE_SIZE_MAX: &str = "query.page-size.max-http";
+pub(crate) const PAGE_SIZE_DEFAULT: &str = "query.page-size.default";
+pub(crate) const PAGE_SIZE_MAX: &str = "query.page-size.max-http";
 
 /// One page of tenants, in slug order, with the count of every match. `$1` and `$2` are the
 /// optional status and slug filters.
@@ -200,7 +200,7 @@ impl AuthzState {
     }
 
     /// A signed-in platform admin, or `403` before anything else is read.
-    async fn platform_admin(&self, head: &RequestHead) -> Result<Caller, ApiError> {
+    pub(crate) async fn platform_admin(&self, head: &RequestHead) -> Result<Caller, ApiError> {
         let mut caller = self.auth.signed_in(head).await?;
         if !caller.principal.platform_admin {
             return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
@@ -264,6 +264,16 @@ where
         .post_api("/{slug}/api/admin/tenants", &NONE, enveloped(create_tenant))
         .get_api("/{slug}/api/admin/tenants/{id}", &NONE, enveloped(get_tenant))
         .patch_api("/{slug}/api/admin/tenants/{id}", &NONE, enveloped(update_tenant))
+        .get_api(
+            "/{slug}/api/admin/audit-events",
+            &crate::audit_log::LIST,
+            enveloped(crate::audit_log::list),
+        )
+        .get_api(
+            "/{slug}/api/admin/audit-events/{id}",
+            &NONE,
+            enveloped(crate::audit_log::get),
+        )
         .get_api("/{slug}/api/admin/platform-admins", &NONE, enveloped(list_grants))
         .post_api("/{slug}/api/admin/platform-admins", &NONE, enveloped(create_grant))
         .get_api("/{slug}/api/admin/platform-admins/{id}", &NONE, enveloped(get_grant))
@@ -574,13 +584,13 @@ fn tenant_not_found(id: &str) -> ApiError {
 
 /// A page request as slice p1/08 reads it (R9, R10): an unparsable value is the default.
 #[derive(Debug, PartialEq, Eq)]
-struct Page {
-    number: u64,
-    size: u64,
-    requested: Option<u64>,
+pub(crate) struct Page {
+    pub(crate) number: u64,
+    pub(crate) size: u64,
+    pub(crate) requested: Option<u64>,
 }
 
-fn page(query: &QueryParams, default: u64, max: u64) -> Page {
+pub(crate) fn page(query: &QueryParams, default: u64, max: u64) -> Page {
     let number = query
         .page_number()
         .and_then(|v| v.parse::<u64>().ok())
@@ -753,7 +763,11 @@ async fn create_tenant(
     };
     let actor = actor(&caller);
     let mut tx = state.db.begin_platform(PROVISION_TX).await?;
-    let mut done = match state.provisioner.provision(&mut tx, &actor, None, new).await {
+    let mut done = match state
+        .provisioner
+        .provision_from(&mut tx, &actor, None, caller.client.as_ref(), new)
+        .await
+    {
         Ok(done) => done,
         Err(error) => {
             tx.rollback().await?;
@@ -912,12 +926,42 @@ async fn update_tenant(
             ));
         }
     }
+    // Spec p2/11: `tenant.status-changed` is a platform event and the write below runs narrowed,
+    // so it goes in before the narrowing. A refused enqueue or a refused write rolls both back.
+    let mut audit_pending = Vec::new();
+    if let Some(to) = target {
+        let queue = state
+            .pipeline
+            .emitter()
+            .audit()
+            .ok_or_else(|| ApiError::internal(&"this write needs the audit queue"))?;
+        let details = kn_audit::details::TenantStatusChanged {
+            from: current_status.clone(),
+            to: to.as_str().to_owned(),
+        };
+        let event =
+            core_metadata::audit::platform_builder("tenant.status-changed", &actor, None, caller.client.as_ref())
+                .target(Some(kn_audit::Target::new(
+                    "tenant",
+                    uuid.to_string(),
+                    Some(current.slug.clone()),
+                )))
+                .details(&details)
+                .build_platform()
+                .map_err(|e| ApiError::internal(&e))?;
+        audit_pending.push(
+            kn_audit::enqueue_platform(queue, prepared.platform(), event)
+                .await
+                .map_err(|e| ApiError::from(core_metadata::audit::refused(e)))?,
+        );
+    }
     let mut tx = prepared.narrow().await?;
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: caller.client.as_ref(),
     };
-    let written = match state
+    let mut written = match state
         .pipeline
         .update(&mut Tx::Tenant(&mut tx), &request, collection, uuid, body)
         .await
@@ -928,6 +972,7 @@ async fn update_tenant(
             return Err(error.into());
         }
     };
+    written.pending.append(&mut audit_pending);
     let receipts = state
         .pipeline
         .emitter()
@@ -1023,7 +1068,10 @@ async fn create_grant(
     let attributes = attributes(&bytes, Target::Create(core_tenancy::PLATFORM_ADMINS))?;
     let tenant = uuid_attribute(&attributes, "granteeTenantId")?;
     let user = uuid_attribute(&attributes, "granteeUserId")?;
-    let resource = state.grants.grant(&actor(&caller), tenant, user).await?;
+    let resource = state
+        .grants
+        .grant(&actor(&caller), caller.client.as_ref(), tenant, user)
+        .await?;
     Ok(created(
         json!({ "data": grant_resource(resource, &LinkBuilder::new(&slug)) }),
     ))
@@ -1037,7 +1085,10 @@ async fn revoke_grant(
     let caller = state.platform_admin(&head).await?;
     let not_found = || ApiError::not_found(format!("Platform admin grant '{id}' not found"));
     let uuid = Uuid::parse_str(&id).map_err(|_| not_found())?;
-    state.grants.revoke(&actor(&caller), uuid).await?;
+    state
+        .grants
+        .revoke(&actor(&caller), caller.client.as_ref(), uuid)
+        .await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

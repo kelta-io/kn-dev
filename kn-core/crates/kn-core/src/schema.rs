@@ -85,16 +85,23 @@ mod tests {
         let mut admin = tdb.admin().await;
         let policies: Vec<(String, String)> = sqlx::query_as(
             "SELECT c.relname::text, p.polname::text FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid \
-             ORDER BY 1, 2",
+             WHERE c.relnamespace = 'public'::regnamespace ORDER BY 1, 2",
         )
         .fetch_all(&mut admin)
         .await
         .unwrap();
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
         let expected: Vec<(String, String)> = [
+            "audit_event",
+            "audit_intake_key",
+            "audit_pending",
+            "audit_receipt",
+            "audit_storage_usage",
             "authz_revision",
             "collection",
             "component",
+            "event_dead_letter",
+            "event_type",
             "field",
             "field_type",
             "global_picklist",
@@ -164,7 +171,7 @@ mod tests {
         }
         let grants: Vec<(String, String)> = sqlx::query_as(
             "SELECT table_name::text, privilege_type::text FROM information_schema.role_table_grants \
-             WHERE grantee = current_user ORDER BY 1, 2",
+             WHERE grantee = current_user AND table_schema = 'public' ORDER BY 1, 2",
         )
         .fetch_all(&mut conn)
         .await
@@ -180,12 +187,19 @@ mod tests {
         // `ui_route` and `ui_setup_category` are tenant tables. Spec p2/06's `quota_usage` is a
         // tenant table. Spec p2/09's `component` is a tenant table too.
         let tables = [
+            "audit_event",
+            "audit_intake_key",
+            "audit_pending",
+            "audit_receipt",
+            "audit_storage_usage",
             "authz_revision",
             "collection",
             "component",
             "edge_route",
             "edge_route_policy",
             "edge_route_version",
+            "event_dead_letter",
+            "event_type",
             "field",
             "field_type",
             "global_picklist",
@@ -204,6 +218,10 @@ mod tests {
             "permission",
             "personal_access_token",
             "platform_admin",
+            "platform_audit_event",
+            "platform_audit_pending",
+            "platform_audit_receipt",
+            "platform_event_dead_letter",
             "platform_outbox",
             "platform_outbox_dead",
             "platform_user",

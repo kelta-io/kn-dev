@@ -33,7 +33,7 @@ impl Fixture {
         .unwrap();
         tx.commit().await.unwrap();
         let scope = TenantScope::new(tenant, SchemaName::parse(&schema).unwrap());
-        let emitter = Emitter::new(Outbox::connect(&db).await.unwrap(), || None);
+        let emitter = crate::testing::emitter_on(&db).await;
         Self {
             tdb,
             db,

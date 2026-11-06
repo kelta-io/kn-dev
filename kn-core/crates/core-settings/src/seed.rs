@@ -174,6 +174,28 @@ mod tests {
         ("quota.max-fields-per-collection", r#"500"#, "P T N", "admin", true),
         ("quota.api-calls-per-day", r#"100000"#, "P T N", "admin", true),
         ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
+        ("audit.retention-days", r#"365"#, "P T N", "admin", false),
+        ("audit.queue.max-bytes", r#"268435456"#, "P", "platform", false),
+        (
+            "events.stream.kn-audit.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("audit.pending.max-bytes", r#"67108864"#, "P", "platform", false),
+        ("audit.pending.containment-bytes", r#"16777216"#, "P", "platform", false),
+        ("audit.intake.max-pending-bytes", r#"16777216"#, "P", "platform", false),
+        ("audit.storage.max-bytes", r#"10737418240"#, "P T N", "platform", true),
+        ("audit.member.max-per-minute", r#"120"#, "P T N", "platform", true),
+        ("audit.storage.intake-close-percent", r#"50"#, "P T N", "platform", true),
+        ("audit.capacity.refresh-ms", r#"1000"#, "P", "platform", false),
+        ("audit.pending.republish-seconds", r#"600"#, "P", "platform", false),
+        ("audit.event.charge-bytes", r#"1024"#, "P", "platform", false),
+        ("events.consumer.handler-timeout-ms", r#"25000"#, "P", "platform", false),
+        ("events.consumer.ack-wait-ms", r#"30000"#, "P", "platform", false),
+        ("events.consumer.max-deliver", r#"5"#, "P", "platform", false),
+        ("events.consumer.nak-delay-ms", r#"2000"#, "P", "platform", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

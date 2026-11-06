@@ -284,6 +284,7 @@ impl EffectHook for CollectionRules {
                     let request = Request {
                         actor: &DEFINITIONS,
                         correlation_id: context.correlation_id,
+                        client: None,
                     };
                     let mut pending = Vec::new();
                     for (order, spec) in audit_fields().iter().enumerate() {

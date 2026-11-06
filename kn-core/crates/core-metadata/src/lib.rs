@@ -4,6 +4,7 @@
 //! Spec p1/07 adds the rules of the collections a tenant defines ([`definitions`]).
 
 pub mod actor;
+pub mod audit;
 pub mod checks;
 pub mod collection_schema;
 pub mod collections;

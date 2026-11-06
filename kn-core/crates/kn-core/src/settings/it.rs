@@ -24,7 +24,6 @@ use kn_db::testing::TestDatabase;
 use kn_db::{Db, DbOptions, SchemaName, TenantId, TenantScope};
 use kn_nats::config::ConfigChange;
 use kn_nats::testing::config_delivery;
-use kn_outbox::Outbox;
 use kn_service::Routes;
 use kn_service::{Exit, Process, Service, SignalSender, Signals, Timings};
 use kn_settings::{
@@ -82,7 +81,7 @@ struct Fixture {
 }
 
 async fn emitter(db: &Db) -> Emitter {
-    Emitter::new(Outbox::connect(db).await.unwrap(), || None)
+    crate::testing::emitter_on(db).await
 }
 
 async fn pipeline(db: &Db, registry: &Arc<SystemCollectionRegistry>, settings: &Settings) -> Pipeline {
@@ -413,6 +412,7 @@ async fn edition_change_drops_snapshot(pool: PgPoolOptions, connect: PgConnectOp
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let edition = |code: &str| {
         let mut body = Record::new();
@@ -488,6 +488,7 @@ async fn maximum_length_tier_code_is_assignable(pool: PgPoolOptions, connect: Pg
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let mut record = Record::new();
     record.insert("edition".into(), json!(code));
@@ -557,15 +558,17 @@ async fn ttl_backstop_reloads_after_lost_event(pool: PgPoolOptions, connect: PgC
         .unwrap()
         .with_backstop(Duration::from_millis(200));
     let run = tokio::spawn(subscription.run(cancel.clone()));
-    within(Duration::from_secs(5), "the backstop reload", || async {
-        f.view(&f.a).await.get::<String>(ZONE).ok().as_deref() == Some("Europe/Amsterdam")
-    })
+    // A reload flushes the tenants, then reloads the platform registry: the tenant value can show
+    // first, so the check waits for both.
+    within(
+        Duration::from_secs(5),
+        "the backstop reload and its live period",
+        || async {
+            f.view(&f.a).await.get::<String>(ZONE).ok().as_deref() == Some("Europe/Amsterdam")
+                && super::backstop(&f.settings).get() == Duration::from_secs(120)
+        },
+    )
     .await;
-    assert_eq!(
-        super::backstop(&f.settings).get(),
-        Duration::from_secs(120),
-        "the period is live"
-    );
     cancel.cancel();
     run.await.unwrap();
 }
@@ -1002,6 +1005,7 @@ fn context<'a>(registry: &'a SystemCollectionRegistry, collection: &str, actor: 
         actor,
         user_authorization: None,
         correlation_id: None,
+        client: None,
         registry,
         emitter: &EMITTER,
         pipeline,
@@ -1106,6 +1110,7 @@ async fn generic_setting_values_writes_are_checked(pool: PgPoolOptions, connect:
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let create = |scope: &str, key: &str, value: Value| {
         let mut body = Record::new();
@@ -1154,6 +1159,7 @@ async fn generic_setting_values_accept_null_where_the_schema_does(pool: PgPoolOp
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let body = |key: &str, value: Option<Value>| {
         let mut body = Record::new();

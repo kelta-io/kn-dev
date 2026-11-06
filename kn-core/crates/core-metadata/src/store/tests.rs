@@ -105,6 +105,7 @@ async fn every_statement_carries_the_tenant(pool: PgPoolOptions, connect: PgConn
         let request = crate::Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         let mut tx = begin(&db, other_tenant).await;
         let result = f

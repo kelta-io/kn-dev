@@ -246,6 +246,18 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/records/components.json"),
     ),
     (
+        "collections/audit-events.json",
+        include_str!("../../../metadata/system/collections/audit-events.json"),
+    ),
+    (
+        "collections/event-types.json",
+        include_str!("../../../metadata/system/collections/event-types.json"),
+    ),
+    (
+        "records/event-types.json",
+        include_str!("../../../metadata/system/records/event-types.json"),
+    ),
+    (
         "collections/global-picklists.json",
         include_str!("../../../metadata/system/collections/global-picklists.json"),
     ),

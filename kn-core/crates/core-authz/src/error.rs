@@ -197,6 +197,14 @@ impl From<WriteError> for ApiError {
                 retry_after_secs: Some(retry_after_secs),
                 ..Self::new(StatusCode::SERVICE_UNAVAILABLE, code, detail)
             },
+            WriteError::Limited {
+                code,
+                detail,
+                retry_after_secs,
+            } => Self {
+                retry_after_secs: Some(retry_after_secs),
+                ..Self::new(status, code, detail)
+            },
             WriteError::ConfirmationRequired { detail, meta } => {
                 Self::new(status, "CONFIRMATION_REQUIRED", detail).with_meta(meta)
             }

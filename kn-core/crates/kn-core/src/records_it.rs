@@ -339,7 +339,7 @@ impl Harness {
         let settings = crate::settings::over(&db, &tenants);
         settings.load().await.unwrap();
         let registry = Arc::new(crate::wiring::registry().unwrap());
-        let emitter = Emitter::new(kn_outbox::Outbox::connect(&db).await.unwrap(), || None);
+        let emitter = crate::testing::emitter_on(&db).await;
         let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(&db)).unwrap();
         let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
         let loader = Loader::new(registry.clone(), emitter.clone());
@@ -438,6 +438,7 @@ impl Harness {
         let request = Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         let mut attributes = json!({"name": name, "displayName": name, "fields": fields});
         if let Some(field) = display_field {
@@ -459,6 +460,7 @@ impl Harness {
         let request = Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         let collection = self.pipeline.registry().get(kind).unwrap();
         let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
@@ -484,6 +486,7 @@ impl Harness {
         let request = Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         let collection = self.pipeline.registry().get(kind).unwrap();
         let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
@@ -1103,6 +1106,7 @@ async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgCo
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let mut first = h.db.begin_tenant(&h.scope).await.unwrap();
     let gadgets = h
@@ -1126,6 +1130,7 @@ async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgCo
         let request = Request {
             actor: &actor,
             correlation_id: None,
+            client: None,
         };
         let mut tx = db.begin_tenant(&scope).await.unwrap();
         let result = engine
@@ -1688,6 +1693,7 @@ async fn define_keyed(h: &Harness, name: &str, fields: Value, keys: Value) {
     let request = Request {
         actor: &actor,
         correlation_id: None,
+        client: None,
     };
     let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
         "name": name, "displayName": name, "fields": fields, "uniqueConstraints": keys

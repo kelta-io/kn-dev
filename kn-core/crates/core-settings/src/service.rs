@@ -453,6 +453,7 @@ impl SettingsService {
         let request = Request {
             actor,
             correlation_id: request_id,
+            client: None,
         };
         let collection = self.collection()?;
         let mut tx = self.inner.db.begin_tenant(scope).await?;
@@ -503,6 +504,7 @@ impl SettingsService {
         let request = Request {
             actor,
             correlation_id: request_id,
+            client: None,
         };
         let collection = self.collection()?;
         let mut tx = self.inner.db.begin_tenant(scope).await?;

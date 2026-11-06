@@ -25,6 +25,7 @@ files=(
   config/config-type-schema.v1.schema.json
   metadata/collection-type-schema.v1.schema.json
   config/canonical-vectors.json
+  events/event-types.v1.yaml
 )
 
 if [[ "$ref" == origin/* ]]; then
