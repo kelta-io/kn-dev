@@ -293,6 +293,16 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/authz/tests/field-security.spec.ts",
+    "file": "acceptance/authz/README.md",
+    "line": 61,
+    "suite": "acceptance/authz",
+    "rows": [
+      "core.authz.field-level-security"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/authz/tests/me-permissions.spec.ts",
     "file": "acceptance/authz/README.md",
     "line": 58,
