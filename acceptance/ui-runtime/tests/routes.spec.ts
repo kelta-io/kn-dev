@@ -172,11 +172,12 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     const code = await write(request, 'ui-routes', routeRow(`/${segment()}`, { kind: 'component', ref: 'core.setup-hub' }));
     expectFieldError(code, 'route_setup_code', 'target');
     const block = { kind: 'component', id: 'hub', type: 'core.setup-hub', componentVersion: '1.0.0', props: {}, slots: {}, events: {} };
-    const view = await makeView(request, owned, definition([block]));
+    const view = await makeView(request, owned, definition([block]), { area: 'setup' });
     expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}`, viewTarget(view.name))), 'route_setup_code', 'target');
     const plain = await makeView(request, owned);
-    await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(plain.name)));
-    expect((await update(request, 'ui-views', plain.id, { definition: definition([block]) })).status).toBe(400);
+    const refused = await update(request, 'ui-views', plain.id, { definition: definition([block]) });
+    expect(refused.status).toBe(422);
+    expect(errorOf(refused, 'VIEW_SETUP_CODE')).toBeDefined();
   });
 
   test('the stamp follows the caller\'s document', async ({ request }) => {

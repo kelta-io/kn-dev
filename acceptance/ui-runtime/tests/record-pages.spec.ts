@@ -137,7 +137,7 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
 
   test('setup screens take only setup slots', async ({ page, request }) => {
     const app = await makeView(request, owned, recordPage('users', 'App arrangement'));
-    const setup = await makeView(request, owned, recordPage('users', 'Setup arrangement'));
+    const setup = await makeView(request, owned, recordPage('users', 'Setup arrangement'), { area: 'setup' });
     await makeSlot(request, owned, { slot: 'detail.page', collection: 'users', target: viewOf(app.name) });
     const row = await makeSlot(request, owned, { slot: 'detail.page', area: 'setup', collection: 'users', target: viewOf(setup.name) });
     const users = await api(request, 'GET', '/api/users?page[size]=1');
