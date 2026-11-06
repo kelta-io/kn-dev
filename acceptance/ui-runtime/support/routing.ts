@@ -1,0 +1,93 @@
+/** Draft P2/33–35 fixtures. Each helper writes only rows the case owns; `Owned.drop` removes them. */
+import type { APIRequestContext, Page } from '@playwright/test';
+import { api, attributes, definition, expect, object, required, resource, type Json } from './runtime';
+
+const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+/** A natural key in the `ui-routes.name` grammar; `tenant.` is the tenant-row prefix (p2/33 R18). */
+export const key = () => `tenant.acc-${suffix()}`;
+export const segment = () => `acc-${suffix()}`;
+export const shellPath = (route: string) => `/${required('UI_TENANT_SLUG')}${route}`;
+
+/** Rows a case made, removed newest first: an edge from a later row restricts an earlier one. */
+export class Owned {
+  private readonly rows: { collection: string; id: string }[] = [];
+  constructor(private readonly request: APIRequestContext) {}
+  add(collection: string, id: string): string { this.rows.push({ collection, id }); return id; }
+  async drop(): Promise<void> {
+    for (const row of this.rows.reverse()) {
+      const reply = await api(this.request, 'DELETE', `/api/${row.collection}/${row.id}`);
+      expect([204, 404], `delete owned ${row.collection}`).toContain(reply.status);
+    }
+  }
+}
+
+export type Reply = Awaited<ReturnType<typeof api>>;
+export const write = (request: APIRequestContext, collection: string, values: Json, token?: string) =>
+  api(request, 'POST', `/api/${collection}`, { data: { type: collection, attributes: values } }, { token });
+export const update = (request: APIRequestContext, collection: string, id: string, values: Json, etag?: string) =>
+  api(request, 'PATCH', `/api/${collection}/${id}`, { data: { type: collection, id, attributes: values } },
+    { headers: etag === undefined ? {} : { 'If-Match': etag } });
+
+export function routeRow(path: string, target: Json, extra: Json = {}): Json {
+  return { name: key(), path, area: 'app', chrome: 'app', title: 'Acceptance route', enabled: true, sortOrder: 0, target, ...extra };
+}
+export async function makeRoute(request: APIRequestContext, owned: Owned, row: Json): Promise<{ id: string; name: string; path: string }> {
+  const reply = await write(request, 'ui-routes', row);
+  expect(reply.status, 'create owned route').toBe(201);
+  return { id: owned.add('ui-routes', String(resource(reply.body).id)), name: String(row.name), path: String(row.path) };
+}
+export async function makeView(request: APIRequestContext, owned: Owned, def = definition(), extra: Json = {}): Promise<{ id: string; name: string }> {
+  const name = key();
+  const reply = await write(request, 'ui-views', { name, displayName: 'Acceptance view', active: true, published: true, requiredPermission: null, definition: def, ...extra });
+  expect(reply.status, 'create owned view').toBe(201);
+  return { id: owned.add('ui-views', String(resource(reply.body).id)), name };
+}
+export async function makeSlot(request: APIRequestContext, owned: Owned, values: Json): Promise<{ id: string; name: string }> {
+  const name = key();
+  const reply = await write(request, 'ui-slot-assignments', { name, active: true, ...values });
+  expect(reply.status, 'create owned slot assignment').toBe(201);
+  return { id: owned.add('ui-slot-assignments', String(resource(reply.body).id)), name };
+}
+
+export async function manifest(request: APIRequestContext, token?: string): Promise<{ version: string; included: Json[] }> {
+  const reply = await api(request, 'GET', '/api/ui/manifest', undefined, { token });
+  expect(reply.status).toBe(200);
+  return { version: String(attributes(reply.body).version), included: Array.isArray(reply.body.included) ? reply.body.included.filter(object) : [] };
+}
+export const rowsOf = (document: { included: Json[] }, type: string): Json[] =>
+  document.included.filter(item => item.type === type).map(item => item.attributes).filter(object);
+export const routeNames = (document: { included: Json[] }): unknown[] => rowsOf(document, 'ui-routes').map(row => row.name);
+
+/** The JSON:API error of `code`, wherever the reply lists it. */
+export function errorOf(reply: Reply, code: string): Json | undefined {
+  const errors = Array.isArray(reply.body.errors) ? reply.body.errors.filter(object) : [];
+  return errors.find(error => error.code === code);
+}
+export function expectFieldError(reply: Reply, code: string, attribute: string): void {
+  expect(reply.status, code).toBe(400);
+  expect(errorOf(reply, code), code).toMatchObject({ source: { pointer: `/data/attributes/${attribute}` } });
+}
+
+/** A marker that a document reload would lose; proves a change arrived in place. */
+export async function markDocument(page: Page): Promise<void> {
+  await page.evaluate(() => { (window as unknown as Record<string, boolean>).__knNoReload = true; });
+}
+export async function expectNoReload(page: Page): Promise<void> {
+  expect(await page.evaluate(() => (window as unknown as Record<string, boolean>).__knNoReload)).toBe(true);
+}
+
+/** An owned collection with one text field and one record: the record pages' fixture. */
+export async function makeRecord(request: APIRequestContext, owned: Owned): Promise<{ collection: string; collectionId: string; record: string }> {
+  const collection = `acc_${suffix().replace('-', '_')}`;
+  const made = await write(request, 'collections', { name: collection, displayName: 'Acceptance records' });
+  expect(made.status, 'create owned collection').toBe(201);
+  const id = String(resource(made.body).id);
+  const field = await api(request, 'POST', '/api/fields', { data: { type: 'fields',
+    attributes: { name: 'subject', displayName: 'Subject', fieldType: 'STRING', required: true },
+    relationships: { collectionId: { data: { type: 'collections', id } } } } });
+  expect(field.status, 'create owned field').toBe(201);
+  const row = await write(request, collection, { subject: 'Acceptance subject' });
+  expect(row.status, 'create owned record').toBe(201);
+  owned.add('collections', `${id}?confirmDestructive=true`);
+  return { collection, collectionId: id, record: String(resource(row.body).id) };
+}

@@ -338,7 +338,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/field-security.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 61,
+    "line": 60,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.field-level-security"
@@ -348,7 +348,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/me-permissions.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 58,
+    "line": 57,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.profiles",
@@ -359,7 +359,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/permission-catalog.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 57,
+    "line": 56,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.permission-catalog"
@@ -369,7 +369,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/profiles.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 56,
+    "line": 55,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.profiles"
@@ -379,7 +379,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/record-authorization.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 59,
+    "line": 58,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.record-authz"
@@ -389,7 +389,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/runtime-faults.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 60,
+    "line": 59,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.record-authz",
@@ -400,7 +400,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/search-access.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 62,
+    "line": 61,
     "suite": "acceptance/authz",
     "rows": [
       "core.search.full-text",
@@ -985,9 +985,21 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/ui-runtime/tests/builder.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 72,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "core.ui-meta.page-builder"
+    ],
+    "tags": [
+      "@p2-35"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 55,
+    "line": 68,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-render"
@@ -997,9 +1009,33 @@
     ]
   },
   {
+    "id": "kn-dev:acceptance/ui-runtime/tests/record-pages.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 71,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "core.ui-meta.layout-assignments",
+      "core.ui-meta.layout-tree-api",
+      "core.ui-meta.page-layouts"
+    ],
+    "tags": [
+      "@p2-34"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/ui-runtime/tests/routes.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 70,
+    "suite": "acceptance/ui-runtime",
+    "rows": [],
+    "tags": [
+      "@p2-33"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 56,
+    "line": 69,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.custom-pages-app",

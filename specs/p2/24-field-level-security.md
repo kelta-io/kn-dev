@@ -1,226 +1,164 @@
 # P2.24 — Field-level security and system-maintained fields
 
-> **Status:** ⚪ Draft extraction; not approved or implemented. Merged as a draft at Craig's request on 2026-11-06: not approved, do not implement from it. Discovery is not runtime evidence.
-> **Repos:** kn-core, kn-protocol, kn-dev; UI consumers kn-sdk-web/kn-shell.
-> **Extractor:** root, 2026-11-03. Reference Java read in this session: a different implementer is required.
+> **Status:** 🟡 Decisions recorded 2026-11-06 (Q1, Q2, Q3); awaiting Craig's approval. Not implemented. Do not implement until this PR merges: Craig's merge is the approval. Nothing here is runtime evidence.
+> **Repos:** kn-core, kn-protocol, kn-dev, kn-notify's permission metadata; audited consumers kn-sdk-web, kn-shell, kn-identity, kn-edge.
+> **Extractor:** root, 2026-11-03; closed by an extractor session, 2026-11-06. The reference Java was read during extraction: a different session must implement this.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
+> **Technical packet:** [the field security contract](24-field-security-contract.md) holds the consumer tables, snapshot proof, disclosure tiers, error precedence, writer ownership, protocol list, fixtures and the audited SHAs. Review record: §9 below.
 
 ## 1. Scope
 
 Inventory rows `core.authz.field-level-security` and `core.authz.system-maintained-fields`.
 Enforce existing profile field permissions in the same immutable, tenant-scoped Cedar bundle
-as slice14 object permissions, on every built read/write path. Preserve per-profile hidden
-and read-only jobs and platform-owned field maintenance. Slice21 protection is an independent
-ceiling: a field-level grant never makes a server-only value public. Slice25 owner scope,
-masking, groups/shares, search32, user history30 and future automation are separate slices.
-Later consumers must use these same typed policy/projection boundaries when they land.
+as slice 14's object permissions, on every built read and write path. Keep the per-profile
+hidden and read-only jobs and platform-owned field maintenance. Slice 21's protection is an
+independent ceiling: a field grant never makes a server-only value public. Owner scope (25),
+masking, groups and shares, search (32), user history (30) and future automation are separate
+slices, and each adopts these same typed boundaries when it lands.
 
-Existing Next04 stores VISIBLE/READ_ONLY/HIDDEN field grants and exposes restricted fields in
-`/api/me/permissions`; 14 deliberately does not enforce fields. Do not mistake that API's
-visibility map, a client renderer, or post-serialization redaction for a server access gate.
+Slice 04 stores VISIBLE, READ_ONLY and HIDDEN grants and reports restricted fields in
+`/api/me/permissions`; slice 14 deliberately does not enforce them. That map, a client renderer
+and post-serialization redaction are not server gates.
 
 ## 2. Behavior to keep
 
 | # | Rule | Reference / Next authority |
 |---|---|---|
-| R1 | No explicit restriction means VISIBLE; READ_ONLY allows read and denies caller writes; HIDDEN denies read and write. A field grant cannot confer collection access. | CerbosPolicyGenerator.java:115–188; Next04 field-permissions contract. |
-| R2 | Apply a resource's own collection/field policy to primary and every included resource, with typed relationship identity; never infer included policy from the URL parent. A hidden relationship exposes no linkage, related link, count or included traversal. | CerbosFieldSecurityAdvice.java:108–181 and stripDenied; reference authz field-security/included-resources cases. |
-| R3 | Hidden fields are absent, not null/masked placeholders, on list/get/create/update responses and sparse fieldsets. Server-only21 is always absent regardless of profile or platform-admin status. | CerbosFieldSecurityAdvice.stripDenied; Next21 draft ceiling. |
-| R4 | Caller write admission applies to create and patch, attributes and relationships, and normalizes aliases before testing supplied fields. An allowed object write does not authorize a restricted field. Denial is atomic: no other value, history, schema change, outbox event or transactional storage-quota effect commits. Request-attempt/API-call accounting and conservative admission burns remain governed by06/18. | CerbosFieldWriteSecurityAdvice.java:36–145; deliberate C1 below replaces stripping. |
-| R5 | Hidden fields cannot be predicates, sort keys, group keys, aggregate inputs, latest-value selectors, relationship traversal, display-label fallbacks or query diagnostics. Read-only fields remain usable for these operations when otherwise allowed. | Reference field-security.spec.ts hidden filter/sort quarantined gap; Next03 includes/aggregate; C2 fixes leakage. |
-| R6 | All caller-driven query-engine users use one policy-bound read scope/write admission, including internal service callers that carry a caller, config19/20 projections, check APIs and metadata history/diff/revert. No controller-only advice or missing-caller allow fallback. | Inventory finding: service QueryEngine callers bypass advice; Next14/19/20/21. |
-| R7 | System-maintained fields are caller read-only even for an administrator, SERVICE principal or PAT. Only an explicit typed platform writer may update them; absence of a principal or a raw JSON flag is not authority. Ordinary field policy still controls disclosure. | DefaultQueryEngine.java:775–813; C3 replaces implicit no-CallerContext trust. |
-| R8 | Grant/metadata edits, deletion, profile movement, tenant changes and recovery follow14's generation/epoch fences. A request cannot combine a current policy with stale served field definitions. Loss or invalid compiled input refuses admission until authoritative recovery. | Next14 immutable snapshots/current metadata contract; runtime-fault tests. |
-| R9 | Error bodies and bounded logs never reveal hidden values, references, defaults, forbidden schema enums or constraint details. A forbidden request's submitted field pointer may identify that submitted path; do not enumerate other hidden fields. | Next JSON:API40 and projection rule; C2 closes query oracles. |
-| R10 | Realtime remains invalidation-only and subject to current record admission; it never becomes a field-value channel. Existing history/diff/revert is projected under the reader's current policy, not the historical actor's grant. A revert cannot restore caller-unwritable fields. | Next02 invalidation payload; Next metadata-history routes; C4 closes alternate paths. |
-
-### Independent Next review: concrete boundaries to resolve
-
-Review found four existing contracts that need explicit treatment before approval:
-
-1. **Write-only callers are valid.** Slice14 create/edit actions are independent of READ.
-   Field admission must not introduce a READ prerequisite or turn an allowed write into a
-   failed write because response projection lacks read authority. Proposed response: retain
-   the normal201/200 status and JSON:API type/id with no attribute/relationship/value-bearing
-   meta for a caller lacking collection READ. With READ, use that caller's field projection.
-   Never echo the submitted document or full stored row. Native and API tests must cover
-   allowed create/edit with READ=false, restricted-field refusal and a readable control.
-2. **Historical names are not identities.** Existing record-version snapshots and changed
-   fields are keyed by names. A current name lookup cannot authorize old renamed/deleted or
-   recreated fields: the same name can denote a new UUID. Historical projection needs a
-   verified per-version name→field-UUID mapping; missing/unmapped/ambiguous keys are omitted
-   or the whole history operation refused, never default-VISIBLE. Diff paths/old/new values
-   and revert input use this same identity admission. Technical review must select the
-   durable mapping/backfill before implementation. Tests must rename a field preservingUUID,
-   then delete/recreate its old name with a differentUUID and prove no history/diff leak or
-   unauthorized revert. Core93's rename-preservation regression is a relevant prerequisite,
-   not proof of this historical mapping.
-3. **Inverse to-many has no parent fieldUUID.** Current Next `ToMany` stores a relation name,
-   child collection and child reference field. Resolve the inverse relation's FLS identity
-   to that child reference fieldUUID and child collection policy; never invent a parent
-   UUID or use the unqualified relation name as authority. Hidden child references deny
-   inverse traversal/count disclosure as well as direct linkage. Test to-one and inverse
-   to-many from both directions with different parent/child profiles and include depths.
-4. **Metadata disclosure is a separate tier.** Current collection-definitions uses
-   collections READ, formula-checks uses CUSTOMIZE_APPLICATION, and approved04's
-   `/api/me/permissions` intentionally reports restricted field names. Do not promise that
-   hidden names never appear or blanket unknown-name equivalence across these tiers.
-   Record data/query responses must enforce field projection; definition/schema/default/
-   enum/formula-check responses need an explicit metadata permission and projection matrix,
-   reviewed against04/08/16/19/20, keeping p2/19's approved tier (VIEW_SETUP + current READ) and its
-   rule that a restriction with no evaluator closes the capability. No collections READ or customization grant alone proves
-   permission to disclose all field values/defaults/expressions. Freeze that matrix and its
-   negative cases before approval; tests must exercise those existing endpoints, not only
-   final record JSON.
-
-### Proposed enforcement contract (technical/security review required)
-
-Compile field actions into14's tenant policy set, with stable collection and field UUID
-identities bound to the same metadata generation. Read scope carries an opaque immutable
-field-access projection; callers cannot manufacture one from `/api/me/permissions`. Resolve
-requested names/references through the served definition before SQL planning, then intersect
-requested projection with allowed fields. SQL projection omits denied values before they can
-enter public records or serialization. Keep internal identity/ownership columns needed for
-authorized query planning in a distinct nonserializable execution value; they are not public
-attributes. JSON:API resource type/id remain structural identifiers, not arbitrary field
-exceptions. No new rule makes user-defined audit-like names automatically visible.
-
-Current14 compiler-input revision does **not** cover profile-field-permissions, so Core's
-durable-head check and the edge's confirm-before-deny cannot see a field-grant-only edit (p2/14
-read-your-writes). Bumping that revision closes the tenant's edge snapshot on each field-grant edit,
-a cost to accept. Once covered, the first read after an edit must be `503` or already projected,
-and `field-security.spec.ts` must tighten its `eventually` poll to match. Today, fresh
-access::load FIELD_GRANTS reads are separate. Before adding field policies to that bundle,
-extend the durable compiler-input/head and invalidation contract to every field-grant
-create/update/delete and dependent principal/profile/field change. A field-grant-only edit
-must advance the authoritative revision in the same transaction and emit through the outbox;
-rollback advances nothing. Otherwise same-head revalidation could reopen an old field allow
-under an unchanged revision. Require actual Pipeline/SQL/outbox tests for field-grant-only
-revocation, both replicas and stale-ticket recovery before using24 with the same-head fast
-path. No current14 test is evidence that this new input is already covered.
-
-For a hidden field explicitly used as a predicate/traversal/aggregate key, reject with one
-uniform `403 FORBIDDEN` envelope before evaluating the predicate. Never report counts from a
-query that used a denied field, silently ignore a predicate, or return a different status for
-matching versus nonmatching values. Unknown-field grammar errors must not become a hidden
-catalog enumeration oracle: technical review must fix observable error equivalence within each
-metadata-disclosure tier, including sparse fields and include paths. The intentional04
-restricted-name map remains available under its existing admission; it never grants value access.
-
-Recommended caller writes: reject the whole document with `403 FORBIDDEN` and a source
-pointer to each caller-supplied restricted path (bounded by existing error limits). Merely
-resending the stored hidden/read-only value still counts as supplying that field: no
-read-before-compare oracle and no silent no-op. System-maintained fields retain the existing
-Next validation vocabulary `400 systemMaintained`; every supplied API value, including null,
-is rejected. Do not compare protected stored values to validate an API round trip. An omitted
-field receives only its authorized platform default; omission does not grant write access.
-Required-field failures for defaults/missing restricted fields must not disclose protected
-values or produce partially committed rows. Fix ordering/error precedence in protocol tests
-before implementation rather than guessing between FLS and system-maintained failures.
-
-Current Next audit: `Pipeline::screen` accepts/removes create-null and equal normalized PATCH
-values for system-maintained fields. `Actor::is_api_caller` currently matches User, while
-PlatformAdmin bypasses that screen; the pipeline already requires an Actor, so it does not
-have a literal callerless fallback. C3 therefore changes existing Next behavior as well as
-reference behavior. Privileged settings writes, platform-tenant operations, definition writes
-and package installation must each have an enumerated purpose; do not replace their Actor
-with a generic privileged HTTP flag. Q3's compatibility cost is now concrete. System-maintained,
-computed, FLS, unknown-field and read-only collection error precedence remains a blocking
-protocol decision; no HTTP system-maintained case is claimed until it is fixed.
-
-Platform writes require a sealed crate-owned capability tied to a purpose and tenant
-transaction. Package installs, maintenance and future flows have explicit entry points with
-their own validated field set; HTTP routes cannot mint or deserialize that capability.
-They still run storage/coercion/validation/history/outbox rules. SERVICE and PAT remain caller
-identities: they never acquire platform-write authority just because automation uses them.
-The capability design and all existing writer call sites need independent review.
-
-Projection extends to relationship linkage, included-resource deduplication, filters/sorts,
-aggregates, formula inputs/results and metadata-derived defaults. A public formula must not
-reveal a hidden input through its computed result, check diagnostic, validation message or
-conditional error. Proposed rule: derive required-field read dependencies during compilation
-and suppress the attribute and its diagnostics, as approved p2/16 does, when a caller cannot read every required input, including
-transitive formulas. This is not a timing/noninterference proof; bounded evaluation and
-observable errors require separate adversarial tests. Formula dependency scope must agree
-with16 and cannot be fixed by client-side masking.
-
-No universal all-fields response exception for admins: object permission bypass and field
-projection are different decisions. Preserve04's default-VISIBLE profile semantics; platform
-admin treatment of explicit profile restrictions is a product choice below. Server-only21
-and API system-maintained guards always win. Neither profile changes nor read scope widening
-is performed by this spec draft.
+| R1 | No explicit restriction means VISIBLE; READ_ONLY allows read and denies caller writes; HIDDEN denies read and write. A field grant cannot confer collection access. | CerbosPolicyGenerator.java:115–188; Next 04 field-permissions contract. |
+| R2 | Apply a resource's own collection and field policy to the primary and every included resource, with typed relationship identity; never infer included policy from the URL parent. A hidden relationship exposes no linkage, related link, count or included traversal. Inverse to-many takes its identity from the child reference field. | CerbosFieldSecurityAdvice.java:108–181; contract §5.2. |
+| R3 | Hidden fields are absent, not null or masked placeholders, on list, get, create and update responses and sparse fieldsets. Server-only (21) is always absent, whatever the profile or platform-admin status. | CerbosFieldSecurityAdvice.stripDenied; Next 21 ceiling. |
+| R4 | Caller write admission covers create and patch, attributes and relationships, and resolves names before testing them. An allowed object write does not authorize a restricted field. Denial is atomic: no value, history, schema change, outbox event or transactional storage-quota effect commits. Request accounting and admission burns stay with 06 and 18. | CerbosFieldWriteSecurityAdvice.java:36–145; C1. |
+| R5 | Hidden fields cannot be predicates, sort keys, group keys, aggregate inputs, relationship traversal or query diagnostics. Read-only fields stay usable for these. | Reference filter and sort gap; Next 03; C2; contract §7. |
+| R6 | Every caller-driven consumer uses one bound read scope and write admission, including config, check APIs and metadata history. There is no controller-only advice and no missing-caller allow. | Contract §2, §3. |
+| R7 | System-maintained fields are caller read-only even for an administrator, SERVICE principal or PAT. Only a typed platform writer holding that field may write one; absence of a principal or a raw flag is not authority. Ordinary field policy still controls disclosure. | DefaultQueryEngine.java:775–813; C3; contract §3, §9. |
+| R8 | Grant and metadata edits, deletion, profile moves, tenant changes and recovery follow 14's fences. A request cannot pair a current policy with a stale definition. Lost or invalid compiled input refuses admission until recovery. | Contract §4. |
+| R9 | Error bodies and bounded logs never reveal hidden values, references, defaults, enum options or constraint details. A refusal may name the restricted path the caller itself sent, and never another. | Contract §7. |
+| R10 | Realtime stays invalidation-only and never carries a field value or name. History and diff are projected by the reader's current policy over the field's identity at write time, never its current name. A caller restricted on a field of the revert body cannot revert. | Contract §5.4, §5.5. |
+| R11 | A write response never echoes the submitted document or the stored row. With collection READ it is projected like a read. Without READ it keeps the normal status and `Location`, and has `type`, `id`, `links.self` and operation receipts such as `meta.identityWork`, with no attributes, relationships, value-bearing meta or `ETag`. Field admission adds no READ prerequisite to a write. | Next 14: create and edit are independent of READ. |
+| R12 | An `ETag` is `updatedAt` in base64url, so it follows that field's visibility. A caller who cannot read `updatedAt`, or has no collection READ, gets no `ETag` or `meta.etag`; its `If-Match` is refused `403` and its `If-None-Match` ignored, so neither can test a guessed time. Its plain writes work. | C5; `etag.rs`. |
+| R13 | A field grant is refused where no scope can enforce it: a collection with `fieldGrants: false`, which covers the grant collections and closed routes. | p2/19's evaluator rule; contract §1. |
+| R14 | No hook or lookup answers from a value the caller cannot read. Each hook declares what it reads, and a write it would answer from a hidden field is not available to that caller. `{id}` cannot match a hidden display field. | Contract §1, §2. |
+| R15 | A permission whose route serves a stored copy of a field is lost by a profile that hides that field. | Contract §1 Copies; `VIEW_EMAIL_LOG`. |
 
 ## 3. Deliberate changes
 
 | # | Change | Visible? | Why |
 |---|---|---|---|
-| C1 | Recommend atomic refusal instead of silently stripping restricted write fields. | yes | Workers and integrations receive an explicit failed write instead of false partial success. |
-| C2 | Uniform refusal of hidden-field query operations and transitive derived disclosure. | yes | Reference quarantine admits filter/sort leaks; projecting the final JSON is insufficient. |
-| C3 | Explicit platform-writer capability replaces ambient missing-principal trust and stored-value comparisons. | yes | Prevent service-layer/API bypass and equality oracles; callers must omit maintained values. |
-| C4 | Apply projection/admission to all built service/history/config/realtime surfaces. | yes | Advice-only enforcement misses noncontroller paths; later consumers inherit one boundary. |
+| C1 | Atomic refusal replaces silent stripping (Q1). | yes | Integrations get an explicit failure rather than a false partial success. |
+| C2 | Uniform refusal of hidden-field query operations and transitive derived disclosure. | yes | Reference quarantine admits filter and sort leaks; projecting the final JSON is not enough. |
+| C3 | Every supplied system-maintained value is refused, by every caller (Q3), and `PlatformWriter` replaces the public `Actor::Platform` label. | yes | No stored comparison, so no oracle; no ambient trust. |
+| C4 | Projection and admission reach every built service, history, config and realtime surface. | yes | Advice-only enforcement misses non-controller paths. |
+| C5 | `ETag` and preconditions disappear for a caller who cannot read `updatedAt`. | yes, to that caller only | Today's value decodes to `updatedAt`, defeating a HIDDEN grant. A keyed hash was rejected: Core has no key for it, and only restricted callers need the change. |
+| C6 | `fields` rows of hidden fields leave a non-governance caller's reads and definitions. | yes | Definitions carry defaults, options and formulas (contract §6). |
 
 ## 4. Not ported
 
 | What | Why / evidence |
 |---|---|
-| MASKED values, unmask action and masking configuration | Phase2 usage re-decision leaves masking later. Reserve an extensible visibility type; do not implement placeholders or accept MASKED writes now. |
-| ControllerAdvice, permissions-disabled bypass, flat legacy write bodies | Next in-process typed scope plus JSON:API40 replaces these mechanisms. |
-| Flow/scheduler implicit superuser through no caller | C3; future automation must use explicit purpose-scoped capability, not an absent identity. |
-| Future search/export/history endpoints | Their owning slices must adopt the boundary; no claim they exist today. Existing metadata/config/history paths are in R6/R10 now. |
+| MASKED values, unmask action and masking configuration | Phase 2 re-decision leaves masking later. The visibility type stays extensible; MASKED writes stay refused. |
+| ControllerAdvice, permissions-disabled bypass, flat legacy write bodies | Next's in-process typed scope and JSON:API replace these. |
+| Flow and scheduler implicit superuser through no caller | C3; automation gets a purpose of its own. |
+| Future search, export and user-history endpoints | Their slices adopt the boundary. Contract §2 lists them. |
 
-## 5. Open questions and blockers
+## 5. Decisions
 
-No approval request yet. Independent security/technical review must enumerate all current
-read/write consumers and prove policy/definition snapshot cohesion, expression dependency
-closure, relationship/count behavior, schema disclosure tiers, error precedence and typed
-platform-writer ownership. Protocol-first field action/error/scope contracts and concrete
-adversarial/race fixtures are required. Do not implement from this draft.
+**Craig accepted the three recommendations on 2026-11-06.**
 
-Product decisions after that review: **Q1** recommend atomic refusal C1 rather than legacy
-silent stripping. **Q2** (p2/04 R10 already says no system permission overrides a field grant) recommend explicit restrictions also constrain a platform admin's
-ordinary record session; administrative grant editing is a separate authorized action. **Q3**
-recommend every supplied system-maintained value is rejected, even an equal value or null,
-instead of full-record round-trip comparison. The Next system-field audit above establishes Q3 changes
-create-null, equal-PATCH and PlatformAdmin behavior; those costs must be presented explicitly. Server-only ceilings and no callerless
-bypass are security requirements, not optional product choices.
+- **Q1: atomic refusal.** A write that supplies a restricted field fails whole with
+  `403 FORBIDDEN`. Nothing is silently stripped.
+- **Q2: restrictions bind platform admins' record sessions.** An explicit restriction binds a
+  platform admin's ordinary record session. Administrative grant editing stays a separate
+  authorized action: grant collections carry no field grants of their own (R13), and the
+  governance tier (contract §1) sees complete definitions but no hidden value.
+- **Q3: every supplied system-maintained value is refused.** That includes an equal value and
+  null, for every caller. Craig accepted the changes to create-null, equal-PATCH and
+  PlatformAdmin behaviour. Contract §9 lists what clients and built tests must change.
+
+Server-only ceilings and no callerless bypass are security requirements, not product choices.
+
+**Design calls made here, with the choice taken:**
+
+| Call | Choice | Why not the alternative |
+|---|---|---|
+| Hidden name in a query or body | `403`, not "unknown" `400` | Readers already learn hidden names from `/api/me/permissions`, so equivalence buys nothing, and a `403` is honest. The exception is a caller without READ, which gets one uniform `403` (contract §7). |
+| Hidden in `fields[...]` | silently dropped | A saved view should survive a tightened grant. Sparse fieldsets request, not depend. |
+| Field restrictions in definitions | removed unless governance tier | Attribute-level omission per row needs a new mechanism; the row filter reuses `ReadScope.rows`, and a governance-tier caller could lift the restriction anyway. |
+| Revert | refuse if restricted on any field of the revert set | Refusing only on differing values would compare stored values, which is an oracle. |
+| History without a mapping | omit, no backfill | Only staging has such rows; guessing a mapping is default-VISIBLE. |
+| Stored copies | permission lost while the field is hidden | Projecting Notify's rows would need a Core field decision per row across repos; a catalog attribute keeps the decision in the bundle. |
+| Cascade | stays the caller, with one exemption for the planned reference | A platform writer would skip object checks, against p2/14. Clearing a hidden reference is the consequence of an admitted delete, and failing it would turn a delete into a field oracle. |
+| Write race | `FOR SHARE` fence on `authz_revision` and the user's row before commit | A grant or profile move must not be overtaken by a write admitted before it; contract §4 P6, P7 give the cost. |
+| Field validated against a hidden field | the triggering field or write is unavailable to that caller | Skipping the check would store invalid data, and answering it discloses the value. Making such fields ungrantable would drop a job p2/04 keeps: hiding `users.email`. |
+
+**No product question remains open.** Contract §11 lists accepted residuals, which Craig may
+reopen on review.
 
 ## 6. Test map
 
-Draft black-box cases in `acceptance/authz/tests/field-security.spec.ts` cover primary/sparse
-projection, readable read-only fields, atomic denied patches/creates, hidden predicates and
-grant changes. They are not runtime results. Every broader required test below remains open.
+Every case below is a draft contract, not a runtime result. Black-box fixtures A1–A26 are in
+`acceptance/authz/tests/field-security.spec.ts` under `forSlice('p2/24')`; native fixtures N1–N20
+are for the implementer. Fixture numbers are those of contract §10.
 
-| Rules / changes | Required tests | Where / status |
+| Rules / changes | Required tests | Where |
 |---|---|---|
-| R1,R3 | two profiles, VISIBLE default, READ_ONLY read, HIDDEN omission and no object-access widening | draft API cases; compiler field-action oracle required |
-| R2 | differently restricted parent/child at each include depth, hidden to-one/to-many, sparse linkage/count deduplication | actual Next included-resource tests required |
-| R4,C1 | mixed allowed/forbidden create/patch and relationship bodies fail atomically; stored values unchanged | draft API cases; real SQL history/outbox/quota rollback assertions required |
-| R5,R9,C2 | hidden match/miss predicates, both sort directions, aggregate/group/latest/include and unknown-tier error equivalence | initial draft filter/sort case; remaining query-engine cases required |
-| R6,R10,C4 | generic config19/20, history/diff/revert, schema diagnostics, realtime and direct service callers | per-consumer cross-path security matrix required |
-| R1,R3,R6 | create/edit without collectionREAD yields only structural response; renamed/deleted/recreated historical identity; inverse child-field policy; metadata-tier matrix | independent-review regressions above, all required and unimplemented |
-| R7,C3 | caller/PAT/SERVICE/admin cannot write maintained value; sealed platform writer can; absence of caller refuses | native capability/compiler/API tests required |
-| R8 | field grant revoke and profile movement across both replicas; concurrent metadata save; loss/recovery and stale build | initial grant-change API case; real runtime fault fixture extension required |
-| R8 | field-grant-only Pipeline writes advance compiler head/outbox atomically; rollback unchanged; same-head reuse cannot restore old field allow | native SQL/production Pipeline tests required, not implemented |
-| R3,R5,R6 | formula dependency closure, check/errors/defaults, Secret<T> serialization ceilings |16/21 combined native and API fixtures required |
-| C1–C4 | same observable rules on both topologies with no selected skips | full39 gate twice fresh remains unrun |
+| R1, R3 | two profiles, default VISIBLE, READ_ONLY read, HIDDEN omission, no object-access widening | existing cases; N10 |
+| R2 | A6, A7, A8 | acceptance |
+| R4, C1 | existing atomic cases, A9, A10, A11, A18; N6 | acceptance, native |
+| Load | N17 | native |
+| R5, R9, C2 | existing query case, A1, A2, A3, A13, A18; N14 | acceptance, native |
+| R6, C4 | A14, A16, A21, A22, A23; N8, N11, N13 | acceptance, native |
+| R7, C3, Q3 | A12; N8, N9 | acceptance, native |
+| R8 | A17; N1, N2, N3, N4, N5, N15, N16 | acceptance, native |
+| R10 | A19, A21, A23; N7 | acceptance, native |
+| R11 | A4, A5 | acceptance |
+| R12, C5 | A20 | acceptance |
+| R13 | A15, A25 | acceptance |
+| R14 | A5, A22, A24, A25; N18, N19 | acceptance, native |
+| R15 | A26; N20 | acceptance, native |
+| C6 | A14, A16 | acceptance |
+| R3, R5, R6 with 16 and 21 | A13; N12, N14 | acceptance, native |
+| C1–C6 | same observable rules on both topologies, no selected skips | the Phase 2 gate, twice from fresh |
 
 ## 7. Contracts touched
 
-Protocol field visibility/action schema and JSON:API error catalog; collection-definition and
-query projection vocabulary consumed by the SDK; current events remain value-free. Preserve
-04 grant resource identities and existing field references. Any new wire contract merges in
-kn-protocol before implementation. No masking protocol or durable field-value event added.
+Contract §8 lists them: Cedar field actions, field and query forms of `FORBIDDEN`, the wording of
+`systemMaintained`, `fieldGrantsClosed`, write responses without READ, optional `ETag`, per-caller
+definitions and `fieldGrants`. They merge in kn-protocol first. No masking protocol, and no
+durable field-value event. p2/03 item 4 (hidden include is "unknown") and the `400` of its
+aggregate are superseded by contract §7; the implementer amends p2/03 in the implementing PR.
 
 ## 8. Docs to update
 
-Core authorization/query/history/config operator docs and CLAUDE.md, protocol schemas,
-SDK field capability/rendering guidance, this spec and inventory links. Reference inventory
-`status: complete` describes the source product; do not turn it into Next acceptance evidence.
-Do not mark04 enforcement complete or whole Phase2 complete from this draft. No tags/releases.
+Core authorization, query, history and config docs and `CLAUDE.md`, protocol schemas, SDK field
+capability guidance, this spec's status line and the inventory rows when the slice turns them
+green. Do not mark 04's enforcement or Phase 2 complete from this spec. No tags or releases.
 
-Extraction validation: strict Node24 TypeScript typecheck passes; all five new cases discover
-without load errors. The existing milestone still selects exactly its 51 authz case identities,
-compared to the frozen snapshot (unchanged). Gate-list validation, 21 milestone/slice tooling
-checks and 22 inventory tests pass. Inventory tests need `python` mapped to the same installed
-`python3` on this host; the initial missing-command failure was environmental. No live API,
-Cedar/FLS, SQL rollback or fault test was run. No security review or product approval claimed.
+## 9. Review record
+
+**Independent security review.** Eight rounds on 2026-11-06, each by a fresh subagent given these
+files and the code at the SHAs of the contract, and none of the extractor's reasoning. Each round
+checked the code and tried to break the text. Round eight's verdict: **no blockers, no majors**;
+its four minors are closed in the text. Static review only: nothing was built or run.
+
+| Round | Blockers | Closed by |
+|---|---|---|
+| 1 | P5 not built on record routes; cascade dropping object checks; dependent picklist oracle; history outside D3; bumping writes skipping the fence; `Actor` admission that could not compile | §4 P5, P6; cascade stays the caller; stored-value closure; §5.4; `Admissions` on `Request` |
+| 2 | Display-field `{id}` oracle; validators answering from stored values | `lookup` takes the scope; closure by declaration |
+| 3 | D2 unprojected; D3 rows readable through writes | D2 takes D3's scopes; writes to D3-removed rows refused. It also rejected `hideable: false` as dropping a job, so hidden fields stay grantable and the trigger closes instead |
+| 4 | `global-picklists` merged into definitions | catalogs take `fieldGrants: false` |
+| 5 | `SEND_EMAIL` rendering hidden template values | `message-templates` takes `fieldGrants: false` |
+| 6 | Notify's email log serving copies of `users.email` | Copies rule |
+| 7 | Copies decided where no bundle is read | `principal::read` strips in the request's transaction |
+| 8 | none | |
+
+Majors from these rounds are closed in the same sections, or named in contract §11. Three
+accepted-cost items change who can do what, so they are for Craig's review: a profile that hides
+`users.email` loses the email log and cannot edit `username`; a caller with no READ cannot update
+`users`; a field grant on a catalog or on `message-templates` is refused.
+
+**Validation (2026-11-06, this worktree).** `tsc --noEmit` on the authz suite passes, and
+`playwright test --list` discovers all 26 cases under `KN_SLICES=p2/24`. `verdict.mjs validate`,
+`verdict.mjs counts`, `milestone.mjs counts` (frozen identities unchanged) and
+`inventory/gen/check.py` pass. Gate `npm test` has one local failure, `sdk-node-probe`, in a file
+this change does not touch, on Node 22 where CI uses 24. No live API, Cedar, SQL or fault case has
+run. Approval is not claimed: Craig's merge of this PR is the approval.

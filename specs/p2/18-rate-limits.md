@@ -1,71 +1,278 @@
 # P2.18 — Rate limits (security)
 
-> **Status:** ⚪ Draft for Craig and independent security review. Merged as a draft at Craig's request on 2026-11-06: not approved, do not implement from it. No implementation approval;
+> **Status:** ⚪ Draft for Craig and independent security review. Merged as a draft at Craig's request on 2026-11-06: not approved, do not implement from it. Revised to Craig's limits decision of 2026-11-06; the decisions on §5 are recorded, and Craig's merge of this revision is the approval. No implementation approval;
 > no live acceptance result. The extractor must not implement this slice in Rust.
-> **Repos:** kn-edge, kn-core (synchronous durable admission + vendored definitions), kn-identity (owned definition, `PreAuthAdmission` provider), kn-sdk-rust
+> **Repos:** kn-edge, kn-core (synchronous durable admission, vendored definitions, the seed change), kn-identity (owned definition), kn-sdk-rust
 > (shared mechanism if needed), kn-protocol, kn-dev · **Extractor:** authz_implementation,
-> distinct slice18 extractor task, 2026-11-03 · **Implementer:** a different session, unassigned.
+> distinct slice18 extractor task, 2026-11-03; limits revision, a separate extractor session, 2026-11-06 · **Implementer:** a different session, unassigned.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 > Historical acceptance: `kn-acceptance` `222d884`, `platform/tests/rate-limits.spec.ts`.
+
+**Limits decision — 2026-11-06.** Craig: "18. there is no need for specific named tiers. we just
+need to have default limits and the ability to override them. by default leave everything
+unlimited". A limit in this slice is a setting with a seeded default and an override, and every
+budget's seeded default is unlimited. See [Limits, defaults and overrides](#limits-defaults-and-overrides)
+and the [decision record](18-admission-decision.md#limits-decision--2026-11-06). One built setting
+stood in the way of that default, so a kn-core seed change is part of this slice (Seed change in kn-core).
+Craig's product decisions of the same day are in §5.
 
 **Architecture decision — 2026-11-03:** Craig selected **synchronous shared admission**
 (alternative A), accepting up to two bounded Core admission calls on finite-budget request paths (p2/14's `authz-head` and `by-slug` lookups are separate and not counted here) and
 Core/database availability as part of admission. See the [decision record](18-admission-decision.md).
 This is architecture direction, not approval of every rate/burst/exemption policy or of a
-finished implementation spec. D1–D3, complete contracts, independent security review and
+finished implementation spec. Complete contracts, independent security review and
 actual throughput/fault proofs remain outstanding.
 
 **Technical rewrite:** synchronous durable admission below supersedes background credits and
 routed ownership. The executed counterexamples remain review evidence, not implementation
-instructions. D1–D3 remain unapproved. Clock-recovery implementation/security proof and throughput measurement remain required;
+instructions. Clock-recovery implementation/security proof and throughput measurement remain required;
 the exceptional unknown-clock availability tradeoff is now separately approved below.
 
 Abbreviations: `G/` = reference `kelta-gateway/src/main/java/io/kelta/gateway/`;
 `A/` = `kelta-auth/src/main/java/io/kelta/auth/`. Reference paths below are evidence of jobs,
 not compatibility requirements. Next inputs: spike `h-no-redis/RESULT.md` §4/Recommendations;
-`specs/p1/04-settings.md` Appendix A; p2/06, p2/13, p2/14 and p1/10. Proposed design/product
-choices below require the reviews in §5 before an implementer starts.
+`specs/p1/04-settings.md` Appendix A; p2/06, p2/13, p2/14 and p1/10. Product decisions are
+closed (§5); the design below still requires the open review in §5 before an implementer starts.
 
 ## 1. Scope
 
 Inventory: `edge.rate-limiting`, plus the API-rate/usage part of
-`core.tenancy.governor-limits` (the rest is slice06). Protect a tenant from a runaway member,
-protect unauthenticated paths and sign-in pages from a single client, let operators exempt
-trusted infrastructure and change budgets live, and tell a rejected client when to retry.
+`core.tenancy.governor-limits` (the rest is slice06). Give operators the means to protect a tenant
+from a runaway member, protect unauthenticated paths and sign-in pages from a single client, exempt
+trusted infrastructure and change budgets live, and tell a rejected client when to retry. None of
+these limits is on until an operator sets it.
 No Redis or new rate-limit service. Finite-budget requests depend on bounded synchronous
-Core/PostgreSQL admission, as explicitly approved; normal routing remains unchanged.
+Core/PostgreSQL admission, as explicitly approved; unlimited requests do not, and normal routing
+remains unchanged.
 Next-only black-box cases: `acceptance/platform/tests/rate-limits.spec.ts`, tagged `@p2-18`.
 They are executable proposed requirements; typecheck/discovery is not a live pass.
 
-### Budget semantics (recommended; D1/D2 need Craig)
+### Limits, defaults and overrides
+
+Decided by Craig on 2026-11-06.
+
+- **A limit is a setting with a seeded default and an override.** A value set at a narrower scope
+  replaces a wider one under p1/04's precedence. This slice has no named tiers: no key it owns has
+  a tier scope, and no tier name, per-tier value or tier code appears in its settings, code or
+  tests. The exceptions are `clear --tier`, where an operator types a code as data (§7), and the one-time seed
+  step, which removes slice 06's four records by their seeded codes. The one key it reads from slice 06 is covered in Reading the daily API limit below.
+- **Unlimited is the seeded default of every budget.** No budget is finite on a fresh install.
+- **Unlimited has one representation: JSON `null`**, as slice 06's C2 chose for quotas. A
+  list of rules is unlimited when it has no rule: `[]`. Every budget key's schema admits `null`
+  explicitly. `null` is a stored value (p1/04: "JSON null is a value"), so a tenant `null` overrides
+  a finite platform value. No number means unlimited: this draft's earlier `0` (login page) and `1`
+  (member share) "off" values are removed, and the schemas now refuse them.
+
+| Budget | Key | Unlimited value | Scopes |
+|---|---|---|---|
+| Tenant, per day | `quota.api-calls-per-day` (slice 06) | `null` | see Reading the daily API limit |
+| Member's share of the tenant | `edge.rate-limit.user-share` | `null`: no member cap | P/N |
+| Address per path | `edge.rate-limit.ip-path-budgets` | `[]` | P |
+| Address on the sign-in page | `identity.rate-limit.login-page-per-minute` | `null` | P |
+| Address on PAT lookups | `edge.rate-limit.pat-lookup-per-minute` | `null` | P |
+
+`quota.api-calls-per-day = 0` stays what slice 06 made it, a limit of zero: it refuses every
+otherwise admissible authenticated call. It is a finite value, not an off switch.
+
+**Unknown is not unlimited.** A limit's value is known when the Edge has a loaded settings
+snapshot and the value passes that key's schema and any `x-kn-check` it names. Readiness already waits for the snapshot, and a
+tenant view that cannot load already answers `503` (kn-edge `tenant_values`). Any other state is
+unknown: a key missing from the registry, or a value that fails its schema. Unknown answers
+`503 RATE_LIMIT_UNAVAILABLE`; it never skips admission. kn-edge's ordinary reader does the opposite
+(`settings.rs`: it answers the compiled default when a key is absent or does not parse), which with a
+seeded `null` would turn a damaged value into no limit. This slice's readers are strict and do not
+use that fallback. Unknown closes only what the key could apply to: a damaged tenant value, that
+tenant's authenticated API; the login key, the sign-in page; the PAT key, PAT lookups; a damaged
+`ip-path-budgets`, every public path, since any path might match. Settings writes are schema-checked,
+so these states need damaged rows or a rollout out of order. `kn migrate` therefore lands the
+definitions before an Edge with these readers starts.
+
+The last installed snapshot stays known while NATS is down, so a limit written during a lost event
+is not seen until the next `reloaded` delivery or registry reload. Until then an Edge that still
+reads `null` skips admission for that budget, and no Core check can catch it. Craig accepted that
+window (§5, P3).
+
+### What applies only once a limit is set
+
+A path is **finite** when at least one budget that applies to it has a finite value. Otherwise it
+is **unlimited**. The check is made per bundle (Admission below), from the Edge's settings view.
+
+| Mechanism | On an unlimited path | Once a limit applies |
+|---|---|---|
+| Core admission call | None. Craig accepted these calls on finite-budget paths only. | One per applicable bundle, at most two per request |
+| Admission context, renewal, close-through | None, on a deployment whose authority is not installed | Created in the background while `authority-installed` is true, renewed until the process ends or the context is lost |
+| Ledger head, receipt, GCRA debt, burst | Nothing read or written; a request adds no debt | All of Synchronous durable atomic admission |
+| Clock provider, clock epoch | Not read on the request path and not required | Required; a provider or clock failure closes finite paths, every finite path under `CLOCK_RECOVERING` |
+| Unknown-clock recovery | Does not close the path | The approved drain applies, once `kn rate-admission install` has run |
+| `edge.rate-limit.burst-seconds`, `admission-timeout-ms`, `max-active-keys`, `idle-seconds` | Inert | Apply |
+| `edge.rate-limit.user-share` | Inert: a share of nothing creates no budget and no call | Adds the member key |
+| `X-RateLimit-*`, `429`, `503 RATE_LIMIT_UNAVAILABLE` | Absent (unknown policy aside) | As Admission item 8 |
+| Advisory usage (`ApiCalls`, slice 06) | Runs, in batches, off the request path (R8) | Runs |
+| Authentication, Cedar, p2/14 closure, framing, slice 11's `LocalAdmission` | Unchanged | Unchanged |
+
+So a deployment with no limit set makes no admission call, writes no ledger row, and needs neither
+the clock provider nor the private admission endpoints to serve traffic. Readiness never fails on
+the admission context or the clock provider: a finite limit on one tenant must not take an unlimited
+tenant out of service.
+
+**Installing the rate authority.** Migrations create the ledger tables and never require the clock
+provider, so `kn migrate` succeeds on stock PostgreSQL. `kn rate-admission install` (§7) is the one
+step that makes finite admission possible. It needs a healthy provider, then creates the first ledger
+generation, the authority row (a ledger table), a permanent install marker and the clock epoch, then sets
+`edge.rate-limit.authority-installed`. An operator runs it once per deployment before the first limit. It does not install the extension:
+that stays the privileged packaging step of the clock contract §6, done by an operator with their own
+credential. `install` then verifies the function and writes rows only, in one `PlatformTx` labelled
+`rate-admission-operator`, so it needs `DATABASE_*` and no new role.
+
+History is the marker, never the setting. The marker is a platform-schema row outside the ledger
+tables, written once in that transaction, and no code path deletes it, so a loss of the ledger tables
+leaves it standing. A restore of the whole database rewinds it too: that is the same-identity rollback
+of Durability and recovery, which needs explicit recovery. `install` is safe to rerun while the state is whole: with
+the authority intact it changes nothing, except that it sets the setting back to true if it is not.
+With no authority row it refuses, and writes nothing, when the marker or any ledger head exists, since
+that is lost history, not a fresh start (Durability and recovery). The setting's value never decides
+this, so a settings-API write can neither wedge `install` nor permit a fresh start after a loss.
+This amends p1/02's "first slice's migration" for this extension, because the provider is optional
+until a limit is wanted. Until it has run, every finite path answers `503 RATE_LIMIT_UNAVAILABLE`.
+
+**The first limit on a deployment.** Setting a finite value turns on everything in the right-hand
+column for that path. Without an installed authority that path answers `503` for as long as the value
+stands; the settings write is not refused, because a generic settings write cannot see the provider.
+A finite value of a platform-only key (IP rules, login, PAT lookups) reaches every tenant at once,
+and a finite login value closes sign-in everywhere if admission is down, the operator's included. So:
+
+1. Run `kn rate-admission check`. It exits `0` only when finite admission would work.
+2. Where a key has a tenant scope, set the first limit on one ordinary tenant.
+3. If a limit closes a route the operator needs, run `kn rate-admission clear <key>
+   [--tenant <id> | --tier <code>]`. It needs database access only, no token and no route (§7). A
+   valid clear commits its write, then exits `1` and names every narrower finite value still in
+   force, and the operator clears each of those: `--tier` once for a tier's tenants, `--tenant` for
+   one tenant. If NATS or the outbox relay is also down, the change waits for the next reload, and
+   restarting the Edge pods loads it from the database.
+
+A cleared tier or tenant stores `null`, which outranks any platform limit set later, so that limit
+would silently miss those tenants. `check` lists every stored narrower `null` for this reason. An
+operator removes one through the settings API once the emergency is over.
+
+### Deleted by this decision
+
+- Named tiers and tier scope in this slice's own keys, and the review of per-tier numbers (D2).
+- Every seeded finite budget: member share 0.9, the six IP path rules, 60 sign-in pages a minute.
+- The "off" numbers: login page `0`, member share `1`.
+- The admission context on an uninstalled deployment, and any readiness failure caused by it.
+- The clock provider as a readiness condition (it was one at startup with finite policies).
+- "Shadow" debt under `null`: an unlimited budget records nothing.
+- The Core-backed `PreAuthAdmission` provider, and the change to slice 11's rule and test.
+
+Kept, because a limit must still work when set: the ledger, GCRA, receipts, the sequence window, the
+clock provider, recovery and every proof they carry, each scoped to finite paths. The policy bounds
+and the fleet accuracy oracle do not shrink: an operator may set any value the schemas allow.
+
+### Once a limit is set: budget semantics
+
+A daily limit is an approximate rate envelope (§5, D1). The formula below is a design call.
+
+A tenant budget meters verified users. An anonymous request on an `optional` route (the shell's
+tenant view, `core.api.tenants`) has no user, forms no postauth bundle and spends no tenant budget,
+even at `D = 0`. Charging it would let any anonymous caller drain a tenant's allowance, and refusing
+it would stop the shell booting. It still counts as advisory usage, and per-address rules still
+reach it. The rule covers every present and future `optional` route, because it follows from having
+no verified user, not from a list.
 
 For finite effective `quota.api-calls-per-day = D > 0`, the fleet sustained rate is
 `r = D / 86400` requests/second. Burst is `B = max(1, ceil(r × burst-seconds))`.
 Default burst-seconds is 10 (spike recommendation), rather than five minutes of accumulated
-work. GCRA consumes only admitted work. User rate is `r × user-share`, and user burst is
-`max(1, round(B × user-share))`, capped at B, with half rounded upward; share1 disables the
-extra user check. JWT and PAT for the same verified `(tenant UUID,user UUID)` share one key.
+work. GCRA consumes only admitted work. With a finite share, user rate is `r × user-share`, and
+user burst is `max(1, round(B × user-share))`, capped at B, with half rounded upward.
+JWT and PAT for the same verified `(tenant UUID,user UUID)` share one key.
 `D = null` skips tenant/user rate checks; metering continues. `D = 0` refuses every otherwise
-admissible tenant API call, even the first: no implicit minimum-one loophole. IP protection
+admissible authenticated tenant API call, even the first: no implicit minimum-one loophole. IP protection
 still applies independently. A finite GCRA wait produces `Retry-After: ceil(wait seconds)`,
 at least1. With zero capacity no finite retry time exists, so omit Retry-After/reset and
 explain that a budget change is required. A platform admin recovers a tenant via slice06's
 cross-tenant settings route from the platform tenant; there is no rate-limit bypass of Cedar.
 Do not set the platform tenant to zero without an operator recovery plan.
 
+The number is the operator's, so the setting's help text must say what it buys: a value of D allows
+`D / 86400` requests a second with a burst of about `D × burst-seconds / 86400`. D = 100000 is about
+1.16 a second and a burst of 12, which an admin page's startup fan-out can exceed. The reference's
+formula allowed about five times its nominal value (C1); an operator who wants that throughput
+writes a larger number. No multiplier is hidden in the mechanism.
+
 This is a **rate envelope derived from a daily allowance**, not an exact UTC-day hard cap.
 The existing UTC-day usage is advisory: edge `ApiCalls` already counts forwarded API calls
 and sends each delta batch once to `/internal/quota-usage` (p2/06). No query of that eventually
 consistent number may authorize a request. An exact daily financial/entitlement cap would
-require a separate reservation/durability design and changes to approved06; D1 asks Craig
-explicitly rather than silently promising it. `tenancy.request-concurrency` remains a
+require a separate reservation/durability design and changes to approved06, and is not part of
+this slice (§5, D1). `tenancy.request-concurrency` remains a
 separate Core per-process in-flight cap (`503 TENANT_CONCURRENCY_LIMIT`), never a substitute.
+
+### Reading the daily API limit
+
+This slice names no tier. It reads the effective value of `quota.api-calls-per-day` for the tenant
+the way kn-edge reads every tenant value, `Settings::tenant` (tenant, tier, platform, default), and
+Core's policy derivation reads the same effective value. A tier is a step inside p1/04's chain that
+this slice's readers neither name nor inspect. Slice 06's built code is unchanged: the definition, the
+`quota_usage` table, `QuotaMeter::record`, `POST /internal/quota-usage`, the usage reads and the tier
+admin API.
+
+The Edge cannot read these values today. Its `PREFIXES` must gain `quota.`, `identity.rate-limit.`
+and `tenancy.default-tier`. The last one matters while tier values exist: without it the Edge's
+registry has no default tier, so a tenant with a blank or unknown edition skips the tier step there
+while Core does not. The Edge would then read a looser value than Core and might omit admission.
+A test holds the two together (`it::edge_and_core_resolve_one_effective_limit`).
+
+### Seed change in kn-core
+
+This is a named part of this slice (Craig, 2026-11-06, §5 P1). kn-core's package seeds the definition's
+default as 100000 and four tier values (FREE 10000, PROFESSIONAL 100000, ENTERPRISE 1000000, UNLIMITED
+`null`), and `tenancy.default-tier` is `PROFESSIONAL`. Left as built, every tenant but an UNLIMITED
+one resolves finite and every API request makes a Core admission call. A platform value of `null`
+cannot correct that, because a tier value outranks a platform value. So one kn-core PR changes the seed
+of `quota.api-calls-per-day`, and nothing else in slice 06:
+
+1. The definition's default becomes `null`, in `metadata/system/platform/setting-definitions.json`
+   and `crates/core-settings/src/seed.rs`; the generated `schemas/metadata/package.v1.schema.json`
+   follows.
+2. Its four tier records leave `metadata/system/platform/setting-platform-values.json`, UNLIMITED's
+   `null` included: a stored tier `null` would hide any later platform limit from those tenants.
+3. On an existing install, a one-time `migrate` step removes each of those four tier values, with its
+   provenance row, and emits the resource's `ConfigChanged`. It does so only while the row has
+   provenance in state `SEEDED` and still holds its seeded value. "Seeded value" means the literal
+   above, compared by value: a provenance hash proves nothing, because `Adopt` hashes the operator's
+   own row. The step records itself as done in the same transaction, and every later `migrate` skips
+   it: a kept row keeps its `SEEDED` provenance, and a settings write leaves that untouched, so a
+   second pass would delete a value an operator later set back to a seed literal. A value an operator changed stays: seed content belongs to
+   the install, and a kept finite value is a limit the operator chose. The step records nothing per
+   tenant, and logs each removal. It is the one exception to slice 06's rule that `migrate` "never
+   updates" seed content.
+4. In the same PR's kn-dev half: slice 06's R10, its seed table, the sentence that the default is the
+   `PROFESSIONAL` value, "the 20 tier values" (now 16) and its "never updates" rule;
+   `acceptance/platform/support/quotas.ts`; and p1/04's `apiCallsPerDay` row. kn-protocol's copies
+   follow in a pin: `schemas/metadata/package.v1.schema.json`, which is generated from kn-core and
+   holds the tier records, and the `quota.api-calls-per-day` entry of
+   `schemas/settings/setting-definition.v1.schema.json`.
+
+The change ships before any Edge reads this key as a limit. Its order against the Edge is the rollout
+rule of Unknown is not unlimited: Core first.
+
+**Finite values that already exist.** Until this slice this key was advisory, so an install can hold
+finite values nothing enforced: a tier value the operator changed, a platform or tenant value, or a
+value imported in a tenant's Phase 7 move. Once the Edge reads the key, each is a limit, and without an
+installed authority its tenants answer `503`. So `migrate` logs every stored finite budget value and
+scope at `warn`, `kn rate-admission check` lists them as closing at rollout while no authority is
+installed, and an operator runs `install` or clears them before starting an Edge with these readers.
+Phase 7's import reads the same list. The operator acts on the list, not the exit code, because
+`check` also exits `1` on an install with no authority and no limits. This is the one rollout step that needs a person.
+
+Seat quotas, the tier admin API and the key's tier scope
+stay, and this slice's reader stays tier-blind if an operator sets a tier value later.
 
 ### Settings and runtime inputs
 
 Definitions are protocol-first. Use the existing setting API, precedence, protected-value
 checks and ConfigChanged invalidation; no bespoke rate-limit CRUD route or environment knob.
-P/T/N mean platform/tier/tenant; all schemas reject unknown properties. Definitions are
+P/N mean platform/tenant; all schemas reject unknown properties. Definitions are
 owned by kn-edge except the existing planned identity key, owned by kn-identity. The Edge
 reads that key just as identity reads Edge's request-body limit (13). This avoids a second
 limiter on the login page. Identity's attempt limiter is covered in Boundary with slice 11 below.
@@ -73,67 +280,172 @@ The source address is the edge-resolved address and slice 11's signed `cip` clai
 
 | Key | Scopes / exposure | Schema and seeded default |
 |---|---|---|
-| `quota.api-calls-per-day` | P/T/N, protected/admin | existing06 integer≥0 or null; existing tier defaults unchanged |
-| `edge.rate-limit.user-share` | P/N, admin | number >0 and ≤1, default0.9; tenant may tighten or disable the extra member cap, never increase the tenant rate |
-| `edge.rate-limit.burst-seconds` | P/T/N, protected/admin | integer1–300, default10; one conserved burst per fleet key, not per replica |
+| `quota.api-calls-per-day` | as slice 06: P T N, protected/admin | existing06 integer≥0 or null. Seeded default `null`, no tier values (Seed change in kn-core) |
+| `edge.rate-limit.user-share` | P/N, protected/admin | `{"type":["number","null"],"minimum":0.001,"exclusiveMaximum":1}`, default `null`: no member cap. Protected, because a tiny share mints enormous per-key debt and unknown-clock recovery drains the largest debt in the fleet; a tenant admin must not hold that lever, or clear an operator's cap |
+| `edge.rate-limit.burst-seconds` | P/N, protected/admin | integer1–300, default10; a shaping parameter, not a budget; one conserved burst per fleet key, not per replica |
 | `edge.rate-limit.exempt-cidrs` | P, protected/platform | unique literal CIDR/host array, max1000, default[]; IPv4/IPv6 including mapped IPv4, no DNS |
-| `edge.rate-limit.ip-path-budgets` | P, platform | array max256 of `{surface,pathPrefix,requestsPerMinute,burst}`; surface `app`, `issuer`, `global`; absolute normalized prefix≤1024 bytes; positive integers1–1000000; burst≤requestsPerMinute; unique surface/prefix |
-| `identity.rate-limit.login-page-per-minute` | P, platform | integer0–1000000, default60; 0 disables only this GET/login rule; burst=min(limit,10) when enabled |
+| `edge.rate-limit.ip-path-budgets` | P, platform | array max256 of `{surface,pathPrefix,methods?,requestsPerMinute,burst}`, default `[]`; surface `app`, `issuer`, `global`; absolute normalized prefix≤1024 bytes; `methods` an optional non-empty list of HTTP methods, absent meaning all; positive integers1–1000000; burst≤requestsPerMinute; no method in two rules of one surface and prefix. The relational parts are a new `x-kn-check` (§7) |
+| `identity.rate-limit.login-page-per-minute` | P, platform | `{"type":["integer","null"],"minimum":1,"maximum":1000000}`, default `null` |
+| `edge.rate-limit.pat-lookup-per-minute` | P, platform | `{"type":["integer","null"],"minimum":1,"maximum":1000000}`, default `null` (Refused PATs below) |
 | `edge.rate-limit.admission-timeout-ms` | P, protected/platform | proposed integer10–5000, default250; one total timeout per applicable Core call, including pool/lock/commit/reconciliation |
-| `edge.rate-limit.max-active-keys` | P, protected/platform | integer1–4096, default1024 per replica; bounded active/in-flight typed keys, never silently discard an in-flight result or durable debt |
+| `edge.rate-limit.max-active-keys` | P, protected/platform | integer1–4096, default1024 per replica; bounded active/in-flight typed keys and deny-memo entries, never silently discard an in-flight result or durable debt |
+| `edge.rate-limit.authority-installed` | P, protected/platform | boolean, default false; written by `kn rate-admission install`, never a budget, and only a signal: history is the install marker, not this value. `true` tells an Edge to create a context. `false` stops new contexts and retries; a live context keeps renewing, so finite paths on a replica answer `503` only once it has no context. A platform admin can write it through the settings API, as any platform value: `true` without an authority only makes create fail, and neither value changes the ledger or opens a path. `check` exits `1` on `false` with an installed authority, and `install` sets it back |
 | `edge.rate-limit.idle-seconds` | P, platform | integer60–86400, default300; durable collection also requires fully refilled debt and invocation/receipt fences |
 
-IP defaults retain planned p1/04 jobs: global `/actuator/health` 100/min burst10;
-app `/api/modules/webhooks`300/10, `/api/modules/.well-known`120/10, `/api/webhooks`300/10,
-`/api/webhooks/mail`600/10, `/api/webhooks/ses`600/10. Later module/webhook readers are not
-implemented here; a policy for an unrouted path never creates a route. Explicit empty list
-turns off just these generic IP rules. Future Phase5 owns portal/federation/reset definitions
-and live endpoints, listed in §4; they join the same mechanism when those routes exist.
+The `user-share` scope is P/N, a design call that closes the reconcile item: a tier scope has no
+place in this slice, and a platform admin may set one tenant's cap. p1/04's row (P T, 0.9) follows
+this spec. The login-page and PAT lookup keys take their burst from the platform value of
+`burst-seconds`: `max(1, ceil(limit / 60 × burst-seconds))`, so 60 a minute at the default 10 s is 10.
+
+`edge.rate-limit.ip-path-budgets` is seeded empty, so p1/04's six planned rules (health, webhooks,
+well-known, mail, SES) are not installed. The operator guide gives them as examples
+to copy. A policy for an unrouted path never creates a route. Future Phase5 owns
+portal/federation/reset definitions and live endpoints, listed in §4; they join the same
+mechanism, with the same unlimited default, when those routes exist.
 
 `surface` uses Edge's validated request-scope classification: app paths exclude a resolved
 or syntactically valid tenant slug; issuer paths exclude its configured issuer base and
 optional tenant slug; global paths are origin-relative. Match the canonical path used by
 routing, ignore query, require a segment boundary (`/a` matches `/a` or `/a/...`, not `/ab`),
 and choose the longest prefix. Reject ambiguous duplicate/encoded/dot-segment setting paths;
-malformed request paths remain existing400s. Policy keys include surface + prefix, not raw
-unbounded URL or query. IP keys are shared across tenant slugs for the same policy so rotating
+malformed request paths remain existing400s. A rule whose `methods` exclude the request does not
+match at all, so selection falls through to the next longest prefix that does. `methods` is literal:
+`GET` does not imply `HEAD`, and the operator lists both. Policy keys include surface, prefix and
+methods, not raw unbounded URL or query. IP keys are shared across tenant slugs for the same policy so rotating
 slugs cannot multiply a source's public budget. Authenticated quotas use verified UUIDs,
 never user-supplied identity headers, email, token ID or IP.
 
-All public entry uses Edge. Limit GET of the canonical issuer `/login` page for every tenant
-with the identity setting; password-form POST is not counted by that special rule (identity's
+All public entry uses Edge. When the identity setting is finite, limit GET and HEAD of the canonical issuer
+`/login` page for every tenant with it; password-form POST is not counted by that special rule (identity's
 existing credential/account lockout is separate). No claimed protection of a direct externally
 exposed identity listener: deployment must keep that listener private, as the existing topology
 requires. Internal service routes and liveness/readiness probes remain exempt; root health
-may use its default generic policy. CORS preflight remains Edge's local preflight, with no
+may carry an operator's generic rule. CORS preflight remains Edge's local preflight, with no
 API quota charge; a normal OPTIONS forwarded as an API route counts normally.
+
+### Refused PATs
+
+p2/01 and p1/10 finding 18 want a PAT refused at step 1 or 3 counted against the client address's
+budget, because every fresh well-formed guess costs a Core lookup. No path rule fits: a rule on
+`/api` would charge every API call. So this budget is its own key,
+`edge.rate-limit.pat-lookup-per-minute`, unlimited by default like the rest. That settles the reconcile
+item. The budget exists and counts nothing until an operator sets it. p2/01's sentence narrows from
+refusals to lookups (below, and §8).
+
+When it is finite, a request adds one key, `pat-ip`, to the preauth bundle when, as far as the Edge
+can tell from memory, it would reach p2/01 step 3's Core lookup: the matched route will authenticate a PAT (`optional` or `required`, not
+`ws`), the same `bearer()` parser finds a well-formed `klt_` token, no revocation marker refuses it,
+and the Edge's PAT cache has no entry, live or refused. The key is the trusted address (an IPv6
+address by its /64), shared across tenants. The probe is memory only: the tenant comes from the Edge's
+in-memory registry, and an unknown slug counts as no entry. Spending before the outcome is the point,
+because a refusal cannot be charged before the Core call it should prevent. So:
+
+- A malformed token, a marked token and a repeat of a cached refusal cost no Core call and spend
+  nothing, because charging them would cost Core more than it saves. An unknown slug, or a request
+  a later step refuses, can spend without a lookup: preauth runs before those are known.
+- Concurrent requests for one `(tenant, sha256)` spend once. The spend joins the PAT cache's single
+  flight, so a request that joins an in-flight lookup adds no key, and it shares a denial.
+- A live PAT spends on a cache miss, about once per `edge.pat.cache-ttl-seconds` per replica. Every
+  `reloaded` delivery drops the whole PAT cache, so after a NATS blip all the live PATs behind one
+  address spend at once. An operator sizes this limit for that spike.
+- A cached PAT never spends and adds no call.
+- Exhaustion answers `429 RATE_LIMIT_EXCEEDED` before any lookup.
+
+The key joins the existing bundle, so a request still makes at most two admission calls. The sign-in
+page route is `public` and never authenticates, so `pat-ip` and the login key never meet, and a
+bundle stays at two keys. All preauth keys share the global-IP realm in Core, so the benchmark must
+include PAT guessing alongside other finite preauth traffic.
 
 ### Boundary with slice 11
 
 Slice 11 (merged) ships `LocalAdmission` in kn-identity and leaves its replacement to this slice
-(p2/11 → Boundary with slice 18). This slice provides another `PreAuthAdmission` in `main()`, at the
-same point in the sign-in, password and claim-link paths. It then owns the attempt rate, the
-`429`-or-`503` answer and the fate of the `identity.audit.admission.*` settings. It keys on the
-signed `cip` claim, counts an IPv6 address by its /64 and keeps a per-tenant share of the hashing
-queue. Slice 11's windows and lanes stay. A Core-backed provider cannot meet p2/11's "before any
-SQL, Core call or hash" rule, so that rule and its test `refuses_before_any_sql_or_core_call` change
-with the replacement. The design of this provider is open (§5).
+(p2/11 → Boundary with slice 18). **Design call: this slice does not replace it.** `LocalAdmission`
+stays the only `PreAuthAdmission`, always on, whatever the limits say. It is an in-flight guard that protects
+the hashing queue and audit capacity, not a rate budget, so the unlimited default does not reach it.
+Its rule "before any SQL, Core call or hash" and its test `refuses_before_any_sql_or_core_call` stay as
+they are, as do slice 11's windows and lanes and the `identity.audit.admission.*` settings.
+
+A Core-backed provider is deleted from this slice. With no limit set it would have nothing to decide;
+with one set it would add a Core call inside the sign-in path that the Edge can make one step earlier.
+
+This is not an equal handover, and it should not be read as one. p2/11 expected this slice to supply
+an attempt rate. **By default none exists anywhere**, so p2/11's stated residuals stay for as long as
+no rule is set. An operator who wants an attempt rate adds `ip-path-budgets` rules on the `issuer`
+surface with `methods: ["POST"]` for each of p2/11's paths: `/login`, `/auth/direct-login`, `/claim`,
+`/auth/password/change` and `/change-password`. Those rules key on the same resolved address as
+`cip`, count IPv6 by its /64, are shared across tenant slugs, and answer `429` or `503` as Admission
+item 6 says. They are per address only: the per-tenant share of the hashing queue stays with
+`LocalAdmission`. p2/11's boundary text follows this spec (§8).
+
+### Sign-in with no limit set
+
+The seeded default leaves the login-page limiter off. This is what that leaves, as Craig accepted it (§5, P2).
+
+**Still protects sign-in, always on, with no limit set:**
+
+| Control | What it bounds |
+|---|---|
+| Account lockout (p1/09a R12) | 5 failures lock an account for 30 min; bounds allow at most 60 attempts an hour on one account. Guessing one known account stays slow |
+| `LocalAdmission` (p2/11) | In-flight attempts: 8 per tenant and 4 per address, per process, on sign-in, redeem and both password changes, before any SQL or hash on sign-in and redeem |
+| Failure floor (`identity.sign-in.min-failure-ms`, p2/11) | With those counts, about 20 failed attempts a second per tenant and process, 10 per address. N replicas give N times this |
+| Hash queue (`identity.password.hash-queue`) | Full queue answers `503`, so password work cannot grow without bound |
+| Equal work, no enumeration (p1/09a) | The answer does not say whether an account exists |
+| Sign-in form binding (p1/09a C5) | A POST needs a pending request bound to the browser's cookie |
+| Audit (p2/11) | Failures and lockouts are recorded; a known account's wrong password is an individual event |
+
+**Does not protect sign-in with no limit set. Residual accepted by Craig, 2026-11-06:**
+
+| Gap | Effect |
+|---|---|
+| No cap on `GET /login` per address | A single client can load the page without limit. Each load costs identity a pending-request read and a page render |
+| No cap on the form's POST per address over time | `LocalAdmission` bounds concurrency, not a rate over a day. One address at 10 a second is 864,000 attempts a day per process |
+| Password spraying | Lockout counts per account. One guess across many accounts never locks one, so only the in-flight bound limits it |
+| Deliberate lockout | Anyone who knows a login can lock that account, 5 attempts per 30 minutes |
+| Sign-in denial of service | p2/11 states it: flooding from two addresses or /64s fills a tenant's in-flight count on a process and refuses its real users, including password change |
+| Flood across tenants | Floods at eight or more tenants on one process fill the process's hash queue, and then every tenant's sign-in answers `503` (p2/11) |
+| `/authorize` flood | `KN_IDENTITY_PENDING` is one bucket across all tenants, discard `new`. An anonymous flood fills it, and authorize and sign-in answer `503` for every tenant until entries expire (p1/09a) |
+| Inflated usage | Anonymous `optional`-route calls count toward a tenant's advisory `meta.usage`, so any caller can raise the displayed number past the limit. They spend no budget |
+| Audit lane closed | With `ordinary` closed, an admin without a live session cannot sign in (p2/11) |
+| Random-slug probing | Each unknown slug can cost a Core `by-slug` call, memoized briefly; no budget bounds it |
+| PAT guesses | Each fresh well-formed guess costs a Core lookup. The token's 238 bits make guessing hopeless; the cost is Core load |
+| Public paths and tenant API | No per-address or tenant budget anywhere. A runaway client on routed API work meets `tenancy.request-concurrency` in Core; Edge-side work has no such bound |
+
+Most of these gaps would stay with the page limiter on. That rule never counted the POST (R5), and
+a failed POST re-renders with the same `auth_request` (p1/09a), so password guessing needs no further
+GET. Removing the limiter costs only the first row. Finite `ip-path-budgets` rules on the issuer
+surface narrow the POST and spraying rows from one address, and a rule on `/oauth2/authorize` narrows
+that flood; distributed sources stay out of reach of any per-address limit. Craig accepted this residual and kept the unlimited default (§5, P2).
 
 ### Admission, ordering and accounting
 
-1. Existing framing/path normalization and trust-aware client-IP resolution run first.
-   A matching generic IP rule and canonical login-GET rule form **one preauth bundle**.
-   Both rules debit atomically if both apply. This is one bounded Edge→Core RPC, before
-   expensive credential/tenant lookup. Its keys use canonical policy identifiers and trusted
+An unlimited bundle is omitted, with no call of any kind (item 3).
+
+1. Pipeline steps 1–5 (framing, strip, client address, path hygiene) run first. The preauth check
+   sits inside step 6: after `locate` and an in-memory route-table find, which need only the scope
+   and path, and before `learn` (a Core call for an unknown slug) and the tenant's settings view. A
+   preflight that the matched route's `route.cors` answers locally skips it; one forwarded upstream
+   is an ordinary request. So a refusal order changes
+   when a rule is finite: `429` now comes before an unknown tenant's `404`.
+   A matching finite generic IP rule, a finite canonical login-GET rule and a finite PAT lookup
+   key form **one preauth bundle**.
+   All its keys debit atomically. This is one bounded Edge→Core RPC, before
+   expensive credential/tenant lookup. A denied key is held in an Edge-local memo until its retry
+   time, when that wait is at least `admission-timeout-ms`, so further requests on that key answer
+   `429` with no Core call. GCRA denial changes no state, and at that length a whole-millisecond retry
+   time cannot shift the answer materially; a shorter wait is not held, as at the maximum rates. The
+   memo holds at most `max-active-keys` entries, an evicted entry only costs a call, and any policy
+   change or `reloaded` delivery clears it. Its keys use canonical policy identifiers and trusted
    source IP (an IPv6 address by its /64, as p2/11), shared across tenant slugs. Failed authentication may consume this attempt
    budget deliberately. An unrelated prefix/IP remains independent.
 2. After existing current tenant/principal/Cedar admission, applicable tenant and user keys
    form **one postauth bundle**, in a single target-tenant transaction. Both allow or neither
-   spends. A rejected hot member cannot consume another member's tenant allowance. Share1
-   omits the extra user key. JWT/PAT bind the same verified tenant/user UUIDs.
+   spends. A rejected hot member cannot consume another member's tenant allowance. A `null` share
+   omits the user key. JWT/PAT bind the same verified tenant/user UUIDs.
 3. There are at most two physical admission RPCs per public request, one for each applicable
    bundle, never one per key. Each bundle has at most two keys (four total per request).
-   No applicable finite rule means no admission RPC. No Edge retry, hedging, refreshed-policy
+   No applicable finite rule means no admission RPC and no context work: with `D = null` the
+   postauth bundle does not exist, whatever the share says, and `check` warns of a finite share
+   with no finite `D` for any tenant it reaches, since that cap does nothing. No Edge retry, hedging, refreshed-policy
    retry or new attempt ID after a timeout. Background connection/context setup is identified
    separately and must not hide per-key requests or cause cold-key allocation starvation.
 4. Durable debit is admission, not proof of forwarding. A timeout/cancellation/late response
@@ -142,15 +454,23 @@ with the replacement. The design of this provider is open (§5).
    counts actually forwarded API work once, regardless of upstream status, with its existing
    advisory delta-once/drop behavior. Never retry the application write to recover allowance.
 5. Exempt CIDRs bypass tenant/user and generic IP budgets, not normal authentication,14,
-   suspension, protected settings or framing. Login exemption remains D3. Login-page GET
-   protection is at Edge; attempt admission is the `PreAuthAdmission` provider (Boundary with
-   slice 11); Identity's listener remains private. A validated current Identity-
+   suspension, protected settings or framing. Exemption is per key. The Edge applies it from its own
+   settings and resolved address: it drops the exempt keys and sends nothing only when no key remains,
+   so a postauth bundle is omitted whole. Login, PAT lookup and issuer-surface keys are not exempt
+   (§5, D3), so a preauth bundle can keep `pat-ip` while `generic-ip` goes. For a preauth bundle Core
+   recomputes the key set, exemption included, from the trusted `clientIp` and its own `exempt-cidrs`,
+   which the policy revision covers. Omitting a whole bundle, and every postauth exemption, rest on the
+   Edge as the trusted service. No request field asserts exemption. Login-page GET
+   protection is at Edge; attempt admission is `LocalAdmission` plus any issuer-surface rule
+   (Boundary with slice 11); Identity's listener remains private. A validated current Identity-
    owned login policy must be available to Core/Edge before canonical login admission;
-   missing/invalid policy means503, not silently disabled/defaulted protection. Existing
+   missing/invalid policy means503, not silently disabled/defaulted protection; a known `null`
+   is a policy, and means no login rule. Existing
    Identity credential lockout is independent. Do not introduce a second public-IP resolver.
-6. Proven exhaustion is429 `RATE_LIMIT_EXCEEDED`; unavailable current policy, ledger,
+6. Proven exhaustion is429 `RATE_LIMIT_EXCEEDED`; unknown or unavailable current policy, ledger,
    clock authority, bounded queue or ambiguous result is503 `RATE_LIMIT_UNAVAILABLE`
-   with `Retry-After: 1`, like the edge's other 503s (p1/10, p2/14).
+   with `Retry-After: 1`, like the edge's other 503s (p1/10, p2/14). A stale-revision `503` also
+   makes the Edge reload that settings view.
    Quota admission never reopens a closed14 guard. Current actor/tenant admission and final
    dispatch guards remain mandatory even after a successful quota reply.
 7. Probes/internal routes/local CORS preflight keep existing exemptions and ordering. p2/14's
@@ -159,7 +479,7 @@ with the replacement. The design of this provider is open (§5).
    Ordinary forwarded API OPTIONS counts normally. A configured public root-health policy
    does not create a route or throttle private readiness probes. Route ownership comes from
    existing protocol-owned classification, never a separate hand-kept limiter route list.
-8. Finite tenant success carries X-RateLimit-Limit (burst), Remaining (bounded decision-time
+8. Unlimited success carries no rate headers. Finite tenant success carries X-RateLimit-Limit (burst), Remaining (bounded decision-time
    remaining), Reset (estimated Unix refill time).429 reports the denying policy, Remaining0
    and finite Retry-After rounded upward to at least1s; zero omits Reset/Retry-After. Headers
    are observations, not reservations for a later call. Upstream headers cannot override
@@ -168,6 +488,8 @@ with the replacement. The design of this provider is open (§5).
    existing HTML/error renderer, never successful HTML with a JSON:API error body.
 
 ### Synchronous durable atomic admission — technical design for review
+
+Everything in this section applies only on a finite path (What applies only once a limit is set).
 
 **Authority and arithmetic.** Core owns a PostgreSQL ledger, not NATS or replica-local
 allowances. Each typed key has a never-reused generation, policy revision and exact GCRA
@@ -195,10 +517,22 @@ and version/revision under the same operation's consistency guard, not rates/boo
 by Edge. A stale expected revision returns503 without debit and without Edge retry. Concurrent
 policy mutation and admission must serialize on a documented revision guard; merely comparing
 an unlocked cached value is insufficient. Preserve virtual remaining debt duration across
-rate/burst/share changes, including delete/recreate values, zero/null shadow state, restart
-and midnight. No change installs a fresh burst. Delayed builds/results cannot supersede a
+rate/burst/share changes, including delete/recreate values, zero, restart
+and midnight. No change installs a fresh burst over existing debt. Delayed builds/results cannot supersede a
 newer policy. Existing ConfigChanged readiness/loss barriers apply; healthy DB connectivity
 does not authorize stale configuration or stale Cedar.
+
+**Through unlimited.** Going finite to `null` keeps the ledger head as it is, and traffic while
+`null` adds no debt because it makes no call. The head's debt keeps refilling, and the ordinary idle
+rule may collect it once fully refilled. Going `null` to finite finds that head and keeps its
+remaining debt. A key with no head (never limited, or collected after full refill) starts at full
+burst, which mints nothing: no debt existed. So toggling a limit off and on cannot erase debt, and
+only a platform admin can do it on the protected keys. An Edge whose view is stale in the finite
+direction sends a stale revision, which answers `503` as above until its view catches up.
+Recovery still counts it: an unknown-clock drain credits no elapsed time across the gap, so debt
+that real time has already repaid can hold finite paths closed for its remaining length. A background
+Core task samples the clock epoch while the authority is installed, whether or not finite traffic
+is flowing, so detection and the drain start at once rather than at the next finite request.
 
 **Private request contract.** Proposed protocol-owned internal endpoints are admission-context
 registration and admission. Neither is publicly routed. Strict phase enum `preauth`/`postauth`,
@@ -223,16 +557,32 @@ using that same ID within the original RPC deadline; no new debit/nonce and no u
 SQL retry. Missing receipt after ambiguous commit is not proof of rollback. Otherwise return
 unavailable and conservatively burn any committed debit. Edge uses a one-terminal-forward
 guard; duplicate replies, resumed tasks and late success cannot dispatch twice or after its
-local continuous deadline. Never reuse a quota result for a different public request.
+local continuous deadline. Never reuse a quota result for a different public request, save the
+deny memo (Admission item 1), which only ever refuses.
 
 A private short-lived **Edge-incarnation invocation context** is proposed to make receipt GC
-safe; it grants zero credits. Core issues/fences its lifetime in the authoritative clock domain;
-Edge obtains/renews it during bounded supervised startup/background work, before readiness.
+safe; it grants zero credits. Core issues/fences its lifetime in the authoritative clock domain.
+Edge creates it when `edge.rate-limit.authority-installed` is true: one attempt during startup,
+bounded by `admission-timeout-ms`, then bounded supervised background work. Readiness waits for that
+attempt to end, not for it to succeed, so a replica normally has its context before its first request,
+on a tenant-only limit too. On a live deployment the setting's `ConfigChanged` handler (rule 3) starts
+creation when the value turns true, so `install` needs no Edge restart, and a create that failed
+because the setting came first keeps retrying and succeeds after `install`. An uninstalled deployment has none. No request waits for a context, which keeps the two-call bound:
+every finite request on a replica with none answers `503` with `Retry-After: 1`. That state lasts from
+a failed start or a lost context until creation succeeds; retries back off from 1 s to the renewal
+interval, not per request. The accuracy oracle is amended for exactly this state (§5, P5).
+
+A failed create retries with the same incarnation, so a lost reply returns the original context
+(create is idempotent) and leaks nothing. The Edge mints a new incarnation in process only after Core
+proves the old one expired or fenced; no restart is needed. Only a context that really existed leaves
+a tombstone. Proposed tombstone cap, deployment-wide: 2^20 rows. Rollouts and recovery fences spend it
+too, so a metric reports its use and `kn rate-admission check` warns at 80 %. At the cap, finite paths
+answer `503` until the credential-generation fence reclaims rows (security review; runbook, §8).
 All operation receipts remain until their context is fenced plus every possible in-flight
 commit window is closed, unless the reviewed durable closed-through refinement below safely
 compacts them earlier. Check context validity BEFORE processing or recreating an operation.
 Only then may receipts be collected: an old replay after GC must reject, not spend again.
-Restart creates a new context, never resets existing debt. Context registration/renewal limits,
+A new context never resets existing debt. Context registration/renewal limits,
 expiry values, maximum receipts/ledger heads and exact protocol schemas remain review items;
 state limits cannot narrow the original policy/key-cardinality benchmark silently. At capacity
 reject503, never delete live idempotency evidence. Durable-head GC additionally requires full
@@ -260,7 +610,7 @@ unproved cross-epoch elapsed time. This accepted reduced availability removes th
 cross-reboot continuity availability blocker, not the need to review/implement the provider,
 fencing and recovery proof. Bare PostgreSQL wall time/clamping still does not detect forward
 jumps. Normal throughput/fault/cardinality requirements and overspend safety remain unchanged.
-D1–D3, independent security review and full spec approval remain outstanding.
+Independent security review and full spec approval remain outstanding.
 
 **Mandatory feasibility evidence.** Remove the superseded background A/J microsecond proof.
 Measure real durable SQL and request latency at every original maximum policy and key bound,
@@ -284,15 +634,15 @@ independent review; it records the approved availability tradeoff without claimi
 | S2 | Atomic tenant/user bundle, hot denied user never spends tenant, complementary hot-pair first attempt (R2). |
 | S3 | Longest canonical prefix, boundary/encoding/surface, trusted IP, independent IP/prefix and shared slugs (R3). |
 | S4 | Literal CIDR defaults/no DNS, mapped IPv4, forged headers, no auth/protected-setting bypass (R4). |
-| S5 | Issuer GET/login vs POST, current Identity-owned policy, private listener and D3 breadth (R5). |
+| S5 | With a limit set: issuer GET/login vs POST, current Identity-owned policy, private listener and D3's non-exempt rules (R5). With none: `LocalAdmission`, lockout and the residual table stand as written. |
 | S6 | Honest429/retry/zero headers, repeated denial cannot extend debt, CORS/upstream override (R6). |
-| S7 | Protected tier/tenant settings, invalid snapshot atomicity, live revision transition and debt preservation (R7). |
+| S7 | Protected tenant settings, invalid snapshot atomicity, live revision transition, finite/`null` transitions and debt preservation (R7). |
 | S8 | Only actual forwarded work enters advisory06 usage; timeout burns and upstream failures distinguished (R8). |
 | S9 | Three-process skew/joins/leaves/partitions/restart, B1 and cold one-shot accuracy ±10% (R9). |
 | S10 | Exact same-ID ambiguous commit/duplicate/cancel/late-reply once, context/receipt GC fencing. |
 | S11 | Clock step/suspend/restart/HA/rollback evidence, no reset/minted debt; precise approved unknown-clock availability window, proved safe exit. |
 | S12 | All allowed maximum rates/cardinality, bounded queues/state/payload/cleanup without debt eviction. |
-| S13 | Existing14 closure/actor preservation, probes/preflight/internal order, finite-policy unavailable503. |
+| S13 | Existing14 closure/actor preservation, probes/preflight/internal order, finite-policy unavailable503. No admission call, context or clock read on an unlimited path; unknown policy is503, never unlimited. |
 
 
 ## 2. Behavior to keep
@@ -300,12 +650,12 @@ independent review; it records the approved availability tradeoff without claimi
 | # | Rule | Reference |
 |---|---|---|
 | R1 | Shared tenant budget, independent of source IP and credential type; another tenant has its own. | `G/ratelimit/RateLimitFilter.java:118-192`; historical Tenant API budget cases |
-| R2 | One member cannot exhaust the entire tenant allowance; rejected member traffic does not spend tenant allowance; default share0.9, share1 disables extra cap. | `G/ratelimit/RateLimitFilter.java:51-103,164-216`; archived hardening landed notes |
+| R2 | With a member cap set, one member cannot exhaust the entire tenant allowance; rejected member traffic does not spend tenant allowance. The reference's default share of 0.9 is not kept (C9). | `G/ratelimit/RateLimitFilter.java:51-103,164-216`; archived hardening landed notes |
 | R3 | Public path limits use the longest configured prefix and independent per-IP/prefix keys; another IP/prefix still works. | `G/filter/IpRateLimitFilter.java:33-43,161-218` |
 | R4 | Trusted infrastructure CIDRs may bypass gateway rate limiting; default none, literals only, IPv4/IPv6 supported. | `G/ratelimit/RateLimitExemptionService.java`; reference README env table |
-| R5 | Per-IP sign-in page protection does not consume the password-form POST; login lookup abuse is bounded. | `A/filter/PortalPublicRateLimitFilter.java:61-64,297-312` |
+| R5 | Per-IP sign-in page protection, when set, does not consume the password-form POST; login lookup abuse can be bounded by setting it. | `A/filter/PortalPublicRateLimitFilter.java:61-64,297-312` |
 | R6 |429 has an honest retry delay; continued rejects must not perpetually extend the wait. | `G/ratelimit/RedisRateLimiter.java:31-50,100-134`; `RateLimitWindowIntegrationTest` |
-| R7 | Tenant admins cannot raise protected plan quotas; tier defaults and target-tenant overrides resolve live. | historical Tenant API budget cases; approved06 R1/R3/R11 |
+| R7 | Tenant admins cannot raise protected limits; defaults and target-tenant overrides resolve live. | historical Tenant API budget cases; approved06 R3/R11 |
 | R8 | Accepted forwarded API work updates tenant UTC-day usage, including unlimited tenants; rejected work does not. | `G/ratelimit/RateLimitFilter.java:241-242`; Next `usage.rs`; approved06 R13 |
 | R9 | Fleet replicas share one effective allowance, including joins, skewed traffic and broker interruptions. | reference Redis shared-key mechanism; inventory's missing two-replica proof; spike h measured scenarios |
 
@@ -313,14 +663,19 @@ independent review; it records the approved availability tradeoff without claimi
 
 | # | Change | Visible? | Why |
 |---|---|---|---|
-| C1 | GCRA-equivalent continuous refill with synchronous durable atomic admission instead of fixed windows; exact nominal D/86400 rate and configurable10s burst replace `(D/288)*5` per300s. | yes | reference formula admits about5× nominal day; spike h recommends smoothing; D1/D2 need approval |
+| C1 | GCRA-equivalent continuous refill with synchronous durable atomic admission instead of fixed windows; exact nominal D/86400 rate and configurable10s burst replace `(D/288)*5` per300s. | yes | reference formula admits about5× nominal day; spike h recommends smoothing; a design call since no value is seeded |
 | C2 | UUID binding and atomic user/tenant charge, no spending user budget on a tenant refusal. | yes | changing JWT/PAT/email must not double capacity; reject traffic cannot sustain lockout |
 | C3 | Settings replace env grammar; bad CIDR, duplicate/path or invalid timeout rejects whole write/snapshot rather than silently skipping protection. | operators | existing settings contracts; no partly disabled typo |
 | C4 | Edge owns public issuer-page enforcement, all GET/login pages protected; source trust is the existing Edge resolver. | yes | Next has one public entry, unlike separate reference auth ingress; no new unsigned IP forwarding trust; no duplicate limiter |
-| C5 | Approximate bounded fleet envelope (±10% in defined measured windows), not a strict global counter; unavailable safe state is503, not fail-open. | yes | approved synchronous availability tradeoff; unchanged accuracy oracle;14 always wins |
+| C5 | Approximate bounded fleet envelope (±10% in defined measured windows), not a strict global counter; unavailable safe state is503, not fail-open. | yes | approved synchronous availability tradeoff; accuracy oracle unchanged but for the approved unknown-clock and no-context (§5, P5) exceptions;14 always wins |
 | C6 | JSON:API errors on API paths, unified `RATE_LIMIT_EXCEEDED` for rate admission (`AUDIT_LIMIT_EXCEEDED` is audit backpressure, p2/11 C18); remove reference public `error.status` numeric envelope and fixed-window header claims. | yes | Next standards/contracts; genuine finite Retry-After and approximate headers |
 | C7 | Boundary-aware canonical prefixes, explicit surface, bounded hashed keys, unchanged probes. | yes | avoid sibling-prefix/encoding bypass, preserve operational availability and bound anonymous cardinality |
-| C8 | `null` unlimited and0 denied; usage remains advisory existing06 batches, not a newly advertised strict UTC-day ceiling. | yes | approved06 schema/consumer seam; no minimum-one surprise or false accounting guarantee; D1 |
+| C8 | `null` unlimited and0 denied; usage remains advisory existing06 batches, not a newly advertised strict UTC-day ceiling. | yes | approved06 schema/consumer seam; no minimum-one surprise or false accounting guarantee; §5 D1 |
+| C9 | Every budget defaults to unlimited. Today's seeded values (daily quota by tier, member share 0.9, six IP path rules, 60 sign-in pages a minute) are not seeded. | yes | Craig, 2026-11-06 |
+| C10 | `null` or `[]` is the only unlimited. The login page's `0` and the share's `1` are refused; the reference's `2147483647` was already gone (slice 06 C2). | operators | A number that means "off" is a value a reader must special-case |
+| C11 | No limit, no admission call, context, ledger write or clock read. Readiness never fails on admission. | operators | Craig accepted Core calls on finite paths only; a limit on one tenant must not close another |
+| C12 | Attempt rate is an optional Edge path rule with a method filter; none exists by default. `LocalAdmission` stays always on, not replaced. | yes | Simplest design for p2/11's boundary; no Core call inside sign-in |
+| C13 | A new optional address budget on real PAT lookups, charged before the lookup. | operators | p1/10 finding 18; a refusal cannot be charged before the call it should prevent |
 
 ## 4. Not ported
 
@@ -332,33 +687,64 @@ independent review; it records the approved availability tradeoff without claimi
 | ALTCHA/honeypot, WAF/behavioral bans, deployment ingress annotations | separate portal/deployment scope; a limiter does not replace those controls | archived hardening §1/landed notes |
 | Per-route authenticated entitlement multipliers | reference explicitly skipped unused shape; per-path public budgets + tenant/user rate already cover jobs | archived hardening landed notes |
 | AI request quotas and other module-specific keys | same mechanism can be reused when their engines ship | spike h inventory row5; later modules |
-| Strict UTC-day transactional billing cap | not provided by the reference or approved06's advisory reporting | D1 explicitly asks product scope; requires separate contract if chosen |
+| Named tiers and per-tier values in this slice; a tier scope on any key it owns | No need for them (Craig, 2026-11-06): a default and an override do the job | Limits decision; slice 06's tier API stays (§5, P1) |
+| Seeded finite budgets: daily quota values, member share 0.9, six IP path rules, 60 sign-in pages a minute | Every default is unlimited; the IP rules become operator-guide examples | Limits decision; p1/04 rows follow |
+| Core-backed `PreAuthAdmission` provider, and with it any change to slice 11's admission rule, test or settings | `LocalAdmission` stays; attempt rate is an Edge path rule | Boundary with slice 11 |
+| Strict UTC-day transactional billing cap | not provided by the reference or approved06's advisory reporting | Not part of this slice (§5, D1); requires a separate contract if ever wanted |
 
-## 5. Open questions — Craig, after reviewing this draft
+## 5. Decisions
 
-These are product decisions, not implementer permission to choose silently. Recommend:
+**Craig, 2026-11-06: every recommendation accepted as written.** Each entry below is settled. An
+implementer does not reopen them. What remains open is listed at the end of this section.
 
-- **Open from the 2026-11-06 reconcile.** Design calls this draft has not settled yet:
-  - the `PreAuthAdmission` provider (Boundary with slice 11);
-  - a PAT refused at step 1 or 3 must count against the client address's budget (p2/01, p1/10), but
-    no rule here covers tenant API paths, so either seed one or amend p2/01;
-  - `user-share` scope differs from p1/04 (P/N here, P T there): make it deliberate or align p1/04.
+**Closed by the limits decision.**
 
-- **D1 — allowance meaning.** Keep approved06's approximate rate envelope with advisory UTC-day
-  usage, and describe it honestly in quota/help text. A strict reset-at-midnight hard cap is a
-  different product promise and requires durable reservations/report idempotency before code.
-  Confirm whether that stricter promise is required now.
-- **D2 — throughput/burst.** Correct the reference5× formula to nominalD/day and default10s
-  burst, with protected tier/tenant override up to300s for bulk integrations. This changes
-  observable throughput and requires reviewing tier values against real integration needs.
-  For PROFESSIONAL's current100000/day, this means about1.16/s and a12-call burst instead of
-  reference1735 calls per5min. Measure normal admin-page startup fan-out and bulk jobs before
-  choosing values; the proposal must not silently break those user jobs.
-  Alternative: temporarily preserve5× throughput via explicit seeded quota values, never an
-  unexplained multiplier. Confirm recommended nominal rate/default burst.
-- **D3 — exemption breadth.** Preserve gateway tenant/user/public-IP exemptions but keep the
-  login-page limiter non-exempt, so a broad infrastructure CIDR cannot disable sign-in abuse
-  protection. This is narrower than an exemption for every budget; confirm the distinction.
+- **D2 — throughput/burst.** No seeded number remains to review and no multiplier to keep. An operator
+  who sets a limit picks the number; the `D/86400` formula and the default 10 s burst are design
+  calls, stated in Budget semantics.
+
+**Design calls** (the 2026-11-06 reconcile items).
+
+- **The `PreAuthAdmission` provider.** None is added. `LocalAdmission` stays; attempt rate is an
+  optional Edge path rule (Boundary with slice 11).
+- **A refused PAT's budget.** Its own key, `edge.rate-limit.pat-lookup-per-minute`, unlimited by
+  default, spent before a real lookup (Refused PATs). p2/01's sentence narrows to lookups (§8).
+- **`user-share` scope.** P/N and protected, with p1/04's row to follow (Settings and runtime inputs).
+
+**Decided by Craig, 2026-11-06.**
+
+- **P1 — slice 06's seed.** The decision reaches slice 06 for this one key only: its seed changes in a
+  kn-core PR, a named part of this slice (Seed change in kn-core). Seat quotas, the tier admin API, the
+  key's tier scope and `tenancy.request-concurrency` stay as built. Rejected: a second key owned by
+  this slice, which would leave a displayed limit nothing enforces, and removing tiers from all of 06.
+- **P2 — sign-in.** It stays unlimited by default, and the residual in Sign-in with no limit set is
+  accepted. No attempt rate exists until an operator adds one, and p2/11's accepted residuals stand. A
+  seeded 60 a minute was rejected: it covers page loads, not password guesses, and it would put the
+  Core call, the context and the clock provider on every deployment from day one, undoing C11.
+- **P3 — a limit set while NATS is down.** Accepted. An Edge reading a stale `null` skips admission until
+  the next `reloaded` delivery or registry reload. The seeded bound is `cache.backstop-ttl-seconds`,
+  600 s; the schema allows 86400 s, and a failed reload keeps the old registry, so it is not a hard
+  bound. An emergency limit written then does nothing on the stale replicas. Unlimited paths stay
+  open through a NATS outage, and no authentication or Cedar check is affected.
+- **P4 — limits need the clock provider.** Accepted for Phase 2. A deployment on managed PostgreSQL
+  without the provider cannot use any limit: each finite path would answer `503`.
+  `kn rate-admission check` tells the operator.
+- **P5 — a replica with no admission context.** The accuracy oracle is amended narrowly. Only its
+  lower-throughput side is waived, and only for finite requests that answer `503` because their
+  replica has no context after a failed start, a lost context or a recovery exit. Those requests are
+  reported as the unknown-clock window is; overspend and debt checks are unchanged. The two-call bound
+  stands: no request waits for a context. The technical closure gives its precedence against the
+  unknown-clock window and how measurement treats `install`.
+- **D1 — what a daily limit promises.** A daily limit is an approximate rate envelope with advisory
+  UTC-day usage, and the setting's help text says so. A strict reset-at-midnight cap is not part of
+  this slice; it would need durable reservations and report idempotency as a separate contract.
+- **D3 — exemption breadth.** An exempt CIDR bypasses tenant, member and `app`/`global` IP limits when
+  they are set, but not the login-page limit, the PAT lookup budget or an `issuer`-surface rule, so a
+  broad infrastructure CIDR cannot switch off credential-abuse protection that an operator chose.
+
+**Still open:** the independent security review of the design (the 2026-11-06 adversarial passes on
+this draft do not replace it), Craig's merge of this spec as approval, and
+the runtime and benchmark proofs below.
 
 [Independent Next-only review](18-security-review.md) records concrete trust/fencing/provider
 requirements and a future adversarial test map; approval remains pending its unresolved evidence.
@@ -374,13 +760,18 @@ existing/passing claims. Full proposed black-box cases are in `acceptance/platfo
 
 | Rules/changes | Test | Where |
 |---|---|---|
+| C9 (seed) | `core_metadata::loader::tests::api_calls_seed_has_a_null_default_and_no_tier_values`; `kn_core::quota::it::migrate_removes_only_unchanged_api_call_tier_values`; `::second_migrate_keeps_a_kept_row_set_back_to_a_seed_literal`; `::removal_broadcasts_and_reruns_clean`; slice 06's seed cases, updated in that PR | kn-core |
+| C9,C10,C11 | `rate-limits.spec.ts › every budget defaults to unlimited and an unset budget neither limits nor reports`; `› definitions reject invalid policy/CIDR/share inputs atomically`; `it::unlimited_path_makes_no_admission_call_or_context`; `it::migrate_and_serve_need_no_clock_provider`; `it::finite_limit_on_one_tenant_leaves_another_and_readiness_open`; `it::unknown_limit_value_is_503_not_unlimited`; `it::installed_authority_creates_one_context_at_startup`; `it::install_on_a_live_deployment_needs_no_edge_restart`; `it::no_context_is_503_and_never_a_third_call`; `it::lost_context_recovers_without_restart`; `it::lost_create_reply_returns_the_same_context`; `it::install_is_idempotent_and_needs_the_provider`; `it::install_refuses_lost_history`; `it::install_ignores_the_setting_as_history`; `it::lost_ledger_tables_leave_the_marker_and_refuse_install`; `it::install_reasserts_a_false_setting`; `it::false_setting_stops_new_contexts_only`; `it::check_writes_nothing`; `it::check_lists_finite_values_as_closing_with_no_authority`; `it::check_lists_stored_nulls_and_warns_on_an_inert_share`; `it::clear_needs_only_the_database_and_broadcasts`; `it::clear_exits_1_after_committing_when_a_narrower_value_wins`; `it::clear_tier_covers_a_tier_in_one_run`; `it::clear_refuses_a_scope_the_key_lacks`; `it::stale_null_ends_within_the_reload_bound` | Next HTTP; Edge integration |
 | R1,R7,C1,C8 | `rate-limits.spec.ts › finite tenant rate returns429 with coherent headers and another tenant remains usable`; `› zero blocks while null is unlimited and target settings can recover it` | Next platform HTTP |
+| R1,C2 | `it::anonymous_tenant_view_spends_no_tenant_budget_even_at_zero`; `it::tenant_null_overrides_finite_platform`; `it::edge_and_core_resolve_one_effective_limit` | Edge integration |
 | R2,C2 | `› one verified user cannot consume the tenant by rejected hammering`; `it::jwt_pat_same_uuid_and_atomic_two_budget_commit` | Next HTTP; Edge unit with fake monotonic clock |
 | R3,C7 | `› public IP policies choose the longest canonical prefix without sibling or tenant multiplication`; `it::encoded_paths_and_trusted_proxy_chain`; `it::ip_other_prefix_and_other_ip` | Next HTTP; Edge integration |
-| R4,C3 | `› trusted-network exemption skips rate budgets but never authentication`; `it::ipv4_mapped_v6_cidr_and_untrusted_forwarding_do_not_exempt`; `› definitions reject invalid policy/CIDR/share inputs atomically` | Next HTTP; Edge unit |
+| R4,C3 | `› trusted-network exemption skips rate budgets but never authentication`; `it::ipv4_mapped_v6_cidr_and_untrusted_forwarding_do_not_exempt`; `it::exempt_address_keeps_pat_ip_and_drops_generic_ip_in_one_bundle`; `it::core_recomputes_exemption_from_the_trusted_address`; `› definitions reject invalid policy/CIDR/share inputs atomically` | Next HTTP; Edge unit |
 | R5,C4 | `› sign-in GETs have their own IP budget while password POST keeps its ordinary response`; `it::issuer_host_and_path_share_one_normalized_login_budget` | Next HTTP; Edge/identity integration |
+| C12 | kn-identity `audit::admission::tests::refuses_before_any_sql_or_core_call` (slice 11, unchanged); `it::post_only_issuer_rule_counts_attempts_not_pages`; `it::rule_methods_overlap_is_refused`; `it::a_method_miss_falls_through_to_a_shorter_prefix`; `it::ipv6_counts_by_its_64_on_every_ip_key`; `it::preauth_runs_before_learn_and_preflight_skips_it` | kn-identity unit; Edge/identity integration |
+| C13 | `› PAT guesses spend the address's lookup budget only when one is set`; `it::cached_pat_spends_nothing_and_cold_pat_spends_once`; `it::a_refusal_without_a_lookup_spends_nothing`; `it::concurrent_cold_requests_spend_once`; `it::exhausted_pat_budget_makes_no_core_lookup`; `it::deny_memo_holds_only_long_waits_and_clears_on_policy_change`; `it::pat_and_login_keys_never_share_a_bundle` | Next HTTP; Edge unit |
 | R6,C1,C6 | `it::rejected_hammering_does_not_extend_gcra_wait`; `it::retry_after_rounding_and_zero_no_infinite_header`; HTTP429 envelope/header checks | Edge virtual-clock unit; Next HTTP |
-| R7,C3 | `› definitions are runtime settings with protected quota and burst controls`; existing06 tier/target override cases; `it::all_replicas_apply_new_policy_epoch_without_fresh_burst` | Next HTTP; Edge integration |
+| R7,C3 | `› definitions are runtime settings with protected quota and burst controls`; existing06 target override cases; `it::all_replicas_apply_new_policy_epoch_without_fresh_burst`; `it::finite_null_finite_keeps_debt`; `it::first_limit_on_a_cold_key_starts_full`; `it::epoch_change_is_detected_with_no_finite_traffic`; `it::tenant_admin_cannot_write_share_or_burst` | Next HTTP; Edge integration |
 | R8,C8 | `it::only_forwarded_api_work_counts_once_even_upstream_error`; existing `usage::tests` UTC rollover/batches/drop tests; `› zero blocks while null is unlimited and target settings can recover it` | Edge unit; Next HTTP |
 | R9,C5 | `it::three_edges_match_central_gcra_within_ten_percent`; `it::random_ingress_cold_one_shot_b1`; `it::complementary_hot_pairs_do_not_strand_capacity`; `it::partition_and_restart_preserve_committed_debt`; `it::quota_result_never_reopens_authz14` | real Core/PostgreSQL + three production Edge processes, both topologies |
 | C5,C7 | `it::same_id_ambiguous_commit_debits_once`; `it::expired_context_gc_replay_cannot_debit`; `it::late_reply_pause_never_forwards`; `it::clock_epoch_unknown_history_closes`; `it::policy_revision_race_preserves_debt`; `it::ledger_capacity_never_evicts_debt`; `it::maximum_rate_and_full_cardinality` | real durable-ledger integration + exact deterministic model |
@@ -392,7 +783,7 @@ spike's central-GCRA oracle and fixed offered workload, three Edge processes wit
 demand shift (configuration/authz14 closure remains authoritative), Core/DB partitions, full recovery and measured ledger/receipt/in-flight cardinality at the configured limit.
 Record every60s post-warmup window, require offered underload not needlessly rejected beyond
 10% and accepted counts within±10% of the central oracle, subject ONLY to the explicitly
-approved unknown-clock lower-throughput exception and exact event/window accounting above. Record short transient windows
+approved unknown-clock and no-context (§5, P5) lower-throughput exceptions and exact event/window accounting above. Record short transient windows
 separately: never hide overspend in a long average or extend bounds after a failure. Virtual
 clock tests prove no lockout/debt loss exactly; genuine multi-process runs prove the actual
 transport. Tighten/revise the design through review if those tests fail; no retries, skipped
@@ -402,13 +793,41 @@ A final candidate must run public HTTP cases and real multi-replica fault scenar
 and all-in-one topologies, with exact candidate provenance (39) and zero selected skips.
 Draft/extracted tests have not run live.14 acceptance remains a separate required gate.
 
+The compose stacks run stock PostgreSQL, which has no provider, so every finite case answers `503`
+there. Finite acceptance therefore needs a stack with the provider and a fixture that runs `kn
+rate-admission install`: a Phase 2 overlay with a provider-enabled PostgreSQL image pinned in the
+candidate, and an install step in the fixtures, both delivered with this slice. Unlimited cases run
+on the stock stack too, and prove it needs neither. Compose's dev stack stays stock.
+
 ## 7. Contracts touched
 
 Protocol-first follow-up after approval (this draft does not change runtime contracts):
 
 - `packages/system-modules/kn-edge/platform/setting-definitions.json`, identity-owned login
   definition in `kn-identity` package; strict schemas for structured IP policies and timing
-  validation, defaults as above, matching Core vendored and service copies.
+  validation, defaults as above, matching Core vendored and service copies. The seed change is its
+  own kn-core PR (Seed change in kn-core).
+- `kn rate-admission check|install|clear`: operator commands, kn-core's runners embedded by `kn` as
+  its other operator commands are, reading `DATABASE_*` only. `check` is read-only. It exits `0` only
+  when the ledger schema, clock provider, installed authority and a true `authority-installed` would
+  serve a finite path, and exits `1` on any of them failing. It also lists stored finite budget values,
+  stored tier and tenant `null`s, a finite share with no finite `D` and tombstone use at 80 %. None of
+  these listings changes the exit code. `install` is the step in Installing the rate authority.
+  `clear <key> [--tenant <id> | --tier <code>]` writes `null` (`[]` for the rule list) at that scope,
+  platform by default. It refuses any key that is not a budget, and a scope the key does not have
+  (`--tier` fits only `quota.api-calls-per-day`; `--tenant` also `user-share`), exiting `2` with
+  nothing written. Otherwise the write commits, then `clear` exits `1` if a narrower finite value is
+  still in force, naming each. A stored `null` does not count, so a rerun of a finished clear exits `0`. `clear` and `install` are one-shot operator
+  infrastructure like `migrate`: a platform or tier value goes through a `PlatformTx` labelled
+  `rate-admission-operator`, a tenant value through that tenant's `TenantTx`. Either way the write
+  has `NULL` audit stamps, `change_source` `SYSTEM` and one `security` log line (slice 06 C8), and
+  enqueues its `ConfigChanged` through the outbox in the same transaction. This is a new labelled
+  path under rule 4, for the security review. No actor is recorded: the caller is whoever holds the
+  database credential, and the log line says so. That is the same trust as `migrate`.
+- A new `x-kn-check`, `rate-limit-rules`, in the closed `CHECKS` list (kn-core
+  `core-settings/src/value.rs`) and kn-protocol's definition schema, for what JSON Schema
+  cannot say: burst≤requestsPerMinute, and no method in two rules of one surface and prefix. It fails
+  the whole write.
 - Error catalog:429 `RATE_LIMIT_EXCEEDED`;503 `RATE_LIMIT_UNAVAILABLE`; OpenAPI shared error
   responses document finite Retry-After/approximate X-RateLimit-* and zero-budget omission.
 - New versioned **private** internal admission/context contracts described above; strict closed
@@ -416,8 +835,8 @@ Protocol-first follow-up after approval (this draft does not change runtime cont
   ledger/receipt tables, target-tenant RLS and separate global infrastructure storage. No public
   inspection/reset route, raw SQL executor, caller-supplied rates or arbitrary ledger-key API.
   Exact endpoint names and schemas must be published in kn-protocol and reviewed before Rust.
-- Existing `openapi/internal/quotas.yaml` remains delta-once/advisory. A D1 strict-cap decision
-  must revise it explicitly; do not retry it into a supposed exact admission counter.
+- Existing `openapi/internal/quotas.yaml` remains delta-once/advisory (§5, D1). Do not retry it into a
+  supposed exact admission counter.
 - Existing Kn-Assertion/principal/tenant Cedar contracts stay authoritative. No caller-supplied
   IP exemption or identity boolean is added. Public route classification uses the existing
   route registry and reserved API prefix contract (13), with no service hardcoded route list.
@@ -425,7 +844,15 @@ Protocol-first follow-up after approval (this draft does not change runtime cont
 ## 8. Docs to update
 
 `ROADMAP.md` and the inventory still describe NATS synchronization, which this draft rejects; they
-change when this spec is approved.
+change when this spec is approved. So do these rows, which this draft contradicts and does not edit:
+p1/04 Appendix A (`user-share` P T 0.9, the six `ip-path-budgets` entries, login page 60 with
+`0 = off`), p2/11's Boundary with slice 18, its C14 "Replaceable by slice 18" and its build note
+(no replacement), p2/01's Ordering with rate limits and its slice 18 dependency line (a lookup, not a
+refusal), p1/09a's "per-IP sign-in limit is Phase 2" (now opt-in), p1/02's extension rule (the
+`install` step), p1/10's PAT ordering note, and `specs/p2/README.md`'s "Before rate limits (18)"
+staging note. Slice 06's rows change with the seed PR. kn-edge's docs state the strict reader beside the
+ordinary fallback. A new runbook covers `kn rate-admission`, sizing the PAT budget and tombstone
+reclamation by credential rotation.
 
 Edge authorization/operations and settings docs: actual scope/order, trust, bounded Core availability/clock
 rules, capacity, approximate headers and measurement evidence; identity sign-in protection
@@ -437,7 +864,12 @@ this draft. Later implementer must be a different session because this extractor
 
 ## Clock source audit (2026-11-03)
 
-See [the clock source/recovery contract](18-clock-source-contract.md) and its exact executable diagnostic. The proposed active max-of-Core-observers clock is rejected even with perfect clocks; its restricted frozen-debt proof is recovery-only and unapproved. A fixed-origin DB-host provider remains a candidate, not approval of a mandatory custom PostgreSQL artifact or loss of supported15+ deployment jobs. Compatibility/installation, active-provider feasibility and independent security review remain OPEN; no runtime/benchmark proof or product D1–D3 approval is recorded. Existing workload, debt-preservation and clock-closure oracles remain unchanged.
+**Amended 2026-11-06 (spec §5, P4).** Craig accepted that limits need the clock provider, for Phase 2:
+a deployment without it runs unlimited and cannot use any limit. That closes the compatibility
+question for finite admission only; PostgreSQL 15+ stays enough for everything else. The measured
+evidence below is still required.
+
+See [the clock source/recovery contract](18-clock-source-contract.md) and its exact executable diagnostic. The proposed active max-of-Core-observers clock is rejected even with perfect clocks; its restricted frozen-debt proof is recovery-only and unapproved. A fixed-origin DB-host provider remains a candidate, not approval of a mandatory custom PostgreSQL artifact or loss of supported15+ deployment jobs. Installation, active-provider feasibility and independent security review remain OPEN; no runtime/benchmark proof is recorded. Existing workload, debt-preservation and clock-closure oracles remain unchanged.
 
 
 The [provider feasibility comparison](18-clock-feasibility-comparison.md) retains stock-PG
@@ -445,5 +877,4 @@ captured-wall calibration, native DB-host ABI and an explicit private fixed-orig
 service as UNSELECTED alternatives. Conditional engineering review does not close full active
 security/runtime proof. A distinct non-extractor implementer must measure the actual Rust/PG
 hot-key durable path and any provider hop against unchanged oracles BEFORE a custom PostgreSQL
-artifact is presented as an operations answer. No D1–D3 approval or deployment constraint is
-introduced here.
+artifact is presented as an operations answer. The only deployment constraint is P4's, on finite admission.

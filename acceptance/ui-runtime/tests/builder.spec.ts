@@ -1,0 +1,210 @@
+/** Draft P2/35: the setup bundle's view builder, driven as an admin. No mocked replies. */
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { forSlice } from '../support/slices';
+import { api, attributes, definition, expect, heading, resource, signIn, test, type Json } from '../support/runtime';
+import { Owned, key, makeRecord, makeView, rowsOf, manifest, shellPath, update } from '../support/routing';
+
+const editor = (name: string) => shellPath(`/views/${encodeURIComponent(name)}/edit`);
+const open = async (page: Page, name: string) => {
+  await signIn(page);
+  await page.goto(editor(name));
+  await expect(page.getByTestId('builder-canvas')).toBeVisible();
+};
+const addFromPalette = async (page: Page, label: string) => {
+  await page.getByTestId('builder-palette').getByRole('searchbox').fill(label);
+  await page.getByTestId('builder-palette').getByRole('button', { name: label, exact: true }).click();
+};
+const save = async (page: Page) => {
+  await page.getByTestId('builder-save').click();
+  await expect(page.getByTestId('builder-save')).toBeDisabled();
+};
+const stored = async (request: Parameters<typeof api>[0], id: string): Promise<Json> => attributes((await api(request, 'GET', `/api/ui-views/${id}`)).body);
+
+test.describe('P2.35 view builder', forSlice('p2/35'), () => {
+  let owned: Owned;
+  test.beforeEach(({ request }) => { owned = new Owned(request); });
+  test.afterEach(async () => { await owned.drop(); });
+
+  test('an admin creates a view and deep links to it', async ({ page, request }) => {
+    const name = key();
+    await signIn(page);
+    await page.goto(shellPath('/views'));
+    await page.getByRole('link', { name: 'New' }).click();
+    await page.getByLabel('Display name').fill('Built page');
+    await page.getByLabel('Name').fill(name);
+    await page.getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByTestId('builder-canvas')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${name.replace('.', '\\.')}/edit$`));
+    const found = await api(request, 'GET', `/api/ui-views?filter[name][eq]=${encodeURIComponent(name)}`);
+    const row = (found.body.data as { id: string }[])[0];
+    owned.add('ui-views', row.id);
+    expect(attributes({ data: row }).published).toBe(false);
+    await page.reload();
+    await expect(page.getByTestId('builder-canvas')).toBeVisible();
+  });
+
+  test('palette and inspector come from the catalog', async ({ page, request }) => {
+    const view = await makeView(request, owned, definition([]));
+    await open(page, view.name);
+    await addFromPalette(page, 'Section');
+    await expect(page.getByTestId('builder-canvas').getByRole('group').first()).toBeVisible();
+    await expect(page.getByTestId('builder-inspector').getByLabel('Title')).toBeVisible();
+  });
+
+  test('a binding and an action round trip through save', async ({ page, request }) => {
+    const view = await makeView(request, owned);
+    await open(page, view.name);
+    await page.getByTestId('builder-node-heading').click();
+    const inspector = page.getByTestId('builder-inspector');
+    await inspector.getByRole('button', { name: 'Bind Title' }).click();
+    await inspector.getByLabel('Binding kind').selectOption('$route');
+    await inspector.getByLabel('Route parameter').fill('view');
+    await save(page);
+    const nodes = (await stored(request, view.id)).definition as { nodes: { props: Json }[] };
+    expect(nodes.nodes[0].props.title).toEqual({ $route: 'view' });
+  });
+
+  test('server diagnostics select the node and block publish', async ({ page, request }) => {
+    const bad = definition([{ ...heading(), props: { title: { $route: 'missing' } } }]);
+    const view = await makeView(request, owned, bad, { published: false });
+    const checks: string[] = [];
+    page.on('request', req => { if (req.url().endsWith('/api/ui-view-validations')) checks.push(req.method()); });
+    await open(page, view.name);
+    const diagnostics = page.getByTestId('builder-diagnostics');
+    await expect(diagnostics.getByRole('button').first()).toBeVisible();
+    await expect(page.getByTestId('builder-publish')).toBeDisabled();
+    await diagnostics.getByRole('button').first().click();
+    await expect(page.getByTestId('builder-node-heading')).toHaveAttribute('aria-selected', 'true');
+    expect(checks).toContain('POST');
+  });
+
+  test('undo and the unsaved guard', async ({ page, request }) => {
+    const view = await makeView(request, owned);
+    await open(page, view.name);
+    await addFromPalette(page, 'Section');
+    await expect(page).toHaveTitle(/\*/);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(page.getByTestId('builder-canvas').getByRole('group')).toHaveCount(1);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.getByRole('link', { name: 'Views' }).click();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Stay' }).click();
+    await expect(page.getByTestId('builder-canvas')).toBeVisible();
+  });
+
+  test('a stale save never overwrites', async ({ page, request }) => {
+    const view = await makeView(request, owned);
+    await open(page, view.name);
+    await addFromPalette(page, 'Section');
+    expect((await update(request, 'ui-views', view.id, { displayName: 'Changed elsewhere' })).status).toBe(200);
+    await page.getByTestId('builder-save').click();
+    await expect(page.getByTestId('record-conflict-dialog')).toBeVisible();
+    expect((await stored(request, view.id)).displayName).toBe('Changed elsewhere');
+    expect(JSON.stringify((await stored(request, view.id)).definition)).not.toContain('kn.section');
+  });
+
+  test('publish is one write and offers the page', async ({ page, request }) => {
+    const view = await makeView(request, owned, definition(), { published: false });
+    await open(page, view.name);
+    await addFromPalette(page, 'Section');
+    const writes: string[] = [];
+    page.on('request', req => { if (req.url().includes('/api/ui-views/')) writes.push(req.method()); });
+    await page.getByTestId('builder-publish').click();
+    await expect(page.getByRole('link', { name: 'Open' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Add a route' })).toBeVisible();
+    expect(writes.filter(method => method !== 'GET')).toEqual(['PATCH']);
+    const saved = await stored(request, view.id);
+    expect(saved.published).toBe(true);
+    expect(JSON.stringify(saved.definition)).toContain('kn.section');
+  });
+
+  test('preview shows real data and runs no mutation', async ({ page, request }) => {
+    const { collection } = await makeRecord(request, owned);
+    const listing = { kind: 'component', id: 'list', type: 'kn.record-list', componentVersion: '1.0.0', props: { collection }, slots: {}, events: {} };
+    const view = await makeView(request, owned, definition([listing]));
+    await open(page, view.name);
+    const mutations: string[] = [];
+    page.on('request', req => { if (!['GET', 'HEAD'].includes(req.method()) && !req.url().endsWith('/api/ui-view-validations')) mutations.push(req.url()); });
+    await page.getByTestId('builder-preview').click();
+    await expect(page.getByText('Acceptance subject')).toBeVisible();
+    expect(mutations).toEqual([]);
+  });
+
+  test('a record page starts from the generated view and is assigned', async ({ page, request }) => {
+    const { collection, collectionId } = await makeRecord(request, owned);
+    await signIn(page);
+    await page.goto(shellPath(`/collections/${collectionId}`));
+    await page.getByRole('link', { name: 'Record page' }).click();
+    await expect(page.getByTestId('builder-canvas')).toContainText('Subject');
+    await page.getByTestId('builder-publish').click();
+    await page.getByRole('button', { name: 'Assign' }).click();
+    await expect(page.getByRole('status')).toBeVisible();
+    const assigned = rowsOf(await manifest(request), 'ui-slot-assignments').find(row => row.collection === collection);
+    expect(assigned).toMatchObject({ slot: 'detail.page' });
+    const slots = await api(request, 'GET', `/api/ui-slot-assignments?filter[name][eq]=${encodeURIComponent(String(assigned?.name))}`);
+    const row = (slots.body.data as { id: string }[])[0];
+    const ref = String((attributes({ data: row }).target as Json).ref);
+    const views = await api(request, 'GET', `/api/ui-views?filter[name][eq]=${encodeURIComponent(ref)}`);
+    owned.add('ui-views', (views.body.data as { id: string }[])[0].id);
+    owned.add('ui-slot-assignments', row.id);
+  });
+
+  test('history restores as a new version', async ({ page, request }) => {
+    const view = await makeView(request, owned, definition([heading('Original')]));
+    expect((await update(request, 'ui-views', view.id, { definition: definition([heading('Changed')]) })).status).toBe(200);
+    await open(page, view.name);
+    await page.getByTestId('builder-history').click();
+    await page.getByRole('button', { name: 'Revert' }).last().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Revert' }).click();
+    await expect(page.getByTestId('builder-canvas')).toContainText('Original');
+    expect(JSON.stringify((await stored(request, view.id)).definition)).toContain('Original');
+  });
+
+  test('the builder works by keyboard and passes axe', async ({ page, request }) => {
+    const view = await makeView(request, owned, definition([heading('One'), { ...heading('Two'), id: 'second' }]));
+    await open(page, view.name);
+    const axe = await new AxeBuilder({ page }).analyze();
+    expect(axe.violations.filter(item => ['serious', 'critical'].includes(item.impact ?? ''))).toEqual([]);
+    await page.getByTestId('builder-node-second').focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Move up' }).press('Enter');
+    await page.getByTestId('builder-node-second').focus();
+    await page.keyboard.press('Delete');
+    await expect(page.getByTestId('builder-node-second')).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(page.getByTestId('builder-save')).toBeDisabled();
+    const saved = (await stored(request, view.id)).definition as { nodes: Json[] };
+    expect(saved.nodes.map(item => item.id)).toEqual(['heading']);
+  });
+
+  test('the builder edits a setup view and its own view', async ({ page, request }) => {
+    await signIn(page);
+    for (const name of ['core.routes', 'core.views.edit']) {
+      const found = await api(request, 'GET', `/api/ui-views?filter[name][eq]=${encodeURIComponent(name)}`);
+      const row = (found.body.data as { id: string }[])[0];
+      const before = attributes({ data: row }).definition;
+      await page.goto(editor(name));
+      await expect(page.getByTestId('builder-canvas')).toBeVisible();
+      try {
+        await addFromPalette(page, 'Section');
+        await save(page);
+        expect(JSON.stringify((await stored(request, row.id)).definition)).toContain('kn.section');
+      } finally {
+        expect((await update(request, 'ui-views', row.id, { definition: before })).status).toBe(200);
+      }
+    }
+  });
+
+  test('a member reaches no builder and loads no builder code', async ({ page, request }) => {
+    const view = await makeView(request, owned);
+    const urls: string[] = [];
+    page.on('request', req => urls.push(new URL(req.url()).pathname));
+    await signIn(page, true);
+    await page.goto(editor(view.name));
+    await expect(page.getByTestId('not-found-page')).toBeVisible();
+    await expect(page.getByTestId('builder-canvas')).toHaveCount(0);
+    expect(urls.filter(url => url.includes('/ui/setup/'))).toEqual([]);
+    expect(resource((await api(request, 'GET', `/api/ui-views/${view.id}`)).body).id).toBe(view.id);
+  });
+});
