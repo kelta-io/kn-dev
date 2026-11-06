@@ -5,6 +5,15 @@ security approval, implementation approval or a runtime pass**. Reviewed live dr
 4450ed1 and current Next SDK/Core/Edge seams only; no Java/reference source read. Approved
 synchronous two-call direction and unknown-clock conservative drain remain settled.
 
+**Amended 2026-11-06 by Craig's limits decision.** This review predates it. Its requirements stand
+on finite paths; an unlimited path uses none of them. The spec's changes that this review did not
+see, and that the 2026-11-06 adversarial passes on the draft examined (they do not replace the
+independent security review, which stays open, spec §5): background context creation with no
+readiness gate and in-process incarnation re-mint (a new incarnation, never a resurrection, so the
+tombstone rule below stands), `LocalAdmission` kept with no Core-backed provider, the `pat-ip` key,
+strict limit readers, `kn rate-admission` and the sign-in residual. "Preserve original eight Playwright cases" is now ten: the eight, with their finite
+fixtures updated, plus two new ones.
+
 ## Clarifications required by this review (normative draft contract)
 
 ### Trust, context ownership and reply correlation
@@ -116,7 +125,7 @@ The proposed global caps encode up to64GiB receipts (2^26×1024 bytes),32GiB led
 replication and transient overhead**. They are storage ceilings, not RAM estimates, reservations
 or a deployment capacity proof. One context can propose4097 realms×4096 slots, slightly over
 16GiB receipt payload; four fully saturated contexts exceed the global receipt cap. Full
-cardinality must include live plus retained/debt/shadow heads, churn across tenant realms,
+cardinality must include live plus retained/debt heads, churn across tenant realms,
 all context/GC lifecycle states and cap-allocation contention. The4097 realm/context bound
 cannot assume cumulative tenant churn equals simultaneous active keys; retain fences safely
 and benchmark the specified lifecycle. Admission at a cap still returns bounded503 but cannot
@@ -141,6 +150,9 @@ Do not add these prose IDs to an implemented manifest or count them as discovere
 The release gate must still fail for unimplemented18 if18 is selected.
 
 ## Product decisions to consolidate after the artifact is reviewed
+
+As of 2026-11-03. Craig closed all of these on 2026-11-06: spec §5 holds the decisions, and tier
+values and the `1–300` protected tier override went with D2.
 
 D1 recommendation: nominal continuous rate with advisory UTC-day usage as approved06; a
 strict midnight reset hard cap requires a separate reservation/idempotency contract.
@@ -171,4 +183,9 @@ follow-up. These counts describe discovery, not passing runtime executions.
 
 ## Clock source audit (2026-11-03)
 
-See [the clock source/recovery contract](18-clock-source-contract.md) and its exact executable diagnostic. The proposed active max-of-Core-observers clock is rejected even with perfect clocks; its restricted frozen-debt proof is recovery-only and unapproved. A fixed-origin DB-host provider remains a candidate, not approval of a mandatory custom PostgreSQL artifact or loss of supported15+ deployment jobs. Compatibility/installation, active-provider feasibility and independent security review remain OPEN; no runtime/benchmark proof or product D1–D3 approval is recorded. Existing workload, debt-preservation and clock-closure oracles remain unchanged.
+**Amended 2026-11-06 (spec §5, P4).** Craig accepted that limits need the clock provider, for Phase 2:
+a deployment without it runs unlimited and cannot use any limit. That closes the compatibility
+question for finite admission only; PostgreSQL 15+ stays enough for everything else. The measured
+evidence below is still required.
+
+See [the clock source/recovery contract](18-clock-source-contract.md) and its exact executable diagnostic. The proposed active max-of-Core-observers clock is rejected even with perfect clocks; its restricted frozen-debt proof is recovery-only and unapproved. A fixed-origin DB-host provider remains a candidate, not approval of a mandatory custom PostgreSQL artifact or loss of supported15+ deployment jobs. Installation, active-provider feasibility and independent security review remain OPEN; no runtime/benchmark proof is recorded. Existing workload, debt-preservation and clock-closure oracles remain unchanged.

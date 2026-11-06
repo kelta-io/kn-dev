@@ -322,7 +322,6 @@ same rows in-process.
 | File | Kind | Spec rows (§6) |
 |---|---|---|
 | `provisioning.sh` | bash + curl + jq + psql, sources `lib.sh` | R3, R4, C1, C7, C8, C17, C26 |
-
 | Case | Rows | Also waits |
 |---|---|---|
 | `a created tenant is ACTIVE with its data schema name` | R3, C7 | |
@@ -369,7 +368,6 @@ and reconcile tests check the same rules in-process (slice 07's build, kelta-io/
 |---|---|---|
 | `user-tables.sh` | bash + curl + jq + psql, sources `lib.sh` | R14, R16, R17, C1, C3–C6, C17 (Storage contract) |
 | `reconcile.sh` | bash + curl + jq + psql + `MIGRATE_CMD`, sources `lib.sh` | R24, R25, C21 (Reconcile contract) |
-
 | Case | Rows |
 |---|---|
 | `user-tables.sh › data schema is t_ and the tenant id` | C3 |
@@ -712,7 +710,6 @@ sender, the homelab front (kn-dev spec p1/12 §4); kn-edge's framing tests cover
 | File | Kind | Spec rows (§6) |
 |---|---|---|
 | `edge-lifecycle.sh` | bash + curl + docker compose | R18, R20, C19, C20 |
-
 | Case | Rows | Group (`CASES`) and stack |
 |---|---|---|
 | `readiness stays 503 while core is down at start` | R18, R20, C19 | `lifecycle`: a split stack (kn-edge, kn-core and NATS as separate services) |
@@ -974,10 +971,13 @@ separately by `acceptance/authz/tests/runtime-faults.spec.ts`. No live P2/14 pas
 
 ## Proposed P2/18 rate limits (draft, no live pass)
 
-`tests/rate-limits.spec.ts` adds eight Next-only executable requirements, tagged `@p2-18`.
+`tests/rate-limits.spec.ts` adds ten Next-only executable requirements, tagged `@p2-18`.
 The draft [slice18 spec](../../specs/p2/18-rate-limits.md) records the reference jobs,
 Next spike findings, proposed settings/behavior, product decisions and full unit/integration
-map. Craig's approval and independent security review are required before implementation.
+map. Every budget defaults to unlimited (Craig, 2026-11-06), so each finite case sets its own
+limit and restores it. The default-unlimited case's read of `quota.api-calls-per-day` needs the
+spec's kn-core seed change. Craig's approval and independent security review are required before
+implementation.
 Only typecheck/discovery has run; no live rate or fleet accuracy result is claimed.
 
 Run on a disposable stack, one suite at a time, with existing platform/tenant A/member/tenant B
