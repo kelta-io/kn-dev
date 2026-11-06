@@ -1,7 +1,7 @@
 /**
  * P2.11 — the security audit log: the `event-types` catalog, the audit events kn-identity, kn-core
  * and kn-edge record, the `audit-events` log collection and the platform log (spec:
- * kn-dev/specs/p2/11-security-audit-log.md; §2 R1–R6, §3 C1, C2, C5, C6, C8, Q4).
+ * kn-dev/specs/p2/11-security-audit-log.md; §2 R1–R6, §3 C1, C2, C5, C6, C8, C11, C14–C16, Q4).
  *
  * Kelta Next only. Status (2026-11-02): written with the spec; not yet run. Every case is tagged
  * `@p2-11` and skips until slice p2/11 lands (`forSlice('p2/11')`, ../support/slices.ts); then they
@@ -26,6 +26,7 @@ import {
   admin,
   call,
   claimUser,
+  createTenant,
   createUser,
   deactivateUser,
   expectError,
@@ -35,6 +36,7 @@ import {
   grantPlatformAdmin,
   isRecord,
   member,
+  mintClaimLink,
   needIssuerBase,
   ownTenantId,
   platform,
@@ -42,6 +44,7 @@ import {
   resourceOf,
   resourcesOf,
   revokePlatformAdmin,
+  setTenantStatus,
   tenantB,
   token,
   uniqueEmail,
@@ -269,21 +272,22 @@ async function newUser(request: APIRequestContext, attributes: Record<string, un
   return { id, email };
 }
 
-function slug(): string {
-  return new URL(admin.base).pathname.split('/').filter((segment) => segment !== '').at(-1) ?? '';
+function slug(client: Client = admin): string {
+  return new URL(client.base).pathname.split('/').filter((segment) => segment !== '').at(-1) ?? '';
 }
 
-/** One direct login on tenant A's issuer with a recognisable user agent. */
+/** One direct login with a recognisable user agent, on tenant A's issuer unless `at` names a slug. */
 async function directLogin(
   request: APIRequestContext,
   username: string,
   password: string,
   userAgent: string,
+  { at = slug(), headers = {} }: { at?: string; headers?: Record<string, string> } = {},
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   registerRunSecret(password);
-  const response = await request.post(`${needIssuerBase()}/${slug()}/auth/direct-login`, {
+  const response = await request.post(`${needIssuerBase()}/${at}/auth/direct-login`, {
     data: { username, password },
-    headers: { 'User-Agent': userAgent },
+    headers: { ...headers, 'User-Agent': userAgent },
     failOnStatusCode: false,
   });
   const text = await response.text();
@@ -336,6 +340,76 @@ function registerCredentialFields(value: unknown): void {
 
 function inDays(days: number): string {
   return new Date(Date.now() + days * 86_400_000).toISOString();
+}
+
+/** A password change through the issuer's JSON:API route (spec p1/09b); answers its status. */
+async function changePassword(
+  request: APIRequestContext,
+  accessToken: string,
+  attributes: { currentPassword: string; newPassword: string },
+  agent: string,
+): Promise<number> {
+  registerRunSecret(attributes.newPassword);
+  const response = await request.post(`${needIssuerBase()}/${slug()}/auth/password/change`, {
+    data: JSON.stringify({ data: { type: 'password-changes', attributes } }),
+    headers: {
+      Accept: 'application/vnd.api+json',
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/vnd.api+json',
+      'User-Agent': agent,
+    },
+    failOnStatusCode: false,
+    maxRedirects: 0,
+  });
+  return response.status();
+}
+
+/** A user of `client`'s tenant, on Standard User, with the password its claim link set. */
+async function claimedUserOf(
+  playwright: PlaywrightWorkerArgs['playwright'],
+  request: APIRequestContext,
+  client: Client,
+): Promise<{ id: string; email: string; password: string }> {
+  const email = uniqueEmail('acc-p211');
+  const made = await call(request, client, 'POST', '/api/users', {
+    data: {
+      type: 'users',
+      attributes: { email },
+      relationships: { profileId: { data: { type: 'profiles', id: await profileId(request, client, 'Standard User') } } },
+    },
+  });
+  expect(made.status, JSON.stringify(made.body)).toBe(201);
+  const id = resourceOf(made).id;
+  const claimed = await claimUser(playwright, request, client, id);
+  expect(claimed.status, 'the claim post').toBe(200);
+  return { id, email, password: claimed.password };
+}
+
+/** Deactivates a user of `client`'s tenant: users are never deleted (spec p1/06 C12). */
+async function deactivateUserOf(request: APIRequestContext, client: Client, id: string): Promise<void> {
+  const result = await call(request, client, 'PATCH', `/api/users/${id}`, {
+    data: { type: 'users', id, attributes: { status: 'INACTIVE' } },
+  });
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+}
+
+/** Waits for a row of the platform log with this event type and target id. */
+async function platformEvent(
+  request: APIRequestContext,
+  client: Client,
+  eventType: string,
+  targetId: string,
+): Promise<Resource> {
+  return waitFor(`${eventType} in the platform log`, async () => {
+    const result = await call(
+      request,
+      client,
+      'GET',
+      `/api/admin/audit-events?filter[eventType][eq]=${eventType}&filter[targetId][eq]=${targetId}`,
+    );
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    return resourcesOf(result)[0] ?? null;
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -429,6 +503,20 @@ test.describe('P2.11 sign-in events', forSlice('p2/11'), () => {
     expect(resourcesOf(history).map((e) => e.id)).toContain(event.id);
   });
 
+  test('a client-sent X-Forwarded-For is never the recorded client address', async ({ playwright, request }) => {
+    // spec R3, C16: the address comes from the signed `cip` claim. The runner must not be in
+    // `edge.trusted-proxies`, or the edge would rightly accept the header.
+    const user = await claimedUser(playwright, request);
+    const agent = userAgent();
+    const spoofed = '198.51.100.77';
+    const login = await directLogin(request, user.email, user.password, agent, { headers: { 'X-Forwarded-For': spoofed } });
+    expect(login.status).toBe(200);
+
+    const event = await eventFor(request, 'sign-in.succeeded', user.id, (e) => e.attributes.userAgent === agent);
+    expect(String(event.attributes.clientIp ?? '').length, 'the client address is recorded').toBeGreaterThan(0);
+    expect(event.attributes.clientIp).not.toBe(spoofed);
+  });
+
   test('a wrong password records sign-in.failed for the account', async ({ playwright, request }) => {
     // spec C2; sign-in.failed reason wrong-password (never coalesced)
     const user = await claimedUser(playwright, request);
@@ -489,6 +577,33 @@ test.describe('P2.11 sign-in events', forSlice('p2/11'), () => {
     expect((await directLogin(request, user.email, user.password, agent)).status).toBe(401);
     const lockedFailure = await eventFor(request, 'sign-in.failed', user.id, (e) => detailsOf(e).reason === 'locked');
     expect(lockedFailure.attributes.actorType).toBe('anonymous');
+  });
+
+  test('a password change and a refused change are recorded', async ({ playwright, request }) => {
+    // spec R6; password.change-failed (reason current-password-invalid), password.changed
+    const user = await claimedUser(playwright, request);
+    const agent = userAgent();
+    const login = await directLogin(request, user.email, user.password, agent);
+    expect(login.status).toBe(200);
+    const accessToken = String(login.body.access_token);
+    const next = `Kq7${token()}${token()}x`;
+
+    const refused = await changePassword(request, accessToken, { currentPassword: `${user.password}-wrong`, newPassword: next }, agent);
+    expect(refused).toBeGreaterThanOrEqual(400);
+    expect(refused).toBeLessThan(500);
+    const failed = await eventFor(request, 'password.change-failed', user.id);
+    expect(failed.attributes.severity).toBe('warning');
+    expect(related(failed, 'actor')).toBe(user.id);
+    expect(detailsOf(failed).reason).toBe('current-password-invalid');
+
+    expect(await changePassword(request, accessToken, { currentPassword: user.password, newPassword: next }, agent)).toBe(201);
+    const changed = await eventFor(request, 'password.changed', user.id);
+    expect(changed.attributes.category).toBe('credential');
+    expect(related(changed, 'actor')).toBe(user.id);
+    expect(detailsOf(changed)).toMatchObject({ forced: false, initial: false });
+    for (const secret of [user.password, next]) {
+      expect(JSON.stringify([failed, changed]).includes(secret), 'no password in the events').toBe(false);
+    }
   });
 
   test("a claim link's mint and redeem are recorded", async ({ playwright, request }) => {
@@ -684,16 +799,7 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
     expect(granted.status, JSON.stringify(granted.body)).toBe(201);
     const grantId = resourceOf(granted).id;
     try {
-      const event = await waitFor('platform-admin.granted in the platform log', async () => {
-        const result = await call(
-          request,
-          platformAdmin,
-          'GET',
-          `/api/admin/audit-events?filter[eventType][eq]=platform-admin.granted&filter[targetId][eq]=${user.id}`,
-        );
-        expect(result.status, JSON.stringify(result.body)).toBe(200);
-        return resourcesOf(result)[0] ?? null;
-      });
+      const event = await platformEvent(request, platformAdmin, 'platform-admin.granted', user.id);
       expect(event.type).toBe('platform-audit-events');
       expect(event.attributes.category).toBe('platform');
       expect(event.attributes.actorType).toBe('platform-admin');
@@ -707,6 +813,97 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
       expectError(await call(request, platformAdmin, 'GET', '/api/admin/audit-events?filter[actorType][eq]=user'), 400, 'INVALID_QUERY');
     } finally {
       await revokePlatformAdmin(request, platformAdmin, grantId);
+    }
+    const revoked = await platformEvent(request, platformAdmin, 'platform-admin.revoked', user.id);
+    expect(revoked.attributes.severity).toBe('warning');
+    expect(revoked.attributes.actorType).toBe('platform-admin');
+    expect(detailsOf(revoked).granteeTenantId).toBe(tenantId);
+  });
+
+  test('a tenant create and status change are in the platform log', async ({ request }) => {
+    // spec C8; tenant.created, tenant.status-changed
+    const platformAdmin = required(platform, WAITS.platform);
+    const tenant = await createTenant(request, platformAdmin);
+    const created = await platformEvent(request, platformAdmin, 'tenant.created', tenant.id);
+    expect(created.attributes.category).toBe('platform');
+    expect(created.attributes.actorType).toBe('platform-admin');
+    expect(created.attributes.actorUserId).toMatch(UUID_PATTERN);
+
+    expect((await setTenantStatus(request, platformAdmin, tenant.id, 'SUSPENDED')).status).toBe(200);
+    const changed = await platformEvent(request, platformAdmin, 'tenant.status-changed', tenant.id);
+    expect(changed.attributes.severity).toBe('warning');
+    expect(detailsOf(changed)).toMatchObject({ from: 'ACTIVE', to: 'SUSPENDED' });
+  });
+
+  test('a platform admin acting in another tenant is named only in the platform log', async ({ playwright, request }) => {
+    // spec C11, Writer → Paired platform row: the tenant's row has no id, the platform row does
+    const platformAdmin = required(platform, WAITS.platform);
+    const other = required(tenantB, WAITS.tenantB);
+    const otherTenantId = await ownTenantId(request, other);
+    const homeTenantId = await ownTenantId(request, platformAdmin);
+    expect(homeTenantId, 'the platform admin is not a tenant B user').not.toBe(otherTenantId);
+    const user = await claimedUserOf(playwright, request, other);
+    try {
+      const minted = await mintClaimLink(request, platformAdmin, user.id, otherTenantId);
+      expect(minted.status, 'mint a claim link').toBe(201);
+      const attributes = isRecord(minted.body.data) && isRecord(minted.body.data.attributes) ? minted.body.data.attributes : {};
+      registerRunSecret(new URL(String(attributes.url)).hash.replace(/^#/, ''));
+
+      const event = await waitFor('claim-link.created by the platform admin', async () => {
+        const rows = resourcesOf(await listEvents(request, { eventType: 'claim-link.created', user: user.id }, other));
+        return rows.find((row) => row.attributes.actorType === 'platform-admin') ?? null;
+      });
+      expect(related(event, 'actor')).toBeNull();
+      expect(JSON.stringify(event).includes(homeTenantId), "no id of the admin's tenant in the tenant's row").toBe(false);
+
+      const paired = await platformEvent(request, platformAdmin, 'claim-link.created', String(event.attributes.targetId));
+      expect(paired.type).toBe('platform-audit-events');
+      expect(paired.attributes.actorType).toBe('platform-admin');
+      expect(paired.attributes.actorUserId).toMatch(UUID_PATTERN);
+      expect(paired.attributes.actorTenantId).toBe(homeTenantId);
+      expect(paired.attributes.targetTenantId).toBe(otherTenantId);
+    } finally {
+      await deactivateUserOf(request, other, user.id);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Capacity
+// ---------------------------------------------------------------------------------------------
+
+/** More than any two replicas' per-address burst at the seeded defaults (spec Settings). */
+const FLOOD_ATTEMPTS = 100;
+
+test.describe('P2.11 audit capacity', forSlice('p2/11'), () => {
+  test('a sign-in flood on one tenant leaves another tenant able to sign in', async ({ playwright, request }) => {
+    // spec C14, C15: admission and lanes are per tenant. The flooded tenant is new, so no other
+    // case shares its windows or buckets. Black box only: the fault cases are integration tests.
+    const operator = required(platform, WAITS.platform);
+    const other = required(tenantB, WAITS.tenantB);
+    const flooded = await createTenant(request, operator);
+    const user = await claimedUserOf(playwright, request, other);
+    const password = () => `Kq7${token()}x`;
+    try {
+      await waitFor('the new tenant answers sign-in', async () => {
+        const probe = await directLogin(request, uniqueEmail('acc-p211-flood'), password(), userAgent(), { at: flooded.slug });
+        return probe.status === 401 ? true : null;
+      });
+
+      const flood = Promise.all(
+        Array.from({ length: FLOOD_ATTEMPTS }, async () => {
+          const attempt = await directLogin(request, uniqueEmail('acc-p211-flood'), password(), userAgent(), { at: flooded.slug });
+          return attempt.status;
+        }),
+      );
+      const signIn = await directLogin(request, user.email, user.password, userAgent(), { at: slug(other) });
+      const statuses = await flood;
+
+      expect(signIn.status, 'the other tenant signs in during the flood').toBe(200);
+      expect(statuses.filter((status) => status !== 401 && status !== 503), 'a flood answers 401 or 503 only').toEqual([]);
+      expect(statuses, 'the flood reached the admission limit').toContain(503);
+    } finally {
+      await deactivateUserOf(request, other, user.id);
     }
   });
 });
