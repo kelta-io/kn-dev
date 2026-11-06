@@ -70,8 +70,13 @@ class ProfileEditor {
     return this.page.getByRole('tab', { name });
   }
 
+  /** Saves, then waits for the editor to re-read its rows: the API shows a grant before the tab
+   * does, and an edit made on the old rows writes nothing. */
   async save(): Promise<void> {
-    await this.page.getByRole('tabpanel').getByRole('button', { name: 'Save' }).click();
+    const save = this.page.getByRole('tabpanel').getByRole('button', { name: 'Save' });
+    await save.click();
+    await expect(save).not.toHaveAttribute('aria-busy', 'true', { timeout: 30_000 });
+    await expect(save).toBeDisabled();
   }
 }
 
