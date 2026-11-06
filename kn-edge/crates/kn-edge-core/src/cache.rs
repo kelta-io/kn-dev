@@ -6,8 +6,12 @@
 //! - The caller picks each answer's lifetime: the full TTL, a shorter negative TTL, or none (a
 //!   failure is never cached).
 //! - The cache holds at most the caller's `max` entries; the oldest insert goes first.
-//! - Invalidation bumps an epoch: a fetch that started before it never inserts its answer, so a
-//!   change that lands during a call cannot be undone by that call.
+//! - Invalidation bumps an epoch and records the keys it covers: a fetch that started before it
+//!   never inserts an answer for a covered key, so a change that lands during a call cannot be
+//!   undone by that call, and a caller that decides under [`TtlCache::with_epoch`] never decides
+//!   on one. Other keys are not affected: a burst of drops for one
+//!   tenant does not cancel another tenant's requests. An answer older than the record reaches
+//!   counts as covered.
 //!
 //! Time is `tokio::time::Instant`, so tests can pause and advance it.
 
@@ -22,6 +26,14 @@ use tokio::time::Instant;
 
 type Flight<V, E> = Shared<BoxFuture<'static, Result<V, E>>>;
 
+/// The keys one invalidation covers.
+type Covers<K> = Box<dyn Fn(&K) -> bool + Send>;
+
+/// The invalidations kept: about nine new tenants' bundles of grants landing during one call. An
+/// answer older than the oldest is refused, which costs a retry and never lets a covered answer
+/// through.
+const INVALIDATIONS_KEPT: usize = 256;
+
 struct Entry<V, E> {
     value: Result<V, E>,
     until: Instant,
@@ -33,7 +45,25 @@ struct Inner<K, V, E> {
     order: VecDeque<(K, u64)>,
     flights: HashMap<K, (u64, Flight<V, E>)>,
     epoch: u64,
+    /// The epoch each kept [`Self::remove_where`] produced, oldest first.
+    invalidations: VecDeque<(u64, Covers<K>)>,
+    /// Answers from before this epoch are covered, whatever their key.
+    floor: u64,
     seq: u64,
+}
+
+impl<K, V, E> Inner<K, V, E> {
+    /// Whether an answer for `key` from `epoch` is still good: no invalidation since covers it.
+    fn current(&self, key: &K, epoch: u64) -> bool {
+        epoch != u64::MAX
+            && epoch >= self.floor
+            && !self
+                .invalidations
+                .iter()
+                .rev()
+                .take_while(|(at, _)| *at > epoch)
+                .any(|(_, covers)| covers(key))
+    }
 }
 
 /// The cache. `E` is the error type of a fetch; an error is cached only when the caller gives
@@ -56,6 +86,8 @@ impl<K, V, E> Default for TtlCache<K, V, E> {
                 order: VecDeque::new(),
                 flights: HashMap::new(),
                 epoch: 0,
+                invalidations: VecDeque::new(),
+                floor: 0,
                 seq: 0,
             }),
         }
@@ -108,7 +140,7 @@ where
             }
             let epoch = inner.epoch;
             match inner.flights.get(&key) {
-                Some((started, flight)) if *started == epoch => (flight.clone(), epoch),
+                Some((started, flight)) if inner.current(&key, *started) => (flight.clone(), *started),
                 _ => {
                     let flight = fetch().shared();
                     inner.flights.insert(key.clone(), (epoch, flight.clone()));
@@ -121,7 +153,7 @@ where
         if inner.flights.get(&key).is_some_and(|(started, _)| *started == epoch) {
             inner.flights.remove(&key);
         }
-        if inner.epoch == epoch
+        if inner.current(&key, epoch)
             && !inner.entries.contains_key(&key)
             && let Some(lifetime) = ttl(&value)
             && max > 0
@@ -142,12 +174,12 @@ where
         (value, false, epoch)
     }
 
-    /// Executes only while this answer's epoch is current. The lock covers the whole
-    /// decision; an invalidation cannot race between an epoch check and policy evaluation.
-    /// Epoch exhaustion fails closed and can never wrap an old binding back into admission.
-    pub fn with_epoch<R>(&self, epoch: u64, decide: impl FnOnce() -> R) -> Option<R> {
+    /// Executes only while no invalidation since `epoch` covers `key`. The lock covers the whole
+    /// decision; an invalidation cannot race between that check and policy evaluation. Epoch
+    /// exhaustion fails closed and can never wrap an old binding back into admission.
+    pub fn with_epoch<R>(&self, key: &K, epoch: u64, decide: impl FnOnce() -> R) -> Option<R> {
         let inner = self.lock();
-        if inner.epoch != epoch || epoch == u64::MAX {
+        if !inner.current(key, epoch) {
             return None;
         }
         Some(decide())
@@ -175,12 +207,20 @@ where
         }
     }
 
-    /// Drops every entry whose key matches `predicate`; fetches in flight do not insert.
-    pub fn remove_where(&self, predicate: impl Fn(&K) -> bool) {
+    /// Drops every entry whose key matches `predicate`; fetches in flight for those keys do not
+    /// insert, and [`Self::with_epoch`] refuses them.
+    pub fn remove_where(&self, predicate: impl Fn(&K) -> bool + Send + 'static) {
         let mut inner = self.lock();
         inner.entries.retain(|key, _| !predicate(key));
+        inner.flights.retain(|key, _| !predicate(key));
         inner.epoch = inner.epoch.saturating_add(1);
-        inner.flights.clear();
+        let epoch = inner.epoch;
+        inner.invalidations.push_back((epoch, Box::new(predicate)));
+        if inner.invalidations.len() > INVALIDATIONS_KEPT
+            && let Some((dropped, _)) = inner.invalidations.pop_front()
+        {
+            inner.floor = dropped;
+        }
     }
 
     /// Drops everything; fetches in flight do not insert.
@@ -189,6 +229,8 @@ where
         inner.entries.clear();
         inner.order.clear();
         inner.epoch = inner.epoch.saturating_add(1);
+        inner.floor = inner.epoch;
+        inner.invalidations.clear();
         inner.flights.clear();
     }
 
@@ -285,12 +327,99 @@ mod tests {
         let (_, _, epoch) = cache
             .get_or_fetch_with_epoch(1, 10, always, || Box::pin(async { Ok(7) }))
             .await;
-        assert_eq!(cache.with_epoch(epoch, || 7), Some(7));
+        assert_eq!(cache.with_epoch(&1, epoch, || 7), Some(7));
         cache.clear();
         assert!(
             cache
-                .with_epoch(epoch, || panic!("old epoch must not decide"))
+                .with_epoch(&1, epoch, || panic!("old epoch must not decide"))
                 .is_none()
         );
+    }
+
+    async fn answer_epoch(cache: &Cache, key: u32) -> u64 {
+        let (_, _, epoch) = cache
+            .get_or_fetch_with_epoch(key, 10, always, || Box::pin(async { Ok(7) }))
+            .await;
+        epoch
+    }
+
+    #[tokio::test]
+    async fn invalidation_of_another_key_leaves_a_decision_current() {
+        let cache = Cache::new();
+        let epoch = answer_epoch(&cache, 1).await;
+        for _ in 0..3 {
+            cache.remove_where(|key| *key == 2);
+        }
+        assert_eq!(cache.with_epoch(&1, epoch, || 7), Some(7));
+        cache.remove_where(|key| *key == 1);
+        assert!(
+            cache
+                .with_epoch(&1, epoch, || panic!("a covered key must not decide"))
+                .is_none()
+        );
+        // An answer fetched after the invalidation is good again.
+        let epoch = answer_epoch(&cache, 1).await;
+        assert_eq!(cache.with_epoch(&1, epoch, || 7), Some(7));
+    }
+
+    #[tokio::test]
+    async fn invalidation_during_a_fetch_blocks_only_its_own_key() {
+        for (dropped, inserted) in [(2, true), (1, false)] {
+            let cache = Arc::new(Cache::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let (running, waiting) = (cache.clone(), release.clone());
+            let fetch = tokio::spawn(async move {
+                running
+                    .get_or_fetch_with_epoch(1, 10, always, move || {
+                        Box::pin(async move {
+                            waiting.notified().await;
+                            Ok(7)
+                        })
+                    })
+                    .await
+            });
+            tokio::task::yield_now().await;
+            cache.remove_where(move |key| *key == dropped);
+            release.notify_one();
+            let (_, _, epoch) = fetch.await.unwrap();
+            assert_eq!(cache.len() == 1, inserted);
+            assert_eq!(cache.with_epoch(&1, epoch, || ()).is_some(), inserted);
+        }
+    }
+
+    /// A covering invalidation that has left the record must still refuse: the answer's age alone
+    /// does it, whatever the later invalidations cover.
+    #[tokio::test]
+    async fn an_answer_older_than_the_record_is_refused() {
+        let cache = Cache::new();
+        let epoch = answer_epoch(&cache, 1).await;
+        cache.remove_where(|key| *key == 1);
+        for _ in 0..INVALIDATIONS_KEPT {
+            cache.remove_where(|key| *key == 2);
+        }
+        assert!(cache.with_epoch(&1, epoch, || ()).is_none());
+        // Even unrelated answers of that age: refused, never decided unchecked.
+        let unrelated = Cache::new();
+        let epoch = answer_epoch(&unrelated, 1).await;
+        for _ in 0..INVALIDATIONS_KEPT {
+            unrelated.remove_where(|key| *key == 2);
+        }
+        assert!(
+            unrelated.with_epoch(&1, epoch, || ()).is_some(),
+            "the record still reaches it"
+        );
+        unrelated.remove_where(|key| *key == 2);
+        assert!(unrelated.with_epoch(&1, epoch, || ()).is_none());
+        assert!(unrelated.lock().invalidations.len() <= INVALIDATIONS_KEPT);
+    }
+
+    #[tokio::test]
+    async fn clear_covers_every_key_and_forgets_the_record() {
+        let cache = Cache::new();
+        let epoch = answer_epoch(&cache, 1).await;
+        cache.remove_where(|key| *key == 2);
+        cache.clear();
+        assert!(cache.with_epoch(&1, epoch, || ()).is_none());
+        assert!(cache.lock().invalidations.is_empty());
     }
 }

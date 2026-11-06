@@ -185,7 +185,8 @@ impl Pats {
 
     /// Step 9: a marker for `sha256` drops every tenant's entry of that hash.
     pub fn evict_hash(&self, sha256: &str) {
-        self.cache.remove_where(|(_, hash)| hash == sha256);
+        let sha256 = sha256.to_owned();
+        self.cache.remove_where(move |(_, hash)| *hash == sha256);
     }
 
     /// Drops everything.

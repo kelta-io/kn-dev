@@ -135,8 +135,8 @@ impl Principals {
         }
     }
 
-    /// Loads through the bounded principal client, then evaluates only in that binding's
-    /// current invalidation epoch. At most one refresh follows a raced invalidation; another
+    /// Loads through the bounded principal client, then evaluates only while no invalidation of
+    /// that binding landed since. At most one refresh follows a raced invalidation; another
     /// race/fetch failure denies. An old in-flight RPC answer cannot authorize even when it
     /// was correctly refused cache insertion. Status checks share the same decision barrier.
     pub async fn authorize<R>(
@@ -148,7 +148,7 @@ impl Principals {
     ) -> Result<R, EdgeError> {
         for _ in 0..2 {
             let (answer, epoch) = self.fetch_bound(tenant, user, values).await;
-            if let Some(decision) = self.cache.with_epoch(epoch, || {
+            if let Some(decision) = self.cache.with_epoch(&(tenant, user), epoch, || {
                 let principal = Self::validate(answer, tenant, user)?;
                 decide(&principal)
             }) {
@@ -160,12 +160,12 @@ impl Principals {
 
     /// Drops `user`'s entries.
     pub fn drop_user(&self, user: Uuid) {
-        self.cache.remove_where(|(_, u)| *u == user);
+        self.cache.remove_where(move |(_, u)| *u == user);
     }
 
     /// Drops `tenant`'s entries.
     pub fn drop_tenant(&self, tenant: Uuid) {
-        self.cache.remove_where(|(t, _)| *t == tenant);
+        self.cache.remove_where(move |(t, _)| *t == tenant);
     }
 
     /// Drops everything.
@@ -519,6 +519,33 @@ mod tests {
         release.notify_one();
         assert_eq!(request.await.unwrap(), Err(EdgeError::AccessDenied));
         assert_eq!(core.principal_calls(), 2, "one bounded refresh obtains the new binding");
+    }
+
+    /// Milestone p2-b8: a new tenant's bundle drops that tenant once per grant, and each drop
+    /// cancelled every tenant's decision in flight, so an unrelated request lost both attempts
+    /// (`503`). Only an invalidation of the binding itself refuses its answer.
+    #[tokio::test]
+    async fn another_bindings_invalidation_does_not_cancel_a_decision() {
+        let core = Arc::new(FakeCore::default());
+        let tenant = Uuid::now_v7();
+        let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let principals = Principals::new(core.clone());
+        let (observed, release) = core.pause_next_principal();
+        let deciding = principals.clone();
+        let request = tokio::spawn(async move {
+            deciding
+                .authorize(tenant, user, &values(), |_| Ok::<_, EdgeError>(()))
+                .await
+        });
+        observed.notified().await;
+        for _ in 0..29 {
+            principals.drop_tenant(Uuid::now_v7());
+            principals.drop_user(Uuid::now_v7());
+        }
+        release.notify_one();
+        assert_eq!(request.await.unwrap(), Ok(()));
+        assert_eq!(core.principal_calls(), 1, "no refresh for another binding's change");
+        assert_eq!(principals.len(), 1, "the answer is cached");
     }
 
     #[tokio::test]
