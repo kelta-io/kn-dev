@@ -7,7 +7,7 @@
 > **Implementer session:** none yet
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at
 > that SHA over any doc. Spike k (`spikes/k-pg-search/RESULT.md`) measured today's production index.
-> **Kelta Next read at:** kn-core `c30839a`, kn-sdk-rust `946226d`, kn-core PR 113 (`1caf7b3`, open).
+> **Kelta Next read at:** kn-core `c30839a`, kn-sdk-rust `946226d`, kn-core PR 113 (`1caf7b3`), since merged (`479a88f`).
 
 Paths: `W/` is `kelta-worker/src/main/java/io/kelta/worker`, `UI/` is `kelta-ui/app/src`.
 
@@ -43,9 +43,9 @@ statements below and on nothing else in them. If an approved spec differs, chang
 | A7 | **p2/24.** `ReadScope::fields()`, or its typed successor, answers the caller's readable fields for a collection, bound to the same metadata generation as the served definition. A hidden field is absent from it. | Draft. Today `fields` is always `None`. 24 proposes an opaque projection. | Only the name-to-field-id step of §9.4 changes. |
 | A8 | **p2/24 R5, R8.** A hidden field cannot be a predicate, and a lost or stale compiled input refuses admission. Search meets R5 by never consulting the field (§9.4) and R8 by answering `503`, not an empty page. | Draft. | — |
 | A9 | **p2/24, decided by Craig 2026-11-06.** Explicit field restrictions also bind a platform admin's ordinary record session. Search takes `ReadScope` as it comes and has no admin branch, so a restricted admin's search admits the same fields as any restricted caller. | Decided; spec 24 is being closed. | — |
-| A10 | **p2/11.** `kn_nats::work` is on kn-sdk-rust `main`. The `events.consumer.*` settings arrive with kn-core PR 113, still open. Search does not use that PR's `event_dead_letter` or `kn-core events dead` (§9.5). | `work` yes; the settings only on the PR branch. | Slice 32 waits for that PR. |
+| A10 | **p2/11.** `kn_nats::work` is on kn-sdk-rust `main`. The `events.consumer.*` settings came with kn-core PR 113. Search does not use that PR's `event_dead_letter` or `kn-core events dead` (§9.5). | Yes, both merged. | — |
 | A11 | **p2/22.** The palette exists and accepts another result group. Today kn-shell has no palette and no use of `SearchBox` (grep of `src`, `mfe`, `packages`). | Being specified. | The palette group moves to the slice that builds the palette; the results page does not depend on it. |
-| A12 | **p8/01 S1, S2, S4.** The index is on the data side, is written by a consumer, joins no `public` table to a data schema, and adds no control-plane write to a record's transaction. | Met in the platform database. §9.5 and §9.7 write `public` job rows and `kn_data` in one transaction, which an external tenant database cannot do. | Phase 8 makes those writes ordered and idempotent: index first, job row after. A rerun is already safe. |
+| A12 | **p8/01 S1, S2, S4.** The index is on the data side, is written by a consumer, joins no `public` table to a data schema, and adds no control-plane write to a record's transaction. | Met in the platform database. §9.5, §9.7 and §9.8 write `public` job rows and `kn_data` in one transaction, which an external tenant database cannot do. | Phase 8 makes those writes ordered and idempotent: index first, job row after. A rerun is already safe. |
 | A13 | **p2/21 R7.** `filter[text]` names no field, so search has no protected operation to refuse: a protected field is not consulted, and the `fields` editor shows `searchable` as inert. | Draft. | If 21 refuses `searchable: true` on a protected field at write time, only §9.1's "accepted and inert" sentence changes. |
 
 ## 2. Behavior to keep
@@ -90,7 +90,7 @@ statements below and on nothing else in them. If an approved spec differs, chang
 | C13 | A search or index failure is an error (`503`), never an empty result. | yes | `SearchIndexService.search` returns `List.of()` on any exception, and the palette's `catch` returns `[]`: an outage looks like no matches. |
 | C14 | Reindex is **durable and never empties the index first**. A job survives a restart and search keeps answering during it. | yes | Today's `@Async` run deletes the collection's rows first and dies with its pod. |
 | C15 | `GET` of index status and `POST` of a reindex are JSON:API resources: `search-indexes`, `search-reindexes` (§9.7). | yes | Rule 2. |
-| C16 | A check compares indexable records with the index **by id and by timestamp**, in both directions, shows the result per collection, alerts, and enqueues a reindex (§9.8). | yes | Spike k item 1. Counts alone let an orphan cancel a missing record. |
+| C16 | A check compares indexable records with the index **by id and by timestamp**, in both directions, shows the result per collection, alerts, and repairs per record (§9.8). | yes | Spike k item 1. Counts alone let an orphan cancel a missing record. |
 | C17 | No display-field fallback through `name`, `title`, `label`, `subject`. | yes | Rule 1: that list is hardcoded schema guessing. A collection with no display field indexes its `searchable` fields and labels hits with the record id. |
 | C18 | The catalog's `search` values get a meaning: `fulltext` stems with the tenant's configuration; `exact` uses `simple` and also keeps the value's alphanumerics as one lexeme (§9.2). `RICH_TEXT` indexes text nodes only. | yes | Spec p2/05 D13 left this to this slice. A phone number must match however it was typed. |
 | C19 | The text-search configuration is a setting, default `english`. Rows store its name as `text`. | no | Spike k item 7, with one correction: a `regconfig` column would make `pg_upgrade` refuse the cluster. |
@@ -167,7 +167,7 @@ None open. Craig accepted every recommendation below on 2026-11-06; each stands 
 | R9, C12 | `A/platform/tests/lost-event.spec.ts › the search index sees every committed create`. It runs only with `SEARCH_CHECK=1`, so the Phase 2 gate list must set that. | Kelta Next suite |
 | R10 | `A/api/tests/search.spec.ts › turning searchable on finds existing records` | Kelta Next suite |
 | R11, C4 | `A/api/tests/search.spec.ts › turning searchable off stops matches at once` | Kelta Next suite |
-| R11 | `core_search::it::purge_commits_with_the_definition_change`; `::indexer_racing_a_purge_writes_nothing_after_it` (the indexer holds its lock while the definition write starts); `::definition_write_locks_the_collection_before_ddl_and_purge`; `::indexer_racing_a_field_add_does_not_deadlock`; `::two_concurrent_field_creates_do_not_deadlock`; `::indexer_racing_a_unique_change_does_not_deadlock` | kn-core integration |
+| R11 | `core_search::it::purge_commits_with_the_definition_change`; `::indexer_racing_a_purge_writes_nothing_after_it` (the indexer holds its lock while the definition write starts); `::definition_write_locks_the_collection_before_ddl_and_purge`; `::indexer_racing_a_field_add_does_not_deadlock`; `::two_concurrent_field_creates_do_not_deadlock`; `::field_update_racing_a_collection_delete_does_not_deadlock`; `::a_definition_write_on_a_busy_collection_answers_503`; `::indexer_racing_a_unique_change_does_not_deadlock` | kn-core integration |
 | R12, C15 | `A/api/tests/search.spec.ts › reindex is a resource an admin starts and reads` | Kelta Next suite |
 | R12 | `A/authz/tests/search-access.spec.ts › index status and reindex need CUSTOMIZE_APPLICATION` | Kelta Next suite |
 | R13 | `core_search::it::a_slim_event_indexes_its_record` | kn-core integration |
@@ -185,17 +185,17 @@ None open. Craig accepted every recommendation below on 2026-11-06; each stands 
 | C9 | `A/api/tests/search.spec.ts › terms are ORed and ranked`; `› identifiers split on punctuation`; `› the last term is a prefix` | Kelta Next suite |
 | C10 | `A/api/tests/search.spec.ts › non-ASCII text is found in any case` | Kelta Next suite |
 | C11 | `core_search::it::rank_reads_only_admitted_rows` | kn-core integration |
-| C12 | `core_search::it::a_failure_retries_then_records_the_id_without_values`; `::a_retry_row_is_retried_with_backoff_and_capped`; `::an_unparsable_message_stores_nothing`; `::an_unknown_tenant_on_the_last_delivery_acks`; `::events_out_of_order_end_on_the_latest_row` | kn-core integration |
+| C12 | `core_search::it::a_failure_retries_then_records_the_id_without_values`; `::a_retry_row_failing_in_sql_is_retried_with_backoff_and_capped`; `::an_unparsable_message_stores_nothing`; `::an_unknown_tenant_on_the_last_delivery_acks`; `::events_out_of_order_end_on_the_latest_row` | kn-core integration |
 | C13 | `core_search::it::a_failed_query_is_503`; `A/ui/tests/end-user/search.spec.ts › a failed search says so` | kn-core; Kelta Next suite |
-| C14 | `core_search::it::reindex_resumes_after_a_crash`; `::search_answers_during_reindex`; `::reindex_removes_rows_of_deleted_records`; `::an_enqueue_during_a_job_restarts_its_pass`; `::an_enqueue_then_a_crash_still_restarts_the_pass`; `::a_bad_record_does_not_stop_a_job`; `::one_active_job_for_every_collection` | kn-core integration |
-| C16 | `core_search::it::coverage_finds_a_missing_stale_and_orphan_row`; `::coverage_feeds_ids_to_search_retry`; `::exact_rows_are_not_stale_against_the_text_config`; `::a_value_with_no_tokens_is_not_missing`; `::one_pod_runs_a_coverage_check`; `::a_new_collection_gets_a_coverage_row` | kn-core integration |
+| C14 | `core_search::it::reindex_resumes_after_a_crash`; `::search_answers_during_reindex`; `::reindex_removes_rows_of_deleted_records`; `::an_enqueue_during_a_job_restarts_its_pass`; `::an_enqueue_then_a_crash_still_restarts_the_pass`; `::a_record_failing_in_sql_does_not_stop_a_job`; `::purge_collection_clears_its_job_rows`; `::one_active_job_for_every_collection` | kn-core integration |
+| C16 | `core_search::it::coverage_finds_a_missing_stale_and_orphan_row`; `::coverage_feeds_ids_to_search_retry`; `::exact_rows_are_not_stale_against_the_text_config`; `::a_value_with_no_tokens_is_not_missing`; `::one_pod_runs_a_coverage_check`; `::a_new_collection_gets_a_coverage_row`; `::coverage_publishes_only_a_finished_walk`; `::coverage_removes_orphans_past_the_last_record`; `::coverage_leaves_a_capped_row` | kn-core integration |
 | C17 | `A/api/tests/search.spec.ts › a collection with no display field labels hits with the id` | Kelta Next suite |
 | C18 | `A/api/tests/search.spec.ts › an exact field matches however it was typed`; `core_search::tests::rich_text_indexes_text_nodes_only` | Kelta Next suite; kn-core unit |
 | C19 | `core_search::it::config_is_a_text_column` | kn-core integration |
 | C20 | `core_search::it::no_search_function_is_leakproof`; `::startup_reports_database_settings`; §9.6's latency bar | kn-core integration; operator |
 | C21 | `core_search::it::an_over_long_value_is_cut_and_counted` | kn-core integration |
 | C22 | `core_search::it::query_text_reaches_no_log_or_span`; `::startup_reports_database_settings` | kn-core integration |
-| §9.1 | `core_search::tests::a_custom_type_on_uuid_storage_is_not_indexable`; `::labelable_is_false_for_each_excluded_kind` | kn-core unit |
+| §9.1 | `core_search::tests::a_custom_type_on_uuid_storage_is_not_indexable`; `::labelable_is_false_for_each_excluded_kind`; `::a_multi_valued_field_indexes_each_element` | kn-core unit |
 | §9.2 | `core_search::tests::tokens_are_normalized_and_keep_marks`; `::a_short_last_term_is_not_a_prefix`; `::punctuation_alone_gives_no_tokens` | kn-core unit |
 | §9.5 | `core_search::it::every_definition_change_keeps_or_purges` (one case per row of the table in §9.5) | kn-core integration |
 | §9.6 | Latency and relevance check of §9.6, recorded in this spec before it says Built | operator, spike k's clone |
@@ -220,7 +220,8 @@ None open. Craig accepted every recommendation below on 2026-11-06; each stands 
   failed records, why LEAKPROOF stays off), `CLAUDE.md` package map (`core-search`).
 - kn-dev: `compose/infra.yaml` (`log_parameter_max_length=0` on `postgres`), the Phase 2 gate list when it lands (`SEARCH_CHECK=1`, so the lost-event case runs), `CLAUDE.md`
   (the consumer and the `search reindex` task in `kn serve`, `enqueue-search-reindex` in `kn
-  migrate`), this status line, the rows' inventory notes, `specs/p2/README.md`.
+  migrate`), this status line, the rows' inventory notes, `specs/p2/README.md`, and spec p1/05 C18, which gains
+  this consumer's exception (C12).
 - kn-shell: `CLAUDE.md`, catalog entries. kn-sdk-web: the search client.
 - homelab-argo: `log_parameter_max_length: "0"` in the CNPG parameters of every cluster serving
   search, staging first (C22). p8/01's DBA script carries the same line for external databases.
@@ -246,9 +247,10 @@ cannot make a protected value searchable, and `searchable: true` on such a field
 inert, so a later reclassification needs no second edit. The `fields` editor shows it as inert.
 
 A display field is **labelable** for a caller when it is in `ReadScope::fields()`, meets conditions
-4 to 6, and is stored, single-valued (no `many` in its `storageConfig`) and not a reference. That is a separate function, because a number or
+4 to 6, has a storage type of `string`, `text`, `integer`, `decimal`, `float`, `boolean`, `date` or
+`datetime`, and is single-valued (no `many` in its `storageConfig`). That is a separate function, because a number or
 a date labels well and is not indexed. Anything else gives the record id: a hidden, protected,
-`sensitive`, lookup, computed, multi-valued or JSON display field. The same test decides `attributes`, so a hit
+`sensitive`, lookup, computed, multi-valued, JSON or geolocation display field. The same test decides `attributes`, so a hit
 never carries what its label would not.
 
 **How protected values stay out.**
@@ -279,6 +281,10 @@ spaces and passed to `to_tsvector`:
   concatenated. So `+1 (555) 010-9999` matches `555`, and matches `15550109999`.
 - `RICH_TEXT` goes through an HTML text extractor first, so tag names and attribute values such as
   `href` are not indexed.
+
+A multi-valued field (`MULTI_PICKLIST`) applies all of this to each element, and the tokens of all
+elements form the one row; each element adds its own concatenated lexeme. A value is blank when no
+element has a token.
 
 A value is cut at `search.index.max-field-bytes` on a character boundary (C21).
 
@@ -317,11 +323,11 @@ CREATE TABLE kn_data.search_document (
     updated_at    timestamptz NOT NULL,
     UNIQUE (tenant_id, collection_id, record_id, field_id)
 );
-CREATE INDEX ix_search_document_tsv ON kn_data.search_document USING gin (tsv);
 CREATE INDEX ix_search_document_field ON kn_data.search_document (tenant_id, field_id);
 ```
 
-RLS is enabled and forced with the one `tenant_isolation` policy. One row exists per indexable,
+There is no GIN index on `tsv`: with LEAKPROOF off (C20) no plan can read one, so it would cost
+writes only. RLS is enabled and forced with the one `tenant_isolation` policy. One row exists per indexable,
 non-blank field value. Field ids are stable across renames, so a rename rewrites nothing.
 
 **Why `kn_data`.** p8/01 names `kn_data` as the home of search documents, and S1 forbids a statement
@@ -426,12 +432,16 @@ The durable is created by `provision-streams` in `kn migrate`, so it exists befo
 **Failures.** The body never leaves the stream. `search_retry` is a tenant table in `public` with
 primary key `(tenant_id, collection_id, record_id)` and `error_class`, `attempts`, `next_attempt_at`,
 `first_failed_at`: ids and an error class only. When deliveries run out, `WorkHandler::dead_letter`
-upserts one row, `ON CONFLICT` raising `attempts`, and acks. Each poll of §9.7's task claims up to
-`search.reindex.batch-size` due rows with `FOR UPDATE SKIP LOCKED`, finds the collection's name by
-`collection_id`, and runs steps 2 to 4. A success deletes the row. A failure raises `attempts` and
-doubles the delay, capped at `search.retry.max-delay-seconds`, so recovery from an outage needs no
-human and no replay. After `search.retry.max-attempts` the row is no longer claimed: it stays, counts
-in `failedRecords` and the gauge `kn.search.failed_records`, and a reindex clears it. No `kn-core
+reads the collection's id by the event's name, upserts one row, and acks; a collection that is gone
+leaves nothing to retry. Each poll of §9.7's task first commits a claim: one `UPDATE` over up to
+`search.reindex.batch-size` due rows, sorted by key and locked with `FOR UPDATE SKIP LOCKED`, raises
+`attempts` and moves `next_attempt_at` by `search.retry.base-delay-seconds`, doubled per attempt and
+capped at `search.retry.max-delay-seconds`. Because the count commits before the work, a record that
+aborts its transaction cannot escape it. Then each claimed record runs steps 2 to 4 in **its own
+transaction**, the collection's name found by `collection_id`, and a success deletes the row. So
+recovery from an outage needs no human and no replay. A row at `search.retry.max-attempts` is capped:
+it is no longer claimed, it stays, it is what `failedRecords` and the gauge
+`kn.search.failed_records` count, and only a reindex pass over the record clears it. No `kn-core
 events dead` replay applies: it republishes a message to every `KELTA_RECORDS` durable, and search
 has nothing it should republish.
 
@@ -442,22 +452,29 @@ unparsable body, a tenant mismatch, or an unknown tenant on its last delivery. T
 **Definition changes.** Every write that runs DDL on a collection's table (field create, update and
 delete, `set_unique`, `unique_constraints::apply`) or can change indexability follows one order:
 
-1. `SELECT … FOR NO KEY UPDATE` on the `collection` row. This replaces stage 1a's `FOR KEY SHARE`
-   on the parent, so it comes before the tenant's DDL lock and before the field's own row, matching
-   collection writes, which take the collection row first. It conflicts with an indexer's `FOR
-   SHARE` and does not block foreign-key checks on `collection`.
+1. `SELECT … FOR NO KEY UPDATE` on the `collection` row, under a `lock_timeout` of
+   `metadata.ddl.lock-timeout-ms` set through a new kn-db helper. This replaces stage 1a's `FOR KEY
+   SHARE` on the parent, so it comes before the tenant's DDL lock. A field update or delete today
+   locks its own row first (`pipeline.rs`), which cycles with a collection delete, so the pipeline
+   gains a pre-lock stage for `fields`: read `collectionId` unlocked, lock the collection, lock the
+   field, and recheck `collectionId`. All writes then take the collection first. The lock conflicts
+   with an indexer's `FOR SHARE` and does not block foreign-key checks on `collection`.
 2. The DDL lock, DDL, then the purge or enqueue of the table below, through the hooks of
    `core_metadata::definitions`.
 3. `bump_version`, and commit.
 
 kn-core's `fields.rs` runs DDL first and bumps after, which deadlocks with an indexer that holds
-`FOR SHARE` and reads the user table (reproduced: `deadlock detected`). Taking the lock after the
-DDL lock deadlocks two concurrent field creates (reproduced too), so its place in the order matters.
-The lock waits for any indexer holding `FOR SHARE`, and any later indexer waits for the commit and
-then reads the new rule, so nothing can write a purged field back. The review reproduced one
-surviving row with purge-then-bump and none when the collection row was locked first. Reindex
-batches hold `FOR SHARE` too, so `search.reindex.batch-size` bounds how long a definition write
-waits.
+`FOR SHARE` and reads the user table (reproduced: `deadlock detected`). Keeping stage 1a's `FOR KEY
+SHARE` and adding `FOR UPDATE` after it deadlocks two concurrent field creates (reproduced), so this
+lock replaces that one and is `NO KEY`. The lock waits for any indexer holding `FOR SHARE`, and any
+later indexer waits for the commit and then reads the new rule, so nothing can write a purged field
+back. The review reproduced one surviving row with purge-then-bump and none when the collection
+row was locked first.
+
+`FOR SHARE` lockers overtake a queued writer, so on a hot collection the wait has no natural end
+(measured: 13.6 s behind overlapping 3 s holders). The `lock_timeout` bounds it: the write answers
+`503 DATABASE_BUSY` and the client retries, so a schema change on the busiest collection can need a
+retry.
 
 | Change | Effect |
 |---|---|
@@ -465,7 +482,7 @@ waits.
 | A field becomes indexable | enqueue a reindex of the collection (a `search_reindex` row in the same transaction) |
 | A field's type moves between `fulltext` and `exact` | enqueue a reindex |
 | A tenant's `CUSTOM_*` field-type entry changes `search` (spec p2/05 allows it) | the `field-types` write locks each collection with a field of that type, in id order, then purges (to `none`) or enqueues a reindex (from `none`, or between `fulltext` and `exact`) |
-| A collection is deleted or deactivated | `purge_collection` in the same transaction |
+| A collection is deleted or deactivated | `purge_collection` in the same transaction, which also deletes the collection's `search_retry` and `search_coverage` rows and its active jobs |
 | A collection is reactivated | enqueue a reindex |
 
 `search.text-config` is a setting, with no definition write to hook, and may change at tier or
@@ -487,11 +504,12 @@ enqueues a reindex when it finishes. A restored external database does too (p8/0
 Under RLS, `@@` is not leakproof, so the planner cannot use it as an index condition. Spike k
 measured 119 ms p50 for 164,174 rows under plain RLS, and 0.48 ms with `ts_match_vq` marked
 LEAKPROOF. On `postgres:15` with this table's shape the plan walks `ix_search_document_field` and
-filters `@@`, so the per-field index limits the scan to admitted fields of the caller's tenant.
+filters `@@`, so the per-field index limits the scan to admitted fields of the caller's tenant, and
+the table needs no GIN index.
 
 **LEAKPROOF stays off (Q4).** It reads the shared GIN before RLS, so query time reveals terms in
-other tenants' rows and in hidden fields; §5 has the measurements. This also removes every operator
-step: no superuser, no init script line, nothing a dump or an upgrade can reset. A test asserts that
+other tenants' rows and in hidden fields; §5 has the measurements. This also removes the superuser step: no init script line, nothing a dump or an upgrade can reset.
+C22's log setting is the one operator requirement left. A test asserts that
 no function search uses has `proleakproof` set by this slice's migrations.
 
 Two alternatives are not taken. Spike k item 12's SECURITY DEFINER function, which it did not
@@ -531,15 +549,17 @@ starts, and a resumed pass keeps it. A pass that ends with `generation` above `p
 clears its cursor and runs again, because records it already passed may have become indexable.
 
 A background task `search reindex` loops the tenants every `search.reindex.poll-seconds`, one
-`TenantTx` each (rule 4). It claims a job with `FOR UPDATE SKIP LOCKED` and a lease. It handles
+`TenantTx` each (rule 4). It claims a job with `FOR UPDATE SKIP LOCKED` and a lease of `search.reindex.lease-seconds`, which
+each batch's commit renews, so the lease must exceed one batch. It handles
 `search.reindex.batch-size` records per transaction by keyset on `id`, using §9.5's steps 2 to 4,
 and saves the cursor in the same transaction, which checks `lease_id` so a pod past its lease writes
 nothing. A crash resumes at the cursor when the lease ends. At the end of a collection it deletes,
 in keyset batches, rows whose record no longer exists or whose field is not indexable, which a join
 in `kn_data` allows, and writes the collection's `search_coverage` row. Nothing is deleted first, so
-search keeps answering (C14). A record that fails in a batch goes to `search_retry` and the batch continues, so one bad record
-cannot stop a job. After `search.reindex.max-attempts` batches fail as a whole (a database outage)
-the job is `FAILED`, with an error class, never a value. A job cancels nothing and a rerun is safe.
+search keeps answering (C14). A SQL error aborts the batch's transaction, so a failed batch rolls back and reruns one record per
+transaction, and a record that fails alone goes to `search_retry` while the job moves on: one bad
+record cannot stop a job. After `search.reindex.max-attempts` batches fail even that way (a database
+outage) the job is `FAILED`, with an error class, never a value. A job cancels nothing and a rerun is safe.
 
 A `kn migrate` step, `enqueue-search-reindex`, adds one job per tenant that has user collections and
 no finished job, because a new durable starts at "new" and existing records have no event.
@@ -558,20 +578,24 @@ Both routes need `CUSTOMIZE_APPLICATION`, checked by the access stage; others ge
 ### 9.8 Coverage
 
 `search_coverage` is a tenant table in `public`, one row per user collection: `indexable`,
-`indexed`, `missing`, `stale`, `orphan`, `lease_id`, `leased_until`, `cursor_record`, `checked_at`.
+`indexed`, `missing`, `stale`, `orphan`, `checked_at`, then the walk's own `lease_id`,
+`leased_until`, `cursor_record` and running counts, which replace the published ones only when the
+walk ends, so readers never see a partial number.
 §9.7's `GET` reads it, with `failedRecords` from `search_retry`. Every poll inserts a row for any
 active user collection without one, so a new collection is covered. A row due after
 `search.coverage.interval-seconds` is claimed by lease, as a job is, so one pod runs a check. The
-check walks the collection by keyset, one `search.reindex.batch-size` transaction at a time, saving
-its cursor and counts, and uses §9.2's function to decide what is blank:
+check walks the collection by keyset, one `search.reindex.batch-size` transaction at a time, each
+holding `FOR SHARE` on the collection as an indexer does, so a stale definition cannot delete a
+fresh row. It saves its cursor and counts, and uses §9.2's function to decide what is blank. Its last
+step is an open range past the final record, so an empty table and trailing orphans are reached:
 
 - **Missing:** a record with a token in an indexable column and no index row.
 - **Stale:** an index row older than its record's `updated_at`.
 - **Orphan:** an index row whose record or field no longer qualifies.
 
 Records written in the last `search.coverage.grace-seconds` are not counted, so lag is not a gap. A
-job's own pass counts everything, since it just indexed them. Missing and stale ids go to
-`search_retry`, due at once, and orphan rows are deleted in the walk, so repair is per record and
+job's own pass counts everything, since it just indexed them. Missing and stale ids go to `search_retry`, due at once, unless the id already has a capped row,
+which stays capped; orphan rows are deleted in the walk, so repair is per record and
 costs what is wrong. A `fulltext` row of another `config` enqueues a reindex instead (§9.5); `exact`
 rows hold `simple` and never differ. `kn.search.coverage_missing` (gauge over the three kinds, no
 tenant label, since tenants are unbounded) and a `warn` with the collection's id alert the operator.
@@ -587,8 +611,7 @@ Metrics: `kn.search.indexed`, `kn.search.purged`, `kn.search.truncated`, `kn.sea
 Every one is a setting with a seeded default (rule 1). Scopes are `platform, tier, tenant` for
 `search.text-config`, `search.query.min-length`, `search.page.default-size` and
 `search.label.max-length`, and `platform` for the rest. Schema bounds hold the rules a value could
-break: `min-length` and `min-prefix-length` at least 2, `max-size` at most 100 (R4), `label.max-length`
-at most 500 (R18). No setting changes §9.1's floor.
+break: `min-length` and `min-prefix-length` at least 2, `max-size` at most 100 (R4), `label.max-length` at most 500 (R18). The route clamps `default-size` to `max-size`. No setting changes §9.1's floor.
 
 | Key | Default | What |
 |---|---|---|
@@ -605,6 +628,8 @@ at most 500 (R18). No setting changes §9.1's floor.
 | `search.reindex.batch-size` | 500 | §9.7, today's page size |
 | `search.reindex.poll-seconds` | 15 | §9.7 and failed-record retries; one idle transaction per tenant each poll |
 | `search.reindex.max-attempts` | 5 | §9.7 |
+| `search.reindex.lease-seconds` | 120 | §9.7, §9.8 |
+| `search.retry.base-delay-seconds` | 30 | §9.5 |
 | `search.retry.max-attempts` | 10 | §9.5 |
 | `search.retry.max-delay-seconds` | 3600 | §9.5 |
 | `search.coverage.interval-seconds` | 3600 | §9.8 |
