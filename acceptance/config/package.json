@@ -1,0 +1,16 @@
+{
+  "name": "kn-dev-acceptance-config",
+  "private": true,
+  "description": "The config/ suite: plan and apply, bundles, the git workflow and managed by git (kn-dev specs p2/31, p2/36, p2/37). Kelta Next only.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "list": "playwright test --list"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "^26.6.5",
+    "typescript": "^5.9.3"
+  }
+}

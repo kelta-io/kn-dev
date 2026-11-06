@@ -3,6 +3,7 @@
   "counts": {
     "acceptance/api": 32,
     "acceptance/authz": 12,
+    "acceptance/config": 6,
     "acceptance/edge": 12,
     "acceptance/identity": 9,
     "acceptance/metadata-contract": 10,
