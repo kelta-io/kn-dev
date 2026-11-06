@@ -1,0 +1,163 @@
+# P2.33 — Routes and navigation
+
+> **Status:** ⚪ Draft, awaiting Craig's review. The spec also needs the reviewer bot: it changes who may read `ui-routes`, adds a realtime frame and touches kn-shell `src/realtime/**`. Not Built.
+> **Repos:** kn-protocol, kn-core, kn-shell, kn-dev · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** not assigned; never the extractor.
+> **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `UI/` = `kelta-ui/app/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.
+> **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `c30839a`, kn-shell `94c8897`, kn-protocol `16ebb01`, kn-edge `3613015`.
+
+## 1. Scope
+
+Inventory rows: none carry `planned: slice p2/33` (`specs/p2/README.md` lists `—`). The nearest row,
+`shell.routing`, was built in Phase 1; its `why` says "live-updated on route change", which this
+slice delivers.
+
+Today's Kelta compiles every route into `UI/App.tsx`, so an admin can change almost nothing: a
+menu item's path, one home override, a custom domain. Kelta Next stores routes as tenant metadata.
+This slice makes them editable at runtime and makes an open shell follow the change without a
+reload. It lifts `readOnly` on `ui-routes`, adds the write validator, the target kinds `view` and
+`external`, the area `portal`, the Routes & Navigation page, and the manifest's `version`. Its
+black-box cases are `acceptance/ui-runtime/tests/routes.spec.ts`.
+
+What exists now (kn-core `docs/ui-routes.md`, `crates/core-model/src/ui_routes.rs`):
+`ui-routes` is a `config` collection with `readOnly: true`, natural key `name`, and 28 seeded rows.
+`ui_routes::check` runs nine package checks at startup and in `migrate`; its header says "Phase 2's
+route editing runs the same checks as a validator hook". The kn-shell router builds its tree once
+from the manifest (`src/app/Workspace.tsx`, `useMemo`) and `src/router/ShellRoot.tsx` already holds
+`useRealtimeCollection('ui-routes')` with the comment "slice 33 rebuilds the router on their
+events". `parseTarget` sends `view` and `external` to the placeholder. Nothing named `view`,
+`external` or `portal` is implemented in any repo.
+
+Dependencies: 02 (socket), 09a (manifest, setup bundle), 22 (menus: their editor is a tab of this
+page), 29 (view targets, `ViewReader.filter_manifest_targets`, the writer fence). **Added by this
+spec:** 25, because the `portal` filter needs the caller type. 25 is in wave 3, so wave 4 is
+unchanged.
+
+## 2. Behavior to keep
+
+The reference has few route rules, because its routes are code. Its jobs are in R1–R6; the rules
+from R7 on are what makes a tenant-editable route table safe, each traced to ROADMAP → Runtime
+routing, spec p1/11 or the Phase 1 package checks.
+
+| # | Rule | Source |
+|---|---|---|
+| R1 | A signed-in user who opens a path no route matches, or a route they may not open, gets the shell's not-found page inside the chrome. No route name, target or permission is disclosed. | `UI/App.tsx`, `shell.routing`; `src/router/build.tsx` |
+| R2 | A tenant can choose the app home. The job is done by retargeting the seeded redirect rows `core.root` and `core.app`; the URL then becomes the target's own path. | `UI/pages/app/AppHomePage/AppHomePage.tsx:84`, `homePage.ts:18` |
+| R3 | A custom page is reachable at a stable URL, and a menu links it by route. The seeded `/app/views/:view` from 29 stays; a route row adds a tenant-chosen path over the same view. | `W/service/PageRenderService.java:68`, `UI/shells/EndUserShell/navTabs.ts:15` |
+| R4 | An external link opens outside the app. Schemes are `http`, `https`, `mailto`, `tel`; anything else is refused. New tab means `noopener`. | `UI/pages/PageBuilderPage/runtime/urlSafety.ts:15`, `widgets/builtins/link.tsx:35` |
+| R5 | A denied page and a missing page look the same (`404`). | `W/service/PageRenderService.java:83` |
+| R6 | Only `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA` may write routes. This is the collection's existing `writePermission`. | `UI/App.tsx:811`; `metadata/system/collections/ui-routes.json` |
+| R7 | `POST`, `PATCH`, `DELETE` and revert of `ui-routes` go through the generic record API and the normal pipeline: history, provenance, outbox, `If-Match`, `Created`/`Updated` events. A stale `PATCH` answers `409 STALE_WRITE`. No route-specific endpoint exists. | README row 33; `core_metadata::Pipeline` |
+| R8 | A write runs every applicable `ui_routes::check` as a validator hook: schema shape, names, path grammar, reserved first segments (`api`, `auth`, `login`, `ui`, `ws`), `$route` bindings, known permissions (`route_permission_unknown`), setup rows carry a permission and a hub entry. Each failure answers `400` with its field code and `source.pointer` at the attribute; several failures are all reported, and nothing is written. | `crates/core-model/src/ui_routes.rs` |
+| R9 | The shell's own paths `login` and `auth/callback`, and the edge's reserved segments `internal` and `actuator`, are refused as a first segment too. `RESERVED_FIRST_SEGMENTS` gains the last two: today's list lacks them, and the edge answers before the shell for those segments (`routing::is_reserved_after_slug`). Code `route_path_reserved`. | `kn-edge routing.rs`, `kn-shell src/boot/tenant.ts` |
+| R10 | Two enabled rows may not match the same URLs (`/a/:x` and `/a/:y` collide; `/a/new` beside `/a/:x` does not). The check covers the whole tenant, on create, on update and on enable. Code `route_path_collision` at `path`. Two concurrent writes that would collide leave one success and one refusal, because route writes take the tenant fence (R21). | `no_two_enabled_rows_share_a_pattern` |
+| R11 | Target kinds. `component`: a catalog key with placement `route`; `target.params` validate against its `propsSchema` with 29's validator. `redirect`: a route name, enabled, whose path parameters are all parameters of this row (`route_param_unbound` otherwise). `view`: a `ui-views` name that exists, active and published when the route row is enabled (`route_target_unavailable`). `external`: R13. | spec p2/09 → 33; p2/29 |
+| R12 | `ref` of `view` is a restrict edge of the config graph: a referenced view cannot be deleted (`409 IN_USE`, `meta.dependants`). Unpublishing or deactivating a view is allowed; the manifest then drops the route for every caller (R17). | `docs/config-types.md` G2; annex `filter_manifest_targets` |
+| R13 | `external` is `{"kind":"external","url":"<absolute url>","newTab":<bool, default true>}`, with no `ref` and no `params`. The URL has scheme `http`, `https`, `mailto` or `tel`, at most 2048 characters, no userinfo, and is absolute: `//host` is refused (`route_external_invalid`). The row's path has no parameters. Allowed on `area: app` and `portal` only. | R4; reference bug: `urlSafety.ts:32` passes `//host` |
+| R14 | Opening an `external` route's path replaces the history entry and leaves the app. A menu or `RouteLink` to it opens the URL directly, in a new tab with `noopener` when `newTab` is true. A bad URL in the manifest shows the placeholder, never a navigation. | R4 |
+| R15 | Disabling a route that an enabled redirect names answers `409 IN_USE` with the redirect in `meta.dependants`. A redirect's target must be enabled. A redirect cycle is refused (G5, already bound: `may_close_required_cycle("ui-routes")`). | README row 33; `guards/references.rs:349` |
+| R16 | Protected rows. A row with `area: setup` cannot be disabled and cannot change `area`, `chrome`, `target` or `permissions` once it exists (`route_setup_protected`); `path`, `title`, `description`, `icon`, `sortOrder` and `setupCategory` stay editable. A package row of any area cannot be deleted: `403 FORBIDDEN`, and `enabled: false` is the off switch. An export cannot express a deleted package row, because `inTree` holds only tenant rows and modified package rows. | README row 33; `docs/config-types.md` |
+| R17 | The manifest holds a row only when all of these hold: enabled; the caller may open it (any-of `permissions`); its `area` is open to the caller's type (R19); a `view` target passes `filter_manifest_targets`. A row that fails is absent, so nothing about it reaches the caller. `permissions` empty still means any signed-in user, never anonymous. | `ui_manifest::document`, annex §2, G05 |
+| R18 | Tenant-created rows have names starting `tenant.` (`route_name_reserved` otherwise). A package upgrade therefore never collides by name. A package row may be edited; the loader then keeps it (`KEEP_MODIFIED`). | `docs/metadata-package.md`; precedent `is_tenant_key` in `field_types.rs` |
+| R19 | Areas are `setup`, `app`, `portal`. Any other value answers `route_area_unknown`. `INTERNAL` callers get `setup` and `app`; `PORTAL` callers get `portal` only. A `SERVICE` caller gets an empty route list. There is no browser portal sign-in before Phase 5, so Phase 2 proves this through the manifest with a `PORTAL` user's PAT (design call 8). | README row 33; spec Q1 |
+| R20 | A route whose area is not `setup` may not name setup-bundle code: as `target.ref`, as a `params` string (the router loads any string a bundle exposes), or as `chrome: setup`. Code `route_setup_code`. Otherwise a tenant row could make a member's browser load the bundle. The catalog entry says which bundle owns a key (C7). | 09a, Q6; `bundleKeysOf` in `src/router/build.tsx` |
+| R21 | Every route write takes the ordered per-tenant security-metadata fence of annex p2/29 before row locks and publishes through that transaction's outbox, because routes feed view admission. | p2/29 → writer order |
+| R22 | The number of rows is a quota: `quota.ui-routes`, default 500, enforced by the pipeline's quota stage (`409 QUOTA_EXCEEDED`), since the manifest is unpaged. | 09a "caps their number"; p2/06 |
+| R23 | A package upgrade that adds a row colliding with an enabled tenant row installs it with `enabled: false` and `migrate` warns, as `warn-tenants-on-edge-segments` does. The tenant's URL keeps working. | `docs/metadata-package.md` |
+| R24 | `ui-routes` config reads need `VIEW_SETUP` (collection `readPermission`). A member reads routes only through the manifest. | annex G05; C3 |
+| R25 | `GET /api/ui/manifest` adds `data.attributes.version`: a lowercase hex SHA-256 of the caller's canonical document without `links`. It is per caller, so it discloses nothing. Equal documents give equal stamps; any change of a row the caller receives, from any slice's relationship, changes it. | README row 33; 09a "Later members" |
+| R26 | One server frame tells a shell to re-read: `{"type":"manifest.changed"}`, no id, no collection, sent to every socket of the tenant. Core sends it after any committed change to a manifest input (`ui-routes`, `ui-setup-categories`, later `ui-menus`, `ui-themes`, `ui-slot-assignments`) and after an authorization recompute that changes a caller's scope. Bursts coalesce per tenant within 250 ms. | p2/02 C17 (changed: C3) |
+| R27 | An open shell re-reads the manifest on that frame, on socket resync, when the tab becomes visible, every `ui.manifest.recheck-seconds` (client setting, default 60, only while the socket is down), and once before showing not-found for an unmatched path. Reads are single-flight. If `version` is unchanged, nothing happens. | ROADMAP "version stamp guards against a missed event" |
+| R28 | A healthy open shell reflects a saved route within 5 seconds, with no document reload, and no extra socket. | p2/29 R14's bound |
+| R29 | The rebuild keeps the mounted page when the current row's `target` and `chrome` are unchanged: inputs, focus and scroll stay. If only `path` changed, the URL is replaced with the new path (same row name, same parameters). If `target` or `chrome` changed, the page remounts with the new target. If the row is gone for this caller, the page unmounts at once and not-found shows. | ROADMAP "rebuilds the route tree in place" |
+| R30 | A failed re-read keeps the current table and retries by the realtime backoff. The table is presentation: each API still authorizes every call, so staleness never grants anything. `401` follows the session rule of boot, with no login loop. | pitfall "authenticated API call during UI bootstrap" |
+| R31 | A `redirect` whose target is absent from the caller's table shows not-found. Today it shows the unknown-component placeholder (`RedirectPage`), which names a route the caller may not know. | `src/router/build.tsx` |
+| R32 | The Routes & Navigation page, `core.routes` at `/routes`, area `setup`, `CUSTOMIZE_APPLICATION`, category `userInterface`, is setup-bundle code, with tabs **Routes** and **Menus** (22's editor). Routes lists path, title, area, target, status and provenance, filtered by text and area. | README row 33; p2/09 "sortOrder 10–30" |
+| R33 | The form is slice 19's generated form with one custom control for `target`: kind, then a picker for the component, view or route, or a URL. Save shows the server's field errors in place. History, diff and revert are 19's. Package rows show their provenance and a "modified" mark. Setup rows show protected fields as read-only. | Design call 7, p2/19 |
+| R34 | The page is keyboard operable, every control has an accessible name, and axe reports no serious or critical violation. Strings are messages. Pages link by route name. | p1/11 R32, `route-literal-dirs` |
+| R35 | Tenant isolation: route rows, manifest and frame are per tenant; a foreign row id answers `404`. | rule 4 |
+
+## 3. Deliberate changes
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | Routes are rows, edited at runtime. Today they are compile-time code. | yes | ROADMAP → Runtime routing; rule 1. |
+| C2 | The home override is a redirect row. Today the URL stays `/app/home` and the first page flagged home wins, with no uniqueness. | yes | One mechanism; the last write is well defined. |
+| C3 | **`ui-routes` reads need `VIEW_SETUP`, and spec p2/02 C17 is changed.** Today's generic read serves every row to every user, which would disclose private view names and external URLs of routes the caller may not open, the leak annex G05 forbids. Members lose read, so they cannot subscribe to `ui-routes`; one payload-free frame replaces the subscriptions (R26). `ShellRoot` drops its two `useRealtimeCollection` calls. | yes | Tenant rows now carry data the seeded rows never did. p2/02's reason for no channel was that record events suffice; with read closed they do not. One frame also covers menus, themes, slots and permission changes, which p2/02's design could not. |
+| C4 | The `external` target has `url`, not `ref`; `ui-route-target.v1` becomes conditional on `kind`, since `ref` is capped at 100 characters. | yes | A URL is not a key. |
+| C5 | `//host` is refused. Today it passes as relative. | yes | Reference bug fixed. |
+| C6 | Live update. Today connected browsers keep old menus until a full reload (`UI/utils/bootstrapCache.ts:203`). | yes | README row 33. |
+| C7 | `component.v1` gains optional `bundle` (`"setup"` or null), generated from `mfe/setup/exposes.json` by `catalog.mjs`. | catalog data | R20 needs data; a `core.` prefix proves nothing, since it also names shell pages. |
+| C8 | `RedirectPage` shows not-found for an unavailable target (R31). | yes | No disclosure. |
+| C9 | Path validation exists. Today `ui_page.path` is only unique and does not route (`W/service/PageRenderService.java:68`). | yes | ROADMAP. |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| `/app/p/:slug` and the `navTabs.ts` path grammar | Replaced by route rows, `/app/views/:view` (29) and `routeId` (22). | Guiding rule 1; 22 |
+| Custom-domain mounts | Phase 8. | `core.tenancy.custom-domains` |
+| `profiles` on a route | ROADMAP lists it; the README row does not, and no reference job exists. `permissions` and `area` do the job. An added attribute later needs no migration. | see Q2 |
+| `apply_route` MCP command | One `apply` of a config file does it (Cut or merged). | README |
+| Offline replica of a page after a `404` | It lets an unpublished page live on. | `UI/pages/app/CustomPage/CustomPage.tsx:95` |
+| The `public` area | See Q1. | no reference job |
+
+## 5. Open questions (product)
+
+**Q1. Does anonymous `public` ship in Phase 2?** README row 33 names the area, but today's Kelta has
+no public pages: `App.tsx` has only login, unauthorized and callback before sign-in, and nothing
+reads a `public` flag. Serving one needs a public manifest read, a change to boot, which p1/11 C4
+deliberately limits ("nothing but the tenant view and discovery before sign-in"), and an exception
+to approved p2/29 ("never anonymous"). **Recommendation: no.** Ship `portal` now, because the
+gate can prove it through a PAT; add `public` with portal sign-in in Phase 5, when a job needs it.
+Design call 3 says the same of catalog entries: no value exists that cannot work. The route schema
+refuses `public` until then. Alternative: build it now, as a security slice with its own review of
+the anonymous boot path and a change to p2/29 R2.
+
+**Q2. Route restriction by profile.** ROADMAP's row has `profiles`. **Recommendation: leave it
+out**, because tenants have `permissions` and `area`, and per-profile choices live on slot
+assignments (34). It costs one more admission input for every route read. Say so if a tenant needs
+a menu-free page for one profile only.
+
+**Q3. Portal users and `/app`.** Today portal users share `/app`; the inventory says so. R19 gives
+`PORTAL` callers only `portal` rows. **Recommendation: keep R19**, and in Phase 7 move each portal
+tenant's pages onto `portal` rows. The alternative, `PORTAL` also sees `app`, exposes every
+permission-free internal page to portal users.
+
+## 6. Test map
+
+| Rule | Test | Where |
+|---|---|---|
+| R1, R5, R17 | `tests/routes.spec.ts › a route the caller may not open is absent and not found` | ui-runtime |
+| R2, R15 | `tests/routes.spec.ts › the app home is a redirect row`; `› a disabled target and a cycle are refused` | ui-runtime |
+| R3, R11, R12 | `tests/routes.spec.ts › a tenant path opens a published view`; `› a view a route targets cannot be deleted` | ui-runtime |
+| R4, R13, R14, C5 | `tests/routes.spec.ts › external targets accept only safe absolute urls`; `› an external route leaves the app` | ui-runtime |
+| R6, R24, R35, C3 | `tests/routes.spec.ts › a member can neither write nor list routes` | ui-runtime |
+| R7, R8, R9, R10, R18, R22 | `tests/routes.spec.ts › the validator refuses each bad row and writes nothing`; `› stale writes and concurrent collisions leave one winner` | ui-runtime |
+| R16 | `tests/routes.spec.ts › setup routes stay reachable` | ui-runtime |
+| R19 | `tests/routes.spec.ts › a portal caller gets only portal rows` | ui-runtime |
+| R20 | `tests/routes.spec.ts › a member route cannot pull setup code` | ui-runtime |
+| R25 | `tests/routes.spec.ts › the stamp follows the caller's document` | ui-runtime |
+| R26, R27, R28, R29 | `tests/routes.spec.ts › an open shell gains a route without a reload`; `› a renamed path keeps the mounted page`; `› a disabled route unmounts at once`; `› a missed event is caught before not found` | ui-runtime |
+| R32, R33, R34 | `tests/routes.spec.ts › an admin adds a route on the page by keyboard` | ui-runtime |
+| R21, R23, R30, R31 | Internal (required before Built): core `route_write_takes_the_tenant_fence`, `route_collision_race_one_winner`, `package_route_collision_installs_disabled`; shell `manifest_recheck_failure_keeps_the_table`, `redirect_to_absent_route_is_not_found`, `rebuild_keeps_mounted_page` | kn-core, kn-shell unit |
+
+Also required by the Definition of done: `metadata-contract/` covers `ui-routes` writes, and the
+round trip when 31 lands. `acceptance/ui/tests/shell/routes.spec.ts`, `setup-mfe.spec.ts` and
+`setup-hub.spec.ts` read `/api/ui-routes`: the implementer checks each reads as a `VIEW_SETUP`
+caller after C3.
+
+## 7. Contracts and handoff
+
+Protocol first: `ui-route-target.v1` (`view`, `external`, conditional `ref`/`url`, graph edge),
+`ui-route.v1` `area` adds `portal`, `ui-manifest.v1` adds `attributes.version`, `component.v1`
+adds `bundle`, the realtime schemas and AsyncAPI add `manifest.changed`, `errors.yaml` adds the
+field codes of §2, core's settings add `ui.manifest.recheck-seconds`, core's quotas add
+`quota.ui-routes`, and `ui-routes.json` drops `readOnly` and adds `readPermission`.
+
+The router must not lose page state on a rebuild. `createBrowserRouter` cannot remove routes
+(`patchRoutes` only adds), and rebuilding it remounts everything. The recommended shape keeps one
+data router with a stable layout and matches rows from the current table in state, so an unchanged
+row keeps its element. The implementer chooses, and `rebuild_keeps_mounted_page` proves it.
+
+Security paths touched: kn-shell `src/realtime/**`, kn-core authz paths. Spec p2/02's C17, X5 and
+Used-by note change with this spec: the implementer updates them in the same PR as the frame.
