@@ -66,13 +66,17 @@ def consumer_environment(environment, directory):
     if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600 or
             info.st_uid != os.getuid() or info.st_nlink != 1):
         raise Problem('installed Node probe requires a private owned fixture inventory')
+    # npm refuses one file as both its user and global config, so each gets its own empty one.
+    (directory / '.npmrc-user').touch()
+    (directory / '.npmrc-global').touch()
     private_environment = {name: environment[name] for name in required}
     private_environment['KN_GATE_SECRETS'] = str(Path(environment['KN_GATE_SECRETS']).resolve(strict=True))
     return {**private_environment,
             'PATH': environment.get('PATH', '/usr/bin:/bin'), 'HOME': str(directory),
             'TMPDIR': str(directory), 'NODE_PATH': '', 'NODE_OPTIONS': '',
             'npm_config_cache': str(directory / '.npm-cache'),
-            'npm_config_userconfig': os.devnull, 'npm_config_globalconfig': os.devnull,
+            'npm_config_userconfig': str(directory / '.npmrc-user'),
+            'npm_config_globalconfig': str(directory / '.npmrc-global'),
             'npm_config_offline': 'true', 'npm_config_ignore_scripts': 'true'}
 
 

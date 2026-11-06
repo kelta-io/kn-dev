@@ -1,4 +1,4 @@
-import { credentialText, credentialRequest, registerGeneratedSecret, SESSION_COOKIE as CAPTURE_SESSION_COOKIE } from '../../support/credential-results';
+import { credentialText, credentialRequest, generatedPassword, registerGeneratedSecret, SESSION_COOKIE as CAPTURE_SESSION_COOKIE } from '../../support/credential-results';
 /**
  * P1.09a — shared environment and helpers for the identity specs in ../tests (spec:
  * kn-dev/specs/p1/09a-identity-core.md, reviewed 2026-11-01). Not a test file.
@@ -233,13 +233,10 @@ export function s256(verifier: string): string {
 }
 
 /**
- * A password that passes the seeded rules (length, the common-password list, personal data):
- * random letters and digits only, so it holds no dictionary word in practice.
+ * A password that passes the seeded rules (length, the common-password list, personal data).
  */
 export function newPassword(): string {
-  const password = `Kq7${randomBytes(18).toString('base64url').replace(/[-_]/g, 'x')}`;
-  registerGeneratedSecret(password);
-  return password;
+  return generatedPassword();
 }
 
 /** An email no other run uses, at the reserved `example.com` domain (RFC 2606). */
@@ -929,7 +926,8 @@ export async function createUser(
   request: APIRequestContext,
   api: ApiClient,
   profile = 'Standard User',
-): Promise<{ id: string; email: string }> {
+  options: { userType?: 'INTERNAL' | 'PORTAL' } = {},
+): Promise<{ id: string; email: string; identityWorkId?: string; identityWorkGeneration?: string }> {
   const profiles = await call(request, api, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent(profile)}`);
   expect(profiles.status, JSON.stringify(profiles.body)).toBe(200);
   const rows = profiles.body.data;
@@ -940,13 +938,17 @@ export async function createUser(
     // spec p2/40 D6: a reference field is a relationship only
     data: {
       type: 'users',
-      attributes: { email, firstName: 'Acceptance', lastName: 'User' },
+      attributes: { email, firstName: 'Acceptance', lastName: 'User', ...options },
       relationships: { profileId: { data: { type: 'profiles', id: profileId } } },
     },
   });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   const data = created.body.data;
-  return { id: String(isRecord(data) ? data.id : ''), email };
+  const meta = isRecord(data) && isRecord(data.meta) ? data.meta : {};
+  const work = isRecord(meta.identityWork) ? meta.identityWork : {};
+  return { id: String(isRecord(data) ? data.id : ''), email,
+    ...(typeof work.id === 'string' ? { identityWorkId: work.id } : {}),
+    ...(typeof work.subjectGeneration === 'string' ? { identityWorkGeneration: work.subjectGeneration } : {}) };
 }
 
 export async function setUserStatus(request: APIRequestContext, api: ApiClient, id: string, status: string): Promise<ApiResult> {
@@ -1017,7 +1019,16 @@ export async function redeemClaimLink(
   const url = new URL(claimUrl);
   const token = url.hash.replace(/^#/, '');
   url.hash = '';
-  const form = await browser.get(url.toString());
+  // The link was minted by one replica; another may not have the new tenant yet (config
+  // changes broadcast, ROADMAP rule 3), so the page waits for it.
+  let form = await browser.get(url.toString());
+  await eventually('every replica knows the tenant of the claim link', async () => {
+    if (form.status !== 404 || !form.text.includes('TENANT_NOT_FOUND')) {
+      return true;
+    }
+    form = await browser.get(url.toString());
+    return form.status !== 404;
+  });
   expect(form.status, form.text.slice(0, 300)).toBe(200);
   const fields = formWith(form, 'newPassword');
   expect(fields, 'the claim page has a newPassword form').not.toBeNull();

@@ -10,6 +10,8 @@ services:
     deploy:
       replicas: 1
     environment:
+      # extends reads the Phase1 file, not the merged Phase2 kn-edge service.
+      KN_NOTIFY_URL: http://kn-notify:8080
       KN_CORE_URL: ${KN_AUTHZ_CORE_A_URL:?the fault fixture selects Core replica A}
     ports: !reset []
     depends_on: !reset {}
@@ -24,6 +26,8 @@ services:
     deploy:
       replicas: 1
     environment:
+      # extends reads the Phase1 file, not the merged Phase2 kn-edge service.
+      KN_NOTIFY_URL: http://kn-notify:8080
       KN_CORE_URL: ${KN_AUTHZ_CORE_B_URL:?the fault fixture selects Core replica B}
     ports: !reset []
     depends_on: !reset {}

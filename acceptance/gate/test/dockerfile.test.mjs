@@ -61,4 +61,6 @@ test('installed Node transport uses locked runner tooling, never a baked applica
   assert(host.includes('scripts/node_sdk_bundle.py'));
   assert.match(host,/node_sdk_bundle\.py" --distribution "\$DIST" --output "\$stage\/sdk-node"/);
   assert(host.includes('KN_NODE_SDK_PREPARED=/run/kn-gate/sdk-node'));
+  // `docker cp` cannot reach the runner's tmpfs: the probe would find nothing there.
+  assert(!/docker cp [^\n]*\/run\/kn-gate/.test(host));
 });

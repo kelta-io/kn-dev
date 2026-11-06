@@ -210,9 +210,10 @@ test.describe('Email', forSlice('p2/07'), () => {
     const to = freshRecipient();
 
     const sent = await send(request, admin, { to, templateKey: key, variables: { firstName: 'Ada' } });
-    const error = expectError(sent, 400, 'VALIDATION_FAILED');
-    expect(JSON.stringify(sent.body)).toContain('/data/attributes/variables/code');
-    expect(error.status).toBe('400');
+    const error = expectError(sent, 400, 'required');
+    expect(error).toMatchObject({ status: '400', title: 'Validation Error', source: { pointer: '/data/attributes/variables/code' } });
+    expect(error.detail).toBe('Variable does not satisfy the template schema constraint');
+    expect(error.meta?.constraint).toBeUndefined();
     await expectNoMail(request, to, SETTLE_MS);
   });
 
@@ -387,10 +388,9 @@ test.describe('Email templates', forSlice('p2/07'), () => {
       TEMPLATES,
       templateBody({ key: freshKey(), subject: 'Hi', html: '<p>{{ firstName </p>', variables: { type: 'object', properties: { firstName: { type: 'string' } } } }),
     );
-    const error = expectError(result, 400, 'VALIDATION_FAILED');
-    expect(JSON.stringify(result.body)).toContain('templateSyntax');
-    expect(JSON.stringify(result.body)).toContain('/data/attributes/html');
-    expect(error.status).toBe('400');
+    const error = expectError(result, 400, 'templateSyntax');
+    expect(error).toMatchObject({ status: '400', title: 'Validation Error', source: { pointer: '/data/attributes/html' }, meta: { line: 1 } });
+    expect(error.detail).toMatch(/^Template syntax error at line 1: .+/);
   });
 
   test('a template that uses an undeclared variable is refused', async ({ request }) => {
@@ -401,8 +401,8 @@ test.describe('Email templates', forSlice('p2/07'), () => {
       TEMPLATES,
       templateBody({ key: freshKey(), subject: 'Hi', html: '<p>{{ nobody }}</p>', variables: { type: 'object', properties: {} } }),
     );
-    expectError(result, 400, 'VALIDATION_FAILED');
-    expect(JSON.stringify(result.body)).toContain('undeclaredVariable');
+    const error = expectError(result, 400, 'undeclaredVariable');
+    expect(error).toMatchObject({ status: '400', title: 'Validation Error', source: { pointer: '/data/attributes/html' }, detail: "Variable 'nobody' is not declared" });
   });
 
   test('a secret variable may not be in the subject', async ({ request }) => {
@@ -418,8 +418,7 @@ test.describe('Email templates', forSlice('p2/07'), () => {
         variables: { type: 'object', properties: { link: { type: 'string', 'x-kn-secret': true } } },
       }),
     );
-    expectError(result, 400, 'VALIDATION_FAILED');
-    expect(JSON.stringify(result.body)).toContain('secretVariable');
-    expect(JSON.stringify(result.body)).toContain('/data/attributes/subject');
+    const error = expectError(result, 400, 'secretVariable');
+    expect(error).toMatchObject({ status: '400', title: 'Validation Error', source: { pointer: '/data/attributes/subject' }, detail: "The subject cannot use the secret variable 'link'" });
   });
 });

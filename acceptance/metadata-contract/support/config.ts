@@ -43,6 +43,10 @@ export const KN_VOCABULARY = [
   'x-kn-widget',
   'x-kn-check',
   'x-kn-placeholder',
+  'x-kn-picklist',
+  'x-kn-operators',
+  'x-kn-sidecar',
+  'x-kn-numeric-string',
 ];
 
 /** A strict 2020-12 validator with formats and the x-kn- vocabulary. */

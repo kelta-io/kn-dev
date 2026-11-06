@@ -125,7 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [api, authz, edge, identity, metadata-contract, platform, ui]
+        suite: [api, authz, edge, identity, metadata-contract, platform, ui, ui-runtime]
     defaults:
       run:
         working-directory: acceptance/${{ matrix.suite }}
@@ -142,6 +142,10 @@ jobs:
       - name: Typecheck
         timeout-minutes: 5
         run: npm run typecheck
+      - name: Draft view-runtime discovery (not an implemented milestone)
+        if: matrix.suite == 'ui-runtime'
+        timeout-minutes: 2
+        run: npm run list
       - name: Portable helper regressions
         timeout-minutes: 5
         run: npm run --if-present test:helpers

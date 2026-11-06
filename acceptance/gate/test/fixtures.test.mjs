@@ -211,7 +211,7 @@ describe("fixtures.sh", { skip: skipReason }, () => {
   test("gives every account its own random password, the one it was claimed with", () => {
     const passwords = ["PLATFORM", "A", "B", "MEMBER", "MINIMUM", "SECOND", "FORCED"].map((who) => values[`GATE_${who}_PASSWORD`]);
     assert.equal(new Set(passwords).size, passwords.length);
-    for (const password of passwords) assert.match(password, /^Pw-[0-9a-f]{32}$/);
+    for (const password of passwords) assert.match(password, /^Pw-[0-9]{16,48}$/);
     // kn-identity's personal-data rule: no segment of 3 or more characters of an account's email
     // local part or name (split on . + _ - and spaces) is in its password.
     const segments = [

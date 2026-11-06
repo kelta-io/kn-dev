@@ -10,9 +10,10 @@
  * The admin's own sign-in in auth.setup.ts is the sign-in these pages show. Environment: see
  * ../../support/ui.ts.
  */
+import { randomUUID } from 'node:crypto';
 import type { Page, Response } from '@playwright/test';
 
-import { STORAGE, WAITS, MEMBER, expect, isRecord, requireSlices, tenantPath, test } from '../../support/ui';
+import { STORAGE, WAITS, MEMBER, ADMIN, api, expect, isRecord, newCapturedContext, requireSlices, signInThroughForm, tenantPath, test } from '../../support/ui';
 import { RecordListPage } from '../../support/pages';
 import { forSlice } from '../../support/slices';
 
@@ -35,6 +36,20 @@ function rowsOf(body: unknown): Record<string, unknown>[] {
 
 test.describe('Security audit pages', forSlice('p2/11'), () => {
   requireSlices();
+  test.beforeEach(async ({ request, browser }) => {
+    const agent = `kn-acceptance-p211-ui/${randomUUID()}`;
+    const context = await newCapturedContext(browser, { userAgent: agent });
+    try {
+      const page = await context.newPage();
+      await signInThroughForm(page, ADMIN);
+      // This selected real sign-in, not an old seed/auth-setup row, is the UI's evidence.
+      await expect.poll(async () => {
+        const reply = await api(request, 'GET', `/api/audit-events?filter[eventType][eq]=sign-in.succeeded&filter[userAgent][eq]=${encodeURIComponent(agent)}&page[size]=1`);
+        expect(reply.status).toBe(200);
+        return rowsOf(reply.body).length;
+      }, { timeout: 15_000 }).toBeGreaterThan(0);
+    } finally { await context.close(); }
+  });
 
   test('an admin reviews the security audit log', async ({ page }) => {
     // R1: newest first, paged; the list asks the API with the route's default sort
@@ -72,8 +87,8 @@ test.describe('Security audit pages without MANAGE_USERS', forSlice('p2/11'), ()
   test.use({ storageState: STORAGE.member });
 
   test('a member cannot open the security audit log', async ({ page }) => {
-    // C5, Q1: the routes need MANAGE_USERS, so the manifest leaves them out (spec p2/09a)
-    test.skip(MEMBER === null, WAITS.member);
+    // C5/current14: this required member fixture has neither MANAGE_USERS nor an audit Read object grant.
+    if (MEMBER === null) throw new Error(WAITS.member);
     let asked = false;
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.endsWith('/api/audit-events')) {
@@ -81,6 +96,7 @@ test.describe('Security audit pages without MANAGE_USERS', forSlice('p2/11'), ()
       }
     });
     await page.goto(tenantPath('/security-audit'));
+    await expect(page.getByTestId('not-found-page')).toBeVisible();
     await expect(page.getByTestId('data-table')).toHaveCount(0);
     expect(asked, 'the page never asks for the log').toBe(false);
   });

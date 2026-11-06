@@ -77,6 +77,8 @@ impl ServeConfig {
         if !self.core_url_set {
             identity.core_url = loopback.url().clone();
         }
+        // Identity reaches Notify on the same loopback listener; `KN_NOTIFY_INTERNAL_URL` is refused.
+        identity.notify_internal_url = loopback.url().clone();
         identity
     }
 
@@ -189,8 +191,13 @@ where
     // A placeholder that only satisfies the reader: `services` sets core's real address, the
     // loopback listener, unless KN_CORE_URL is set.
     let placeholder = Url::parse(&format!("http://{}", LOOPBACK.ip())).ok();
-    let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder.clone());
+    let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder.clone(), placeholder.clone());
     let notify = kn_notify::config::Config::from_vars(&all, kn_notify::config::Topology::AllInOne, port, placeholder);
+    // Identity and Notify both read `KN_NOTIFY_INTERNAL_URL`; Notify reports it once.
+    let identity = identity.map_err(|mut errors| {
+        errors.0.retain(|e| e.variable != "KN_NOTIFY_INTERNAL_URL");
+        errors
+    });
     match (bootstrap, identity, notify, edge, trust) {
         (Ok(bootstrap), Ok(identity), Ok(notify), Ok(edge), Ok(())) => Ok(ServeConfig {
             bootstrap,

@@ -1,4 +1,4 @@
-import { credentialText, registerGeneratedSecret, credentialRequest } from '../../support/credential-results';
+import { credentialText, generatedPassword, credentialRequest } from '../../support/credential-results';
 /**
  * P2.04 — shared environment and helpers for the authorization specs in ../tests (spec:
  * kn-dev/specs/p2/04-profiles-permissions.md). Not a test file. Slices p2/14, p2/24 and p2/25
@@ -485,8 +485,7 @@ async function claim(playwright: PlaywrightWorkerArgs['playwright'], request: AP
   const url = new URL(String(isRecord(data.attributes) ? data.attributes.url : ''));
   const claimToken = url.hash.replace(/^#/, '');
   url.hash = '';
-  const password = `Kq7${token()}${token()}x`;
-  registerGeneratedSecret(password);
+  const password = generatedPassword();
   const browser = await playwright.request.newContext();
   try {
     const page = await credentialRequest(reachIssuer(url.toString()), () => browser.get(reachIssuer(url.toString()), { headers: { Accept: 'text/html' }, failOnStatusCode: false }), "GET");
