@@ -203,7 +203,7 @@ discriminator for both directions). Client → server:
 
 | Message | Answer |
 |---|---|
-| `{"type":"subscribe","collection":"<name>"}` | `{"type":"subscribed","collection":"<name>"}` once the subscription is registered, or an `error` (below). A second subscribe of the same collection is answered again and changes nothing. |
+| `{"type":"subscribe","collection":"<name>"}` | `{"type":"subscribed","collection":"<name>"}` once the subscription is registered, or an `error` (below); it is never left unanswered. A second subscribe of the same collection is answered again and changes nothing. |
 | `{"type":"unsubscribe","collection":"<name>"}` | `{"type":"unsubscribed","collection":"<name>"}`, always, also when not subscribed. |
 
 Server → client: `subscribed`, `unsubscribed`, `error`, `record.changed`, `resync`:
@@ -356,7 +356,7 @@ the window is the config broadcast's (p99 under 1 s, spec p1/05) and the event c
 | `1009` | a frame over `realtime.socket.max-message-bytes` |
 | `1011` | an internal error |
 | `1012` | the replica is shutting down |
-| `1013` | a connection limit (per tenant, per user, per process) |
+| `1013` | a connection limit (per tenant, per user, per process), or a subscribe whose scope kept changing while it was decided |
 | `4001` | re-authenticate: the token expired or was revoked; the user is not `ACTIVE` or lost `API_ACCESS`; the tenant is not routable |
 
 ### Observability
