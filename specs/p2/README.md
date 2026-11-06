@@ -475,6 +475,12 @@ Phase 2 gate.
 | in-app notifications (`kn-notify` minimal) | `notify.in-app-notifications` | 0 notifications | 07's `notify.send` |
 | permission tester | `core.authz.permission-tester` | 0 requests | Phase 8's permission simulator (Q5) |
 
+Tenant database ([spec p8/01](../p8/01-tenant-database.md), Phase 8; Craig, 2026-11-06) needs the
+Phase 3 vault, so it is not a Phase 2 slice. Its seams apply now (p8/01 §9): no statement joins a
+data-schema table with a `public` table (S1); a table that copies record values says which side it
+belongs to (S2, slices 27, 30, 32); a record-path write adds nothing to a control-plane table in the
+record's transaction (S4, slices 18, 30).
+
 The `later` rows whose job a Phase 2 mechanism does anyway (migration planner, tenant templates,
 dependency graph, quick actions, field history) are in Cut or merged above.
 

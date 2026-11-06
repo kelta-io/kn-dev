@@ -295,6 +295,7 @@ most become cheap once the foundation exists.
 | Tenant alert rules | "notify X when flow failures > N / quota at 80% / SLA breached", on the event + metric catalogs | Phase 8 |
 | Multi-currency + units | currency table, rates, money field type, unit conversions | Phase 8 |
 | Tenant test cases | saved flow test runs with sample input and expected output, run on every flow change | Phase 8 |
+| Tenant database | a tenant's records in a database it names at tenant creation, reached with a vault credential; fixed for life; no database defined keeps the default schema system (spec p8/01) | Phase 8 |
 | Module marketplace | catalog of modules and packages with versions, install by click | Phase 8 ("Kelta Exchange", ⚪ today) |
 
 ## Target architecture
@@ -958,7 +959,8 @@ exist, from the end of Phase 3 at the earliest)
   already moved back). Today's Kelta is retired after the last tenant Craig chose to move.
 
 **Phase 8 — Enhancements** (in parallel with Phase 7 if Craig wants): record lifecycles,
-criteria sharing, custom API endpoints, metadata change requests, tenant alert rules,
+criteria sharing, custom API endpoints, metadata change requests, tenant alert rules, tenant
+database (spec p8/01),
 multi-currency, tenant test cases, marketplace, the permission simulator and preview-as (Cedar
 WASM in the browser; spec p2 → Decisions, Q5). Each ships with its `metadata-contract/` row and
 UI, and with its slice tests.
