@@ -333,22 +333,35 @@ impl Policies {
             audit::authz_error(&route.id, "no usable route policies");
             return Err(EdgeError::AccessDenied);
         };
-        verdict_result(route, verdict)
+        verdict_result(route, verdict, || self.fingerprint())
+    }
+
+    /// The fingerprint of the current set: a denial under a changed set opens a new audit window
+    /// (spec p2/11 → Keys).
+    pub(crate) fn fingerprint(&self) -> String {
+        let version = self.current.load().as_ref().map_or(0, |set| set.version());
+        format!("platform:{version}")
     }
 }
 
-pub(crate) fn verdict_result(route: &Route, verdict: Verdict) -> Result<(), EdgeError> {
+/// The answer to `verdict`. `policy` names the set that decided, for a denial without a
+/// permission; a verdict that is no decision stays [`EdgeError::AccessDenied`].
+pub(crate) fn verdict_result(
+    route: &Route,
+    verdict: Verdict,
+    policy: impl FnOnce() -> String,
+) -> Result<(), EdgeError> {
     match verdict {
         Verdict::Allow => Ok(()),
         Verdict::Forbid => {
             audit::authz_denied(&route.id, route.permission.as_deref(), true);
-            Err(EdgeError::AccessDenied)
+            Err(EdgeError::PolicyDenied(policy()))
         }
         Verdict::DefaultDeny => {
             audit::authz_denied(&route.id, route.permission.as_deref(), false);
             Err(match &route.permission {
                 Some(permission) => EdgeError::InsufficientPermissions(permission.clone()),
-                None => EdgeError::AccessDenied,
+                None => EdgeError::PolicyDenied(policy()),
             })
         }
         Verdict::Error(diagnostics) => {
@@ -451,7 +464,7 @@ mod tests {
         let denied = policies
             .check(&admin_route(), &principal(&["API_ACCESS"], "PORTAL"))
             .unwrap_err();
-        assert_eq!(denied, EdgeError::AccessDenied);
+        assert_eq!(denied, EdgeError::PolicyDenied("platform:1".into()));
         // An internal user with the permission passes.
         assert_eq!(
             policies.check(&admin_route(), &principal(&["API_ACCESS"], "INTERNAL")),
@@ -553,7 +566,10 @@ mod tests {
             ))
             .await
             .unwrap();
-        assert_eq!(policies.check(&route, &user), Err(EdgeError::AccessDenied));
+        assert_eq!(
+            policies.check(&route, &user),
+            Err(EdgeError::PolicyDenied("platform:2".into()))
+        );
         assert_eq!(policies.current().unwrap().version(), 2);
         // `reloaded` refetches too; an older version is ignored.
         core.set_policies(1, SEEDED_POLICIES);

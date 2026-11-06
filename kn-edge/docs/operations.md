@@ -136,7 +136,8 @@ kn-service owns the timing (`service.shutdown.drain-delay-ms`, default 5000;
 1. SIGTERM: readiness answers `503`; for the drain delay the listener keeps serving and every
    response carries `Connection: close`.
 2. The listener stops accepting; idle keep-alive connections close; in-flight requests finish.
-3. NATS drains; the process exits `0`, or `1` when the deadline passes or a second signal comes.
+3. The audit reporter flushes (Audit reports), then NATS drains; the process exits `0`, or `1` when
+   the deadline passes or a second signal comes.
 
 Pingora's own grace settings are inert: no Pingora `Server` runs. A long-lived `sse` stream holds
 the shutdown until the deadline; the slice that adds the first `sse` route raises the deadline
@@ -220,6 +221,39 @@ count for the current UTC day. A refused request does not count.
 - A report is a delta, so a batch is sent once. A failed batch logs a `warn`, is dropped, and
   counts its calls in `kn_edge_quota_usage_dropped_total`. The number is advisory: it feeds the
   usage the settings API shows.
+
+## Audit reports
+
+The edge records a signed-in caller its route check denies as `access.denied` in the tenant's
+audit log (kn-dev spec p2/11 → Edge reports, Coalescing). It has no database, so the report is
+best-effort: a denial answers the same whatever happens to its report, and its loss is counted.
+
+- **What counts.** Only the check's final decision, after confirm-before-deny: the route's
+  permission missing (`InsufficientPermissions`) or a policy deciding against the caller
+  (`PolicyDenied`). A check that could not decide (`AccessDenied`: a closed snapshot, a Cedar error,
+  a refresh that failed), a refused credential and an upstream's own `403` report nothing.
+- **Windows.** One window per tenant, user, client address, route, method, authentication method
+  and permission or policy set, for `edge.audit.coalesce-seconds`: a first event at once, a closed
+  event with `repeats` after the deadline. `User-Agent` is no dimension. A process holds at most
+  `edge.audit.max-open-windows`; opening one past that closes the oldest
+  (`kn_edge_audit_windows_evicted_total`). This bounds memory: flood protection is core's `intake`
+  lane.
+- **Buffer.** At most `edge.audit.buffer-max` items wait. A denial that needs a slot and finds
+  none is dropped and opens no window, so the next denial reports it. A repeat needs no slot, and a
+  closed event with no slot waits, its window still counting.
+- **Flush.** The background task `audit reports` sends `POST /internal/audit-events` every
+  `edge.audit.flush-ms`, or at once at `edge.audit.batch-max` items, in batches of at most that
+  size, under `edge.internal-call.timeout-ms`. A failed call is retried once with the same body;
+  a `400` is not retried.
+- **Shutdown.** After intake stopped and the task ended, a step closes every window and flushes
+  within the process's shutdown deadline. Under `kn serve` core's loopback listener has stopped by
+  then, so this last flush fails and counts as `core-unavailable`; a split install reaches core.
+- **Loss.** `kn_edge_audit_dropped_total{reason}` counts items: `buffer-full`, `core-unavailable`
+  (two failures, or the shutdown deadline), `malformed` (core's `400`: a bug, so alert on it),
+  `invalid` (the catalog refused the event). `kn_edge_audit_reported_total` counts what core took. A
+  crash loses what is in memory uncounted. When a batch with a first event is lost, its window's
+  closed event says `incomplete` and `lostRepeats`. A closed event dropped with its batch is gone:
+  the first event stands alone, and `repeats` is a per-process lower bound in any case.
 
 ## Logs and metrics
 

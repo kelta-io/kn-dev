@@ -685,7 +685,7 @@
     {
       "key": "edge.audit.coalesce-seconds",
       "label": "Audit coalescing window",
-      "description": "How long the edge folds repeats of one access.denied event (same tenant, user or client address, route and permission) into the first one; the window's last event carries the count (spec p2/11 \u2192 Coalescing). A changed value applies to windows opened after it.",
+      "description": "How long the edge folds repeats of one access.denied event (same tenant, user, client address, route, method, authentication method and permission or policy) into a first event; a closed event carries the count when the window ends (spec p2/11 \u2192 Coalescing). A changed value applies to windows opened after it.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -693,6 +693,22 @@
         "maximum": 3600
       },
       "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.audit.max-open-windows",
+      "label": "Audit open windows",
+      "description": "The most open access.denied windows one edge process holds; opening one past it closes the oldest. This bounds memory, it is not flood protection, which is the intake lane (spec p2/11 \u2192 Coalescing).",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 1000000
+      },
+      "default": 10000,
       "allowedScopes": [
         "platform"
       ],

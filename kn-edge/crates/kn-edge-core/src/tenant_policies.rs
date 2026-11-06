@@ -786,8 +786,12 @@ impl TenantPolicies {
         let platform_result = platform
             .with_set(|set| authz::evaluate_request(set, &request, &entities))
             .ok_or_else(|| refused("platform route policy snapshot unavailable"))?;
-        authz::verdict_result(route, platform_result)?;
-        authz::verdict_result(route, authz::evaluate_request(&compiled.policies, &request, &entities))
+        authz::verdict_result(route, platform_result, || platform.fingerprint())?;
+        authz::verdict_result(
+            route,
+            authz::evaluate_request(&compiled.policies, &request, &entities),
+            || format!("tenant:{}", compiled.input_hash),
+        )
     }
 
     /// Diagnostic generation/fingerprint; it cannot authorize or expose a policy handle.
@@ -1375,7 +1379,7 @@ mod tests {
             fixture
                 .policies
                 .check(&fixture.platform, &credentials, &fixture.principal, "pat"),
-            Err(EdgeError::AccessDenied)
+            Err(EdgeError::PolicyDenied("platform:1".into()))
         );
     }
 

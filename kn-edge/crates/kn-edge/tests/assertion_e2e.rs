@@ -1,6 +1,6 @@
 //! A request through the real edge reaches an upstream whose kn-service `Verifier` (audience =
 //! the route's service, keys = the edge's public key) accepts the `Kn-Assertion` with the right
-//! `sub`, `tid`, `amr`, `htm` and `htu` (spec p1/10 → Assertion).
+//! `sub`, `tid`, `amr`, `htm`, `htu` and `cip` (spec p1/10 → Assertion, spec p2/11 C16).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -27,6 +27,7 @@ async fn verifying_upstream(verifier: Arc<std::sync::OnceLock<Verifier>>) -> std
                         "tenant": assertion.tenant.to_string(),
                         "subject": assertion.subject.map(|s| s.to_string()),
                         "amr": assertion.amr.map(|a| matches!(a, Amr::Oidc)),
+                        "clientIp": assertion.client_ip.map(|ip| ip.to_string()),
                     })),
                 ),
                 Err(e) => (StatusCode::UNAUTHORIZED, axum::Json(json!({"error": e.to_string()}))),
@@ -54,7 +55,7 @@ async fn the_upstream_verifier_accepts_the_assertion() {
     let response = edge
         .get(
             "/acme/api/users?page%5Bsize%5D=5&sort=name",
-            &[("Authorization", &bearer)],
+            &[("Authorization", &bearer), ("X-Forwarded-For", "198.51.100.77")],
         )
         .await;
     assert_eq!(response.status, 200, "{}", response.text());
@@ -62,6 +63,7 @@ async fn the_upstream_verifier_accepts_the_assertion() {
     assert_eq!(body["tenant"], edge.builder.tenant.to_string());
     assert_eq!(body["subject"], edge.builder.user.to_string());
     assert_eq!(body["amr"], true);
+    assert_eq!(body["clientIp"], "127.0.0.1", "the socket peer: no proxy is trusted");
 
     // An anonymous request on a public route: tid only.
     let response = edge.get("/acme/api/public/x", &[]).await;

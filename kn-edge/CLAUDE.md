@@ -25,8 +25,9 @@ paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2
 | `usage` | API-call usage (kn-dev spec p2/06): each forwarded `/{slug}/api/**` request counts for its tenant and UTC day; the `quota usage` task reports the counts in batches to `POST /internal/quota-usage`; [`docs/operations.md`](docs/operations.md) → Quota usage | kn-dev p2/06 → Usage |
 | `pat` | step 10 for a personal access token (kn-dev spec p2/01): shape, the `pat.<sha256>` marker first, the `(tenantId, sha256)` cache over `GET /internal/pats/{tenantId}/{sha256}` (`404` cached briefly, a failed call `503` and never cached), expiry, the batched last-used reports (`POST /internal/pats/last-used`); [`docs/operations.md`](docs/operations.md) → Personal access tokens | kn-dev p2/01 → Edge |
 | `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc` or `pat`; `Policies::check_as`) | Principal; Route check |
-| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc` or `pat`; on a `ws` route also `cexp`/`cjti`, the token's `exp`/`jti`); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
+| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc` or `pat`; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` route also `cexp`/`cjti`, the token's `exp`/`jti`); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
+| `audit::coalesce`, `audit::reporter` | `access.denied` (kn-dev spec p2/11): the volatile windows (first and closed events, a window opens only with a buffer slot); the buffer, the `audit reports` task and the shutdown flush to `POST /internal/audit-events` (retry once, drop new); [`docs/operations.md`](docs/operations.md) → Audit reports | kn-dev p2/11 → Edge reports, Coalescing |
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). The protocol copy is kn-protocol `packages/system-modules/kn-edge/`; change both together | Route registry contract; Settings |
 | `crates/kn-edge` | the Pingora adapter and the split binary `kn-edge [serve]` (below) | Pingora |
 | `listener` | the public listener as a kn-service `Intake`: its own accept loop, the connection cap, PROXY, Pingora's HTTP/1 session loop, the head deadline and keep-alive wait, the drain; `ServerConf` built in code | Listeners and trust; Limits → Downstream deadlines |
@@ -153,6 +154,11 @@ It decides nothing itself.
 - **Never log a token, an assertion, a key or a header value.** `RequestHead`, `ForwardPlan` and
   `Signer` print no header value, no query and no assertion in `Debug`. Audit events name the
   reason, never the credential.
+- **`PolicyDenied` and `InsufficientPermissions` are decisions; `AccessDenied` is not.** All three
+  answer `403`, but only a decision is an `access.denied` audit event (kn-dev spec p2/11). A check
+  that could not decide (a closed snapshot, a Cedar error) must stay `AccessDenied`, and
+  `Edge::report_denial` runs on the check's final answer, after confirm-before-deny. The report
+  never changes or delays an answer: `Reporter::record` takes a short lock and makes no call.
 - **Fail closed.** A refused first route table, policy set or a missing bucket keeps the edge
   not ready. Any Cedar construction or evaluation error is `403 Access denied`. A setting outside
   its schema reads as the compiled default.
@@ -184,6 +190,7 @@ kn-edge's integration tests (`crates/kn-edge/tests/`, harness in `tests/common/m
 - `assertion_e2e`: an upstream with kn-service's `Verifier` accepts the edge's assertion.
 - `smoke`, `shutdown_it`: the built binary (`CARGO_BIN_EXE_kn-edge`) over NATS, a stub core
   (internal API and forwarded requests) and a stub kn-identity; SIGTERM through `kill`.
+  `Binary::start_with` changes the fakes before the binary loads from them.
 - `kn-edge-core`'s `testing` feature exposes the fakes, the stub routers
   (`EdgeBuilder::core_router`, `identity_router`) and the log capture to these tests.
 
@@ -291,3 +298,11 @@ The P2/17 dependency cohort uses Rust SDK source `0cbcce171056d22e8191ca1e7db140
 (merged SDK41). Keep one SDK SourceID throughout Edge and its eventual composed consumers.
 This source update does not establish Identity/Core17 runtime acceptance; the earlier
 SDK486678 Edge68a1088 artifact remains a distinct qualified source for the repair cohort.
+
+## P2/11 security audit log
+
+The SDK dependency is one exact merged commit, for `kn-audit` and the verifier's `cip`. The edge's
+part is the `cip` claim and the `access.denied` reporter; core's `POST /internal/audit-events`
+stores what it sends (kn-core vendors this package's `edge.audit.*` settings). kn-audit's builder
+validates each event, and `audit::tests::details_schema_matches_catalog` holds the edge to the
+catalog. The `authz.denied` line stays, one per denial: it is telemetry beside the coalesced event.

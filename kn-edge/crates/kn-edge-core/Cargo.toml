@@ -24,6 +24,7 @@ cedar-policy.workspace = true
 futures.workspace = true
 http.workspace = true
 jiff.workspace = true
+kn-audit.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
 kn-jsonapi.workspace = true

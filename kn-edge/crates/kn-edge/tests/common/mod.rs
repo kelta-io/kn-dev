@@ -803,6 +803,11 @@ impl Binary {
     /// Starts the stack and waits until the edge is ready. A forwarded path containing `/slow`
     /// is answered after 3 s.
     pub async fn start() -> Self {
+        Self::start_with(|_| {}).await
+    }
+
+    /// [`Binary::start`], with `prepare` changing the fakes before the binary loads from them.
+    pub async fn start_with(prepare: impl FnOnce(&EdgeBuilder)) -> Self {
         let nats = kn_nats::testing::NatsServer::start();
         let client = kn_nats::Nats::connect(&nats.config(), "kn-edge-test", kn_nats::NatsOptions::default()).unwrap();
         client.wait_connected(PATIENCE).await.unwrap();
@@ -815,6 +820,7 @@ impl Binary {
 
         let builder = EdgeBuilder::new();
         builder.core.set_routes(feed_with(test_routes()));
+        prepare(&builder);
         let forwarded: Arc<Mutex<Vec<Forwarded>>> = Arc::default();
         let recorder = {
             let forwarded = forwarded.clone();

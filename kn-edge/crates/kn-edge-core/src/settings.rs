@@ -124,6 +124,16 @@ pub const PAT_LAST_USED_WINDOW: &str = "edge.pat.last-used-window-seconds";
 pub const PAT_LAST_USED_MAX: &str = "edge.pat.last-used-max-tokens";
 /// `edge.quota.usage-window-seconds` (kn-dev spec p2/06).
 pub const QUOTA_USAGE_WINDOW: &str = "edge.quota.usage-window-seconds";
+/// `edge.audit.coalesce-seconds` (kn-dev spec p2/11).
+pub const AUDIT_COALESCE: &str = "edge.audit.coalesce-seconds";
+/// `edge.audit.max-open-windows`.
+pub const AUDIT_MAX_WINDOWS: &str = "edge.audit.max-open-windows";
+/// `edge.audit.flush-ms`.
+pub const AUDIT_FLUSH: &str = "edge.audit.flush-ms";
+/// `edge.audit.batch-max`.
+pub const AUDIT_BATCH_MAX: &str = "edge.audit.batch-max";
+/// `edge.audit.buffer-max`.
+pub const AUDIT_BUFFER_MAX: &str = "edge.audit.buffer-max";
 
 #[derive(Deserialize)]
 struct DefinitionFile {

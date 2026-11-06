@@ -8,9 +8,10 @@
 //!   PROXY is `required`, a non-empty sender list (8). The loads of 1, 3, 4 and 7 wait until
 //!   task 2 subscribed, so a change that lands during a load is delivered after it (rule 3);
 //! - the background tasks: the config subscription and the principal invalidations (critical),
-//!   the periodic JWKS refresh (restartable), the revocation follower (critical) and the PAT
-//!   last-used reports (restartable; kn-dev spec p2/01 → Edge, step 8);
-//! - the `nats` health check and the NATS drain at shutdown.
+//!   the periodic JWKS refresh (restartable), the revocation follower (critical), the PAT
+//!   last-used reports (restartable; kn-dev spec p2/01 → Edge, step 8) and the `access.denied`
+//!   reports (restartable; kn-dev spec p2/11 → Edge reports);
+//! - the `nats` health check; at shutdown the last audit flush, then the NATS drain.
 //!
 //! After ready, a failed reload keeps the current state; readiness stays `UP` through a NATS or
 //! core outage (spec 01 R3).
@@ -73,15 +74,18 @@ pub const REVOCATION_FOLLOWER: &str = "revocation follower";
 pub const PAT_LAST_USED: &str = "pat last-used";
 /// The background task that reports the API calls the edge forwarded (kn-dev spec p2/06).
 pub const QUOTA_USAGE: &str = "quota usage";
+/// The background task that reports the edge's denials (kn-dev spec p2/11).
+pub const AUDIT_REPORTS: &str = "audit reports";
 /// Every background task.
 pub const BEFORE_READY_TASKS: [&str; 1] = [CONFIG_EVENTS];
 /// Tasks started after readiness.
-pub const BACKGROUND_TASKS: [&str; 5] = [
+pub const BACKGROUND_TASKS: [&str; 6] = [
     PRINCIPAL_INVALIDATIONS,
     JWKS_REFRESH_TASK,
     REVOCATION_FOLLOWER,
     PAT_LAST_USED,
     QUOTA_USAGE,
+    AUDIT_REPORTS,
 ];
 
 /// How often the last-used task re-reads its window, so a changed window applies at once.
@@ -454,6 +458,24 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
             }
         })
     };
+    let audit_reports = {
+        let edge = edge.clone();
+        BackgroundTask::restartable(AUDIT_REPORTS, move |cancel| {
+            let edge = edge.clone();
+            async move {
+                edge.reporter().run(&cancel).await;
+                Ok(())
+            }
+        })
+    };
+    // After intake stopped and the task ended, so it sees every denial; a step of the first phase,
+    // since the report needs no NATS and must not wait behind its drain.
+    let audit_flush = {
+        let edge = edge.clone();
+        ShutdownStep::with_deadline(AUDIT_REPORTS, ShutdownPhase::Messaging, move |deadline| async move {
+            edge.reporter().shutdown(deadline).await;
+        })
+    };
     let health = {
         let nats = nats.clone();
         HealthCheck::new("nats", move || {
@@ -498,7 +520,9 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
         .background_task(follower)
         .background_task(pat_last_used)
         .background_task(quota_usage)
+        .background_task(audit_reports)
         .health_check(health)
+        .shutdown_step(audit_flush)
         .shutdown_step(drain)
 }
 

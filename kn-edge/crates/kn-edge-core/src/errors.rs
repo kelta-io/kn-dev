@@ -53,6 +53,11 @@ pub enum EdgeError {
     InsufficientPermissions(String),
     /// `403`: a `forbid`, an evaluation error, or a request Cedar refused to build.
     AccessDenied,
+    /// `403 FORBIDDEN`: the route check decided against the principal with no permission to name
+    /// (a `forbid` policy, or a default deny on a route without a permission). It answers as
+    /// [`EdgeError::AccessDenied`], which stays for a check that could not decide; this variant
+    /// is an `access.denied` audit event (spec p2/11). It holds the policy set's fingerprint.
+    PolicyDenied(String),
     /// `403`: a disallowed CORS origin.
     InvalidCors,
     /// `404 TENANT_NOT_FOUND` for this slug.
@@ -108,9 +113,10 @@ impl EdgeError {
             | EdgeError::TokenRevoked
             | EdgeError::TokenExpired
             | EdgeError::UserNotActive => StatusCode::UNAUTHORIZED,
-            EdgeError::InsufficientPermissions(_) | EdgeError::AccessDenied | EdgeError::InvalidCors => {
-                StatusCode::FORBIDDEN
-            }
+            EdgeError::InsufficientPermissions(_)
+            | EdgeError::AccessDenied
+            | EdgeError::PolicyDenied(_)
+            | EdgeError::InvalidCors => StatusCode::FORBIDDEN,
             EdgeError::TenantNotFound(_) | EdgeError::NotFound { .. } => StatusCode::NOT_FOUND,
             EdgeError::MethodNotAllowed { .. } => StatusCode::METHOD_NOT_ALLOWED,
             EdgeError::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
@@ -134,7 +140,10 @@ impl EdgeError {
             | EdgeError::TokenRevoked
             | EdgeError::TokenExpired
             | EdgeError::UserNotActive => "UNAUTHORIZED",
-            EdgeError::InsufficientPermissions(_) | EdgeError::AccessDenied | EdgeError::InvalidCors => "FORBIDDEN",
+            EdgeError::InsufficientPermissions(_)
+            | EdgeError::AccessDenied
+            | EdgeError::PolicyDenied(_)
+            | EdgeError::InvalidCors => "FORBIDDEN",
             EdgeError::TenantNotFound(_) => "TENANT_NOT_FOUND",
             EdgeError::NotFound { .. } => "NOT_FOUND",
             EdgeError::MethodNotAllowed { .. } => "METHOD_NOT_ALLOWED",
@@ -165,7 +174,7 @@ impl EdgeError {
             EdgeError::InsufficientPermissions(permission) => {
                 format!("Insufficient permissions: {permission} required")
             }
-            EdgeError::AccessDenied => "Access denied".into(),
+            EdgeError::AccessDenied | EdgeError::PolicyDenied(_) => "Access denied".into(),
             EdgeError::InvalidCors => "Invalid CORS request".into(),
             EdgeError::TenantNotFound(slug) => format!("Tenant not found: {slug}"),
             EdgeError::NotFound { method, path } => format!("No route for {method} {path}"),
@@ -392,6 +401,7 @@ mod tests {
             EdgeError::UserNotActive,
             EdgeError::InsufficientPermissions("users:read".into()),
             EdgeError::AccessDenied,
+            EdgeError::PolicyDenied("platform:1".into()),
             EdgeError::InvalidCors,
             EdgeError::TenantNotFound("acme".into()),
             EdgeError::NotFound {

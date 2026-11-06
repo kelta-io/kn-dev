@@ -48,6 +48,45 @@ async fn sigterm_drains_then_exits_0_inside_the_deadline() {
     assert_eq!(Binary::status_of(edge.addr, "/actuator/health/liveness").await, None);
 }
 
+/// Kn-dev spec p2/11 → Edge reports: a denial reaches core at shutdown over the real internal
+/// client, and its open window closes, though the interval and the window have not ended.
+#[tokio::test]
+async fn sigterm_reports_open_windows_to_core() {
+    let mut edge = Binary::start_with(|builder| {
+        builder.core.set_principal_permissions(builder.user, &[]);
+        builder
+            .layers
+            .set_platform_value("edge.audit.flush-ms", serde_json::json!(60_000));
+    })
+    .await;
+    let bearer = format!("Bearer {}", edge.builder.token());
+    for _ in 0..3 {
+        let mut denied = edge.connect().await;
+        denied
+            .write(&request("GET", "/acme/api/users", &[("Authorization", &bearer)], b""))
+            .await;
+        assert_eq!(denied.response().await.unwrap().status, 403);
+    }
+    assert!(
+        edge.builder.core.audit_reports().is_empty(),
+        "the interval has not ended"
+    );
+
+    edge.sigterm();
+    assert_eq!(edge.exit_code(Duration::from_secs(40)).await, Some(0));
+    let items: Vec<_> = edge
+        .builder
+        .core
+        .audit_reports()
+        .into_iter()
+        .flat_map(|report| report.events)
+        .collect();
+    assert_eq!(items.len(), 2, "first and closed");
+    let closed: serde_json::Value = serde_json::from_str(items[1].payload.details.get()).unwrap();
+    assert_eq!(closed["coalescing"]["phase"], "closed");
+    assert_eq!(closed["repeats"], 2);
+}
+
 /// During the drain every response carries `Connection: close`, on reused and new connections.
 #[tokio::test]
 async fn connection_close_during_drain() {

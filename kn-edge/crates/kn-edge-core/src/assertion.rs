@@ -6,10 +6,12 @@
 //! of the signing key's public key (the same `kid` as `kn_service::assertion::thumbprint`);
 //! claims `iss` `kn-edge`, `aud` the route's service, `iat` now, `exp` = `iat` + 30 s, `tid`,
 //! `sub` and `amr` when a credential was verified, `htm` the method and `htu` the path and query
-//! as forwarded. On a `ws` route also `cexp` and `cjti`, the access token's `exp` and `jti`, so
+//! as forwarded, `cip` the client address the edge resolved (kn-dev spec p2/11 C16; canonical, so
+//! an IPv4-mapped address reads as IPv4). On a `ws` route also `cexp` and `cjti`, the access token's `exp` and `jti`, so
 //! the service can end the socket at expiry and on revocation without seeing the token (kn-dev
 //! spec p2/02 E10). The key is a `Secret`; the assertion value is never logged.
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use aws_lc_rs::digest::{SHA256, digest};
@@ -51,6 +53,9 @@ pub struct Claims<'a> {
     pub method: &'a str,
     /// `htu`: the path and query exactly as forwarded.
     pub target: &'a str,
+    /// `cip`: the resolved client address, the one value services and audit trust: unlike
+    /// `X-Forwarded-For` it is inside the signature.
+    pub client: IpAddr,
     /// `iat`, Unix seconds.
     pub now: i64,
     /// `cexp` and `cjti` on a `ws` route, with `subject`: the access token's `exp` and `jti`.
@@ -135,6 +140,7 @@ impl Signer {
             "tid": claims.tenant.to_string(),
             "htm": claims.method,
             "htu": claims.target,
+            "cip": crate::client_ip::canonical(claims.client).to_string(),
         });
         if let Some(subject) = claims.subject {
             body["sub"] = json!(subject.to_string());
@@ -203,6 +209,7 @@ mod tests {
             subject,
             method: "GET",
             target: "/acme/api/users?sort=-id",
+            client: "203.0.113.7".parse().unwrap(),
             now: NOW,
             credential: None,
             amr: AMR_OIDC,
@@ -335,6 +342,7 @@ mod tests {
             subject: Some(Uuid::now_v7()),
             method: "OPTIONS",
             target: &target,
+            client: "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff".parse().unwrap(),
             now: NOW,
             credential: None,
             amr: AMR_OIDC,
@@ -354,6 +362,54 @@ mod tests {
         let signer = Signer::from_pem(&builder.signing_key()).unwrap();
         let now = jiff::Timestamp::now().as_second();
         assert!(verify(&signer, "kn-core", token, "GET", &target, now));
+    }
+
+    /// Spec p2/11 C16: `cip` is the address step 4 resolved, signed. A client's `X-Forwarded-For`
+    /// counts only behind a trusted proxy, and an IPv4-mapped address is signed as IPv4.
+    #[tokio::test]
+    async fn signs_the_resolved_client_address() {
+        let builder = testing::EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(crate::settings::TRUSTED_PROXIES, json!(["10.0.0.0/8"]));
+        let edge = builder.build_loaded().await;
+        let signer = Signer::from_pem(&builder.signing_key()).unwrap();
+        let keys = AssertionKeys::from_pems([signer.public_key_pem()]).unwrap();
+        let forwarded = "198.51.100.1, 203.0.113.9";
+        for (peer, want) in [
+            ("192.0.2.4", "192.0.2.4"),  // an untrusted peer: its header is ignored
+            ("10.0.0.5", "203.0.113.9"), // a trusted proxy: the first untrusted hop
+            ("::ffff:192.0.2.4", "192.0.2.4"),
+        ] {
+            let mut head = testing::authorized(&builder, "GET", "/acme/api/users", &[("x-forwarded-for", forwarded)]);
+            head.peer = format!("[{peer}]:443")
+                .parse()
+                .unwrap_or_else(|_| format!("{peer}:443").parse().unwrap());
+            let Decision::Forward(plan) = edge.decide(&head, Phase::Ready).await else {
+                panic!("not forwarded");
+            };
+            let token = plan.assertion().unwrap();
+            let (_, body) = decode(token);
+            assert_eq!(body["cip"], want, "{peer}");
+            let mut headers = HeaderMap::new();
+            headers.insert(HEADER, HeaderValue::from_str(token).unwrap());
+            let verified = Verifier::new(keys.clone(), "kn-core")
+                .verify(&headers, &Method::GET, &"/acme/api/users".parse::<Uri>().unwrap())
+                .unwrap();
+            assert_eq!(verified.client_ip, Some(want.parse().unwrap()), "{peer}");
+        }
+        // A public route signs it too: kn-identity's admission keys on it before any credential.
+        let Decision::Forward(plan) = edge
+            .decide(
+                &testing::head("GET", "/acme/authorize", &[("host", "auth.example.test")]),
+                Phase::Ready,
+            )
+            .await
+        else {
+            panic!("not forwarded");
+        };
+        let (_, body) = decode(plan.assertion().unwrap());
+        assert!(body["cip"].is_string(), "{body}");
     }
 
     /// kn-dev spec p2/02 E10: a `ws` route's assertion carries the token's `exp` and `jti` as

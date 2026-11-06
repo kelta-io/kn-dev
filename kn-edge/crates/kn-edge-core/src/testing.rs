@@ -36,6 +36,7 @@ use serde_json::{Value, json};
 use tracing::instrument::WithSubscriber as _;
 use uuid::Uuid;
 
+use crate::audit::reporter::{AuditReport, ReportError};
 use crate::authz::PolicyDoc;
 use crate::bootstrap::{IssuerBase, ProxyProtocol, PublicScheme, UpstreamUrl, Upstreams};
 use crate::clients::{CallError, CoreApi, KeySource};
@@ -401,6 +402,7 @@ struct CoreState {
     last_used: Vec<LastUsed>,
     /// Every usage batch core accepted.
     quota_usage: Vec<UsageReport>,
+    audit_reports: Vec<AuditReport>,
 }
 
 type PrincipalPause = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
@@ -421,6 +423,9 @@ pub struct FakeCore {
     pat_calls: AtomicUsize,
     authz_head_calls: AtomicUsize,
     authz_heads: Mutex<HashMap<Uuid, u64>>,
+    audit_calls: Mutex<Vec<AuditReport>>,
+    audit_failures: AtomicUsize,
+    audit_refused: AtomicBool,
 }
 
 impl Default for FakeCore {
@@ -439,6 +444,7 @@ impl Default for FakeCore {
                 pats: HashMap::new(),
                 last_used: Vec::new(),
                 quota_usage: Vec::new(),
+                audit_reports: Vec::new(),
             }),
             fail: AtomicBool::new(false),
             failing: Mutex::new(HashSet::new()),
@@ -453,6 +459,9 @@ impl Default for FakeCore {
             pat_calls: AtomicUsize::new(0),
             authz_head_calls: AtomicUsize::new(0),
             authz_heads: Mutex::new(HashMap::new()),
+            audit_calls: Mutex::new(Vec::new()),
+            audit_failures: AtomicUsize::new(0),
+            audit_refused: AtomicBool::new(false),
         }
     }
 }
@@ -680,6 +689,26 @@ impl FakeCore {
     pub fn quota_usage_reports(&self) -> Vec<UsageReport> {
         self.state().quota_usage.clone()
     }
+
+    /// Every `POST /internal/audit-events` body, in order, failed calls included.
+    pub fn audit_calls(&self) -> Vec<AuditReport> {
+        self.audit_calls.lock().unwrap().clone()
+    }
+
+    /// The audit reports core took.
+    pub fn audit_reports(&self) -> Vec<AuditReport> {
+        self.state().audit_reports.clone()
+    }
+
+    /// The next `calls` audit reports fail.
+    pub fn fail_next_audit_events(&self, calls: usize) {
+        self.audit_failures.store(calls, Ordering::SeqCst);
+    }
+
+    /// Audit reports answer `400` while `refused` is set.
+    pub fn refuse_audit_events(&self, refused: bool) {
+        self.audit_refused.store(refused, Ordering::SeqCst);
+    }
 }
 
 impl CoreApi for FakeCore {
@@ -835,6 +864,24 @@ impl CoreApi for FakeCore {
         let answer = self
             .down("quota-usage")
             .map(|()| self.state().quota_usage.push(report.clone()));
+        async move { answer }.boxed()
+    }
+
+    fn audit_events<'a>(&'a self, report: &'a AuditReport) -> BoxFuture<'a, Result<(), ReportError>> {
+        self.audit_calls.lock().unwrap().push(report.clone());
+        let scripted = self
+            .audit_failures
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        let answer = if self.audit_refused.load(Ordering::SeqCst) {
+            Err(ReportError::Malformed)
+        } else if scripted {
+            Err(ReportError::Failed("audit-events: down".to_owned()))
+        } else {
+            self.down("audit-events")
+                .map(|()| self.state().audit_reports.push(report.clone()))
+                .map_err(|error| ReportError::Failed(error.to_string()))
+        };
         async move { answer }.boxed()
     }
 }
@@ -1298,6 +1345,18 @@ impl EdgeBuilder {
                         match stub.core.quota_usage(&report).await {
                             Ok(()) => http::StatusCode::OK,
                             Err(_) => http::StatusCode::SERVICE_UNAVAILABLE,
+                        }
+                    },
+                ),
+            )
+            .route(
+                "/internal/audit-events",
+                axum::routing::post(
+                    |State(stub): State<Stub>, axum::Json(report): axum::Json<AuditReport>| async move {
+                        match stub.core.audit_events(&report).await {
+                            Ok(()) => http::StatusCode::NO_CONTENT,
+                            Err(ReportError::Malformed) => http::StatusCode::BAD_REQUEST,
+                            Err(ReportError::Failed(_)) => http::StatusCode::SERVICE_UNAVAILABLE,
                         }
                     },
                 ),

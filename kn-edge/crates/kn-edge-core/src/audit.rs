@@ -4,6 +4,15 @@
 //! `cors.refused`, `proxy.refused` (peer) and `request.refused` (framing, upgrade, `Connection`
 //! nomination, a downstream deadline; peer). They replace today's audit filter. No event and no
 //! span field carries a token, an assertion, a body or a query string (C27, spec 09b X19).
+//!
+//! A signed-in caller the route check denies is also an `access.denied` audit event for the
+//! tenant's log (kn-dev spec p2/11): [`coalesce`] holds its windows, [`reporter`] its reports to
+//! core. Refusals with no principal stay these log lines and metrics.
+
+pub mod coalesce;
+#[cfg(test)]
+mod it;
+pub mod reporter;
 
 use std::net::IpAddr;
 
@@ -67,7 +76,8 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::testing::capture_logs;
+    use crate::pipeline::{Decision, Phase};
+    use crate::testing::{self, EdgeBuilder, capture_logs};
 
     #[test]
     fn refusals_emit_security_events() {
@@ -95,6 +105,33 @@ mod tests {
             );
         }
         assert!(logs.contains(&tenant.to_string()));
+    }
+
+    /// Spec p2/11 → The `event-types` catalog: the details the edge sends are the catalog's.
+    #[test]
+    fn details_schema_matches_catalog() {
+        assert_eq!(kn_audit::details::problems_for("kn-edge"), Vec::<String>::new());
+    }
+
+    /// R7, C6: a refusal with no authenticated principal is a log line and a metric, never an
+    /// audit event: its volume is the attacker's choice and it names no account.
+    #[tokio::test]
+    async fn anonymous_refusal_not_reported() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        for head in [
+            testing::head("GET", "/acme/api/users", &[]),
+            testing::head("GET", "/acme/api/users", &[("authorization", "Bearer not-a-token")]),
+            testing::head("GET", "/acme/api/users", &[("authorization", "Basic abc")]),
+            testing::head("GET", "/acme/api/users", &[("authorization", "Bearer kpat_nope")]),
+        ] {
+            let Decision::Reply(reply) = edge.decide(&head, Phase::Ready).await else {
+                panic!("not refused");
+            };
+            assert_eq!(reply.status, 401);
+        }
+        assert_eq!(edge.reporter().buffered(), 0);
+        assert_eq!(edge.reporter().open_windows(), 0);
     }
 
     #[test]

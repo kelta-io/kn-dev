@@ -1,6 +1,6 @@
 //! The edge's internal calls (spec p1/10 → Internal calls): core's tenants, route table, route
-//! policies, principals, personal access tokens (kn-dev spec p2/01) and quota usage (spec p2/06),
-//! and kn-identity's JWKS. Every call sends `KN_INTERNAL_TOKEN` and is
+//! policies, principals, personal access tokens (kn-dev spec p2/01), quota usage (spec p2/06) and
+//! audit reports (spec p2/11), and kn-identity's JWKS. Every call sends `KN_INTERNAL_TOKEN` and is
 //! bounded by `edge.internal-call.timeout-ms`, read for each call (rule 8).
 
 use std::time::Duration;
@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use url::Url;
 use uuid::Uuid;
 
+use crate::audit::reporter::{AuditReport, ReportError};
 use crate::authz::PolicyDoc;
 use crate::bootstrap::UpstreamUrl;
 use crate::pat::{LastUsed, PatDoc};
@@ -68,6 +69,8 @@ pub trait CoreApi: Send + Sync {
     fn pats_last_used<'a>(&'a self, report: &'a LastUsed) -> BoxFuture<'a, Result<(), CallError>>;
     /// `POST /internal/quota-usage`: one batch of API-call usage (kn-dev spec p2/06).
     fn quota_usage<'a>(&'a self, report: &'a UsageReport) -> BoxFuture<'a, Result<(), CallError>>;
+    /// `POST /internal/audit-events`: one batch of denials (kn-dev spec p2/11 → Edge reports).
+    fn audit_events<'a>(&'a self, report: &'a AuditReport) -> BoxFuture<'a, Result<(), ReportError>>;
 }
 
 /// kn-identity's key set as the edge uses it. [`IdentityClient`] is the real one.
@@ -175,6 +178,18 @@ impl InternalClient {
 impl InternalClient {
     /// `POST path` with a JSON body; any `2xx` is success.
     pub async fn post_json<B: Serialize + Sync>(&self, path: &str, body: &B) -> Result<(), CallError> {
+        let status = self.post_status(path, body).await?;
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Err(CallError::NotFound);
+        }
+        if !status.is_success() {
+            return Err(CallError::Unavailable(format!("{path} answered {status}")));
+        }
+        Ok(())
+    }
+
+    /// `POST path` with a JSON body: the status of the answer, under the call's timeout.
+    async fn post_status<B: Serialize + Sync>(&self, path: &str, body: &B) -> Result<reqwest::StatusCode, CallError> {
         let url = self
             .base
             .join(path)
@@ -190,14 +205,7 @@ impl InternalClient {
                 .send()
                 .await
                 .map_err(|e| CallError::Unavailable(format!("{path}: {}", without_url(&e))))?;
-            let status = response.status();
-            if status == reqwest::StatusCode::NOT_FOUND {
-                return Err(CallError::NotFound);
-            }
-            if !status.is_success() {
-                return Err(CallError::Unavailable(format!("{path} answered {status}")));
-            }
-            Ok(())
+            Ok(response.status())
         };
         let timeout = self.timeout.get();
         tokio::time::timeout(timeout, call).await.unwrap_or_else(|_| {
@@ -306,6 +314,22 @@ impl CoreApi for CoreClient {
     fn quota_usage<'a>(&'a self, report: &'a UsageReport) -> BoxFuture<'a, Result<(), CallError>> {
         Box::pin(async move { self.0.post_json("/internal/quota-usage", report).await })
     }
+
+    fn audit_events<'a>(&'a self, report: &'a AuditReport) -> BoxFuture<'a, Result<(), ReportError>> {
+        const PATH: &str = "/internal/audit-events";
+        Box::pin(async move {
+            let status = self
+                .0
+                .post_status(PATH, report)
+                .await
+                .map_err(|error| ReportError::Failed(error.to_string()))?;
+            match status {
+                status if status.is_success() => Ok(()),
+                reqwest::StatusCode::BAD_REQUEST => Err(ReportError::Malformed),
+                status => Err(ReportError::Failed(format!("{PATH} answered {status}"))),
+            }
+        })
+    }
 }
 
 /// kn-identity's internal API.
@@ -382,6 +406,52 @@ mod tests {
             seen.lock().unwrap().as_slice(),
             [format!("Bearer {}", testing::INTERNAL_TOKEN)]
         );
+    }
+
+    /// Spec p2/11 → Edge reports: the report carries the token; `400` is the one answer a retry
+    /// cannot help; every other failure, a timeout included, is `Failed`.
+    #[tokio::test]
+    async fn audit_report_maps_each_answer() {
+        use axum::routing::post;
+
+        let report = AuditReport { events: Vec::new() };
+        for (status, malformed, ok) in [
+            (http::StatusCode::NO_CONTENT, false, true),
+            (http::StatusCode::BAD_REQUEST, true, false),
+            (http::StatusCode::UNAUTHORIZED, false, false),
+            (http::StatusCode::NOT_FOUND, false, false),
+            (http::StatusCode::SERVICE_UNAVAILABLE, false, false),
+        ] {
+            let app = Router::new().route(
+                "/internal/audit-events",
+                post(move |headers: http::HeaderMap| async move {
+                    assert_eq!(
+                        headers.get("authorization").unwrap().to_str().unwrap(),
+                        format!("Bearer {}", testing::INTERNAL_TOKEN)
+                    );
+                    status
+                }),
+            );
+            let server = testing::serve(app).await;
+            let core = CoreClient::new(
+                &server.upstream(),
+                Secret::new(testing::INTERNAL_TOKEN.into()),
+                Live::fixed(Duration::from_secs(2)),
+                Live::fixed(Duration::from_millis(25)),
+            );
+            let answer = core.audit_events(&report).await;
+            assert_eq!(answer.is_ok(), ok, "{status}");
+            assert_eq!(answer == Err(ReportError::Malformed), malformed, "{status}");
+        }
+        let silent = testing::silent_listener().await;
+        let core = CoreClient::new(
+            &silent.upstream(),
+            Secret::new(testing::INTERNAL_TOKEN.into()),
+            Live::fixed(Duration::from_millis(200)),
+            Live::fixed(Duration::from_millis(25)),
+        );
+        let error = core.audit_events(&report).await.unwrap_err();
+        assert!(matches!(error, ReportError::Failed(ref m) if m.contains("no answer within 200 ms")));
     }
 
     #[tokio::test]

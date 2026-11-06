@@ -37,6 +37,14 @@ pub const PAT_REFUSED: &str = "kn_edge_pat_refused_total";
 pub const PAT_LAST_USED_DROPPED: &str = "kn_edge_pat_last_used_dropped_total";
 /// `kn_edge_quota_usage_dropped_total`: API calls of a failed usage batch (kn-dev spec p2/06).
 pub const QUOTA_USAGE_DROPPED: &str = "kn_edge_quota_usage_dropped_total";
+/// `kn_edge_audit_dropped_total{reason}`: `access.denied` items the edge lost (kn-dev spec p2/11 →
+/// Edge reports): `buffer-full`, `core-unavailable`, `malformed` (core refused the body) or
+/// `invalid` (an item the catalog refused).
+pub const AUDIT_DROPPED: &str = "kn_edge_audit_dropped_total";
+/// `kn_edge_audit_reported_total`: items core took.
+pub const AUDIT_REPORTED: &str = "kn_edge_audit_reported_total";
+/// `kn_edge_audit_windows_evicted_total`: windows closed early by `edge.audit.max-open-windows`.
+pub const AUDIT_WINDOWS_EVICTED: &str = "kn_edge_audit_windows_evicted_total";
 
 /// The edge's counters.
 #[derive(Debug)]
@@ -53,6 +61,9 @@ pub struct Metrics {
     pat_refused: Counter<u64>,
     pat_last_used_dropped: Counter<u64>,
     quota_usage_dropped: Counter<u64>,
+    audit_dropped: Counter<u64>,
+    audit_reported: Counter<u64>,
+    audit_windows_evicted: Counter<u64>,
 }
 
 /// The process's counters on the global meter.
@@ -73,6 +84,9 @@ pub fn metrics() -> &'static Metrics {
             pat_refused: meter.u64_counter(PAT_REFUSED).build(),
             pat_last_used_dropped: meter.u64_counter(PAT_LAST_USED_DROPPED).build(),
             quota_usage_dropped: meter.u64_counter(QUOTA_USAGE_DROPPED).build(),
+            audit_dropped: meter.u64_counter(AUDIT_DROPPED).build(),
+            audit_reported: meter.u64_counter(AUDIT_REPORTED).build(),
+            audit_windows_evicted: meter.u64_counter(AUDIT_WINDOWS_EVICTED).build(),
         }
     })
 }
@@ -144,6 +158,21 @@ impl Metrics {
     pub fn quota_usage_dropped(&self, calls: u64) {
         self.quota_usage_dropped.add(calls, &[]);
     }
+
+    /// Audit items lost, by reason.
+    pub fn audit_dropped(&self, reason: &'static str, items: u64) {
+        self.audit_dropped.add(items, &[KeyValue::new("reason", reason)]);
+    }
+
+    /// Audit items core took.
+    pub fn audit_reported(&self, items: u64) {
+        self.audit_reported.add(items, &[]);
+    }
+
+    /// Audit windows closed early.
+    pub fn audit_windows_evicted(&self, windows: u64) {
+        self.audit_windows_evicted.add(windows, &[]);
+    }
 }
 
 #[cfg(test)]
@@ -167,6 +196,9 @@ mod tests {
             PAT_REFUSED,
             PAT_LAST_USED_DROPPED,
             QUOTA_USAGE_DROPPED,
+            AUDIT_DROPPED,
+            AUDIT_REPORTED,
+            AUDIT_WINDOWS_EVICTED,
         ] {
             assert!(name.starts_with("kn_edge_"), "{name}");
         }

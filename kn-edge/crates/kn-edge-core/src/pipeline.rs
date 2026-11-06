@@ -18,7 +18,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use http::header::{AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, HeaderName, ORIGIN};
+use http::header::{
+    AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, HeaderName, ORIGIN, USER_AGENT,
+};
 use http::{HeaderMap, HeaderValue, StatusCode, Version};
 use jiff::Timestamp;
 use kn_config::Secret;
@@ -30,6 +32,8 @@ use kn_settings::{CONFIG_NAMES, HttpLayers, Settings};
 use uuid::Uuid;
 
 use crate::assertion::{AMR_OIDC, AMR_PAT, Claims, Signer};
+use crate::audit::coalesce::Denial;
+use crate::audit::reporter::{ReportLimits, Reporter};
 use crate::authz::{EDGE_ROUTE_POLICIES, Policies, PolicyError};
 use crate::bootstrap::{EdgeConfig, IssuerBase, ProxyProtocol, PublicScheme, Upstreams};
 use crate::client_ip::{self, Cidr};
@@ -413,7 +417,16 @@ struct Inner {
     principals: Principals,
     pats: Pats,
     api_calls: ApiCalls,
+    reporter: Reporter,
     revocations: Revocations,
+}
+
+/// What a denial records of the request, beyond the route check's answer.
+struct Caller<'a> {
+    method: &'a str,
+    client: IpAddr,
+    user_agent: Option<&'a [u8]>,
+    request_id: &'a str,
 }
 
 /// The edge: its registries and the pipeline. Cheap to clone.
@@ -483,6 +496,7 @@ impl Edge {
                 tenant_policies: Arc::new(crate::tenant_policies::TenantPolicies::new(options.core.clone())),
                 pats: Pats::new(options.core.clone()),
                 api_calls: ApiCalls::new(options.core.clone()),
+                reporter: Reporter::new(options.core.clone(), ReportLimits::live(&settings)),
                 principals: Principals::new(options.core),
                 jwks: Jwks::new(options.keys),
                 revocations: Revocations::new(),
@@ -624,6 +638,11 @@ impl Edge {
     /// The API calls forwarded since the last usage report (kn-dev spec p2/06).
     pub fn api_calls(&self) -> &ApiCalls {
         &self.inner.api_calls
+    }
+
+    /// The `access.denied` reporter (kn-dev spec p2/11).
+    pub fn reporter(&self) -> &Reporter {
+        &self.inner.reporter
     }
 
     /// The revocation view.
@@ -1048,7 +1067,16 @@ impl Edge {
         let verified = if route.auth == Auth::Public || upstream_preflight {
             None
         } else {
-            match self.authenticate(route, tenant.as_ref(), &headers, &platform).await {
+            let caller = Caller {
+                method: &head.method,
+                client,
+                user_agent: headers.get(USER_AGENT).map(HeaderValue::as_bytes),
+                request_id: &answer.request_id,
+            };
+            match self
+                .authenticate(route, tenant.as_ref(), &headers, &platform, &caller)
+                .await
+            {
                 Ok(verified) => verified,
                 Err(error) => return self.refuse(&answer, &error),
             }
@@ -1085,6 +1113,7 @@ impl Edge {
                 amr: verified.as_ref().map_or(AMR_OIDC, |v| v.amr),
                 method: &head.method,
                 target: &htu,
+                client,
                 now: Timestamp::now().as_second(),
                 credential: verified
                     .as_ref()
@@ -1178,6 +1207,7 @@ impl Edge {
         tenant: Option<&(String, TenantDoc)>,
         headers: &HeaderMap,
         platform: &Values,
+        caller: &Caller<'_>,
     ) -> Result<Option<Verified>, EdgeError> {
         let refused = |reason: &'static str, error: EdgeError| {
             metrics().auth_refused(reason);
@@ -1229,7 +1259,10 @@ impl Edge {
             return Err(EdgeError::ServiceUnavailable { retry_after: Some(1) });
         }
         if pat {
-            return self.authenticate_pat(route, doc, token, platform).await.map(Some);
+            return self
+                .authenticate_pat(route, doc, token, platform, caller)
+                .await
+                .map(Some);
         }
         let issuer = self.inner.issuer.tenant_issuer(slug);
         let audience = format!("{issuer}/api");
@@ -1267,7 +1300,10 @@ impl Edge {
         .await
         .map_err(|error| match error {
             EdgeError::UserNotActive => refused("user-not-active", error),
-            other => other,
+            other => {
+                self.report_denial(caller, route, doc.id, token.user, AMR_OIDC, &other);
+                other
+            }
         })?;
         Ok(Some(Verified {
             user: token.user,
@@ -1275,6 +1311,41 @@ impl Edge {
             jti: token.jti,
             amr: AMR_OIDC,
         }))
+    }
+
+    /// Records the route check's final answer when it is a decision against `user` (kn-dev spec
+    /// p2/11 → Edge reports). It runs after confirm-before-deny, so a deny that a refresh turned
+    /// around records nothing; a check that could not decide is [`EdgeError::AccessDenied`] and
+    /// records nothing either. It never changes or delays the answer (R8).
+    fn report_denial(
+        &self,
+        caller: &Caller<'_>,
+        route: &Route,
+        tenant: Uuid,
+        user: Uuid,
+        amr: &str,
+        error: &EdgeError,
+    ) {
+        let (permission, policy) = match error {
+            EdgeError::InsufficientPermissions(permission) => (Some(permission.as_str()), None),
+            EdgeError::PolicyDenied(policy) => (None, Some(policy.as_str())),
+            _ => return,
+        };
+        self.inner.reporter.record(
+            &Denial {
+                tenant,
+                user,
+                route: &route.id,
+                method: caller.method,
+                amr,
+                permission,
+                policy,
+                client: caller.client,
+                user_agent: caller.user_agent,
+                request_id: caller.request_id,
+            },
+            Timestamp::now(),
+        );
     }
 
     /// The principal and route check, with spec p2/14's confirm-before-deny: a deny is asked of
@@ -1291,7 +1362,7 @@ impl Edge {
         let denied = |answer: &Result<(), EdgeError>| {
             matches!(
                 answer,
-                Err(EdgeError::AccessDenied | EdgeError::InsufficientPermissions(_))
+                Err(EdgeError::AccessDenied | EdgeError::PolicyDenied(_) | EdgeError::InsufficientPermissions(_))
             )
         };
         let mut first = self
@@ -1331,6 +1402,7 @@ impl Edge {
         tenant: &TenantDoc,
         token: &str,
         platform: &Values,
+        caller: &Caller<'_>,
     ) -> Result<Verified, EdgeError> {
         let refused = |refusal: pat::Refusal, error: EdgeError| {
             metrics().pat_refused(refusal.reason());
@@ -1375,7 +1447,10 @@ impl Edge {
                 audit::auth_refused("user-not-active", &route.id, Some(tenant.id));
                 error
             }
-            other => other,
+            other => {
+                self.report_denial(caller, route, tenant.id, doc.user_id, AMR_PAT, &other);
+                other
+            }
         })?;
         self.inner.pats.record_use(tenant.id, &sha256);
         Ok(Verified {
