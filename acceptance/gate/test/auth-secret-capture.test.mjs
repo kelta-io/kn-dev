@@ -27,9 +27,11 @@ class Context extends EventEmitter {
   async route(match, handler) { this.match = match; this.handler = handler; }
   async unroute() { this.handler = null; }
   // What the browser does for a request the route matches: the route fetches, then fulfills.
-  deliver(reply) {
+  deliver(reply, sent = { isNavigationRequest: () => false, method: () => 'POST' }) {
     assert(this.match(new URL(reply.url())), 'route must match ' + reply.url());
     return this.handler({
+      request: () => sent,
+      continue: async () => { this.continued = (this.continued ?? 0) + 1; },
       fetch: async (options) => { this.fetched.push(options); return reply; },
       fulfill: async ({ response }) => { this.fulfilled.push(response); },
       abort: async () => { this.aborted = true; },
@@ -96,6 +98,29 @@ test('the page still gets its response, unredirected, when the capture fails', f
   assert.deepEqual(context.fetched,[{maxRedirects:0}]);
   assert.deepEqual(context.fulfilled,[reply]);
   await assert.rejects(capture.finish(),error=>error.reasons.length===1 && /^response-body/.test(error.reasons[0]) && !String(error.reasons).includes('private-canary'));
+}));
+test('a page load stays on the network, and its redirect and cookies are still captured', fixture(async (_directory, file) => {
+  const context=new Context(); const capture=await captureAuthSecrets(context);
+  const sent={ isNavigationRequest:()=>true, method:()=>'GET' };
+  const reply={ url:()=>'https://issuer.invalid/tenant/authorize', request:()=>sent, body:async()=>assert.fail('a page load has no body to read'),
+    headersArray:async()=>[{ name:'Location', value:'https://app.invalid/tenant/auth/callback?code=navigation-code-canary' },{ name:'Set-Cookie', value:'kn_rt=navigation-cookie-canary; HttpOnly' }] };
+  await context.deliver(reply,sent);
+  assert.equal(context.continued,1);
+  assert.deepEqual(context.fetched,[]);
+  assert.deepEqual(context.fulfilled,[]);
+  context.emit('response',reply);
+  await capture.finish();
+  const names=readdirSync(path.dirname(file)).map(name=>readFileSync(path.join(path.dirname(file),name),'utf8')).join('');
+  assert.match(names,/navigation-code-canary/);
+  assert.match(names,/navigation-cookie-canary/);
+}));
+test('a form post is still fetched and scanned by the route', fixture(async () => {
+  const context=new Context(); const capture=await captureAuthSecrets(context);
+  const reply=response('{}');
+  await context.deliver(reply,{ isNavigationRequest:()=>true, method:()=>'POST' });
+  assert.equal(context.continued,undefined);
+  assert.deepEqual(context.fulfilled,[reply]);
+  await capture.finish();
 }));
 test('portable parser canaries preserve repeated form fields, secure cookies and bounded nested secrets', () => {
   const found=[];

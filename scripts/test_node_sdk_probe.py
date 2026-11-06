@@ -45,6 +45,10 @@ class InstalledNodeProbeTest(unittest.TestCase):
         if args[0] == 'npm':
             self.assertNotIn('API_TOKEN', options['env'])
             self.assertNotIn('KN_GATE_SECRETS', options['env'])
+            # npm exits before installing when one file is both its user and global config.
+            user, shared = options['env']['npm_config_userconfig'], options['env']['npm_config_globalconfig']
+            self.assertNotEqual(user, shared)
+            self.assertTrue(Path(user).is_file() and Path(shared).is_file())
         if args[0] == 'node':
             return b'PASS installed Node SDK real metadata and typed CRUD/query/compound documents\n'
         return b''
