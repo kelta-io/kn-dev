@@ -10,6 +10,7 @@ rule 1), so there is no `@contract` tag, no reference stack and no `E2E_STACK` s
 |---|---|
 | [`api/`](api/README.md) | tenants, users and `/api/me`; collections and fields; the record API (JSON:API) and its query grammar; the router goldens |
 | [`authz/`](authz/README.md) | profiles, grants and the permissions catalog (Phase 2) |
+| [`config/`](config/README.md) | plan and apply, bundles, the git workflow and managed by git (Phase 2, draft) |
 | [`edge/`](edge/README.md) | the edge: tenant resolution, access tokens, the route check, routing, errors, headers, CORS, limits |
 | [`identity/`](identity/README.md) | the OIDC provider, sign-in, direct login, claim links, refresh, revocation, end-session, password change |
 | [`metadata-contract/`](metadata-contract/README.md) | the config read API and the reference guards (Phase 2) |

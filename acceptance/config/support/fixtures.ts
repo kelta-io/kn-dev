@@ -1,0 +1,84 @@
+/** The collections cases build on, through the same API a tenant uses. Returns ids by name. */
+import { expect, type APIRequestContext } from '@playwright/test';
+import { admin, call, isRecord, show, uniqueName, type Client } from './api';
+
+export interface Built {
+  readonly name: string;
+  readonly id: string;
+}
+
+const idOf = (data: unknown): string => {
+  if (!isRecord(data) || typeof data.id !== 'string') throw new Error('expected one resource');
+  return data.id;
+};
+
+/** A user collection with STRING fields, as `/api/collections` and `/api/fields` make them. */
+export async function createCollection(
+  request: APIRequestContext,
+  fields: readonly string[] = [],
+  client: Client = admin,
+  name = uniqueName(),
+): Promise<Built> {
+  const body = { data: { type: 'collections', attributes: { name, displayName: name } } };
+  const created = await call(request, 'POST', '/api/collections', body, client);
+  expect(created.status, show(created)).toBe(201);
+  const built = { name, id: idOf(created.body.data) };
+  for (const field of fields) await createField(request, built, field, 'STRING', undefined, client);
+  return built;
+}
+
+export async function createField(
+  request: APIRequestContext,
+  collection: Built,
+  name: string,
+  fieldType = 'STRING',
+  relationships: Record<string, unknown> = {},
+  client: Client = admin,
+): Promise<string> {
+  const body = {
+    data: {
+      type: 'fields',
+      attributes: { name, displayName: name, fieldType },
+      relationships: { collectionId: { data: { type: 'collections', id: collection.id } }, ...relationships },
+    },
+  };
+  const created = await call(request, 'POST', '/api/fields', body, client);
+  expect(created.status, show(created)).toBe(201);
+  return idOf(created.body.data);
+}
+
+export async function dropCollection(request: APIRequestContext, collection: Built, client: Client = admin): Promise<void> {
+  await call(request, 'DELETE', `/api/collections/${collection.id}?confirmDestructive=true`, undefined, client);
+}
+
+/** Changes a collection outside any apply: the write a tree does not know about. */
+export async function describeCollection(
+  request: APIRequestContext,
+  collection: Built,
+  description: string,
+  client: Client = admin,
+): Promise<void> {
+  const body = { data: { type: 'collections', id: collection.id, attributes: { description } } };
+  const result = await call(request, 'PATCH', `/api/collections/${collection.id}`, body, client);
+  expect(result.status, show(result)).toBe(200);
+}
+
+export async function createRecord(
+  request: APIRequestContext,
+  collection: Built,
+  attributes: Record<string, unknown>,
+  client: Client = admin,
+): Promise<string> {
+  const body = { data: { type: collection.name, attributes } };
+  const result = await call(request, 'POST', `/api/${collection.name}`, body, client);
+  expect(result.status, show(result)).toBe(201);
+  return idOf(result.body.data);
+}
+
+/** A field's natural key: `collectionId:name`, the reference part being the collection's key. */
+export const fieldKey = (collection: string, name: string): string => `${collection}:${name}`;
+
+/** The authored item of a field. */
+export function fieldItem(collection: string, name: string, fieldType = 'STRING'): Record<string, unknown> {
+  return { collectionId: collection, name, fieldType, displayName: name };
+}

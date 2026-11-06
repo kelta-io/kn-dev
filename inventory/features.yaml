@@ -599,6 +599,8 @@
     - "kn-acc:api/tests/endpoints/config-migrations.spec.ts › Endpoint index: schema migrations › POST /api/migrations/{runId}/rollback"
     - "kn-acc:api/tests/harness/schema-migration.spec.ts"
     - "kn-acc:ui/tests/admin/building/migrations.spec.ts"
+    - "kn-dev:acceptance/config/tests/apply.spec.ts"
+    - "kn-dev:acceptance/config/tests/plan.spec.ts"
   notes: |
     planned: slice p2/31
     Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; `change` in Phase 2: Decisions Q1b, Craig, 2026-11-02): slice p2/31: a plan lists every DDL step and flags the destructive ones.
@@ -2855,6 +2857,12 @@
     - "kn-acc:ui/tests/admin/building/packages.spec.ts"
     - "kn-dev:acceptance/metadata-contract/tests/export-cli.spec.ts"
     - "kn-dev:acceptance/metadata-contract/tests/export.spec.ts"
+    - "kn-dev:acceptance/config/tests/apply.spec.ts"
+    - "kn-dev:acceptance/config/tests/bundles.spec.ts"
+    - "kn-dev:acceptance/config/tests/cli.spec.ts"
+    - "kn-dev:acceptance/config/tests/packages-page.spec.ts"
+    - "kn-dev:acceptance/config/tests/plan.spec.ts"
+    - "kn-dev:acceptance/config/tests/round-trip.spec.ts"
   notes: |
     `platform_instance` is the per-installation id for cross-cluster package provenance (V157). Any id inside a JSON config column must export with a natural key.
     planned: slice p2/36
@@ -2876,6 +2884,7 @@
     - "ci-script:examples/templates/crm/install.sh"
     - "ci-script:examples/templates/inspections/install.sh"
     - "ci-script:ci/templates-install-check.sh"
+    - "kn-dev:acceptance/config/tests/bundles.spec.ts"
   notes: |
     planned: slice p2/36
     Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; `change` in Phase 2: Decisions Q1b, Craig, 2026-11-02): slice p2/36: a tenant template is a bundle; a new tenant can start from one.
