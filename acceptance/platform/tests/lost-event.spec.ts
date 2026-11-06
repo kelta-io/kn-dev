@@ -29,6 +29,7 @@ import {
   RECOVER_CMD,
   RECOVER_TIMEOUT_MS,
   SEARCH_CHECK,
+  makeSearchable,
   allRecordIds,
   call,
   changeTypeOf,
@@ -283,6 +284,7 @@ test.describe('fault cases', () => {
 test('the search index sees every committed create', forSlice('p2/32'), async ({ request }) => {
   test.skip(!SEARCH_CHECK, 'needs SEARCH_CHECK=1');
   test.setTimeout(5 * 60_000);
+  await makeSearchable(request, tenantA, fx(), 'name');
   const token = searchToken();
   const results = await pool(range(30), CONCURRENCY, (index) =>
     createRecord(request, tenantA, fx(), { name: `${token} item${index}`, note: 'v0', code: `s${index}` }),
@@ -293,7 +295,7 @@ test('the search index sees every committed create', forSlice('p2/32'), async ({
   const deadline = Date.now() + EVENT_TIMEOUT_MS;
   let missing = ids;
   while (Date.now() < deadline && missing.length > 0) {
-    const search = await call(request, tenantA, 'GET', `/api/_search?q=${encodeURIComponent(token)}&limit=100`);
+    const search = await call(request, tenantA, 'GET', `/api/_search?filter[text]=${encodeURIComponent(token)}&page[size]=100`);
     expect(search.status, JSON.stringify(search.body).slice(0, 1000)).toBe(200);
     const hits = Array.isArray(search.body.data) ? search.body.data.filter(isRecord).map((hit) => String(hit.id)) : [];
     missing = ids.filter((id) => !hits.includes(id));

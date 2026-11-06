@@ -111,6 +111,8 @@ form, so it is an entry too.
 | `tests/admin/rollup-auto-number-fields.spec.ts` | `core.formula.rollup-summary`, `core.formula.auto-number` |
 | `tests/admin/generated-config-editors.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 | `tests/admin/generated-admin-workflows.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
+| `tests/end-user/search.spec.ts` | `core.search.full-text` |
+| `tests/admin/search-settings.spec.ts` | `core.search.search-settings` |
 
 `tests/shell/setup-mfe.spec.ts` has no row: slice p2/09a has none (its spec §1), and the module
 half of bundle loading stays with `core.modules.ui-bundles` (Phase 4).
