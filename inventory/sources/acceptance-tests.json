@@ -430,6 +430,69 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/config/tests/apply.spec.ts",
+    "file": "acceptance/config/README.md",
+    "line": 63,
+    "suite": "acceptance/config",
+    "rows": [
+      "core.storage.schema-migrations",
+      "core.tenancy.packages"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/config/tests/bundles.spec.ts",
+    "file": "acceptance/config/README.md",
+    "line": 66,
+    "suite": "acceptance/config",
+    "rows": [
+      "core.tenancy.packages",
+      "core.tenancy.tenant-templates"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/config/tests/cli.spec.ts",
+    "file": "acceptance/config/README.md",
+    "line": 65,
+    "suite": "acceptance/config",
+    "rows": [
+      "core.tenancy.packages"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/config/tests/packages-page.spec.ts",
+    "file": "acceptance/config/README.md",
+    "line": 67,
+    "suite": "acceptance/config",
+    "rows": [
+      "core.tenancy.packages"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/config/tests/plan.spec.ts",
+    "file": "acceptance/config/README.md",
+    "line": 62,
+    "suite": "acceptance/config",
+    "rows": [
+      "core.storage.schema-migrations",
+      "core.tenancy.packages"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/config/tests/round-trip.spec.ts",
+    "file": "acceptance/config/README.md",
+    "line": 64,
+    "suite": "acceptance/config",
+    "rows": [
+      "core.tenancy.packages"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/edge/tests/caller-identity.spec.ts",
     "file": "acceptance/edge/README.md",
     "line": 86,
