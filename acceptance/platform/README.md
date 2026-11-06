@@ -993,5 +993,5 @@ the runner's real socket source; `OIDC_ISSUER` is the complete issuer URL for th
 case. Only this disposable fixture grants trust to injected TEST-NET-3 forwarded addresses.
 Do not broaden production trusted proxies or exemptions to run tests. The later gate fixture
 must derive exact project-scoped addresses and record its non-secret source graph. Proposed
-public tests do not replace real three-controller NATS membership/debt/fault tests or the
+public tests do not replace real three-Edge Core/PostgreSQL membership/debt/fault tests or the
 central-GCRA accuracy oracle required by the spec, on both deployment topologies.

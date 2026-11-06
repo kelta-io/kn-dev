@@ -1,15 +1,15 @@
 # P2.18 — Rate limits (security)
 
-> **Status:** ⚪ Draft for Craig and independent security review. No implementation approval;
+> **Status:** ⚪ Draft for Craig and independent security review. Merged as a draft at Craig's request on 2026-11-06: not approved, do not implement from it. No implementation approval;
 > no live acceptance result. The extractor must not implement this slice in Rust.
-> **Repos:** kn-edge, kn-core (synchronous durable admission + vendored definitions), kn-identity (owned definition), kn-sdk-rust
+> **Repos:** kn-edge, kn-core (synchronous durable admission + vendored definitions), kn-identity (owned definition, `PreAuthAdmission` provider), kn-sdk-rust
 > (shared mechanism if needed), kn-protocol, kn-dev · **Extractor:** authz_implementation,
 > distinct slice18 extractor task, 2026-11-03 · **Implementer:** a different session, unassigned.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 > Historical acceptance: `kn-acceptance` `222d884`, `platform/tests/rate-limits.spec.ts`.
 
 **Architecture decision — 2026-11-03:** Craig selected **synchronous shared admission**
-(alternative A), accepting up to two bounded Core calls on finite-budget request paths and
+(alternative A), accepting up to two bounded Core admission calls on finite-budget request paths (p2/14's `authz-head` and `by-slug` lookups are separate and not counted here) and
 Core/database availability as part of admission. See the [decision record](18-admission-decision.md).
 This is architecture direction, not approval of every rate/burst/exemption policy or of a
 finished implementation spec. D1–D3, complete contracts, independent security review and
@@ -68,7 +68,8 @@ checks and ConfigChanged invalidation; no bespoke rate-limit CRUD route or envir
 P/T/N mean platform/tier/tenant; all schemas reject unknown properties. Definitions are
 owned by kn-edge except the existing planned identity key, owned by kn-identity. The Edge
 reads that key just as identity reads Edge's request-body limit (13). This avoids a second
-limiter on issuer traffic and a new forwarded-IP trust contract.
+limiter on the login page. Identity's attempt limiter is covered in Boundary with slice 11 below.
+The source address is the edge-resolved address and slice 11's signed `cip` claim; there is no second resolver.
 
 | Key | Scopes / exposure | Schema and seeded default |
 |---|---|---|
@@ -107,13 +108,24 @@ requires. Internal service routes and liveness/readiness probes remain exempt; r
 may use its default generic policy. CORS preflight remains Edge's local preflight, with no
 API quota charge; a normal OPTIONS forwarded as an API route counts normally.
 
+### Boundary with slice 11
+
+Slice 11 (merged) ships `LocalAdmission` in kn-identity and leaves its replacement to this slice
+(p2/11 → Boundary with slice 18). This slice provides another `PreAuthAdmission` in `main()`, at the
+same point in the sign-in, password and claim-link paths. It then owns the attempt rate, the
+`429`-or-`503` answer and the fate of the `identity.audit.admission.*` settings. It keys on the
+signed `cip` claim, counts an IPv6 address by its /64 and keeps a per-tenant share of the hashing
+queue. Slice 11's windows and lanes stay. A Core-backed provider cannot meet p2/11's "before any
+SQL, Core call or hash" rule, so that rule and its test `refuses_before_any_sql_or_core_call` change
+with the replacement. The design of this provider is open (§5).
+
 ### Admission, ordering and accounting
 
 1. Existing framing/path normalization and trust-aware client-IP resolution run first.
    A matching generic IP rule and canonical login-GET rule form **one preauth bundle**.
    Both rules debit atomically if both apply. This is one bounded Edge→Core RPC, before
    expensive credential/tenant lookup. Its keys use canonical policy identifiers and trusted
-   source IP, shared across tenant slugs. Failed authentication may consume this attempt
+   source IP (an IPv6 address by its /64, as p2/11), shared across tenant slugs. Failed authentication may consume this attempt
    budget deliberately. An unrelated prefix/IP remains independent.
 2. After existing current tenant/principal/Cedar admission, applicable tenant and user keys
    form **one postauth bundle**, in a single target-tenant transaction. Both allow or neither
@@ -130,16 +142,20 @@ API quota charge; a normal OPTIONS forwarded as an API route counts normally.
    counts actually forwarded API work once, regardless of upstream status, with its existing
    advisory delta-once/drop behavior. Never retry the application write to recover allowance.
 5. Exempt CIDRs bypass tenant/user and generic IP budgets, not normal authentication,14,
-   suspension, protected settings or framing. Login exemption remains D3. All public login
-   protection is at Edge; Identity's listener remains private. A validated current Identity-
+   suspension, protected settings or framing. Login exemption remains D3. Login-page GET
+   protection is at Edge; attempt admission is the `PreAuthAdmission` provider (Boundary with
+   slice 11); Identity's listener remains private. A validated current Identity-
    owned login policy must be available to Core/Edge before canonical login admission;
    missing/invalid policy means503, not silently disabled/defaulted protection. Existing
    Identity credential lockout is independent. Do not introduce a second public-IP resolver.
 6. Proven exhaustion is429 `RATE_LIMIT_EXCEEDED`; unavailable current policy, ledger,
-   clock authority, bounded queue or ambiguous result is503 `RATE_LIMIT_UNAVAILABLE`.
+   clock authority, bounded queue or ambiguous result is503 `RATE_LIMIT_UNAVAILABLE`
+   with `Retry-After: 1`, like the edge's other 503s (p1/10, p2/14).
    Quota admission never reopens a closed14 guard. Current actor/tenant admission and final
    dispatch guards remain mandatory even after a successful quota reply.
-7. Probes/internal routes/local CORS preflight keep existing exemptions and ordering.
+7. Probes/internal routes/local CORS preflight keep existing exemptions and ordering. p2/14's
+   waits (`edge.tenant-policies.refresh-wait-ms`, `api.authz-refresh-wait-ms`) sit between the
+   preauth and postauth bundles.
    Ordinary forwarded API OPTIONS counts normally. A configured public root-health policy
    does not create a route or throttle private readiness probes. Route ownership comes from
    existing protocol-owned classification, never a separate hand-kept limiter route list.
@@ -147,7 +163,8 @@ API quota charge; a normal OPTIONS forwarded as an API route counts normally.
    remaining), Reset (estimated Unix refill time).429 reports the denying policy, Remaining0
    and finite Retry-After rounded upward to at least1s; zero omits Reset/Retry-After. Headers
    are observations, not reservations for a later call. Upstream headers cannot override
-   Edge's. Expose them through existing CORS. API errors are JSON:API1.1; page errors use
+   Edge's. An upstream `429 AUDIT_LIMIT_EXCEEDED` (p2/11 C18) is forwarded unchanged, without
+   success headers. Expose them through existing CORS. API errors are JSON:API1.1; page errors use
    existing HTML/error renderer, never successful HTML with a JSON:API error body.
 
 ### Synchronous durable atomic admission — technical design for review
@@ -301,7 +318,7 @@ independent review; it records the approved availability tradeoff without claimi
 | C3 | Settings replace env grammar; bad CIDR, duplicate/path or invalid timeout rejects whole write/snapshot rather than silently skipping protection. | operators | existing settings contracts; no partly disabled typo |
 | C4 | Edge owns public issuer-page enforcement, all GET/login pages protected; source trust is the existing Edge resolver. | yes | Next has one public entry, unlike separate reference auth ingress; no new unsigned IP forwarding trust; no duplicate limiter |
 | C5 | Approximate bounded fleet envelope (±10% in defined measured windows), not a strict global counter; unavailable safe state is503, not fail-open. | yes | approved synchronous availability tradeoff; unchanged accuracy oracle;14 always wins |
-| C6 | JSON:API errors on API paths, unified `RATE_LIMIT_EXCEEDED`; remove reference public `error.status` numeric envelope and fixed-window header claims. | yes | Next standards/contracts; genuine finite Retry-After and approximate headers |
+| C6 | JSON:API errors on API paths, unified `RATE_LIMIT_EXCEEDED` for rate admission (`AUDIT_LIMIT_EXCEEDED` is audit backpressure, p2/11 C18); remove reference public `error.status` numeric envelope and fixed-window header claims. | yes | Next standards/contracts; genuine finite Retry-After and approximate headers |
 | C7 | Boundary-aware canonical prefixes, explicit surface, bounded hashed keys, unchanged probes. | yes | avoid sibling-prefix/encoding bypass, preserve operational availability and bound anonymous cardinality |
 | C8 | `null` unlimited and0 denied; usage remains advisory existing06 batches, not a newly advertised strict UTC-day ceiling. | yes | approved06 schema/consumer seam; no minimum-one surprise or false accounting guarantee; D1 |
 
@@ -320,6 +337,12 @@ independent review; it records the approved availability tradeoff without claimi
 ## 5. Open questions — Craig, after reviewing this draft
 
 These are product decisions, not implementer permission to choose silently. Recommend:
+
+- **Open from the 2026-11-06 reconcile.** Design calls this draft has not settled yet:
+  - the `PreAuthAdmission` provider (Boundary with slice 11);
+  - a PAT refused at step 1 or 3 must count against the client address's budget (p2/01, p1/10), but
+    no rule here covers tenant API paths, so either seed one or amend p2/01;
+  - `user-share` scope differs from p1/04 (P/N here, P T there): make it deliberate or align p1/04.
 
 - **D1 — allowance meaning.** Keep approved06's approximate rate envelope with advisory UTC-day
   usage, and describe it honestly in quota/help text. A strict reset-at-midnight hard cap is a
@@ -347,7 +370,7 @@ implementation and no acceptance claim before Craig's spec approval and that rev
 ## 6. Test map
 
 Every R/C row maps below; tests named `it::...` are mandatory implementer tests, not already
-existing/passing claims. Full proposed black-box cases are in this PR.
+existing/passing claims. Full proposed black-box cases are in `acceptance/platform/tests/rate-limits.spec.ts`.
 
 | Rules/changes | Test | Where |
 |---|---|---|
@@ -400,6 +423,9 @@ Protocol-first follow-up after approval (this draft does not change runtime cont
   route registry and reserved API prefix contract (13), with no service hardcoded route list.
 
 ## 8. Docs to update
+
+`ROADMAP.md` and the inventory still describe NATS synchronization, which this draft rejects; they
+change when this spec is approved.
 
 Edge authorization/operations and settings docs: actual scope/order, trust, bounded Core availability/clock
 rules, capacity, approximate headers and measurement evidence; identity sign-in protection
