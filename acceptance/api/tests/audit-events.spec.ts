@@ -872,13 +872,14 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
 // Capacity
 // ---------------------------------------------------------------------------------------------
 
-/** More than any two replicas' per-address burst at the seeded defaults (spec Settings). */
+/** Far more than two replicas' per-address in-flight count at the seeded defaults (spec Settings). */
 const FLOOD_ATTEMPTS = 100;
 
 test.describe('P2.11 audit capacity', forSlice('p2/11'), () => {
   test('a sign-in flood on one tenant leaves another tenant able to sign in', async ({ playwright, request }) => {
     // spec C14, C15: admission and lanes are per tenant. The flooded tenant is new, so no other
-    // case shares its windows or buckets. Black box only: the fault cases are integration tests.
+    // case shares its windows. One runner has one address, so this reaches the address count only;
+    // the tenant count and the shared hashing queue are integration tests (many `cip` values).
     const operator = required(platform, WAITS.platform);
     const other = required(tenantB, WAITS.tenantB);
     const flooded = await createTenant(request, operator);

@@ -564,7 +564,8 @@ expected to fail until the slice is built.
 - The runner must not be in `edge.trusted-proxies`: the spoofed `X-Forwarded-For` case expects the
   edge to ignore the header. The platform admin's home tenant must not be tenant B.
 - The flood case sends 100 unique-login attempts to a tenant it creates, at the seeded
-  `identity.audit.admission.*` values. It leaves that tenant behind, as the tenant cases do.
+  `identity.audit.admission.*` values, from one address, so it reaches the address count only. It
+  leaves that tenant behind, as the tenant cases do.
 
 ## Personal access tokens (slice p2/01)
 
