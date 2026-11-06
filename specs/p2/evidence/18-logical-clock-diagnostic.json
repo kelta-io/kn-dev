@@ -1,0 +1,35 @@
+{
+  "status": "exact design diagnostic, not production clock/SQL/admission evidence",
+  "active_refill_counterexample": {
+    "clock_quality": "perfect, healthy, no restart or wall clock",
+    "first_real_time": "100",
+    "logical_debit_time": "0",
+    "period_seconds": "10",
+    "next_real_elapsed": "1/1000",
+    "next_logical_time": "100001/1000",
+    "naive_second_allow": true,
+    "correct_second_allow": false,
+    "absolute_lower_bound_holds": true
+  },
+  "simple_interval_repair_penalty": {
+    "period_seconds": "3/50000",
+    "interval_width_seconds": "1/500",
+    "sustained_ratio_upper_bound": "3/103",
+    "note": "recurrent B1 charge-at-upper / refill-at-lower; not a calibration measurement"
+  },
+  "before_read_anchor_counterexample": {
+    "real_elapsed": "10",
+    "unsafe_progress": "20"
+  },
+  "common_post_lock_provider": {
+    "translation_equivalence_checks": 8192,
+    "cold_B1_first_allows": 40,
+    "assumption": "one trusted fixed-origin provider sample taken after all bundle locks"
+  },
+  "frozen_progress_only": {
+    "invariant_checks": 32768,
+    "local_restarts": 6614,
+    "old_generation_proposals_rejected": 1988,
+    "assumption": "every elapsed contribution is a proven real-time lower bound; no new debt"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "keys": 100,
+  "identical_observation": {
+    "persisted_tat": "1",
+    "reported_wall": "3600",
+    "new_clock_epoch": true
+  },
+  "short_real_elapsed": "1/1000",
+  "long_real_elapsed": "3600",
+  "short_oracle_accepted": 0,
+  "long_oracle_accepted": 100,
+  "allow_decision_short_overspend": 100,
+  "deny_decision_long_underload_loss": 100,
+  "approved_recovery": {
+    "retained_debt_seconds": "1",
+    "old_dispatch_bound_seconds": "5000/999",
+    "safe_exit_after_new_proved_seconds": "5000/999",
+    "unknown_elapsed_credited": 0,
+    "short_and_long_histories_safe_after_exit": true
+  },
+  "conclusion": "Approved policy records lost availability while closed and reopens after the full conservative debt/dispatch drain."
+}
