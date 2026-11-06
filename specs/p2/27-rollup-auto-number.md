@@ -1,6 +1,6 @@
 # P2.27 — Rollup summary and auto-number fields
 
-> **Status:** ⚪ Draft, awaiting Craig's review.
+> **Status:** ⚪ Draft, decisions recorded (Craig, 2026-11-06), awaiting Craig's merge.
 > **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-sdk-rust (`DdlOp`) · **Extractor session:** Phase 2 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2fe937b2c8a1649e5d80c64e7c352473b20c64f9` — trust the code at that SHA over any doc.
 
@@ -277,25 +277,25 @@ the field as null. No use for this is known; a rule on update sees the value.
 | `autoNumberSequenceName` | No sequence. | AutoNumberService.java |
 | Rollup of a rollup | Impossible today: a rollup has no column for the aggregate to read. Refused rather than added. | RollupSummaryService.java |
 
-## 5. Open questions
+## 5. Resolved decisions
 
-Product decisions only. Design calls are made above.
+Craig accepted every recommendation on 2026-11-06. Design calls are made above.
 
-**Q1. Should auto-numbers be gapless, at the price of one create at a time per field?** The
-transactional counter (C9) gives no gaps from failed writes and number order equal to commit order,
-which matters for invoice-style numbering. Creates of one field then queue for the few statements
-to commit. A PostgreSQL sequence never queues, but a rollback or a crash loses numbers, and a
-later number can commit first. *Recommendation:* the counter. Numbered records are created at
-human rates, and spec p8/01 already expects this state to commit with the record. If a tenant needs
-thousands of numbered creates a second, revisit that one field.
+**Q1. Should auto-numbers be gapless, at the price of one create at a time per field?**
+*Decision (Craig, 2026-11-06):* yes, the transactional counter (C9). It gives no gaps from failed
+writes and number order equal to commit order, which matters for invoice-style numbering. Creates
+of one field queue for the few statements to commit. A PostgreSQL sequence never queues, but a
+rollback or a crash loses numbers, and a later number can commit first. Numbered records are
+created at human rates, and spec p8/01 already expects this state to commit with the record. If a
+tenant needs thousands of numbered creates a second, revisit that one field.
 
-**Q2. Should a child write that pushes a parent rollup past a rule be refused?** Example: a rule
-"line total cannot exceed the credit limit" on the order. Today the line saves, and the rule only
-fires at the order's next edit. Running the parent's rules in stage 10c would refuse the line, with
-the order's message pointing at an order field. It would also let a parent rule stop a child's
-delete, and the cascade would have to skip it. *Recommendation:* keep today's behavior in this
-slice: rules run on writes to their own record. A rule on the child collection cannot express the
-total, so a tenant that needs this has no workaround; if that job is real, add it as a per-rule
+**Q2. Should a child write that pushes a parent rollup past a rule be refused?** *Decision (Craig,
+2026-11-06):* no, keep today's behavior in this slice: rules run on writes to their own record.
+Example: a rule "line total cannot exceed the credit limit" on the order. The line saves, and the
+rule only fires at the order's next edit. Running the parent's rules in stage 10c would refuse the
+line, with the order's message pointing at an order field. It would also let a parent rule stop a
+child's delete, and the cascade would have to skip it. A rule on the child collection cannot express
+the total, so a tenant that needs this has no workaround; if that job is real, add it as a per-rule
 option (`evaluateOn: ROLLUP_CHANGE`) later, without changing this design.
 
 ## 6. Test map

@@ -1,6 +1,6 @@
 # P2.26 — Validation rules
 
-> **Status:** ⚪ Draft, awaiting Craig's review.
+> **Status:** ⚪ Draft, decisions recorded (Craig, 2026-11-06), awaiting Craig's merge.
 > **Repos:** kn-core, kn-protocol, kn-sdk-web · **Extractor session:** Phase 2 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2fe937b2c8a1649e5d80c64e7c352473b20c64f9` — trust the code at that SHA over any doc.
 
@@ -178,25 +178,24 @@ No new browser route: the definition document is already what a form reads.
 | The field-reference cache and on-demand rollup computation for rules | Compiled plans are held with the definition, and rollups are stored (p2/27). | CustomValidationRuleEngine.java:42-103; DefaultQueryEngine.java:993-1014 |
 | `400 VALIDATION_FAILED` for rule failures, as the docs state | The code answers `422`; the docs are wrong. | DOC "Rules over related records" against GlobalExceptionHandler.java:118 |
 
-## 5. Open questions
+## 5. Resolved decisions
 
-Product decisions only. Design calls are made above.
+Craig accepted every recommendation on 2026-11-06. Design calls are made above.
 
 **Q1. A rule that fails at run time (division by zero, `LIMIT`): refuse the write, or let it
-through?** Today it passes, on purpose ("Don't block saves for broken formulas"). Static errors can
-no longer reach run time (C4), so what remains is data the rule's author did not foresee, such as
-`amount / quantity` with quantity 0. *Recommendation:* refuse, `422 VALIDATION_RULE_ERROR` with the
-rule's name and the formula diagnostic, no record values. An invariant that silently stops holding
-is worse than a visible error an admin can fix, and the user can often fix it by correcting the
-value. If Craig prefers today's behavior, the write passes and the failure goes to
-`meta.validationWarnings`.
+through?** *Decision (Craig, 2026-11-06):* refuse, `422 VALIDATION_RULE_ERROR` with the rule's name
+and the formula diagnostic, no record values. Today the write passes, on purpose ("Don't block
+saves for broken formulas"). Static errors can no longer reach run time (C4), so what remains is
+data the rule's author did not foresee, such as `amount / quantity` with quantity 0. An invariant
+that silently stops holding is worse than a visible error an admin can fix, and the user can often
+fix it by correcting the value.
 
-**Q2. Keep rules on system collections such as `users`?** The reference allows them, and today's
-data was not measured here (needs a production aggregate; the extractor has no credentials).
-*Recommendation:* user collections only in Phase 2. A rule on `users` can stop invitations and
-provisioning, system collections have no definition version, and their writes have their own
-guards. Add the job when a tenant needs it. The Phase 7 converter reports any such rule, so nothing
-is dropped silently. To measure:
+**Q2. Keep rules on system collections such as `users`?** *Decision (Craig, 2026-11-06):* user
+collections only in Phase 2. A rule on `users` can stop invitations and provisioning, system
+collections have no definition version, and their writes have their own guards. Add the job when a
+tenant needs it. The Phase 7 converter reports any such rule, so nothing is dropped silently. The
+reference allows these rules, and today's data was not measured here (needs a production aggregate;
+the extractor has no credentials). To measure:
 
 ```sql
 SELECT c.system_collection, count(*), count(DISTINCT vr.tenant_id)
