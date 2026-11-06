@@ -125,6 +125,97 @@ users never bypass read-only, protected-record or other metadata guards.
 - Cedar skips an erroring policy. Therefore an apparent Allow with **any** diagnostic error is
   denied. Log bounded internal `authz.error` diagnostics; return the ordinary `403 FORBIDDEN`
   without policy text, profile contents or a credential. No permissive circuit breaker.
+- **Convergence window (2026-11-04, integration run 41791575780).** Every config event on a
+  compiler input closes the tenant's edge snapshot until the matching reload publishes, and a request in that window
+  was a `403`: a transient internal state looked like a deny, and every suite that writes
+  configuration and calls at once saw `403 Access denied`. Amended rule: before the route check,
+  an edge request whose tenant snapshot is closed **because a refresh is pending** (transport
+  connected and either the follower resynchronizing, that is not ready after a failed reload
+  recreated the config consumer, or the entry known and not usable or below its minimum) waits on the publication of
+  that refresh, for at most the platform setting `edge.tenant-policies.refresh-wait-ms`
+  (integer 0–5000, default 5000, `0` disables the wait). It then runs the unchanged check on the
+  published snapshot. On expiry it answers `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`
+  (spec p1/10 → "A 503 means retry"), never `403` and never an allow. The wait is not a grace
+  period and not a request-side fill: it fetches nothing, serves no old snapshot, and the
+  decision is made only on a snapshot that is current by the rules above. Unknown tenant,
+  transport disconnected, missing entry and a usable snapshot keep their existing answers
+  (`403` on deny, instantly). A real deny on a current snapshot is still
+  `403`. The wait ends early when the transport disconnects. Milestone p2-b5: one failed reload of one
+  tenant recreates the consumer and reloads every tenant, so a tenant creation closed all admission
+  for about four seconds; that is why the wait covers a resynchronization and defaults to the settle
+  budget. The default stays below the 5 s settle
+  budget, which is unchanged; the budget is not raised to hide stale grants. A reload that
+  fails leaves the tenant closed until the next event, so such requests answer `503` after the
+  wait, not `403`.
+- **Read-your-writes across replicas (2026-11-05, local milestone run on two replicas).** The
+  convergence window above covers a refresh the replica already knows is pending. A write made
+  through replica A and followed at once by a request through replica B reaches B before B's
+  config event does: B's edge holds a usable, older snapshot and answers `403 Access denied`
+  for the collection or grant just created, and B's core decides on an older bundle (`403`, or
+  `503` after the previous amendment). The platform's guarantee is therefore: **a request is
+  decided on authorization at least as new as the last durable change the database holds for its
+  tenant when the request is served**, on every replica, with no client cooperation (no cookie,
+  header or token).
+  - *Core.* Every authenticated request already opens a tenant transaction to read the principal.
+    The same transaction reads the tenant's durable head, `authz_revision.revision` (one more
+    statement in the same round trip batch; no new connection). When the head is above the
+    installed bundle's generation, core closes the bundle to that minimum (the same call a
+    config event makes) and waits for the matching publication, for at most
+    `api.authz-refresh-wait-ms` (integer 0–10000, default 5000, `0` answers at once), then
+    decides on the published bundle; on expiry `503 DATABASE_BUSY` with `Retry-After`, never `403`.
+    A head at or below the installed generation costs nothing more.
+  - *Edge.* A route check that would answer **deny** for an authenticated principal of a known
+    tenant, on a snapshot that is usable and current by the rules above, confirms the snapshot is
+    not behind first: one call `GET /internal/tenants/{id}/authz-head` (internal token, the edge's
+    existing 2 s internal timeout) answers `{"generation": n}`, the durable head. When `n` is above
+    the snapshot's installed generation the edge treats it as a pending refresh with minimum `n`:
+    it waits for the publication (the same `edge.tenant-policies.refresh-wait-ms`), runs the
+    unchanged check once on the published snapshot and answers that result (`503 SERVICE_UNAVAILABLE`
+    with `Retry-After: 1` on expiry). When `n` is not above it, the deny stands, at once. Only
+    the deny path asks: an allow is unchanged (a revoke is bounded by the broadcast rules above,
+    which this does not loosen), and a failed or timed-out head call leaves the deny as it was
+    (`403`): the check never turns into an allow by any path except a newer published snapshot
+    run through the unchanged evaluation. Head answers are shared per tenant for at most 100 ms,
+    so a flood of denies costs the core at most ten calls a second per tenant per replica.
+  - *Unknown tenant.* A request for a slug the edge's tenant registry does not know asks core once
+    (`GET /internal/tenants/by-slug/{slug}`, the same internal token and timeout) before the `404`;
+    a tenant created through another replica is routable at once. An unknown slug core also does
+    not know keeps `404`, cached as unknown for at most 100 ms.
+  - Test map: a collection, a field, a profile grant and a tenant created through one replica are
+    readable and writable through the other on the first request (acceptance, two replicas);
+    unit tests: the head above the bundle waits for the publication, the head at the bundle
+    costs no wait, a head call that fails keeps `403`, a deny at the head is instant.
+- **Platform route-policy change (2026-11-05, milestone p2-b8).** The platform set
+  (`edge_route_policy`, written only by `migrate` when its text changed) is not a compiler input:
+  a tenant document never reads it, so its change bumps no tenant revision and changes no
+  snapshot. A delivered `kn.config.edge-route-policies.changed` used to run the whole-follower
+  loss and reload every tenant, closing all admission for a time that grows with the tenant
+  count, and dropping the principal and PAT caches, which do not depend on the set either.
+  Amended rule: on that event, before the fetch, the edge marks a platform refresh pending and
+  then closes the **platform set only**; tenant snapshots, the follower epoch and readiness, and
+  both caches are untouched. The pending mark is part of `refresh pending` and wakes the waiters,
+  so both the wait and the re-check after a deny see it. The request window is the convergence
+  window above, unchanged in length, setting and answers: a request waits for the publication,
+  then the unchanged check runs both sets; on expiry `503 SERVICE_UNAVAILABLE` with
+  `Retry-After: 1`. A wait of `0` and a disconnected transport keep their immediate `403`, as in
+  that window. No path allows on the old set: **the old platform set is not served during the
+  reload** (C5: a `forbid` being installed must not lose to the set it replaces). What stays open
+  is each tenant's own current snapshot, so the cost is one fetch, whatever the tenant count. Any
+  failure of that load (the fetch fails, the set is refused, the reply is older than the event's
+  version or the installed set, or a concurrent close superseded it) closes the whole follower
+  (`follower_lost`) before the pending mark clears, so no request sees a platform set missing on
+  an open follower; the handler fails and the broadcast delivers `reloaded`. `reloaded` itself is
+  unchanged: a transport loss, a replay gap, a failed delivery and the
+  `cache.backstop-ttl-seconds` timer all close admission and reload every tenant, because a
+  `reloaded` delivery cannot tell them apart. The backstop runs beside deliveries: a `reloaded`
+  whose platform fetch an event superseded fetches once more, since an event that succeeds brings
+  no `reloaded` and a failed backstop waits for its next tick. Test map: Edge
+  `pipeline::tests::route_policy_event_leaves_tenant_snapshots_and_caches_open`,
+  `::route_policy_event_waits_and_decides_on_the_new_set_never_the_old`,
+  `::route_policy_event_failed_fetch_closes_every_tenant_until_reloaded` (fetch, refused, older),
+  `::route_policy_event_without_a_wait_denies_at_once`,
+  `::route_policy_event_and_backstop_overlap_cannot_strand_admission`,
+  `::reloaded_still_closes_every_tenant_before_it_reloads`.
 
 ### Read/write integration and partial evaluation
 
@@ -292,6 +383,7 @@ callbacks, and only a fresh denied generation on both controllers. See Core
 
 | Fault/race rows above | Concrete fixture |
 |---|---|
+| Convergence window | Edge `tenant_policies::tests::request_waits_for_pending_refresh_then_checks_the_published_snapshot`, `::wait_expiry_is_503_retry_after_never_403_or_allow`, `::revoke_published_during_wait_denies`, `::zero_wait_keeps_the_immediate_answer`, `::follower_loss_ends_the_wait`. Dev `acceptance/authz` setup calls after a config write no longer see `403`. |
 | Transaction serialization/rollback | Core `authz_it/revisions.rs`: `revision_is_transactional_and_bumps_once_per_transaction`, `revision_serializes_concurrent_writers_in_commit_order`, and package/input/exhaustion cases |
 | Repeatable input snapshot and obsolete build | Core `authz_it/lifecycle_builds.rs`: `actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoked_snapshot_builds`; real broker/config handlers, paused SQL readers and locked relay partitions |
 | Loss before remote revoke | Core `authz_it/runtime_faults.rs`: `two_core_replicas_close_on_observed_loss_and_recover_to_committed_revoke`; two production HTTP processes and an actual broker restart |
@@ -324,6 +416,13 @@ Contract-first PR in kn-protocol before service consumption:
   `generation` is the durable committed `authz_revision`, not a compiler/pod counter. The
   request accepts nonnegative `minGeneration`; return 503 until a usable generation at least
   that revision exists. Never public-routed; 404 for an unknown tenant.
+- Internal `GET /internal/tenants/{id}/authz-head` (`openapi/internal/edge.yaml`): `200`
+  `{"generation": n}`, `n` the durable committed `authz_revision` read from the database in the
+  call's own transaction (never a pod counter, never the installed bundle); `401` without
+  `KN_INTERNAL_TOKEN`, `404` for an unknown tenant, `503` when the database is unavailable. Never
+  public-routed.
+- Internal `GET /internal/tenants/by-slug/{slug}`: the tenant's routing document as the tenant
+  feed serves it, `404` for an unknown slug; same authentication; never public-routed.
   Validate tenant/profile/generation explicitly; generated data contains no credentials or record values.
 - Extend `cedar/edge-route.cedarschema` and its strict `kn-routes` copy for authenticated
   tenant/profile binding and snapshot-derived current system grants. Consume the already

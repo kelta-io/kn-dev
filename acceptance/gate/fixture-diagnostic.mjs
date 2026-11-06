@@ -47,7 +47,7 @@ export function classifyFixtureFailure(text) {
     : text.includes('not on a tmpfs') ? 'private-storage'
     : 'unclassified';
   // Only fixed three-digit HTTP values can leave the runner; never return raw lines.
-  const status = text.match(/(?:answered|HTTP|status)\s+(4\d\d|5\d\d)\b/);
+  const status = text.match(/(?:answered|HTTP|status|got)\s+(4\d\d|5\d\d)\b/);
   let httpStatus = status ? Number(status[1]) : null;
   for (const line of text.split('\n')) {
     if (!line.startsWith('fixtures-cause: ')) continue;
@@ -58,7 +58,9 @@ export function classifyFixtureFailure(text) {
       if (Number.isInteger(cause.httpStatus) && cause.httpStatus >= 400 && cause.httpStatus <= 599) httpStatus = cause.httpStatus;
     } catch { /* Untrusted text never becomes diagnostics. */ }
   }
-  return { kind: 'fixture-failure', stage, category, httpStatus };
+  // register-secret.mjs's fixed word for how a supervised command ended, when it did not end well.
+  const supervised = text.match(/(?:^|: )supervised: (exit \d{1,3}|signal SIG[A-Z0-9]{1,12}|spawn|capture)$/m)?.[1];
+  return { kind: 'fixture-failure', stage, category, httpStatus, ...(supervised ? { supervised } : {}) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -22,6 +22,7 @@ const {
   credentialDocument,
   credentialHeader,
   credentialVariants,
+  generatedPassword,
   registerGeneratedSecret,
 } = await import("../../support/credential-results.ts");
 hooks.deregister();
@@ -241,7 +242,10 @@ test(
       { encoding: "utf8", timeout: 4000, env: process.env },
     );
     assert.equal(result.status, 1);
-    assert.equal(result.stderr, "credential inventory incomplete\n");
+    assert.equal(
+      result.stderr,
+      "supervised: exit 3\ncredential inventory incomplete\n",
+    );
     assert(f.pending().length);
   }),
 );
@@ -320,4 +324,27 @@ test("canonical framework-free inventory exports work identically from CommonJS 
     "CAPTURE_INCOMPLETE",
   ])
     assert.equal(cjs[name], esm[name]);
+});
+
+test("a generated password cannot hold a segment of an acc-…@example.com account", () => {
+  for (let i = 0; i < 1000; i += 1) {
+    assert.match(generatedPassword(), /^Kq7[0-9]{32}x$/);
+  }
+});
+
+test("no suite builds a password from letters or hex", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  for (const file of [
+    "api/support/tenancy.ts",
+    "authz/support/authz.ts",
+    "identity/support/identity.ts",
+    "ui/tests/admin/user-delivery-actions.spec.ts",
+    "platform/identity-bootstrap.sh",
+    "platform/identity-sessions.sh",
+    "gate/fixtures.sh",
+  ]) {
+    const source = readFileSync(path.join(root, file), "utf8");
+    assert.doesNotMatch(source, /(?:Kq7|Other|Pw-)(?:%s\S*\s+"\$\(rand_hex|\$\(rand_hex|\$\{(?:token|randomBytes))/, file);
+    assert.doesNotMatch(source, /'Pw-%s' "\$\(od -An -N16 -tx1/, file);
+  }
 });

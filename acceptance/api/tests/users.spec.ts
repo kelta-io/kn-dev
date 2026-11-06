@@ -36,6 +36,7 @@ import {
   slicesBuilt,
   token,
   uniqueEmail,
+  useMemberToken,
 } from '../support/tenancy';
 
 gateOnTenancySlices();
@@ -268,10 +269,18 @@ test.describe('users', () => {
         return (await call(request, memberClient, 'GET', '/api/me')).status === 401;
       });
     } finally {
-      // Whether a token issued before the deactivation works again after this is slice 09b's
-      // (spec R17: today's marker refuses it until it expires). Later cases need a fresh
-      // MEMBER_TOKEN if 09b keeps that.
+      // A token issued before the deactivation does not work again after this (spec R17: the
+      // identity service revoked every grant of the member), so the member gets a new token for
+      // the cases that run after this one, in whatever order the files run.
       await call(request, admin, 'PATCH', `/api/users/${self.userId}`, patch(self.userId, { status: 'ACTIVE' }));
+      const fresh = await call(request, admin, 'POST', `/api/admin/users/${self.userId}/tokens`, {
+        data: {
+          type: 'personal-access-tokens',
+          attributes: { name: `acc-member-after-r17-${Date.now().toString(36)}`, expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
+        },
+      });
+      expect(fresh.status, `a new member token: ${fresh.status === 201 ? '' : JSON.stringify(fresh.body)}`).toBe(201);
+      useMemberToken(String(resourceOf(fresh).attributes.token));
     }
   });
 });

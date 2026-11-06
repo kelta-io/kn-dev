@@ -97,6 +97,9 @@ interface Audit {
  * Compares the CREATED events with the records that exist (plus the ones the case deleted on
  * purpose, which have a CREATED event too).
  */
+/** Writers in flight at once: under a tenant's `tenancy.request-concurrency` (10 by default). */
+const CONCURRENCY = 8;
+
 function audit(messages: readonly Captured[], existing: ReadonlySet<string>, deletedOnPurpose: ReadonlySet<string>): Audit {
   const createdCounts = new Map<string, number>();
   for (const message of messages) {
@@ -138,25 +141,25 @@ test('every committed write publishes exactly one event', async ({ request }) =>
   test.setTimeout(10 * 60_000);
   const start = await nextSeq(RECORDS_STREAM);
 
-  const creates = await pool(range(LOAD_RECORDS), 20, (index) =>
+  const creates = await pool(range(LOAD_RECORDS), CONCURRENCY, (index) =>
     createRecord(request, tenantA, fx(), { name: `load ${index}`, note: 'v0', code: `c${index}` }),
   );
   const createdIds = creates.map(idOf).filter((id): id is string => id !== null);
   note('create statuses', creates.map((result) => result.status).filter((status) => status !== 201));
   expect(createdIds.length, 'steady state: every create commits').toBe(LOAD_RECORDS);
 
-  const refused = await pool(range(10), 10, () => createRecord(request, tenantA, fx(), { name: 'refused' }));
+  const refused = await pool(range(10), CONCURRENCY, () => createRecord(request, tenantA, fx(), { name: 'refused' }));
   refused.forEach((result) => expect(result.status).toBe(400));
 
   const updatedIds = createdIds.slice(0, 20);
-  await pool(updatedIds, 20, async (id) => {
+  await pool(updatedIds, CONCURRENCY, async (id) => {
     for (let round = 1; round <= 3; round += 1) {
       const result = await updateRecord(request, tenantA, fx(), id, { note: `v${round}` });
       expect(result.status, JSON.stringify(result.body)).toBe(200);
     }
   });
   const deletedIds = createdIds.slice(20, 30);
-  await pool(deletedIds, 10, async (id) => {
+  await pool(deletedIds, CONCURRENCY, async (id) => {
     expect((await deleteRecord(request, tenantA, fx(), id)).status).toBe(204);
   });
 
@@ -189,7 +192,7 @@ test.describe('fault cases', () => {
     const total = LOAD_RECORDS * 2;
     const fault: { kill: Promise<void> | null } = { kill: null };
 
-    const outcomes = await pool(range(total), 20, async (index) => {
+    const outcomes = await pool(range(total), CONCURRENCY, async (index) => {
       if (fault.kill === null && index >= total / 2) {
         fault.kill = run(KILL_CMD!);
       }
@@ -225,7 +228,7 @@ test.describe('fault cases', () => {
       : 'P1 historical contract: tenant writes continue during a NATS outage and publish after recovery.' });
     const start = await nextSeq(RECORDS_STREAM);
 
-    const before = await pool(range(50), 10, (index) =>
+    const before = await pool(range(50), CONCURRENCY, (index) =>
       createRecord(request, tenantA, fx(), { name: `before ${index}`, note: 'v0', code: `b${index}` }),
     );
     const beforeIds = before.map(idOf).filter((id): id is string => id !== null);
@@ -233,11 +236,11 @@ test.describe('fault cases', () => {
 
     await run(NATS_KILL_CMD!);
     await sleep(2000);
-    const during = await pool(range(50), 10, (index) =>
+    const during = await pool(range(50), CONCURRENCY, (index) =>
       createRecord(request, tenantA, fx(), { name: `during ${index}`, note: 'v0', code: `d${index}` }),
     );
     const updatedIds = beforeIds.slice(0, 10);
-    const updates = await pool(updatedIds, 10, async (id) => {
+    const updates = await pool(updatedIds, CONCURRENCY, async (id) => {
       const first = await updateRecord(request, tenantA, fx(), id, { note: 'o1' });
       const second = await updateRecord(request, tenantA, fx(), id, { note: 'o2' });
       return [first.status, second.status];
@@ -254,7 +257,7 @@ test.describe('fault cases', () => {
       expect(updates.flat(), 'updates succeed while NATS is down (spec C3)').toEqual(updates.flat().map(() => 200));
     }
 
-    const after = await pool(range(50), 10, (index) =>
+    const after = await pool(range(50), CONCURRENCY, (index) =>
       createRecord(request, tenantA, fx(), { name: `after ${index}`, note: 'v0', code: `a${index}` }),
     );
     expect(after.filter((result) => result.status === 201)).toHaveLength(50);
@@ -281,7 +284,7 @@ test('the search index sees every committed create', forSlice('p2/32'), async ({
   test.skip(!SEARCH_CHECK, 'needs SEARCH_CHECK=1');
   test.setTimeout(5 * 60_000);
   const token = searchToken();
-  const results = await pool(range(30), 10, (index) =>
+  const results = await pool(range(30), CONCURRENCY, (index) =>
     createRecord(request, tenantA, fx(), { name: `${token} item${index}`, note: 'v0', code: `s${index}` }),
   );
   const ids = results.map(idOf).filter((id): id is string => id !== null);

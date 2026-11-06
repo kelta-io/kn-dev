@@ -95,7 +95,8 @@ test.describe('collection schemas', forSlice('p2/10'), () => {
   test('schemaHash is the SHA-256 of the canonical compact schema', async ({ request }) => {
     const d = await definition(request, fixture.subject.name);
     expect(d.schemaHash).toBe(schemaHashOf(d.schema));
-    expect(canonicalCompact(d.schema)).not.toContain(' ');
+    // Compact: no whitespace between tokens (a space inside a title or description is content).
+    expect(canonicalCompact(d.schema).replace(/"(?:[^"\\]|\\.)*"/g, '""')).not.toMatch(/\s/);
   });
 
   test('schemaHash changes when a field is added, and only then', async ({ request }) => {
@@ -166,6 +167,9 @@ test.describe('collection schemas', forSlice('p2/10'), () => {
     for (const d of await definitions(request)) {
       const page = await call(request, 'GET', `/api/${encodeURIComponent(d.name)}?page[size]=20`);
       if (page.status === 403 || page.status === 404) continue; // not readable as records by this caller
+      // `/api/tenants` is the platform tenant API (spec p2/40): its resource is the caller's own
+      // tenant (name, slug), not a record of the `tenants` collection.
+      if (d.name === 'tenants') continue;
       expect(page.status, `${d.name}: ${show(page)}`).toBe(200);
       const form = recordFormOf(d.schema);
       for (const record of page.body.data as unknown[]) problems.push(...disagreements(d.name, form, record));

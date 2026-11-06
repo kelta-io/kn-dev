@@ -9,8 +9,11 @@ import {
 } from "../support/run-secrets.mjs";
 const mode = process.argv[2];
 let complete;
+// Fixed words and numbers only: fixture-diagnostic.mjs lets this leave the runner.
+let reason = "";
 const fail = () => {
   markRunSecretCaptureIncomplete();
+  if (reason) process.stderr.write(`supervised: ${reason}\n`);
   process.stderr.write("credential inventory incomplete\n");
   process.exit(1);
 };
@@ -52,11 +55,18 @@ try {
     };
     const timer = setTimeout(stop, 600000);
     try {
-      const code = await new Promise((resolve, reject) => {
-        child.once("error", () => reject(new Error("command failed")));
-        child.once("close", resolve);
+      const [code, signal] = await new Promise((resolve, reject) => {
+        child.once("error", () => {
+          reason = "spawn";
+          reject(new Error("command failed"));
+        });
+        child.once("close", (exit, killed) => resolve([exit, killed]));
       });
-      if (code !== 0) throw new Error("command failed");
+      if (code !== 0) {
+        reason = signal ? `signal ${signal}` : `exit ${code}`;
+        throw new Error("command failed");
+      }
+      reason = "capture";
       complete();
     } finally {
       clearTimeout(timer);

@@ -70,14 +70,27 @@ test.describe('Routes from data', () => {
   test('every enabled seeded route renders without the unknown-component placeholder', async ({ page, data }) => {
     const collection = await data.titledCollection({canRead: true, canCreate: true});
     const record = await data.createRecord(collection, { title: 'Route check' });
-    const users = await api(page.request, 'GET', '/api/users?page[size]=1');
-    const userId = Array.isArray(users.body.data) && isRecord(users.body.data[0]) ? String(users.body.data[0].id) : '';
+    const firstId = async (resource: string): Promise<string> => {
+      const reply = await api(page.request, 'GET', `/api/${resource}?page[size]=1`);
+      return Array.isArray(reply.body.data) && isRecord(reply.body.data[0]) ? String(reply.body.data[0].id) : '';
+    };
+    const userId = await firstId('users');
+    const profileId = await firstId('profiles');
+    const componentId = await firstId('components');
 
     const rows = (await routeRows(page.request)).filter((row) => row.enabled && row.kind === 'component');
     for (const row of rows) {
       // Fill the seed's parameters (spec Seeded routes): a collection, then a record, a
-      // collection id or a user id for `:id`.
-      const id = row.path.startsWith('/collections/') ? collection.id : row.path.startsWith('/users/') ? userId : record;
+      // collection id, a user id, a profile id or a component id for `:id`.
+      const id = row.path.startsWith('/collections/')
+        ? collection.id
+        : row.path.startsWith('/users/')
+          ? userId
+          : row.path.startsWith('/profiles/')
+            ? profileId
+            : row.path.startsWith('/components/')
+              ? componentId
+              : record;
       const path = row.path.replace(':collection', collection.name).replace(':id', id);
       await page.goto(tenantPath(path));
       await expect(page.getByRole('heading', { level: 1 }), row.name).toBeVisible();

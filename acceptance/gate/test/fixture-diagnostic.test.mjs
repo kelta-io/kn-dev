@@ -33,3 +33,10 @@ test('nested private cause survives supervisor redaction without reflecting priv
   const injected = classifyFixtureFailure('fixtures-cause: {"kind":"fixture-failure","category":"secret-canary","httpStatus":"secret-canary"}');
   assert(!JSON.stringify(injected).includes('secret-canary'));
 });
+
+test('a supervised command exports only how it ended, and a probe\'s got status', () => {
+  const text = 'fixtures: the forced-change accounts\nfixtures: identity-sessions.sh: supervised: signal SIGKILL\ncredential inventory incomplete';
+  assert.deepEqual(classifyFixtureFailure(text), { kind: 'fixture-failure', stage: 'forced-change', category: 'credential-inventory', httpStatus: null, supervised: 'signal SIGKILL' });
+  assert.equal(classifyFixtureFailure('supervised: exit 1; secret-canary').supervised, undefined);
+  assert.equal(classifyFixtureFailure('FAIL case: want 403, got 503: body').httpStatus, 503);
+});

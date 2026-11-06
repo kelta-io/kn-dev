@@ -59,6 +59,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -438,7 +439,9 @@ def _run(args: list[str], cwd: Path | None = None, check: bool = True) -> subpro
     try:
         return subprocess.run(args, cwd=cwd, check=check, capture_output=True, text=True, timeout=GIT_TIMEOUT)
     except subprocess.CalledProcessError as e:
-        last = e.stderr.strip().splitlines()[-1] if e.stderr.strip() else str(e)
+        lines = e.stderr.strip().splitlines()
+        # The last line is often generic ("and the repository exists."); keep the cause above it.
+        last = " | ".join(line.strip() for line in lines[-4:] if line.strip()) if lines else str(e)
         raise Problem(f"{' '.join(args[:3])} …: {last}") from None
     except subprocess.TimeoutExpired:
         raise Problem(f"{' '.join(args[:3])} … timed out after {GIT_TIMEOUT}s") from None
@@ -479,8 +482,26 @@ class LiveSources:
         if not git_dir.exists():
             _run(["git", "init", "-q", "--bare", str(git_dir)])
         if not self._has(git_dir, commit):
-            _run(["git", "fetch", "-q", "--depth", "1", self.url(repo), commit], cwd=git_dir)
+            self._fetch(repo, commit, git_dir)
         return git_dir
+
+    FETCH_ATTEMPTS = 8
+    FETCH_BACKOFF = (2, 4, 8, 8, 8, 8, 8)
+
+    def _fetch(self, repo: str, commit: str, git_dir: Path) -> None:
+        """Fetch one exact commit. A deploy key's SSH connection is refused intermittently under
+        CI load (measured: roughly half of the connections to one key answer "Permission denied
+        (publickey)"; the next one succeeds), so retry with a bounded backoff; any other failure, and the last attempt, is raised at once."""
+        for attempt in range(self.FETCH_ATTEMPTS):
+            try:
+                _run(["git", "fetch", "-q", "--depth", "1", self.url(repo), commit], cwd=git_dir)
+                return
+            except Problem as e:
+                transient = "Could not read from remote repository" in str(e)
+                if not transient or attempt == self.FETCH_ATTEMPTS - 1:
+                    # Name the repository and commit (public identifiers) so a key gap is findable.
+                    raise Problem(f"fetching {repo}@{commit[:12]} failed: {e}") from None
+                time.sleep(self.FETCH_BACKOFF[attempt])
 
     def files(self, repo: str, commit: str) -> list[str]:
         return _run(["git", "ls-tree", "-r", "--name-only", commit], cwd=self._git_dir(repo, commit)).stdout.splitlines()

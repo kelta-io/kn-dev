@@ -479,8 +479,11 @@ EOF
   timeout -k 30 "$(limit up)" docker cp "$stage/meta.json" "$RUNNER:$RUN_OUT/meta.json"
   timeout -k 30 "$(limit up)" docker cp "$stage/images.json" "$RUNNER:$RUN_OUT/images.json"
   if ((node_sdk)); then
-    timeout -k 30 "$(limit up)" docker cp "$stage/sdk-node" "$RUNNER:/run/kn-gate/sdk-node"
-    timeout -k 30 "$(limit up)" docker cp "$DIST" "$RUNNER:/run/kn-gate/selected-distribution.yaml"
+    # `docker cp` cannot reach a tmpfs mount: its files land under the mount, out of the runner's
+    # sight. These go through the runner's own tar, as root, the owner the probe's checks expect.
+    tar -C "$stage" -cf - sdk-node \
+      | timeout -k 30 "$(limit up)" docker exec -i "$RUNNER" tar --no-same-owner -xf - -C /run/kn-gate
+    timeout -k 30 "$(limit up)" docker exec -i "$RUNNER" sh -c 'cat > /run/kn-gate/selected-distribution.yaml' <"$DIST"
   fi
   local waited=0
   until timeout -k 30 10 docker logs "$RUNNER" 2>&1 | grep -q '^loopback: listening'; do

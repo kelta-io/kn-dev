@@ -329,7 +329,7 @@ fi
 
 # --- the password variable sets a credential and is never printed
 slug_c="$(new_slug)"
-password_c="Kq7$(rand_hex 12)Zx"
+password_c="Kq7$(rand_digits 16)Zx"
 remember_secret "$password_c"
 bootstrap password notty "$slug_c" -- "KELTA_BOOTSTRAP_ADMIN_PASSWORD=$password_c"
 case_name="the password variable sets a credential and is never printed"
@@ -353,7 +353,7 @@ else
 fi
 
 # --- a rerun changes nothing
-rerun_password="Other$(rand_hex 12)"
+rerun_password="Other$(rand_digits 16)"
 remember_secret "$rerun_password"
 bootstrap rerun notty "$slug_c" -- "KELTA_BOOTSTRAP_ADMIN_PASSWORD=$rerun_password"
 case_name="a rerun changes nothing"
