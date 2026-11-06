@@ -1,4 +1,4 @@
-import { credentialText, credentialRequest, registerGeneratedSecret, SESSION_COOKIE as CAPTURE_SESSION_COOKIE } from '../../support/credential-results';
+import { credentialText, credentialRequest, generatedPassword, registerGeneratedSecret, SESSION_COOKIE as CAPTURE_SESSION_COOKIE } from '../../support/credential-results';
 /**
  * P1.09a — shared environment and helpers for the identity specs in ../tests (spec:
  * kn-dev/specs/p1/09a-identity-core.md, reviewed 2026-11-01). Not a test file.
@@ -233,13 +233,10 @@ export function s256(verifier: string): string {
 }
 
 /**
- * A password that passes the seeded rules (length, the common-password list, personal data):
- * random letters and digits only, so it holds no dictionary word in practice.
+ * A password that passes the seeded rules (length, the common-password list, personal data).
  */
 export function newPassword(): string {
-  const password = `Kq7${randomBytes(18).toString('base64url').replace(/[-_]/g, 'x')}`;
-  registerGeneratedSecret(password);
-  return password;
+  return generatedPassword();
 }
 
 /** An email no other run uses, at the reserved `example.com` domain (RFC 2606). */

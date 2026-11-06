@@ -7,7 +7,7 @@ import { api, apiToken, expect, isRecord, issuerOf, MEMBER, SIGNED_OUT, STORAGE,
 import { RecordDetailPage } from '../../support/pages';
 import { forSlice } from '../../support/slices';
 import { RequestLog } from '../../support/setup-mfe';
-import { randomBytes } from 'node:crypto';
+import { generatedPassword } from '../../../support/credential-results';
 import { registerRunSecret } from '../../../identity/support/run-secrets';
 
 // Fixture credential traffic is secret-bearing. Never retain browser/network artifacts here.
@@ -62,8 +62,7 @@ async function establishCredential(page: import('@playwright/test').Page, browse
   expect(valid, 'manual fixture handoff is bound to this UI tenant issuer').toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  const password = `Kq7${randomBytes(18).toString('hex')}Zx`;
-  registerRunSecret(password);
+  const password = generatedPassword();
   const recipient = await newCapturedContext(browser, { storageState: SIGNED_OUT });
   try {
     const claim = await recipient.newPage();

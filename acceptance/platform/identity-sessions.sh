@@ -102,7 +102,7 @@ bootstrap() {
 }
 
 new_slug() { printf 'acc-sess-%s' "$(rand_hex 5)"; }
-new_password() { printf 'Kq7%sZx' "$(rand_hex 12)"; }
+new_password() { printf 'Kq7%sZx' "$(rand_digits 16)"; }
 
 # credential_row <slug>: "<force_change>|<failed_attempts>" of the admin's credential, or empty.
 credential_row() {
