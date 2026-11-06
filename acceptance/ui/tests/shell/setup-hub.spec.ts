@@ -103,6 +103,10 @@ test.describe('Setup Home', () => {
 
     await hub.item('core.collections').click();
     await page.waitForURL(/\/collections$/);
+    // The URL moves before the setup chrome has mounted, and the chrome records the visit.
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('kelta:setup:recent')))
+      .toContain('core.collections');
 
     await hub.goto();
     await expect(hub.recent('core.collections')).toBeVisible();
