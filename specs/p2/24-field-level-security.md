@@ -1,6 +1,6 @@
 # P2.24 — Field-level security and system-maintained fields
 
-> **Status:** ⚪ Draft extraction; not approved or implemented. Discovery is not runtime evidence.
+> **Status:** ⚪ Draft extraction; not approved or implemented. Merged as a draft at Craig's request on 2026-11-06: not approved, do not implement from it. Discovery is not runtime evidence.
 > **Repos:** kn-core, kn-protocol, kn-dev; UI consumers kn-sdk-web/kn-shell.
 > **Extractor:** root, 2026-11-03. Reference Java read in this session: a different implementer is required.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
@@ -67,7 +67,8 @@ Review found four existing contracts that need explicit treatment before approva
    hidden names never appear or blanket unknown-name equivalence across these tiers.
    Record data/query responses must enforce field projection; definition/schema/default/
    enum/formula-check responses need an explicit metadata permission and projection matrix,
-   reviewed against04/08/16/19/20. No collections READ or customization grant alone proves
+   reviewed against04/08/16/19/20, keeping p2/19's approved tier (VIEW_SETUP + current READ) and its
+   rule that a restriction with no evaluator closes the capability. No collections READ or customization grant alone proves
    permission to disclose all field values/defaults/expressions. Freeze that matrix and its
    negative cases before approval; tests must exercise those existing endpoints, not only
    final record JSON.
@@ -84,7 +85,11 @@ authorized query planning in a distinct nonserializable execution value; they ar
 attributes. JSON:API resource type/id remain structural identifiers, not arbitrary field
 exceptions. No new rule makes user-defined audit-like names automatically visible.
 
-Current14 compiler-input revision does **not** cover profile-field-permissions; fresh
+Current14 compiler-input revision does **not** cover profile-field-permissions, so Core's
+durable-head check and the edge's confirm-before-deny cannot see a field-grant-only edit (p2/14
+read-your-writes). Bumping that revision closes the tenant's edge snapshot on each field-grant edit,
+a cost to accept. Once covered, the first read after an edit must be `503` or already projected,
+and `field-security.spec.ts` must tighten its `eventually` poll to match. Today, fresh
 access::load FIELD_GRANTS reads are separate. Before adding field policies to that bundle,
 extend the durable compiler-input/head and invalidation contract to every field-grant
 create/update/delete and dependent principal/profile/field change. A field-grant-only edit
@@ -134,7 +139,7 @@ Projection extends to relationship linkage, included-resource deduplication, fil
 aggregates, formula inputs/results and metadata-derived defaults. A public formula must not
 reveal a hidden input through its computed result, check diagnostic, validation message or
 conditional error. Proposed rule: derive required-field read dependencies during compilation
-and refuse disclosure/evaluation when a caller cannot read every required input, including
+and suppress the attribute and its diagnostics, as approved p2/16 does, when a caller cannot read every required input, including
 transitive formulas. This is not a timing/noninterference proof; bounded evaluation and
 observable errors require separate adversarial tests. Formula dependency scope must agree
 with16 and cannot be fixed by client-side masking.
@@ -172,7 +177,7 @@ platform-writer ownership. Protocol-first field action/error/scope contracts and
 adversarial/race fixtures are required. Do not implement from this draft.
 
 Product decisions after that review: **Q1** recommend atomic refusal C1 rather than legacy
-silent stripping. **Q2** recommend explicit restrictions also constrain a platform admin's
+silent stripping. **Q2** (p2/04 R10 already says no system permission overrides a field grant) recommend explicit restrictions also constrain a platform admin's
 ordinary record session; administrative grant editing is a separate authorized action. **Q3**
 recommend every supplied system-maintained value is rejected, even an equal value or null,
 instead of full-record round-trip comparison. The Next system-field audit above establishes Q3 changes
