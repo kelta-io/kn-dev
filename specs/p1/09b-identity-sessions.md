@@ -100,7 +100,7 @@ PR: the row lists 09a, 04, 05 and 06.
 | grant | One authorization of one client for one user: the row of `identity.grant` made when a code is redeemed or a direct login succeeds. A **family** is a grant's chain of refresh tokens. |
 | grant token | One issue of tokens for a grant: an access token (its `jti`) and, for a client with refresh tokens, a refresh token (its SHA-256). A row of `identity.grant_token`. Generation 0 is the code redemption; each refresh adds the next. |
 | rotate | Spend a refresh token: mark its row rotated and issue the next generation. |
-| reuse | Presenting a refresh token that was already rotated. It revokes the whole grant (C1). |
+| reuse | Presenting a refresh token that was already rotated. It revokes the whole grant (C1), and ends its session with every grant bound to it (spec p2/11 C19). |
 | revoke a grant | Set `revoked_at` on the grant and write a marker for each of its live access tokens, in one `TenantTx` (the revoke procedure below). Its refresh tokens then answer `invalid_grant`. |
 | end a session | Purge a browser session's KV key and revoke the grants bound to its `sid`. |
 | marker | A KV entry `j.<jti>` in `KN_REVOCATIONS`: "this access token is revoked". It lives until the token's expiry plus 120 s. |
@@ -121,7 +121,7 @@ A browser session and a grant are separate things with separate lifetimes (Q1):
 | Idle limit | `identity.session.idle-timeout-seconds` (1800, Q8) | `identity.refresh.idle-timeout-seconds` (2592000 = 30 days, today's value) |
 | Absolute limit | `identity.session.max-age-seconds` (28800, 09a) | `identity.refresh.max-age-seconds` (7776000 = 90 days, P1) |
 | Kept alive by | the authorization endpoint using it (throttled touch) | each refresh (the new token gets a fresh idle window, never past the absolute limit) |
-| Ends when | a limit passes, end-session, password change, the user or tenant leaves `ACTIVE` | a limit passes, its session is **ended** (not when it idles out), reuse, `/oauth2/revoke`, password change, the user or tenant leaves `ACTIVE`, code reuse |
+| Ends when | a limit passes, end-session, password change, reuse of one of its grants, the user or tenant leaves `ACTIVE` | a limit passes, its session is **ended** (not when it idles out), reuse, `/oauth2/revoke`, password change, the user or tenant leaves `ACTIVE`, code reuse |
 
 A grant made in a browser session records the session's public `sid` (`session_sid`). Ending
 the session revokes every grant bound to that `sid`. A session that simply runs out does not
@@ -194,8 +194,12 @@ its compare-and-swap fails. It rolls back, revokes the grant with that `code_has
 5. The grant belongs to another client → `400` `invalid_grant`; `security` line
    `refresh.client_mismatch`; nothing revoked.
 6. The grant is revoked → `400` `invalid_grant`; `security` line
-   `refresh.revoked_grant_presented`. The token is rotated → **reuse**: end the grant's session and revoke
-   every grant bound to it (reason `refresh-reuse`; spec p2/11 C19), `security` line `refresh.reuse_detected`, `400` `invalid_grant`. The token's
+   `refresh.revoked_grant_presented`. The token is rotated → **reuse**, under the user lock and in one
+   transaction: revoke every grant bound to the grant's session (reason `refresh-reuse`; spec p2/11
+   C19), or the grant alone when it has no `sid`; if that revoked nothing, a concurrent presentation won,
+   and this one writes no event and no line. Otherwise enqueue the audit event, list and purge the
+   session, then commit. A session already gone is not an error; a failed listing or purge fails the
+   reuse, so the next presentation retries. `security` line `refresh.reuse_detected`, `400` `invalid_grant`. The token's
    or the grant's refresh expiry has passed → `400` `invalid_grant`.
    (review 2026-11-01, finding 11) Steps 4, 5 and 6 answer the same body, `error_description`
    included, so the answer does not tell a live family from a dead or foreign one.
@@ -522,8 +526,8 @@ crate. No outbox or relay code is copied.
   same `publicSid` and `expiresAt` still ahead. A missing, deleted or purged key ends the
   request as "no session", so a touch racing a sign-out cannot bring the session back.
 - **Listing.** "The sessions of user U" is a headers-only listing of `u.<tenantId>.<U>.>` plus
-  a read of each value (spike h decision 4). It is used only by end-session, password change and
-  the two sweeps, never on a hot path.
+  a read of each value (spike h decision 4). It is used only by end-session, password change,
+  refresh reuse and the two sweeps, never on a hot path.
 - **Ending** a session purges its key inside the transaction that revokes its grants, before
   the commit (Q12). (review 2026-11-01, findings 1 and 7) That transaction holds the user lock,
   and the purge is unconditional: no expected sequence.
@@ -921,7 +925,7 @@ outbox named in an attribute, and spec 05's two outbox alerts for it.
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C1 | **Reuse revokes the family.** A rotated refresh token presented again revokes the whole grant: every refresh token of it and every live access token. Today it answers `invalid_grant` and the newer token keeps working (spike e §5). | yes: a reuse also kills the newer token | RFC 9700 §4.14.2; ASVS 5.0 V10.4.5; spike e decision 11. Rotation without family revocation detects theft and does nothing about it |
+| C1 | **Reuse revokes the family.** A rotated refresh token presented again revokes the whole grant: every refresh token of it and every live access token. Today it answers `invalid_grant` and the newer token keeps working (spike e §5). | yes: a reuse also kills the newer token | RFC 9700 §4.14.2; ASVS 5.0 V10.4.5; spike e decision 11. Rotation without family revocation detects theft and does nothing about it. Spec p2/11 C19 widens this to the session |
 | C2 | Refresh tokens are 32 random bytes (today 96, `A/config/PublicClientRefreshTokenGenerator.java:35-62`) and only their SHA-256 is stored; today the authorization row stores token values. | Token length only (opaque) | Rule 5; spike e §6 |
 | C3 | Refresh gets an absolute limit, `identity.refresh.max-age-seconds`, and both refresh limits are tenant settings. Today 30 days idle in code, no absolute limit (`A/config/ConnectedAppRegistrar.java:113-125`). (review 2026-11-01, finding 19) A tenant value can only shorten a limit, never lengthen it past the platform's (Settings). | yes, after 90 days | ASVS 5.0 V10.4.8; rule 1 (P1) |
 | C4 | Every refresh re-reads the user: a user who is not `ACTIVE` gets `invalid_grant` and the grant is revoked; claims come from current data, so an email change does not end the grant. Today refresh trusts that the deactivation hook removed the authorization (`A/session/UserSessionRevoker.java:105-126`), best effort after commit (`W/listener/UserSessionRevocationHook.java:112-132`). | yes: claims follow changes | No refresh may outlive a missed or failed deactivation call |
@@ -1042,7 +1046,7 @@ where each is applied; finding 18 is moot under O2.
   kn-identity's own NATS permissions, which makes finding 18 moot. This reverts X6. The cost is
   the one named above: the tables, a relay and its settings, from the same crate.
 - **Q5. No reuse grace window.** *Recommendation:* strict: a second use is always reuse. A lost
-  refresh response then signs the user in again, which is also today's outcome (the old token is
+  refresh response then signs the user in again, which is also today's outcome (since spec p2/11 C19 it also ends the SSO session and its sibling clients' grants) (the old token is
   dead either way, R3). kn-shell keeps today's cross-tab lock and adoption so tabs never race.
 - **Q6. Revoking one token revokes the grant.** *Recommendation:* yes, either token type (RFC 7009
   §2.1 allows it for access tokens and asks it for refresh tokens). A grant is one sign-in of one
@@ -1318,7 +1322,7 @@ public test client that keeps refresh tokens in the body (the drafts' README, Fi
 | R13 | `acceptance/identity/password-change.spec.ts › a user changes their password and keeps only this grant`, `› a new password that breaks a rule or repeats the current one is refused` | Kelta Next suite |
 | R14 | `acceptance/identity/password-change.spec.ts › a flagged credential must be changed at sign-in, then continues to the client` (its account is a bootstrap admin); `acceptance/platform/identity-sessions.sh › a flagged credential gets credentials_expired at direct login`; 09a `identity-bootstrap.sh › the password variable sets a credential and is never printed` (the flag is set) | Kelta Next suite; `acceptance/platform/` |
 | R15 | `acceptance/identity/refresh.spec.ts › a refresh may narrow the scope, never widen it` | Kelta Next suite |
-| C1 | `acceptance/identity/refresh.spec.ts › reusing a rotated refresh token revokes the whole family`; (finding 8) `identity/` `Refresh-token rotation › replaying a replaced refresh token revokes its successor too` (quarantined until today's Kelta is fixed); `identity_refresh::it::concurrent_rotation_one_wins_the_other_is_reuse`, `::reuse_marks_every_live_access_token`, (finding 9) `::revoke_during_rotation_marks_the_new_token` | Kelta Next suite; reference; kn-identity integration |
+| C1 | `acceptance/identity/refresh.spec.ts › reusing a rotated refresh token revokes the whole family`; (finding 8) `identity/` `Refresh-token rotation › replaying a replaced refresh token revokes its successor too` (quarantined until today's Kelta is fixed); `identity_refresh::it::concurrent_rotation_one_wins_the_other_is_reuse`, `audit::it::reuse_ends_the_session_and_every_grant_bound_to_it` (spec p2/11), `::reuse_marks_every_live_access_token`, (finding 9) `::revoke_during_rotation_marks_the_new_token` | Kelta Next suite; reference; kn-identity integration |
 | C2 | `identity_refresh::it::only_the_hash_is_stored`; `identity_store::tests::refresh_hash_has_no_serialize`, (finding 10) `::code_hash_has_no_serialize` (`static_assertions`) | kn-identity integration and unit |
 | C3 | `identity_refresh::tests::absolute_limit_bounds_every_rotation`, `::tenant_value_applies_to_new_tokens_only`; (finding 19) `identity_settings::tests::tenant_lifetime_above_platform_is_refused`, `::grant_holder_cannot_lengthen_either`, `::reader_takes_the_smaller_value` | kn-identity unit |
 | C4 | `acceptance/identity/refresh.spec.ts › refresh after deactivation is refused, and reactivation revives nothing`; `identity_refresh::tests::claims_come_from_current_data`, `::email_change_keeps_the_grant`, `::lookup_of_another_user_revokes` | Kelta Next suite; kn-identity unit |
