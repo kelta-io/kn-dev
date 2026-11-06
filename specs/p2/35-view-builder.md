@@ -1,0 +1,125 @@
+# P2.35 — View builder
+
+> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Not Built.
+> **Repos:** kn-sdk-web, kn-shell, kn-core · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** not assigned; never the extractor.
+> **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `PB/` = `kelta-ui/app/src/pages/PageBuilderPage/`, `UI/` = `kelta-ui/app/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.
+> **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-shell `94c8897`, kn-sdk-web `a69fa3e`, kn-core `c30839a`, kn-protocol `16ebb01`.
+
+## 1. Scope
+
+Inventory row: `core.ui-meta.page-builder` (status `partial`; slice 09 did its catalog half).
+
+An admin composes a page from the catalog's blocks with no code: place, nest, set props, bind data,
+wire actions, preview, save, publish. Today's builder does this for custom pages (23 tenants, 23
+pages). This slice generalizes it to edit **any `ui-views` row**, record pages included (p2/34),
+with its palette and inspector driven by descriptors, and with the server's validator on every edit.
+Its screens are views of blocks, and its blocks are `setup` bundle code: no member's browser loads
+them. **Admin is metadata (p2/41; Craig, 2026-11-06):** the builder edits setup views like any
+other, its own included. **p2/41 owns:** the seeded setup views (this one's too), reset and safe
+mode. **This spec owns:** the builder's blocks and behavior.
+Black-box cases: `acceptance/ui-runtime/tests/builder.spec.ts`. The reference has no browser test of
+its canvas (`.claude/docs/status.md:103`), so these are the first.
+
+What exists now: the `components` catalog is readable at `GET /api/components` (descriptors for 71
+entries, each with `propsSchema`, `slots`, `events`). Nothing else: no `ui-views`, no validator, no
+view runtime package, no `JsonSchemaForm` yet (19 builds it). The contracts this slice consumes are
+p2/29's: `ui-views`, `POST /api/ui-view-validations`, upgrader preview, `definition` grammar. It adds
+no definition grammar and no server endpoint.
+
+Dependencies: 09, 09a, 19 (form generator, history), 29, 34 (record blocks; a record page is edited
+here), 33 (the link to Routes & Navigation; the feature works without it).
+
+## 2. Behavior to keep
+
+| # | Rule | Reference |
+|---|---|---|
+| R1 | `core.views` at `/views`, a seeded view holding `kn.record-list`, lists views: display name, name, published, active, updated. Search and paging from `kn.record-list`. Row actions: edit, delete with confirm. Delete of a view in use shows `409 IN_USE` with its dependants. | `PB/PageBuilderPage.tsx:1316-1459` |
+| R2 | New view asks display name and name (grammar p2/29) and creates an unpublished view. The route `core.views.edit` at `/views/:name/edit` is a seeded view holding the builder's blocks (palette, canvas, inspector, diagnostics), which an admin may rearrange. The deep link opens the builder, and refresh keeps it. Today refresh drops to the list. | `PB/PageBuilderPage.tsx:127-151`, `:756`; `UI/App.tsx:816` |
+| R3 | The palette lists every catalog entry with placement `view`, grouped by `category`, by `displayName`, with search (new). Click appends to the selection or root; drag drops into any slot at an index. An entry the slot cannot hold is refused at drop. | `PB/palette/Palette.tsx:21`, `PB/PageBuilderPage.tsx:823`, `PB/canvas/dnd/useCanvasDnd.ts:92` |
+| R4 | The canvas shows the node tree in the runtime's layout. Select by click or keyboard, Escape deselects, reorder and nest by drag with a cycle guard, delete with no confirm (undo covers it). Each slot of a descriptor is a drop zone; `multiple: false` holds one. A hidden node stays shown, ghosted. New node ids are generated, unique in the view. | `PB/canvas/SelectableNode.tsx:65-141`, `PB/canvas/Canvas.tsx:70`, `useCanvasDnd.ts:103` |
+| R5 | The inspector is generated from the node's `propsSchema` by 19's form generator (`x-kn-order`, `x-kn-widget`, `x-kn-ref` pickers). A required prop is marked; a prop's default is shown, not written. | `PB/inspector/Inspector.tsx:74`; spec p2/09 → 35 |
+| R6 | A prop with `x-kn-bindable` has a binding toggle: literal, `$route`, `$state`, `$source` with path picker, `$formula` with 16's shared editor and named inputs. A prop without it offers a literal only. Every node has `visible` (boolean or binding) with 29's mode check. | `PB/inspector/BindableField.tsx:61`, `Inspector.tsx:231` |
+| R7 | Events come from the descriptor's `events`. Each lists ordered actions by id; the action editor covers 29's forms (`navigate`, `setState`, `openDialog`, `closeDialog`, `toast`, `submitForm`). `invoke` lists only installed adapters. Route picks by name. | `PB/inspector/fields/EventListField.tsx:26-134` |
+| R8 | A page drawer edits `displayName`, `description`, `requiredPermission`, `state` (typed entries with defaults), and `sources` (`query`, `record`, with collection, fields, filter, sort, page size, activation). Limits come from `ui.views.*` settings, not constants; add is disabled at the limit. Today's computed variables are `$formula` bindings. | `PB/inspector/pageSettings/PageSettingsDrawer.tsx:61`, `DataSourcesSection.tsx:27`, `PB/model/computedVars.ts:7` |
+| R9 | Every committed edit runs `POST /api/ui-view-validations` with the current definition, debounced 400 ms; only the newest answer counts. A failed request shows "not checked", never "valid". Validation runs in the server, never a second validator in the builder. | README row 35; 29 R5. Today the builder never calls it (`kelta-web/packages/cli/src/commands/pages.ts:177` is the only caller) |
+| R10 | Diagnostics list severity, message and code; selecting one selects its node and field from the JSON pointer. A node with an error is badged. Publish is disabled while any error or unresolved reference exists. Warnings do not block. | Today: one toast (`PB/PageBuilderPage.tsx:657`) |
+| R11 | Undo and redo cover the whole `definition`, 50 deep, coalescing within 400 ms, reset on open, session only. Cmd/Ctrl+Z, Shift+Z, inert in inputs. | `PB/hooks/useEditorHistory.ts:30`, `PB/PageBuilderPage.tsx:1006` |
+| R12 | Save is manual (button, Cmd/Ctrl+S) and sends one `PATCH` with `If-Match`. A draft with resolvable-later references saves with its diagnostics; one with schema or security errors is refused and the draft stays. A stale write opens `RecordConflictDialog`: reload, or keep the draft and compare. It never overwrites. Today the later save silently wins. | `kelta-web/packages/sdk/src/admin/AdminClient.ts:394`; 29 R5, R6 |
+| R13 | Leaving with unsaved changes asks first: in-app by router blocker, and on unload. The title shows `*`. | `PB/PageBuilderPage.tsx:794-813` |
+| R14 | Publish and unpublish are the attribute `published`, in the same `PATCH` as any pending change. There is no publish endpoint. Save-and-publish is one write, so a page never goes live half saved. | Today's buttons POST routes no worker serves (`PB/PageBuilderPage.tsx:682`) |
+| R15 | Preview runs the real view runtime over the draft as the signed-in author, with ordinary reads, so bindings and visibility work. Reads and permissions are the author's, and the page says so. Mutating actions (`submitForm`, `invoke`) and `navigate` are inert and show a toast. Device widths: phone, tablet, desktop. It never goes through `shell.view`, and nothing renders to any other user. | Today preview has no scope (`PB/PageBuilderPage.tsx:245`, `PB/widgets/renderTree.tsx:28`) |
+| R16 | Record pages. A collection's "Record page" action opens the builder on its assigned `detail.page` view, or starts one from `defaultRecordView(schema)` (p2/34). The palette adds the collection's fields as `kn.record-field`; a placed field is marked. Preview asks for a record to show. Publish offers to assign the page; the view write comes first, then the assignment. A failed assignment leaves a published unassigned view and says so. Forms work the same (`form.page`; "start from the detail page"). | `UI/pages/PageLayoutsPage/components/FieldPalette.tsx:125` |
+| R17 | History is slice 19's panel: versions, diff, revert as a new version, under `If-Match`. Restoring refreshes the draft after the unsaved-changes prompt. Today there is none. | `W/listener/RecordVersionHook.java:38`; p2/19 R6 |
+| R18 | A node whose component is unknown or an old major stays visible with a placeholder and cannot be silently dropped. "Upgrade" calls 29's preview, shows the new definition and diagnostics, and applies through the normal `PATCH`. Nothing upgrades on its own. | 29 → Update; `PB/canvas/SelectableNode.tsx:59` |
+| R19 | After publish, the builder offers "Open" (`/app/views/:view`) and "Add a route" (Routes & Navigation with the target filled). A menu entry is then by route (22). | `UI/pages/MenuBuilderPage/MenuBuilderPage.tsx:535` |
+| R20 | Everything is keyboard operable: moves have buttons and keys (up, down, into, out), drag has a keyboard sensor with localized announcements, Delete removes the selection. Canvas and panels are labelled regions with translated names; axe reports no serious or critical violation. | `useCanvasDnd.ts:69`, `PB/canvas/dnd/announcements.ts:10`; hardcoded label `Canvas.tsx:72` |
+| R21 | Who may open the builder comes from rows: the `permissions` of `core.views.*`, seeded `CUSTOMIZE_APPLICATION`, and the views' own `requiredPermission`. No block holds a permission. The server re-checks every write against the `ui-views` collection's `writePermission`, so a loosened route row grants no write. A view's secret-free definition holds no credentials; the builder offers no URL, header or code field. | `UI/App.tsx:811`; 29 R13; p2/41 |
+| R22 | The builder's blocks and descriptors are block code in the `setup` bundle, in a lazy chunk loaded only on its routes. No descriptor enters end-user chunks (B9), and a member's walk requests nothing under `/ui/setup/`. New drag-and-drop code counts against the setup budget, not the end-user budget. A dependency added for it is its own manifest PR. | 09a; p2/09 S3 |
+| R23 | A view at the limits stays editable: 500 nodes on the canvas responds within one frame budget for selection, by virtualizing or collapsing. Limits come from settings. | 29 R17 |
+| R24 | Setup views open in the builder like any view, including the view the builder is running in. Setup blocks show in the palette, marked for setup screens; placing one in an `app` view gets the server's `VIEW_SETUP_CODE` (p2/41) as a diagnostic. Saving the builder's own view goes through R12 and R9 and then follows 29's live update like any view, with the draft already stored. A save that breaks the builder is recovered by revert, reset or safe mode (p2/41), never by a guard here. | Craig, 2026-11-06 |
+
+## 3. Deliberate changes
+
+| # | Change | Visible? | Why |
+|---|---|---|---|
+| C1 | Edits `ui-views`, not `ui-pages`; any view, not only custom pages. | yes | README row 35. |
+| C2 | Palette and inspector read `GET /api/components`. Today they read a bundled registry while the API serves a one-way copy. | no | One catalog (p2/09 C1). |
+| C3 | Server validation per edit, with diagnostics by pointer. | yes | README row 35. |
+| C4 | `If-Match` on save; conflicts refused. | yes | Today last write wins. |
+| C5 | Preview has data and honors visibility. | yes | Today's comment claims end-user parity that its code lacks. |
+| C6 | Publish by attribute works. Today's three POST routes are not served. | yes | Reference bug. |
+| C7 | Module and plugin components are placeable when catalogued with `view`. Today they are refused. | Phase 4 | 29 R7. |
+| C8 | Deep links; palette search; history; upgrade. | yes | New in the generalized builder. |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| `GET /api/pages/widgets`, `/api/pages/config-schema` | Replaced by `GET /api/components` and the config type schema. | p2/09 C1 |
+| The 33-widget registry | Each job returns with its block; only built components are catalogued. | p2/09 |
+| Duplicate view | Today's button calls an unserved route; export and apply copy a view. | `PB/PageBuilderPage.tsx:708` |
+| Node copy and paste, multi-select | Never built. | `.claude/docs/specs/page-builder-parity.md:303` |
+| Autosave, locks, presence | Never built; `If-Match` covers the risk. | survey of `PB/` |
+| `layoutType`, `path`, `slug` | Inert, or replaced by routes. | `PB/pageConfig.ts:50`, `W/service/PageRenderService.java:68` |
+| Grid span resize handle | Use `span` in the inspector; a drag handle can follow if asked. | `SelectableNode.tsx:159` |
+| "Edit config" JSON dialog | It marks unsaved edits as saved (reference bug). Authors with JSON use `kn config apply`. | `PB/PageBuilderPage.tsx:652` |
+
+## 5. Product decisions
+
+Resolved by Craig on 2026-11-06, as recommended.
+
+**Q1. Preview uses the author's identity.** An admin cannot see what a member sees, because the
+permission simulator moved to Phase 8 (README Q5), and the preview says so. Showing data as another
+user would need that simulator.
+
+No other product question: the rest follow p2/29's approved decisions.
+
+## 6. Test map
+
+| Rule | Test | Where |
+|---|---|---|
+| R1, R2 | `tests/builder.spec.ts › an admin creates a view and deep links to it` | ui-runtime |
+| R3, R4, R5 | `tests/builder.spec.ts › palette and inspector come from the catalog` | ui-runtime |
+| R6, R7, R8 | `tests/builder.spec.ts › a binding and an action round trip through save` | ui-runtime |
+| R9, R10 | `tests/builder.spec.ts › server diagnostics select the node and block publish` | ui-runtime |
+| R11, R13 | `tests/builder.spec.ts › undo and the unsaved guard` | ui-runtime |
+| R12 | `tests/builder.spec.ts › a stale save never overwrites` | ui-runtime |
+| R14, R19 | `tests/builder.spec.ts › publish is one write and offers the page` | ui-runtime |
+| R15 | `tests/builder.spec.ts › preview shows real data and runs no mutation` | ui-runtime |
+| R16 | `tests/builder.spec.ts › a record page starts from the generated view and is assigned` | ui-runtime |
+| R17 | `tests/builder.spec.ts › history restores as a new version` | ui-runtime |
+| R20 | `tests/builder.spec.ts › the builder works by keyboard and passes axe` | ui-runtime |
+| R21, R22 | `tests/builder.spec.ts › a member reaches no builder and loads no builder code` | ui-runtime |
+| R24 | `tests/builder.spec.ts › the builder edits a setup view and its own view` | ui-runtime |
+| R18, R23 | Internal (required before Built): setup `builder_keeps_unknown_nodes`, `builder_upgrade_uses_preview_and_patch`, `builder_500_nodes_stay_responsive`, `builder_stale_validation_is_ignored` | kn-shell |
+
+## 7. Contracts and handoff
+
+No new protocol contract. Seeded rows: `core.views` (sortOrder 10 is the existing plan for
+`userInterface` pages; the implementer takes the free slot), `core.views.new`, `core.views.edit`,
+each targeting a seeded view (p2/41); descriptors for the builder's blocks in
+`mfe/setup/src/descriptors/`; entries in `exposes.json`.
+`@kn/view-runtime` (29) exports the runtime with a `preview` mode: inert actions come from that mode,
+so the builder holds no second renderer. Test ids: `builder-palette`, `builder-canvas`,
+`builder-inspector`, `builder-diagnostics`, `builder-node-<id>`, `builder-save`, `builder-publish`,
+`builder-preview`, `builder-history`.
