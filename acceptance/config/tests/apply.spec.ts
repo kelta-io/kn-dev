@@ -118,6 +118,18 @@ test.describe('apply', forSlice('p2/31'), () => {
     errorWithCode(await call(request, 'POST', '/api/setting-values', body, patClient), 403, 'DESTRUCTIVE_NEEDS_SESSION');
   });
 
+  test('a PAT cannot delete by the resource route', async ({ request }) => {
+    test.skip(patClient === null, 'PAT_TOKEN is not set');
+    if (patClient === null) return;
+    const scratch = await createCollection(request);
+    try {
+      const path = `/api/collections/${scratch.id}?confirmDestructive=true`;
+      errorWithCode(await call(request, 'DELETE', path, undefined, patClient), 403, 'DESTRUCTIVE_NEEDS_SESSION');
+    } finally {
+      await dropCollection(request, scratch);
+    }
+  });
+
   test('an approval lets a PAT apply that digest once', async ({ request }) => {
     test.skip(patClient === null, 'PAT_TOKEN is not set');
     if (patClient === null) return;
@@ -127,7 +139,7 @@ test.describe('apply', forSlice('p2/31'), () => {
     const files = without(set, 'fields', extra);
     const { digest } = await plan(request, files, { mode: 'full' }, patClient);
     const approved = await call(request, 'POST', '/api/admin/config/approvals', {
-      data: { type: 'config-approvals', attributes: { planDigest: digest } },
+      data: { type: 'config-approvals', attributes: { environment: 'default', mode: 'full', files, planDigest: digest } },
     });
     expect(approved.status, show(approved)).toBe(201);
     const applied = await applyRaw(request, files, { planDigest: digest, allowDestructive: true }, patClient);

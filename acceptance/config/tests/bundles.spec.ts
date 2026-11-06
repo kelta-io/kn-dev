@@ -267,7 +267,7 @@ test.describe('bundles', forSlice('p2/36'), () => {
       expect((await kn(['config', 'apply', ...common, '--plan', out], emptyTenant.token)).code).toBe(0);
       const again = await kn(['config', 'plan', ...common, '--detailed-exitcode'], emptyTenant.token);
       expect(again.code).toBe(0);
-      // Byte identity through a further tenant is the round trip's case; its input here is this export.
+      // The unedited install exports nothing; a second plan is what must come back empty.
       expect((await plan(request, await exportTree(request, emptyTenant), {}, emptyTenant)).empty).toBe(true);
     } finally {
       await rm(root, { recursive: true, force: true });

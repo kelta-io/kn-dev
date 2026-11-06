@@ -129,6 +129,12 @@ test.describe('plan', forSlice('p2/31'), () => {
     errorWithCode(await planRaw(request, files, { mode: 'full' }), 422, 'ITEM_NOT_WRITABLE');
   });
 
+  test('a protected value never reads as a delete', async ({ request }) => {
+    const files = await exportTree(request);
+    expect(files.some((file) => file.path.startsWith('setting-values/k~quota.'))).toBe(false);
+    expect((await plan(request, authored(files))).empty).toBe(true);
+  });
+
   test("removing the caller's own setup access is flagged", async ({ request }) => {
     const grants = authored(await exportTree(request)).filter((file) => file.path.startsWith('profile-system-permissions/'));
     test.skip(grants.length === 0, 'the caller holds its access through unedited package rows');
