@@ -415,6 +415,7 @@ pub struct FakeCore {
     principal_calls: AtomicUsize,
     principal_pause: Mutex<Option<PrincipalPause>>,
     tenant_policy_pause: Mutex<Option<PrincipalPause>>,
+    policy_pause: Mutex<Option<PrincipalPause>>,
     tenant_calls: AtomicUsize,
     tenant_policy_calls: AtomicUsize,
     pat_calls: AtomicUsize,
@@ -446,6 +447,7 @@ impl Default for FakeCore {
             principal_calls: AtomicUsize::new(0),
             principal_pause: Mutex::new(None),
             tenant_policy_pause: Mutex::new(None),
+            policy_pause: Mutex::new(None),
             tenant_calls: AtomicUsize::new(0),
             tenant_policy_calls: AtomicUsize::new(0),
             pat_calls: AtomicUsize::new(0),
@@ -531,6 +533,16 @@ impl FakeCore {
             version,
             policies: text.to_owned(),
         };
+    }
+
+    /// Captures the next platform set's answer before pausing its delivery.
+    pub fn pause_next_policies(&self) -> PrincipalPause {
+        let pause = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        *self.policy_pause.lock().unwrap() = Some(pause.clone());
+        pause
     }
 
     pub fn policy_calls(&self) -> usize {
@@ -721,7 +733,15 @@ impl CoreApi for FakeCore {
     fn edge_route_policies(&self) -> BoxFuture<'_, Result<PolicyDoc, CallError>> {
         self.policy_calls.fetch_add(1, Ordering::SeqCst);
         let answer = self.down("policies").map(|()| self.state().policies.clone());
-        async move { answer }.boxed()
+        let pause = self.policy_pause.lock().unwrap().take();
+        async move {
+            if let Some((observed, release)) = pause {
+                observed.notify_one();
+                release.notified().await;
+            }
+            answer
+        }
+        .boxed()
     }
 
     fn tenant_edge_route_policies(

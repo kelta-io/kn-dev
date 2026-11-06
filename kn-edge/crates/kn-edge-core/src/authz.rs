@@ -70,7 +70,7 @@ pub enum PolicyError {
     /// Core gave no usable answer.
     #[error("route policy fetch failed: {0}")]
     Fetch(#[from] CallError),
-    /// The set was refused; the last good set stays.
+    /// The set was refused; the last set stays for diagnostics only.
     #[error("route policies refused: {0}")]
     Refused(PolicyRefused),
     /// The response no longer meets the observed version/follower publication barrier.

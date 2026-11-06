@@ -30,7 +30,7 @@ use kn_settings::{CONFIG_NAMES, HttpLayers, Settings};
 use uuid::Uuid;
 
 use crate::assertion::{AMR_OIDC, AMR_PAT, Claims, Signer};
-use crate::authz::{EDGE_ROUTE_POLICIES, Policies};
+use crate::authz::{EDGE_ROUTE_POLICIES, Policies, PolicyError};
 use crate::bootstrap::{EdgeConfig, IssuerBase, ProxyProtocol, PublicScheme, Upstreams};
 use crate::client_ip::{self, Cidr};
 use crate::clients::{CallError, CoreApi, CoreClient, IdentityClient, KeySource};
@@ -652,8 +652,16 @@ impl Edge {
         }
         dispatcher = dispatcher.on(EDGE_ROUTE_POLICIES, {
             let edge = edge.clone();
-            move |_| {
-                edge.invalidate_authorization();
+            move |delivery| {
+                // Spec p2/14 → Platform route-policy change: the event closes the platform set
+                // alone, marked pending first so no request reads the gap as a deny. `reloaded`
+                // may follow lost state and closes everything.
+                if delivery.is_reloaded() {
+                    edge.invalidate_authorization();
+                } else {
+                    edge.inner.tenant_policies.platform_reloading(true);
+                    edge.inner.policies.invalidate();
+                }
                 async { Ok(()) }
             }
         });
@@ -677,9 +685,25 @@ impl Edge {
                 move |delivery| {
                     let edge = edge.clone();
                     async move {
-                        edge.inner.policies.apply(&delivery).await?;
-                        edge.inner.tenant_policies.load_all().await?;
-                        Ok(())
+                        if delivery.is_reloaded() {
+                            // A route-policy event supersedes a fetch in flight and succeeds on
+                            // its own, so it brings no `reloaded`; a backstop that stopped here
+                            // would leave admission closed until its next tick.
+                            match edge.inner.policies.apply(&delivery).await {
+                                Err(PolicyError::Obsolete) => edge.inner.policies.apply(&delivery).await?,
+                                other => other?,
+                            }
+                            edge.inner.tenant_policies.load_all().await?;
+                            return Ok(());
+                        }
+                        let applied = edge.inner.policies.apply(&delivery).await;
+                        // Before the mark clears: a request never meets no platform set and an
+                        // open follower. The failed delivery then brings `reloaded`.
+                        if applied.is_err() {
+                            edge.inner.tenant_policies.follower_lost();
+                        }
+                        edge.inner.tenant_policies.platform_reloading(false);
+                        Ok(applied?)
                     }
                 }
             });
@@ -2507,6 +2531,204 @@ mod tests {
             403,
             "observed loss closes otherwise warm admission"
         );
+    }
+
+    fn route_policy_event() -> kn_nats::config::ConfigDelivery {
+        kn_nats::testing::config_delivery(
+            EDGE_ROUTE_POLICIES,
+            None,
+            Uuid::now_v7(),
+            kn_nats::config::ConfigChange::Updated,
+        )
+    }
+
+    /// Spec p2/14 → Platform route-policy change: the set a tenant document never reads costs one
+    /// fetch, whatever the tenant count. No tenant reloads, and the caches stay warm.
+    #[tokio::test]
+    async fn route_policy_event_leaves_tenant_snapshots_and_caches_open() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        let installed = edge.tenant_policies().version(builder.tenant);
+        let (documents, principals, tenants) = (
+            builder.core.tenant_policy_calls(),
+            builder.core.principal_calls(),
+            builder.core.tenant_calls(),
+        );
+        builder.core.set_policies(2, testing::SEEDED_POLICIES);
+        let (observed, release) = builder.core.pause_next_policies();
+        let dispatcher = edge.dispatcher();
+        let event = tokio::spawn(async move { dispatcher.deliver(route_policy_event()).await });
+        observed.notified().await;
+        let (deciding, waiting) = (edge.clone(), head.clone());
+        let request = tokio::spawn(async move { deciding.decide(&waiting, Phase::Ready).await });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!request.is_finished(), "no decision without a platform set");
+        assert_eq!(edge.tenant_policies().version(builder.tenant), installed);
+        release.notify_one();
+        assert!(matches!(request.await.unwrap(), Decision::Forward(_)));
+        event.await.unwrap().unwrap();
+        assert_eq!(edge.policies().current().unwrap().version(), 2);
+        assert_eq!(builder.core.tenant_policy_calls(), documents, "no tenant reloaded");
+        assert_eq!(builder.core.principal_calls(), principals, "the principal stays cached");
+        assert_eq!(builder.core.tenant_calls(), tenants);
+    }
+
+    /// C5: the set being replaced never answers once its change is observed: a request in the
+    /// window sees the new `forbid`, and one that outlasts the wait is `503`, never an allow.
+    #[tokio::test]
+    async fn route_policy_event_waits_and_decides_on_the_new_set_never_the_old() {
+        let builder = EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(settings::TENANT_POLICY_REFRESH_WAIT, json!(100));
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        builder
+            .core
+            .set_policies(2, "forbid (principal, action == Action::\"route\", resource);");
+        let (observed, release) = builder.core.pause_next_policies();
+        let dispatcher = edge.dispatcher();
+        let event = tokio::spawn(async move { dispatcher.deliver(route_policy_event()).await });
+        observed.notified().await;
+        let expired = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(expired.status, 503);
+        assert_eq!(expired.headers.get("retry-after").unwrap(), "1");
+        let (deciding, waiting) = (edge.clone(), head.clone());
+        let request = tokio::spawn(async move { deciding.decide(&waiting, Phase::Ready).await });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        release.notify_one();
+        assert_eq!(reply(request.await.unwrap()).status, 403);
+        event.await.unwrap().unwrap();
+    }
+
+    /// The negative path: a platform set that cannot be fetched, is refused or is older than the
+    /// installed one is a lost follower. Every tenant stays closed, with `503` and never the old
+    /// set, until `reloaded` loads everything again.
+    #[tokio::test]
+    async fn route_policy_event_failed_fetch_closes_every_tenant_until_reloaded() {
+        for failure in ["fetch", "refused", "older"] {
+            let builder = EdgeBuilder::new();
+            builder
+                .layers
+                .set_platform_value(settings::TENANT_POLICY_REFRESH_WAIT, json!(20));
+            builder.core.set_policies(2, testing::SEEDED_POLICIES);
+            let edge = builder.build_loaded().await;
+            let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+            assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+            match failure {
+                "fetch" => builder.core.fail_endpoint("policies", true),
+                "refused" => builder.core.set_policies(3, "not cedar"),
+                _ => builder.core.set_policies(1, testing::SEEDED_POLICIES),
+            }
+            assert!(
+                edge.dispatcher().deliver(route_policy_event()).await.is_err(),
+                "{failure}"
+            );
+            assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 503, "{failure}");
+            builder.core.fail_endpoint("policies", false);
+            builder.core.set_policies(3, testing::SEEDED_POLICIES);
+            // A fetch that works again reopens nothing by itself: only the full reload does.
+            assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 503, "{failure}");
+            let documents = builder.core.tenant_policy_calls();
+            edge.dispatcher()
+                .deliver(kn_nats::testing::reloaded_delivery())
+                .await
+                .unwrap();
+            assert!(builder.core.tenant_policy_calls() > documents, "{failure}");
+            assert!(
+                matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)),
+                "{failure}"
+            );
+        }
+    }
+
+    /// A wait of `0` and a disconnected transport keep their immediate answer in the window: a
+    /// deny, never the old set.
+    #[tokio::test]
+    async fn route_policy_event_without_a_wait_denies_at_once() {
+        for disconnect in [false, true] {
+            let builder = EdgeBuilder::new();
+            if !disconnect {
+                builder
+                    .layers
+                    .set_platform_value(settings::TENANT_POLICY_REFRESH_WAIT, json!(0));
+            }
+            let edge = builder.build_loaded().await;
+            let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+            assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+            builder.core.set_policies(2, testing::SEEDED_POLICIES);
+            let (observed, release) = builder.core.pause_next_policies();
+            let dispatcher = edge.dispatcher();
+            let event = tokio::spawn(async move { dispatcher.deliver(route_policy_event()).await });
+            observed.notified().await;
+            if disconnect {
+                edge.tenant_policies().set_test_connected(false);
+            }
+            assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 403);
+            release.notify_one();
+            let _ = event.await.unwrap();
+        }
+    }
+
+    /// The backstop's `reloaded` runs beside the event, in either order. The stuck state is a
+    /// reload that failed (a backstop brings no retry before its next tick) beside an event that
+    /// succeeded (a failed delivery would bring `reloaded`): it must not happen.
+    #[tokio::test]
+    async fn route_policy_event_and_backstop_overlap_cannot_strand_admission() {
+        for backstop_first in [true, false] {
+            let builder = EdgeBuilder::new();
+            let edge = builder.build_loaded().await;
+            builder.core.set_policies(2, testing::SEEDED_POLICIES);
+            let (observed, release) = builder.core.pause_next_policies();
+            let (first, second) = if backstop_first {
+                (kn_nats::testing::reloaded_delivery(), route_policy_event())
+            } else {
+                (route_policy_event(), kn_nats::testing::reloaded_delivery())
+            };
+            let dispatcher = edge.dispatcher();
+            let first = tokio::spawn(async move { dispatcher.deliver(first).await });
+            observed.notified().await;
+            let dispatcher = edge.dispatcher();
+            let second = tokio::spawn(async move { dispatcher.deliver(second).await });
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            release.notify_one();
+            let (first, second) = (first.await.unwrap(), second.await.unwrap());
+            let (backstop, event) = if backstop_first {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            assert!(
+                backstop.is_ok() || event.is_err(),
+                "backstop first: {backstop_first}, backstop {backstop:?}, event {event:?}"
+            );
+        }
+    }
+
+    /// `reloaded` may follow lost state (a gap, a reconnect, a failed delivery): unlike the event,
+    /// it closes every tenant and drops the caches before anything reloads.
+    #[tokio::test]
+    async fn reloaded_still_closes_every_tenant_before_it_reloads() {
+        let builder = EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(settings::TENANT_POLICY_REFRESH_WAIT, json!(20));
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        let principals = builder.core.principal_calls();
+        let (observed, release) = builder.core.pause_next_tenant_policy();
+        let dispatcher = edge.dispatcher();
+        let reload = tokio::spawn(async move { dispatcher.deliver(kn_nats::testing::reloaded_delivery()).await });
+        observed.notified().await;
+        assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 503);
+        release.notify_one();
+        reload.await.unwrap().unwrap();
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        assert!(builder.core.principal_calls() > principals, "the caches were dropped");
     }
 
     #[tokio::test]

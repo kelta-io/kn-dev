@@ -239,6 +239,8 @@ struct Entry {
 struct State {
     epoch: u64,
     ready: bool,
+    /// A platform route-policy change is loading ([`TenantPolicies::platform_reloading`]).
+    platform_reloading: bool,
     tenants: BTreeMap<Uuid, Entry>,
 }
 
@@ -371,6 +373,16 @@ impl TenantPolicies {
             for entry in state.tenants.values_mut() {
                 entry.usable = false;
             }
+        }
+        self.changed.notify_waiters();
+    }
+
+    /// Spec p2/14 → Platform route-policy change: while the platform set of a route-policy event
+    /// loads, no decision can run, so requests wait as for a pending refresh. Tenant snapshots
+    /// and the follower stay as they are: a tenant document does not depend on the platform set.
+    pub fn platform_reloading(&self, reloading: bool) {
+        if let Ok(mut state) = self.state.write() {
+            state.platform_reloading = reloading;
         }
         self.changed.notify_waiters();
     }
@@ -628,9 +640,9 @@ impl TenantPolicies {
 
     /// True while the tenant's snapshot is closed only because a refresh is pending: the transport
     /// is connected and either the follower is resynchronizing (not ready: one failed reload
-    /// recreates the config consumer and reloads every tenant, a few seconds) or the entry is known
-    /// and not usable or below its minimum. Every other state answers at once through
-    /// [`Self::check`], including a disconnected transport.
+    /// recreates the config consumer and reloads every tenant, a few seconds), a platform set is
+    /// loading, or the entry is known and not usable or below its minimum. Every other state
+    /// answers at once through [`Self::check`], including a disconnected transport.
     pub(crate) fn refresh_pending(&self, tenant: Uuid) -> bool {
         if !self.connected() {
             return false;
@@ -639,6 +651,7 @@ impl TenantPolicies {
             return false;
         };
         !state.ready
+            || state.platform_reloading
             || state.tenants.get(&tenant).is_some_and(|entry| {
                 !entry.usable || entry.compiled.as_ref().is_none_or(|doc| doc.generation < entry.minimum)
             })
