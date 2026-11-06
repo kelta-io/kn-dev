@@ -1,6 +1,6 @@
 # P2.41 — Admin as views: no hard-coded admin
 
-> **Status:** ⚪ Draft, awaiting Craig's merge (his merge is the approval). Security slice. Not Built. The draft cases in `acceptance/ui-runtime/tests/admin-as-views.spec.ts` have not run. Independent adversarial SPEC review, 2026-11-06: five passes, every finding closed in this text and the annex, final verdict no blocker. D8 was accepted as written. Runtime proof pending.
+> **Status:** Spec approved by Craig, 2026-11-06: Q1, Q2, Q3 and D8 accepted as recommended. Security slice. Not Built. The draft cases in `acceptance/ui-runtime/tests/admin-as-views.spec.ts` have not run. Independent adversarial SPEC review, 2026-11-06: five passes, every finding closed in this text and the annex, final verdict no blocker. D8 was accepted as written. Runtime proof pending.
 > **Repos:** kn-protocol, kn-sdk-rust, kn-core, kn-edge, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/41 extraction, 2026-11-06 · **Implementer session:** not assigned; never the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Today's Kelta compiles its admin pages; it is evidence of the jobs, not of the design.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `479a88f`, kn-shell `94c8897`, kn-sdk-rust and kn-edge `main`. Specs 22, 23, 33, 34, 35 and 36 were read from their open PRs (kelta-io/kn-dev#329, #330, #331).
@@ -423,7 +423,7 @@ their report, since an operator or a platform admin rescuing a tenant outranks t
 **Safe mode** renders the embedded package's seeded admin rows instead of the tenant's. It reads data, so
 it is not hard-coded admin: the rows are the same package content a new tenant gets.
 
-- **Eligible** (Q3): a caller with current `CUSTOMIZE_APPLICATION` or an effective platform-admin grant
+- **Eligible** (Q3, decided): a caller with current `CUSTOMIZE_APPLICATION` or an effective platform-admin grant
   in this tenant. Anyone else gets a uniform `404`, and boot goes on normally.
 - **Routes** (one prefix, `no-store`, in OpenAPI): `GET /api/ui/safe/manifest` (the `ui-manifests`
   document), `GET /api/ui/safe/views/{name}` (`view-renders`), `GET /api/ui/safe/messages`,
@@ -451,7 +451,7 @@ it is not hard-coded admin: the rows are the same package content a new tenant g
 
 An upgrade follows the provenance table (`docs/metadata-package.md`). An unedited admin row updates, with
 one version and one `ConfigChanged`. An edited row is `KEEP_MODIFIED`: the tenant keeps it, whole, with no
-merge. A deleted row stays deleted. Q2 asks Craig to confirm this.
+merge. A deleted row stays deleted (Q2).
 
 An edited row must not rot silently, so `config-items` gains `packageUpdate`: true when the row is modified
 and the embedded content differs from the content the row was installed from. Both hashes exist already.
@@ -535,29 +535,30 @@ the six pages; `core.chrome.setup`, the host and the fallback frame; the seeded 
 
 ## 5. Open questions
 
-### Product questions for Craig
+### Product decisions (Craig, 2026-11-06)
 
-**Q1. Who may edit admin views?** *Recommendation:* tenant admins with `CUSTOMIZE_APPLICATION`, on the tenant's own
-rows. This is what the requirement asks for, and it is the permission for every other view. What you accept: a
+All three were accepted as recommended, with D8 below.
+
+**Q1. Who may edit admin views?** *Decision:* tenant admins with `CUSTOMIZE_APPLICATION`, on the tenant's own
+rows. This is what the requirement asks for, and it is the permission for every other view. What this accepts: a
 `CUSTOMIZE_APPLICATION` holder without `MANAGE_USERS` can rearrange a screen that a `MANAGE_USERS` admin uses. R16
 stops them placing what they could not do themselves, R17 keeps secrets in their blocks, and history and the audit
 show who changed what. They could still mislead with labels and layout. The alternative is a new permission for
-views of area `setup`: tighter, but one more grant for every tenant, and it splits "the same editor as any view".
+views of area `setup`, rejected: tighter, but one more grant for every tenant, and it splits "the same editor as any view".
 
-**Q2. Does a tenant's edit stop it receiving package updates to that view?** *Recommendation:* yes, for that row only,
+**Q2. Does a tenant's edit stop it receiving package updates to that view?** *Decision:* yes, for that row only,
 and visibly. The row is `KEEP_MODIFIED`, it shows "update available" with a diff, and Reset takes the package's version.
-An edit never blocks a security fix, because a view has no authority. The alternative, merging by JSON pointer, can
+An edit never blocks a security fix, because a view has no authority. The rejected alternative, merging by JSON pointer, can
 produce a tree no one reviewed.
 
 **Q3. Who may enter safe mode?** The brief said a platform admin. But a platform-admin grant belongs to a user of one
 tenant (`platform_admin.grantee_tenant_id`), and a shell is per tenant, so a platform admin cannot open another tenant's
-shell: limited to them, safe mode would rescue only their own tenant. *Recommendation:* a platform admin, or a tenant
+shell: limited to them, safe mode would rescue only their own tenant. *Decision:* a platform admin, or a tenant
 admin with current `CUSTOMIZE_APPLICATION` in that tenant. Safe mode grants nothing and shows only package content, so
 this widens no authority. A platform admin reaches another tenant through the cross-tenant reset and `kn ui reset`. The
-alternative, platform admin only, leaves a tenant's own admins with the API and a support call. Changing the answer is one
-check.
+rejected alternative, platform admin only, leaves a tenant's own admins with the API and a support call.
 
-### Design calls (recommended; the reviewer may overturn)
+### Design calls
 
 - **D1. The chrome is a view, not a frame with slots.** One mechanism, edited in the same builder, and region placement
   becomes data too. The cost is one more render on entering setup, covered by the fallback frame. Rejected: a compiled
@@ -577,14 +578,15 @@ check.
 - **D8. A setup view may paint without a watch.** It weakens annex §5 for this area only: with the socket down, a
   revoked admin's screen, including record data it already read, stays up for at most one interval (300 seconds at
   the ceiling), though no new API call succeeds. The alternative is that a realtime outage locks every admin out of
-  setup, which today's shell does not do.
+  setup, which today's shell does not do. Accepted by Craig, 2026-11-06.
 - **D9. The host re-renders mounted views each tick**, rather than carrying view hashes in the manifest. It is two
   reads per admin tab, each a full admission, so tightened access closes the screen and nothing is disclosed.
 
 ### Contradictions with other specs
 
-Specs marked *open PR* are not edited here, because their own sessions hold them. This table is the amendment; the implementer
-applies it, and the PR that merges second fixes the text.
+Rows marked *other PR* are specs other PRs held when this one was written, so they were not edited here, and
+some have merged since. This table is the amendment; the implementer applies it. X5 and X6 are already in
+p2/33's merged text.
 
 | # | Spec | Says | Now |
 |---|---|---|---|
@@ -592,21 +594,21 @@ applies it, and the PR that merges second fixes the text.
 | X2 | p2/09a §1, The split, What other slices get, C1, D6, Docs | a setup page is bundle code | blocks and actions; amended in this PR |
 | X3 | p2/19 §1, R12, C3, annex §6 | setup pages; immutable routes; no 29 prerequisite | a block on a view; amended in this PR |
 | X4 | p2/29 §1, §3, R18, annex §2 | no setup target; no `area`; four binding tags | `view` targets in the setup area, `area`, `$message`, target `params`; amended in this PR |
-| X5 | p2/33 R27 (*open PR*) | the timer runs only while the socket is down | also while the setup host is mounted (R11) |
-| X6 | p2/33 R20 (*open PR*) | a view's definition is searched for setup blocks | a route of another area may not target a view of area `setup`; `VIEW_SETUP_CODE` keeps area and blocks consistent. The action-key case is covered |
-| X7 | p2/33 R8 (*open PR*) | `NOT_HUB_ENTRIES` stops being a rule on a write | it is deleted (C6) |
-| X8 | p2/31 R7 (*open PR*) | `ui-routes` and `ui-setup-categories` are read-only types | read from the schema, so both become writable with no text change; drop them from the sentence |
-| X9 | p2/31 R42 (*open PR*) | a create of a `KEEP_DELETED` key drops provenance | a reset writes `CREATED` (D7) |
-| X10 | p2/36 R23 (*open PR*) | the packages page is in the setup bundle at `/setup/packages` | a seeded view of blocks |
+| X5 | p2/33 R27 (*other PR*) | the timer runs only while the socket is down | also while the setup host is mounted (R11) |
+| X6 | p2/33 R20 (*other PR*) | a view's definition is searched for setup blocks | a route of another area may not target a view of area `setup`; `VIEW_SETUP_CODE` keeps area and blocks consistent. The action-key case is covered |
+| X7 | p2/33 R8 (*other PR*) | `NOT_HUB_ENTRIES` stops being a rule on a write | it is deleted (C6) |
+| X8 | p2/31 R7 (*other PR*) | `ui-routes` and `ui-setup-categories` are read-only types | read from the schema, so both become writable with no text change; drop them from the sentence |
+| X9 | p2/31 R42 (*other PR*) | a create of a `KEEP_DELETED` key drops provenance | a reset writes `CREATED` (D7) |
+| X10 | p2/36 R23 (*other PR*) | the packages page is in the setup bundle at `/setup/packages` | a seeded view of blocks |
 | X11 | README rows 22, 23, 28 in kelta-io/kn-dev#330 | depend on 41 | they depend on this spec's rule, not on built code: 41 depends on 22, and 41 lands last |
 | X12 | Annex p2/29 §2 step 5, §4, §5 and p2/29 R4 | load by UUID+W; `ui-routes` no input; no paint without a watch; every invalidation unmounts | amended in this PR for area `setup` (Setup views and the watch; D8) |
-| X13 | p2/33 R20, R8 (*open PR*) | a setup row needs one permission of any kind | one setup-grade permission, and only those; R16 also runs on route writes |
-| X14 | p2/33 R26 (*open PR*) | the event list | `ui-messages` joins it |
-| X18 | p2/31 R16 (*open PR*) | a `replace` or tree restore creates the row | a reserved view name becomes a `reset` step |
-| X19 | p2/22 (*open PR*) | a partial unique index on `(tenant_id, region)` for shared `setup` and `user` rows | the index predicate includes `enabled` |
-| X15 | p2/34 R16 (*open PR*) | any `area: setup` assignment may name setup code | under R16's author limits |
-| X16 | p2/35 R6 (*open PR*) | the binding toggle has no `$message` | it gains it, with the inline copy editor |
-| X17 | p2/31 R33, R18 (*open PR*) | no `Actor::Platform` | the cross-tenant route and `kn ui reset` are named exceptions, outside apply; consent is the confirm and `--dry-run` |
+| X13 | p2/33 R20, R8 (*other PR*) | a setup row needs one permission of any kind | one setup-grade permission, and only those; R16 also runs on route writes |
+| X14 | p2/33 R26 (*other PR*) | the event list | `ui-messages` joins it |
+| X18 | p2/31 R16 (*other PR*) | a `replace` or tree restore creates the row | a reserved view name becomes a `reset` step |
+| X19 | p2/22 (*other PR*) | a partial unique index on `(tenant_id, region)` for shared `setup` and `user` rows | the index predicate includes `enabled` |
+| X15 | p2/34 R16 (*other PR*) | any `area: setup` assignment may name setup code | under R16's author limits |
+| X16 | p2/35 R6 (*other PR*) | the binding toggle has no `$message` | it gains it, with the inline copy editor |
+| X17 | p2/31 R33, R18 (*other PR*) | no `Actor::Platform` | the cross-tenant route and `kn ui reset` are named exceptions, outside apply; consent is the confirm and `--dry-run` |
 
 ## 6. Test map
 

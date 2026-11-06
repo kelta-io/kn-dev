@@ -288,7 +288,7 @@ are not evidence that this pinned distribution includes them.
 | 38 | Moved to Phase 8 (Q5): permission simulator and preview-as, Cedar in the browser (`cedar-wasm`). Not built in Phase 2; no slice depends on it | — | — | — | moved to Phase 8 |
 | 39 | Gate run: Phase 2's gate list on both topologies, twice; the gate runner, workflow and parity report generalized by phase; parity report v2 | kn-dev | — | all | not yet |
 | 40 | JSON:API 1.1 conformance (security: kn-core authz paths, kn-identity, kn-edge's error answers, kn-sdk-web `packages/sdk/src/http/**`): rule 2's checks; `kn-jsonapi` in kn-sdk-rust (negotiation with `406`/`415`, query admission, one document and error renderer, links); every built API route fixed (audit: all 37 of kn-core's, the edge's refusals, kn-identity's two JSON:API routes); `/api/me`, `collection-definitions`, settings writes, `_revert` as resources; the kn-protocol lint; the generic conformance suite over every OpenAPI operation | kn-sdk-rust, kn-core, kn-identity, kn-edge, kn-protocol, kn-sdk-web, kn-shell, kn-dev | — | — | [`40-jsonapi-conformance.md`](40-jsonapi-conformance.md) |
-| 41 | [Admin as views](41-admin-as-views.md) (security: view admission, the manifest, safe mode, kn-shell `src/boot/**`): no hard-coded admin. Every admin screen, route, menu entry, chrome region and string is a row; the six setup pages become blocks and actions on seeded views; `core.chrome.setup`; `ui-messages` with locale variants; author limits; revert, reset to the seeded default, `kn ui reset`, `kn config refresh`, safe mode; `ui-runtime/` cases | kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev | — | 22, 29, 33, 34, 35 | Draft; Q1–Q3 are Craig's |
+| 41 | [Admin as views](41-admin-as-views.md) (security: view admission, the manifest, safe mode, kn-shell `src/boot/**`): no hard-coded admin. Every admin screen, route, menu entry, chrome region and string is a row; the six setup pages become blocks and actions on seeded views; `core.chrome.setup`; `ui-messages` with locale variants; author limits; revert, reset to the seeded default, `kn ui reset`, `kn config refresh`, safe mode; `ui-runtime/` cases | kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev | — | 22, 29, 33, 34, 35 | Spec approved 2026-11-06; not Built |
 
 **Security slices** (01, 02, 03, 04, 09a, 10, 11, 13, 14, 17, 18, 21, 24, 25, 29, 30, 40, 41) touch the
 rule-10 paths of the agent guide. Any PR of any slice that touches a rule-10 path is a security
@@ -634,7 +634,8 @@ Product calls. Craig accepted every recommendation ("Accept all"); each is the d
   and 100% configurable using the same WYSIWYG editor we would use for any other view in the
   system. I want to ensure that the entire platform is configurable and that a database update
   could reconfigure anything in the admin sections." *Decision:* slice 41, a security slice in
-  wave 4. It supersedes design calls 7 and 10 as they stood. Its spec's Q1–Q3 are open.
+  wave 4. It supersedes design calls 7 and 10 as they stood. Its spec's Q1–Q3 and D8 are decided
+  as recommended (Craig, 2026-11-06).
 
 The [formula/picklist/Notify milestone integration plan](milestones/formula-picklist-notify.md)
 tracks the concrete source alignment, fixture work, both-topology integration evidence and
