@@ -555,8 +555,8 @@ npx playwright test tests/field-types.spec.ts tests/unique-constraints.spec.ts
 
 `tests/audit-events.spec.ts` (kn-dev spec p2/11: the `event-types` catalog, the audit events of
 kn-identity, kn-core and kn-edge, the `audit-events` log and the platform log) needs
-`TENANCY_SLICES` and slice p2/11 (`forSlice('p2/11')`, tag `@p2-11`). Not run yet (2026-11-02);
-expected to fail until the slice is built.
+`TENANCY_SLICES` and slice p2/11 (`forSlice('p2/11')`, tag `@p2-11`). All 20 passed on 2026-11-06
+on the all-in-one gate stack, built locally (evidence, not a gate pass).
 
 - The writer stores events asynchronously, so each read polls for up to `AUDIT_WAIT_MS` (default
   15000, or `SETTLE_MS` when larger).

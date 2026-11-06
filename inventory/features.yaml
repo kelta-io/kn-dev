@@ -2615,6 +2615,7 @@
     finding: most security events are Loki log lines (43 hand-written literals), not rows; 11 enum event types have no use site.
     planned: slice p2/11
     Phase 2 plan (specs/p2/README.md → Cut or merged): the audit types are the first entries of the `event-types` catalog, not a separate `audit-event-types` catalog (slice p2/11).
+    Built 2026-11-06 (spec p2/11): the acceptance cases pass on a local all-in-one gate stack; the row turns green at the Phase 2 gate.
     Spec p2/11: the `event-types` catalog (one list in kn-protocol, loaded into core's package) with 21 audit entries; producers enqueue `PlatformEvent<AuditEvent>` through their outbox (kn-core, kn-identity) or report to core (kn-edge, `POST /internal/audit-events`) onto `KN_AUDIT`; core's audit writer (the first work consumer) stores `audit_event` / `platform_audit_event`; the `audit-events` log collection (readPermission MANAGE_USERS) and `GET /api/admin/audit-events`; pages as `ui-routes` rows on `kn.record-list`.
     finding (spec p2/11 F1): the table's only writer is `LoginTrackingFilter` (`LOGIN_SUCCESS` per user per 30 min of API activity); no failed sign-in is recorded anywhere.
 
@@ -2641,6 +2642,7 @@
   notes: |
     planned: slice p2/11
     Phase 2 plan (specs/p2/README.md → Cut or merged): sign-ins are security audit events of the `login` types; the page is a filtered list (slice p2/11).
+    Built 2026-11-06 (spec p2/11): the acceptance cases pass on a local all-in-one gate stack; the row turns green at the Phase 2 gate.
     Spec p2/11: sign-ins recorded by kn-identity when they happen (`sign-in.succeeded`, `sign-in.failed` with a reason, `account.locked`), category `sign-in`; sign-in history is `audit-events` filtered by category (route `core.login-history`). Today's rows are API activity, not sign-ins (spec F1, C2); `login_history` is not copied in Phase 7 (it duplicates `security_audit_log`).
 
 - id: core.tenancy.tenants
