@@ -200,6 +200,8 @@
     - "kn-dev:acceptance/api/tests/field-types.spec.ts"
     - "kn-dev:acceptance/api/tests/picklists.spec.ts"
     - "kn-dev:acceptance/api/tests/formulas.spec.ts"
+    - "kn-dev:acceptance/api/tests/auto-number.spec.ts"
+    - "kn-dev:acceptance/api/tests/rollups.spec.ts"
   notes: |
     planned: slice p2/05
     Each entry's storage type and parameters are in spec p1/03 Appendix B. `CURRENCY` and `GEOLOCATION` need companion columns and `FORMULA` and `ROLLUP_SUMMARY` have no storage type (spec p1/03 Q3); `ENCRYPTED` stores `bytes`, `MULTI_PICKLIST` a `string` with `many`.
@@ -308,6 +310,9 @@
     - "kn-acc:api/tests/router-golden/create.spec.ts › router goldens: POST /api/{collection} › create_validation_error"
     - "kn-acc:api/tests/router-golden/patch.spec.ts › router goldens: PATCH /api/{collection}/{id} › patch_validation_error"
     - "kn-acc:ui/tests/journeys/validation-rules-journey.spec.ts"
+    - "kn-dev:acceptance/api/tests/validation-rules.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/validation-rules.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/validation-rules.spec.ts"
   notes: |
     planned: slice p2/26
 
@@ -1118,6 +1123,8 @@
   tests:
     - "e2e:journeys/rollup-summary-journey.spec.ts › *"
     - "kn-acc:ui/tests/journeys/rollup-summary-journey.spec.ts"
+    - "kn-dev:acceptance/api/tests/rollups.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/rollup-auto-number-fields.spec.ts"
   notes: |
     planned: slice p2/27
 
@@ -1134,6 +1141,8 @@
   docs: []
   tests:
     - "kn-acc:platform/tests/formulas.spec.ts › Auto-number fields › *"
+    - "kn-dev:acceptance/api/tests/auto-number.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/rollup-auto-number-fields.spec.ts"
   notes: |
     finding: zero e2e coverage of auto-number (ROADMAP acceptance-oracle gap list).
     planned: platform/ — auto-number sequence on create, per tenant

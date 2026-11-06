@@ -106,6 +106,9 @@ form, so it is an entry too.
 | `tests/shell/errors.spec.ts` | `shell.record-pages` |
 | `tests/shell/a11y.spec.ts` | `sdk.components`, `shell.routing` |
 | `tests/admin/formula-fields.spec.ts` | `core.metadata.field-types`, `core.metadata.fields` |
+| `tests/admin/validation-rules.spec.ts` | `core.metadata.validation-rules` |
+| `tests/end-user/validation-rules.spec.ts` | `core.metadata.validation-rules` |
+| `tests/admin/rollup-auto-number-fields.spec.ts` | `core.formula.rollup-summary`, `core.formula.auto-number` |
 | `tests/admin/generated-config-editors.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 | `tests/admin/generated-admin-workflows.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
 
@@ -293,6 +296,13 @@ profile and invites portal users; Phase 1 creates a user and gives them a one-ti
 - **`a11y.spec.ts`** runs axe with the WCAG 2.0, 2.1 and 2.2 A/AA tags and fails only on
   `serious` and `critical`. Moderate findings show in the report.
 
+
+## P2/26 and P2/27 draft UI cases
+
+`tests/end-user/validation-rules.spec.ts`, `tests/admin/validation-rules.spec.ts` and
+`tests/admin/rollup-auto-number-fields.spec.ts` are draft cases for specs p2/26 and p2/27. They
+typecheck and list, and skip until their slice is built. The test ids of the rollup and
+auto-number controls are proposals the implementer may change with the control.
 
 ## P2/16 formula UI acceptance
 
