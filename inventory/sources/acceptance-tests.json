@@ -953,9 +953,19 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/ui-runtime/tests/admin-as-views.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 82,
+    "suite": "acceptance/ui-runtime",
+    "rows": [],
+    "tags": [
+      "@p2-41"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/ui-runtime/tests/builder.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 72,
+    "line": 81,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-builder"
@@ -967,7 +977,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 68,
+    "line": 77,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-render"
@@ -979,7 +989,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/record-pages.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 71,
+    "line": 80,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.layout-assignments",
@@ -993,7 +1003,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/routes.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 70,
+    "line": 79,
     "suite": "acceptance/ui-runtime",
     "rows": [],
     "tags": [
@@ -1003,7 +1013,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 69,
+    "line": 78,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.custom-pages-app",

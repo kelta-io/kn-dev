@@ -884,8 +884,8 @@ OR explicit14 object Read grant), both on the shell's `kn.record-list` (`@kn/blo
 value used until the user sorts) and `fixedFilters` (filter pairs always sent and never shown).
 The shell's route-params validation (`src/router/params.ts`) admits them. A user's sign-in history
 on the user page waits for slice 34's `detail.tab` slot; until then the list's `user` filter does
-the job. Every page is setup code, so it ships in the `setup` bundle (README → Setup pages are
-bundle code from 09a on).
+the job. Every page is a seeded view whose blocks ship in the `setup` bundle (README → Setup code
+is bundle code from 09a on; setup screens are views from 41 on).
 
 ### Settings
 

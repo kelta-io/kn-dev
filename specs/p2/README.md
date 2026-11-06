@@ -266,7 +266,7 @@ are not evidence that this pinned distribution includes them.
 | 16 | Formula engine and formula fields: `core-formula` (language, type checking, evaluator) built to WASM as `@kn/formula` (spike d's vectors), the formula field type (computed, no storage; filter and sort on it refused until the Phase 8 pgrx extension), a check API for editors | kn-core, kn-sdk-web, kn-protocol | `core.formula.formula-fields` | 05 | [🟡 Spec reviewed](16-formulas.md) |
 | 17 | Invites and admin reset (security): an admin invites a user or resets a password; kn-identity issues the claim link (spec p1/09a) and kn-notify mails it; a reset ends the user's sessions (`admin-reset`, spec p1/09b); the first admin's invite at tenant creation; the password-changed and account-locked mails | kn-core, kn-identity, kn-notify, kn-shell | `core.identity-data.invites-resets` | 07 | not yet |
 | 18 | Rate limits (security): every budget a setting with a seeded default and an override, unlimited by default (Craig, 2026-11-06), no named tiers; synchronous shared admission through Core on finite paths only (selected 2026-11-03; draft technical contract); tenant and member budgets, IP path budgets, a PAT lookup budget, exempt CIDRs, the daily API quota (`quota.api-calls-per-day`, slice 06, with this key's seed changed to unlimited in a kn-core PR), kn-identity's per-IP sign-in limit (`identity.rate-limit.login-page-per-minute`) | kn-edge, kn-core, kn-protocol | `edge.rate-limiting` | 06 | [draft](18-rate-limits.md) |
-| 19 | Generated admin editors: the generic config editor (list and form from slice 08's schemas through `JsonSchemaForm`, provenance, history with diff and one-click revert), the setup audit trail as the metadata history across collections, the generic settings editor (the quota group shows usage; it replaces `/map-settings` and the governor page), a data dictionary page over the dependency graph, a seeded setup route and category per config type (a second setup group), the platform admin's tenants page | kn-sdk-web, kn-shell, kn-core | `core.audit.setup-audit-trail` | 08, 09, 09a | not yet |
+| 19 | Generated admin editors: the generic config editor (list and form from slice 08's schemas through `JsonSchemaForm`, provenance, history with diff and one-click revert), the setup audit trail as the metadata history across collections, the generic settings editor (the quota group shows usage; it replaces `/map-settings` and the governor page), a data dictionary page over the dependency graph, a seeded setup route and category per config type (a second setup group), the platform admin's tenants page; each screen is a block on a seeded view (spec p2/41) | kn-sdk-web, kn-shell, kn-core | `core.audit.setup-audit-trail` | 08, 09, 09a; 29 for its screens, not its server half | not yet |
 | 20 | Config tree and export: the canonical file format of a tenant's configuration (Phase 1's package format generalized: one JSON file per config item under `<type>/`, natural keys only, canonical serialization, long text as sidecar files, vault credentials by name only, environment-specific settings in an overlay), the export API and `kn config export`, deterministic output | kn-core, kn-protocol, kn-dev | — | 08 | Q1–Q2 approved; independent SPEC security review closed; Dev224 merged, runtime proof pending; not Built |
 | 21 | Field protection (security): encryption as a field attribute over the field's own type (AES-256-GCM, today's ciphertexts readable, spike g), server-only fields as `Secret<T>` on every read path, event and history, data classification on fields (`pii`, `sensitive`, `secret`) with its first uses (server-only by default for `secret`, excluded from search in slice 32) | kn-core, kn-protocol | `core.authz.field-encryption`, `core.authz.server-only-fields` | 05 | [draft](21-field-protection.md) |
 | 22 | Menus by route id: `ui-menus` and `ui-menu-items.routeId` (replacing the `navTabs.ts` path grammar), nested menus and the menu tree API, a user's favorites as a personal menu, the end-user nav and the setup hub's menus and menu groups (spec p1/11 §4), the command palette over route rows | kn-core, kn-protocol, kn-shell, kn-sdk-web | `core.ui-meta.menus` | 09, 09a | not yet |
@@ -288,8 +288,9 @@ are not evidence that this pinned distribution includes them.
 | 38 | Moved to Phase 8 (Q5): permission simulator and preview-as, Cedar in the browser (`cedar-wasm`). Not built in Phase 2; no slice depends on it | — | — | — | moved to Phase 8 |
 | 39 | Gate run: Phase 2's gate list on both topologies, twice; the gate runner, workflow and parity report generalized by phase; parity report v2 | kn-dev | — | all | not yet |
 | 40 | JSON:API 1.1 conformance (security: kn-core authz paths, kn-identity, kn-edge's error answers, kn-sdk-web `packages/sdk/src/http/**`): rule 2's checks; `kn-jsonapi` in kn-sdk-rust (negotiation with `406`/`415`, query admission, one document and error renderer, links); every built API route fixed (audit: all 37 of kn-core's, the edge's refusals, kn-identity's two JSON:API routes); `/api/me`, `collection-definitions`, settings writes, `_revert` as resources; the kn-protocol lint; the generic conformance suite over every OpenAPI operation | kn-sdk-rust, kn-core, kn-identity, kn-edge, kn-protocol, kn-sdk-web, kn-shell, kn-dev | — | — | [`40-jsonapi-conformance.md`](40-jsonapi-conformance.md) |
+| 41 | [Admin as views](41-admin-as-views.md) (security: view admission, the manifest, safe mode, kn-shell `src/boot/**`): no hard-coded admin. Every admin screen, route, menu entry, chrome region and string is a row; the six setup pages become blocks and actions on seeded views; `core.chrome.setup`; `ui-messages` with locale variants; author limits; revert, reset to the seeded default, `kn ui reset`, `kn config refresh`, safe mode; `ui-runtime/` cases | kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev | — | 22, 29, 33, 34, 35 | Draft; Q1–Q3 are Craig's |
 
-**Security slices** (01, 02, 03, 04, 09a, 10, 11, 13, 14, 17, 18, 21, 24, 25, 29, 30, 40) touch the
+**Security slices** (01, 02, 03, 04, 09a, 10, 11, 13, 14, 17, 18, 21, 24, 25, 29, 30, 40, 41) touch the
 rule-10 paths of the agent guide. Any PR of any slice that touches a rule-10 path is a security
 PR, whatever this table says. During Phase 2 (agent guide rule 10, Craig, 2026-11-02) security
 code PRs merge with squash auto-merge once every required check is green, like any other `kn-*`
@@ -297,12 +298,16 @@ PR; the PR body names the security paths it touches, and CODEOWNERS stays. Secur
 still get the reviewer bot. When slice 39's gate passes, auto-merge goes off again on kn-identity
 and kn-edge, as at Phase 1's exit, and rule 10's review rule applies again.
 
-**Setup pages are bundle code from 09a on** (design call 10). Every setup or admin page a slice
-adds is code of the `setup` bundle (`mfe/setup/` in kn-shell), never of the shell's entry: 01's
-`core.users.api-tokens` action (its self-service API-tokens page is end-user code and stays in
-the shell), 04's profile editor and the wizard's authorization step, 05's field-type pickers,
-09's component catalog page, 17's invite and reset actions, and 19, 22's menu editor, 23's theme
-editor, 33, 35, 36 and 37. The UI parts of 01 and 04 depend on 09a; a setup page of another
+**Setup code is bundle code from 09a on; setup screens are views from 41 on** (design call 10,
+spec p2/41). Every setup or admin screen is a `ui-views` row of area `setup` on a seeded route.
+Its blocks and record actions are code of the `setup` bundle (`mfe/setup/` in kn-shell), never of
+the shell's entry: 01's `core.users.api-tokens` action (its self-service API-tokens page is
+end-user code and stays in the shell), 04's profile editor and the wizard's authorization step,
+05's field-type pickers, 09's component catalog, 17's invite and reset actions, and 19, 22's menu
+editor, 23's theme editor, 33, 35, 36 and 37. **Slices 19, 22, 23, 33, 35 and 36 build their admin
+screens as views from the start**: each adds blocks and seeds its route and view, so slice 41 has
+nothing of theirs to rewrite. The six pages merged in 09a, 04 and 09 are hand-written until 41
+turns them into blocks. The UI parts of 01 and 04 depend on 09a; a setup block of another
 slice that lands before 09a goes to kn-shell's `src/core/`, which 09a moves; the server halves
 never wait for 09a. Specs 01, 04 and 05 carry the same pointer. Slice 09a has no inventory row: today's Kelta has no setup
 bundle (it lazy-loads admin pages inside one build), and `core.modules.ui-bundles` (Phase 4)
@@ -323,7 +328,7 @@ on its crate and its resource designs.
 | 1 | 01, 02, 03, 04, 05, 06, 07, 08, 09, 09a, 10, 11, 12, 13, 40 | now: each needs only Phase 1 |
 | 2 | 14 (03, 04), 15 (05), 16 (05), 17 (07), 18 (06), 19 (08, 09, 09a), 20 (08), 21 (05), 22 (09, 09a), 23 (09, 09a) | as soon as its slices in brackets are built |
 | 3 | 24 (14), 25 (01, 14), 26 (16), 27 (05, 16), 28 (09, 15, 23), 29 (09, 10, 16), 30 (07, 14), 31 (01, 20) | as above |
-| 4 | 32 (14, 21, 22, 24), 33 (02, 09a, 22, 29), 34 (04, 29), 35 (09a, 29), 36 (31), 37 (01, 31) | as above |
+| 4 | 32 (14, 21, 22, 24), 33 (02, 09a, 22, 29), 34 (04, 29), 35 (09a, 29), 36 (31), 37 (01, 31), 41 (22, 29, 33, 34, 35) | as above |
 | 5 | 39 | every other slice built (38 moved to Phase 8: Q5) |
 
 A slice may start before its wave when its spec can be written against the contracts of the
@@ -437,17 +442,23 @@ reason.
    `history.retention.*` settings (spec p1/03 R32, p1/04 Q22); versions accrue until then.
 6. **Activity timeline sources are data**: each source is a query over a collection, so Phase 3
    adds approvals and flow runs without a code change in the shell.
-7. **Generated editors are components, not views.** A seeded `ui-routes` row of kind
-   `component` places the generic editor, so slice 19 does not wait for the view runtime.
+7. **Generated editors are blocks on one seeded view** (spec p2/41; this replaces "components, not
+   views", Craig, 2026-11-06). The view `core.config-editor` holds `kn.config-editor`, and each
+   generated route targets it with a literal `configType`. Slice 19's server half and blocks do
+   not wait for the view runtime; its seeded routes land with 29.
 8. **A portal caller in the Phase 2 gate** comes from an admin-minted PAT of a `PORTAL` user
    (slices 01, 25): portal sign-in is Phase 5.
 9. **Translatable labels (contract item 9) wait for translations** (`later`, Q1): a label's key is
-   derived from its natural key, so adding the overlay later needs no data migration.
+   derived from its natural key, so adding the overlay later needs no data migration. Slice 41
+   lands that overlay early for `ui-*` rows and admin copy (`ui-messages`). Tenant data and
+   collection labels stay `later`.
 10. **The setup UI is a micro-frontend, and `GET /api/ui/manifest` grows by slice** (09a, Q6). The
     shell's entry holds no setup code; the `setup` bundle loads only for a route of the caller's
     table that needs it, and the manifest holds only the routes the caller may open. 09a creates
     the manifest (routes and setup categories); 22 adds menus, 23 the theme, 33
-    the version stamp and live rebuild; 09 adds nothing in Phase 2 (spec p2/09 D1). Module bundles (Phase 4) use 09a's loader.
+    the version stamp and live rebuild; 41 the messages version; 09 adds nothing in Phase 2 (spec p2/09 D1). Module bundles (Phase 4) use 09a's loader.
+    Spec p2/41 supersedes the rest of this call as it stood: the bundle holds blocks and actions,
+    not pages, and every screen is a row.
 
 ## Not in Phase 2
 
@@ -464,7 +475,7 @@ Phase 2 gate.
 | masking (out of the gate: Q1a) | `core.authz.data-masking` | 3 masked fields in 1 tenant | 24's visibility type has room for a masked value; 21's classification is its default |
 | delegated admin | `core.authz.delegated-admin` | none | — |
 | record types | `core.metadata.record-types` | 1 tenant, 5 rows | 34's slot assignments add a record-type key |
-| translations, translatable labels | `core.ui-meta.translations` | none; every user's locale is `en_US` | design call 9 |
+| translations, translatable labels | `core.ui-meta.translations` | none; every user's locale is `en_US`; admin copy has locale variants from slice 41 | design call 9 |
 | config health | `core.tenancy.config-health` | 0 requests | — |
 | IP allowlist | `edge.ip-allowlist` | 0 requests | 18's settings and CIDR parsing |
 | presence | `edge.presence` | no signal | 02's socket |
@@ -526,7 +537,7 @@ changes.
   - the new Kelta Next suites: `acceptance/authz/` (14, 24, 25: profile denies, FLS, owner scope, portal
     versus internal, guest), `acceptance/config/` (31, 36, 37: export, plan, apply, bundle import, drift,
     managed by git), `acceptance/metadata-contract/` (08, 31: every system collection, round trip
-    included), `acceptance/ui-runtime/` (22, 29, 33, 34, 35), plus each slice's cases in the
+    included), `acceptance/ui-runtime/` (22, 29, 33, 34, 35, 41), plus each slice's cases in the
     existing suites.
 - **Later-phase cases by rule** (Craig, 2026-11-02; spec p1/12 §9 → Later-phase cases by rule):
   a case tagged for a Phase 3+ slice (`forSlice('p3/…')`, tag `@p3-…`) is out of the Phase 2
@@ -618,6 +629,12 @@ Product calls. Craig accepted every recommendation ("Accept all"); each is the d
   09a, a security slice in wave 1; first-party MFE loading moves from Phase 4 to Phase 2, module
   and third-party UI stay in Phase 4 (ROADMAP UI §5). Its spec's Q1 (not-found or access denied
   for a page the caller may not open) is open.
+- **Q7. No hard-coded admin** (Craig, 2026-11-06, a requirement added after Q1–Q6): "I want to
+  make sure that there is no hard coded admin and that all of the admin UI is 100% metadata driven
+  and 100% configurable using the same WYSIWYG editor we would use for any other view in the
+  system. I want to ensure that the entire platform is configurable and that a database update
+  could reconfigure anything in the admin sections." *Decision:* slice 41, a security slice in
+  wave 4. It supersedes design calls 7 and 10 as they stood. Its spec's Q1–Q3 are open.
 
 The [formula/picklist/Notify milestone integration plan](milestones/formula-picklist-notify.md)
 tracks the concrete source alignment, fixture work, both-topology integration evidence and

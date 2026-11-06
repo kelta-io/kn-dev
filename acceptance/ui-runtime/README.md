@@ -61,6 +61,15 @@ them in the slice's PR. Owned rows go through `support/routing.ts`, because `nam
 They read the environment above, plus `PORTAL_TOKEN` (a `PORTAL` user's PAT, p2/33 R19),
 `MEMBER_PROFILE` (the profile of `MEMBER_TOKEN`'s user) and `OTHER_PROFILE` (any other profile).
 
+## Admin as views (P2/41)
+
+`tests/admin-as-views.spec.ts` is a draft of [spec p2/41](../../specs/p2/41-admin-as-views.md): no
+implementation exists, and its table and block names may move with the implementer's schema. These
+cases are the one exception to this suite's API-only rule: a database update is the job under test,
+so `support/admin.ts` runs trusted SQL through `psql` on the gate's `PG*` environment, as
+`acceptance/authz/` does, on a disposable stack only. They also read `LIMITED_AUTHOR_TOKEN`
+(`CUSTOMIZE_APPLICATION` without `MANAGE_USERS`). Every case ends with a reset of the admin rows.
+
 ## Inventory rows
 
 | Test | Inventory rows | Tags |
@@ -70,3 +79,4 @@ They read the environment above, plus `PORTAL_TOKEN` (a `PORTAL` user's PAT, p2/
 | `tests/routes.spec.ts` | — | @p2-33 |
 | `tests/record-pages.spec.ts` | `core.ui-meta.page-layouts`, `core.ui-meta.layout-tree-api`, `core.ui-meta.layout-assignments` | @p2-34 |
 | `tests/builder.spec.ts` | `core.ui-meta.page-builder` | @p2-35 |
+| `tests/admin-as-views.spec.ts` | — | @p2-41 |
