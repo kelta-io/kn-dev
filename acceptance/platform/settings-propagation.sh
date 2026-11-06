@@ -119,9 +119,10 @@ api() {
 status_of() { head -n1 <<<"$1"; }
 body_of() { tail -n +2 <<<"$1"; }
 
-# settled_read <pod>: api's answer to reading KEY, once the pod stops answering 503. An edge
-# reloading its tenant policies answers 503 with Retry-After (spec p2/14), and the probe before
-# this one provisions a tenant, so a client waits that out. The budget applies to the rounds.
+# settled_read <pod>: api's answer to reading KEY, once the pod stops answering 503. The probe
+# before this one provisions a tenant, and an edge applying that tenant's config can answer a
+# transient 503 (spec p1/10 → Principal), so a client waits that out. The budget applies to the
+# rounds.
 settled_read() {
   local deadline_ms r
   deadline_ms=$(($(now_ms) + SETTLE_SECONDS * 1000))
