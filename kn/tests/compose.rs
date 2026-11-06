@@ -621,7 +621,19 @@ fn phase_two_notify_and_mailpit_overlays_are_explicit_and_gate_ports_are_closed(
         "127.0.0.1:${KN_DEV_MAILPIT_PORT:-8025}:8025"
     );
     assert_eq!(gate["services"]["mailpit"]["ports"], serde_json::json!([]));
-    assert_eq!(services(&split), ["kn-edge", "kn-notify", "kn-notify-migrate"]);
+    assert_eq!(
+        services(&split),
+        ["kn-edge", "kn-identity", "kn-notify", "kn-notify-migrate"]
+    );
+    // Identity requires Notify's private intake in the split topology (it exits 78 without it).
+    assert_eq!(
+        split["services"]["kn-identity"]["environment"]["KN_NOTIFY_INTERNAL_URL"],
+        "http://kn-notify:8081"
+    );
+    assert_eq!(
+        split["services"]["kn-identity"]["depends_on"]["kn-notify"]["condition"],
+        "service_healthy"
+    );
     for name in ["kn-notify", "kn-notify-migrate"] {
         let service = &split["services"][name];
         assert_eq!(
@@ -659,6 +671,40 @@ fn phase_two_notify_and_mailpit_overlays_are_explicit_and_gate_ports_are_closed(
         assert_eq!(
             split["services"]["kn-notify"]["environment"][key], released["services"]["kn-core"]["environment"][key],
             "Notify's dev trust/database differs for {key}"
+        );
+    }
+}
+
+/// Fault observers extend the Phase1 file, so Phase2 bootstrap additions must be explicit.
+/// Compare every environment key rather than only the URL whose absence caused exit78.
+#[test]
+fn fault_observers_keep_the_complete_phase_two_edge_bootstrap() {
+    let base = load("compose.split.yaml");
+    let phase_two = load("compose.split.p2.yaml");
+    let faults = load("compose.split.authz-faults.yaml");
+    let base_env = base["services"]["kn-edge"]["environment"].as_object().unwrap();
+    let mut expected = base_env.clone();
+    expected.extend(
+        phase_two["services"]["kn-edge"]["environment"]
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+    expected.remove("KN_CORE_URL");
+    for (service, core) in [
+        ("kn-authz-edge-a", "KN_AUTHZ_CORE_A_URL"),
+        ("kn-authz-edge-b", "KN_AUTHZ_CORE_B_URL"),
+    ] {
+        let observer = &faults["services"][service];
+        assert_eq!(observer["extends"]["file"], "compose.split.yaml");
+        assert_eq!(observer["extends"]["service"], "kn-edge");
+        let mut effective = base_env.clone();
+        effective.extend(observer["environment"].as_object().unwrap().clone());
+        let selected = effective.remove("KN_CORE_URL").unwrap();
+        assert!(selected.as_str().unwrap().starts_with(&format!("${{{core}:?")));
+        assert_eq!(
+            effective, expected,
+            "{service}: bootstrap differs from the Phase2 Edge apart from its explicit Core replica"
         );
     }
 }

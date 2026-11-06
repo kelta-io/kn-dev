@@ -363,12 +363,33 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/**
+ * One call of the tenant's API as the signed-in admin. A `503` is the platform saying the attempt
+ * rolled back while a replica converges after a metadata change (or the tenant is at its
+ * concurrency limit), and to retry: it is retried here for up to SETTLE_MS × 10, then returned.
+ */
 export async function api(
   request: APIRequestContext,
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
+): Promise<Reply> {
+  const deadline = Date.now() + SETTLE_MS * 10;
+  let reply = await apiOnce(request, method, path, body, headers);
+  while (reply.status === 503 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    reply = await apiOnce(request, method, path, body, headers);
+  }
+  return reply;
+}
+
+async function apiOnce(
+  request: APIRequestContext,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body: unknown,
+  headers: Record<string, string>,
 ): Promise<Reply> {
   if (UI_BASE_URL === '' || SLUG === '') {
     throw new Error('UI_BASE_URL and UI_TENANT_SLUG are required (see README.md)');
@@ -613,18 +634,22 @@ const authCaptures = new Set<AuthSecretCapture>();
 /** Manual contexts need the same capture as the automatic page fixture. */
 export async function newCapturedContext(browser: Browser, options: Parameters<Browser['newContext']>[0] = {}): Promise<BrowserContext> {
   const context = await browser.newContext(options);
-  authCaptures.add(captureAuthSecrets(context));
+  authCaptures.add(await captureAuthSecrets(context));
   return context;
 }
 
 /** `test` with the signed-in admin's data factory, cleaned up after each test. */
 export const test = base.extend<{ data: DataFactory; _authSecrets: void }>({
   _authSecrets: [async ({ context }, use) => {
-    authCaptures.add(captureAuthSecrets(context));
+    authCaptures.add(await captureAuthSecrets(context));
     try { await use(); } finally {
       const results = await Promise.allSettled([...authCaptures].map(capture => capture.finish()));
       authCaptures.clear();
-      if (results.some(result => result.status === 'rejected')) throw new Error('authentication secret capture incomplete');
+      const rejected = results.flatMap(result => (result.status === 'rejected' ? [result.reason as { reasons?: string[] }] : []));
+      if (rejected.length > 0) {
+        const reasons = [...new Set(rejected.flatMap(failure => failure.reasons ?? ['unknown']))];
+        throw new Error(`authentication secret capture incomplete (${reasons.join(', ')})`);
+      }
     }
   }, { auto: true }],
   data: async ({ request }, use) => {

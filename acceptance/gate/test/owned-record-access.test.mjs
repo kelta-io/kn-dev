@@ -119,3 +119,26 @@ test('requested capability bits are fixed before asynchronous metadata reads',as
   await grantOwnedRecordAccess(f.call,settle,true,collection,access);
   assert.equal(f.calls.find(call=>call.method==='POST').body.data.attributes.canDelete,false);
 });
+test('a 503 on the grant write or its cleanup is waited out, as the reads are', async () => {
+  const seen = {POST: 0, DELETE: 0};
+  const f = fixture((answer, method) => {
+    if ((method === 'POST' || method === 'DELETE') && seen[method]++ === 0) { answer.status = 503; answer.body = null; }
+  });
+  assert.equal(await grantOwnedRecordAccess(f.call, settle, true, collection, {canRead: true}), grant);
+  await releaseOwnedRecordAccess(f.call, settle, grant);
+  assert.equal(f.calls.filter(call => call.method === 'POST').length, 2);
+  assert.equal(f.calls.filter(call => call.method === 'DELETE').length, 2);
+});
+test('a grant write that stays 503 is not reported as created', async () => {
+  const f = fixture((answer, method) => { if (method === 'POST') { answer.status = 503; answer.body = null; } });
+  await assert.rejects(grantOwnedRecordAccess(f.call, settle, true, collection, {canRead: true}), /timed out/);
+  assert.equal(f.calls.filter(call => call.method === 'DELETE').length, 0);
+});
+test('a write that settle asks about twice is sent once', async () => {
+  const twice = async (_description, check) => { while (!(await check()) || !(await check())) { /* until two in a row */ } };
+  const f = fixture();
+  assert.equal(await grantOwnedRecordAccess(f.call, twice, true, collection, {canRead: true}), grant);
+  await releaseOwnedRecordAccess(f.call, twice, grant);
+  assert.equal(f.calls.filter(call => call.method === 'POST').length, 1);
+  assert.equal(f.calls.filter(call => call.method === 'DELETE').length, 1);
+});

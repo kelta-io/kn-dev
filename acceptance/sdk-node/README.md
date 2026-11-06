@@ -1,7 +1,7 @@
 # Installed Node SDK against real Core
 
-This probe prepares P2/10 and P2/39 installed-package integration coverage. It has
-not run against the final coherent candidate and does not claim a live pass.
+This probe prepares P2/10 and P2/39 installed-package integration coverage. A local
+all-in-one stack has passed it; that is not a milestone or gate pass.
 It is separate from the official full-phase gate; milestone wiring follows review.
 
 Run from a disposable integration stack with its normal private fixtures:

@@ -1,3 +1,4 @@
+import { waitForOwnedDefinition } from '../../support/owned-definition';
 /**
  * P1.07 — shared environment and helpers for the collection and field specs in ../tests (spec:
  * kn-dev/specs/p1/07-collections-fields.md, reviewed 2026-11-01). Not a test file.
@@ -262,12 +263,15 @@ export async function createUserCollection(
   const created = await postCollection(request, client, { name, displayName: `Acc ${name}`, ...attributes });
   expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
   const id = resourceOf(created).id;
+  const getDefinition = (path: string, timeout: number) => call(request, client, 'GET', path, undefined, {}, timeout);
+  await waitForOwnedDefinition(getDefinition, { id, name });
   const recordAccessGrant = await grantOwnedRecordAccess((method, path, body) => call(request, client, method, path, body), eventually, sliceBuilt('p2/14'), {id,name}, options.recordAccess);
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {
     const added = await postField(request, client, id, field);
     expect(added.status, `create field ${field.name}: ${show(added)}`).toBe(201);
     fieldIds[field.name] = resourceOf(added).id;
+    await waitForOwnedDefinition(getDefinition, { id, name }, fieldIds);
   }
   await waitForFields(request, client, name, fields.map((field) => field.name), !(sliceBuilt('p2/14') && options.deferRecordRouteUntilAuthorized));
   return { id, name, fieldIds, ...(recordAccessGrant === undefined ? {} : {recordAccessGrant}) };

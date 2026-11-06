@@ -1,3 +1,4 @@
+import { waitForOwnedDefinition } from '../../support/owned-definition';
 /**
  * P2.10 — the collection schema as the suite sees it (kn-dev spec specs/p2/10-sdk.md → The
  * collection schema, K1–K8). Not a test file.
@@ -16,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, type APIRequestContext } from '@playwright/test';
 import type { ValidateFunction } from 'ajv/dist/2020.js';
 import { call, isRecord, resourceOf, show, uniqueName, type ApiResult } from './api';
+import { registerEmbeddedResources } from './compound-schema';
 import { newAjv, sha256Hex, type JsonObject } from './config';
 import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { sliceBuilt } from './slices';
@@ -150,7 +152,11 @@ export function recordFormOf(schema: JsonObject): RecordForm {
   const required = (Array.isArray(schema.required) ? (schema.required as string[]) : []).filter((n) => n in attributeProperties);
   const { $id: _id, ...rest } = schema;
   const attributesSchema: JsonObject = { ...rest, properties: attributeProperties, required };
-  return { attributes, relationships, checkAttributes: newAjv().compile(attributesSchema) };
+  // A compound schema (a config type that embeds another resource by `$id`) compiles with its
+  // embedded resources registered first, as the config tests do.
+  const ajv = newAjv();
+  registerEmbeddedResources(ajv, attributesSchema);
+  return { attributes, relationships, checkAttributes: ajv.compile(attributesSchema) };
 }
 
 /** Every way `resource` (a record of `collection`) disagrees with `form`; empty when it agrees. */
@@ -167,7 +173,11 @@ export function disagreements(collection: string, form: RecordForm, resource: un
     problems.push(`${where}: attributes ${JSON.stringify(servedAttributes)}, schema says ${JSON.stringify(expectedAttributes)}`);
   }
   const expectedRelationships = [...form.relationships.keys(), ...AUDIT_RELATIONSHIPS].sort();
-  const servedRelationships = Object.keys(relationships).sort();
+  // A relationship with links and no linkage is navigation to a child collection (a collection's
+  // `fields`, a profile's grants), not a field of the record: the schema lists the linkage ones.
+  const servedRelationships = Object.keys(relationships)
+    .filter((name) => !(isRecord(relationships[name]) && !('data' in (relationships[name] as object)) && 'links' in (relationships[name] as object)))
+    .sort();
   if (JSON.stringify(servedRelationships) !== JSON.stringify(expectedRelationships)) {
     problems.push(`${where}: relationships ${JSON.stringify(servedRelationships)}, schema says ${JSON.stringify(expectedRelationships)}`);
   }
@@ -296,11 +306,20 @@ const settleGrant = async (description: string, check: () => Promise<boolean>): 
 };
 
 export async function createFixture(request: APIRequestContext): Promise<Fixture> {
+  const getDefinition = (path: string, timeout: number) => call(request, 'GET', path, undefined, undefined, timeout);
   const target = await createCollection(request);
-  await createField(request, target.id, { name: 'name', type: 'STRING' });
+  await waitForOwnedDefinition(getDefinition, target);
+  const targetFields = { name: await createField(request, target.id, { name: 'name', type: 'STRING' }) };
+  await waitForOwnedDefinition(getDefinition, target, targetFields);
   const subject = await createCollection(request);
-  for (const field of SUBJECT_FIELDS) await createField(request, subject.id, field);
-  await createField(request, subject.id, { name: 'account', type: 'LOOKUP', required: true, reference: target.id });
+  await waitForOwnedDefinition(getDefinition, subject);
+  const subjectFields: Record<string, string> = {};
+  for (const field of SUBJECT_FIELDS) {
+    subjectFields[field.name] = await createField(request, subject.id, field);
+    await waitForOwnedDefinition(getDefinition, subject, subjectFields);
+  }
+  subjectFields.account = await createField(request, subject.id, { name: 'account', type: 'LOOKUP', required: true, reference: target.id });
+  await waitForOwnedDefinition(getDefinition, subject, subjectFields);
   // These two positive P2/10 jobs explicitly create and read records. Metadata-only
   // builders and negative authorization cases receive no implicit object grants.
   for (const collection of [target, subject]) {

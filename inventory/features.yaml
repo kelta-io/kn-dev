@@ -2568,8 +2568,12 @@
     - "e2e:admin/monitoring/audit-trail.spec.ts › *"
     - "harness:SetupAuditActionScenarioTest#*"
     - "kn-acc:ui/tests/admin/monitoring/audit-trail.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/editor-projection.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/generated-admin-workflows.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/generated-config-editors.spec.ts"
   notes: |
     planned: slice p2/19
+    Spec approved2026-11-04 (VIEW_SETUP + current READ history), independent SPEC review closed263bef. Not Built; production/deployed proof pending.
     Phase 2 plan (specs/p2/README.md → Cut or merged): the setup audit trail is the metadata history (contract item 5) listed across collections (slice p2/19).
 
 - id: core.audit.security-audit-log
@@ -2832,6 +2836,8 @@
     - "kn-acc:api/tests/endpoints/config-packages.spec.ts › Endpoint index: metadata packages › POST /api/packages/import"
     - "kn-acc:api/tests/endpoints/config-packages.spec.ts › Endpoint index: metadata packages › POST /api/packages/import/preview"
     - "kn-acc:ui/tests/admin/building/packages.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/export-cli.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/export.spec.ts"
   notes: |
     `platform_instance` is the per-installation id for cross-cluster package provenance (V157). Any id inside a JSON config column must export with a natural key.
     planned: slice p2/36
@@ -3165,8 +3171,11 @@
     - "kn-acc:api/tests/endpoints/apps-pages.spec.ts › Endpoint index: custom pages › GET /api/pages/{slug}/render"
     - "kn-acc:api/tests/harness/page-render-authz.spec.ts"
     - "kn-acc:api/tests/harness/page-render-v2.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts"
   notes: |
     planned: slice p2/29
+    Draft contract and 40 unrun black-box cases: specs/p2/29-view-runtime.md; Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed at 7e86ef8 and merged in Dev267; runtime G01-G20 proof pending, no implementation or acceptance pass.
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"
@@ -3183,9 +3192,11 @@
   tests:
     - "e2e:end-user/custom-page.spec.ts › *"
     - "kn-acc:ui/tests/end-user/custom-page.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts"
   notes: |
     Becomes a `ui-routes` row targeting a view.
     planned: slice p2/29
+    Draft contract and 40 unrun black-box cases: specs/p2/29-view-runtime.md; Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed at 7e86ef8 and merged in Dev267; runtime G01-G20 proof pending, no implementation or acceptance pass.
 
 - id: core.ui-meta.translations
   name: "Tenant UI translations (i18n overlay)"

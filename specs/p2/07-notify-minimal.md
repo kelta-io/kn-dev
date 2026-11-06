@@ -109,19 +109,26 @@ API path `/api/message-templates`, natural key `key` and `locale` (separator `:`
 
 **Validator** (kn-core, a collection validator for `message-templates` until protocol v2 gives
 modules validators; it runs in the write pipeline, so the API, apply and package installs all pass
-it), each failure a `400 VALIDATION_FAILED` error at its pointer:
+it), each failure a `400` field error at its pointer: `code` is the specific constraint
+(`templateSyntax`, `undeclaredVariable`, `secretVariable`, or the shared schema keyword code),
+`title` is `Validation Error`. As approved spec p1/04's field-error contract and
+`kn-protocol/errors.yaml` define, `VALIDATION_FAILED` is only the fallback for a validator
+that supplies no code; there is no aggregate wrapper error or `meta.constraint`.
+This clarifies the formerly contradictory aggregate-code shorthand, not a new product choice.
 
 1. `subject`, `html` and `text` parse with `kn-template` (code `templateSyntax`, detail with the
-   line and the parser's message).
+   line and the safe parser's message: `Template syntax error at line <n>: <message>`;
+   retain numeric `meta.line` too).
 2. `variables` is a valid schema of the subset (spec p1/04's checker; codes as there), with
    `type` `object`. Compact serialized schema bytes are limited to 256 KiB before schema or
    regex compilation; storage additionally caps JSONB text at 512 KiB. The top-level names
    `tenant` and `recipient` are reserved (code `reserved`).
 3. Every top-level name a part refers to is a declared variable or a reserved one (code
-   `undeclaredVariable`, at the part). `kn-template` lists the names (minijinja's undeclared
+   `undeclaredVariable`, detail `Variable '<name>' is not declared`, at the part). `kn-template` lists the names (minijinja's undeclared
    variables).
 4. `subject` refers to no secret variable (code `secretVariable`, at `/data/attributes/subject`):
-   a subject is kept in the log. Packaged secret classifications form an immutable lower
+   detail `The subject cannot use the secret variable '<name>'`. Only validated identifier
+   names enter these details, never variable values or template source. A subject is kept in the log. Packaged secret classifications form an immutable lower
    bound, unioned across all compiled locale variants of that key. Tenant schemas may add
    secrecy, but cannot remove or downgrade that bound; subject validation always uses the
    union. Core revalidates existing overrides on its fresh internal read and returns a static
@@ -197,7 +204,7 @@ One small crate over minijinja, the syntax kn-identity's pages already use:
 ### Reserved variables
 
 kn-notify adds `tenant` = `{name, slug}` (the tenant read of step 2) and `recipient` = `{email}`
-to every render. A send's `variables` may not hold them (`400 VALIDATION_FAILED` code `reserved`
+to every render. A send's `variables` may not hold them (`400` field error code `reserved`
 at `/data/attributes/variables/tenant`).
 
 ### Messages (kn-notify: schema `notify`)
@@ -288,12 +295,12 @@ checks it again from the caller's principal (`GET /internal/principals/{tenantId
 | Order | Check | Answer |
 |---|---|---|
 | 1 | spec p2/40 rules 2 and 6 (media types, parameters, `data.type`, no `data.id`) | `406`, `415`, `400`, `409 TYPE_CONFLICT`, `403 CLIENT_ID_UNSUPPORTED` |
-| 2 | attributes: `to` one addr-spec ≤ 254 (no display name, no CR/LF); `templateKey` the key grammar; `locale` optional, the tag grammar; `variables` an object ≤ `notify.variables.max-bytes` (default `{}`); no other attribute; `relationships` only `record`, a resource identifier whose `type` is a collection name and `id` a UUID | `400 VALIDATION_FAILED` per field |
+| 2 | attributes: `to` one addr-spec ≤ 254 (no display name, no CR/LF); `templateKey` the key grammar; `locale` optional, the tag grammar; `variables` an object ≤ `notify.variables.max-bytes` (default `{}`); no other attribute; `relationships` only `record`, a resource identifier whose `type` is a collection name and `id` a UUID | `400` field errors with the specific constraint code per field |
 | 3 | `SEND_EMAIL` in the principal; user `ACTIVE` | `403 FORBIDDEN` |
 | 4 | tenant `ACTIVE` | `404 TENANT_NOT_FOUND` |
 | 5 | the tenant's API sends in the last hour < `notify.api.max-sends-per-hour` | `429 SEND_LIMIT_EXCEEDED`, `Retry-After` the seconds until the oldest counted send leaves the hour |
 | 6 | a variant (locale choice) | `400 UNKNOWN_TEMPLATE` at `/data/attributes/templateKey` |
-| 7 | `variables` against the variant's schema (spec p1/04's validator, one error per keyword) | `400 VALIDATION_FAILED` at `/data/attributes/variables/<name>` |
+| 7 | `variables` against the variant's schema (spec p1/04's validator, one error per keyword) | `400` field error with the failing keyword/constraint code at `/data/attributes/variables/<name>` |
 | 8 | render | `400 TEMPLATE_RENDER_FAILED` at `/data/attributes/templateKey`, `meta.part` (`subject`, `html`, `text`), the error without values |
 | 9 | queue (Flow step 6) | `201`, `Location`, the message resource |
 

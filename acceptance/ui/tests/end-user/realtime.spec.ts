@@ -8,19 +8,38 @@
  * with the spec; not yet run. Every case skips until slice p2/02 is built (`forSlice('p2/02')`,
  * ../../support/slices.ts, which also tags it `@p2-02`). Environment: see ../../support/ui.ts.
  */
-import type { Page, WebSocketRoute } from '@playwright/test';
+import type { Page, WebSocket, WebSocketRoute } from '@playwright/test';
 
 import { expect, requireSlices, test } from '../../support/ui';
 import { RecordDetailPage, RecordListPage } from '../../support/pages';
 import { forSlice } from '../../support/slices';
 
-/** Resolves once the server acknowledges a subscription to `collection` on any socket of the page. */
-function waitForSubscribed(page: Page, collection: string): Promise<void> {
-  return new Promise((resolve) => {
+const realtimeSockets = new WeakMap<Page, WebSocket[]>();
+
+/** The page's realtime sockets from the first call on, so a later wait can join one already open. */
+function socketsOf(page: Page): WebSocket[] {
+  let sockets = realtimeSockets.get(page);
+  if (sockets === undefined) {
+    const known: WebSocket[] = [];
+    sockets = known;
+    realtimeSockets.set(page, known);
     page.on('websocket', (ws) => {
-      if (!ws.url().includes('/ws/realtime')) {
-        return;
+      if (ws.url().includes('/ws/realtime')) {
+        known.push(ws);
       }
+    });
+  }
+  return sockets;
+}
+
+/**
+ * Resolves once the server acknowledges a subscription to `collection` on any socket of the page,
+ * including one opened before this call (a tab keeps one socket across pages).
+ */
+function waitForSubscribed(page: Page, collection: string): Promise<void> {
+  const open = [...socketsOf(page)];
+  return new Promise((resolve) => {
+    const watch = (ws: WebSocket): void => {
       ws.on('framereceived', (frame) => {
         try {
           const message = JSON.parse(String(frame.payload)) as Record<string, unknown>;
@@ -31,6 +50,12 @@ function waitForSubscribed(page: Page, collection: string): Promise<void> {
           // not JSON: ignore
         }
       });
+    };
+    open.forEach(watch);
+    page.on('websocket', (ws) => {
+      if (ws.url().includes('/ws/realtime')) {
+        watch(ws);
+      }
     });
   });
 }

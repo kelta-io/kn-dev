@@ -175,11 +175,12 @@ test.describe('P1.03 record validation', () => {
   test('reference: a LOOKUP to a record that does not exist answers 400 reference with its meta', async ({ request }) => {
     // R10: meta.field, meta.targetCollection and meta.value
     const { subject: name, target: targetName } = names();
-    expectOneError(await postRecord(request, tenantA, name, { req: 'x', ref: ZERO_ID }), 400, {
+    // spec p2/40 D6: a reference is set as a relationship of the target's type.
+    expectOneError(await postRecord(request, tenantA, name, { req: 'x' }, { ref: { data: { type: targetName, id: ZERO_ID } } }), 400, {
       ...VALIDATION,
       code: 'reference',
       detail: `Referenced record '${ZERO_ID}' does not exist in collection '${targetName}' (field ref)`,
-      pointer: '/data/attributes/ref',
+      pointer: '/data/relationships/ref',
       meta: { field: 'ref', targetCollection: targetName, value: ZERO_ID },
     });
   });

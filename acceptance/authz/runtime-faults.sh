@@ -84,7 +84,11 @@ done
 export AUTHZ_RUNTIME_GRAPH="$(jq -cn --arg topology "$AUTHZ_TOPOLOGY" --argjson nodes "$graph" \
   --arg edgeA "${edges[0]}" --arg edgeB "${edges[1]}" --arg coreA "${cores[0]}" --arg coreB "${cores[1]}" \
   '{topology:$topology,nodes:($nodes | unique_by(.id)),paths:[{edge:$edgeA,core:$coreA},{edge:$edgeB,core:$coreB}]}')"
-export AUTHZ_REPLICA_URLS="http://${edges[0]}:8080/$AUTHZ_TENANT,http://${edges[1]}:8080/$AUTHZ_TENANT"
+# The auxiliaries answer to their service names: a long project name takes their container names
+# past the 63 characters a DNS label may have, and those no longer resolve.
+hosts=("${edges[@]}")
+if [[ "$AUTHZ_TOPOLOGY" == split ]]; then hosts=("${aux[@]}"); fi
+export AUTHZ_REPLICA_URLS="http://${hosts[0]}:8080/$AUTHZ_TENANT,http://${hosts[1]}:8080/$AUTHZ_TENANT"
 export AUTHZ_CORE_CONTAINERS="${cores[*]}"
 mapfile -t brokers < <(containers nats)
 ((${#brokers[@]} == 1)) || { echo 'authz-fault: needs one project NATS broker' >&2; exit 1; }
