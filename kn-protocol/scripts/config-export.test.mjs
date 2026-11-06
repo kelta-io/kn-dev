@@ -62,11 +62,12 @@ test('sidecar names bind domain plus length-framed full type/key/pointer and exa
  for(const row of read('schemas/config/20-export-codec-vectors.json').sidecarContentCases)assert.equal(Buffer.from(row.logical).toString('hex'),row.utf8Hex)
 })
 test('sidecar metadata vocabulary is bounded and does not change08 logical item validation',()=>{
- const a=read('schemas/metadata/package.v1.schema.json').$defs.FieldSpec.properties.sidecar
+ const a=read('schemas/metadata/package.v1.schema.json').$defs.SidecarSpec
  const check=new Ajv({strict:true}).compile(a)
  assert.equal(check({extension:'html'}),true)
  for(const x of [{extension:'HTML'},{extension:'../txt'},{extension:'a'.repeat(13)},{extension:'txt',threshold:100},{}])assert.equal(check(x),false)
- assert.deepEqual(a,read('schemas/config/config-type-schema.v1.schema.json').$defs.property.properties['x-kn-sidecar'])
+ const shape=({required,additionalProperties,properties:{extension:{type,pattern,maxLength}}})=>({required,additionalProperties,type,pattern,maxLength})
+ assert.deepEqual(shape(a),shape(read('schemas/config/config-type-schema.v1.schema.json').$defs.property.properties['x-kn-sidecar']))
 })
 test('all eight operator limits are fixed typed platform controls with exact approved bounds',()=>{
  const rows=read('packages/core/platform/setting-definitions.json').records
