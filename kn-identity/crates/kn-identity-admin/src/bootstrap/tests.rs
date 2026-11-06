@@ -505,6 +505,32 @@ async fn bootstrap_password_records_the_initial_change(pool: PgPoolOptions, conn
     );
 }
 
+/// Spec p2/11 → C8: the first tenant and the first grant are in the platform log, by the
+/// operator, and a rerun adds nothing.
+#[sqlx::test(migrations = false)]
+async fn first_tenant_records_tenant_created_and_the_grant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let cfg = config(&tdb, SLUG, EMAIL, Some(PASSWORD));
+    bootstrap(&cfg, &BootstrapArgs::default()).await.unwrap();
+    bootstrap(&cfg, &BootstrapArgs::default()).await.unwrap();
+    let mut admin = tdb.admin().await;
+    let types: Vec<String> = sqlx::query_scalar(
+        "SELECT convert_from(payload, 'UTF8')::jsonb ->> 'eventType' FROM platform_audit_pending ORDER BY 1",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(types, ["platform-admin.granted", "tenant.created"]);
+    let operators: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM platform_audit_pending \
+         WHERE convert_from(payload, 'UTF8')::jsonb #>> '{payload,actor,type}' = 'operator'",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(operators, 2);
+}
+
 /// Spec p2/11 → R6: `--reset-admin-credential` records `credential.reset`, and the link it mints
 /// records `claim-link.created`, both by the operator.
 #[sqlx::test(migrations = false)]

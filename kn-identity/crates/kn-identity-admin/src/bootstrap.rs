@@ -388,7 +388,10 @@ async fn core_steps(
     );
     let outbox = Outbox::connect(db).await.map_err(failed("outbox"))?;
     // No NATS here: the events go through the outbox, and the relay publishes them.
-    let emitter = Emitter::new(outbox, || None);
+    // Core's audit queue: `tenant.created` and the grant are core's events (spec p2/11, C8).
+    let audit = kn_core::audit::outbox();
+    audit.load(db).await.map_err(failed("audit outbox"))?;
+    let emitter = Emitter::new(outbox, || None).with_audit(kn_core::audit::queue(audit));
     let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
     let hooks = kn_core::wiring::hooks(&registry, settings, &grants)
         .map_err(|problems| BootstrapError::Failed(problems.join("; ")))?;
