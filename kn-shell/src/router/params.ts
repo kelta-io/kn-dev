@@ -1,6 +1,8 @@
 // Reading a route row's resolved `params` (spec p1/11 → Router → Targets): route data is checked
 // where it is used, and a page whose params do not fit says so instead of rendering blank.
-import type { FieldControlOptions, FilterOption, FilterSpec, RouteNames } from '@kn/blocks';
+import type { FieldControlOptions, FilterOption, FilterSpec, RecordListProps, RouteNames } from '@kn/blocks';
+
+type FixedFilter = NonNullable<RecordListProps['fixedFilters']>[number];
 
 /** A page component's props: the route row's `params`, bindings resolved. */
 export type PageProps = Readonly<Record<string, unknown>>;
@@ -76,6 +78,27 @@ export function filterSpecs(value: unknown): FilterSpec[] | undefined {
       },
     ];
   });
+}
+
+function isFixedFilter(value: unknown): value is FixedFilter {
+  return (
+    isObject(value) &&
+    text(value.field) !== null &&
+    text(value.op) !== null &&
+    (scalar(value.value) !== undefined ||
+      (Array.isArray(value.value) && value.value.every((item) => typeof item === 'string')))
+  );
+}
+
+/**
+ * `fixedFilters`: `undefined` when the row has none; `null` when any entry does not fit. Unlike
+ * `filters`, a bad entry is never skipped: dropping it would show more records than the row asks for.
+ */
+export function fixedFilters(value: unknown): FixedFilter[] | null | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  return Array.isArray(value) && value.every(isFixedFilter) ? value : null;
 }
 
 export function rowActions(value: unknown): Array<'edit' | 'delete'> | undefined {

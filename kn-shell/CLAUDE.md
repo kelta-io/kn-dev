@@ -57,6 +57,8 @@ image sets none of them; it sends only `Kn-Script-Hashes`, which the edge reads 
 
 - Shared UI refresh (`kn-dev/specs/ops/ui-refresh.md`): setup's desktop sidebar reads the same permitted route/category metadata as the hub. Shared tokens and primitives own colors, controls and tables. To preview sibling SDK edits before release, build with `KN_SHELL_LOCAL_SDK=/absolute/path/to/kn-sdk-web pnpm run build`; the default still uses pinned dependencies.
 
+- `kn.record-list` rows may set `title`, `defaultSort` and `fixedFilters` (kn-dev spec p2/11 → Pages). `src/router/params.ts` refuses a list with any malformed `fixedFilters` entry, and the page shows `misconfigured-page`: a skipped fixed filter would show more records than the row asks for. A `defaultSort` the list cannot use sends no sort. Without `title` the `h1` stays the collection's name; the row's own `title` is not used, since generic rows such as `core.app.records` have one.
+
 - Nothing hardcoded (rule 1): pages, menus and setup items come from `/api/ui-routes`; pages
   link by route name, never by path (`route-literal-dirs` in CI refuses a `/…` literal passed to
   `navigate()`, `to=` or `href=` in page code).
@@ -99,7 +101,7 @@ The shared UI defaults to a compact enterprise workbench: 13px working text, 32p
 ## Phase 2 SDK entries
 
 All four shared SDK subdirectory packages (ui, blocks, sdk and formula) use exact source
-`1f55ee231c84e730790f919041493bb468540bca`, including the formula peer, shared FormulaEditor and
+`a69fa3e2d871aea1a32b1a9ed276cc1ae3e03509`, including the formula peer, shared FormulaEditor and
 computed-value display/readonly/diagnostics. Its shipped WASM is verified against Core
 `36e6a72b2c2933542c0752cceaf589193c197de2`. Each candidate needs a new clean installed Node
 archive for this exact SDK source; an older archive cannot qualify the current cohort.

@@ -9,6 +9,7 @@ import { useCurrentRow } from '../router/navigation.ts';
 import {
   fieldControls,
   filterSpecs,
+  fixedFilters,
   type PageProps,
   routeNames,
   rowActions,
@@ -26,17 +27,21 @@ export function RecordListPage(props: PageProps): ReactNode {
   const route = useRouteName();
   const collection = text(props.collection);
   const routes = routeNames(props.routes);
+  const fixed = fixedFilters(props.fixedFilters);
   useRealtimeCollection(collection);
-  if (collection === null || routes === null) {
+  if (collection === null || routes === null || fixed === null) {
     return <Misconfigured route={route} />;
   }
   return (
     <RecordList
       collection={collection}
       routes={routes}
+      title={text(props.title) ?? undefined}
       columns={textList(props.columns)}
       filters={filterSpecs(props.filters)}
       rowActions={rowActions(props.rowActions)}
+      defaultSort={text(props.defaultSort) ?? undefined}
+      fixedFilters={fixed}
     />
   );
 }
