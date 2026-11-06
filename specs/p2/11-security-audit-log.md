@@ -1,7 +1,7 @@
 # P2.11 — Security audit log (security): the `event-types` catalog, audit events through the outbox, the audit log and sign-in history
 
 > **Status:** Unapproved technical revision — draft for independent re-review.
-> Craig chose the recommendations for Q1–Q5 on 2026-11-05 and reaffirmed Q5 on 2026-11-06; Q6 is open. Revised 2026-11-05 for the
+> Craig chose the recommendations for Q1–Q5 on 2026-11-05 and reaffirmed Q5 on 2026-11-06; Craig chose Q6's recommendation on 2026-11-06. Revised 2026-11-05 for the
 > blocking security review on kn-dev PR 221 (B1, B2, M1–M7, m1–m6). Security approval remains
 > pending; no runtime implementation/live pass.
 > Security slice (Phase 2 README → Security slices; agent guide rule 10). The security paths are:
@@ -971,7 +971,7 @@ approval or runtime permission is inferred.
 Craig chose the recommendation for each of Q1–Q5 on 2026-11-05. For Q5 that is the fail-503
 choice: an audited action commits nothing while its audit capacity or storage is unavailable. The
 2026-11-05 review revision keeps all five; it narrows Q4 under flood (below) and changes how Q5 is
-built, not what it answers. Q6 is new and open.
+built, not what it answers. Craig chose Q6's recommendation on 2026-11-06.
 
 Craig reaffirmed Q5 on 2026-11-06, after the fourth review, with its costs stated. Two addresses
 can fill a tenant's in-flight count on a process, which refuses sign-in, password change and forced
@@ -1018,7 +1018,7 @@ operator. Whether the failure floor holds at p99 is unmeasured.
   tenant (settable per tier and tenant, about 10 million rows) and an alert at 80 %. Today's whole log
   is 54,616 rows across 23 tenants, though it records less than this one will. Alternatives: bring the retention
   sweep forward from Phase 3, or make the watermark alert-only and accept disk-full as the stop, which
-  takes every tenant down together.
+  takes every tenant down together. **Decided (Craig, 2026-11-06):** the recommendation.
 
 ### Design calls (recommended; the reviewer may overturn)
 
