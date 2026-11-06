@@ -5,15 +5,15 @@
  * (`/security-audit`) and `core.login-history` (`/login-history`, fixed filter category
  * `sign-in`), newest first by `defaultSort`.
  *
- * Kelta Next only. Status (2026-11-02): written with the spec; not yet run. Every case is tagged
- * `@p2-11` and skips until slice p2/11 is built (`forSlice('p2/11')`, ../../support/slices.ts).
- * The admin's own sign-in in auth.setup.ts is the sign-in these pages show. Environment: see
+ * Kelta Next only. Status (2026-11-06): all pass on the all-in-one gate stack, built locally. Every
+ * case is tagged `@p2-11` and skips until slice p2/11 is built (`forSlice('p2/11')`, ../../support/slices.ts).
+ * Each case signs in from a signed-out context, and that sign-in is the one these pages show. Environment: see
  * ../../support/ui.ts.
  */
 import { randomUUID } from 'node:crypto';
 import type { Page, Response } from '@playwright/test';
 
-import { STORAGE, WAITS, MEMBER, ADMIN, api, expect, isRecord, newCapturedContext, requireSlices, signInThroughForm, tenantPath, test } from '../../support/ui';
+import { SIGNED_OUT, STORAGE, WAITS, MEMBER, ADMIN, api, expect, isRecord, newCapturedContext, requireSlices, signInThroughForm, tenantPath, test } from '../../support/ui';
 import { RecordListPage } from '../../support/pages';
 import { forSlice } from '../../support/slices';
 
@@ -38,7 +38,7 @@ test.describe('Security audit pages', forSlice('p2/11'), () => {
   requireSlices();
   test.beforeEach(async ({ request, browser }) => {
     const agent = `kn-acceptance-p211-ui/${randomUUID()}`;
-    const context = await newCapturedContext(browser, { userAgent: agent });
+    const context = await newCapturedContext(browser, { userAgent: agent, storageState: SIGNED_OUT });
     try {
       const page = await context.newPage();
       await signInThroughForm(page, ADMIN);

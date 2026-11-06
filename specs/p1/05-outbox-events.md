@@ -546,7 +546,9 @@ decisions of the cross-check of specs 03–05. The body above already follows th
   decides (Q4, Q8, Q12, Q17).
 - **Partition count.** P is read from `outbox_partition` at startup; a mismatch refuses to
   start; no second constant (Q3).
-- **`event_dead_letter`.** Its tenancy is decided by the Phase 2 slice that builds it (Q30).
+- **`event_dead_letter`.** Split by spec p2/11, which built it (Q30): `event_dead_letter` for tenant
+  events, `platform_event_dead_letter` for platform events and any message whose tenant cannot be
+  trusted.
 - **No new public NATS subject.** `kelta.record.changed.>`, `kelta.event.>`, `kelta.trigger.>`
   and `Kelta-Outbox-Seq` are internal, with their names kept. The contract keeps realtime
   record-change events to clients and `kelta.availability.event.*` (Terms, Q2, Q32, §7,
@@ -617,7 +619,8 @@ new.
   counts as an attempt, and the handler timeout. Phase 1 ships only the hold-in-transaction
   mode the outbox uses. (Revised 2026-11-01.) The lease columns come with those queues: the
   outbox tables do not carry them.
-- **Q11. Work consumers and `event_dead_letter` in Phase 1.** No Phase 1 slice has a work
+- **Q11. Work consumers and `event_dead_letter` in Phase 1.** *Built by spec p2/11, the first user
+  (`kn_nats::work`, `kn-core-audit-writer`).* No Phase 1 slice has a work
   consumer (search is Phase 2, flows Phase 3). *Recommendation (revised 2026-11-01):* build
   the work consumer, `event_dead_letter`, the `events.consumer.*` settings and their tests with
   their first user, the Phase 2 search slice, from the contract in this spec. Spec 02 brings
@@ -746,7 +749,8 @@ new.
   *Recommendation:* keep the queue keys. Every message row still has a `uuid` `id` (the message
   id). `check_catalog` accepts the exception only for the tables `kn_db::queue` declares (an
   explicit list exported by the crate, not a name pattern). Spec 02 gets a one-line exception.
-- **Q30. `event_dead_letter` is a platform table.** *Recommendation* (first draft): yes.
+- **Q30. `event_dead_letter` is a platform table.** *Decided by spec p2/11:* split, a tenant table and
+  `platform_event_dead_letter`. *Recommendation* (first draft): yes.
   *Decided* (review 2026-11-01): not decided here. The Phase 2 slice that builds the first
   work consumer decides its tenancy, likely split like `outbox` and `platform_outbox` (a tenant
   table for tenant events, a platform table for platform events). The first draft's case for
