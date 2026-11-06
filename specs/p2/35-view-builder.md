@@ -1,6 +1,6 @@
 # P2.35 — View builder
 
-> **Status:** ⚪ Draft, awaiting Craig's review. Not Built.
+> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Not Built.
 > **Repos:** kn-sdk-web, kn-shell, kn-core · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** not assigned; never the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `PB/` = `kelta-ui/app/src/pages/PageBuilderPage/`, `UI/` = `kelta-ui/app/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-shell `94c8897`, kn-sdk-web `a69fa3e`, kn-core `c30839a`, kn-protocol `16ebb01`.
@@ -80,11 +80,13 @@ here), 33 (the link to Routes & Navigation; the feature works without it).
 | Grid span resize handle | Use `span` in the inspector; a drag handle can follow if asked. | `SelectableNode.tsx:159` |
 | "Edit config" JSON dialog | It marks unsaved edits as saved (reference bug). Authors with JSON use `kn config apply`. | `PB/PageBuilderPage.tsx:652` |
 
-## 5. Open questions (product)
+## 5. Product decisions
 
-**Q1. Preview identity.** Preview shows the author's data, so an admin cannot see what a member
-sees, and the permission simulator moved to Phase 8 (README Q5). **Recommendation: accept** and say
-so on the preview. Showing data as another user would need that simulator.
+Resolved by Craig on 2026-11-06, as recommended.
+
+**Q1. Preview uses the author's identity.** An admin cannot see what a member sees, because the
+permission simulator moved to Phase 8 (README Q5), and the preview says so. Showing data as another
+user would need that simulator.
 
 No other product question: the rest follow p2/29's approved decisions.
 

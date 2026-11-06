@@ -1,6 +1,6 @@
 # P2.34 — Record pages as views, and slots
 
-> **Status:** ⚪ Draft, awaiting Craig's review. Not Built.
+> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Not Built.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** not assigned; never the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `UI/` = `kelta-ui/app/src/`, `KC/` = `kelta-web/packages/components/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`, `V1` = `kelta-worker/src/main/resources/db/migration/V1__baseline.sql`.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `c30839a`, kn-shell `94c8897`, kn-sdk-web `a69fa3e`, kn-protocol `16ebb01`.
@@ -118,16 +118,17 @@ each live attribute: heading → `title`, columns → `columns`, collapsed → `
 help overrides → `label`, `help`, related-list attributes → `kn.related-list`, `headerConfig` →
 `kn.record-header`.
 
-## 5. Open questions (product)
+## 5. Product decisions
 
-**Q1. Forms get their own view (C4).** Admins who rearrange a page must also rearrange its form if
-they want both, where one layout drives both today. **Recommendation: accept.** The builder offers
-"start from the detail page". Alternative: derive a form from the detail view, which gives implicit
-meaning to a view tree and cannot express form-only needs.
+Both resolved by Craig on 2026-11-06, each as recommended.
 
-**Q2. Live show/hide on a form.** Dropped (§4), since today's rules do not work. Does a tenant rely
-on the intent? **Recommendation: leave out of Phase 2** and add a reviewed `$form` binding to 29
-when one does, because the tenants' forms run with no working rules now.
+**Q1. Forms get their own view (C4).** Admins who rearrange a page also rearrange its form if they
+want both, where one layout drives both today. The builder offers "start from the detail page".
+Deriving a form from the detail view was refused: it gives implicit meaning to a view tree and
+cannot express form-only needs.
+
+**Q2. Live show/hide on a form stays out of Phase 2** (§4), since today's rules do not work and
+tenants' forms already run without them. A reviewed `$form` binding joins 29 when a tenant needs one.
 
 ## 6. Test map
 

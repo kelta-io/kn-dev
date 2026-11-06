@@ -1,6 +1,6 @@
 # P2.33 — Routes and navigation
 
-> **Status:** ⚪ Draft, awaiting Craig's review. The spec also needs the reviewer bot: it changes who may read `ui-routes`, adds a realtime frame and touches kn-shell `src/realtime/**`. Not Built.
+> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. The spec also needs the reviewer bot: it changes who may read `ui-routes`, adds a realtime frame and touches kn-shell `src/realtime/**`. Not Built.
 > **Repos:** kn-protocol, kn-core, kn-shell, kn-dev · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** not assigned; never the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `UI/` = `kelta-ui/app/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `c30839a`, kn-shell `94c8897`, kn-protocol `16ebb01`, kn-edge `3613015`.
@@ -101,27 +101,25 @@ routing, spec p1/11 or the Phase 1 package checks.
 | Offline replica of a page after a `404` | It lets an unpublished page live on. | `UI/pages/app/CustomPage/CustomPage.tsx:95` |
 | The `public` area | See Q1. | no reference job |
 
-## 5. Open questions (product)
+## 5. Product decisions
 
-**Q1. Does anonymous `public` ship in Phase 2?** README row 33 names the area, but today's Kelta has
-no public pages: `App.tsx` has only login, unauthorized and callback before sign-in, and nothing
-reads a `public` flag. Serving one needs a public manifest read, a change to boot, which p1/11 C4
-deliberately limits ("nothing but the tenant view and discovery before sign-in"), and an exception
-to approved p2/29 ("never anonymous"). **Recommendation: no.** Ship `portal` now, because the
-gate can prove it through a PAT; add `public` with portal sign-in in Phase 5, when a job needs it.
-Design call 3 says the same of catalog entries: no value exists that cannot work. The route schema
-refuses `public` until then. Alternative: build it now, as a security slice with its own review of
-the anonymous boot path and a change to p2/29 R2.
+All three resolved by Craig on 2026-11-06, each as recommended.
 
-**Q2. Route restriction by profile.** ROADMAP's row has `profiles`. **Recommendation: leave it
-out**, because tenants have `permissions` and `area`, and per-profile choices live on slot
-assignments (34). It costs one more admission input for every route read. Say so if a tenant needs
-a menu-free page for one profile only.
+**Q1. Anonymous `public` does not ship in Phase 2.** Today's Kelta has no public pages: `App.tsx`
+has only login, unauthorized and callback before sign-in, and nothing reads a `public` flag.
+Serving one would need a public manifest read, a change to boot, which p1/11 C4 deliberately
+limits ("nothing but the tenant view and discovery before sign-in"), and an exception to approved
+p2/29 ("never anonymous"). `portal` ships now, because the gate can prove it through a PAT; `public`
+joins with portal sign-in in Phase 5, when a job needs it. Design call 3 says the same of catalog
+entries: no value exists that cannot work. The route schema refuses `public` until then.
 
-**Q3. Portal users and `/app`.** Today portal users share `/app`; the inventory says so. R19 gives
-`PORTAL` callers only `portal` rows. **Recommendation: keep R19**, and in Phase 7 move each portal
-tenant's pages onto `portal` rows. The alternative, `PORTAL` also sees `app`, exposes every
-permission-free internal page to portal users.
+**Q2. Routes have no `profiles` restriction.** ROADMAP's row has one, but tenants have `permissions`
+and `area`, and per-profile choices live on slot assignments (34). It would cost one more admission
+input for every route read. An added attribute later needs no migration.
+
+**Q3. `PORTAL` callers get only `portal` rows (R19).** Today portal users share `/app`, as the
+inventory says. Phase 7 moves each portal tenant's pages onto `portal` rows. Letting `PORTAL` also
+see `app` would expose every permission-free internal page to portal users.
 
 ## 6. Test map
 

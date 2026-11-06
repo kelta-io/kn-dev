@@ -52,7 +52,7 @@ claim; the initial cases do not stand in for them.
 
 `tests/routes.spec.ts`, `tests/record-pages.spec.ts` and `tests/builder.spec.ts` are drafts of
 specs [33](../../specs/p2/33-routes-navigation.md), [34](../../specs/p2/34-record-pages-slots.md)
-and [35](../../specs/p2/35-view-builder.md), which await Craig's review. Nothing they call is
+and [35](../../specs/p2/35-view-builder.md), whose decisions Craig made on 2026-11-06. Nothing they call is
 built. Their cases use `forSlice`, stay outside Phase 1 and the closed cohort, and CI only
 typechecks and lists them. Selectors and paths are the specs' proposals: the implementer settles
 them in the slice's PR. Owned rows go through `support/routing.ts`, because `name()` in
