@@ -157,6 +157,14 @@ selection:
       why: The goldens are Phase 1 shapes, which slice p2/40 (JSON:API 1.1) drops on
         purpose, so every case skips once it is built. record-crud, list-query,
         records and jsonapi-conformance cover the jobs they pinned.
+    - case: "acceptance/api/tests/list-query.spec.ts › P1.08 list query (Kelta Next) › include is 400 in Phase 1"
+      why: Slice p2/03 serves include, so this Phase 1 case skips; list-query and jsonapi-conformance cover include.
+    - case: "acceptance/api/tests/me.spec.ts › /api/me on Kelta Next › Phase 1 object and field permissions are empty"
+      why: Phase 2 fills these permissions, so this Phase 1 case skips; acceptance/authz covers them.
+    - case: "acceptance/api/tests/system-collections.spec.ts › read-only system collections › profile-system-permissions is read-only"
+      why: Slice p2/04 makes grants editable, so this Phase 1 case skips; acceptance/authz covers who may write them.
+    - case: "acceptance/api/tests/system-collections.spec.ts › read-only system collections › profiles is read-only in Phase 1"
+      why: Phase 2 lifts the read-only flag on profiles, so this Phase 1 case skips; acceptance/authz covers profile writes.
     - case: acceptance/ui/tests/shell/setup-hub.spec.ts › Setup Home › filter tab
         narrows the visible groups
       why: Current implemented cohort still seeds only core; second-group contribution
