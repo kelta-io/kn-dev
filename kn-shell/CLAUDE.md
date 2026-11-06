@@ -99,9 +99,9 @@ The shared UI defaults to a compact enterprise workbench: 13px working text, 32p
 ## Phase 2 SDK entries
 
 All four shared SDK subdirectory packages (ui, blocks, sdk and formula) use exact source
-`9694c0595571b566e1249727e49dd2644a02c95b`, including the formula peer, shared FormulaEditor and
+`1f55ee231c84e730790f919041493bb468540bca`, including the formula peer, shared FormulaEditor and
 computed-value display/readonly/diagnostics. Its shipped WASM is verified against Core
-`a85ea4913dd4b76e05a609e0db2e914355fd3780`. Each candidate needs a new clean installed Node
+`36e6a72b2c2933542c0752cceaf589193c197de2`. Each candidate needs a new clean installed Node
 archive for this exact SDK source; an older archive cannot qualify the current cohort.
 The current69-component repair cohort is separate from the unfinished71-component
 invitation/reset cohort.
