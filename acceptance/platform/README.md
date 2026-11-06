@@ -57,6 +57,7 @@ Cases, by name (the name is what Playwright reports as passed, failed or skipped
 | `lost-event.spec.ts › no event is lost or invented when a writer is killed` | C1 | 08 lands; `KILL_CMD`, `RECOVER_CMD` |
 | `lost-event.spec.ts › writes during a NATS outage keep their events` | C3 | 08 lands; `NATS_KILL_CMD`, `NATS_RECOVER_CMD` |
 | `lost-event.spec.ts › the search index sees every committed create` | none (Q18) | slice p2/32 (`@p2-32`); `SEARCH_CHECK=1` |
+| `search-isolation.spec.ts › a tenant never finds another tenant's record` | spec p2/32 R14 | slice p2/32 (`@p2-32`); `TENANT_B_BASE_URL`, `TENANT_B_TOKEN` |
 | `streams.spec.ts › KELTA_RECORDS keeps its subjects, retention and duplicate window` | R13 | 05 (migrate provisions the stream) |
 | `streams.spec.ts › the other kept streams keep their names, subjects and retention` | R14 | `KN_PHASE` 3 (triggers, events) and 6 (availability, video session) |
 | `streams.spec.ts › KN_CONFIG and KN_INVAL replace KELTA_CONFIG` | C15, C21 | 05 |
@@ -91,6 +92,7 @@ no cases, so they have no row.
 | `tests/lost-event.spec.ts` | `core.events.record-change-events` |
 | `tests/streams.spec.ts` | `core.events.record-change-events`, `core.events.config-broadcast`, `core.events.subscription-infra` |
 | `tests/config-events.spec.ts` | `core.events.config-broadcast` |
+| `tests/search-isolation.spec.ts` | `core.search.full-text` |
 | `tests/cascade-events.spec.ts` | `core.query.record-crud` |
 | `tests/settings-api.spec.ts` | `core.settings.tenant-settings`, `core.settings.platform-properties` |
 | `tests/tenant-settings.spec.ts` | `core.settings.tenant-settings`, `core.tenancy.tenants` |

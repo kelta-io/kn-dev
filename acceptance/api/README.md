@@ -103,6 +103,7 @@ The ported former `@contract` cases map to the rows of the files they joined.
 | `tests/jsonapi-conformance.spec.ts` | `core.query.record-crud`, `core.query.list-query`, `core.query.error-envelope` |
 | `tests/quota-enforcement.spec.ts` | `core.tenancy.governor-limits` |
 | `tests/audit-events.spec.ts` | `core.audit.security-audit-log`, `core.audit.login-history` |
+| `tests/search.spec.ts` | `core.search.full-text`, `core.search.search-settings` |
 
 ## Cases
 

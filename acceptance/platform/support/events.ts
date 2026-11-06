@@ -359,6 +359,18 @@ export async function createFixture(request: APIRequestContext, client: Client, 
   return { id, name, ...(recordAccessGrant === undefined ? {} : {recordAccessGrant}) };
 }
 
+/** Marks a fixture field `searchable` (spec p2/32): a fixture has no display field, so nothing is indexed otherwise. */
+export async function makeSearchable(request: APIRequestContext, client: Client, fixture: Fixture, field: string): Promise<void> {
+  const read = await call(request, client, 'GET', `/api/fields?filter[collectionId][eq]=${fixture.id}&filter[name][eq]=${field}`);
+  const rows = Array.isArray(read.body.data) ? read.body.data.filter(isRecord) : [];
+  expect(rows.length, JSON.stringify(read.body).slice(0, 1000)).toBe(1);
+  const id = String(rows[0]?.id);
+  const updated = await call(request, client, 'PATCH', `/api/fields/${id}`, {
+    data: { type: 'fields', id, attributes: { searchable: true } },
+  });
+  expect(updated.status, JSON.stringify(updated.body).slice(0, 1000)).toBe(200);
+}
+
 /** Waits until two reads in a row show every named field (a field add reaches replicas async). */
 async function waitForFields(request: APIRequestContext, client: Client, collectionId: string, names: string[]): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS;

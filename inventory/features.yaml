@@ -2917,8 +2917,12 @@
     - "kn-acc:platform/tests/lost-events.spec.ts › Lost events › search finds every record written around the crash"
     - "kn-acc:platform/tests/tenant-isolation.spec.ts › Tenant isolation › search finds only the tenant's own records"
     - "kn-acc:ui/tests/end-user/global-search.spec.ts"
+    - "kn-dev:acceptance/api/tests/search.spec.ts"
+    - "kn-dev:acceptance/authz/tests/search-access.spec.ts"
+    - "kn-dev:acceptance/platform/tests/search-isolation.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/search.spec.ts"
   notes: |
-    `tsvector` today; spike k evaluates `pg_search`. Masking-configured fields are excluded from the index.
+    `tsvector` today; spike k rejected `pg_search`. Spec p2/32 replaces the per-record document with per-field rows, so hidden fields neither match nor rank.
     planned: slice p2/32
 
 - id: core.search.search-settings
@@ -2940,6 +2944,9 @@
     - "kn-acc:api/tests/endpoints/admin-search-reindex.spec.ts › Endpoint index: search reindex › GET /api/admin/search-reindex"
     - "kn-acc:api/tests/endpoints/admin-search-reindex.spec.ts › Endpoint index: search reindex › POST /api/admin/search-reindex"
     - "kn-acc:ui/tests/admin/setup/search-settings.spec.ts"
+    - "kn-dev:acceptance/api/tests/search.spec.ts"
+    - "kn-dev:acceptance/authz/tests/search-access.spec.ts"
+    - "kn-dev:acceptance/ui/tests/admin/search-settings.spec.ts"
   notes: |
     planned: slice p2/32
 
