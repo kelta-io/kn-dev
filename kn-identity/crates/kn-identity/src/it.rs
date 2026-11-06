@@ -1441,38 +1441,39 @@ async fn failure_timing_is_equal(pool: PgPoolOptions, connect: PgConnectOptions)
     assert!(max - min <= Duration::from_millis(10), "{means:?}");
 }
 
-/// Spec p2/11 → Equal timing: under a load that makes `503`s, every kind's rate of them is equal.
-/// A slow core pushes the outcome write past the seeded floor for a share of the attempts the test
-/// tunes to, kinds randomly interleaved in one load phase, 2,000 attempts per kind; a two-sided two-proportion
-/// test of every pair, Bonferroni-corrected over the pairs. Nightly: `#[ignore]`.
-#[sqlx::test(migrations = false)]
-#[ignore = "nightly: about 10 minutes"]
-async fn failure_rate_is_equal(pool: PgPoolOptions, connect: PgConnectOptions) {
-    const ATTEMPTS: usize = 2_000;
-    const KINDS: [&str; 5] = [
-        "nobody@example.test",
-        "ada-%@example.test",
-        "locked@example.test",
-        "nopass@example.test",
-        "window-#@example.test",
-    ];
-    /// z for two-sided 0.01 over ten pairs (Bonferroni): p = 0.001.
-    const Z: f64 = 3.29;
-    const CONCURRENT: usize = 16;
-    /// Accounts of the wrong-password kind, so none reaches the lock's threshold of ten.
-    const ACCOUNTS: usize = 260;
-    /// Attempts of one tuning round.
-    const TUNING: usize = 100;
+/// The kinds of the `503` rate bar (spec p2/11 → Equal timing). `%` is an account of the wrong-password
+/// kind, `#` a login no one holds.
+const RATE_KINDS: [&str; 5] = [
+    "nobody@example.test",
+    "ada-%@example.test",
+    "locked@example.test",
+    "nopass@example.test",
+    "window-#@example.test",
+];
+/// The wrong-password kind's index in [`RATE_KINDS`].
+const RATE_WRONG_PASSWORD: usize = 1;
+/// Attempts per kind of the measured phase.
+const RATE_ATTEMPTS: usize = 2_000;
+/// Attempts of one tuning round.
+const RATE_TUNING: usize = 100;
+/// Attempts in flight at once.
+const RATE_CONCURRENT: usize = 16;
+/// The lock's threshold under these loads.
+const RATE_LOCKOUT: usize = 10;
+
+/// A stack with `accounts` wrong-password accounts, a locked account and one without a password, and
+/// admission wide enough that the load's only `503`s are the floor's.
+async fn rate_stack(pool: PgPoolOptions, connect: PgConnectOptions, accounts: usize) -> Stack {
     let values = vec![
         (crate::settings::ADMISSION_TENANT, json!(64)),
         (crate::settings::ADMISSION_ADDRESS, json!(64)),
         (crate::settings::AUDIT_MAX_WINDOWS, json!(100)),
-        (crate::settings::LOCKOUT_THRESHOLD, json!(10)),
+        (crate::settings::LOCKOUT_THRESHOLD, json!(RATE_LOCKOUT)),
     ];
     let s = stack_with(pool, connect, values, false).await;
     let first = s.user_with_password("ada-0@example.test", PASSWORD).await;
     let hash = s.credential(first.user_id).await.unwrap().password_hash;
-    for account in 1..ACCOUNTS {
+    for account in 1..accounts {
         let user = s.user(&format!("ada-{account}@example.test")).await;
         s.store_hash(user.user_id, &hash).await;
     }
@@ -1487,58 +1488,61 @@ async fn failure_rate_is_equal(pool: PgPoolOptions, connect: PgConnectOptions) {
     .execute(&mut admin)
     .await
     .unwrap();
-    let next_account = std::sync::atomic::AtomicUsize::new(0);
-    let run = |schedule: Vec<usize>, first: usize| {
-        let (s, next_account) = (&s, &next_account);
-        async move {
-            let unavailable = std::sync::Arc::new(Mutex::new([0_usize; KINDS.len()]));
-            futures::stream::iter(schedule.into_iter().enumerate())
-                .map(|(n, kind)| {
-                    let unavailable = unavailable.clone();
-                    async move {
-                        let account = if KINDS[kind].contains('%') {
-                            next_account.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % ACCOUNTS
-                        } else {
-                            0
-                        };
-                        let typed = KINDS[kind]
-                            .replace('#', &(first + n).to_string())
-                            .replace('%', &account.to_string());
-                        if matches!(s.check(&typed, "wrong password here").await, Check::Unavailable) {
-                            unavailable.lock().unwrap()[kind] += 1;
-                        }
-                    }
-                })
-                .buffer_unordered(CONCURRENT)
-                .collect::<Vec<()>>()
-                .await;
-            *unavailable.lock().unwrap()
-        }
-    };
-    // The load: a core call long enough that about half of the writes outrun the floor. The node's
-    // speed decides how long that is, so the test finds it.
+    s
+}
+
+/// Runs `(kind, account)` attempts with a wrong password; each kind's count of `503`s. `first`
+/// keeps the `#` logins of one run apart from another's.
+async fn rate_run(s: &Stack, schedule: Vec<(usize, usize)>, first: usize) -> [usize; RATE_KINDS.len()] {
+    let unavailable = Arc::new(Mutex::new([0_usize; RATE_KINDS.len()]));
+    futures::stream::iter(schedule.into_iter().enumerate())
+        .map(|(n, (kind, account))| {
+            let unavailable = unavailable.clone();
+            async move {
+                let typed = RATE_KINDS[kind]
+                    .replace('#', &(first + n).to_string())
+                    .replace('%', &account.to_string());
+                if matches!(s.check(&typed, "wrong password here").await, Check::Unavailable) {
+                    unavailable.lock().unwrap()[kind] += 1;
+                }
+            }
+        })
+        .buffer_unordered(RATE_CONCURRENT)
+        .collect::<Vec<()>>()
+        .await;
+    *unavailable.lock().unwrap()
+}
+
+/// The load: a core call long enough that about half of the writes outrun the floor. The node's
+/// speed decides how long that is, so this finds it. `schedule` gives each round's attempts.
+async fn rate_tune(s: &Stack, mut schedule: impl FnMut() -> Vec<(usize, usize)>) {
     let (mut low, mut high) = (0_u64, 800_u64);
     for round in 0..8 {
         let delay = (low + high) / 2;
         s.h.core
             .delay_security_subjects(Duration::from_millis(delay / 2), Duration::from_millis(delay * 3 / 2));
-        let schedule: Vec<usize> = (0..TUNING).map(|n| n % KINDS.len()).collect();
-        let refused: usize = run(schedule, 1_000_000 * (round + 1)).await.iter().sum();
-        match refused * 100 / TUNING {
+        let refused: usize = rate_run(s, schedule(), 1_000_000 * (round + 1)).await.iter().sum();
+        match refused * 100 / RATE_TUNING {
             0..35 => low = delay,
             66.. => high = delay,
             _ => break,
         }
     }
-    let mut schedule: Vec<usize> = (0..KINDS.len())
-        .flat_map(|k| std::iter::repeat_n(k, ATTEMPTS))
-        .collect();
-    for index in (1..schedule.len()).rev() {
+}
+
+fn rate_shuffle<T>(items: &mut [T]) {
+    for index in (1..items.len()).rev() {
         let other = usize::try_from(crate::util::random_below(u64::try_from(index + 1).unwrap())).unwrap();
-        schedule.swap(index, other);
+        items.swap(index, other);
     }
-    let counts = run(schedule, 0).await;
-    let n = f64::from(u32::try_from(ATTEMPTS).unwrap());
+}
+
+/// The bar: a tuned rate for every kind, and a two-sided two-proportion test of every pair,
+/// Bonferroni-corrected over the pairs.
+fn assert_rates_equal(counts: [usize; RATE_KINDS.len()]) {
+    /// z for two-sided 0.01 over ten pairs (Bonferroni): p = 0.001.
+    const Z: f64 = 3.29;
+    let n = f64::from(u32::try_from(RATE_ATTEMPTS).unwrap());
     let rates: Vec<f64> = counts
         .iter()
         .map(|c| f64::from(u32::try_from(*c).unwrap()) / n)
@@ -1551,9 +1555,99 @@ async fn failure_rate_is_equal(pool: PgPoolOptions, connect: PgConnectOptions) {
             let pooled = (first + second) / 2.0;
             let error = (pooled * (1.0 - pooled) * 2.0 / n).sqrt();
             let z = (first - second).abs() / error;
-            assert!(z < Z, "{} and {}: {rates:?}", KINDS[a], KINDS[b]);
+            assert!(z < Z, "{} and {}: {rates:?}", RATE_KINDS[a], RATE_KINDS[b]);
         }
     }
+}
+
+/// Spec p2/11 → Equal timing: under a load that makes `503`s, every kind's rate of them is equal.
+/// A slow core pushes the outcome write past the seeded floor for a share of the attempts the test
+/// tunes to, kinds randomly interleaved in one load phase, 2,000 attempts per kind. Wrong passwords
+/// spread over 260 accounts, so none reaches the lock; [`failure_rate_on_one_account_is_equal`]
+/// measures the contention of one account. Nightly: `#[ignore]`.
+#[sqlx::test(migrations = false)]
+#[ignore = "nightly: about 10 minutes"]
+async fn failure_rate_is_equal(pool: PgPoolOptions, connect: PgConnectOptions) {
+    /// Accounts of the wrong-password kind, so none reaches the lock's threshold of ten.
+    const ACCOUNTS: usize = 260;
+    let s = rate_stack(pool, connect, ACCOUNTS).await;
+    let next_account = std::sync::atomic::AtomicUsize::new(0);
+    let account = |kind: usize| {
+        if kind == RATE_WRONG_PASSWORD {
+            next_account.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % ACCOUNTS
+        } else {
+            0
+        }
+    };
+    rate_tune(&s, || {
+        (0..RATE_TUNING)
+            .map(|n| n % RATE_KINDS.len())
+            .map(|kind| (kind, account(kind)))
+            .collect()
+    })
+    .await;
+    let mut kinds: Vec<usize> = (0..RATE_KINDS.len())
+        .flat_map(|kind| std::iter::repeat_n(kind, RATE_ATTEMPTS))
+        .collect();
+    rate_shuffle(&mut kinds);
+    let schedule = kinds.into_iter().map(|kind| (kind, account(kind))).collect();
+    assert_rates_equal(rate_run(&s, schedule, 0).await);
+}
+
+/// Spec p2/11 → Equal timing: the same bar when one account takes every wrong password it can. Each
+/// burst is the lock's threshold of wrong passwords on one fresh account, all in flight at once and
+/// contending for that account's row, the last reaching the lock; the other kinds' attempts fill
+/// the gaps between bursts. No account takes an attempt past the threshold: a locked account is its own
+/// kind. Nightly: `#[ignore]`.
+#[sqlx::test(migrations = false)]
+#[ignore = "nightly: about 10 minutes"]
+async fn failure_rate_on_one_account_is_equal(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const BURSTS: usize = RATE_ATTEMPTS / RATE_LOCKOUT;
+    /// Bursts of one tuning round, which keeps the five kinds at equal shares.
+    const TUNING_BURSTS: usize = RATE_TUNING / RATE_KINDS.len() / RATE_LOCKOUT;
+    const TUNING_ROUNDS: usize = 8;
+    /// The bursts, as `(kind, account)` attempts, of `count` fresh accounts from `from`: each burst
+    /// is contiguous, so all of it is in flight together, with its share of the other kinds shuffled
+    /// between bursts.
+    fn bursts(from: usize, count: usize) -> Vec<(usize, usize)> {
+        let others: Vec<usize> = (0..RATE_KINDS.len())
+            .filter(|kind| *kind != RATE_WRONG_PASSWORD)
+            .collect();
+        let mut filler: Vec<(usize, usize)> = others
+            .iter()
+            .flat_map(|kind| std::iter::repeat_n((*kind, 0), count * RATE_LOCKOUT))
+            .collect();
+        rate_shuffle(&mut filler);
+        let gap = filler.len() / count;
+        let mut schedule = Vec::with_capacity(filler.len() + count * RATE_LOCKOUT);
+        for (burst, gap_attempts) in filler.chunks(gap).enumerate() {
+            schedule.extend(std::iter::repeat_n((RATE_WRONG_PASSWORD, from + burst), RATE_LOCKOUT));
+            schedule.extend_from_slice(gap_attempts);
+        }
+        schedule
+    }
+    let s = rate_stack(pool, connect, BURSTS + TUNING_BURSTS * TUNING_ROUNDS).await;
+    let mut next_account = BURSTS;
+    rate_tune(&s, || {
+        let schedule = bursts(next_account, TUNING_BURSTS);
+        next_account += TUNING_BURSTS;
+        schedule
+    })
+    .await;
+    let counts = rate_run(&s, bursts(0, BURSTS), 0).await;
+    // The load is what it claims: every burst reached the threshold. Tuning's bursts count too;
+    // the seeded locked account does not.
+    let mut admin = s.tdb.admin().await;
+    let locked: i64 =
+        sqlx::query_scalar("SELECT count(*) - 1 FROM identity.password_credential WHERE locked_until IS NOT NULL")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert!(
+        locked >= i64::try_from(BURSTS).unwrap(),
+        "{locked} of {BURSTS} bursts reached the lock"
+    );
+    assert_rates_equal(counts);
 }
 
 /// R13, finding 12: a bcrypt credential signs in and is rehashed to argon2id; the rehash never
