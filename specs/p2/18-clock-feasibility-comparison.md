@@ -4,6 +4,8 @@
 > Shared synchronous Core SQL admission and unknown-continuity denial/preserved debt stay
 > settled. No Rust18/provider/image/benchmark implemented. Read with
 > [the clock source contract](18-clock-source-contract.md). Independent review OPEN.
+> Craig decided on 2026-11-06 (spec §5, P4) that limits need the provider, for Phase 2. Measurement
+> below still applies.
 
 ## 1. What the actual stock interface supplies
 
@@ -107,7 +109,7 @@ must be checked under the SQL authority fence, not only at client startup or DNS
 Provider process restart may retain origin ONLY with verified same supported OS clock domain,
 boot/time-namespace and source/rate semantics; persisted UUID alone is insufficient. Different
 host/unknown VM restore/domain/authority continuity closes generation and performs frozen
-recovery, preserving finite/shadow debt, receipts and old-context fencing. No immediate
+recovery, preserving retained heads' debt, receipts and old-context fencing. No immediate
 healthy promotion can subtract old-domain TAT or install a fresh burst. Multiple servers may
 share one domain only with actual common-origin proof; independent ordinary Kubernetes pods
 on different nodes are NOT clock replicas. Do not round-robin different origins under one
@@ -159,7 +161,7 @@ key-bound reduction or clock-exception expansion may create an apparent pass.
 | Candidate | Preserves stock PG15+? | Added dependency | Present conclusion |
 |---|---|---|---|
 | Captured wall + proven per-admission calibration | Potentially | Trusted witnesses/handoff/continuity proof | No sound job-preserving algorithm/quality bound proved; simple interval repair fails at2ms. |
-| DB-host native fixed-origin ABI | Not generic stock-only managed PG | Reviewed native DB artifact/operator installation/support matrix | Most direct sample placement; source/SQL/throughput/install proof still absent, deployment constraint NOT approved. |
+| DB-host native fixed-origin ABI | Not generic stock-only managed PG | Reviewed native DB artifact/operator installation/support matrix | Most direct sample placement; source/SQL/throughput/install proof still absent; the constraint is accepted for finite admission only (spec §5, P4). |
 | Explicit private fixed-origin clock service | Yes, in principle | Authenticated clock service/term supervisor/network hop | Concrete portability-preserving candidate; latency/fencing/DoS/readiness proof still absent, NOT selected. |
 
 No provider benchmark/native implementation exists in this extraction. A user operations
@@ -167,7 +169,7 @@ question is ready only after independent review accepts at least one full active
 fencing/recovery and unchanged-job path, and the packet states exact supported deployment
 impact plus actual limiting measurements. If neither sample transport nor durable shared SQL
 can meet original hot-key bounds, report that technical result; do not ask permission for a
-custom extension as though it alone solves the bottleneck. D1–D3 remain separate unchosen
+custom extension as though it alone solves the bottleneck. Product decisions are spec §5, separate
 policy questions; the settled shared-Core architecture is not reopened by this comparison.
 
 
@@ -177,7 +179,7 @@ Root independently reviewed this full comparison on2026-11-04 and found no sourc
 blocker in the explicit-provider fencing sketch UNDER the stated trusted fixed-OS-origin
 assumptions. The stock timestamp/interval distinctions and exact necessary-bound arithmetic
 were accepted as engineering analysis. This is NOT full active implementation/security review
-closure, provider selection, operations approval, benchmark evidence or approval of D1–D3.
+closure, provider selection, operations approval, benchmark evidence or spec approval.
 
 A distinct future implementer—NOT this Java18-reading extractor—must prepare only the reviewed
 benchmark/proof work next: actual Rust/Core/PostgreSQL lock/sample/debit/receipt/durable-commit

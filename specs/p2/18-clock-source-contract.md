@@ -2,7 +2,9 @@
 
 > Engineering proposal, 2026-11-03. Independent review OPEN; no Rust18/provider/image/runtime
 > or benchmark implemented. Craig's synchronous shared Core admission and temporary unknown-
-> continuity denial with preserved debt are settled. D1–D3 remain open, not chosen here.
+> continuity denial with preserved debt are settled. D1–D3 and P1–P5 were closed by Craig on
+> 2026-11-06 (spec §5). Every budget now defaults to unlimited, so a
+> deployment needs this clock only once a limit is set (spec → What applies only once a limit is set).
 
 ## 1. The max-of-observers active refill hypothesis is rejected
 
@@ -58,14 +60,14 @@ agreement from a finite uncertainty bound or alter the oracle to agree with a br
 ## 3. Active admission: one shared DB-host fixed-origin sample, after locks
 
 Evaluate the existing draft's DB-host provider candidate, not the rejected observer clock.
-This is NOT selection/approval of a new mandatory deployment prerequisite. The deployment
-compatibility choice in §6 remains an explicit review blocker before implementation.
+Craig decided the compatibility choice in §6 on 2026-11-06 (spec §5, P4): the provider is a
+prerequisite of finite admission only, never of a deployment with no limit set.
 Proposed fixed ABI is `kn_infra.rate_clock_sample_v1()` with NO caller arguments, returning a
 closed tuple: ABI/version/source fingerprint, clock-domain identity, boot/continuity epoch,
 authority term, checked nonnegative tick nanoseconds, resolution and declared bounded-rate
 parameters, plus supported/healthy disposition. Integer ticks/bounds are exact checked values
 (SQL numeric/text representation as needed), never floating-point Unix timestamps or JSON
-integers above the published wire bound. Function/schema/owner/grants are migrate-owned;
+integers above the published wire bound. Function/schema/owner/grants come from the operator's privileged packaging step (§6) and are verified by `kn rate-admission install`, never `kn migrate`, which must succeed on stock PostgreSQL;
 no tenant API, alternate search_path function, arbitrary clock name or caller health override.
 
 This function is observation-only: no business rows, global time-ledger UPDATE, tenant role
@@ -111,7 +113,7 @@ This is a possible provider alternative for measuring the approved FROZEN drain,
 active admission and NOT a reason to delete the DB-host active clock prerequisite.
 
 After the actual writer/context fence, durably create a never-reused recovery generation g
-with progress L0. All finite/shadow ledger heads and their debit/policy transitions are frozen;
+with progress L0. All retained ledger heads and their debit/policy transitions are frozen;
 no new finite keys, refill, mutation or active admission may occur under this generation.
 The full acknowledged history/segment proof and scan H remain mandatory. Existing settings
 writes can persist but ledger transition/adoption waits for exit, as already specified.
@@ -161,7 +163,7 @@ these counts are model-only, not native fault/clock evidence.
 
 ## 5. Debt, GC, config changes, incarnation and restore
 
-- H includes every finite/shadow head and committed debit at its last trusted old anchor,
+- H includes every retained head and committed debit at its last trusted old anchor,
   including lost replies; exact old remaining duration is preserved. Rates/burst/share/null/
   zero/delete/recreate never provide fresh capacity or erase H. Policy changes while frozen
   do not reinterpret old debt into a smaller duration; apply current policy only after exit.
@@ -191,8 +193,8 @@ lose external/managed PostgreSQL jobs or call unsupported databases secure18 dep
 
 | Target | Required owner/integration before finite18 support |
 |---|---|
-| Default Compose / native CI PG15 | New audited provider library in exact-source/digest-pinned PostgreSQL artifact; preserve existing data/roles and default infrastructure image/source checks. Stock current postgres15 image does not contain it. |
-| CNPG/Kubernetes | Compatible operator image/provider installation and first-owning-slice verification migration; same schema/role/security/backup/restore contracts. Current staging source uses PG15.19 standard image, not proof of a provider; p1's older18 note is not deployment evidence. |
+| Phase 2 test overlay / native CI PG15 | New audited provider library in exact-source/digest-pinned PostgreSQL artifact; preserve existing data/roles and default infrastructure image/source checks. Stock current postgres15 image does not contain it, and the default dev stack stays stock and unlimited (spec §6). |
+| CNPG/Kubernetes | Compatible operator image/provider installation and verification by `kn rate-admission install`; same schema/role/security/backup/restore contracts. Current staging source uses PG15.19 standard image, not proof of a provider; p1's older18 note is not deployment evidence. |
 | Supported PostgreSQL majors | ABI/build/upgrade tests for supported15+ major cohort (current15 and18 named by p1), not an unexplained15-only/17-only cut. No silent database-major upgrade to obtain a clock. |
 | External/self-hosted PostgreSQL | Operator installs the SAME reviewed ABI/artifact, permissions and continuity/backup/fencing support; probe/verify rather than require a local Compose hostname. |
 | Managed service restricting native extensions | Vendor-supplied equivalent audited ABI or approved supported installation is required. If unavailable, finite18 is unsupported/closed with an explicit compatibility finding; no SQL wall-clock fallback or silent disabling. Escalate actual required deployment/job conflict to product review if established. |
@@ -200,32 +202,34 @@ lose external/managed PostgreSQL jobs or call unsupported databases secure18 dep
 C/untrusted extension installation commonly requires a cluster operator; current app role is
 NOT superuser and kn_platform remains NOLOGIN/BYPASSRLS, not superuser. Packaging must choose
 and independently audit either trusted-extension installation permissions or an operator-owned
-bootstrap install followed by the owning slice's migration/ABI/ACL checks. Do NOT give normal
+bootstrap install followed by `kn rate-admission install`'s ABI/ACL checks. Do NOT give normal
 migrate/serve a cluster superuser credential, silently mark arbitrary native code trusted, or
 pretend owner privileges alone install an untrusted C extension. No install step is executed
-by this proposal. Pin extension owner/schema/execute rights; readonly readiness verifies ABI,
-source identity, clock support/term and role shape without creating/repairing functions.
+by this proposal. Pin extension owner/schema/execute rights; `kn rate-admission check` and each
+finite admission verify ABI, source identity, clock support/term and role shape without
+creating/repairing functions. None of this can fail readiness.
 
-Provider missing/unsupported at initial startup with finite policies prevents readiness; a
-later runtime clock/dependency failure closes relevant admission503 without changing p1's
-liveness/one-way readiness semantics or causing restart loops. All finite policies, including
-login/IP/tenant/user, must be accounted; absence does not silently mean unlimited. Truly
-unlimited paths retain their existing explicit bypass, never used to hide a broken provider.
+A missing/unsupported provider, at startup or later, closes finite paths503 and never touches
+readiness, liveness or an unlimited path: with an unlimited default, a limit on one tenant must not
+take another out of service. `kn rate-admission check` tells the operator before the first limit is
+set. All finite policies, including
+login/IP/PAT/tenant/user, must be accounted; absence does not silently mean unlimited. Truly
+unlimited paths retain their explicit bypass, never used to hide a broken provider.
 
 The artifact participates in exact-source qualification/integration like other cohort images:
-source revision, immutable digest, ABI/support manifest, migration/readiness evidence, fresh
+source revision, immutable digest, ABI/support manifest, install/check evidence, fresh
 split/all-in-one topology runs and durable upgrade/restore fixtures. No mutable tag substitution,
 new release/tag, unapproved deployment or provider benchmark claim. The Phase2 release hold and
 separately authorized coherent-milestone rules remain unchanged.
 
-### 6.1 Alternatives and unresolved compatibility decision
+### 6.1 Alternatives and the compatibility decision
 
 | Candidate | Soundness / job preservation | Review disposition |
 |---|---|---|
 | Shared active `max(L, observer proposal)` | Perfect-clock pre-debit catch-up counterexample in §1; fails B1 safety. | Rejected, not an implementation option. |
 | Stock SQL wall timestamp plus periodic Core health witnesses | A forward step AFTER the last witness and BEFORE debit can repay existing debt before the witness closes the generation. A later close cannot retract forwarded requests. Clock regression clamp alone does not constrain forward steps. | Not a sound substitute as currently specified. |
 | Captured post-lock wall sample + every-admission Core monotonic witness/calibration | Acquire ALL ledger locks, capture wall time in a separate query, validate THAT captured sample while same transaction/locks remain held, then debit using EXACT captured time without a wall reread. This closes the after-validation wall-step gap. Must bind every debit to a current trusted generation witness; new Core cannot blindly adopt old generation. Peer handoff must be authenticated, term-bound and deadline-bound. Different calibration errors cannot become free catch-up credit; merely bounding absolute error does not prove elapsed since each debit. Conservative uncertainty debit can reduce throughput/cold B1 availability and therefore requires the unchanged workload proofs. | Engineering alternative remains unresolved; no added Edge quota RPC, request waiting, hidden retry or silent throughput relaxation authorized. |
-| Trusted DB-host monotonic ABI | Fixed origin across backends provides the missing relative-time property without cross-Core calibration. Requires NEW artifact/operator installation and supported-provider matrix, not stock PG15 functionality. | Most concrete active candidate so far; deployment compatibility NOT approved. |
+| Trusted DB-host monotonic ABI | Fixed origin across backends provides the missing relative-time property without cross-Core calibration. Requires NEW artifact/operator installation and supported-provider matrix, not stock PG15 functionality. | Most concrete active candidate so far; deployment compatibility accepted for finite admission (spec §5, P4), measurement still required. |
 | Close generation, freeze debt and drain using fresh monotonic witnesses | §4 can bound elapsed since one closure cut; old/new debt cannot mix. Restarts/owner loss without valid continuity require closure or authenticated same-generation handoff. | Recovery-only candidate; cannot replace an active provider by repeatedly closing ordinary admission. |
 
 For the captured-sample alternative, a forward step WITHIN an accepted calibration interval
@@ -244,15 +248,15 @@ or a periodic witness does not establish it. Do not silently remove required ste
 
 A claimed stock-PG alternative must provide the missing per-debit relative-time argument and
 unchanged cold/random-ingress/high-rate oracles, not merely show eventual wall-step detection.
-Conversely, a native-provider recommendation must present its actual deployment compatibility
-impact to Craig before it becomes mandatory. PostgreSQL15+ remains the existing database
+Craig has decided that impact for finite admission (spec §5, P4). PostgreSQL15+ remains the existing database
 promise; a custom-extension requirement is a distinct constraint and cannot be inferred from
-approval of synchronous shared Core admission or temporary unknown-continuity denial.
+approval of synchronous shared Core admission or temporary unknown-continuity denial: it holds
+for a limit only because P4 says so, and a deployment with no limit set needs none.
 
 No required external/managed deployment has been proved dispensable. If provider support is
 unavailable, record that incompatibility explicitly in the decision packet; do not silently
 remove the job, claim the supported15+ matrix is satisfied by one custom image, or call a
-wall-clock fallback equivalent. This engineering audit does not choose D1–D3 or reopen the
+wall-clock fallback equivalent. This engineering audit does not reopen the
 settled shared-Core architecture.
 
 ## 7. Required production proof map, all pending
@@ -264,15 +268,15 @@ settled shared-Core architecture.
 | K03 | Same healthy OS boot Core/DB process restart, suspend, clock-regression/unsupported-source/overflow; preserve debt and distinguish genuine unknown continuity. |
 | K04 | Exact normal GCRA with rational rates/max IP B1/cold one-shot/random ingress/hot paired keys, original counts/latencies/cardinality; clock syscall+receipt/fsync/queue included. |
 | K05 | Frozen progress generation/after-read anchors/rebase/max races, local restart and stale proposals; no new debt, no sum or pre-read-credit exit. |
-| K06 | Frozen scan/shadow/null/zero/settings/delete/recreate/GC/late transaction and receipt races; H and original debt immutable until safe exit. |
+| K06 | Frozen scan/retained/null/zero/settings/delete/recreate/GC/late transaction and receipt races; H and original debt immutable until safe exit. |
 | K07 | Supported full restore/HA term/fence/history proof; old primary/VM/Edge resumes, missing acknowledged history, same restored UUID/L never creates continuity. |
 | K08 | Complete H/D drain and actual finite-fixture automatic exit; every raw request/503/window retained, no normal-operation exception or unspecified warmup. |
-| K09 | Provider artifact/ABI/ACL/major-version/install/readiness/upgrade fault and real external/managed compatibility matrix; no role escalation, search-path or wall fallback. |
+| K09 | Provider artifact/ABI/ACL/major-version/install/check/upgrade fault and real external/managed compatibility matrix; no role escalation, search-path or wall fallback. |
 
 These extend S1–S13/SR1–SR8, not replace them. Current sequence-window/storage ceilings and
 maximum-rate throughput risks remain concrete unproved feasibility work; a clock proof does
 not solve those separate dimensions. Independent source/math review precedes adoption of
-any restricted recovery alternative, D1–D3 product packet and implementation approval.
+any restricted recovery alternative and implementation approval.
 
 
 The [provider feasibility comparison](18-clock-feasibility-comparison.md) retains stock-PG
@@ -280,5 +284,4 @@ captured-wall calibration, native DB-host ABI and an explicit private fixed-orig
 service as UNSELECTED alternatives. Conditional engineering review does not close full active
 security/runtime proof. A distinct non-extractor implementer must measure the actual Rust/PG
 hot-key durable path and any provider hop against unchanged oracles BEFORE a custom PostgreSQL
-artifact is presented as an operations answer. No D1–D3 approval or deployment constraint is
-introduced here.
+artifact is presented as an operations answer. The only deployment constraint is P4's, on finite admission.

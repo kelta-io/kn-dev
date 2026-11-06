@@ -28,7 +28,7 @@ suites:                                # in run order (spec "Order")
   # The gate stacks have direct login on; this pass turns the platform setting off around the one
   # case that needs it off, and back on (env.sh).
   - { id: kn-identity-direct-login-off, dir: acceptance/identity, grep: "@direct-login-off", cases: 1, timeout: 600 }
-  - { id: kn-platform, dir: acceptance/platform, cases: 121, timeout: 1200 }
+  - { id: kn-platform, dir: acceptance/platform, cases: 123, timeout: 1200 }
   - { id: kn-ui,       dir: acceptance/ui,       cases: 171, timeout: 3300 }   # its globalTimeout is 50 min
   - id: kn-probes
     dir: acceptance/platform

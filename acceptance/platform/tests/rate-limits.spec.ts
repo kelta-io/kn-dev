@@ -20,6 +20,7 @@ import {
   type Saved,
 } from "../support/settings";
 import {
+  tenantSetting,
   saveTenantValue,
   restoreTenantValue,
   setTenantValue,
@@ -32,6 +33,7 @@ const Q = "quota.api-calls-per-day",
 const E = "edge.rate-limit.exempt-cidrs",
   P = "edge.rate-limit.ip-path-budgets",
   L = "identity.rate-limit.login-page-per-minute";
+const K = "edge.rate-limit.pat-lookup-per-minute";
 const T = "edge.trusted-proxies";
 interface Reply {
   status: number;
@@ -230,6 +232,7 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
       E,
       P,
       L,
+      K,
       "edge.rate-limit.admission-timeout-ms",
       "edge.rate-limit.max-active-keys",
       "edge.rate-limit.idle-seconds",
@@ -241,8 +244,17 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
     expect((await adminRead(r, op, B)).definition).toMatchObject({
       protected: true,
       default: 10,
+      allowedScopes: ["platform", "tenant"],
       schema: { type: "integer", minimum: 1, maximum: 300 },
     });
+    expect((await adminRead(r, op, S)).definition).toMatchObject({
+      protected: true,
+      allowedScopes: ["platform", "tenant"],
+    });
+    expect(
+      (await writeValue(r, admin, S, "tenant", valueBody(0.5))).status,
+      "tenant cannot write the protected member cap",
+    ).toBe(403);
     expect((await adminRead(r, op, Q)).definition).toMatchObject({
       protected: true,
       quota: { counter: "period", period: "day" },
@@ -261,8 +273,12 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
       [P, [policy("/api/me", 2), policy("/api/me", 3)]],
       [P, [policy("/api/../me", 2)]],
       [S, 0],
+      [S, 0.0001],
+      [S, 1],
       [S, 1.01],
       [B, 0],
+      [L, 0],
+      [K, 0],
     ] as const) {
       const before = await adminRead(r, op, k);
       const a = await writeValue(r, op, k, "platform", valueBody(bad));
@@ -279,7 +295,7 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
     await configured(
       r,
       other(),
-      { [Q]: 8640, [B]: 10, [S]: 1 },
+      { [Q]: 8640, [B]: 10, [S]: null },
       {},
       async () => {
         const a = await exhaust(r, other());
@@ -290,6 +306,29 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
         );
       },
     );
+  });
+  test("every budget defaults to unlimited and an unset budget neither limits nor reports", async ({
+    request: r,
+  }) => {
+    // No fixture writes: the tenant is as installed, so seeded tier values would show here.
+    const op = operator();
+    for (const k of [S, L, K]) {
+      const v = await adminRead(r, op, k);
+      expect(v.value, k).toBeNull();
+      expect(v.source.scope, k).toBe("default");
+    }
+    expect((await adminRead(r, op, P)).value).toEqual([]);
+    // Needs the spec's kn-core seed change: slice 06 seeds this key with finite values until it lands.
+    const quota = await tenantSetting(r, op, tenantIds.get(other().base)!, Q);
+    expect(quota.value).toBeNull();
+    expect(quota.source.scope).toBe("default");
+    // Well past any burst a seeded limit could allow; the count is not a budget.
+    for (let i = 0; i < 40; i++) {
+      const a = await get(r, other());
+      expect(a.status, JSON.stringify(a)).toBe(200);
+      expect(a.headers["x-ratelimit-limit"]).toBeUndefined();
+      expect(a.headers["x-ratelimit-remaining"]).toBeUndefined();
+    }
   });
   test("zero blocks while null is unlimited and target settings can recover it", async ({
     request: r,
@@ -393,6 +432,34 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
       },
     );
   });
+  test("PAT guesses spend the address's lookup budget only when one is set", async ({
+    request: r,
+  }) => {
+    const guess = (n: number): Client => ({
+      ...other(),
+      token: `klt_${String(n).padStart(40, "0")}`,
+    });
+    await configured(r, other(), { [Q]: null }, { [K]: null }, async () => {
+      for (let i = 0; i < 12; i++)
+        expect((await get(r, guess(i))).status, "no budget set").toBe(401);
+    });
+    await configured(r, other(), { [Q]: null }, { [K]: 2 }, async () => {
+      // A cached PAT spending nothing is per replica, so it is it::cached_pat_* in the spec.
+      let n = 100;
+      const a = await until(
+        async () => {
+          const a = await get(r, guess(n++));
+          expect([401, 429, 503], JSON.stringify(a)).toContain(a.status);
+          return a;
+        },
+        (a) => a.status === 429,
+      );
+      denied(a);
+      expect(a.headers["x-ratelimit-limit"], "burst of 2 a minute at 10 s").toBe(
+        "1",
+      );
+    });
+  });
   test("sign-in GETs have their own IP budget while password POST keeps its ordinary response", async ({
     request: r,
   }) => {
@@ -409,7 +476,8 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
               failOnStatusCode: false,
               maxRedirects: 0,
             });
-            expect([200, 302, 303, 429, 503]).toContain(a.status());
+            // 400: no pending request yet (p1/09a); the limiter runs first.
+            expect([200, 302, 303, 400, 429, 503]).toContain(a.status());
             return a;
           },
           (a) => a.status() === 429,
