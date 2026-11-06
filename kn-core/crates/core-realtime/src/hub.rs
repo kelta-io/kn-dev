@@ -41,6 +41,9 @@ pub const ROUTE_PATH: &str = "/{slug}/ws/realtime";
 /// The permission a socket's user must keep (the route's permission).
 const API_ACCESS: &str = "API_ACCESS";
 
+/// How many times one subscribe is decided while the socket's scope keeps changing.
+const SUBSCRIBE_ATTEMPTS: usize = 8;
+
 /// How often the sweep checks every socket's token against the revocation view (the
 /// revocation bound is 1 s, spec p1/09b).
 const SWEEP_EVERY: Duration = Duration::from_millis(250);
@@ -440,14 +443,32 @@ where
         }
     }
 
-    /// The subscribe decision: the list path's read decision for the socket's caller; the
-    /// subscription is in the routing index before `subscribed` is queued.
+    /// Every subscribe is answered. A decision the socket's scope epoch outran is made again on the
+    /// new epoch; a socket whose scope keeps changing is told to try again later.
     async fn subscribe(&self, id: SocketId, admission: &Admission<G::Identity>, queue: &SendQueue, name: String) {
+        for _ in 0..SUBSCRIBE_ATTEMPTS {
+            if self.decide_subscribe(id, admission, queue, &name).await {
+                return;
+            }
+        }
+        queue.close(close::TRY_AGAIN_LATER, "scope changing");
+    }
+
+    /// The subscribe decision: the list path's read decision for the socket's caller; the
+    /// subscription is in the routing index before `subscribed` is queued. `false` when the scope
+    /// epoch moved during the decision, so nothing was answered.
+    async fn decide_subscribe(
+        &self,
+        id: SocketId,
+        admission: &Admission<G::Identity>,
+        queue: &SendQueue,
+        name: &str,
+    ) -> bool {
         let inner = &self.inner;
         let Some(epoch) = inner.registry.scope_epoch(id) else {
-            return;
+            return true;
         };
-        let names = [name.clone()];
+        let names = [name.to_owned()];
         let decided = read_decisions(
             &inner.gate,
             &inner.engine,
@@ -458,17 +479,17 @@ where
         )
         .await;
         if !inner.registry.epoch_current(id, epoch) {
-            return;
+            return false;
         }
         let decision = match decided {
             Ok(ReadDecisions { holds: false, .. }) => {
                 queue.close(close::REAUTHENTICATE, "access revoked");
-                return;
+                return true;
             }
             Ok(ReadDecisions { collections, .. }) => collections.into_iter().next(),
             Err(error) if error.status() == StatusCode::UNAUTHORIZED => {
                 queue.close(close::REAUTHENTICATE, "access revoked");
-                return;
+                return true;
             }
             Err(error) => Some(Err(error)),
         };
@@ -483,21 +504,21 @@ where
                     collection: Arc::new(decision.collection),
                     scope: decision.scope,
                 };
-                match inner.registry.subscribe_at(id, epoch, &name, subscription, max) {
+                match inner.registry.subscribe_at(id, epoch, name, subscription, max) {
                     Some(Ok(())) => {
                         let after = inner.registry.collections(id).len();
                         inner
                             .metrics
                             .subscriptions(i64::try_from(after).unwrap_or(0) - i64::try_from(before).unwrap_or(0));
-                        queue.push_control(protocol::subscribed(&name));
+                        queue.push_control(protocol::subscribed(name));
                     }
                     Some(Err(_)) => {
-                        queue.push_control(protocol::subscription_limit(&name).text());
+                        queue.push_control(protocol::subscription_limit(name).text());
                     }
-                    None => {}
+                    None => return false,
                 }
             }
-            Some(Err(error)) => match refusal(&error, &name) {
+            Some(Err(error)) => match refusal(&error, name) {
                 Some(message) => {
                     queue.push_control(message.text());
                 }
@@ -508,6 +529,7 @@ where
             },
             None => {}
         }
+        true
     }
 
     // --- delivery ---

@@ -1108,6 +1108,7 @@ impl Gate for NarrowGate {
 struct Narrowed {
     addr: std::net::SocketAddr,
     signer: TestSigner,
+    realtime: Realtime<NarrowGate>,
     stop: SignalSender,
     task: JoinHandle<Exit>,
 }
@@ -1140,7 +1141,7 @@ impl Narrowed {
         });
         let nats = connect_nats(&h.server).await;
         let (startup, background) = realtime.tasks(nats, crate::settings::broadcast(&settings));
-        let routes = Realtime::<NarrowGate>::add(Routes::new()).with_state(realtime);
+        let routes = Realtime::<NarrowGate>::add(Routes::new()).with_state(realtime.clone());
         let mut service = Service::new("realtime-test", routes);
         for task in startup {
             service = service.startup_task(task);
@@ -1168,6 +1169,7 @@ impl Narrowed {
         Self {
             addr,
             signer,
+            realtime,
             stop,
             task,
         }
@@ -1199,6 +1201,28 @@ impl Narrowed {
 /// images, so the check cannot decide.
 fn long_note() -> String {
     "n".repeat(3000)
+}
+
+/// C5: a subscribe is always answered. One whose socket's scope never settles is closed with
+/// `1013`, not left unanswered, and a new socket subscribes once the scope has settled.
+#[sqlx::test(migrations = false)]
+async fn a_subscribe_outrun_by_scope_changes_is_still_answered(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let narrowed = Narrowed::start(&h, 5).await;
+    let mut ws = narrowed.socket(&h.a, h.a.admin).await;
+    let realtime = narrowed.realtime.clone();
+    let churn = tokio::spawn(async move {
+        loop {
+            realtime.suspend_all();
+            tokio::time::sleep(Duration::from_micros(200)).await;
+        }
+    });
+    send(&mut ws, json!({"type": "subscribe", "collection": "setting-values"})).await;
+    assert_eq!(close_code(&mut ws).await, 1013);
+    churn.abort();
+    let _ = churn.await;
+    narrowed.socket(&h.a, h.a.admin).await;
+    narrowed.stop().await;
 }
 
 /// C3: with a narrowing read scope, an event is delivered when the record is in the

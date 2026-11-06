@@ -24,7 +24,7 @@ pub mod close {
     pub const INTERNAL: u16 = 1011;
     /// The replica is shutting down.
     pub const RESTART: u16 = 1012;
-    /// A connection limit.
+    /// A connection limit, or a subscribe whose scope kept changing while it was decided.
     pub const TRY_AGAIN_LATER: u16 = 1013;
     /// Re-authenticate: expired or revoked token, user not `ACTIVE` or without `API_ACCESS`,
     /// tenant not routable.
