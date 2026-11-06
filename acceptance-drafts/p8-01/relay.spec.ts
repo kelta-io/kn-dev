@@ -16,6 +16,7 @@ test.describe('forged rows', () => {
     ['a config event', `kn.config.tenants.changed.${env('SECOND_TENANT_ID')}`],
     ['another tenant\'s record event', `kelta.record.changed.${env('SECOND_TENANT_ID')}.widgets`],
     ['a subject with extra tokens', `kelta.record.changed.${env('TENANT_ID')}.widgets.extra`],
+    ['a system collection', `kelta.record.changed.${env('TENANT_ID')}.users`],
     ['a revocation', `$KV.KN_REVOCATIONS.j.${env('SECOND_TENANT_ID')}`],
   ] as const) {
     test(`${name} is never published`, async () => {

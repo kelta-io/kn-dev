@@ -69,7 +69,7 @@ overlay. Every earlier suite runs unchanged, which is itself the proof of R1.
 | external database | A dedicated Postgres database a tenant named. **Untrusted**: the platform assumes its owner can change any byte in it, and can answer with any bytes on the wire. |
 | placement | `PLATFORM` or `EXTERNAL`: which database a tenant's data plane is on. Set at tenant creation, never changed. |
 | attach id | A UUID minted at tenant creation, stored on both sides. |
-| `RecordTx` | The transaction a record request runs on: one `TenantTx`, or a control `TenantTx` and a data `TenantTx`. |
+| `RecordTx` | The transaction a record request runs on: one `TenantTx`, or a control `TenantTx` and a `DataTx`. |
 
 ### Threat model
 
@@ -182,8 +182,9 @@ pub struct TenantDatabases;  // the platform Db + a map TenantId -> ExternalDb, 
 impl TenantDatabases {
     pub async fn begin_record(&self, scope: &TenantScope) -> Result<RecordTx<'_>>;
     pub async fn begin_record_read(&self, scope: &TenantScope) -> Result<RecordTx<'_>>;
+    pub async fn begin_ddl(&self, scope: &TenantScope) -> Result<RecordTx<'_>>;  // control first
 }
-pub struct DataTx<'db>;      // bound as a TenantTx is; no conversion to TenantTx, no shared trait
+pub struct DataTx<'db>;      // bound as a TenantTx is; no conversion to TenantTx
 pub enum RecordTx<'db> {
     Shared(TenantTx<'db>),                                // PLATFORM: today's one transaction
     Split { control: TenantTx<'db>, data: DataTx<'db> },  // EXTERNAL
@@ -197,12 +198,16 @@ impl RecordTx<'_> {
 `DataConn` is the only way to a user table. Over `Shared` it wraps the same `TenantTx`; over `Split`
 it wraps the `DataTx`. Code that decides security takes `&mut TenantTx`, so
 `gate.caller(id, rec.data())` does not compile, and trybuild fixtures hold that, as spike a's do for
-`TenantTx`. `ExternalDb::begin_relay(label)` returns a `RelayTx` for kn-outbox, which becomes generic
-over it, so a hostile database never produces a `PlatformTx` (rule 4). The `DataTx`'s one message
+`TenantTx`. `ExternalDb::begin_relay(label)` returns a `RelayTx` for kn-outbox, and `begin_sync(label)` a `SyncTx`
+for `sync`'s migrator and catalog check, so a hostile database never produces a `PlatformTx` (rule
+4). kn-outbox's relay, `kn_db::migrate`, `DdlSession` and core-storage's `reconcile_tenant` become
+generic over a sealed kn-db trait that `TenantTx`, `PlatformTx`, `DataTx`, `RelayTx` and `SyncTx`
+implement as each needs, so they keep one body and security code still names concrete types. The `DataTx`'s one message
 is `BEGIN` with `app.current_tenant_id` and the timeouts, like `begin_tenant`'s.
 
 `TenantScope` gains a `remote_data` flag from the registry. `TenantTx::user_table` refuses with
-`DbError::WrongPlane` on a remote-data scope, so a path that forgot the split fails closed. An
+`DbError::WrongPlane` on a remote-data scope, and so does `TenantTx::ddl`, so a path that forgot the
+split fails closed. An
 external tenant has no `t_<hex>` schema on the platform database at all.
 
 **The request flow.** Spec p1/08's request opens its transaction at step 4 and only knows the
@@ -216,7 +221,9 @@ collection at step 5, and the access stage comes at step 7. On a tenant with `re
 2. For a user collection, `begin_record` opens the `Split`. Steps 4 to 7 run again inside it, because
    their guards have to be held across the commit. `Gate::begin_write` returns a `RecordTx`.
 
-That is one extra control read per external record request, and none for anyone else.
+That is one extra control read per external record request, and none for anyone else. A write to
+`collections` or `fields` is a system-collection write, so it opens no `Split`: when its plan needs
+DDL on a remote-data scope, it opens `begin_ddl`, which takes control first (Definition changes).
 
 `Split` order is fixed (R14). **Acquire** `data`, then `control`, so a request waiting for a slow
 pool holds no platform connection. **Commit** `data`, then end `control`. On the record path the
@@ -273,14 +280,15 @@ exists. Scope `P` is platform, `T` is tier, `N` is tenant; every one is protecte
 | `db.external.relay-max-message-bytes` | P | `1048576` | |
 | `db.external.relay-messages-per-second` | P, T, N | `200` | Per tenant, per pod (R42). |
 | `db.external.relay-bytes-per-second` | P, T, N | `4194304` | Per tenant, per pod (R42). |
+| `db.external.relay-bytes-per-day` | P, T, N | `1073741824` | Per tenant across pods, counted in `quota_usage` (R42). |
 | `db.external.sync-tenant-budget-seconds` | P | `300` | One tenant's wall-clock limit in a `sync` run (R43). |
 | `db.external.sync-concurrency` | P | `4` | Tenants a `sync` run works on at once. |
 | `db.external.rotation-drain-seconds` | P | `60` | Old connections close after a credential change. |
 
 **PgBouncer.** The platform's pooler is never on this path. It holds one credential per database,
 and it would put a tenant's login in cluster config. Each external database gets its own small
-sqlx pool, direct or through the tenant's own transaction pooler. `TenantTx` already works through
-one, because its binding and timeouts are transaction-local (spec p1/02 R5). A tenant sizes its
+sqlx pool, direct or through the tenant's own transaction pooler. A `DataTx` works through
+one, as `TenantTx` does, because its binding and timeouts are transaction-local (spec p1/02 R5). A tenant sizes its
 server for `pods × (db.external.pool-max + 1)`, the `+ 1` being the relay's socket, and the setup
 page shows that number. The relay's socket counts against `db.external.max-connections-total`.
 
@@ -294,7 +302,7 @@ UTF8 and collation and ctype `C` (spec p1/08 X10). The vault credential is that 
 Kelta Next never creates a role there (spec p1/02 C18), and never needs a superuser.
 
 RLS stays on, and the policy text stays verbatim. It does not protect the tenant from itself; it
-is kept so that one DDL engine, one catalog check and one `TenantTx` serve both placements, and a
+is kept so that one DDL engine and one catalog check serve both placements, and a
 `kn_platform`-less bug stays a refusal. The data-plane migration set creates a `tenant_db_role`
 (empty, spec p1/02 Q3: no pinned logins here, §4) and `kn_pinned_tenant()`, so the policy compiles.
 Tables in `kn_data` carry `CHECK (tenant_id = '<tenant>'::uuid)` instead of a foreign key, as spec
@@ -355,8 +363,14 @@ a definition with no storage is not.
   constraint or index (`fk_`, `uq_`, `ix_`, by spec p1/07's names), because one of those can block
   writes. Orphaned tables and columns are reported as `ORPHANED` and kept, as today.
 - **Destructive** (field or collection deleted, unique index removed). The definition commits first,
-  with a `tenant_database_ddl` intent row in the same transaction. The serving pod then runs the DDL
-  and deletes the intent. If it crashes or the database is down, `sync` finishes it.
+  with a `tenant_database_ddl` intent row in the same transaction. The serving pod then runs the
+  intent, or `sync` does if it crashed or the database is down.
+- **Running an intent.** Whoever runs one takes the DDL lock, re-reads the intent `FOR UPDATE`,
+  and stops if it is gone, then runs the DDL and deletes the intent in the same control transaction.
+  So an additive change that drained the intent first leaves the runner nothing to drop.
+- **Holding the lock.** `sync` reads definitions only after it has the lock, and sends a heartbeat
+  statement on the lock's control session every 15 s, below `idle_in_transaction_session_timeout`.
+  If the session dies it has lost the lock, so it aborts the external work and rolls it back.
 - **The rest** (`displayName`, `required`, rules) needs no DDL and no external database.
 
 The per-tenant DDL lock stays on the control plane, taken first, and only then is `data` acquired,
@@ -440,12 +454,12 @@ No reference job exists, so the Reference column cites the Kelta Next rule each 
 | R7 | No API, event, log line, metric or error ever holds the password. Only a `Secret<T>` carries it, from the vault's resolver to the connect options. | rule 5 |
 | R8 | One database serves one tenant. A `(host, port, database)` already held by another tenant's row, on either endpoint, answers `409`, in words that do not name that tenant. `instance` backs this up (R11). | new |
 | R9 | `host`, `port`, `database`, `directHost`, `directPort`, `pooler` and `attachId` never change, and the row is never deleted once the tenant is `ACTIVE`. A trigger refuses both, whatever the path. `username`, `password` and `caCertificate` rotate through the vault; the credential's name does not change, and it cannot be deleted. | Craig, 2026-11-06 |
-| R10 | **Checks**, each with a closed verdict. *At creation:* egress (R20), TLS (R21), SCRAM (R22) on both endpoints; PostgreSQL 15 or later; the role contract, exactly spec p1/02's migrate step 2; UTF8 and `C` collation; an empty database, meaning no schema but `public`, and no `public.tenant`. *Recurring, on every `sync` and every new connection:* all of those but emptiness, plus `instance` (R11). The extensions a field type needs are checked when a field of that type is created. | spec p1/02, p1/08 X10 |
+| R10 | **Checks**, each with a closed verdict. *At creation:* egress (R20), TLS (R21), SCRAM (R22) on both endpoints; PostgreSQL 15 or later; the role contract, exactly spec p1/02's migrate step 2; UTF8 and `C` collation; an empty database, meaning no schema but `public`, and no `public.tenant`, or, on a `VERIFYING` retry after a crash or a budget cut, one whose `instance` holds this tenant's attach id. *Recurring, on every `sync` and every new connection:* all of those but emptiness, plus `instance` (R11). The extensions a field type needs are checked when a field of that type is created. | spec p1/02, p1/08 X10 |
 | R11 | Attach writes `kn_data.instance` once, with the tenant id and the attach id. A database carrying any other row is refused (`ALREADY_ATTACHED`), which also stops a second attempt reusing a failed one's database. Every new pool connection checks the row; a mismatch closes it and opens the breaker. It guards against mistakes, not attackers (Threat model). | new |
 | R12 | `sync` runs its session-level work on the direct endpoint, never through a transaction pooler. `pooler: transaction` with no `directHost` is refused. | spec p1/02 migrate contract |
 | R13 | A write to a user collection on `EXTERNAL` inserts, updates and deletes no control-plane row. Row locks are allowed. | new |
 | R14 | `RecordTx::Split` acquires `data` before `control`, except for DDL (Definition changes), and commits `data` before it ends `control`. No request holds a control connection while it waits to acquire `data`. | new |
-| R15 | Across a pod, external requests hold at most `db.external.control-share-percent` of `DATABASE_POOL_MAX`, and one tenant at most `db.external.control-per-tenant` of it, which stays below the share. Past either they wait for `db.external.acquire-timeout-ms`, then answer `503 TENANT_DATABASE_UNAVAILABLE`. Admission's short read is not counted. A tenant whose server hangs cannot use up the platform pool or block other external tenants. | rule 8 |
+| R15 | Across a pod, external requests hold at most `db.external.control-share-percent` of `DATABASE_POOL_MAX`, and one tenant at most `db.external.control-per-tenant` of it, which stays below the share. Past either they wait for `db.external.acquire-timeout-ms`, then answer `503 TENANT_DATABASE_UNAVAILABLE`. Admission's short read is not counted. Hung tenants can never use up the platform pool, so default tenants are unaffected. If `share ÷ per-tenant` tenants hang at once (3 at the defaults, with a share of 5 and a cap of 2), other external tenants may answer `503` until those breakers open, at most `⌈breaker-failures ÷ per-tenant⌉ × statement-timeout` (45 s at the defaults). An operator with many external tenants raises `DATABASE_POOL_MAX`. | rule 8 |
 | R16 | Reads of one user collection stay one snapshot: `begin_record_read` opens the `REPEATABLE READ` snapshot on `data`. An `include` level reads from the plane of its target, so an include across planes is two snapshots. | spec p1/08 C30 |
 | R17 | No foreign key crosses databases. A reference field to a system collection on an external tenant is a plain `uuid`: a write checks the target on the control transaction, a target deleted later reads as a null relationship and never a `500`. A `MASTER_DETAIL` to a system collection is refused at definition time with `400`. | spec p1/07 item 7, Q8 |
 | R18 | A visible definition implies its storage. No sequence of crashes leaves a field whose column is absent. | spec p1/07 item 11, C1 |
@@ -454,7 +468,7 @@ No reference job exists, so the Reference column cites the Kelta Next rule each 
 | R21 | **TLS.** Always on, always verify-full against the endpoint's own name. No setting turns it off. The roots are `caCertificate` alone when set, else the Mozilla roots. | new |
 | R22 | **Authentication.** Only SCRAM-SHA-256. The dialer reads every Authentication message up to `AuthenticationOk`, and a server that asks for cleartext or MD5 at any point, or that skips authentication, loses the connection before the password is used. Someone with a valid certificate for their own name, or a stolen SCRAM verifier, must not learn the password. | new |
 | R23 | **Client deadlines.** Every await on an external connection has a client-side deadline: `db.external.statement-timeout-ms` for a statement, `db.external.silence-timeout-ms` at the socket. `statement_timeout` is also sent, but a server can ignore it. At a deadline the connection is closed, never returned to the pool, and the task of `begin_detached` ends with it. | rule 8; spike a §5.4 |
-| R24 | **Bytes.** A transaction that receives more than `db.external.max-response-bytes`, or that cannot charge its bytes to the pod's `db.external.max-inflight-response-bytes`, loses its connection and answers `503`. Hostile tenants together cannot take a pod's memory. | new |
+| R24 | **Bytes.** A transaction that receives more than `db.external.max-response-bytes` loses its connection and answers `503`. When the pod's `db.external.max-inflight-response-bytes` is full, the transaction holding the most bytes loses its connection, not the newest one, so hostile tenants pay first and together cannot take a pod's memory. | new |
 | R25 | A value read from an external database is treated as unvalidated. Rich text and URL values are sanitized on output as well as on write. A value that does not decode as its field's type answers `503` for that record, never `500`. An encrypted value that fails authentication reads as an error (slice p2/21). | new |
 | R26 | An external server's error text reaches no client and no log above debug. Only its SQLSTATE does, mapped by `DbError`. | new |
 | R27 | The breaker is per pod and per tenant, and affects only that tenant's record routes and additive DDL. | new |
@@ -463,7 +477,7 @@ No reference job exists, so the Reference column cites the Kelta Next rule each 
 | R30 | A tenant's dead, slow or misbehaving database never fails `kn migrate`, a deploy or the `sync` run of another tenant. | spec p1/02 R15 |
 | R31 | A database below `DATA_PLANE_MIN` or PostgreSQL 15 is refused at connect, and the tenant's record routes answer `503` until `sync` catches up. A newer one is accepted. | spec p1/02 R19 |
 | R32 | The map of external databases changes only in a `ConfigDelivery` handler. A missed event recovers by `reloaded`. | rule 3 |
-| R33 | **Relay subjects.** A row is published only if its subject is exactly `kelta.record.changed.<this tenant>.<name>`, with `<name>` matching the collection-name pattern as one token, and its payload's `tenantId` and `collectionName` agree with the subject. Any other family or tenant token, `ConfigChanged` above all, moves to `outbox_dead` and is never published. The name is not looked up: consumers already ignore a collection they do not know, and a lookup would drop legitimate events around a definition change. | spec p1/05 |
+| R33 | **Relay subjects.** A row is published only if its subject is exactly `kelta.record.changed.<this tenant>.<name>`, with `<name>` matching the collection-name pattern as one token and not a name in the static list of system collections, and its payload's `tenantId` and `collectionName` agree with the subject. Any other family or tenant token, `ConfigChanged` above all, moves to `outbox_dead` and is never published. User collection names are not looked up: consumers already ignore a collection they do not know, and a lookup would drop legitimate events around a definition change. | spec p1/05 |
 | R34 | **Relay identity.** The relay sets `X-Tenant-Id` and the envelope's `tenantId` from the registry, and drops every header but `traceparent` and `tracestate`. A row over `db.external.relay-max-message-bytes` goes to `outbox_dead`. | spec p1/05 |
 | R35 | **Relay ids.** `Nats-Msg-Id` is `<tenant id>:<row id>`, so a forged id cannot de-duplicate away another tenant's event. Consumers treat the envelope's `userId` from an external row as a claim: it grants nothing, and a flow or module does not run as that user on its word alone. | spec p1/05; Phase 3 flows |
 | R36 | Errors a client sees are closed codes. Before TLS verifies, every failure is the one code `UNREACHABLE`: refused, timed out, not Postgres, bad DNS. Only then `TLS_REJECTED`, `AUTH_REJECTED`, `VERSION_TOO_OLD`, `ROLE_CONTRACT`, `COLLATION`, `EXTENSION_MISSING`, `NOT_EMPTY`, `ALREADY_ATTACHED`, `CREDENTIAL_REJECTED`. A check is not a port scanner. | SSRF |
@@ -472,9 +486,9 @@ No reference job exists, so the Reference column cites the Kelta Next rule each 
 | R39 | A tenant with a `database` member stays `PROVISIONING`, not routable and with no invite sent, until `sync` has prepared its database. Such a tenant that never became `ACTIVE` can be deleted, freeing its slug. A converter's `PROVISIONING` tenant cannot. | spec p1/06 |
 | R40 | An external tenant never has a `t_<hex>` schema on the platform database, and no user-table statement runs there. | new |
 | R41 | No statement joins a table in a data schema with a table in `public`. | seam S1 |
-| R42 | **Relay budget.** A relay publishes at most `db.external.relay-messages-per-second` and `db.external.relay-bytes-per-second`. Past that it waits, and only it waits: a flood of valid rows cannot fill the shared streams or delay another tenant's events. | rule 8 |
+| R42 | **Relay budget.** A relay publishes at most `db.external.relay-messages-per-second` and `db.external.relay-bytes-per-second`, and a tenant at most `db.external.relay-bytes-per-day` across pods, which the operator sizes so every external tenant's share fits `KELTA_RECORDS`'s storage. Past a budget that relay waits, its rows staying in the tenant's own outbox, and only it waits: a flood of valid rows cannot fill the shared streams or delay another tenant's events. | rule 8 |
 | R43 | One tenant takes at most `db.external.sync-tenant-budget-seconds` of a `sync` run, and at the limit its connection closes and it is retried next run. | rule 8 |
-| R44 | Code that decides security cannot take a `DataTx`, and an external database cannot produce a `PlatformTx` or a `TenantTx`: both fail to compile. | rule 4 |
+| R44 | Code that decides security cannot take a `DataTx`, `RelayTx` or `SyncTx`, and an external database cannot produce a `PlatformTx` or a `TenantTx`: both fail to compile. | rule 4 |
 | R45 | `401`, `403` and `404` of a record route do not depend on the external database: admission answers them with it down. | new |
 
 ## 3. Deliberate changes
@@ -489,7 +503,7 @@ Changes to Kelta Next's own specs, since nothing here exists in today's Kelta.
 | C4 | `kn migrate` skips external tenants, and `sync` owns them. | operators: yes | A tenant must not be able to fail a deploy. |
 | C5 | A reference from a user table to a system row has no foreign key on `EXTERNAL`. Its `ON DELETE` action does not run. | yes: R17 | No foreign key crosses databases. |
 | C6 | New error code: `TENANT_DATABASE_UNAVAILABLE`. | yes | |
-| C7 | Rule 4 gains `DataTx` and `RelayTx`: tenant-bound and scoped transactions on an external database, distinct from `TenantTx` and `PlatformTx`, which stay on the platform database. | no | A hostile database must not be able to reach a security path by type. |
+| C7 | Rule 4 gains `DataTx`, `RelayTx` and `SyncTx`: scoped transactions on an external database, distinct from `TenantTx` and `PlatformTx`, which stay on the platform database. | no | A hostile database must not be able to reach a security path by type. |
 
 ## 4. Not ported
 
@@ -540,20 +554,20 @@ with a TLS Postgres, a test CA, and a hostile stub server. None has run.
 | R1 | every earlier gate suite, unchanged; `kn_db::record_tx::default_tenant_is_one_platform_transaction` | gate; kn-sdk-rust |
 | R2, R3, R4, R5, R6, R8, R9, R39, R40 | `tenant-database.spec.ts › Creation`, `› Fixed for life`; `kn_core::tenancy::it::location_trigger_refuses_update_and_delete` | acceptance; kn-core |
 | R7 | `tenant-database.spec.ts › the password is never served`; gate `scan-secrets.sh` on every log | acceptance |
-| R10, R11, R12 | `tenant-database.spec.ts › Checks`; `core_tenancy::tenant_database::it::*` | acceptance; kn-core |
+| R10, R11, R12 | `tenant-database.spec.ts › Checks`; `core_tenancy::tenant_database::it::*`, `verifying_retry_keeps_its_own_kn_data` | acceptance; kn-core |
 | R13, R14 | `kn_db::record_tx::split_order`, `core_api::record_write_changes_no_control_row` | kn-sdk-rust, kn-core |
-| R15, R29 | `failure.spec.ts › a hung database leaves other tenants alone` (default and external) | acceptance |
+| R15, R29 | `failure.spec.ts › a hung database leaves other tenants alone` (default and external); `core_api::three_hung_tenants_clear_within_the_stated_bound` | acceptance; kn-core |
 | R16 | `core_query::records_it::external_read_is_one_snapshot` | kn-core |
 | R17 | `records.spec.ts › a reference to a system row`, `› master-detail to a system collection is refused` | acceptance |
-| R18, R19 | `core_storage::external_ddl::crash_at_every_step` (fault injection between each pair of steps), `recreate_after_pending_drop`, `orphan_unique_index_is_cleared` | kn-core |
+| R18, R19 | `core_storage::external_ddl::crash_at_every_step` (fault injection between each pair of steps), `recreate_after_pending_drop`, `intent_runner_rechecks_under_the_lock`, `orphan_unique_index_is_cleared`, `sync_aborts_on_lost_lock` | kn-core |
 | R20, R21, R22 | `egress.spec.ts › refused addresses`, `› certificate name mismatch`, `› cleartext request never gets the password`; `kn_db::dialer::rebinding_answer_is_not_dialed` | acceptance; kn-sdk-rust |
-| R23, R24 | `kn_db::dialer::silent_server`, `flood_closes_the_connection`, `pod_budget_is_shared` (hostile stub) | kn-sdk-rust |
+| R23, R24 | `kn_db::dialer::silent_server`, `flood_closes_the_connection`, `pod_budget_evicts_the_largest` (hostile stub) | kn-sdk-rust |
 | R25, R26 | `records.spec.ts › a hand-edited value`; `core_api::external_error_text_is_not_served` | acceptance; kn-core |
 | R27, R28, R31 | `failure.spec.ts › Down`, `› pod stays ready`, `› old server version` | acceptance |
 | R30 | `sync.spec.ts › one broken tenant`; `kn::migrate::never_dials_external` | acceptance; kn-dev |
 | R32 | `kn_core::tenancy::it::placement_changes_only_in_delivery`; two-process rotation test in `kn/tests/` | kn-core, kn-dev |
 | R33, R34, R35 | `relay.spec.ts › forged rows`; `kn_outbox::external::*` | acceptance; kn-sdk-rust |
-| R42 | `kn_outbox::external::budget_stalls_only_this_relay` | kn-sdk-rust |
+| R42 | `kn_outbox::external::budget_stalls_only_this_relay`, `daily_budget_is_shared_across_pods` | kn-sdk-rust |
 | R43 | `kn::tenant_databases::a_trickling_server_is_cut_at_the_budget` | kn-dev |
 | R44 | trybuild fixtures `data_tx_is_not_a_tenant_tx`, `external_db_has_no_platform_tx` | kn-sdk-rust |
 | R45 | `failure.spec.ts › a forbidden caller gets 403 with the database down` | acceptance |
