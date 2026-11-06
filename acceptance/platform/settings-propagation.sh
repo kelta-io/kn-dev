@@ -43,6 +43,7 @@
 #                     every replica (default 1000, spec latency budget).
 #   ROUNDS            optional. Write-and-wait rounds (default 5). The slowest round counts.
 #   CURL_TIMEOUT      optional. Seconds per request (default 10).
+#   SETTLE_SECONDS    optional. How long setup waits out a replica answering 503 (default 30).
 #   KN_SLICES         optional. Comma-separated Phase 1 slices the stack has built (as in
 #   KN_PHASE          support/events.ts). Unset, or KN_PHASE 2 or later, means every slice.
 #
@@ -94,6 +95,7 @@ fi
 BUDGET_MS="${BUDGET_MS:-1000}"
 ROUNDS="${ROUNDS:-5}"
 CURL_TIMEOUT="${CURL_TIMEOUT:-10}"
+SETTLE_SECONDS="${SETTLE_SECONDS:-30}"
 
 PODS=()
 IFS=',' read -r -a PODS <<<"$POD_URLS"
@@ -116,6 +118,20 @@ api() {
 }
 status_of() { head -n1 <<<"$1"; }
 body_of() { tail -n +2 <<<"$1"; }
+
+# settled_read <pod>: api's answer to reading KEY, once the pod stops answering 503. An edge
+# reloading its tenant policies answers 503 with Retry-After (spec p2/14), and the probe before
+# this one provisions a tenant, so a client waits that out. The budget applies to the rounds.
+settled_read() {
+  local deadline_ms r
+  deadline_ms=$(($(now_ms) + SETTLE_SECONDS * 1000))
+  while true; do
+    r="$(api "$1" GET "$VALUE_PATH")"
+    if [[ "$(status_of "$r")" != 503 ]] || (($(now_ms) >= deadline_ms)); then break; fi
+    sleep 0.5
+  done
+  printf '%s' "$r"
+}
 
 # value_is <pod> <JSON>: 0 when the pod's effective value of KEY equals the JSON.
 value_is() {
@@ -193,9 +209,8 @@ for tool in curl jq; do
 done
 
 # --- setup: every replica serves the setting, and no tenant value is left from an earlier run
-cleanup
 for pod in "${PODS[@]}"; do
-  r="$(api "$pod" GET "$VALUE_PATH")"
+  r="$(settled_read "$pod")"
   if [[ "$(status_of "$r")" != 200 ]]; then
     hint=""
     if [[ "$(status_of "$r")" == 401 ]]; then
@@ -205,6 +220,7 @@ for pod in "${PODS[@]}"; do
     finish
   fi
 done
+cleanup
 inherited="$(body_of "$(api "$WRITER" GET "$VALUE_PATH")" | jq -c '.data.attributes.value')"
 if ! [[ "$inherited" =~ ^[0-9]+$ ]]; then
   fail "setup" "the inherited value of $KEY is '$inherited', want an integer"
