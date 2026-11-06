@@ -59,6 +59,7 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 | `tests/record-authorization.spec.ts` | `core.authz.record-authz` |
 | `tests/runtime-faults.spec.ts` | `core.authz.record-authz`, `core.events.record-change-events` |
 | `tests/field-security.spec.ts` | `core.authz.field-level-security` |
+| `tests/field-protection.spec.ts` | `core.authz.field-encryption` |
 
 P2.24's five field-security cases are draft contracts, not runtime evidence. They cover
 projection, atomic refusal and policy updates; includes, system-maintained capability,
