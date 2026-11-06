@@ -484,8 +484,8 @@ Capacity is per tenant, per source and per lane. Requests share no platform budg
 - **Member limit.** One member's own audited work is capped, so a stolen or hostile account cannot
   walk a tenant to its watermark. The rule uses the containment lane's test: an event whose actor is its
   own `user` counts against `audit.member.max-per-minute`, per tenant and actor, per source and process.
-  Actions on someone else never count, so an admin's bulk import, a bundle apply and containment are
-  untouched, and so do `operator`, `system` and `platform-admin` actors. `session.ended` does not count:
+  Actions on someone else, and `operator`, `system` and `platform-admin` actors, never count, so an
+  admin's bulk import, a bundle apply and containment are untouched. `session.ended` does not count:
   sign-out must work, and each one needs a session, which needs a counted sign-in.
   - **Check.** `kn_audit::enqueue` counts in memory beside the lane check. `password.change-failed` is
     counted at step 2 instead, with the lane decision, since it uses `enqueue_decided`. The count is a
