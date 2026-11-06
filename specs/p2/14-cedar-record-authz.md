@@ -125,8 +125,8 @@ users never bypass read-only, protected-record or other metadata guards.
 - Cedar skips an erroring policy. Therefore an apparent Allow with **any** diagnostic error is
   denied. Log bounded internal `authz.error` diagnostics; return the ordinary `403 FORBIDDEN`
   without policy text, profile contents or a credential. No permissive circuit breaker.
-- **Convergence window (2026-11-04, integration run 41791575780).** Every config event closes
-  the tenant's edge snapshot until the matching reload publishes, and a request in that window
+- **Convergence window (2026-11-04, integration run 41791575780).** Every config event on a
+  compiler input closes the tenant's edge snapshot until the matching reload publishes, and a request in that window
   was a `403`: a transient internal state looked like a deny, and every suite that writes
   configuration and calls at once saw `403 Access denied`. Amended rule: before the route check,
   an edge request whose tenant snapshot is closed **because a refresh is pending** (transport
@@ -185,6 +185,37 @@ users never bypass read-only, protected-record or other metadata guards.
     readable and writable through the other on the first request (acceptance, two replicas);
     unit tests: the head above the bundle waits for the publication, the head at the bundle
     costs no wait, a head call that fails keeps `403`, a deny at the head is instant.
+- **Platform route-policy change (2026-11-05, milestone p2-b8).** The platform set
+  (`edge_route_policy`, written only by `migrate` when its text changed) is not a compiler input:
+  a tenant document never reads it, so its change bumps no tenant revision and changes no
+  snapshot. A delivered `kn.config.edge-route-policies.changed` used to run the whole-follower
+  loss and reload every tenant, closing all admission for a time that grows with the tenant
+  count, and dropping the principal and PAT caches, which do not depend on the set either.
+  Amended rule: on that event, before the fetch, the edge marks a platform refresh pending and
+  then closes the **platform set only**; tenant snapshots, the follower epoch and readiness, and
+  both caches are untouched. The pending mark is part of `refresh pending` and wakes the waiters,
+  so both the wait and the re-check after a deny see it. The request window is the convergence
+  window above, unchanged in length, setting and answers: a request waits for the publication,
+  then the unchanged check runs both sets; on expiry `503 SERVICE_UNAVAILABLE` with
+  `Retry-After: 1`. A wait of `0` and a disconnected transport keep their immediate `403`, as in
+  that window. No path allows on the old set: **the old platform set is not served during the
+  reload** (C5: a `forbid` being installed must not lose to the set it replaces). What stays open
+  is each tenant's own current snapshot, so the cost is one fetch, whatever the tenant count. Any
+  failure of that load (the fetch fails, the set is refused, the reply is older than the event's
+  version or the installed set, or a concurrent close superseded it) closes the whole follower
+  (`follower_lost`) before the pending mark clears, so no request sees a platform set missing on
+  an open follower; the handler fails and the broadcast delivers `reloaded`. `reloaded` itself is
+  unchanged: a transport loss, a replay gap, a failed delivery and the
+  `cache.backstop-ttl-seconds` timer all close admission and reload every tenant, because a
+  `reloaded` delivery cannot tell them apart. The backstop runs beside deliveries: a `reloaded`
+  whose platform fetch an event superseded fetches once more, since an event that succeeds brings
+  no `reloaded` and a failed backstop waits for its next tick. Test map: Edge
+  `pipeline::tests::route_policy_event_leaves_tenant_snapshots_and_caches_open`,
+  `::route_policy_event_waits_and_decides_on_the_new_set_never_the_old`,
+  `::route_policy_event_failed_fetch_closes_every_tenant_until_reloaded` (fetch, refused, older),
+  `::route_policy_event_without_a_wait_denies_at_once`,
+  `::route_policy_event_and_backstop_overlap_cannot_strand_admission`,
+  `::reloaded_still_closes_every_tenant_before_it_reloads`.
 
 ### Read/write integration and partial evaluation
 

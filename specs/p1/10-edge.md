@@ -554,7 +554,8 @@ route check.
   startup (startup task 7) and again on every `kn.config.edge-route-policies.>` delivery and on
   `reloaded`, only in that handler (rule 3). It parses and strictly validates every fetched set.
   A set that fails to load, parse or validate keeps the edge not ready on the first load; after
-  ready, the edge keeps the last good set, logs an `error` and counts
+  ready, the edge closes admission (spec p2/14 C5 and → Platform route-policy change: the last set
+  is kept for diagnostics only), logs an `error` and counts
   `kn_edge_route_policy_rejected_total`, and the handler returns the error (Feed). Cedar denies
   by default.
 - **Evaluation errors.** (review 2026-11-01, finding 7) Cedar skips a policy whose evaluation
@@ -1323,8 +1324,8 @@ the KV watch on `KN_REVOCATIONS`.
   it. The draft's "the portal rule is then data" was not true of a set compiled into the
   edge, so the policies are now data in fact: the platform table `edge_route_policy`, seeded
   by the core package and reloaded on `ConfigChanged` (Route check). A set that fails to load
-  or validate keeps the edge not ready on the first load and keeps the last good set
-  afterwards; any evaluation diagnostic answers `403` (finding 7).
+  or validate keeps the edge not ready on the first load and closes admission afterwards
+  (spec p2/14 C5); any evaluation diagnostic answers `403` (finding 7).
 - **Q7. Reserving the issuer path segment.** When the issuer base has a path (`/auth`), its
   first segment is an edge segment, but core does not read `KELTA_AUTH_ISSUER_URI`.
   *Recommendation:* core reads it as an optional bootstrap value for spec 06 C6 only; until then
