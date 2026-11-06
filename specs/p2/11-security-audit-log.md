@@ -1,7 +1,7 @@
 # P2.11 — Security audit log (security): the `event-types` catalog, audit events through the outbox, the audit log and sign-in history
 
 > **Status:** Unapproved technical revision — draft for independent re-review.
-> Craig chose the recommendations for Q1–Q5 on 2026-11-05 and reaffirmed Q5 on 2026-11-06; Craig chose Q6's recommendation on 2026-11-06. Revised 2026-11-05 for the
+> Craig chose the recommendations for Q1–Q5 on 2026-11-05 and reaffirmed Q5 on 2026-11-06. Craig chose Q6's recommendation on 2026-11-06, before the fifth review showed a member can reach the watermark; Q6 awaits his reconfirmation. Revised 2026-11-05 for the
 > blocking security review on kn-dev PR 221 (B1, B2, M1–M7, m1–m6). Security approval remains
 > pending; no runtime implementation/live pass.
 > Security slice (Phase 2 README → Security slices; agent guide rule 10). The security paths are:
@@ -226,7 +226,7 @@ Window shape).
 | `name` | Category | Severity | Producer | Actor | `user` | `target` | `details` | Emitted |
 |---|---|---|---|---|---|---|---|---|
 | `sign-in.succeeded` | `sign-in` | info | kn-identity | `user` | the account | `oauth-client` | `method` (`password`, `direct-login`), `forcedChange` (bool) | a password check passes and the code flow continues, or direct login answers `200` (spec p1/09a → Passwords, Direct login), in the transaction that resets the failure count |
-| `sign-in.failed` | `sign-in` | warning | kn-identity | `anonymous` with `login` | the account, or `null` for `unknown-login` | `oauth-client` | `reason` (`wrong-password`, `unknown-login`, `no-credential`, `inactive-user`, `locked`); repeats except for `wrong-password` | any failed password check whose outcome write commits, even one answered `503` because the write outran the floor |
+| `sign-in.failed` | `sign-in` | warning | kn-identity | `anonymous` with `login` | the account, or `null` for `unknown-login` | `oauth-client` | `reason` (`wrong-password`, `unknown-login`, `no-credential`, `inactive-user`, `locked`, `stale-credential`); repeats except for `wrong-password` | any failed password check whose outcome write commits, even one answered `503` because the write outran the floor |
 | `account.locked` | `sign-in` | warning | kn-identity | `anonymous` | the account | — | `failedAttempts`, `lockedUntil` | the attempt that reaches `identity.password.lockout-threshold` |
 | `session.ended` | `session` | info | kn-identity | `user` | the account | `oauth-client` | `sessions`, `grantsRevoked` (counts) | sign-out (`end_session.completed`, spec p1/09b) that ended a session or revoked a grant; a replayed hint ends nothing and emits nothing |
 | `token.reuse-detected` | `session` | warning | kn-identity | `anonymous` | the grant's user | `grant` | `clientId`, `grantsRevoked` | refresh-token reuse revokes the grant (spec p1/09b, `refresh.reuse_detected`) |
@@ -327,8 +327,10 @@ The edge records a denial in memory and sends batches to core:
   duplicate windows are an optimization, never the durable uniqueness boundary.
 - **Intake sub-budget.** Intake draws only on the tenant's `intake` lane. A tenant whose lane is
   closed drops the item and counts it (`reason="budget"`) and the answer stays `204`: edge reports
-  are best-effort (Q5), so they never answer 503 for capacity and can never use capacity that a
-  Core or Identity action needs.
+  are best-effort (Q5), so they never answer 503 for capacity. The lane bounds pending bytes only.
+  Accepted edge rows count toward stored bytes, so `intake` closes early, at
+  `audit.storage.intake-close-percent` of the watermark (Audit capacity), and edge traffic cannot take
+  the stored bytes above that from a Core or Identity action.
 - **Loss window.** A denial lives only in the edge's memory until core commits its batch: an edge
   crash or a long core outage loses it (counted). It records a lossy observation, not a committed write. A process crash may lose buffered
   denials without incrementing a volatile drop counter; a counter cannot prove crash losses.
@@ -398,7 +400,9 @@ reservation. A dropped first buffer item cannot suppress later denials as if it 
 the first observation or label the loss. Core intake records stable accepted Edge phase/digest keys
 transactionally. A crash before intake can lose first, summary and repeats, so an Edge `repeats` is a
 per-process lower bound, and `lostRepeats: true` marks what the edge knows it lost. A summary whose
-first observation was lost is labelled incomplete and cannot satisfy complete-window acceptance. Do
+first observation was lost is labelled incomplete and cannot satisfy complete-window acceptance. The
+edge cannot always know: Core may drop a first item for `budget` and still answer `204`. So Core labels a
+summary whose window has no accepted first phase in `audit_intake_key`, whatever the edge sent. Do
 not manufacture a SQL-backed Edge-window guarantee. Graceful shutdown closes safe edge windows within
 its common deadline.
 
@@ -415,9 +419,12 @@ pub trait PreAuthAdmission: Send + Sync {
 
 - **`LocalAdmission`** is this slice's implementation: two in-flight counts, per tenant
   (`identity.audit.admission.tenant-in-flight`) and per tenant and address
-  (`identity.audit.admission.address-in-flight`). A permit lives until the attempt's answer, floor
-  included, and until any hash it started and any outcome write it detached have ended. There is no
-  clock, bucket or eviction: an entry exists only while an attempt is in flight. A failing attempt
+  (`identity.audit.admission.address-in-flight`). A permit belongs to the attempt, not to the handler:
+  after `admit`, the attempt runs as one task detached from the request, and the handler only waits for
+  its answer. The task holds the permit until the later of the floor and the end of any hash or outcome
+  write. A client that disconnects cancels the handler (the edge's `abort_on_close`, hyper's default),
+  which ends only that wait: the task, its floor and its write go on. There is no clock, bucket or
+  eviction: an entry exists only while an attempt is in flight. A failing attempt
   holds its permit for at least the floor, so admitted failures, sign-ins and refused redeems together,
   are at most `tenant-in-flight / identity.sign-in.min-failure-ms` per process: 20 a second at the
   seeded 8 and 400 ms, or 6,000 observations per 300 s window against the 65,536 charges `ordinary`
@@ -455,7 +462,7 @@ Capacity is per tenant, per source and per lane. Requests share no platform budg
 | Lane | Entries (the catalog's `lane`) | Limit, per tenant and source | Closed means |
 |---|---|---|---|
 | `ordinary` | every tenant entry not listed below, and those below when the actor is the event's own `user` | `audit.pending.max-bytes` | the action answers 503, commits nothing (Q5) |
-| `containment` | `token.reuse-detected`, `pat.revoked`, `user.status-changed`, `claim-link.revoked`, `password.changed`, `session.ended` | `audit.pending.containment-bytes` | the action answers 503, commits nothing (Q5) |
+| `containment` | `token.reuse-detected`, `pat.revoked`, `user.status-changed`, `claim-link.revoked`, `password.changed` | `audit.pending.containment-bytes` | the action answers 503, commits nothing (Q5) |
 | `intake` | `access.denied` | `audit.intake.max-pending-bytes` (Core only) | the item is dropped and counted (Edge reports) |
 
 - **Containment lane.** These actions end an attacker's access, so an admin or the platform must be
@@ -463,6 +470,8 @@ Capacity is per tenant, per source and per lane. Requests share no platform budg
   actor is its own `user` draws on `ordinary`. A stolen credential can sign out, change a password or
   revoke its own token in a loop, but only in `ordinary`; a member's own sign-out or password change
   therefore fails when `ordinary` is closed, and the admin's revoke or deactivation does not.
+  `session.ended` is always self-acted, so it is `ordinary`; `password.changed` reaches the lane only from
+  `kn bootstrap`.
   `token.reuse-detected` is the lane's one anonymous entry: it needs a spent refresh token and fires
   once per grant, since a revoked grant emits no event. That bounds it by grants, not by a constant:
   `reuse()` leaves the session live, and a live session can mint more. The lane stays inside Q5: if it is full or storage is gone, the action answers 503 and
@@ -484,14 +493,16 @@ Capacity is per tenant, per source and per lane. Requests share no platform budg
 - **The pending pass.** One supervised task per source runs every `audit.capacity.refresh-ms`, one
   `TenantTx` per tenant under RLS (rule 4), for tenants with audited work since the last pass and
   tenants with a closed lane, and for every tenant once per `audit.pending.republish-seconds`. It sums
-  the lanes into an in-memory view, asks for receipts, deletes what is STORED and re-publishes what is
-  due (Durable transfer). Core's pass also takes one labelled `PlatformTx` for `platform_audit_pending`,
+  the lanes into an in-memory view and ends that transaction. It then asks for receipts, holding no
+  transaction (Durable transfer), and a new `TenantTx` deletes what is STORED and re-publishes what is
+  due. Core's pass also takes one labelled `PlatformTx` for `platform_audit_pending`,
   a platform table (rule 4), and does the same there; kn-identity has no platform records. A lane's level is the sum of its records' `charged_bytes` plus open windows'
   repeats. Each source enforces its own lanes. A tenant with no view yet is open.
 - **The limits are not exact.** A lane can overshoot by what a process admits between passes. For
   anonymous traffic admission bounds that; authenticated work has no such bound in this slice.
   Overshoot is committed evidence kept, never loss.
-- **No reservations.** A request holds no capacity, so a disconnect leaks nothing (D11).
+- **No reservations.** A request holds no capacity, so a disconnect leaks nothing (D11). It also
+  shortens nothing: the attempt task keeps its permit through the floor (Pre-authentication admission).
 - **The stream is shared.** Per-tenant limits do not isolate `KN_AUDIT` or Postgres. Two tenants at
   their limits exceed the seeded `audit.queue.max-bytes`, and a stream that is full, or a slow writer,
   holds up every tenant's delivery: an innocent tenant's records wait for STORED, and if the wait is
@@ -501,7 +512,8 @@ Capacity is per tenant, per source and per lane. Requests share no platform budg
   plan, alerted on `kn_audit_pending_bytes` summed across tenants.
 - **Storage watermark.** `audit.storage.max-bytes` bounds what a tenant has stored: `audit_event`
   rows, receipts and intake keys, as counted in `audit_storage_usage`. The writer updates that row in
-  the transaction of the insert. At the watermark `ordinary` and `intake` close; `containment` stays
+  the transaction of the insert. `intake` closes at `audit.storage.intake-close-percent` of the
+  watermark, 50 as seeded, and that alerts. At the watermark `ordinary` closes; `containment` stays
   open for a further `audit.pending.containment-bytes` of stored bytes. kn-identity learns both states
   from the receipt-lookup answer (Durable transfer), so it sees them once it has something pending.
 - **Recovery.** Phase 2 has no retention job and no receipt GC, so a tenant at its watermark stays at
@@ -510,7 +522,8 @@ Capacity is per tenant, per source and per lane. Requests share no platform budg
   the disk, measured by `kn_core_audit_storage_bytes`; a full disk still fails writes 503.
 
 With coalescing, an anonymous flood's growth is bounded by windows, not attempts: at the seeded 100
-windows and 300 s, about 58,000 rows a day per tenant.
+windows and 300 s, about 58,000 rows a day per tenant. Individual wrong-password events at known
+accounts are outside that figure, up to the admission rate.
 
 **Accepted residuals.** These limits are stated, not solved, in this slice:
 
@@ -526,6 +539,12 @@ windows and 300 s, about 58,000 rows a day per tenant.
   and replaying their spent tokens, at the cost of a code flow each.
 - A tenant with `ordinary` closed keeps only the named exits.
 - A fault that fails outcome writes leaves wrong guesses uncounted, at the admission rate at worst.
+- One signed-in member can reach the storage watermark. Edge denials stop at the intake close, but
+  ordinary audited work has no floor or limiter: PAT mint and revoke churn adds rows as fast as the
+  member calls. At 1 KiB a row and 100 calls a second, 10 GiB lasts about 30 hours (an estimate, not a
+  measurement). Recovery is manual (Q6), so the effect outlasts the attack. An admin with a live session
+  can still deactivate the member, through `containment`.
+- A deactivated user's failed sign-ins are under their typed login, not their `user` (C17).
 
 ### One answer for every failure
 
@@ -533,19 +552,32 @@ A known account and an unknown login must fail alike, whatever the database or C
 sign-in attempt takes these steps in this order.
 
 1. `PreAuthAdmission::admit`: memory.
-2. The `ordinary` lane: memory, and the attempt's only lane decision. Closed answers 503. The outcome
-   write uses `enqueue_decided`, since a coalesced repeat enqueues nothing and could not fail alike.
+2. The `ordinary` lane: memory, and the one lane decision for every failed outcome. Closed answers
+   503. The outcome write uses `enqueue_decided`, since a coalesced repeat enqueues nothing and could
+   not fail alike. A successful attempt's `sign-in.succeeded` goes through `enqueue`, which checks again.
 3. Core lookup, one credential read, one argon2id and one bcrypt: unchanged.
-4. **The outcome write**, for every failed outcome, in a task detached from the request under the
+4. **The outcome write**, for every failed outcome, in the attempt's task, under the
    existing `identity.delivery.decision-deadline-ms` and joined at shutdown: the `security_subject`
    call, then one `TenantTx`, one row lock, one commit. Every outcome makes the call, so a slow or
    failed Core stalls all alike. An unknown login calls with a fresh random non-nil UUID, never
    `NO_USER` (Core refuses a nil id with `400`, before any lookup), and proceeds only on `NotFound`; for
    it and for every other outcome, any other non-success answer fails the write. A wrong password of a usable credential takes the user fence
    and writes the count, its event and its pending record (and the lock transition's). Every other
-   failure (unknown login, no credential, inactive, locked) takes the window row's lock and writes the
-   upsert. A coalesced repeat is a real commit, at the cost of one row against the two hashes before it.
-5. The request waits for that task until `started` + queue wait + the failure floor. `started` is
+   failure (unknown login, no credential, locked) takes the window row's lock and writes the upsert. A
+   coalesced repeat is a real commit, at the cost of one row against the two hashes before it.
+   - **An inactive login is an unknown login.** Core's lookup returns `ACTIVE` users only, and that
+     filter is the only status gate on the password path: `check_credential` reads no status on a
+     match. It stays as it is, and `user-lookup.v1` does not change. So a deactivated user's failed
+     sign-in records `unknown-login` with `user` null, under its typed login (C17).
+   - **Reclassified at the fence.** The user fence can find that the attempt changed class. The
+     attempt rolls back the count and writes the window upsert instead, in the same task and deadline:
+     locked records `locked`; deactivated or deleted after the lookup records `inactive-user`, the only
+     way that reason arises; a hash that changed since the read, on a right or a wrong password, records
+     `stale-credential`. None counts a failure.
+   - **`Replan`.** A fence `Replan` re-reads the subject and tries again inside the deadline, as
+     `delivery/fence.rs` documents; `check_credential` adds that loop. `Unavailable`, or the deadline,
+     fails the write.
+5. The attempt answers, and the task's permit may end, no sooner than `started` + queue wait + the failure floor. `started` is
    set at handler entry, so the lookup and credential read sit under the floor; queue wait is the same
    for every kind. A failed or unfinished write answers the same `503` then, never `401`. An unfinished
    write may still commit, so a wrong guess stays counted though it answered 503. A write that fails
@@ -555,11 +587,14 @@ sign-in attempt takes these steps in this order.
 **Redeem takes the same steps.** Every redeem that does not change the password (a malformed, unknown,
 expired, revoked or redeemed link, a policy refusal, a store failure) holds its permit through the same
 floor, and step 2 comes before its first read. Its outcome write is the window upsert, without the Core
-call: a secret link decides, not a login. A closed lane answers 503 to a valid link too.
+call: a secret link decides, not a login. A closed lane answers 503 to a valid link too. `open_link`
+answers nothing for an expired, revoked or redeemed link, as for an unknown one, so `claim-link.redeem-failed`
+needs a new read that tells them apart and yields the link's user; it runs under the same floor.
 
 `check_credential` also serves password change and forced change. Those callers name their outcome:
 a wrong current password records an individual `password.change-failed` and never opens a window or
-emits `sign-in.failed`. They need a caller or a sign-in ticket, and their hashes take a permit like any other.
+emits `sign-in.failed`. They need a caller or a sign-in ticket, and their hashes take a permit like any
+other. `password.change-failed` takes step 2's decision and `enqueue_decided`, like any failed outcome.
 
 **Charge.** Every observation charges `audit.event.charge-bytes` and holds it until its event has a
 STORED receipt: a first or individual event in its own pending record, a repeat on its window row and
@@ -572,7 +607,9 @@ each end) of the answers agree within 10 ms. Medians within 5 ms were rejected t
 fail about one run in seven on jitter alone. The real oracle is overrunning the floor, since padding
 hides everything under it. The same bar extends to first, coalesced and aggregate outcomes, and to SQL
 contention, slow Core, a pool of one, a closing lane, a lookup that finds or misses, and a full tenant
-in-flight count on the aggregate row. A permit lasts until its write ends, so that count also bounds how many attempts can queue on the aggregate row, so it is one row, not
+in-flight count on the aggregate row. An overrun does not show in time: step 5 turns it into a `503` at
+the floor, and a trimmed mean ignores a tail. So the bar also holds that each kind's rate of `503`
+agrees within one percentage point under each of those loads. A permit lasts until its write ends, so that count also bounds how many attempts can queue on the aggregate row, so it is one row, not
 shards. Failure of this bar blocks implementation, never widens it.
 
 ### Durable transfer, stream and writer
@@ -711,7 +748,7 @@ pending pass reads one tenant in that tenant's `TenantTx`.
 |---|---|---|---|
 | `audit_event` | tenant | `id uuid` (the `eventId`), `tenant_id uuid NOT NULL` (FK `tenant`, `ON DELETE RESTRICT`), `occurred_at timestamptz NOT NULL` (envelope `timestamp`), `event_type text NOT NULL`, `category text NOT NULL`, `severity text NOT NULL`, `actor_type text NOT NULL`, `actor_id uuid`, `actor_login text`, `user_id uuid`, `target_type text`, `target_id text`, `target_name text`, `client_ip text`, `user_agent text`, `correlation_id text`, `details jsonb NOT NULL`, spec 03's audit columns (`created_at` = the store time, `updated_at` = `created_at`, `created_by` and `updated_by` null). No foreign key on `actor_id` or `user_id` (spec 03's audit reference rule) | primary key `(tenant_id, id)`; `(tenant_id, occurred_at DESC, id DESC)`; `(tenant_id, user_id, occurred_at DESC)`; `(tenant_id, category, occurred_at DESC)` |
 | `platform_audit_event` | platform | the same without `tenant_id`, plus `actor_user_id uuid`, `actor_tenant_id uuid` and `target_tenant_id uuid` (a paired row: the tenant acted in; else `null`); `target_id` holds the tenant or user id, or on a paired row the tenant event's target id | primary key `id`; `(occurred_at DESC, id DESC)` |
-| `audit_pending` | tenant | `event_id uuid`, `tenant_id uuid NOT NULL`, `lane text NOT NULL`, `producer text NOT NULL`, `digest bytea NOT NULL`, `payload bytea NOT NULL`, `platform_actor text`, `charged_bytes bigint NOT NULL`, `next_attempt_at timestamptz NOT NULL`, `created_at timestamptz NOT NULL` | primary key `(tenant_id, event_id)`; `(tenant_id, lane)`; `(tenant_id, next_attempt_at)` |
+| `audit_pending` | tenant | `event_id uuid`, `tenant_id uuid NOT NULL`, `lane text NOT NULL`, `producer text NOT NULL`, `schema_version text NOT NULL` (re-publication sends it unchanged, so the digest holds across a producer upgrade), `digest bytea NOT NULL`, `payload bytea NOT NULL`, `platform_actor text`, `charged_bytes bigint NOT NULL`, `next_attempt_at timestamptz NOT NULL`, `created_at timestamptz NOT NULL` | primary key `(tenant_id, event_id)`; `(tenant_id, lane)`; `(tenant_id, next_attempt_at)` |
 | `platform_audit_pending` | platform | the same without `tenant_id` and `platform_actor` | primary key `event_id` |
 | `identity.audit_pending` | tenant, kn-identity's schema | as `audit_pending` | as `audit_pending` |
 | `identity.audit_window` | tenant, kn-identity's schema | `window_id uuid`, `tenant_id uuid NOT NULL`, `key_hash bytea NOT NULL`, `event_type text NOT NULL`, `reason text`, `aggregate boolean NOT NULL`, `login text`, `user_id uuid`, `target jsonb`, `client_ip text`, `first_event_id uuid NOT NULL`, `closed_event_id uuid NOT NULL`, `observed bigint NOT NULL`, `ends_at timestamptz NOT NULL`. Deleted when its closed event commits | primary key `(tenant_id, window_id)`; `UNIQUE (tenant_id, key_hash)`; `(tenant_id, ends_at)` |
@@ -815,6 +852,7 @@ it does not mutate values immediately before an attempt and hope a broadcast alr
 | `audit.pending.containment-bytes` | core, read by kn-identity | integer 1048576–1073741824 | 16777216 | platform | `containment` lane, per tenant and source; also its margin past the storage watermark |
 | `audit.intake.max-pending-bytes` | core | integer 1048576–1073741824 | 16777216 | platform | `intake` lane, per tenant |
 | `audit.storage.max-bytes` | core | integer 1073741824–1099511627776 | 10737418240 | platform, tier, tenant | per-tenant storage watermark (Q6) |
+| `audit.storage.intake-close-percent` | core | integer 10–100 | 50 | platform, tier, tenant | stored bytes, as a percent of `audit.storage.max-bytes`, at which `intake` closes |
 | `audit.capacity.refresh-ms` | core, read by kn-identity | integer 100–60000 | 1000 | platform | how often the pending pass runs; the closer's longest sleep |
 | `audit.pending.republish-seconds` | core, read by kn-identity | integer 60–86400 | 600 | platform | least time between a pending record's publication attempts |
 | `audit.event.charge-bytes` | core, read by kn-identity | integer 256–65536 | 1024 | platform | charge per observation (One answer for every failure) |
@@ -952,6 +990,7 @@ approval or runtime permission is inferred.
 | C14 | Sign-in, claim-link redeem, password change and forced change pass per-tenant, per-address in-flight admission before any SQL; a refusal is the existing `503`. A refused redeem now answers at the failure floor. `tenant-in-flight / address-in-flight` addresses, two as seeded, fill a tenant's count, and that refuses all four paths. Replaceable by slice 18. | yes | No limiter exists; without one, anonymous traffic spends audit capacity (Pre-authentication admission) |
 | C15 | Capacity is per tenant, in lanes; actions on someone else, and refresh-token reuse, keep a lane that sign-in floods, self-service and edge traffic do not draw on (a live session can still reach it by replaying spent tokens, Accepted residuals), and a tenant at its storage watermark answers 503. | yes | A flood at one tenant must not spend another's lanes; revoking an attacker must outlast the attack; a full disk fails every write |
 | C16 | The signed assertion carries the client address (`cip`); audit reads it from there. | no | `X-Forwarded-For` is outside the signature |
+| C17 | A deactivated user's failed sign-in records `unknown-login` with `user` null, so `filter[user][eq]` misses it and `filter[actorLogin][eq]=<login>` finds it. | no | Core's `ACTIVE` lookup is the only status gate on the password path; widening it to name the account would remove that gate. Narrowed from the first draft's `inactive-user` |
 
 ## 4. Not ported
 
@@ -971,7 +1010,8 @@ approval or runtime permission is inferred.
 Craig chose the recommendation for each of Q1–Q5 on 2026-11-05. For Q5 that is the fail-503
 choice: an audited action commits nothing while its audit capacity or storage is unavailable. The
 2026-11-05 review revision keeps all five; it narrows Q4 under flood (below) and changes how Q5 is
-built, not what it answers. Craig chose Q6's recommendation on 2026-11-06.
+built, not what it answers. Craig chose Q6's recommendation on 2026-11-06; the fifth review then
+added a fact that choice did not have, so Q6 awaits his reconfirmation (below).
 
 Craig reaffirmed Q5 on 2026-11-06, after the fourth review, with its costs stated. Two addresses
 can fill a tenant's in-flight count on a process, which refuses sign-in, password change and forced
@@ -1010,7 +1050,7 @@ operator. Whether the failure floor holds at p99 is unmeasured.
   audit product with visible gaps, requiring a separately reviewed revision of the durability/
   atomicity promises and tests. Finite storage cannot guarantee both uninterrupted actions and
   lossless audit under an unbounded outage. No implementation may silently choose that alternative.
-- **Q6. What happens to a tenant at its audit storage watermark before Phase 3?** Phase 2 has no
+- **Q6 (reconfirmation pending). What happens to a tenant at its audit storage watermark before Phase 3?** Phase 2 has no
   retention sweep and no receipt GC, so `audit.storage.max-bytes` is a hard stop: every audited
   ordinary action of that tenant, sign-in included, answers 503 until an operator raises the value.
   Q5 already says the action fails; what it does not say is that recovery is manual, or how much room
@@ -1018,7 +1058,11 @@ operator. Whether the failure floor holds at p99 is unmeasured.
   tenant (settable per tier and tenant, about 10 million rows) and an alert at 80 %. Today's whole log
   is 54,616 rows across 23 tenants, though it records less than this one will. Alternatives: bring the retention
   sweep forward from Phase 3, or make the watermark alert-only and accept disk-full as the stop, which
-  takes every tenant down together. **Decided (Craig, 2026-11-06):** the recommendation.
+  takes every tenant down together. **Craig chose the recommendation on 2026-11-06.** The fifth review
+  then showed the watermark is not only organic growth: one signed-in member can reach it (Accepted
+  residuals), and recovery stays manual. Edge traffic can no longer do so, since `intake` closes at half
+  the watermark. Craig's reconfirmation is pending with that fact stated; a per-member audited-write
+  limit is a further alternative.
 
 ### Design calls (recommended; the reviewer may overturn)
 
@@ -1123,7 +1167,7 @@ Black-box cases are Kelta Next cases tagged `forSlice('p2/11')`.
 | R4 | `audit-events.spec.ts › another tenant cannot read the tenant's events` | Kelta Next suite |
 | C8 | `audit-events.spec.ts › a platform-admin grant is in the platform log, and only platform admins read it` (also `platform-admin.revoked`) | Kelta Next suite |
 | C8 | `audit-events.spec.ts › a tenant create and status change are in the platform log` (`tenant.created`, `tenant.status-changed`); kn-identity-admin `bootstrap::tests::first_tenant_records_tenant_created_and_the_grant` | Kelta Next suite; kn-identity integration |
-| C11 | `audit-events.spec.ts › a platform admin acting in another tenant is named only in the platform log`; kn-core `audit_writer::it::paired_row_survives_a_crash_between_the_two_writes`, `::platform_actor_header_on_another_actor_is_dead_lettered` | Kelta Next suite; kn-core integration |
+| C11 | `audit-events.spec.ts › a platform admin acting in another tenant is named only in the platform log`; kn-core `audit_writer::it::paired_row_survives_a_crash_between_the_two_writes`, `::platform_actor_header_on_another_actor_is_dead_lettered`, `::platform_admin_without_the_header_is_dead_lettered`, `::missing_producer_or_schema_version_is_dead_lettered` | Kelta Next suite; kn-core integration |
 | C14, C15 | `audit-events.spec.ts › a sign-in flood on one tenant leaves another tenant able to sign in` (one address: it reaches the address count only; the tenant count and the hashing queue are the C14 integration tests) | Kelta Next suite |
 | R1 | `acceptance/ui/tests/admin/security-audit.spec.ts › an admin reviews the security audit log` | Kelta Next suite |
 | R2 | `acceptance/ui/tests/admin/security-audit.spec.ts › sign-in history lists only sign-ins` | Kelta Next suite |
@@ -1132,17 +1176,17 @@ Black-box cases are Kelta Next cases tagged `forSlice('p2/11')`.
 | C4 | `audit_writer::it::duplicate_event_is_stored_once`; `::unknown_type_is_dead_lettered`; `::non_audit_type_is_dead_lettered`; `::tenant_mismatch_is_dead_lettered`; `::every_discard_verdict_is_dead_lettered`; `::platform_event_goes_to_the_platform_table`; `::producer_not_in_the_entry_is_dead_lettered` | kn-core integration |
 | R6 | kn-identity `audit::it::sign_out_records_session_ended`; `::refresh_reuse_records_and_revokes_in_one_transaction`; `::forced_and_bootstrap_password_changes_are_recorded`; `::claim_link_revoke_records_each_reason`; `::refused_redeem_records_each_reason`; kn-identity-admin `bootstrap::tests::reset_admin_credential_records_credential_reset` | kn-identity integration |
 | C13, Q5 | `audit::it::capacity_unavailable_before_lookup_has_uniform_503`; `::audit_persistence_failure_rolls_back_action`; `::edge_report_loss_preserves_original_denial` | Required Core/Identity/Edge fault tests, unimplemented/unrun |
-| C14 | kn-identity `audit::admission::tests::refuses_before_any_sql_or_core_call`, `::a_permit_lasts_through_the_floor_and_the_detached_write`, `::address_cannot_take_the_tenant_count`, `::ipv6_counts_by_its_64`, `::no_cip_shares_one_key`, `::keys_on_the_signed_address`; `audit::it::many_addresses_at_one_tenant_leave_hash_slots_for_another` (many `cip` values, a full tenant count, the seeded queue); `::eight_flooded_tenants_fill_the_queue_as_stated`; `::redeem_shares_the_admission`; `::refused_redeem_holds_the_floor_and_checks_the_lane` (malformed, unknown, expired, revoked, redeemed, policy); `::change_paths_take_the_tenant_count` | unit, integration |
+| C14 | kn-identity `audit::admission::tests::refuses_before_any_sql_or_core_call`, `::a_permit_lasts_through_the_floor_and_the_detached_write`, `::a_disconnect_keeps_the_permit_through_the_floor` (redeem and sign-in), `::address_cannot_take_the_tenant_count`, `::ipv6_counts_by_its_64`, `::no_cip_shares_one_key`, `::keys_on_the_signed_address`; `audit::it::many_addresses_at_one_tenant_leave_hash_slots_for_another` (many `cip` values, a full tenant count, the seeded queue); `::eight_flooded_tenants_fill_the_queue_as_stated`; `::redeem_shares_the_admission`; `::refused_redeem_holds_the_floor_and_checks_the_lane` (malformed, unknown, expired, revoked, redeemed, policy); `::change_paths_take_the_tenant_count` | unit, integration |
 | C15 | kn-core and kn-identity `audit::capacity::tests::tenants_do_not_share_a_lane`, `::lane_level_counts_pending_and_open_windows`, `::tenant_with_no_view_is_open`, `::platform_events_have_no_lane`; `audit::capacity::it::pass_runs_in_one_tenant_tx_each` | unit, integration |
-| C15 (containment) | kn-identity `audit::it::reuse_revokes_while_ordinary_is_closed`, `::reuse_answers_503_and_keeps_the_grant_when_the_lane_is_full`, `::spent_token_retries_the_revoke_after_a_503`, `::replayed_logout_hint_emits_no_session_ended`, `::self_service_events_draw_on_ordinary`, `::refresh_passes_with_ordinary_closed`; kn-core `audit::it::admin_revoke_and_deactivation_pass_while_ordinary_is_closed`, `::self_revoke_loop_cannot_reach_containment`, `::platform_admin_acts_with_ordinary_closed`; `audit::capacity::tests::only_reuse_is_anonymous_in_containment` | integration, unit |
-| C15 (storage) | kn-core `audit_writer::it::usage_counts_rows_receipts_and_keys_in_the_insert_transaction`; `audit::it::watermark_closes_ordinary_and_intake_then_raising_it_reopens`; `::containment_passes_the_watermark_by_its_margin`; kn-identity `audit::it::empty_lookup_reopens_lanes_after_the_limit_is_raised`, `::containment_closes_only_past_the_margin` | integration |
-| C6, M2 | kn-core `audit::intake::it::closed_intake_lane_drops_counts_and_answers_204`, `::intake_never_charges_ordinary`; kn-edge `audit::coalesce::tests::rotating_user_agent_opens_no_window` | integration, unit |
+| C15 (containment) | kn-identity `audit::it::reuse_revokes_while_ordinary_is_closed`, `::reuse_answers_503_and_keeps_the_grant_when_the_lane_is_full`, `::spent_token_retries_the_revoke_after_a_503`, `::refused_containment_logs_and_counts`, `::replayed_logout_hint_emits_no_session_ended`, `::self_service_events_draw_on_ordinary`, `::refresh_passes_with_ordinary_closed`; kn-core `audit::it::admin_revoke_and_deactivation_pass_while_ordinary_is_closed`, `::self_revoke_loop_cannot_reach_containment`, `::platform_admin_acts_with_ordinary_closed`; `audit::capacity::tests::only_reuse_is_anonymous_in_containment` | integration, unit |
+| C15 (storage) | kn-core `audit_writer::it::usage_counts_rows_receipts_and_keys_in_the_insert_transaction`; `audit::it::watermark_closes_ordinary_then_raising_it_reopens`; `::intake_closes_at_its_percent_and_ordinary_stays_open`; `::containment_passes_the_watermark_by_its_margin`; kn-identity `audit::it::empty_lookup_reopens_lanes_after_the_limit_is_raised`, `::containment_closes_only_past_the_margin` | integration |
+| C6, M2 | kn-core `audit::intake::it::closed_intake_lane_drops_counts_and_answers_204`, `::summary_without_an_accepted_first_is_labelled_incomplete`, `::intake_never_charges_ordinary`; kn-edge `audit::coalesce::tests::rotating_user_agent_opens_no_window` | integration, unit |
 | B2 | kn-identity `audit::it::revocation_marker_is_published_with_kn_audit_full`; kn-core `audit::it::config_and_inval_are_published_with_kn_audit_full`; `audit::it::no_audit_row_reaches_the_ordinary_outbox`; kn-outbox `it::commit_wakes_both_relays`; kn-identity `audit::tests::publish_subjects_cover_exactly_its_entries` | integration, unit |
-| Pending pass | kn-core and kn-identity `audit::pending::it::pass_loops_tenants_one_tx_each`, `::concurrent_passes_enqueue_one_attempt`, `::republishes_nothing_while_a_queue_head_is_old` (tenant and platform tables), `::failed_probe_skips_republication`, `::pending_row_is_deleted_only_on_stored`; `audit::coalesce::it::closer_counts_a_repeat_after_the_deadline`, `::closed_lane_does_not_strand_a_window`; kn-core `audit::pending::it::platform_records_are_looked_up_and_republished`, `audit::receipts::it::stored_only_for_a_matching_digest`, `::lookup_writes_nothing`, `::batch_limits_are_enforced`, `::answer_carries_both_storage_states` | integration |
+| Pending pass | kn-core and kn-identity `audit::pending::it::pass_loops_tenants_one_tx_each`, `::concurrent_passes_enqueue_one_attempt`, `::republishes_nothing_while_a_queue_head_is_old` (tenant and platform tables), `::failed_probe_skips_republication`, `::pending_row_is_deleted_only_on_stored`, `::republish_after_a_producer_upgrade_keeps_the_digest`, `::no_transaction_is_held_across_the_receipt_lookup`; `audit::coalesce::it::closer_counts_a_repeat_after_the_deadline`, `::closed_lane_does_not_strand_a_window`; kn-core `audit::pending::it::platform_records_are_looked_up_and_republished`, `audit::receipts::it::stored_only_for_a_matching_digest`, `::lookup_writes_nothing`, `::batch_limits_are_enforced`, `::answer_carries_both_storage_states` | integration |
 | C12 | `kn_nats::work::it::*` (spec p1/05 R16, R17, C18: redelivery, nak delay, handler timeout, last delivery dead-letters and acks, durable keeps its position) | kn-sdk-rust integration |
 | C7 | kn-identity `audit::coalesce::it::first_at_once_repeats_at_window_end`, `::wrong_password_never_coalesced`, `::concurrent_first_attempts_make_one_window`, `::rollback_leaves_no_window_or_count`, `::repeats_survive_a_restart`, `::closer_loops_tenants_one_tx_each`, `::past_the_cap_attempts_join_the_aggregate`, `::aggregate_events_hold_no_identity`; kn-edge `audit::coalesce::tests::*` | integration, unit |
-| Equal answers | kn-identity `audit::it::failed_outcome_write_answers_503_for_every_outcome` (fault injection at the commit of known, first, coalesced and aggregate outcomes; a lane closing during hashing; slow and failing Core); `::core_error_answers_alike_for_known_and_unknown`; `::unknown_login_answers_401_against_real_core`; `::unfinished_write_answers_503_at_the_floor_and_still_counts`; `::detached_write_is_joined_at_shutdown`; `::backlog_charge_is_held_until_stored_for_every_outcome`; `::change_and_forced_paths_never_emit_sign_in_failed` | kn-identity integration |
-| Equal timing | kn-identity `it::failure_timing_is_equal` extended: every kind's p99 work under `identity.sign-in.min-failure-ms` and trimmed means within 10 ms, over first, coalesced and aggregate outcomes, under SQL contention, slow Core, a pool of one, a closing lane, a lookup that finds or misses and a full tenant count on the aggregate row | kn-identity integration |
+| Equal answers | kn-identity `audit::it::failed_outcome_write_answers_503_for_every_outcome` (fault injection at the commit of known, first, coalesced and aggregate outcomes; a lane closing during hashing; slow and failing Core); `::core_error_answers_alike_for_known_and_unknown`; `::unknown_login_answers_401_against_real_core`; `::unfinished_write_answers_503_at_the_floor_and_still_counts`; `::detached_write_is_joined_at_shutdown`; `::backlog_charge_is_held_until_stored_for_every_outcome`; `::change_and_forced_paths_never_emit_sign_in_failed`; `::inactive_user_with_the_right_password_does_not_sign_in_and_records_unknown_login`; `::fence_reclassifies_each_outcome` (locked, inactive, deleted, stale); `::fence_replan_retries_within_the_deadline`; `::redeem_failed_names_each_link_state` | kn-identity integration |
+| Equal timing | kn-identity `it::failure_timing_is_equal` extended: every kind's p99 work under `identity.sign-in.min-failure-ms` and trimmed means within 10 ms, and each kind's `503` rate within one percentage point, over first, coalesced and aggregate outcomes, under SQL contention, slow Core, a pool of one, a closing lane, a lookup that finds or misses and a full tenant count on the aggregate row | kn-identity integration |
 | D2 | kn-edge `audit::reporter::tests::flushes_on_interval_and_batch_max`, `::retries_once_then_drops_and_counts`, `::buffer_full_drops_and_counts`, `::flushes_on_shutdown`; kn-core `audit::intake::it::refuses_type_without_edge_producer`, `::skips_unknown_tenant`, `::retried_batch_stores_once`, `::refuses_an_item_the_edge_cannot_observe` | unit, integration |
 | R7 | kn-identity: no sign-in-success event for PAT/service-principal API access (`audit::tests::service_api_token_has_no_sign_in_succeeded_event`); actual failed credential attempts remain auditable; the edge reports no `access.denied` for an anonymous refusal (`audit::tests::anonymous_refusal_not_reported`) | unit |
 | R8 | kn-edge `audit::reporter::tests::core_down_never_delays_the_answer` | unit |
@@ -1216,8 +1260,9 @@ No fault result is claimed by typecheck/discovery.
   `event_dead_letter`, `platform_event_dead_letter`); `kn events dead`; the pending pass and the audit
   relay.
 - **kn-identity**: its migration (`identity.audit_pending`, `identity.audit_window`, the schema
-  `identity_audit_queue`); `PreAuthAdmission` and `LocalAdmission`; the outcome write in
-  `check_credential` and its callers; `session.ended` only when `end()` ended something; the window
+  `identity_audit_queue`); `audit.` in `settings.rs` `PREFIXES`; `PreAuthAdmission` and `LocalAdmission`
+  with the attempt task; the outcome write in `check_credential` and its callers, with the `Replan`
+  loop; the failed-link read; `session.ended` only when `end()` ended something; the window
   closer, pending pass and audit relay.
 - **kn-edge**: the reporter, its windows, and `cip` in `Claims`.
 - **kn-sdk-rust**: `kn-audit`; `kn_nats::work`, which does not exist yet; a kn-outbox commit that wakes
