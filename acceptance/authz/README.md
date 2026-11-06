@@ -39,7 +39,6 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 | `OIDC_ISSUER_BASE` | the stack's `KELTA_AUTH_ISSUER_URI`, as this runner reaches it. The cases that sign in a user skip without it |
 | `KN_PHASE`, `KN_SLICES` | what the stack has built (above) |
 | `SETTLE_MS` | how long a grant change may take to reach every replica (default 5000) |
-
 | File | Spec rows (§6) |
 |---|---|
 | `tests/profiles.spec.ts` | R1, R2, R6, R7, R8, R13, R18, C5, C15 |
@@ -59,6 +58,7 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 | `tests/record-authorization.spec.ts` | `core.authz.record-authz` |
 | `tests/runtime-faults.spec.ts` | `core.authz.record-authz`, `core.events.record-change-events` |
 | `tests/field-security.spec.ts` | `core.authz.field-level-security` |
+| `tests/field-protection.spec.ts` | `core.authz.field-encryption` |
 
 P2.24's field-security cases are draft contracts, not runtime evidence. They hold fixtures
 A1–A26 of `specs/p2/24-field-security-contract.md` §10: projection, atomic refusal, query

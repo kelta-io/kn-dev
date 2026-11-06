@@ -449,7 +449,7 @@ rows carry the revocation.
 
 One line at INFO per event, with the action, token id, tenant id, owner id, actor tenant and user
 id, and for a revoke the reason (`self`, `admin`, `user-inactive`): `pat.created`, `pat.revoked`.
-Slice 11 turns them into audit events of the `event-types` catalog (Follow-ups).
+Slice 11 added the audit events `pat.created` and `pat.revoked` beside them (done, spec p2/11).
 
 ## 2. Behavior to keep
 

@@ -2,6 +2,8 @@
 
 > **Delivery update (2026-11-02):** Implementation merged, including kn-core#49 manifest route; the distribution includes the setup MFE stack. Full Phase 2 gate remains.
 >
+> **Amended by [p2/41](41-admin-as-views.md) (2026-11-06):** the boundary stays and the bundle stays, but a setup screen is a view: the bundle holds blocks, actions and the chrome's host, not pages. This text says what is built today and what 41 changes.
+>
 > **Status:** Implementation merged (2026-11-02); manifest route blocker resolved by kn-core#49. Full Phase 2 gate remains. (security: kn-shell `src/boot/**`, `index.html`, `nginx.conf`, `package.json`, `pnpm-lock.yaml`; kn-edge's response headers)
 > **Repos:** kn-shell (the pnpm workspace, the `setup` bundle, `@kn/shell-api`, `@kn/mfe-vite`, the
 > loader, the import map, the build checks); kn-core (`GET /api/ui/manifest`, the setup hub's key);
@@ -51,7 +53,8 @@ today). Two gaps remain:
 
 Phase 2 adds most of the platform's admin UI: the generated editors, the profile editor, the
 component catalog, the menu and theme editors, Routes & Navigation, the view builder and the
-packages page. This slice makes the boundary structural before they land.
+packages page. This slice makes the boundary structural before they land. Each of those is a
+seeded view of blocks (spec p2/41), and the blocks are what this boundary keeps out of the entry.
 
 Gate suites moved: none of Phase 1's. Every Phase 1 `acceptance/ui/` setup case must keep passing
 through the bundle. Two cases change their expectation when this slice is built: the member
@@ -128,7 +131,7 @@ case of `auth/unauthorized.spec.ts` (C3) and the `script-src` and inline-script 
 | the `app` and `none` chromes; the chrome parts `Brand`, `Main`, `SkipLinks`, `UserMenu`, `WorkspaceSwitcher` | `src/chrome/SetupChrome.tsx`: the `setup` chrome (D6) |
 | end-user pages: `shell.app-home`, `shell.access-denied`, `shell.change-password` and slice 01's `shell.api-tokens` (`src/account/`), the status pages | `src/setup/shortcuts.ts`: the hub's pinned and recent entries; the visit is recorded by the setup chrome, not by the router |
 | `@kn/ui`, `@kn/blocks` (`kn.record-list`, `kn.record-detail`, `kn.record-form`), `@kn/sdk` | the setup messages (`shell.setup.*`, the wizard's, the field dialog's, the sign-in link's), registered through `@kn/shell-api` |
-| theme, i18n runtime, the realtime provider (slice 02), and later the view runtime (29) | every setup page and admin action a later slice adds |
+| theme, i18n runtime, the realtime provider (slice 02), and later the view runtime (29) | every setup block and admin action a later slice adds (a setup screen is a view of them, spec p2/41) |
 
 Setup routes whose target is a `kn.record-*` block keep that block from the shell, since end users
 use the same blocks. Those routes still load the bundle, because their chrome is `setup`.
@@ -195,7 +198,7 @@ in kn-protocol:
   (from the bundler's output metadata). A range is `^x.y`, `^x.y.z` or an exact `x.y.z`, with
   semver caret rules (`^0.1` is `>=0.1.0 <0.2.0`). The loader compares ranges itself, with no
   semver library.
-- `exposes`: each key, its kind (`page`, `chrome` or `action`), the file and export, and
+- `exposes`: each key, its kind (`page`, `chrome` or `action`; spec p2/41 removes `page` and adds `block`), the file and export, and
   `imports`, the static closure of chunks that file loads. Keys are global. Page and action keys
   are page-component keys (`core.…`). Chrome keys are `ui-routes.chrome` values (`setup`).
 - `files`: every file of the bundle with its SHA-256 in SRI form, paths relative to the manifest.
@@ -508,8 +511,9 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
 
 ### What other slices get from this one
 
-- **Every setup page after this slice is bundle code.** These go under `mfe/setup/` and expose
-  their keys:
+- **Every setup block and action after this slice is bundle code.** A screen is a seeded view of
+  them, never a page (spec p2/41). They go under `mfe/setup/` and expose their keys. The merged
+  slices below built pages, which 41 turns into blocks:
   - slice 01: the user page's action `core.users.api-tokens`. Its self-service page
     `shell.api-tokens` (`/account/tokens`, `app` chrome) is end-user code and stays in the shell,
     in `src/account/` next to the change-password page;
@@ -522,7 +526,7 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
     editor), 23 (the theme editor), 33, 35, 36 and 37.
 - **The UI parts of 01 and 04 depend on this slice** (README). A setup page of another slice
   that lands before this one goes to `src/core/`, which this slice moves. `src/core/` holds only
-  setup code.
+  setup code. Spec p2/41 lists which block each page becomes.
 - **The server halves** of those slices do not wait for this slice.
 - **Slice 09** adds the catalog part to `GET /api/ui/manifest`; 22, 23 and 33 add theirs.
 - **Phase 4** feeds module bundles (manifest URL plus pinned hash from the catalog) to the same
@@ -546,7 +550,7 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C1 | The setup UI (pages, the `setup` chrome, the sign-in-link action, the hub shortcuts, the setup messages) is a separate bundle, loaded only when a route of the caller's table needs it. A user who may open no setup route never requests a file under `/ui/setup/`. | yes: requests, JS bytes | Craig's requirement (2026-11-02). Today's Kelta lazy-loads admin pages but loads every module UI bundle for every signed-in user (`UI/context/PluginContext.tsx:432-448`). |
+| C1 | The setup UI (its code: pages until spec p2/41 makes them blocks, the `setup` chrome, the sign-in-link action, the hub shortcuts; p2/41 moves the setup messages to rows) is a separate bundle, loaded only when a route of the caller's table needs it. A user who may open no setup route never requests a file under `/ui/setup/`. | yes: requests, JS bytes | Craig's requirement (2026-11-02). Today's Kelta lazy-loads admin pages but loads every module UI bundle for every signed-in user (`UI/context/PluginContext.tsx:432-448`). |
 | C2 | `GET /api/ui/manifest` returns only the routes the caller may open, and the setup categories they name. Boot step 6 reads it instead of `GET /api/ui-routes` and `GET /api/ui-setup-categories`. | yes: a new endpoint; the generic reads stay | The setup routes, their chrome and their keys never reach a member's table, so nothing can trigger a setup load (spec p1/11 Q8 planned this endpoint for Phase 2). |
 | C3 | A path the caller may not open shows the not-found page, "Page not found" with the description "The address is wrong, or you do not have access to this page.". The URL stays. Phase 1 showed access denied in place (spec p1/11 R4, C6). `/unauthorized` stays. | yes | The shell cannot know a route it was not sent (C2), and the wording is true for both cases. Product question Q1. |
 | C4 | `index.html` has one inline script, the import map, and the `shell` CSP's `script-src` is `'self'` plus its SHA-256. | yes: headers, HTML | Import-map loading moves from Phase 4 to Phase 2 (ROADMAP UI §5, spec p1/11 "Phase 4 adds the import map's hash"). |
@@ -611,7 +615,8 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
     checks between kn-core's seed and kn-shell's build, for data that changes only with a
     kn-shell release.
 - **D6. The `setup` chrome is bundle code.** Only setup routes use it, and a member never renders
-  it. The chrome parts it reuses come through `@kn/shell-api`.
+  it. The chrome parts it reuses come through `@kn/shell-api`. Spec p2/41 keeps the expose as a
+  host and moves the arrangement to the view `core.chrome.setup`.
 - **D7. Integrity.**
   - The bundle manifest is pinned by the hash in the bundle map, and each bundle file by SRI on
     `modulepreload`.
@@ -720,7 +725,7 @@ kn-core vendors the two `system-modules` files (`scripts/vendor-system-modules.s
 
 - **kn-shell.**
   - `CLAUDE.md`: the workspace map (`mfe/setup/`, `packages/shell-api/`, `packages/mfe-vite/`),
-    the split rule ("a setup page is bundle code"), the build checks and the new security paths.
+    the split rule ("setup code is bundle code; a setup screen is a view of it", spec p2/41), the build checks and the new security paths.
   - `.claude/docs/`: a page on bundles and the loader.
 - **kn-core.** `docs/ui-routes.md`: the manifest endpoint, the renamed key and the vendored route.
 - **kn-edge.** `CLAUDE.md` or docs: `{scriptHashes}` and the response strip.

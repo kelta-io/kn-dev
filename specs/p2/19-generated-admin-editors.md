@@ -15,9 +15,11 @@ not this Next implementation.
 Build reusable, information-dense administration experiences from08's generated schemas:
 config lists/forms, provenance, version history/diff/revert, a cross-collection setup audit
 trail, schema-driven settings with quota usage, dependency-graph data dictionary, generated
-setup navigation per config type and platform-admin tenant management. All setup pages live
-in `kn-shell/mfe/setup/`; shared controls live in the SDK rather than copied per page.
-Depends on08,09,09a, existing settings/quotas and tenant APIs. It does not implement menu
+setup navigation per config type and platform-admin tenant management. Every screen is a block
+on a seeded view of area `setup` (spec p2/41, which replaces "setup pages" here): blocks live in
+`kn-shell/mfe/setup/`, and shared controls live in the SDK rather than copied per page.
+Depends on08,09,09a, existing settings/quotas and tenant APIs; its seeded screens also need29,
+its server half and blocks do not. It does not implement menu
 editing22, route mutation33, security audit11, user-record history30 or config apply31.
 
 Reference paths below use `UI/` = `kelta-ui/app/src/pages/`, `W/` =
@@ -38,7 +40,7 @@ Reference paths below use `UI/` = `kelta-ui/app/src/pages/`, `W/` =
 | R9 | Settings are discovered from setting definitions and rendered by their value schemas, groups, units, documentation and scope/exposure metadata. Show effective value and source separately from this scope's override. Removing an override reveals inherited/default value, rather than storing that inherited value. | p1/04 scope resolution; UI/MapSettingsPage and specialized settings pages. |
 | R10 | Quota settings show actual usage, effective limit and source/tier. Unlimited, zero, unknown/unavailable usage and exceeded limits are distinct states. Do not invent a percentage for unlimited/unknown limits or turn an unavailable usage service into zero. Use06's APIs and permissions. | UI/GovernorLimitsPage; approved06. |
 | R11 | A data dictionary lists schema/field metadata and lets the user inspect direct/transitive dependencies and dependants from08's graph. Read-only diagrams/lists use natural-key identities and show missing/deferred references; deletion impact remains server-authoritative. |08 graph and impact APIs; Phase 2 row19. |
-| R12 | Generate stable setup route/category metadata for each config type. Keep system-owned setup routes immutable and permission-filtered; registering the routes does not lift33's general route-write restriction. Deep links survive reload. |09a setup bundle and Phase 2 row19; p1/11 setup routing. |
+| R12 | Generate stable setup route/category metadata for each config type. Routes are ordinary permission-filtered package rows, writable under33 and recoverable under41; each targets the one seeded view `core.config-editor` with a literal `configType`. Deep links survive reload. |09a setup bundle, Phase 2 row19, p2/41 C3 and C11; p1/11 setup routing. |
 | R13 | Platform administrators can list/create/edit tenants and invoke existing lifecycle operations, with explicit confirmation for disruptive transitions and actual server status/errors. Tenant managers cannot enumerate another tenant or gain platform privileges via this page. Do not add tenant deletion or duplicate bootstrap-token/credential protocols. | UI/TenantsPage; existing p1/06 tenant management;17 owns first-admin invitations. |
 | R14 | Shared forms/tables support keyboard navigation, labelled inputs and inline errors, visible focus, usable contrast and compact controls. Unsaved-change navigation is guarded; successful saves refresh shared query data. Long lists remain paginated and UI bundle loading stays within existing entry budgets. | User's full-time enterprise-work requirement;09a bundle contract. |
 
@@ -48,7 +50,7 @@ Reference paths below use `UI/` = `kelta-ui/app/src/pages/`, `W/` =
 |---|---|---|---|
 | C1 | Replace a separate best-effort setup_audit_trail writer with a read projection of transactional metadata history. | yes | Explicit inventory/Phase 2 decision; avoids holes and duplicate attribution. |
 | C2 | Replace fixed Map/governor and per-config page schemas with generated, grouped settings and config editors. Specialized controls compose shared descriptors when needed. | yes | Runtime metadata remains the single source; improvements cascade across modules. |
-| C3 | Setup code is loaded from the setup MFE; the shell entry does not import administrator pages. | deployment |09a boundary and entry budget. |
+| C3 | Setup blocks are loaded from the setup MFE; the shell entry does not import them. A screen is a seeded view of those blocks. | deployment |09a boundary and entry budget; p2/41. |
 | C4 | Use Next JSON:API, typed SDK transport, current permission checks and optimistic concurrency; do not copy reference endpoint shapes or permissive error-or-empty tests. | yes | Existing approved contracts; stale updates and invisible failures are unacceptable. |
 
 ## 4. Not ported
@@ -236,7 +238,7 @@ Types/discovery are tooling evidence; none was run against a deployed19 runtime.
 | R9 | API stored override delete reveals inheritance; UI effective source/actual allowed scopes | S10 current protected/platform/tier/other-tenant/scope checks |
 | R10 | UI actual registered quota with controlled finite/zero/unlimited/exceeded/unavailable read responses | S10 actual backend usage/limit authority; UI faults are NOT backend quota proof |
 | R11 | UI real graph dictionary dependency/dependant navigation | S02/S11 current graph authorization, missing/deferred edges and delete guards |
-| R12 | original generated deep links and dictionary reload | S11 current manifest per-type admission/system route immutability |
+| R12 | original generated deep links and dictionary reload | S11 current manifest per-type admission; a generated route reads its literal param (p2/41) |
 | R13 | UI supported tenant status confirmation cancel sends no mutation | S10/S12 actual authorized status/create/edit and denied tenant manager, existing17 receipt handling only |
 | R14 | UI keyboard associated errors/unsaved Stay; conflict retains draft | S12 actual accessibility contrast/touch/focus/pagination and09a bundle build budgets |
 

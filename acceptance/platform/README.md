@@ -87,6 +87,7 @@ no cases, so they have no row.
 | Test | Inventory rows |
 |---|---|
 | `tests/record-events.spec.ts` | `core.events.record-change-events` |
+| `tests/field-protection-events.spec.ts` | `core.authz.field-encryption`, `core.authz.server-only-fields` |
 | `tests/lost-event.spec.ts` | `core.events.record-change-events` |
 | `tests/streams.spec.ts` | `core.events.record-change-events`, `core.events.config-broadcast`, `core.events.subscription-infra` |
 | `tests/config-events.spec.ts` | `core.events.config-broadcast` |
@@ -321,7 +322,6 @@ same rows in-process.
 | File | Kind | Spec rows (§6) |
 |---|---|---|
 | `provisioning.sh` | bash + curl + jq + psql, sources `lib.sh` | R3, R4, C1, C7, C8, C17, C26 |
-
 | Case | Rows | Also waits |
 |---|---|---|
 | `a created tenant is ACTIVE with its data schema name` | R3, C7 | |
@@ -368,7 +368,6 @@ and reconcile tests check the same rules in-process (slice 07's build, kelta-io/
 |---|---|---|
 | `user-tables.sh` | bash + curl + jq + psql, sources `lib.sh` | R14, R16, R17, C1, C3–C6, C17 (Storage contract) |
 | `reconcile.sh` | bash + curl + jq + psql + `MIGRATE_CMD`, sources `lib.sh` | R24, R25, C21 (Reconcile contract) |
-
 | Case | Rows |
 |---|---|
 | `user-tables.sh › data schema is t_ and the tenant id` | C3 |
@@ -711,7 +710,6 @@ sender, the homelab front (kn-dev spec p1/12 §4); kn-edge's framing tests cover
 | File | Kind | Spec rows (§6) |
 |---|---|---|
 | `edge-lifecycle.sh` | bash + curl + docker compose | R18, R20, C19, C20 |
-
 | Case | Rows | Group (`CASES`) and stack |
 |---|---|---|
 | `readiness stays 503 while core is down at start` | R18, R20, C19 | `lifecycle`: a split stack (kn-edge, kn-core and NATS as separate services) |

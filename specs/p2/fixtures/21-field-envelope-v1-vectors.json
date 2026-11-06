@@ -1,0 +1,468 @@
+{
+ "_synthetic": "All keys, nonces, ids and values here are synthetic public test material. A production nonce is never fixed.",
+ "spec": "specs/p2/21-field-protection.md",
+ "format": "'KF'||u8(1)||kid8||nonce12||ciphertext||tag16",
+ "keyDerivation": {
+  "hash": "SHA-256",
+  "ikm": "decoded 32-byte master",
+  "salt": "kn-core/field-protection/v1",
+  "info": "'aes-256-gcm'||00||tenantUUID16",
+  "length": 32
+ },
+ "keyId": {
+  "hash": "SHA-256",
+  "ikm": "decoded 32-byte master",
+  "salt": "kn-core/field-protection/key-id/v1",
+  "info": "key-id",
+  "length": 8
+ },
+ "storageTags": {
+  "string": 1,
+  "text": 2,
+  "integer": 3,
+  "float": 4,
+  "boolean": 5,
+  "decimal": 6,
+  "date": 7,
+  "datetime": 8,
+  "json": 9
+ },
+ "masters": {
+  "A": {
+   "keyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "kidHex": "43044e7feab55fe7"
+  },
+  "B": {
+   "keyHex": "d264d6365a2c8865cd1a0310177d8215cf4b132d25b19291ce26652c1bbcfd76",
+   "kidHex": "119176acef5c8344"
+  }
+ },
+ "derived": {
+  "tenantKeyHexForMasterAAndContextTenant": "d528f71fd26411a7344b2bddc5db5e298d749f1a1bfe142d544c7cab3cd9e357",
+  "tenantKeyHexForMasterAAndOtherTenant": "a9eaf430305cd3f5cab6bbe9eb557fcceab04dfb41e8418acdfcd15b8faa2e50"
+ },
+ "context": {
+  "tenant": "018f0000-0000-7000-8000-00000000000a",
+  "collection": "018f0000-0000-7000-8000-0000000000c1",
+  "record": "018f0000-0000-7000-8000-0000000000d1",
+  "field": "018f0000-0000-7000-8000-0000000000f1"
+ },
+ "ring": "A",
+ "positive": [
+  {
+   "name": "string-ascii",
+   "storage": "string",
+   "part": "",
+   "value": "+31 6 1234 5678",
+   "plaintextHex": "2b3331203620313233342035363738",
+   "nonceHex": "1fd5effd55a2e9fe7c469866",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000101",
+   "ciphertextHex": "ea77b8f367083957fccd11f97a2b2f",
+   "tagHex": "115b695f4c74e67c24253635e31985e1",
+   "envelopeHex": "4b460143044e7feab55fe71fd5effd55a2e9fe7c469866ea77b8f367083957fccd11f97a2b2f115b695f4c74e67c24253635e31985e1"
+  },
+  {
+   "name": "string-empty",
+   "storage": "string",
+   "part": "",
+   "value": "",
+   "plaintextHex": "",
+   "nonceHex": "461b71ed07ffb760bffa6b5a",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000101",
+   "ciphertextHex": "",
+   "tagHex": "dc75437422c892a09bb19fcab8aa5074",
+   "envelopeHex": "4b460143044e7feab55fe7461b71ed07ffb760bffa6b5adc75437422c892a09bb19fcab8aa5074"
+  },
+  {
+   "name": "text-unicode",
+   "storage": "text",
+   "part": "",
+   "value": "Zoë 🔐 naïve",
+   "plaintextHex": "5a6fc3ab20f09f9490206e61c3af7665",
+   "nonceHex": "f9f41f2d72e3261bb3b5943a",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000102",
+   "ciphertextHex": "60de4a47c03119e38efb9cffbedada44",
+   "tagHex": "4e5458ef52f6d6283578d7aed4eac8bc",
+   "envelopeHex": "4b460143044e7feab55fe7f9f41f2d72e3261bb3b5943a60de4a47c03119e38efb9cffbedada444e5458ef52f6d6283578d7aed4eac8bc"
+  },
+  {
+   "name": "integer-negative",
+   "storage": "integer",
+   "part": "",
+   "value": -42,
+   "plaintextHex": "ffffffffffffffd6",
+   "nonceHex": "7024fbbe3aaf729cf3a53a75",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000103",
+   "ciphertextHex": "43fe5e8bdb7386db",
+   "tagHex": "a82bafb57ffb36739c442c51d7b254e8",
+   "envelopeHex": "4b460143044e7feab55fe77024fbbe3aaf729cf3a53a7543fe5e8bdb7386dba82bafb57ffb36739c442c51d7b254e8"
+  },
+  {
+   "name": "integer-long-max",
+   "storage": "integer",
+   "part": "",
+   "value": "9223372036854775807",
+   "plaintextHex": "7fffffffffffffff",
+   "nonceHex": "0da2bc83d9091c28b9f6fbac",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000103",
+   "ciphertextHex": "3aea7677e888246f",
+   "tagHex": "e190543f25fb1acbac542b034843efd9",
+   "envelopeHex": "4b460143044e7feab55fe70da2bc83d9091c28b9f6fbac3aea7677e888246fe190543f25fb1acbac542b034843efd9"
+  },
+  {
+   "name": "float",
+   "storage": "float",
+   "part": "",
+   "value": 1.5,
+   "plaintextHex": "3ff8000000000000",
+   "nonceHex": "53f86ecfa0a35917ef350f56",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000104",
+   "ciphertextHex": "1326da8a7af0b161",
+   "tagHex": "b51c556d9f7c9daae3e7736bbe1b939b",
+   "envelopeHex": "4b460143044e7feab55fe753f86ecfa0a35917ef350f561326da8a7af0b161b51c556d9f7c9daae3e7736bbe1b939b"
+  },
+  {
+   "name": "boolean-true",
+   "storage": "boolean",
+   "part": "",
+   "value": true,
+   "plaintextHex": "01",
+   "nonceHex": "6eac383ae22250e44b855171",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000105",
+   "ciphertextHex": "88",
+   "tagHex": "0633d846313090b6c5b5e710bb191e1d",
+   "envelopeHex": "4b460143044e7feab55fe76eac383ae22250e44b855171880633d846313090b6c5b5e710bb191e1d"
+  },
+  {
+   "name": "boolean-false",
+   "storage": "boolean",
+   "part": "",
+   "value": false,
+   "plaintextHex": "00",
+   "nonceHex": "516d6037fbc04728a2e47ac5",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000105",
+   "ciphertextHex": "78",
+   "tagHex": "2814ba2b5e349996afcfd9be3c0fe463",
+   "envelopeHex": "4b460143044e7feab55fe7516d6037fbc04728a2e47ac5782814ba2b5e349996afcfd9be3c0fe463"
+  },
+  {
+   "name": "decimal-exact",
+   "storage": "decimal",
+   "part": "",
+   "value": "12345678901234567890.12",
+   "plaintextHex": "31323334353637383930313233343536373839302e3132",
+   "nonceHex": "99579a3f10637fac5e3ad8ed",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000106",
+   "ciphertextHex": "8ac5c197bd1107af45363dbb3b46dc2ee2e3c405e11238",
+   "tagHex": "e4fefe2a98497b6d5ff98e2cf171059e",
+   "envelopeHex": "4b460143044e7feab55fe799579a3f10637fac5e3ad8ed8ac5c197bd1107af45363dbb3b46dc2ee2e3c405e11238e4fefe2a98497b6d5ff98e2cf171059e"
+  },
+  {
+   "name": "date",
+   "storage": "date",
+   "part": "",
+   "value": "2026-11-06",
+   "plaintextHex": "323032362d31312d3036",
+   "nonceHex": "9d287231cc52a4dc0643041c",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000107",
+   "ciphertextHex": "f87d5c17deee74c89537",
+   "tagHex": "74500e082c5a90d5f57a6a362e15cc98",
+   "envelopeHex": "4b460143044e7feab55fe79d287231cc52a4dc0643041cf87d5c17deee74c8953774500e082c5a90d5f57a6a362e15cc98"
+  },
+  {
+   "name": "datetime",
+   "storage": "datetime",
+   "part": "",
+   "value": "2026-11-06T12:34:56.789Z",
+   "plaintextHex": "323032362d31312d30365431323a33343a35362e3738395a",
+   "nonceHex": "9a04146a5abd007d22711fec",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000108",
+   "ciphertextHex": "0661d3d6dabac80f55efe9be2a719c7f48d09506b1b24035",
+   "tagHex": "f9c6b4abce88b7f9f64e8b0146a26777",
+   "envelopeHex": "4b460143044e7feab55fe79a04146a5abd007d22711fec0661d3d6dabac80f55efe9be2a719c7f48d09506b1b24035f9c6b4abce88b7f9f64e8b0146a26777"
+  },
+  {
+   "name": "json-object",
+   "storage": "json",
+   "part": "",
+   "value": {
+    "a": 1,
+    "b": [
+     true,
+     null,
+     "x"
+    ]
+   },
+   "plaintextHex": "7b2261223a312c2262223a5b747275652c6e756c6c2c2278225d7d",
+   "nonceHex": "3426da8db2e3758c5a5a3009",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000109",
+   "ciphertextHex": "3e52c3d453f68d7fbe4f295abaefcc1b4aab78a06bc5df9c8dfd74",
+   "tagHex": "f7e4df8b007b38562efbbcdaccf6fef8",
+   "envelopeHex": "4b460143044e7feab55fe73426da8db2e3758c5a5a30093e52c3d453f68d7fbe4f295abaefcc1b4aab78a06bc5df9c8dfd74f7e4df8b007b38562efbbcdaccf6fef8"
+  },
+  {
+   "name": "json-null",
+   "storage": "json",
+   "part": "",
+   "value": null,
+   "plaintextHex": "6e756c6c",
+   "nonceHex": "9eee40d0c3eed341790ac6bf",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f1000109",
+   "ciphertextHex": "8b3fc8da",
+   "tagHex": "183b705d1622027023bca1db2fc115a6",
+   "envelopeHex": "4b460143044e7feab55fe79eee40d0c3eed341790ac6bf8b3fc8da183b705d1622027023bca1db2fc115a6"
+  },
+  {
+   "name": "companion-currency-code",
+   "storage": "string",
+   "part": "currency_code",
+   "value": "EUR",
+   "plaintextHex": "455552",
+   "nonceHex": "51b4df53b4dcffc9dc14c70b",
+   "aadHex": "4b4e2d4649454c44000143044e7feab55fe7018f000000007000800000000000000a018f00000000700080000000000000c1018f00000000700080000000000000d1018f00000000700080000000000000f10d63757272656e63795f636f64650101",
+   "ciphertextHex": "5f7587",
+   "tagHex": "9d9d549fdc1de60a82ffef632029c7ce",
+   "envelopeHex": "4b460143044e7feab55fe751b4df53b4dcffc9dc14c70b5f75879d9d549fdc1de60a82ffef632029c7ce"
+  }
+ ],
+ "negative": [
+  {
+   "name": "altered-tag",
+   "envelopeHex": "4b460143044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2e",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "altered-ciphertext",
+   "envelopeHex": "4b460143044e7feab55fe7fa34f521b2c2ee9c4d091d854ca8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "altered-nonce",
+   "envelopeHex": "4b460143044e7feab55fe7fb34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "altered-kid",
+   "envelopeHex": "4b460142044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "bad-magic",
+   "envelopeHex": "4a460143044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "unknown-version",
+   "envelopeHex": "4b460043044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "truncated-below-minimum",
+   "envelopeHex": "4b460143044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "empty",
+   "envelopeHex": "",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "wrong-tenant",
+   "envelopeHex": "4b460143044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000b",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "wrong-collection",
+   "envelopeHex": "4b460143044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c2",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "wrong-record",
+   "envelopeHex": "4b460143044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d2",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "wrong-field",
+   "envelopeHex": "4b460143044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f2",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "wrong-part",
+   "envelopeHex": "4b460143044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "currency_code",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "wrong-storage",
+   "envelopeHex": "4b460143044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "text"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "wrong-master",
+   "envelopeHex": "4b460143044e7feab55fe7fa34f521b2c2ee9c4d091d854da8ee7f7a06f53888103da123075c110b8529daaa55549e56a429a9fb2f",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "d264d6365a2c8865cd1a0310177d8215cf4b132d25b19291ce26652c1bbcfd76",
+   "expected": "refused"
+  },
+  {
+   "name": "legacy-enc-v1-text",
+   "envelopeHex": "656e633a76313a4b4173694d58465a376148356e4972653a6959647a55772b6a5a574a67534b336d76784a6d67673d3d",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  },
+  {
+   "name": "legacy-tenant-blob",
+   "envelopeHex": "e03e438982bf00bd2ec4666569cdc904797358af9af0c20a3584a945",
+   "context": {
+    "tenant": "018f0000-0000-7000-8000-00000000000a",
+    "collection": "018f0000-0000-7000-8000-0000000000c1",
+    "record": "018f0000-0000-7000-8000-0000000000d1",
+    "field": "018f0000-0000-7000-8000-0000000000f1",
+    "part": "",
+    "storage": "string"
+   },
+   "masterKeyHex": "0ab4c29be8f79296981147e23de1a3c0a8d7dc003913aa6b93cb82f0a70360ee",
+   "expected": "refused"
+  }
+ ]
+}

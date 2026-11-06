@@ -331,6 +331,10 @@ put_setting notify.smtp.host '"mailpit"'
 put_setting notify.smtp.port 1025
 put_setting notify.smtp.tls '"none"'
 put_setting notify.from.address '"notifications@example.com"'
+# Spec p2/11: short coalescing windows, set here, long before any audited attempt of a suite. A
+# change applies to windows opened after it.
+put_setting identity.audit.coalesce-seconds 10
+put_setting edge.audit.coalesce-seconds 10
 fi
 put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
 status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"
