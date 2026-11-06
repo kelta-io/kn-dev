@@ -4,7 +4,7 @@
     {
       "key": "export.max-items",
       "label": "Export max items",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override. Runtime implementation and load proof pending.",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -20,7 +20,7 @@
     {
       "key": "export.max-files",
       "label": "Export max files",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override. Runtime implementation and load proof pending.",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -36,7 +36,7 @@
     {
       "key": "export.max-content-bytes",
       "label": "Export max content bytes",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override. Runtime implementation and load proof pending.",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -52,7 +52,7 @@
     {
       "key": "export.max-response-bytes",
       "label": "Export max response bytes",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override. Runtime implementation and load proof pending.",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -68,7 +68,7 @@
     {
       "key": "export.max-graph-edges",
       "label": "Export max graph edges",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override. Runtime implementation and load proof pending.",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -84,7 +84,7 @@
     {
       "key": "export.max-schema-nodes",
       "label": "Export max schema nodes",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override. Runtime implementation and load proof pending.",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -100,7 +100,7 @@
     {
       "key": "export.max-schema-depth",
       "label": "Export max schema depth",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override. Runtime implementation and load proof pending.",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
       "category": "export",
       "schema": {
         "type": "integer",
@@ -116,7 +116,7 @@
     {
       "key": "export.max-platform-definition-bytes",
       "label": "Export max platform definition bytes",
-      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override. Runtime implementation and load proof pending.",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
       "category": "export",
       "schema": {
         "type": "integer",

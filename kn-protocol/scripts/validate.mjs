@@ -80,6 +80,7 @@ const KN_VOCABULARY = [
   'x-kn-placeholder',
   'x-kn-picklist',
   'x-kn-operators',
+  'x-kn-sidecar',
 ]
 ajv.addVocabulary(KN_VOCABULARY)
 const formatErrors = (errors) => (errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}: ${e.message}`).join('; ')

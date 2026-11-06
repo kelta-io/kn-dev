@@ -142,11 +142,12 @@ nonstring or duplicate record items. Its operator/operand matrix is published on
 descriptors and documented in `openapi/core/records.yaml`.
 
 
-## P2/20 configuration export wire (runtime pending)
+## P2/20 configuration export wire
 
 `config-export.v1.schema.json` publishes the approved20 operation result, request, manifest,
-file records, env overlays/placeholders and effective annotation plan. It does NOT implement
-snapshot admission, codec, CLI or publication. `openapi/core/config-exports.yaml` pins the
+file records, env overlays/placeholders and effective annotation plan. kn-core implements
+snapshot admission and the codec; `kn config export` verifies and publishes the tree.
+`openapi/core/config-exports.yaml` pins the
 authenticated POST; current active nonportal VIEW_SETUP AND CUSTOMIZE_APPLICATION AND all
 selected READ/exposure/field authority are required. No complete visibility means whole
 refusal. Current missing/foreign/hidden root behavior remains authoritative;422

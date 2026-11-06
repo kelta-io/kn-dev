@@ -721,6 +721,21 @@
             "x-kn-schema-from": {
               "$ref": "#/$defs/schemaFrom"
             },
+            "x-kn-sidecar": {
+              "additionalProperties": false,
+              "description": "P2/20 sidecar annotation for resolved authored string values only. Always externalize strings including empty; null is not a string. Never changes08 logical validation. Owner emits matching x-kn-sidecar; codec validates declaration after schema-from/branch resolution.",
+              "properties": {
+                "extension": {
+                  "maxLength": 12,
+                  "pattern": "^[a-z0-9]{1,12}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "extension"
+              ],
+              "type": "object"
+            },
             "x-kn-unique": {
               "const": true
             },
