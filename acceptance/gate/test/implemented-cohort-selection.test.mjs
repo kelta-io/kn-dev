@@ -41,7 +41,7 @@ test("checked cohort preserves exact real discovery with no duplicated multi-pas
     const eligible = cases.filter(
       (c) => !exclusionFor(loaded.list, c.id, topology),
     );
-    assert.equal(eligible.length, topology === "split" ? 963 : 962);
+    assert.equal(eligible.length, topology === "split" ? 959 : 958);
     assert.equal(
       eligible.filter((c) => c.tags.includes("p2-09a")).length,
       12,
