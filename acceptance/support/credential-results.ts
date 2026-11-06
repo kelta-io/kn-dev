@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { credentialVariants } from "./credential-values.mjs";
 export { credentialVariants } from "./credential-values.mjs";
 /** Closed credential-result capture for HTTP-only acceptance clients. No Playwright import. */
@@ -23,6 +24,18 @@ export function registerGeneratedSecret(value: string): void {
     markRunSecretCaptureIncomplete();
     throw new Error("credential inventory incomplete");
   }
+}
+
+/**
+ * A password the seeded rules accept, registered as a run secret. kn-identity refuses a password
+ * holding any 3-character segment of the account's email local part or display name, and the
+ * suites' accounts are `acc-…@example.com`, so random letters or hex hit `acc` or `com` by chance.
+ * Digits cannot.
+ */
+export function generatedPassword(): string {
+  const password = `Kq7${Array.from({ length: 32 }, () => randomInt(10)).join("")}x`;
+  registerGeneratedSecret(password);
+  return password;
 }
 const saveValue = (value: unknown, save: (secret: string) => void): void => {
   if (value === undefined) return;

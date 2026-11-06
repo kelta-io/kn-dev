@@ -1,4 +1,4 @@
-import { credentialText, registerGeneratedSecret, credentialRequest } from '../../support/credential-results';
+import { credentialText, generatedPassword, registerGeneratedSecret, credentialRequest } from '../../support/credential-results';
 /**
  * P1.06 — shared environment and helpers for the tenancy specs in ../tests (spec:
  * kn-dev/specs/p1/06-tenants-users-me.md). Not a test file.
@@ -570,8 +570,7 @@ export async function claimUser(
   const url = new URL(String(isRecord(data.attributes) ? data.attributes.url : ''));
   const claimToken = url.hash.replace(/^#/, '');
   url.hash = '';
-  const password = `Kq7${token()}${token()}x`;
-  registerGeneratedSecret(password);
+  const password = generatedPassword();
   const browser = await playwright.request.newContext();
   try {
     const open = () => credentialRequest(reachIssuer(url.toString()), () => browser.get(reachIssuer(url.toString()), { headers: { Accept: 'text/html' }, failOnStatusCode: false }), "GET");
