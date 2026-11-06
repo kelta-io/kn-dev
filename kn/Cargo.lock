@@ -2592,7 +2592,7 @@ dependencies = [
 [[package]]
 name = "kn-edge"
 version = "0.5.0"
-source = "git+https://github.com/kelta-io/kn-edge?rev=f40c4306052a201ace4a92511fde2a93942a45e2#f40c4306052a201ace4a92511fde2a93942a45e2"
+source = "git+https://github.com/kelta-io/kn-edge?rev=801b6bda0b9fe6e19a362a821df5b3b3d40b3600#801b6bda0b9fe6e19a362a821df5b3b3d40b3600"
 dependencies = [
  "async-trait",
  "axum",
@@ -2619,7 +2619,7 @@ dependencies = [
 [[package]]
 name = "kn-edge-core"
 version = "0.5.0"
-source = "git+https://github.com/kelta-io/kn-edge?rev=f40c4306052a201ace4a92511fde2a93942a45e2#f40c4306052a201ace4a92511fde2a93942a45e2"
+source = "git+https://github.com/kelta-io/kn-edge?rev=801b6bda0b9fe6e19a362a821df5b3b3d40b3600#801b6bda0b9fe6e19a362a821df5b3b3d40b3600"
 dependencies = [
  "arc-swap",
  "aws-lc-rs",
