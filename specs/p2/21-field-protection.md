@@ -1,6 +1,6 @@
 # P2.21 — Field protection
 
-> **Status:** Draft extraction; not approved, implemented or runtime-certified.
+> **Status:** Draft extraction; not approved, implemented or runtime-certified. Merged as a draft at Craig's request on 2026-11-06: not approved, do not implement from it.
 > **Repos:** kn-core, kn-protocol; SDK types/consumers where the reviewed protection contract requires them.
 > **Extractor:** root, 2026-11-03. This session read reference Java; a distinct session must implement this slice.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
@@ -111,7 +111,9 @@ completed against current Next source. Do not implement these recommendations im
 2. **Encrypted query capabilities:** recommend refusing content filters/sorts/aggregates over
    encrypted storage until a separate approved index/search design exists. Confirm required
    business-query behavior and every supported type combination before approval.
-3. **Key/envelope lifecycle:** confirm the new-write envelope, key ids, startup key source,
+3. **Key/envelope lifecycle:** the master key is settled: `KELTA_ENCRYPTION_KEY` (p1/01). The new
+   envelope uses its own HKDF domain, as p2/17 does; the raw key serves legacy reads only. Review
+   that shared use. Still to confirm the new-write envelope, key ids,
    legacy key mapping and rotation/backfill behavior. Existing key formats must remain readable;
    do not label a new binding scheme as legacy-compatible encryption without the legacy reader.
 
@@ -138,7 +140,7 @@ source filtering tests or the historical spike PASS cannot certify all-path prot
 
 ## 8. Current Next gaps and documentation
 
-At Core `754040634e011c1f5c370bb6d24a28b3bfe70ab5`, FieldSpec has `server_only` and query,
+At Core `36e6a72` (the p2-b9 cohort), FieldSpec has `server_only` and query,
 resource, schema, history and provenance paths contain omission checks. No encryption or
 classification descriptor is present in that inspected FieldSpec. Query grammar already
 refuses server-only filter/sort/sparse-field access. These observations establish reuse
