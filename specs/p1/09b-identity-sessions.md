@@ -534,7 +534,7 @@ crate. No outbox or relay code is copied.
 |---|---|---|---|
 | End-session | the hint's `sid` session, and the browser's own session of the same user | grants bound to those `sid`s (`sign-out`) | `I/connect/logout` |
 | `/oauth2/revoke` | none | the token's grant (`client-revoke`) | revocation endpoint |
-| Refresh reuse | none | the grant (`refresh-reuse`) | refresh step 6 or 9 |
+| Refresh reuse | the grant's session | every grant bound to that `sid` (`refresh-reuse`) (spec p2/11 C19) | refresh step 6 or 9 |
 | Code reuse | none | the code's grant (`code-reuse`) | token endpoint |
 | Self-service password change | (review 2026-11-01, finding 13) every session of the user, the caller's included | every grant of the user except the caller's (`password-change`) | below |
 | Forced change completed | every session of the user | every grant of the user (`password-change`) | below |
