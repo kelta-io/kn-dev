@@ -392,7 +392,7 @@ step "the forced-change accounts"
 FORCED_PASSWORD="$(new_password)"
 out="$(FORCED_PASSWORD="$FORCED_PASSWORD" ISSUER_BASE="$ISSUER_BASE" DIRECT_LOGIN=1 \
   OIDC_REDIRECT_URI="$A_REDIRECT_URI" node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-sessions.sh" 2>"$WORK/forced.err")" \
-  || die "identity-sessions.sh: $(grep -m1 '^FAIL' <<<"$out" || tail -n 1 "$WORK/forced.err")"
+  || die "identity-sessions.sh: $(grep -m1 '^FAIL' <<<"$out" || tail -n 2 "$WORK/forced.err")"
 forced() { sed -n "s/^$1=//p" <<<"$out"; }
 FORCED_ISSUER="$(forced FORCED_ISSUER)" FORCED_USERNAME="$(forced FORCED_USERNAME)"
 FORCED_REDIRECT_URI="$(forced FORCED_REDIRECT_URI)"

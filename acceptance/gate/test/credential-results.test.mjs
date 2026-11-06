@@ -241,7 +241,10 @@ test(
       { encoding: "utf8", timeout: 4000, env: process.env },
     );
     assert.equal(result.status, 1);
-    assert.equal(result.stderr, "credential inventory incomplete\n");
+    assert.equal(
+      result.stderr,
+      "supervised: exit 3\ncredential inventory incomplete\n",
+    );
     assert(f.pending().length);
   }),
 );
