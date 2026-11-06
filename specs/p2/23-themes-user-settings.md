@@ -18,7 +18,7 @@ theme. A user's light, dark or system choice, density and page size follow them 
 and an admin can set a default for a profile. This moves `acceptance/ui-runtime/` and the `@p2-23`
 settings case.
 
-Depends on 09 and 09a (built). The theme editor needs slice 19's generated editor. The settings
+Depends on 09 and 09a (built). The theme editor is a view (p2/29, p2/41). The settings
 half lands first: slices 22 and 28 write user values. User values are personal rows (spec p2/22 →
 Personal rows, P1–P8).
 
@@ -112,8 +112,9 @@ Attributes: `name`, `tokens`, `logo`, `density`, `defaultMode`. It is read in th
   still applies `kelta_theme_mode` first, as a warm cache for the first paint; the server value
   wins after boot and rewrites the cache. A local mode with no server value is not pushed up.
 - **Density** is `data-density` on `<html>`. `@kn/ui`'s `tokens.css` sets the control and table
-  tokens per value; `compact` keeps today's values. The user menu gets a density choice beside the
-  theme choice. Both write `/api/me/setting-values`.
+  tokens per value; `compact` keeps today's values. In the user menu they are the actions
+  `shell.theme-mode` and `shell.density` (spec p2/22 → Regions), so a tenant can move or remove
+  them. Both write `/api/me/setting-values`.
 - **First paint.** The last theme is kept in `localStorage` `kelta_theme:<slug>` and applied before
   mount, so a themed tenant does not flash the defaults on reload. Sign-out removes it.
 - **Brand** (`Brand` in `src/chrome/parts.tsx`, shared with the setup chrome): the theme's logo for
@@ -124,11 +125,17 @@ Attributes: `name`, `tokens`, `logo`, `density`, `defaultMode`. It is read in th
 
 ### Editor
 
-Slice 19's generated editor is the theme editor. This slice adds the control `theme-tokens`
-(field `widget`) in `mfe/setup/`: a color input per token and mode, a contrast readout per pair, a
-preview of the catalog's common surfaces scoped to the preview element, and an origin warning for
-the logo. An "Activate" action writes the tenant's `ui.theme.active`. The route and hub entry come
-from slice 19, under `userInterface`.
+Craig, 2026-11-06: no admin UI is hard coded (`specs/p2/41-admin-as-views.md`). The theme editor is
+a view of blocks, not a setup page. This slice adds one block to the catalog, `kn.theme-tokens`
+(`@kn/blocks`), with a descriptor like any other: a color input per token and mode, a contrast
+readout per pair, a preview of the catalog's common surfaces scoped to the preview element, and an
+origin warning for the logo. It calls no private API. The view reads and writes `/api/ui-themes`
+through ordinary data sources and actions, and an "Activate" action writes the tenant's
+`ui.theme.active` through `/api/admin/setting-values`.
+
+**p2/41 owns** the seeded admin view that uses this block, its route and hub entry, the WYSIWYG
+editor, how an admin block stays out of a non-admin browser, and recovery of a broken admin view.
+**This slice owns** `ui-themes`, its validation, the settings and `kn.theme-tokens`.
 
 ## 2. Behavior to keep
 
@@ -160,6 +167,7 @@ from slice 19, under `userInterface`.
 | C8 | One theme per caller, by `ui.theme.active` at tenant or profile scope. A user picks mode and density, not a tenant theme. | yes | Brand is the tenant's call; a user's job is readability. |
 | C9 | A failing contrast pair is refused, not warned (Q2). | yes | A tenant theme must not break R3. |
 | C10 | `setting-values`' natural key gains `profileId` (spec p2/08's `tenant:<key>` form is unchanged for tenant values). | yes | Two profiles can hold one key. |
+| C11 | The editor is a view with one catalog block, not a setup page or a field widget. | yes | Craig, 2026-11-06; `specs/p2/41-admin-as-views.md`. |
 
 ## 4. Not ported
 
@@ -208,7 +216,7 @@ from slice 19, under `userInterface`.
 | C8 | `themes.spec.ts › a profile value picks that profile's theme` | black-box |
 | C10 | `settings-api.spec.ts › precedence walks every scope` (two scope rows of one key); `metadata-contract/` round trip | black-box |
 | Definitions check | `core_settings::definitions::user_editable_needs_client_and_user` | kn-core unit |
-| Editor | `themes.spec.ts › the editor saves a theme and activates it` | black-box, browser |
+| C11 | `themes.spec.ts › the editor saves a theme and activates it` | black-box, browser |
 
 `metadata-contract/` needs a `ui-themes` builder and the round trip when the type lands.
 
@@ -222,8 +230,9 @@ from slice 19, under `userInterface`.
 - kn-core: migration (`setting_value`, `ui_theme`), `metadata/system/collections/ui-themes.json`,
   `setting-values.json`, the definitions. `core_authz::api` serves the manifest: a rule-10 path.
 - kn-shell `src/theme/`, `src/chrome/parts.tsx`, `src/chrome/UserMenu.tsx`; `src/boot/` reads the
-  manifest's `theme`: a rule-10 path. `mfe/setup/` for `theme-tokens`.
-- kn-sdk-web: `@kn/ui` density tokens in `tokens.css`.
+  manifest's `theme`: a rule-10 path.
+- kn-sdk-web: `@kn/ui` density tokens in `tokens.css`; the `kn.theme-tokens` block's descriptor and
+  catalog entry (spec p2/09).
 
 ## 8. Docs to update
 

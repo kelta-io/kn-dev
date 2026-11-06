@@ -18,8 +18,13 @@ Ctrl/Cmd+K to reach any page they may open. A path rename can never break a menu
 name routes, not paths. This slice moves `acceptance/ui-runtime/`.
 
 Depends on 09 and 09a (built). `ui.nav.menu`'s user value needs slice 23's server half. The editor
-needs slice 19's generic config editor; the API, the nav, favorites and the palette do not wait
-for 19. It defines **personal rows** (below), which slices 23 and 28 reuse.
+is a view (p2/29, p2/41); the API, the chrome regions, favorites and the palette do not wait for
+it. It defines **personal rows** (below), which slices 23 and 28 reuse.
+
+Craig, 2026-11-06: no admin UI is hard coded. Every admin surface is metadata, editable in the same
+WYSIWYG editor as any view, and a database update can reconfigure it. `specs/p2/41-admin-as-views.md`
+carries that rule and replaces "setup pages are bundle code". Here it means shared `ui-menus` rows
+drive all three compiled menus (Regions, below), and the menu editor is a view, not a setup page.
 
 Reference prefixes: UI = `kelta-ui/app/src`; W = `kelta-worker/src/main/java/io/kelta/worker`;
 RC = `kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime`;
@@ -37,6 +42,7 @@ no tree API (C1).
 | `displayName` | `STRING` | required, ≤ 100: the app switcher's label |
 | `description` | `STRING` | ≤ 500 |
 | `icon` | `STRING` | ≤ 50, a name of the catalog's icon set |
+| `region` | `STRING` | `app` (default), `setup`, `user`: the chrome region it drives; null on a personal row, and never in a request for one |
 | `items` | `JSON`, schema `ui-menu-items.v1` | required, default `[]` |
 | `enabled` | `BOOLEAN` | default `true` |
 | `sortOrder` | `INTEGER` | default `0` |
@@ -63,20 +69,78 @@ manifest's rule is that a member never learns one exists (p2/09a).
 }
 ```
 
-An **item** (`ui-menu-items.v1`) is a link or a group, never both:
+An **item** (`ui-menu-items.v1`) is exactly one of a link, a group, a source or an action:
 
-| Member | Link | Group | Rules |
-|---|---|---|---|
-| `key` | required | required | `^[a-zA-Z0-9_-]{1,100}$`, unique in the menu: test ids and diffs |
-| `label` | optional | required | ≤ 100, plain text |
-| `icon` | optional | optional | ≤ 50 |
-| `route` | required | absent | a `ui-routes` name: `x-kn-ref` by key, `restrict` |
-| `params` | when the route has parameters | absent | exactly the route's `:parameters`, string values ≤ 200 |
-| `query` | optional | absent | at most 8 members, names `^[a-z][a-zA-Z0-9]*$`, string values ≤ 500; the shell adds them to the URL |
-| `children` | absent | required | one or more links; a child cannot be a group |
+| Member | Link | Group | Source | Action | Rules |
+|---|---|---|---|---|---|
+| `key` | required | required | required | required | `^[a-zA-Z0-9_-]{1,100}$`, unique in the menu: test ids and diffs |
+| `label` | optional | required | absent | optional | ≤ 100, plain text |
+| `icon` | optional | optional | absent | optional | ≤ 50 |
+| `areas` | optional | optional | absent | optional | a subset of `app`, `setup`: show the item only in those areas |
+| `route` | required | absent | absent | absent | a `ui-routes` name: `x-kn-ref` by key, `restrict` |
+| `params` | when the route has parameters | absent | absent | absent | exactly the route's `:parameters`, string values ≤ 200 |
+| `query` | optional | absent | absent | absent | at most 8 members, names `^[a-z][a-zA-Z0-9]*$`, string values ≤ 500; the shell adds them to the URL |
+| `children` | absent | required | absent | absent | one or more links or `collections` sources; a child cannot be a group |
+| `source` | absent | absent | required | absent | `collections` or `setup-categories` |
+| `action` | absent | absent | absent | required | a name in the catalog below |
 
 Array order is display order. A `ui-routes` rename of `path` changes nothing here, because `route`
-holds the row's stable `name`.
+holds the row's stable `name`. Personal menus hold links only.
+
+**Sources** keep a menu current without an edit: a generated route or a new collection appears by
+itself, as the sidebar and the Phase 1 nav do today. Core expands them in the manifest (below).
+
+| `source` | Expands to | Where |
+|---|---|---|
+| `collections` | a link to `core.app.records` per active collection the caller may read | top level or in a group |
+| `setup-categories` | a group per setup category with a visible route, holding those routes, each by `sortOrder`, then `name` | top level only |
+
+**Actions** are what a menu does that is not navigation. Each is shell mechanism with a stable name,
+and it decides when it is available. The catalog is closed, and a new one needs a schema change.
+
+| `action` | Does | Available |
+|---|---|---|
+| `shell.switch-workspace` | opens the workspace dialog | always |
+| `shell.api-tokens` | opens `core.account.tokens` | today's `useApiTokensEntry` rule |
+| `shell.theme-mode` | the light, dark, system choice (p2/23) | always |
+| `shell.density` | the density choice (p2/23) | always |
+| `shell.sign-out` | signs out | always |
+
+### Regions
+
+`region` is how a shared row names the compiled menu it replaces. Regions are the places the chrome
+has; a menu cannot add one, so the list is closed. Phase 5's portal chrome adds its own.
+
+| Region | Replaces | Rows | Seeded row |
+|---|---|---|---|
+| `app` | `ObjectNavigation` in `src/chrome/AppChrome.tsx` | any number; the app switcher chooses | `default`: `core.app.home`, then a `collections` source |
+| `setup` | `SetupNavigation` in `mfe/setup/src/SetupChrome.tsx` | at most one | `setup`: `core.setup`, then a `setup-categories` source |
+| `user` | the `items` list in `src/chrome/UserMenu.tsx` | at most one | `user`: the items below |
+
+The seeded `user` row reproduces today's menu in order:
+
+```json
+[
+  { "key": "switch", "action": "shell.switch-workspace" },
+  { "key": "password", "route": "core.account.password" },
+  { "key": "tokens", "action": "shell.api-tokens" },
+  { "key": "setup", "route": "core.setup", "areas": ["app"] },
+  { "key": "app", "label": "Back to app", "route": "core.app.home", "areas": ["setup"] },
+  { "key": "mode", "action": "shell.theme-mode" },
+  { "key": "density", "action": "shell.density" },
+  { "key": "sign-out", "action": "shell.sign-out" }
+]
+```
+
+- A second shared row in `setup` or `user` is `409 UNIQUE_VIOLATION` (a partial unique index). One
+  row serves every caller of a region, because the manifest filters it per caller.
+- **Lockout guard.** A write is `400` at `/data/attributes/items` when it would leave the `user` row
+  without `shell.sign-out`, or the `setup` row without `core.setup` or a `setup-categories` source.
+  Deleting the `setup` or `user` row is `409 IN_USE`.
+- **Last resort.** A database update can bypass the guard, so the chrome never trusts it. With no
+  usable row the shell renders one item: `core.app.home` in `app`, `core.setup` in `setup` when the
+  caller has it, `shell.sign-out` in `user`. This replaces Phase 1's compiled collection list.
+- A menu grants nothing. Hiding or adding an item leaves every route check and API check as it was.
 
 ### Personal rows (shared by slices 22, 23, 28)
 
@@ -100,7 +164,7 @@ Generic record routes on `ui-menus` serve shared menus (P1), with `_history`, `_
 as for any config type. `PATCH` with `items` replaces the tree atomically, which is the job of
 today's `PUT /api/ui-menus/{name}/tree`.
 
-`/api/me/ui-menus` (P2): `GET` lists the caller's personal menu (zero or one), `POST` creates it,
+`filter[region][eq]` selects a region. `/api/me/ui-menus` (P2): `GET` lists the caller's personal menu (zero or one), `POST` creates it,
 `GET`, `PATCH` and `DELETE /api/me/ui-menus/{id}`. Resource type `ui-menus`, without `ownerId`. A
 user has at most one personal menu: a second is `409 UNIQUE_VIOLATION`. The shell names it
 `favorites`. Its items are links only: a group is `400`.
@@ -111,7 +175,7 @@ user has at most one personal menu: a second is `409 UNIQUE_VIOLATION`. The shel
 |---|---|---|---|---|
 | `ui.menus.max-items` | integer 1–500, `100` | platform, tier, tenant | admin | links and groups in one shared menu |
 | `ui.favorites.max` | integer 1–200, `25` | platform, tenant | client | items in a personal menu |
-| `ui.nav.menu` | string or null, `^[a-z][a-z0-9-]*$`, `null` | tenant, profile, user | client, `userEditable` | the menu the user opens first |
+| `ui.nav.menu` | string or null, `^[a-z][a-z0-9-]*$`, `null` | tenant, profile, user | client, `userEditable` | the `app` menu the user opens first |
 
 `ui.nav.menu` replaces both `isDefault` and the stored active app: the tenant's default, a
 profile's default and the user's choice are one setting, and the existing resolver gives the
@@ -122,29 +186,37 @@ precedence. It carries no `x-kn-ref`: a stale value is tolerated (R11).
 Per spec p2/09a → Later members. Two relationships join `routes` and `setupCategories`, always
 included: `menus` (to-many, the caller's visible shared menus, by `sortOrder`, then `name`) and
 `favorites` (to-one, the caller's personal menu, or `null`). Each is a `ui-menus` resource with
-`name`, `displayName`, `description`, `icon`, `sortOrder` and `items`, and `links.self`.
+`name`, `displayName`, `description`, `icon`, `region`, `sortOrder` and `items`, and `links.self`.
 
 Core filters `items` for the caller, in the manifest's one `TenantTx`:
 
 1. A link stays when its route is in the caller's `routes` and every parameter the route binds to
    a prop whose descriptor has `x-kn-ref` to `collections` names an active collection the caller
    may read. No collection name is hardcoded: the component catalog says which prop is one.
-2. A group stays when one child stays. A shared menu stays when it is enabled and one item stays.
-3. Each link gets `label` filled in: its own, else the bound collection's `displayName`, else the
-   route's `title`, else its `key`.
+2. A source becomes its links or groups for this caller, under keys `<source key>.<route or
+   collection name>`. A member's `setup-categories` source expands to nothing. An action stays.
+3. A group stays when one child stays. A shared menu stays when it is enabled and one item stays.
+4. Each link gets `label` filled in: its own, else the bound collection's `displayName`, else the
+   route's `title`, else its `key`. A group from a source takes the category's `displayName`.
+
+`areas` stays in the item: the manifest does not know which area the shell is in.
 
 The manifest is presentation, not authorization: a hidden item's URL still answers through the
 route's own check and the API's. No menu row is cached, so rule 3 has nothing to invalidate.
 
 ### Shell
 
-- **Navigation** (`src/chrome/AppChrome.tsx`). It shows the active menu's items. A link is a
+- **Navigation** (`src/chrome/AppChrome.tsx`). It shows the active `app` menu's items. A link is a
   `RouteLink` by route name; a group is a disclosure button with `aria-expanded`. Test ids:
   `nav-item-<key>`, `nav-group-<key>`. The landmark keeps `id="main-navigation"`. `aria-current`
-  marks the link whose route and params match. With no visible menu the shell keeps Phase 1's list
-  of readable collections (spec p1/11 → End-user shell).
+  marks the link whose route and params match.
+- **One renderer.** `shell-api` exports `MenuItems`, which takes a region's filtered items and the
+  current area. `AppChrome.tsx`, `SetupChrome.tsx` and `UserMenu.tsx` all use it, keeping only their
+  layout. `SetupNavigation`'s filter over `rows` and `UserMenu`'s `items` list are deleted. Test ids
+  in the user menu are `user-menu-<key>`; the implementing PR moves `acceptance/ui`'s ids
+  (`change-password-menu-item`, `switch-to-setup`, `back-to-app-menu`, `logout-button`, …) to them.
 - **App switcher** (`menu-switcher`, options `menu-switcher-<name>`): shown with two or more
-  visible menus. The active menu is the one `ui.nav.menu` names, else the first. A choice writes
+  visible `app` menus. The active menu is the one `ui.nav.menu` names, else the first. A choice writes
   the user value. A user value that names no visible menu is removed by the shell.
 - **Favorites.** `favorite-toggle` on a record's detail and a collection's list adds or removes a
   link in the personal menu; the first one creates it. A favorite stores route and params only,
@@ -163,14 +235,19 @@ route's own check and the API's. No menu row is cached, so rule 3 has nothing to
 
 ### Editor
 
-Slice 19's generated editor is the menu editor: list, form, provenance, history and revert come
-with the config type. This slice adds the control `menu-tree` (field `widget`, spec p2/08), in
-`mfe/setup/`: add, rename, indent, outdent, move up and down by keyboard; a route picker over the
-config items API; a parameter input per route parameter; a collection picker for a bound one; a
-visible error at each item. It reads and writes nested items, so nesting persists. Test id:
-`menu-tree`. The route and
-the hub entry come from slice 19 under `userInterface` (spec p2/09), which is the setup hub's
-"menus" job. "Menu groups" are group items.
+The menu editor is a view of blocks, not a setup page: nothing about it is special. This slice adds
+one block to the catalog, `kn.menu-tree` (`@kn/blocks`), with a descriptor like any other: it edits
+an `items` value by keyboard (add, rename, indent, outdent, move up and down), with a route picker,
+a parameter input per route parameter, a collection picker for a bound one, a source and action
+picker, and a visible error at each item. It reads and writes nested items, so nesting persists. It
+loads no setup code and calls no private API: the view reads and writes `/api/ui-menus` through
+ordinary data sources and actions. Test id: `menu-tree`. "Menu groups" are group items.
+
+**What p2/41 owns:** the seeded admin view that uses this block, its route and hub entry; the
+WYSIWYG editor; what `SetupChrome.tsx` and `AppChrome.tsx` become beyond their menus (header,
+breadcrumb, hub); how an admin block stays out of a non-admin browser; recovery of a broken admin
+view; and how a seeded row is reset. **What this slice owns:** `ui-menus`, its regions, item kinds,
+the lockout guard, the manifest's expansion, the seeded rows, `MenuItems` and `kn.menu-tree`.
 
 ## 2. Behavior to keep
 
@@ -202,12 +279,21 @@ the hub entry come from slice 19 under `userInterface` (spec p2/09), which is th
 | C4 | `ui.nav.menu` replaces `isDefault` and the `nav/active-app` preference. | yes | One setting does the tenant default, the profile default and the user's choice. No one-default rule to enforce. |
 | C5 | Favorites are a personal `ui-menus` row, by route and params, with no stored title. | yes | Cut or merged. Today a favorite stores `displayValue`. |
 | C6 | Manifest items are filtered by the caller's routes and readable collections. | yes | Today nav items are unenforced presentation (NAV §1). A member's manifest holds no setup route (p2/09a). |
-| C7 | The editor persists nesting. | yes | Inventory finding: "MenuBuilder does not persist nesting". |
+| C7 | `kn.menu-tree` persists nesting. | yes | Inventory finding: "MenuBuilder does not persist nesting". |
 | C8 | Generic reads of `ui-menus` need setup access. Today any signed-in user reads them. | yes | The manifest replaces the read. The unfiltered row would show a member the setup routes. |
 | C9 | The command palette is new: today's Kelta has none. | yes | ROADMAP → Runtime routing; spec p1/11 §4. |
 | C10 | **Personal rows** (P1–P8) change spec p2/08: the items API and graph never list a personal row, and G2 skips personal dependants. `personal` stays in the item shape, always `false`. | yes | A row's privacy must hold against `VIEW_SETUP`. No personal type exists yet, so nothing changes in behavior today. |
 | C11 | Menu writes broadcast nothing of their own. Today `kelta.config.menu.changed.<tenantId>` evicts a response cache. | no | Nothing caches a menu. A shared write still emits the generic `ConfigChanged`, and slice 33 makes shells rebuild on it. |
 | C12 | `kn-migrate-from-kelta` maps each `path` to a route and params: `/resources/<c>[?q]` to `core.app.records`, `/p/<slug>` to the view's route, `/dashboards`, `/reports` and `/chat` to their modules' routes when those exist. A path with no route is reported, not dropped silently. | Phase 7 | Data migration, not API compatibility (rule 2). |
+| C13 | **Shared rows drive every compiled menu.** `region` names the app nav, the setup sidebar or the user menu, and seeded rows reproduce today's menus. | yes | Craig, 2026-11-06. Today's Kelta has only app menus. A new region needs chrome, so the list is closed. |
+| C14 | Items gain sources and actions. | yes | A static list would miss each new generated route, and sign-out is not a route. A closed action catalog keeps code as mechanism and placement as data. |
+| C15 | The editor is a view with one catalog block, not a setup page or a field widget. | yes | Craig, 2026-11-06; `specs/p2/41-admin-as-views.md`. |
+| C13 | `› each region serves its own row` ; `› a second setup or user row is refused` | black-box |
+| C13 | `› the setup row drives the sidebar` ; `› the user row drives the user menu` | black-box, browser |
+| C13 | `› the region rows cannot lock anyone out` | black-box |
+| C13 | kn-shell `MenuItems.test.tsx › a region with no usable row renders its last resort` | unit |
+| C14 | `› sources expand for the caller` | black-box |
+| C14 | kn-shell `MenuItems.test.tsx › areas hide an item outside its area` | unit |
 
 ## 4. Not ported
 
@@ -224,7 +310,7 @@ the hub entry come from slice 19 under `userInterface` (spec p2/09), which is th
 ## 5. Resolved product decisions — Craig, 2026-11-06
 
 No question was specific to this slice. Favorites and every other personal row follow p2/28 Q1,
-resolved: owner only, with no admin override (P1–P3).
+resolved: owner only, with no admin override (P1–P3). Admin surfaces are metadata (§1, C13, C15).
 
 ## 6. Test map
 
@@ -245,7 +331,7 @@ Black-box cases are in `acceptance/ui-runtime/tests/menus.spec.ts` (`@p2-22`).
 | R15 | `› another tenant's menu is not found` | black-box |
 | C2, C3 | `› an item names a route, not a path` | black-box |
 | C4 | `› the tenant default and the user's choice are one setting` | black-box |
-| C7 | `› the editor keeps a nested group` | black-box, browser |
+| C7, C15 | `› the editor keeps a nested group` | black-box, browser |
 | C9 | `› the palette finds pages and a member never loads setup code` | black-box, browser |
 | C10, P3 | `› a personal menu is not a config item` | black-box |
 | P4 | `core_metadata::personal::writes_no_history_and_no_event` | kn-core unit |
@@ -263,15 +349,16 @@ of done). It proves the shared rows only, with the personal row left out of the 
 - kn-protocol: `schemas/ui/ui-menu-items.v1.schema.json` (new); `schemas/config/types/ui-menus.v1.schema.json`
   (generated); `schemas/ui/ui-manifest.v1.schema.json` (`menus`, `favorites`; the identifier's
   `type` enum gains `ui-menus`); `openapi/core/ui.yaml` (`/api/me/ui-menus`, `x-kn-caller: member`).
-- kn-core: `metadata/system/collections/ui-menus.json`, a migration for `ui_menu`
-  (`UNIQUE NULLS NOT DISTINCT (tenant_id, owner_id, name)`, a partial unique index on
-  `(tenant_id, owner_id)` for personal rows, composite owner foreign key as `setting_value`'s), the
-  three settings, the `personal-rows` narrowing hook, the route table.
+- kn-core: `metadata/system/collections/ui-menus.json`, the three seeded rows, a migration for
+  `ui_menu` (`UNIQUE NULLS NOT DISTINCT (tenant_id, owner_id, name)`, a partial unique index on
+  `(tenant_id, owner_id)` for personal rows, one on `(tenant_id, region)` for shared `setup` and
+  `user` rows, composite owner foreign key as `setting_value`'s), the three settings, the `personal-rows` narrowing hook, the route table.
 - `core_authz::api` serves the manifest: a rule-10 path. The PR body names it.
-- kn-shell `src/router/`, `src/chrome/`, `src/palette/`; `mfe/setup/` for `menu-tree`. kn-shell
-  `src/boot/` reads the manifest's new members: a rule-10 path.
-- kn-sdk-web: the `favorite-toggle` block's descriptor and a catalog entry (spec p2/09: kn-core and
-  kn-shell vendor the same catalog).
+- kn-shell `src/router/`, `src/chrome/`, `src/palette/`, `packages/shell-api` (`MenuItems`),
+  `mfe/setup/src/SetupChrome.tsx`. kn-shell `src/boot/` reads the manifest's new members: a rule-10
+  path.
+- kn-sdk-web: the `favorite-toggle` and `kn.menu-tree` blocks' descriptors and catalog entries
+  (spec p2/09: kn-core and kn-shell vendor the same catalog).
 
 ## 8. Docs to update
 

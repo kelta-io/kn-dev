@@ -16,7 +16,7 @@ browser, and an admin publishes shared views and a default per collection. A lin
 exactly that state. This moves `acceptance/ui-runtime/`.
 
 Depends on 09 (catalog), 15 (picklist lanes), 22 (personal rows), 23 (user settings); 03's
-`_aggregate`; 19's generated editor for the setup page; 24 for hidden fields on this read path.
+`_aggregate`; p2/41 for the admin view; 24 for hidden fields on this read path.
 
 Reference prefixes: UI = `kelta-ui/app/src`; W = `kelta-worker/src/main/java/io/kelta/worker`;
 DOC = `docs/authoring/list-views.md`; ARC = `.claude/docs/specs/_archive/app-data-entry`;
@@ -136,8 +136,9 @@ toolbar below; `view` names a view by `name` for a page that pins one. `core.app
   only left out. A mode that no longer has a valid field falls back to the table, with a notice.
 
 The renderers load on first use, so a table list pays for no board or calendar code. Each is a
-state of the same query, not a page. The setup page is slice 19's generated editor, with the
-controls `list-view-columns`, `filter-builder` and `list-view-mode` (field `widget`).
+state of the same query, not a page. The admin page is a view of blocks
+(`specs/p2/41-admin-as-views.md`, Craig, 2026-11-06), which owns it; this slice adds
+`FilterBuilder`, the column chooser and the mode picker to the catalog as blocks it can use.
 
 ## 2. Behavior to keep
 

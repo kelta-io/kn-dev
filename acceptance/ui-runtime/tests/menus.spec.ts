@@ -113,6 +113,82 @@ test.describe('P2.22 menus', forSlice('p2/22'), () => {
   });
 });
 
+test.describe('P2.22 regions', forSlice('p2/22'), () => {
+  test.describe.configure({ mode: 'serial' });
+  async function regionRow(request: Parameters<typeof api>[0], region: string) {
+    const row = rows((await api(request, 'GET', `/api/ui-menus?filter[region][eq]=${region}`)).body)[0];
+    expect(row, `the ${region} row is seeded`).toBeDefined();
+    return { id: String(row?.id), items: attrs(row as Json).items as Json[] };
+  }
+  const write = (request: Parameters<typeof api>[0], id: string, items: Json[]) =>
+    api(request, 'PATCH', `/api/ui-menus/${id}`, jsonapi('ui-menus', { items }, undefined, id));
+  const extra: Json = { key: 'acc-extra', label: 'Acceptance extra', route: 'core.app.home' };
+
+  test('each region serves its own row', async ({ request }) => {
+    const regions = included(await manifest(request), 'ui-menus').map(row => attrs(row).region);
+    for (const region of ['app', 'setup', 'user']) expect(regions).toContain(region);
+    const member = included(await manifest(request, memberToken()), 'ui-menus').map(row => attrs(row).region);
+    expect(member, 'a member has no setup route, so no setup menu').not.toContain('setup');
+  });
+
+  test('a second setup or user row is refused', async ({ request }) => {
+    for (const region of ['setup', 'user']) {
+      const items = region === 'user' ? [{ key: 'out', action: 'shell.sign-out' }] : [{ key: 'setup', route: 'core.setup' }];
+      expectRefused(await api(request, 'POST', '/api/ui-menus', jsonapi('ui-menus', menuBody(items, { region }))), 409, 'UNIQUE_VIOLATION');
+    }
+  });
+
+  test('the region rows cannot lock anyone out', async ({ request }) => {
+    const user = await regionRow(request, 'user');
+    const setupRow = await regionRow(request, 'setup');
+    expectRefused(await write(request, user.id, user.items.filter(item => item.action !== 'shell.sign-out')), 400);
+    expectRefused(await write(request, setupRow.id, [home]), 400);
+    expectRefused(await api(request, 'DELETE', `/api/ui-menus/${user.id}`), 409, 'IN_USE');
+    expectRefused(await api(request, 'DELETE', `/api/ui-menus/${setupRow.id}`), 409, 'IN_USE');
+  });
+
+  test('sources expand for the caller', async ({ request }) => {
+    const readable = await createCollection(request, [{ name: 'title', type: 'STRING' }], { canRead: true });
+    const closed = await createCollection(request, [{ name: 'title', type: 'STRING' }]);
+    const body = menuBody([{ key: 'all', source: 'collections' }, { key: 'admin', source: 'setup-categories' }]);
+    const id = await createRow(request, '/api/ui-menus', 'ui-menus', body);
+    try {
+      const served = JSON.stringify(manifestMenu(await manifest(request, memberToken()), body.name)?.items);
+      expect(served).toContain(readable.name);
+      expect(served).not.toContain(closed.name);
+      expect(served, 'a member gets no setup group').not.toContain('core.users');
+      expect(JSON.stringify(manifestMenu(await manifest(request), body.name)?.items)).toContain('core.users');
+    } finally {
+      await dropRow(request, `/api/ui-menus/${id}`);
+      await dropCollection(request, closed);
+      await dropCollection(request, readable);
+    }
+  });
+
+  test('the setup row drives the sidebar', async ({ page, request }) => {
+    const row = await regionRow(request, 'setup');
+    expect((await write(request, row.id, [...row.items, extra])).status).toBe(200);
+    try {
+      await signIn(page);
+      await page.goto(tenantPath('/setup'));
+      await expect(page.getByTestId('nav-item-acc-extra')).toHaveText(/Acceptance extra/);
+    } finally { expect((await write(request, row.id, row.items)).status).toBe(200); }
+  });
+
+  test('the user row drives the user menu', async ({ page, request }) => {
+    const row = await regionRow(request, 'user');
+    const trimmed = [...row.items.filter(item => item.key !== 'password'), extra];
+    expect((await write(request, row.id, trimmed)).status).toBe(200);
+    try {
+      await signIn(page, true);
+      await page.getByTestId('user-menu-button').click();
+      await expect(page.getByTestId('user-menu-acc-extra')).toBeVisible();
+      await expect(page.getByTestId('user-menu-password')).toHaveCount(0);
+      await expect(page.getByTestId('user-menu-sign-out')).toBeVisible();
+    } finally { expect((await write(request, row.id, row.items)).status).toBe(200); }
+  });
+});
+
 test.describe('P2.22 personal menus', forSlice('p2/22'), () => {
   test.describe.configure({ mode: 'serial' });
   const favorites = (items: Json[] = [home]) => jsonapi('ui-menus', { name: 'favorites', displayName: 'Favorites', items });

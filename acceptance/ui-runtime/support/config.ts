@@ -44,7 +44,7 @@ export function manifestMenu(reply: Reply, menu: string): Json | undefined {
   return included(reply, 'ui-menus').map(attrs).find(row => row.name === menu);
 }
 
-/** A generated setup route of a config type (slice 19), found by its path: the manifest is the only list. */
+/** The admin route of a config type (spec p2/41), found by its path: the manifest is the only list. */
 export async function setupPath(request: APIRequestContext, type: string): Promise<string> {
   const route = included(await manifest(request), 'ui-routes').map(attrs).find(row => String(row.path).includes(type));
   expect(route, `the manifest has a setup route for ${type}`).toBeDefined();
