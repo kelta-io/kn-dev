@@ -1,7 +1,7 @@
 # P2.32 — Search
 
-> **Status:** ⚪ Draft, awaiting Craig's review. Not approved; do not implement from it. The
-> acceptance cases in this PR are draft contracts, not runtime evidence.
+> **Status:** ⚪ Draft, decisions recorded, awaiting Craig's merge. Not approved until merged; do not
+> implement from it. The acceptance cases in this PR are draft contracts, not runtime evidence.
 > **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** this
 > session read the Java reference, so a different session implements this slice ·
 > **Implementer session:** none yet
@@ -112,14 +112,14 @@ statements below and on nothing else in them. If an approved spec differs, chang
 
 ## 5. Open questions
 
-For Craig. Only product calls; every design call is decided above.
+None open. Craig accepted every recommendation below on 2026-11-06; each stands as a decision.
 
-- **Q1. Is a `pii` field searchable?** *Recommendation: yes.* Finding a person by name or email is
+- **Q1. Is a `pii` field searchable?** *Decided 2026-11-06: yes.* Finding a person by name or email is
   the main job of search, and Phase 2's table leaves out only `sensitive` and `secret`. Field-level
   security still hides a `pii` field per profile. The cost is that the index holds lexemes of
   personal data; it sits beside the record, under the same tenant isolation and backups. An admin
   who wants a field out marks it `sensitive` or clears `searchable`.
-- **Q2. Should a record be findable by the title of the record it references?** *Recommendation:
+- **Q2. Should a record be findable by the title of the record it references?** *Decided 2026-11-06:
   no, not in Phase 2.* Indexing the target's display value puts the target's text in a document
   whose authorization is the source's, so a caller who cannot read the target could still probe
   it, and every target rename would rewrite its referrers. The cost is real: in today's largest
@@ -128,7 +128,7 @@ For Craig. Only product calls; every design call is decided above.
   call decides the label: a lookup display field labels a hit with the record id (§9.1), because
   resolving it would read the target under the source's authorization. Today's label is the raw
   id too, so nothing is lost.
-- **Q3. Is the simpler ranking acceptable for Phase 2?** *Recommendation: yes.* `ts_rank` on split
+- **Q3. Is the simpler ranking acceptable for Phase 2?** *Decided 2026-11-06: yes.* `ts_rank` on split
   text with a last-term prefix, the shape designed here, scored 0.789 nDCG@10 on spike k's
   production sample (0.795 without the prefix), against 0.890 for SQL BM25, and today's production
   search scores 0.043. BM25 needs a per-tenant statistics table no one has built or
@@ -136,7 +136,7 @@ For Craig. Only product calls; every design call is decided above.
   addable later, per field, once it has been measured. Saying no adds that table and its
   write contention to this slice, and an accepted residual channel to the security review.
 - **Q4. Is slower search acceptable in exchange for no cross-tenant timing signal?**
-  *Recommendation: yes, leave LEAKPROOF off.* Spike k measured 119 ms p50 under plain RLS and
+  *Decided 2026-11-06: yes, leave LEAKPROOF off.* Spike k measured 119 ms p50 under plain RLS and
   0.48 ms with `ts_match_vq` marked LEAKPROOF. The review measured what that speed buys an
   attacker, on `postgres:15` with kn-core's policy form, as a tenant holding none of the term: an
   absent term took 0.12 ms, one in 1,000 of another tenant's rows 0.61 ms, in 10,000 rows 2.62 ms,
