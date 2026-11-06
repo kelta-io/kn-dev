@@ -93,6 +93,7 @@ form, so it is an entry too.
 | `tests/end-user/record-list.spec.ts` | `shell.record-pages`, `core.query.list-query` |
 | `tests/end-user/home-nav.spec.ts` | `shell.end-user-shell` |
 | `tests/end-user/realtime.spec.ts` | `edge.realtime` |
+| `tests/end-user/record-history.spec.ts` | `core.audit.record-versions`, `shell.activity-timeline` |
 | `tests/admin/picklist-fields.spec.ts` | `core.metadata.picklists` |
 | `tests/admin/profiles.spec.ts` | `core.authz.profiles`, `core.authz.permission-catalog`, `core.metadata.collection-wizard` |
 | `tests/end-user/api-tokens.spec.ts` | `core.identity-data.pats` |
