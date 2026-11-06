@@ -596,7 +596,8 @@ route check.
   header `kid` = the RFC 7638 thumbprint of the signing key's public key; claims `iss`
   `kn-edge`, `aud` = the route's `target.service`, `iat` now, `exp` = `iat` + 30 s, `tid` = the
   resolved tenant id, and `sub` and `amr` when a credential was verified. The schema is spec
-  06's `schemas/internal/kn-assertion.v1.json`.
+  06's `schemas/internal/kn-assertion.v1.json`. `cip` (spec p2/11, C16) carries the resolved client
+  address, so a service records and keys on the signed address and never on a client's header.
 - **Request binding.** (review 2026-11-01, finding 11) Two more claims: `htm`, the request's
   method, and `htu`, the path and query exactly as forwarded to the service (after the issuer
   base's path is removed, Path). kn-sdk-rust's `kn-service` verifier compares both with the

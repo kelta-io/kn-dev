@@ -3,6 +3,7 @@
 > **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed, 2026-11-03; runtime proof pending. Not Built. No runtime implementation or deployed acceptance claimed.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev.
 > **Security annex:** [current-read, cross-scope inputs, writer order and realtime proof map](29-security-contract.md), independent SPEC review closed; runtime proof pending.
+> **Amended by [p2/41](41-admin-as-views.md) (2026-11-06):** admin screens are views. It adds `area`, setup access in admission, `view` targets in the setup area with literal `params`, the `$message` binding, and blocks with `bundle: setup` in a `view` placement. Views of area `setup` take narrower watch rules (annex §5). Its security review covers these additions; the review closed above predates them.
 > **Extractor:** invitation_spec_closure, 2026-11-03; this session has read the reference and MUST NOT implement Rust for this slice. **Implementer:** separate session, not assigned.
 > **Reference:** `kelta-io/kelta` `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 
@@ -11,7 +12,8 @@
 Inventory: `core.ui-meta.page-render`, `core.ui-meta.custom-pages-app`. Their status stays
 `partial`. Dependencies: approved catalog09, client10, formula16, and every security slice
 built before this read path (index rule). This supplies the runtime substrate for record
-pages/slots34 and builder35, without implementing either editor or slot assignment.
+pages/slots34 and builder35, without implementing either editor or slot assignment. It also
+renders every admin screen (p2/41): nothing here is limited to custom pages in the app.
 
 Users open a published custom page inside their tenant app, read bounded authorized data,
 change local filters, and invoke explicit actions without hand-written page code. Authors
@@ -47,10 +49,10 @@ this slice cannot silently invent a second record-query API inside that block.
 
 | Rule | Required behavior |
 |---|---|
-| R1 | `ui-views` is tenant CONFIG metadata with unique natural key `name`. Authorized authors create/read/PATCH/delete it through ordinary JSON:API and existing config graph/history/provenance. Name collision409; foreign-tenant UUID has no access. |
+| R1 | `ui-views` is tenant CONFIG metadata with unique natural key `name`. Authorized authors create/read/PATCH/delete it through ordinary JSON:API and existing config graph/history/provenance. Name collision409; foreign-tenant UUID has no access. `area` is `app` (default) or `setup`; a `setup` view renders only with setup access (p2/41). |
 | R2 | End-user render reads only published AND active definitions the current caller may view. Unknown, unpublished, inactive, foreign and denied views produce the same404 `VIEW_NOT_FOUND` envelope, no title/tree/source/permission detail. Unauthenticated401 remains401. |
 | R3 | Per-view admission runs in Core on EVERY render request, including direct API and bookmarked URLs; shell boot or menu hiding is not authority. A render never carries record data, credentials, serialized grants, or general catalog descriptors. |
-| R4 | Render returns one coherent committed definition and its version, no old/new tree mixture. Conditional reads authorize BEFORE returning304. Private no-store responses; no cross-user/service-worker/shared definition cache. Existing14 fail-closed403/503 is not disguised as missing404 or served from stale state. |
+| R4 | Render returns one coherent definition from the live row and the row's version, no old/new tree mixture; the version is correlation, so a SQL edit still renders (p2/41). Conditional reads authorize BEFORE returning304. Private no-store responses; no cross-user/service-worker/shared definition cache. Existing14 fail-closed403/503 is not disguised as missing404 or served from stale state. |
 | R5 | Server validation is the authority for create/PATCH and explicit validate. It checks closed structure, unique node/source/action/state names, descriptor existence and `view` placement, declared slots/events, required/unknown props, binding positions, formula types/dependencies and configured limits. Errors have stable code and JSON pointer; invalid mutation changes neither history nor events. |
 | R6 | Valid drafts can be saved before cross-reference resolution, with explicit diagnostics; invalid structural/schema/security forms cannot. Publishing requires zero errors/unresolved references and current compatible catalog. Published edits revalidate. No half-valid published view is returned. |
 | R7 | Nodes dispatch only to compiled registered components by key/version, never metadata-selected URL/code import. Unknown/missing/incompatible runtime component shows an accessible visible placeholder at that node and siblings keep working. Normal writes reject unknown components; placeholder covers actual version skew/uninstall/recovery, not a validator bypass. |
@@ -64,7 +66,7 @@ this slice cannot silently invent a second record-query API inside that block.
 | R15 | Stable node identities derive deterministic test IDs; view names cannot inject selectors/HTML. Browser back/forward, deep links and refresh preserve route parameters and focus semantics. Layout uses catalog tokens/density; no view-defined arbitrary CSS/HTML/JS. Labels may be escaped tenant-authored text or i18n references; generated chrome is translated. |
 | R16 | Render contract and component majors are explicit. Old valid views remain renderable after compatible catalog updates. Breaking components coexist with the old major and a packaged pure upgrader; upgrading is an explicit reviewed definition change with optimistic concurrency/history, never a background rewrite. |
 | R17 | Validation and runtime enforce documented finite byte/node/depth/source/action/expression/query limits with bounded work. Boundary values accepted, over-limit rejected with413 or422 and exact pointer; no silent truncation, dropped sources or pagination widening. Runtime enforces limits again on skewed/malformed server data. |
-| R18 | View route targets compose with existing route permissions (intersection). This slice supplies a generic seeded custom-page entry and target schema/resolution; route administration, arbitrary route writes, external targets and live navigation editing remain33. Views do not add a second router or bypass shell boot. |
+| R18 | View route targets compose with existing route permissions (intersection), in the `app` and `setup` areas (p2/41). This slice supplies a generic seeded custom-page entry and target schema/resolution; route administration, arbitrary route writes, external targets and live navigation editing remain33. Views do not add a second router or bypass shell boot. |
 
 ## 3. Concrete contract (product approved; SPEC security review closed; runtime proof pending)
 
@@ -81,7 +83,9 @@ signed-in tenant user, never anonymous. Permission references must exist, not ar
 An ordinary data grant never authorizes authoring a view. No secret or credential-valued props.
 
 Proposed `GET /api/ui-views/{name}/render` returns JSON:API resource type `view-renders`, id=name,
-attributes `{contractVersion:1, viewVersion:<existing immutable config version>, definition}`.
+attributes `{contractVersion:1, viewVersion:<existing immutable config version>, area, definition}`.
+`definition` comes from the live row, never from the version `viewVersion` names: a row changed
+by SQL moves no version, and it must still render (p2/41 → Direct database updates).
 This is a distinct explicit render route, not generic config GET masquerading as member access.
 Expose it in protocol OpenAPI and route-policy derivation. Resource lookup/admission and payload
 construction share one authoritative snapshot per14; render cannot retrieve config before
@@ -101,7 +105,9 @@ existing generic duplicate-config behavior, with no new parallel exception mappi
 Generic seeded route: `/app/views/:view`, target `component` ref `shell.view`, param
 `name: {"$route":"view"}`. The shell component resolves the same admitted render endpoint;
 there is no unguarded component-only renderer. Static package routes may target
-`{kind:"view",ref:"<ui-views natural key>"}`; `ref` is a restrict graph edge. A shared resolver
+`{kind:"view",ref:"<ui-views natural key>",params?:{<name>:<literal string>}}`; `ref` is a
+restrict graph edge, and the view reads `params` with `$route` (p2/41 C3). A route of another area
+may not target a view of area `setup`. A shared resolver
 is used for both. This avoids requiring33's writable route editor to land before29. Tests must
 cover both paths eventually; static target fixtures are installed through ordinary packages
 owned by the acceptance deployment, not a private backdoor or runtime-only test endpoint.
@@ -125,6 +131,7 @@ All maps closed except named maps; names use `[a-z][A-Za-z0-9]*`, node IDs
 `[A-Za-z][A-Za-z0-9_-]{0,63}`, unique across the entire view, text nodes included. Nodes
 are component or escaped text; slot cardinality from descriptor. Text has no HTML mode.
 Literal values are JSON. Binding tags are exactly one of `{ "$route":"param" }`,
+`{"$message":"key","values":{...}}` (text props only; p2/41 → Copy),
 `{"$state":"name"}`, `{"$source":"name","path":["data",0,"attributes","name"]}` or
 `{"$formula":"<existing formula grammar>","inputs":{<local name>:<nonformula binding>}}`
 (`inputs` may be absent for constant expressions). Paths are bounded own-property segments,

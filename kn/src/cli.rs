@@ -9,7 +9,7 @@
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use kn_core::cli::{OutboxCommand, StreamsCommand};
+use kn_core::cli::{EventsCommand, OutboxCommand, StreamsCommand};
 
 use crate::identity_commands::IdentityCommand;
 
@@ -29,6 +29,12 @@ pub enum Command {
     Serve,
     /// Apply every service's schema migrations and post-migrate steps, then exit.
     Migrate,
+    /// Inspect the work consumers' dead letters.
+    Events {
+        /// What to do.
+        #[command(subcommand)]
+        command: EventsCommand,
+    },
     /// Inspect the transactional outbox.
     Outbox {
         /// What to do.
@@ -81,8 +87,13 @@ pub fn main() -> ExitCode {
         Command::Outbox { command } => kn_core::cli::outbox_with(
             command,
             crate::DECLARED_VARS,
-            &[kn_identity::store::outbox_schema(), kn_notify::store::outbox_schema()],
+            &[
+                kn_identity::store::outbox_schema(),
+                kn_identity::store::audit_queue_schema(),
+                kn_notify::store::outbox_schema(),
+            ],
         ),
+        Command::Events { command } => kn_core::cli::events_with(crate::BUILD.name, command, crate::DECLARED_VARS),
         Command::Streams { command } => kn_core::cli::streams_with(crate::BUILD.name, command, crate::DECLARED_VARS),
         Command::Identity(command) => command.run(),
     }
@@ -130,6 +141,18 @@ mod tests {
         );
         let e = Cli::try_parse_from(["kn", "outbox", "dead", "replay", "not-a-uuid"]).unwrap_err();
         assert_eq!(e.exit_code(), 2);
+    }
+
+    #[test]
+    fn events_dead_parses_as_kn_cores() {
+        assert_eq!(
+            parse(&["kn", "events", "dead", "list", "--limit", "5"]),
+            Command::Events {
+                command: EventsCommand::Dead {
+                    command: DeadCommand::List { limit: 5 }
+                }
+            }
+        );
     }
 
     #[test]

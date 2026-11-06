@@ -1,6 +1,6 @@
 # P2.11 — Security audit log (security): the `event-types` catalog, audit events through the outbox, the audit log and sign-in history
 
-> **Status:** Approved: Craig merged PR 221 on 2026-11-06. Not Built. Seven independent reviews ran; the fixes for the last one (at 8643578) were not re-reviewed.
+> **Status:** ✅ Built 2026-11-06 (see Validation status: what ran and what did not). Approved: Craig merged PR 221 on 2026-11-06. Seven independent reviews ran; the fixes for the last one (at 8643578) were not re-reviewed.
 > Craig chose the recommendations for Q1–Q5 on 2026-11-05 and reaffirmed Q5 on 2026-11-06. Craig chose Q6's recommendation on 2026-11-06 and, once the fifth review showed a member can reach the watermark, added the member limit. Revised 2026-11-05 for the
 > blocking security review on kn-dev PR 221 (B1, B2, M1–M7, m1–m6). No runtime implementation or
 > live pass yet.
@@ -13,9 +13,9 @@
 > consumer `kn_nats::work`. During Phase 2 their PRs merge with
 > squash auto-merge once green (rule 10's Phase 2 exception); each PR body names the paths it
 > touches. The shell's routes are data rows, not a rule-10 path. This spec gets the reviewer bot.
-> **Repos:** kn-core, kn-identity, kn-edge, kn-sdk-rust, kn-protocol, kn-sdk-web (two `RecordList`
+> **Repos:** kn-core, kn-identity, kn-edge, kn-sdk-rust, kn-protocol, kn-sdk-web (three `RecordList`
 > props); tests in kn-dev `acceptance/` · **Extractor session:** subagent of the kn-dev
-> orchestrator session, 2026-11-02 · **Implementer session:** —
+> orchestrator session, 2026-11-02 · **Implementer session:** a session started from the Phase 2 status review, 2026-11-06
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code
 > at that SHA over any doc.
 
@@ -71,8 +71,8 @@ Findings that shape the design:
 - **The `event-types` catalog** as data: a package collection that lists every event the platform
   publishes, with its payload schema, scope, producers and, for audit events, category, severity
   and the JSON Schema of its `details`. Its first entries are Phase 1's five event types and the
-  21 audit types below. It replaces `SecurityAuditLogger`'s enum and the `security_event=`
-  literals (The catalog).
+  21 audit types below. It replaces `SecurityAuditLogger`'s enum; the `security` log lines stay beside the
+  events (The catalog, `security` log lines).
 - **Audit events through the outbox**: kn-core and kn-identity enqueue an audit event in the
   transaction of the action it records; kn-edge reports its denials to core, which enqueues them.
   Every audit event is a `PlatformEvent<AuditEvent>` on the new stream `KN_AUDIT` (Producers,
@@ -170,8 +170,9 @@ labels). Only packages write it (trusted writes, spec p1/08 Terms). Fields:
   (labels), and kn-protocol's check (every golden example validates against its entry). Each Rust
   producer's `details` type derives its JSON Schema; a unit test in that repo compares it with the
   catalog's `detailsSchema`, so a producer cannot drift from the catalog.
-- **The registry.** Core keeps the tenant's entries in a config registry that mutates only in its
-  `ConfigChanged` handler (rule 3), like the `permissions` catalog (spec p2/04).
+- **The closed list.** Core's writer reads `kn_audit::catalog`, a compiled list that matches the
+  package records (`core_catalogs::event_types`); no tenant can change it, so there is no registry to
+  refresh and rule 3 holds trivially.
 - **Tenant entries** (custom `PUBLISH_EVENT` topics, ROADMAP → Catalogs) come with flows in
   Phase 3; `readOnly` stays until then.
 - **Replaces** `SecurityAuditLogger.EventType` (`W/service/SecurityAuditLogger.java:22-61`) and
@@ -231,12 +232,12 @@ Window shape).
 | `session.ended` | `session` | info | kn-identity | `user` | the account | `oauth-client` | `sessions`, `grantsRevoked` (counts) | sign-out (`end_session.completed`, spec p1/09b) that ended a session or revoked a grant; a replayed hint ends nothing and emits nothing |
 | `token.reuse-detected` | `session` | warning | kn-identity | `anonymous` | the grant's user | `grant` | `clientId`, `grantsRevoked` | refresh-token reuse ends the grant's session and revokes its grants (C19; spec p1/09b, `refresh.reuse_detected`) |
 | `password.changed` | `credential` | info | kn-identity | `user` or `operator` | the account | — | `forced` (bool), `initial` (bool: the first password, set by `kn bootstrap`), `sessionsEnded` | a password change commits (spec p1/09b), and `kn bootstrap` with a password |
-| `password.change-failed` | `credential` | warning | kn-identity | `user` | the account | — | `reason` (`current-password-invalid`, `policy`, `conflict`) | `password.change_refused` (spec p1/09b): its `rule` and `reused` map to `policy`; `confirmation`, a typing mismatch, emits nothing |
-| `claim-link.created` | `credential` | info | kn-identity | `user`, `platform-admin` or `operator` | the link's user | `claim-link` | `expiresAt` | a mint commits (spec p1/09a → Claim links) |
-| `claim-link.redeemed` | `credential` | info | kn-identity | `user` (the redeemer) | the link's user | `claim-link` | — | a redeem commits |
+| `password.change-failed` | `credential` | warning | kn-identity | `user` | the account | — | `reason` (`current-password-invalid`, `policy`, `conflict`) | `password.change_refused` (spec p1/09b): its `rule` and `reused` map to `policy`; `confirmation`, a typing mismatch, emits nothing; `locked` read on the change path records `conflict` |
+| `claim-link.created` | `credential` | info | kn-identity | `user`, `platform-admin`, `operator` or `system` (an automatic mint without an actor) | the link's user | `claim-link` | `expiresAt` | a mint commits (spec p1/09a → Claim links) |
+| `claim-link.redeemed` | `credential` | info | kn-identity | `user` (the redeemer) | the link's user | `claim-link` | — | a redeem commits; it emits no `password.changed` |
 | `claim-link.revoked` | `credential` | info | kn-identity | `user`, `platform-admin`, `operator` or `system` | the link's user | `claim-link` | `reason` (spec p1/09a's revoke reasons) | a revoke commits |
-| `claim-link.redeem-failed` | `credential` | warning | kn-identity | `anonymous` | the link's user, or `null` | `claim-link` or `null` | `reason` (`unknown`, `expired`, `revoked`, `redeemed`, `policy`); repeats | a refused redeem |
-| `credential.reset` | `credential` | warning | kn-identity | `operator` (slice 17 adds `user`) | the account | — | — | `kn bootstrap --reset-admin-credential` (`bootstrap.credential_reset`) |
+| `claim-link.redeem-failed` | `credential` | warning | kn-identity | `anonymous` | the link's user, or `null` | `claim-link` or `null` | `reason` (`unknown`, `expired`, `revoked`, `redeemed`, `policy`); repeats | a refused redeem: a malformed token records `unknown`, an open link refused on its subject `expired`, a confirmation mismatch `policy` |
+| `credential.reset` | `credential` | warning | kn-identity | `operator` (slice 17 adds `user`) | the account | — | — | `kn bootstrap --reset-admin-credential` (`bootstrap.credential_reset`); an admin reset today emits claim-link events only |
 | `pat.created` | `api-token` | info | kn-core | `user` or `platform-admin` | the owner | `pat` (id, name) | `expiresAt` | a mint commits (spec p2/01) |
 | `pat.revoked` | `api-token` | info | kn-core | `user`, `platform-admin` or `system` | the owner | `pat` | `reason` (`self`, `admin`, `user-inactive`) | a revoke commits, and each token a deactivation revokes |
 | `user.profile-changed` | `user` | info | kn-core | `user`, `platform-admin`, `operator` or `system` | the user | `user` | `from`, `to` (profile names; `null` for none) | a users write that changes `profileId` |
@@ -312,7 +313,9 @@ The edge records a denial in memory and sends batches to core:
   `POST /internal/audit-events` with `KN_INTERNAL_TOKEN`, under the edge's internal-call timeout
   (rule 8). A failed or timed-out call is retried once with the same items (their `eventId`s make
   it idempotent); a second failure drops the batch and counts it (`reason="core-unavailable"`).
-  Graceful shutdown flushes once within the shutdown deadline.
+  Graceful shutdown flushes once within the shutdown deadline. Under `kn serve` the flush cannot
+  reach core, whose loopback listener stops with the intake call: those items are lost and counted,
+  as for `core-unavailable`. A split install flushes.
 - **Core's intake** (`POST /internal/audit-events`, kn-protocol `openapi/internal/audit.yaml`):
   body `{"events": [...]}`, at most 1000 items, else `400`. For each item: the type must be an
   `audit` catalog entry of scope `tenant` whose `producers` holds `kn-edge`, the tenant must exist,
@@ -325,7 +328,8 @@ The edge records a denial in memory and sends batches to core:
   producer, checks only the `intake` lane and answers `Intake::Dropped` per item, so a dropped item
   leaves the rest of the group committing. `access.denied` is always `intake`, whatever its actor, and
   never meets the member limit. Answer `204`; a malformed body
-  `400`; a wrong token `401`. Separate tenant groups are not globally atomic. A storage failure
+  `400`; a wrong token `401`. The edge counts a `400` answer as `malformed` and an item core skipped
+  as `invalid`. Separate tenant groups are not globally atomic. A storage failure
   returns 503; groups already committed remain committed, and the identical retry is idempotent. A
   compact source acceptance key binds tenant+eventId to the canonical payload digest; an identical
   retry reuses the result, a conflicting payload is rejected/counted without overwriting it. NATS
@@ -407,7 +411,9 @@ transactionally. A crash before intake can lose first, summary and repeats, so a
 per-process lower bound, and `lostRepeats: true` marks what the edge knows it lost. A summary whose
 first observation was lost is labelled incomplete and cannot satisfy complete-window acceptance. The
 edge cannot always know: Core may drop a first item for `budget` and still answer `204`. So Core labels a
-summary whose window has no accepted first phase in `audit_intake_key`, whatever the edge sent. Do
+summary whose window has no accepted first phase in `audit_intake_key`, whatever the edge sent, with
+`coalescing.incomplete: true`; the digest in the key is taken over the item as received, before the
+label, so a retry still matches. `lostRepeats` may be set beside it. Do
 not manufacture a SQL-backed Edge-window guarantee. Graceful shutdown closes safe edge windows within
 its common deadline.
 
@@ -626,7 +632,8 @@ sign-in attempt takes these steps in this order.
      the attempt opens no window: every such case records `password.change-failed` with `conflict`.
    - **`Replan`.** A fence `Replan` re-reads the subject and tries again inside the deadline, as
      `delivery/fence.rs` documents; `check_credential` adds that loop. `Unavailable`, or the deadline,
-     fails the write.
+     fails the write. `conflict` on the change path is not floored: its write runs to its end inside the
+     deadline, then pads.
 5. The attempt answers, and the task's permit may end, no sooner than `started` + queue wait + the failure floor. `started` is
    set at handler entry, so the lookup and credential read sit under the floor; queue wait is the same
    for every kind. A failed or unfinished write answers the same `503` then, never `401`. An unfinished
@@ -663,8 +670,15 @@ each load that makes `503`s, tuned to a rate between 20 % and 80 %, 2,000 attemp
 kinds randomly interleaved in one load phase, and a two-sided two-proportion test for every pair. The
 confidence is Bonferroni-corrected over every pair and load, so a whole run fails on noise about one
 night in a hundred. At about 90 comparisons that detects a gap of about 8 points at 80 % power. It is a
-nightly suite (`#[ignore]`), not a pull request test: `it::failure_rate_is_equal`. kn-identity gains
-`nightly.yml` for it. The test raises `identity.audit.admission.tenant-in-flight` so that it fits the
+nightly suite (`#[ignore]`), not a pull request test. kn-identity gains `nightly.yml` for it.
+The slow-Core load runs twice (Craig, 2026-11-06), because a wrong password has two shapes. With 2,000
+wrong passwords on one account, its counter reset before every attempt, the bar failed (48.7 % against
+38.6 % for an unknown login), but no client can make that load: past the lock's threshold the account
+is the locked kind, and the reset itself contended on the row. So `it::failure_rate_is_equal` spreads the wrong passwords over 260 accounts,
+none reaching the threshold, which measures the kinds without row contention. And
+`it::failure_rate_on_one_account_is_equal` measures that contention as far as it can go: bursts of the
+threshold's count of wrong passwords on one fresh account, all in flight together, the last reaching
+the lock, with the other kinds' attempts between bursts. It asserts that bursts did reach the lock. The test raises `identity.audit.admission.tenant-in-flight` so that it fits the
 template's 30-minute step, or splits by load if it cannot. A permit lasts until its write ends, so that count also bounds how many attempts can queue on the aggregate row, so it is one row, not
 shards. Failure of this bar blocks implementation, never widens it.
 
@@ -880,12 +894,13 @@ OR explicit14 object Read grant), both on the shell's `kn.record-list` (`@kn/blo
 | `core.login-history` | `/login-history` | Sign-in history | `fixedFilters` `[{field: "category", op: "eq", value: "sign-in"}]`; `columns` `occurredAt`, `eventType`, `user`, `actorLogin`, `clientIp`, `userAgent`; `filters` `user`; `defaultSort` `-occurredAt`; `routes.detail` `core.security-audit.event` |
 | `core.security-audit.event` | `/security-audit/:id` | Audit event | `kn.record-detail` of the event (`details` rendered as JSON) |
 
-`RecordList` gains two generic props (kn-sdk-web), each data on any route: `defaultSort` (a `sort`
+`RecordList` gains three generic props (kn-sdk-web), each data on any route: `title` (the list's
+heading), `defaultSort` (a `sort`
 value used until the user sorts) and `fixedFilters` (filter pairs always sent and never shown).
 The shell's route-params validation (`src/router/params.ts`) admits them. A user's sign-in history
 on the user page waits for slice 34's `detail.tab` slot; until then the list's `user` filter does
-the job. Every page is setup code, so it ships in the `setup` bundle (README → Setup pages are
-bundle code from 09a on).
+the job. Every page is a seeded view whose blocks ship in the `setup` bundle (README → Setup code
+is bundle code from 09a on; setup screens are views from 41 on).
 
 ### Settings
 
@@ -1241,7 +1256,7 @@ Black-box cases are Kelta Next cases tagged `forSlice('p2/11')`.
 | C4 | `kn_audit::tests::enqueue_writes_envelope_subject_and_key` (golden); kn-core `audit::it::rolled_back_action_leaves_no_event`; kn-identity `audit::it::sign_in_event_commits_with_the_failure_count` | unit, integration |
 | C4 | `audit_writer::it::duplicate_event_is_stored_once`; `::unknown_type_is_dead_lettered`; `::non_audit_type_is_dead_lettered`; `::tenant_mismatch_is_dead_lettered`; `::every_discard_verdict_is_dead_lettered`; `::platform_event_goes_to_the_platform_table`; `::producer_not_in_the_entry_is_dead_lettered` | kn-core integration |
 | R6 | kn-identity `audit::it::sign_out_records_session_ended`; `::refresh_reuse_records_and_revokes_in_one_transaction`; `::forced_and_bootstrap_password_changes_are_recorded`; `::claim_link_revoke_records_each_reason`; `::refused_redeem_records_each_reason`; kn-identity-admin `bootstrap::tests::reset_admin_credential_records_credential_reset` | kn-identity integration |
-| C13, Q5 | `audit::it::capacity_unavailable_before_lookup_has_uniform_503`; `::audit_persistence_failure_rolls_back_action`; `::edge_report_loss_preserves_original_denial` | Required Core/Identity/Edge fault tests, unimplemented/unrun |
+| C13, Q5 | `audit::it::capacity_unavailable_before_lookup_has_uniform_503`; `::audit_persistence_failure_rolls_back_action`; `::edge_report_loss_preserves_original_denial` | Core and Identity integration; kn-edge `audit::reporter` tests cover the report's loss |
 | C14 | kn-identity `audit::admission::tests::refuses_before_any_sql_or_core_call`, `::a_permit_lasts_through_the_floor_and_the_detached_write`, `::a_disconnect_keeps_the_permit_through_the_floor` (redeem and sign-in), `::address_cannot_take_the_tenant_count`, `::ipv6_counts_by_its_64`, `::no_cip_shares_one_key`, `::keys_on_the_signed_address`; `audit::it::many_addresses_at_one_tenant_leave_hash_slots_for_another` (many `cip` values, a full tenant count, the seeded queue); `::eight_flooded_tenants_fill_the_queue_as_stated`; `::redeem_shares_the_admission`; `::refused_redeem_holds_the_floor_and_checks_the_lane` (malformed, unknown, expired, revoked, redeemed, policy); `::change_paths_take_the_tenant_count` | unit, integration |
 | C15 | kn-core and kn-identity `audit::capacity::tests::tenants_do_not_share_a_lane`, `::lane_level_counts_pending_and_open_windows`, `::tenant_with_no_view_is_open`, `::platform_events_have_no_lane`; `audit::capacity::it::pass_runs_in_one_tenant_tx_each` | unit, integration |
 | C15 (containment), C19 | kn-identity `audit::it::reuse_ends_the_session_and_every_grant_bound_to_it`, `::concurrent_replays_across_two_grants_emit_one_event` (held behind the user lock), `::reuse_purges_only_after_the_lane_check`, `::failed_purge_fails_the_reuse_and_the_next_presentation_retries`, `::session_already_gone_is_not_an_error`, `::reuse_revokes_while_ordinary_is_closed`, `::reuse_answers_503_and_keeps_the_grant_when_the_lane_is_full`, `::spent_token_retries_the_revoke_after_a_503`, `::refused_containment_logs_and_counts`, `::replayed_logout_hint_emits_no_session_ended`, `::self_service_events_draw_on_ordinary`, `::refresh_passes_with_ordinary_closed`; kn-core `audit::it::admin_revoke_and_deactivation_pass_while_ordinary_is_closed`, `::self_revoke_loop_cannot_reach_containment`, `::platform_admin_acts_with_ordinary_closed`; `audit::capacity::tests::only_reuse_is_anonymous_in_containment` | integration, unit |
@@ -1254,7 +1269,7 @@ Black-box cases are Kelta Next cases tagged `forSlice('p2/11')`.
 | C12 | `kn_nats::work::it::*` (spec p1/05 R16, R17, C18: redelivery, nak delay, handler timeout, last delivery dead-letters and acks, durable keeps its position) | kn-sdk-rust integration |
 | C7 | kn-identity `audit::coalesce::it::first_at_once_repeats_at_window_end`, `::wrong_password_never_coalesced`, `::concurrent_first_attempts_make_one_window`, `::rollback_leaves_no_window_or_count`, `::repeats_survive_a_restart`, `::closer_loops_tenants_one_tx_each`, `::past_the_cap_attempts_join_the_aggregate`, `::aggregate_events_hold_no_identity`; kn-edge `audit::coalesce::tests::*` | integration, unit |
 | Equal answers | kn-identity `audit::it::failed_outcome_write_answers_503_for_every_outcome` (fault injection at the commit of known, first, coalesced and aggregate outcomes; a lane closing during hashing; slow and failing Core); `::core_error_answers_alike_for_known_and_unknown`; `::unknown_login_answers_401_against_real_core`; `::unfinished_write_answers_503_at_the_floor_and_still_counts`; `::detached_write_is_joined_at_shutdown`; `::backlog_charge_is_held_until_stored_for_every_outcome`; `::change_and_forced_paths_never_emit_sign_in_failed`; `::inactive_user_with_the_right_password_does_not_sign_in_and_records_unknown_login`; `::fence_reclassifies_each_outcome` (locked, inactive, deleted, stale); `::fence_replan_retries_within_the_deadline`; `::redeem_failed_names_each_link_state` | kn-identity integration |
-| Equal timing | kn-identity nightly `it::failure_rate_is_equal` (the `503` rate bar, Equal timing); `it::failure_timing_is_equal` extended: every kind's p99 work under `identity.sign-in.min-failure-ms` and trimmed means within 10 ms, over first, coalesced and aggregate outcomes, under SQL contention, slow Core, a pool of one, a closing lane, a lookup that finds or misses and a full tenant count on the aggregate row | kn-identity integration |
+| Equal timing | kn-identity nightly `it::failure_rate_is_equal` (the `503` rate bar over 260 accounts, Equal timing) and `it::failure_rate_on_one_account_is_equal` (the same bar in bursts on one account, up to the lock's threshold); `it::failure_timing_is_equal` extended: every kind's p99 work under `identity.sign-in.min-failure-ms` and trimmed means within 10 ms, over first, coalesced and aggregate outcomes, under SQL contention, slow Core, a pool of one, a closing lane, a lookup that finds or misses and a full tenant count on the aggregate row | kn-identity integration |
 | D2 | kn-edge `audit::reporter::tests::flushes_on_interval_and_batch_max`, `::retries_once_then_drops_and_counts`, `::buffer_full_drops_and_counts`, `::flushes_on_shutdown`; kn-core `audit::intake::it::refuses_type_without_edge_producer`, `::skips_unknown_tenant`, `::retried_batch_stores_once`, `::refuses_an_item_the_edge_cannot_observe` | unit, integration |
 | R7 | kn-identity: no sign-in-success event for PAT/service-principal API access (`audit::tests::service_api_token_has_no_sign_in_succeeded_event`); actual failed credential attempts remain auditable; the edge reports no `access.denied` for an anonymous refusal (`audit::tests::anonymous_refusal_not_reported`) | unit |
 | R8 | kn-edge `audit::reporter::tests::core_down_never_delays_the_answer` | unit |
@@ -1337,7 +1352,7 @@ No fault result is claimed by typecheck/discovery.
   two relays; `Relay::oldest_age`; `cip` in `kn_service::assertion::Assertion`; explicit migration-owned KN_AUDIT WorkQueue
   configuration, not generic TTL stream defaults.
 - **kn-dev**: `kn outbox dead` and `kn::services()` gain the two audit queues and their relays.
-- **kn-sdk-web**: `RecordList` `defaultSort` and `fixedFilters`.
+- **kn-sdk-web**: `RecordList` `title`, `defaultSort` and `fixedFilters`.
 - One new error code: `AUDIT_LIMIT_EXCEEDED` (`429`, with `Retry-After`), in kn-protocol.
 
 ## 8. Docs to update
@@ -1355,9 +1370,67 @@ No fault result is claimed by typecheck/discovery.
 - Inventory: both rows' notes name this spec; they turn green when the cases pass.
 - This status line.
 
+### As built
+
+What the implementer settled that the text above leaves open, or does differently:
+
+- **Writer.** A created user records no `user.*` event. `Actor::Platform` maps to `system` on a tenant
+  event and to `operator` on a platform event. `targetTenantId` is `null` on a platform row that is
+  not paired. A dead letter whose tenant cannot be trusted goes to `platform_event_dead_letter`.
+- **`tenant.status-changed`** is enqueued on the preparing transaction's platform half, before it
+  narrows to the tenant (`SecurityPreparingTx::platform`).
+- **Usage** counts the body plus 96 bytes for a receipt, or 96 bytes for an intake key.
+- **The `security` lines** of `user.*` hooks have no post-commit line yet; PATs and grants keep theirs.
+- **C14.** The permit is held to the failure floor on success too, which caps successes near 20 a second
+  per tenant per process at the seeded values. The admission settings read the platform value.
+- **Sign-in.** Direct login with a forced credential emits no `sign-in.succeeded`. Closed events carry
+  the normalized login, first events the typed one.
+- **The fixture** sets the coalescing settings in `acceptance/gate/fixtures.sh`, ahead of every suite,
+  not before producer startup: a change applies to windows opened after it, so the suites see the
+  10 s window either way.
+
+Known gaps:
+
+- The pages' visibility is `MANAGE_USERS` only: the shell's `mayOpen` checks system permissions, and
+  a route row has no field for an object Read grant. The API read path has the same rule until
+  slices 24/25.
+- The catalog's `detailsSchema` for `access.denied` does not require `coalescing`.
+- The golden closed event in kn-protocol has `eventId` equal to `windowId`; the two are distinct UUIDs
+  in real events.
+- The `RecordList` end-user JS budget has a 73-byte margin.
+- `kn-audit`: `LaneDecided` is single-use (kn-identity mints decisions with `decide_window_close`),
+  `CapacityView::touch` is crate-private (coalesced repeats reach the level only at the next pass),
+  and `build()` does not validate `details` against the schema.
+
 ### Validation status
 
-No runtime, acceptance or fault result exists. API and UI typechecks pass; discovery lists 20 audit API
-cases and 3 audit UI cases. Earlier local checks covered only pagination and fixture guards. Revised
-protocol, producers, the pre-start 10 s fixture wrapper and the fault suites remain unimplemented.
+The `forSlice('p2/11')` cases passed on 2026-11-06 on the all-in-one gate stack (`kn` ×2) with locally
+built images: 20 API cases and 3 audit UI cases (5 with sign-in setup). That run ended with no dead
+letter in `kn events dead list` or `kn outbox dead list` and no `ERROR` log line. It is evidence, not a
+gate pass; the split topology did not run. Unit and integration suites pass in each repo's CI.
+
+The `503` rate bar passed on slow Core, 2,000 attempts per kind (unknown login, wrong password,
+locked, no password, window):
+
+| Load | Rates (%) |
+|---|---|
+| 260 accounts | 39.9, 43.45, 41.1, 42.1, 40.7 |
+| One account, run 1 | 42.2, 43.45, 41.7, 43.1, 41.85 |
+| One account, run 2 | 42.3, 42.2, 42.1, 40.55, 40.85 |
+
+Both tests passed again in their merged form, which prints no rates. Each burst reached the lock.
+
+Not run or weak:
+
+- `it::failure_timing_is_equal` has not gained SQL contention, slow Core, a pool of one, a closing
+  lane, a lookup that finds or misses, or a full tenant count. The rate bar ran on slow Core only.
+- The mandatory fault matrix did not run as a matrix. OpenID conformance did not run.
+- The gate fixture sets `audit.coalesce-seconds` after startup, not before it.
+- `refused_containment_logs_and_counts` asserts the `ERROR` line only.
+  `revocation_marker_is_published_with_kn_audit_full` has no live relay.
+  `pass_runs_in_one_tenant_tx_each` is a weak assertion.
+- kn-core's `admin_revoke_and_deactivation…` enqueues directly, not through the pipeline's prepared
+  write. `a_tenant_admin_cannot_write_the_capacity_settings` uses `may_write`, not HTTP.
+  `capacity_unavailable…` runs at the PAT layer.
+
 Reviews of PR 221 on 2026-11-05 are resolved in this text; independent security approval is pending.

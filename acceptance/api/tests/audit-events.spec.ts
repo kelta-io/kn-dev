@@ -3,9 +3,8 @@
  * and kn-edge record, the `audit-events` log collection and the platform log (spec:
  * kn-dev/specs/p2/11-security-audit-log.md; §2 R1–R6, §3 C1, C2, C5, C6, C8, C11, C14–C16, Q4).
  *
- * Kelta Next only. Status (2026-11-02): written with the spec; not yet run. Every case is tagged
- * `@p2-11` and skips until slice p2/11 lands (`forSlice('p2/11')`, ../support/slices.ts); then they
- * are expected to fail until the slice is built.
+ * Kelta Next only. Status (2026-11-06): all pass on the all-in-one gate stack, built locally. Every
+ * case is tagged `@p2-11` and skips until slice p2/11 lands (`forSlice('p2/11')`, ../support/slices.ts).
  *
  * The writer stores events asynchronously (outbox, stream, work consumer), so every read of the
  * log polls for up to AUDIT_WAIT_MS (default 15 s, or SETTLE_MS when larger). Each case makes its
@@ -365,11 +364,8 @@ async function changePassword(
 }
 
 /** A user of `client`'s tenant, on Standard User, with the password its claim link set. */
-async function claimedUserOf(
-  playwright: PlaywrightWorkerArgs['playwright'],
-  request: APIRequestContext,
-  client: Client,
-): Promise<{ id: string; email: string; password: string }> {
+/** A user of `client`'s tenant with no credential yet: a claim link can only be minted for one. */
+async function unclaimedUserOf(request: APIRequestContext, client: Client): Promise<{ id: string; email: string }> {
   const email = uniqueEmail('acc-p211');
   const made = await call(request, client, 'POST', '/api/users', {
     data: {
@@ -379,7 +375,15 @@ async function claimedUserOf(
     },
   });
   expect(made.status, JSON.stringify(made.body)).toBe(201);
-  const id = resourceOf(made).id;
+  return { id: resourceOf(made).id, email };
+}
+
+async function claimedUserOf(
+  playwright: PlaywrightWorkerArgs['playwright'],
+  request: APIRequestContext,
+  client: Client,
+): Promise<{ id: string; email: string; password: string }> {
+  const { id, email } = await unclaimedUserOf(request, client);
   const claimed = await claimUser(playwright, request, client, id);
   expect(claimed.status, 'the claim post').toBe(200);
   return { id, email, password: claimed.password };
@@ -835,14 +839,14 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
     expect(detailsOf(changed)).toMatchObject({ from: 'ACTIVE', to: 'SUSPENDED' });
   });
 
-  test('a platform admin acting in another tenant is named only in the platform log', async ({ playwright, request }) => {
+  test('a platform admin acting in another tenant is named only in the platform log', async ({ request }) => {
     // spec C11, Writer → Paired platform row: the tenant's row has no id, the platform row does
     const platformAdmin = required(platform, WAITS.platform);
     const other = required(tenantB, WAITS.tenantB);
     const otherTenantId = await ownTenantId(request, other);
     const homeTenantId = await ownTenantId(request, platformAdmin);
     expect(homeTenantId, 'the platform admin is not a tenant B user').not.toBe(otherTenantId);
-    const user = await claimedUserOf(playwright, request, other);
+    const user = await unclaimedUserOf(request, other);
     try {
       const minted = await mintClaimLink(request, platformAdmin, user.id, otherTenantId);
       expect(minted.status, 'mint a claim link').toBe(201);

@@ -334,6 +334,9 @@ check`); a bucket failure stalls only identity's relay. `kn/tests/process.rs` ch
 all-in-one binary (`missing_revocations_bucket_is_not_ready`, `identity_markers_are_relayed`; the
 latter also sees the edge refuse the revoked token).
 
+`kn events dead list|replay <id>|discard <id>` is kn-core's dead-letter command for the work consumers
+(spec p2/11; `kn` embeds it like the commands below, runbook kn-core `docs/runbooks/outbox.md`).
+
 `kn outbox dead list|replay <id>|discard <id>` (`DATABASE_*` only) and `kn streams sync`
 (`NATS_*`, and `DATABASE_*` for the stream settings) are kn-core's operator commands (spec p1/05,
 runbook kn-core `docs/runbooks/outbox.md`): `kn::cli::Command` embeds kn-core's clap types
@@ -341,9 +344,10 @@ runbook kn-core `docs/runbooks/outbox.md`): `kn::cli::Command` embeds kn-core's 
 (`kn_core::cli::outbox`, `kn_core::cli::streams(BUILD.name, …)`), so they take the same
 arguments, read the same config, exit the same way (`0`, `1`, `78`) and connect to NATS as `kn`.
 A service's command joins `kn` the same way: its crate makes the types and runner public, and
-`kn` embeds them; never copy one. `kn outbox dead` covers core's queue (`public.outbox_dead`)
-and kn-identity's own (`identity.outbox_dead`): `kn` runs `kn_core::cli::outbox_with` with
-`kn_identity::store::outbox_schema()`, and `list` prints each row's `schema` (spec p1/09b X3).
+`kn` embeds them; never copy one. `kn outbox dead` covers core's queue (`public.outbox_dead`), the audit queues (`audit_queue`,
+`identity_audit_queue`) and kn-identity's own (`identity.outbox_dead`): `kn` runs
+`kn_core::cli::outbox_with` with `kn_identity::store::outbox_schema()` and `audit_queue_schema()`, and
+`list` prints each row's `schema` (spec p1/09b X3, p2/11).
 
 `kn bootstrap [--claim-link-out <path> [--reset-admin-credential]]` and `kn identity-client-secret
 <client-id> --out <path>` are kn-identity's one-shot commands (spec p1/09a → Bootstrap, Clients).

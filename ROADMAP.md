@@ -491,8 +491,9 @@ Suspense; unknown `type` renders a visible placeholder, never a blank page.
   exists (later phase).
 - **Shared versions:** manifest peer ranges (`ui.shared.react: "^19.2"`,
   `ui.shared["@kn/blocks"]: "^1"`); install refuses what the running shell cannot satisfy.
-- Core dogfoods it: setup pages and the record core are catalog components + views; the setup
-  pages are the first bundle (spec p2/09a).
+- Core dogfoods it: setup screens and the record core are catalog components + views. The setup
+  blocks are the first bundle (spec p2/09a), and every admin screen, route, menu, chrome region
+  and string is a row the view builder edits (spec p2/41).
 
 `@kn/shell-api` (for custom components): `useApi()` (tenant-scoped `@kn/sdk`), `useAuth()`,
 `usePermissions()`, `useI18n()` (module namespace), `useTheme()`, `useRealtime()`,

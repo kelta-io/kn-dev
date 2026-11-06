@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-dev/specs/p2/fixtures/21-field-protection-contract.schema.json",
+  "title": "P2.21 field protection: draft protocol additions",
+  "description": "Draft fragments the implementer publishes to kn-protocol before any code (rule 9), one fragment per target file named in each $defs description. Nothing here is a released contract until that kn-protocol PR merges.",
+  "$defs": {
+    "classification": {
+      "description": "metadata/package.v1 and config/types/fields.v1. A closed vocabulary: each value names enforcement in code. null is unclassified.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "pii",
+        "sensitive",
+        "secret",
+        null
+      ]
+    },
+    "fieldProtectionAttributes": {
+      "description": "Additions to the field object of metadata/package.v1, metadata/collection-definition.v1 ($defs/field), config/types/fields.v1 and the `fields` resource. `serverOnly` stays refused in collection-definition.v1 and on the `fields` resource.",
+      "type": "object",
+      "properties": {
+        "encrypted": {
+          "type": "boolean",
+          "default": false,
+          "description": "Set at creation, never changed. On a user collection only. `classification: secret` implies true; an explicit false with it is refused."
+        },
+        "classification": {
+          "$ref": "#/$defs/classification",
+          "description": "`secret` is refused in a package."
+        }
+      }
+    },
+    "collectionSchemaFieldAdditions": {
+      "description": "Additions to metadata/collection-schema.v1 $defs/field. A package serverOnly field stays left out of the list; a tenant secret field is listed with writeOnly true.",
+      "type": "object",
+      "properties": {
+        "encrypted": {
+          "type": "boolean"
+        },
+        "classification": {
+          "$ref": "#/$defs/classification"
+        },
+        "writeOnly": {
+          "const": true,
+          "description": "Present only on a tenant secret field."
+        }
+      }
+    },
+    "generatedSchemaKeywords": {
+      "description": "Keywords a generated property schema gains (metadata/collection-type-schema.v1, config/config-type-schema.v1). `writeOnly` is the JSON Schema annotation; x-kn-operators is [] on every protected field.",
+      "type": "object",
+      "properties": {
+        "writeOnly": {
+          "const": true
+        },
+        "x-kn-encrypted": {
+          "const": true
+        },
+        "x-kn-classification": {
+          "$ref": "#/$defs/classification"
+        },
+        "x-kn-operators": {
+          "type": "array",
+          "maxItems": 0
+        }
+      }
+    },
+    "protectionStatusLine": {
+      "description": "One line of `kn protection status --json` (a new schemas/metadata/protection-status-line.v1). Ids and counts only, never a value, ciphertext or key.",
+      "type": "object",
+      "required": [
+        "tenantId",
+        "collectionId",
+        "fieldId",
+        "part",
+        "keyId",
+        "known",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "collectionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "fieldId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "part": {
+          "type": "string",
+          "description": "Empty for the field's own column, else the companion suffix."
+        },
+        "keyId": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "Null for a value too short to carry a key id (malformed)."
+        },
+        "known": {
+          "type": "boolean",
+          "description": "Whether this process's ring holds keyId; false for a null keyId."
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "resourceMeta": {
+      "description": "Addition to a record resource's meta (openapi/core/records.yaml). Present only when a value the caller is served could not be opened.",
+      "type": "object",
+      "properties": {
+        "unavailableFields": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -242,9 +242,11 @@ unlimited has no percentage; error retains the previous form draft but not stale
 
 Generate package-owned route metadata from registration: list name `core.config.<type>`,
 detail `core.config.<type>.record`, paths `/config/<type>` and `/config/<type>/:id`, common
-route-placement component key `core.config-editor` with closed params `{configType:<type>}`;
+target `{kind:"view",ref:"core.config-editor",params:{configType:<type>}}`, a seeded view of
+area `setup` holding the block `kn.config-editor` (spec p2/41 C3);
 category `core.configuration`. Type's existing lowercase max63 domain fits route name100.
-No new per-type JSX/switch, mutable system route API or29 view-runtime prerequisite. Shared
+No new per-type JSX/switch and no per-type view. The server half and the block do not wait for
+29; the seeded routes land with it. These routes are ordinary rows under33 and41. Shared
 JsonSchemaForm/control model is NEW SDK work; existing RecordForm transport/draft/errors and
 UI controls are reusable, current JSON textarea is not nested/schema-from support.
 

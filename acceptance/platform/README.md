@@ -88,6 +88,7 @@ no cases, so they have no row.
 | Test | Inventory rows |
 |---|---|
 | `tests/record-events.spec.ts` | `core.events.record-change-events` |
+| `tests/field-protection-events.spec.ts` | `core.authz.field-encryption`, `core.authz.server-only-fields` |
 | `tests/lost-event.spec.ts` | `core.events.record-change-events` |
 | `tests/streams.spec.ts` | `core.events.record-change-events`, `core.events.config-broadcast`, `core.events.subscription-infra` |
 | `tests/config-events.spec.ts` | `core.events.config-broadcast` |
