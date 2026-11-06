@@ -1,9 +1,9 @@
 # P2.11 — Security audit log (security): the `event-types` catalog, audit events through the outbox, the audit log and sign-in history
 
-> **Status:** Unapproved technical revision — ready for Craig's approval. Seven independent reviews ran; the fixes for the last one (at 8643578) were not re-reviewed.
+> **Status:** Approved: Craig merged PR 221 on 2026-11-06. Not Built. Seven independent reviews ran; the fixes for the last one (at 8643578) were not re-reviewed.
 > Craig chose the recommendations for Q1–Q5 on 2026-11-05 and reaffirmed Q5 on 2026-11-06. Craig chose Q6's recommendation on 2026-11-06 and, once the fifth review showed a member can reach the watermark, added the member limit. Revised 2026-11-05 for the
-> blocking security review on kn-dev PR 221 (B1, B2, M1–M7, m1–m6). Security approval remains
-> pending; no runtime implementation/live pass.
+> blocking security review on kn-dev PR 221 (B1, B2, M1–M7, m1–m6). No runtime implementation or
+> live pass yet.
 > Security slice (Phase 2 README → Security slices; agent guide rule 10). The security paths are:
 > kn-identity's audit emission and pre-authentication admission on its sign-in, session, password
 > and claim-link paths (preserving public reason indistinguishability; audited SQL actions fail 503
