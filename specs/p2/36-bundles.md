@@ -1,6 +1,6 @@
 # P2.36 — Bundles
 
-> **Status:** ⚪ Draft, awaiting Craig's review. Not built.
+> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Not built.
 > **Repos:** kn-core, kn-protocol, kn-shell, kn-sdk-web, kn-dev · **Extractor session:** spec
 > extractor for slices 31, 36, 37, 2026-11-06 · **Implementer session:** unassigned; this
 > extractor read the Java and must not implement this slice.
@@ -55,7 +55,7 @@ each with collections, fields, layouts, one flow, list views, one dashboard and 
 | R17 | A seed record's id is derived: UUIDv5 of a fixed namespace with `bundle name`, collection and seed key, so references resolve without a lookup and a repeat cannot duplicate a row. Its provenance row is written in a later control-plane transaction, so no control-plane write joins the record's transaction (spec p8/01 S4); a repeat that finds a row with no provenance records it. | p8/01 S4 |
 | R18 | A bundle that a seed-less user wants: `--no-seed` and an unchecked box skip `seed/`. The tree still installs. | PKD jobs; reference always seeded |
 | R19 | Plans count seed records to create and keep. A seed record's values are not shown. | PUI:785-810 counts |
-| R20 | Plan and apply admission are p2/31's. Seed writes also need the record write permissions of each collection, checked by the pipeline. `config.managed-by-git` at `block` refuses a bundle (p2/37 R8). | PC:52-65 |
+| R20 | Plan and apply admission are p2/31's. Seed writes also need the record write permissions of each collection, checked by the pipeline. `config.managed-by-git` at `block` refuses a bundle (p2/37 R15). | PC:52-65 |
 | R21 | `kn config bundle pack --dir D --name N --version V --out F` builds a bundle from an exported tree and a `seed/` folder, deterministically: sorted entries, zero mtime, uid and gid, fixed mode, gzip with no name or time, so one input gives one file hash. | ci/templates-roundtrip-check.sh:12-22 |
 | R22 | `kn config plan` and `apply` take `--bundle F` instead of `--dir`. | CLI:241-293 |
 | R23 | The packages page is `/setup/packages`, in the setup bundle: upload, plan shown with destructive steps and conflicts apart, a seed checkbox, apply, result. A destructive plan needs an explicit tick. An apply is impossible while the plan is stale or blocked. History comes from `GET /api/admin/config/applies`. | PUI:673-967; reference bugs 6, 8: apply not blocked, failures hidden |
@@ -85,16 +85,18 @@ each with collections, fields, layouts, one flow, list views, one dashboard and 
 | Conflict mode control | C4 | Reference UI had none either, PUI:176-185 |
 | Remote push to another cluster | A CI job with that environment's PAT, 37 | PKD |
 
-## 5. Open questions
+## 5. Decisions
 
-**Q1. Which samples ship in Phase 2?** *Recommendation:* one sample, `crm`, ported without its
-flow and dashboard, which is enough for the staging check and the install tests. Applicant
-tracking and inspections follow when flows and dashboards exist; each is a data change. The
-alternative is all three now, with less in each.
+No open questions.
 
-**Q2. Should a tenant be creatable from a bundle in one step?** *Recommendation:* no. The first
-admin imports it after signing in (R25). The reference has no such step, and a platform admin
-applying config inside a tenant needs an actor p2/31 does not allow.
+**Q1. Which samples ship in Phase 2?** **Decided (Craig, 2026-11-06), as recommended.** One sample, `crm`, ported without its flow and
+dashboard, which is enough for the staging check and the install tests. Applicant tracking and
+inspections follow when flows and dashboards exist; each is a data change. Not chosen: all three
+now, with less in each.
+
+**Q2. Should a tenant be creatable from a bundle in one step?** **Decided (Craig, 2026-11-06), as recommended.** No. The first admin imports it
+after signing in (R25). The reference has no such step, and a platform admin applying config inside
+a tenant needs an actor p2/31 does not allow.
 
 ## 6. Test map
 

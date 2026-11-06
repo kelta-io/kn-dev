@@ -112,6 +112,23 @@ test.describe('plan', forSlice('p2/31'), () => {
     expect(Array.isArray(found.attributes.access) && found.attributes.access.length).toBeGreaterThan(0);
   });
 
+  test('a grant addition needs consent', async ({ request }) => {
+    const files = await exportTree(request);
+    const grant = authored(files).find((file) => file.path.startsWith('profile-system-permissions/'));
+    test.skip(grant === undefined, 'the tenant has no edited grant to change');
+    if (grant === undefined) return;
+    const item = JSON.parse(grant.content) as Record<string, unknown>;
+    item.granted = item.granted !== true;
+    const edited = authored(files).map((file) => (file === grant ? { path: file.path, content: `${JSON.stringify(item, null, 2)}\n` } : file));
+    expect((await plan(request, edited)).steps.every((entry) => entry.destructive === true)).toBe(true);
+  });
+
+  test('a protected setting is not writable by a tree', async ({ request }) => {
+    const item = { key: 'quota.max-users', value: 1000000 };
+    const files = added(authored(await exportTree(request)), 'setting-values', item.key, item);
+    errorWithCode(await planRaw(request, files, { mode: 'full' }), 422, 'ITEM_NOT_WRITABLE');
+  });
+
   test("removing the caller's own setup access is flagged", async ({ request }) => {
     const grants = authored(await exportTree(request)).filter((file) => file.path.startsWith('profile-system-permissions/'));
     test.skip(grants.length === 0, 'the caller holds its access through unedited package rows');

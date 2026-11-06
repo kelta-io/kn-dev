@@ -12,7 +12,8 @@ test.describe('round trip', forSlice('p2/31'), () => {
     const built = await createCollection(request, ['title']);
     try {
       const source = await exportTree(request);
-      const result = await applyTree(request, source, { client: emptyTenant });
+      // Grants in the tree are access steps, so the first apply needs consent (p2/31 R18).
+      const result = await applyTree(request, source, { client: emptyTenant, allowDestructive: true });
       expect(result.status, show(result)).toBe(201);
       expect(await exportTree(request, emptyTenant)).toEqual(source);
       expect((await plan(request, source, {}, emptyTenant)).empty).toBe(true);

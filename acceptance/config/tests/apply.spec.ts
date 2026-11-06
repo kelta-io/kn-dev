@@ -111,6 +111,30 @@ test.describe('apply', forSlice('p2/31'), () => {
     errorWithCode(refused, 403, 'DESTRUCTIVE_NEEDS_SESSION');
   });
 
+  test('a PAT cannot write a guard setting', async ({ request }) => {
+    test.skip(patClient === null, 'PAT_TOKEN is not set');
+    if (patClient === null) return;
+    const body = { data: { type: 'setting-values', attributes: { key: 'config.apply.destructive-by-pat', value: true } } };
+    errorWithCode(await call(request, 'POST', '/api/setting-values', body, patClient), 403, 'DESTRUCTIVE_NEEDS_SESSION');
+  });
+
+  test('an approval lets a PAT apply that digest once', async ({ request }) => {
+    test.skip(patClient === null, 'PAT_TOKEN is not set');
+    if (patClient === null) return;
+    const extra = fieldKey(name, 'approved');
+    const set = added(authored(await exportTree(request)), 'fields', extra, fieldItem(name, 'approved'));
+    expect((await applyTree(request, set)).status).toBe(201);
+    const files = without(set, 'fields', extra);
+    const { digest } = await plan(request, files, { mode: 'full' }, patClient);
+    const approved = await call(request, 'POST', '/api/admin/config/approvals', {
+      data: { type: 'config-approvals', attributes: { planDigest: digest } },
+    });
+    expect(approved.status, show(approved)).toBe(201);
+    const applied = await applyRaw(request, files, { planDigest: digest, allowDestructive: true }, patClient);
+    expect(applied.status, show(applied)).toBe(201);
+    expect((await applyRaw(request, set, { planDigest: digest, allowDestructive: true }, patClient)).status).toBeGreaterThanOrEqual(400);
+  });
+
   test('a destructive plan needs allowDestructive', async ({ request }) => {
     const id = await createRecord(request, built, { notes: 'still here' });
     const files = without(authored(await exportTree(request)), 'fields', notes());

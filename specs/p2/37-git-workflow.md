@@ -1,6 +1,6 @@
 # P2.37 — Git workflow
 
-> **Status:** ⚪ Draft, awaiting Craig's review. Not built.
+> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Not built.
 > **Repos:** kn-dev, kn-core, kn-shell, kn-protocol · **Extractor session:** spec extractor for
 > slices 31, 36, 37, 2026-11-06 · **Implementer session:** unassigned; this extractor read the
 > Java and must not implement this slice.
@@ -49,12 +49,12 @@ environments, and let a second person approve (`PromotionController`, `MetadataP
 | # | Rule | Reference / Next |
 |---|---|---|
 | R5 | `.github/workflows/config.yml` is reusable, with `operation` (`plan`, `apply`, `drift`), `environment`, `path`, `base-url`, `kn-image` (by digest), `runner`, and the secret `KN_API_TOKEN`. Every job and step has a timeout. The binary comes out of the image with `docker create` and `docker cp`, since a bind mount would be empty on `kn-runner`. | `CLAUDE.md` → CI; rule 8 |
-| R6 | `plan`: on a pull request, runs `kn config plan --mode full --detailed-exitcode` for each environment the caller lists, posts one comment per environment (updated in place) with counts, keys, destructive steps and the access section, and passes on exit `0` or `3`. Exit `1` fails the check. Values are not in the comment; the full plan is an artifact kept 7 days. | README row 37; p2/20: secret-free config can still be confidential |
-| R7 | `apply`: on a push to the default branch, for each environment in order, in a GitHub Environment (so required reviewers give four eyes). It plans, then compares the digest with the plan the merged pull request's head reviewed for that environment (the R6 artifact), with `concurrency` per environment, `cancel-in-progress: false`. A different or missing digest stops the job: what was reviewed is not what would apply, whether the tree or the target moved. It then applies that plan. A destructive plan, which is any delete, reset or replace (p2/31 R18), also stops the job. Only a `workflow_dispatch` run applies either, with `allow-destructive: true` for the second, in that same protected Environment; a destructive one also needs the tenant's `config.apply.destructive-by-pat` (p2/31 R32). | Four-eyes MPS:155-157 becomes review; reference bug 15: approval bound to content |
-| R8 | `drift`: on a schedule, plans against the default branch's head for each environment. Exit `3` fails the run with the plan's keys in the job summary, and a run of the same state does not repeat a notification: GitHub's failed-run notice is the alert, with no issue created. | Guiding rule 10: drift is a non-empty plan |
+| R6 | `plan`: runs from the trusted default-branch workflow by `workflow_run` after a pull request's checks, never from the pull request's own workflow file: it checks out the head as data, runs `kn config plan --mode full --detailed-exitcode` for each environment the caller lists, posts one comment per environment (updated in place) with counts, keys, destructive steps and the access section, and passes on exit `0` or `3`. Exit `1` fails the check. The PAT sits in a plan Environment limited to the default branch, so a pull request that edits a workflow cannot read it, and the tree is only read: `kn` runs nothing from it and refuses symlinks. Values are not in the comment; the full plan is an artifact kept 7 days. A plan is a preview for review, not the approval (R7). | README row 37; p2/20: secret-free config can still be confidential |
+| R7 | `apply`: on a push to the default branch, for each environment in order, two jobs with `concurrency` per environment, `cancel-in-progress: false`. `plan` makes the plan and writes it to the job summary. `apply` needs `plan` and runs in a GitHub Environment, so required reviewers approve after seeing the plan that will run (four eyes), and it sends that exact digest: a target that moved in between is `PLAN_STALE`, and the run stops. A destructive plan, which is any delete, reset, replace or access change (p2/31 R18), stops at `plan`. A person runs `kn config approve` (p2/31 R50) and starts `workflow_dispatch` with the required input `plan-digest` from the stopped run and `allow-destructive: true`, in that same protected Environment; a digest that differs from a fresh plan refuses the run. So an environment with no reviewers applies only non-destructive plans unattended. A UI-created item under `warn` shows as a destructive delete at the next merge: the fix is `kn config pull` and a pull request, or that approval. | Four-eyes MPS:155-157 becomes review; reference bug 15: approval bound to content |
+| R8 | `drift`: on a schedule, plans against the default branch's head for each environment. Exit `3` fails the run with the plan's keys in the job summary. GitHub's failed-run notice is the alert, with no issue created. | Guiding rule 10: drift is a non-empty plan |
 | R9 | A failed apply stops the following environments. It is fixed forward with a new commit. A `git revert` and merge is the undo; a dropped column stays dropped. | p2/31 C6 |
-| R10 | The PAT is stored as a GitHub Environment secret, one per environment, owned by a user whose profile holds what p2/31 R11 needs: `API_ACCESS`, `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, and `MANAGE_USERS` or `MODIFY_ALL_DATA` for the grant types, which is close to a System Administrator's reach. Store it accordingly. The workflow passes it as `KN_API_TOKEN`, never as an argument. A pull request from a fork gets no secret and its plan job does not run. | p2/01; rule 5 |
-| R11 | `ci-template-selftest.yml` checks the new workflow: every job and step has a timeout, actionlint passes, no `pull_request_target`, no secret reaches a fork's run, the destructive path needs both `workflow_dispatch` and the input. | `CLAUDE.md` → CI |
+| R10 | The PAT is stored as a GitHub Environment secret, one per environment, owned by a user whose profile holds what p2/31 R11 needs: `API_ACCESS`, `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, and `MANAGE_USERS` or `MODIFY_ALL_DATA` for the grant types, which is close to a System Administrator's reach. Store it accordingly. The workflow passes it as `KN_API_TOKEN`, never as an argument. A pull request from a fork gets no secret and R6's job does not run for it. | p2/01; rule 5 |
+| R11 | `ci-template-selftest.yml` checks the new workflow: every job and step has a timeout, actionlint passes, no `pull_request_target`, no secret reaches a fork's run or a pull request's own workflow, the destructive path needs `workflow_dispatch`, `plan-digest` and `allow-destructive`. | `CLAUDE.md` → CI |
 
 ### Managed by git (Q3)
 
@@ -64,7 +64,7 @@ environments, and let a second person approve (`PromotionController`, `MetadataP
 | R13 | `block`: a stage 1a access hook on every config type refuses a create, update or delete by `Actor::User` with `403 CONFIG_MANAGED_BY_GIT` unless the write carries p2/31's apply value. It covers every path through the pipeline: resource routes, `_define`, `setting-values`, history revert, nested writes. | Decisions Q3; `CollectionPermission` shows the hook form |
 | R14 | Exempt: `Actor::Platform` (migrate, package installs), `Actor::PlatformAdmin`, and an item with a non-null `x-kn-personal` field (a user's saved view is not config). | p2/08 Tree membership |
 | R15 | While the setting is `block`, a bundle is refused at plan and apply with `403 CONFIG_MANAGED_BY_GIT`: a bundle's content reaches such a tenant through its repository. | D2 |
-| R16 | The setting is itself a config value. While `block`, only apply or a platform admin can change it (R17). | Decisions Q3 |
+| R16 | The setting is itself a config value, and a guard setting (p2/31 R49): a PAT cannot write it unless a person approved that plan, so a stolen PAT cannot leave `block`. While `block`, only apply or a platform admin can change it (R17). | Decisions Q3 |
 | R17 | Break-glass: a platform admin writes the value through `/api/admin/tenants/{id}/settings`, the existing route, with history and audit. | p1/04 |
 | R18 | `GET /api/ui/manifest` carries the mode. Setup pages show `block` as read-only with a banner naming the repository's job, and `warn` as a banner. The hook, not the UI, is the control. | README row 37; p2/09a |
 | R19 | `GET /api/admin/config/state` is a singleton: `{mode, lastApply, changesSinceApply}`. `lastApply` is the latest committed `config-applies` row; `changesSinceApply` counts `record_version` rows of config types with `change_source <> 'APPLY'` since it. `warn` shows this as the drift, without computing a tree. | Decisions Q3 "shows the drift" |
@@ -95,16 +95,18 @@ environments, and let a second person approve (`PromotionController`, `MetadataP
 | Selective promotion | A sealed partial tree in `merge` mode does it; the workflow does not expose it | p2/31 R2 |
 | Remote push with a vault PAT | CI holds the PAT | Q4 |
 
-## 5. Open questions
+## 5. Decisions
 
-**Q1. May CI ever apply a destructive plan on merge?** *Recommendation:* no. A merge never drops
-data. A destructive plan stops, and a person runs the protected `workflow_dispatch` (R7). The
-alternative is a label on the pull request, which is cheaper and is approved by the same
-reviewer, but the approval then predates the plan that runs against production.
+No open questions.
 
-**Q2. Who can undo `block`?** *Recommendation:* a merged change to the setting, or a platform admin
-(R16, R17). A tenant admin cannot switch it off in the UI, so a broken pipeline needs an operator.
-The alternative lets a tenant admin switch it off, which makes `block` advice, not a control.
+**Q1. May CI ever apply a destructive plan on merge?** **Decided (Craig, 2026-11-06), as recommended.** No. A merge never drops data. A
+destructive plan stops, and a person runs the protected `workflow_dispatch` (R7). Not chosen: a
+label on the pull request, cheaper and approved by the same reviewer, because the approval then
+predates the plan that runs against production.
+
+**Q2. Who can undo `block`?** **Decided (Craig, 2026-11-06), as recommended.** A merged change to the setting, or a platform admin (R16, R17). A
+tenant admin cannot switch it off in the UI, so a broken pipeline needs an operator. Not chosen:
+letting a tenant admin switch it off, which makes `block` advice, not a control.
 
 ## 6. Test map
 
