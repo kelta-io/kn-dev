@@ -38,6 +38,7 @@ test.describe('Search', forSlice('p2/32'), () => {
     await page.getByRole('combobox').pressSequentially(term, { delay: 20 });
     await expect(page.getByRole('group', { name: collection.displayName }).getByRole('option', { name: new RegExp(term) })).toBeVisible();
     expect(searches, 'typing is debounced to one search').toBe(1);
+    await expect(page.getByRole('link', { name: /all results/i })).toHaveAttribute('href', new RegExp(`/app/search\\?q=${term}`));
     await page.getByRole('option', { name: new RegExp(term) }).click();
 
     await expect(page).toHaveURL(new RegExp(`/app/o/${collection.name}/${id}`));
