@@ -28,16 +28,16 @@ print_stdout = "warn"
 # `ws` handshake's cexp/cjti in the assertion verifier. v0.15.0: kn-db (spec p2/12), the tag kn-core
 # v0.24.1 builds on. kn-audit and the assertion's `cip` (kn-dev spec p2/11): an exact commit, as
 # Phase 2 holds tags.
-kn-audit = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "82f65b2b44acd8a387ab58368b79c367c76c0eb2" }
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "82f65b2b44acd8a387ab58368b79c367c76c0eb2" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "82f65b2b44acd8a387ab58368b79c367c76c0eb2" }
-kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "82f65b2b44acd8a387ab58368b79c367c76c0eb2" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "82f65b2b44acd8a387ab58368b79c367c76c0eb2" }
-kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "82f65b2b44acd8a387ab58368b79c367c76c0eb2" }
-kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "82f65b2b44acd8a387ab58368b79c367c76c0eb2" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "82f65b2b44acd8a387ab58368b79c367c76c0eb2" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "82f65b2b44acd8a387ab58368b79c367c76c0eb2" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "82f65b2b44acd8a387ab58368b79c367c76c0eb2" }
+kn-audit = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "946226dc4511b08911939536f6ff9b207c471e6f" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "946226dc4511b08911939536f6ff9b207c471e6f" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "946226dc4511b08911939536f6ff9b207c471e6f" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "946226dc4511b08911939536f6ff9b207c471e6f" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "946226dc4511b08911939536f6ff9b207c471e6f" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "946226dc4511b08911939536f6ff9b207c471e6f" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "946226dc4511b08911939536f6ff9b207c471e6f" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "946226dc4511b08911939536f6ff9b207c471e6f" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "946226dc4511b08911939536f6ff9b207c471e6f" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "946226dc4511b08911939536f6ff9b207c471e6f" }
 
 kn-edge-core = { path = "crates/kn-edge-core" }
 
