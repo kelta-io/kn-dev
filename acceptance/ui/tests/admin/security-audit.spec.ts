@@ -11,10 +11,9 @@
  * ../../support/ui.ts.
  */
 import { randomUUID } from 'node:crypto';
-import { registerRunSecret } from '../../../api/support/run-secrets';
 import type { Page, Response } from '@playwright/test';
 
-import { STORAGE, WAITS, MEMBER, ADMIN, api, expect, isRecord, requireSlices, signInThroughForm, tenantPath, test } from '../../support/ui';
+import { STORAGE, WAITS, MEMBER, ADMIN, api, expect, isRecord, newCapturedContext, requireSlices, signInThroughForm, tenantPath, test } from '../../support/ui';
 import { RecordListPage } from '../../support/pages';
 import { forSlice } from '../../support/slices';
 
@@ -39,22 +38,10 @@ test.describe('Security audit pages', forSlice('p2/11'), () => {
   requireSlices();
   test.beforeEach(async ({ request, browser }) => {
     const agent = `kn-acceptance-p211-ui/${randomUUID()}`;
-    const context = await browser.newContext({ userAgent: agent });
-    const secrets: Promise<void>[] = [];
+    const context = await newCapturedContext(browser, { userAgent: agent });
     try {
       const page = await context.newPage();
-      page.on('response', response => {
-        if (new URL(response.url()).pathname.endsWith('/token') && response.status() === 200) {
-          secrets.push((async () => {
-            const body: unknown = await response.json();
-            if (isRecord(body)) for (const key of ['access_token', 'refresh_token', 'id_token']) {
-              if (typeof body[key] === 'string' && body[key]) registerRunSecret(body[key]);
-            }
-          })());
-        }
-      });
       await signInThroughForm(page, ADMIN);
-      await Promise.all(secrets);
       // This selected real sign-in, not an old seed/auth-setup row, is the UI's evidence.
       await expect.poll(async () => {
         const reply = await api(request, 'GET', `/api/audit-events?filter[eventType][eq]=sign-in.succeeded&filter[userAgent][eq]=${encodeURIComponent(agent)}&page[size]=1`);
