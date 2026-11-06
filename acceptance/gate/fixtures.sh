@@ -120,10 +120,11 @@ export ADMIN_USER="${KN_GATE_PG_USER:-postgres}" ADMIN_PASSWORD="$KN_GATE_PG_PAS
 NATS_URL="${KN_GATE_NATS_URL:-nats://nats:4222}"
 export COMPOSE="$KN_GATE_COMPOSE"
 
-# A password the stack's rules accept: 35 characters, 16 random bytes, no word. kn-identity refuses
-# a password holding any 3-character segment of the account's email local part or name (`gate`
-# of gate-a@…, `Gate Fixture`), so the prefix is no such segment and the rest is hex.
-new_password() { printf 'Pw-%s' "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; }
+# A password the stack's rules accept: at least 19 characters, 16 random bytes, no word. kn-identity
+# refuses a password holding any 3-character segment of the account's email local part or name
+# (`gate` of gate-a@…, `Gate Fixture`, `acc` of acc-sess-…@), so the prefix is no such segment and
+# the rest is digits: hex can spell `acc`.
+new_password() { printf 'Pw-%s' "$(od -An -N16 -tu1 /dev/urandom | tr -d ' \n')"; }
 
 # --- HTTP --------------------------------------------------------------------------------------
 
@@ -392,7 +393,7 @@ step "the forced-change accounts"
 FORCED_PASSWORD="$(new_password)"
 out="$(FORCED_PASSWORD="$FORCED_PASSWORD" ISSUER_BASE="$ISSUER_BASE" DIRECT_LOGIN=1 \
   OIDC_REDIRECT_URI="$A_REDIRECT_URI" node "$HERE/register-secret.mjs" supervise "$PLATFORM_DIR/identity-sessions.sh" 2>"$WORK/forced.err")" \
-  || die "identity-sessions.sh: $(grep -m1 '^FAIL' <<<"$out" || tail -n 1 "$WORK/forced.err")"
+  || die "identity-sessions.sh: $(grep -m1 '^FAIL' <<<"$out" || tail -n 2 "$WORK/forced.err")"
 forced() { sed -n "s/^$1=//p" <<<"$out"; }
 FORCED_ISSUER="$(forced FORCED_ISSUER)" FORCED_USERNAME="$(forced FORCED_USERNAME)"
 FORCED_REDIRECT_URI="$(forced FORCED_REDIRECT_URI)"

@@ -171,10 +171,12 @@ interface Fixtures {
   tokenUrl: string | null;
   /** The setting value the fixture stored, so `/api/admin/setting-values/{id}` resolves; null if tenant A had one. */
   settingValueId: string | null;
+  /** Any value tenant A stores (the fixture's, else one already there): what the item paths resolve to. */
+  anySettingValueId: string | null;
   memberReadGrants: string[];
 }
 
-const fixtures: Fixtures = { records: null, accountIds: [], tokenUrl: null, settingValueId: null, memberReadGrants: [] };
+const fixtures: Fixtures = { records: null, accountIds: [], tokenUrl: null, settingValueId: null, anySettingValueId: null, memberReadGrants: [] };
 
 /** A tenant-scope setting the fixture may store at its default when tenant A stores none. */
 const FIXTURE_SETTING = { key: 'users.locale.default', value: 'en_US' } as const;
@@ -182,6 +184,14 @@ const FIXTURE_SETTING = { key: 'users.locale.default', value: 'en_US' } as const
 /** `{collection}` → the fixture's accounts; `{id}` after it → an account; the rest by their reads. */
 async function resolve(request: APIRequestContext, op: Operation): Promise<string | null> {
   const fx = fixtures.records;
+  // Versions are kept for records of `config` collections only (kn-core metadata history), so the
+  // history routes are probed on the `collections` row of the owned fixture collection, whose
+  // version 1 is its creation; a user collection's record has none.
+  const history = /^\/api\/\{collection\}\/\{id\}\/(_diff|_history(?:\/\{version\})?)$/.exec(op.path);
+  if (history !== null) {
+    if (fx === null) return null;
+    return `/api/collections/${encodeURIComponent(fx.accounts.id)}/${(history[1] ?? '').replace('{version}', '1')}`;
+  }
   const names = [...op.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1] ?? '');
   let path = op.path;
   for (const name of names) {
@@ -189,7 +199,10 @@ async function resolve(request: APIRequestContext, op: Operation): Promise<strin
     if (name === 'slug') value = slugOf(callerOf(op));
     else if (name === 'collection') value = fx?.accounts.name ?? null;
     else if (name === 'id' && path.includes(fx?.accounts.name ?? '\u0000')) value = fixtures.accountIds[0] ?? null;
-    else if (name === 'version') value = '1';
+    else if (name === 'id' && /\/tenants\/[^/]+\/setting-values$/.test(path.slice(0, path.indexOf('{id}') - 1))) {
+      // A platform admin's view of tenant A's values: the one the fixture stored.
+      value = fixtures.anySettingValueId;
+    } else if (name === 'version') value = '1';
     else if (name === 'name') value = fx?.accounts.name ?? null;
     else if (name === 'type') value = 'collections';
     else if (name === 'userId') value = await firstId(request, callerOf(op), '/api/me', requiredMember());
@@ -374,13 +387,17 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
       }
       const values = await send(request, admin, 'GET', `${admin.base}/api/admin/setting-values`, { Accept: JSON_API });
       expect(values.status, show(values)).toBe(200);
-      if (Array.isArray((values.body as { data?: unknown } | null)?.data) && (values.body as { data: unknown[] }).data.length === 0) {
-        const stored = await send(request, admin, 'POST', `${admin.base}/api/admin/setting-values`, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify({
+      // The nested item paths serve tenant-scope values only.
+      const stored = ((values.body as { data?: { id?: string; attributes?: { scope?: string } }[] } | null)?.data ?? [])
+        .filter((row) => row.attributes?.scope === 'tenant');
+      if (Array.isArray((values.body as { data?: unknown } | null)?.data) && stored.length === 0) {
+        const made = await send(request, admin, 'POST', `${admin.base}/api/admin/setting-values`, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify({
           data: { type: 'setting-values', attributes: { key: FIXTURE_SETTING.key, scope: 'tenant', value: FIXTURE_SETTING.value } },
         }));
-        expect(stored.status, show(stored)).toBe(201);
-        fixtures.settingValueId = (stored.body as { data?: { id?: string } }).data?.id ?? null;
+        expect(made.status, show(made)).toBe(201);
+        fixtures.settingValueId = (made.body as { data?: { id?: string } }).data?.id ?? null;
       }
+      fixtures.anySettingValueId = fixtures.settingValueId ?? stored[0]?.id ?? null;
     });
 
     test.afterAll(async ({ request }) => {
@@ -475,18 +492,25 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
           expectRefusal(answer, 400, context);
         }
 
-        // C9: a create of the wrong type is 409 and changes nothing.
+        // C9: a create of the wrong type is 409 and changes nothing. The probe asks about the
+        // document, not about who may create: the declared member holds READ only on the owned
+        // fixture, and a caller without create permission is refused (403) before the type is
+        // looked at, so the admin, who may create, sends it.
         if (op.method === 'POST' && op.success === 201) {
+          const writer = op.caller === 'member' ? admin : client;
           const body = JSON.stringify({ data: { type: WRONG_TYPE, attributes: {} } });
-          expectRefusal(await send(request, client, 'POST', url, { Accept: JSON_API, 'Content-Type': JSON_API }, body), 409, context, undefined, 'TYPE_CONFLICT');
+          expectRefusal(await send(request, writer, 'POST', url, { Accept: JSON_API, 'Content-Type': JSON_API }, body), 409, context, undefined, 'TYPE_CONFLICT');
         }
 
-        // C10: an update whose type or id differs from the URL is 409; one without id is 400.
+        // C10: an update whose type or id differs from the URL is 409; one without id is 400. As in
+        // C9 the probe asks about the document: a member who holds READ only is refused (403)
+        // before the document is looked at, so the admin sends the updates and the member reads.
         if (op.method === 'PATCH') {
+          const writer = op.caller === 'member' ? admin : client;
           const current = await send(request, client, 'GET', url, { Accept: JSON_API });
           const data = (current.body as { data?: { type?: string; id?: string } } | null)?.data;
           expect(typeof data?.type, `GET ${url}: ${show(current)}`).toBe('string');
-          const patch = (doc: unknown) => send(request, client, 'PATCH', url, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify(doc));
+          const patch = (doc: unknown) => send(request, writer, 'PATCH', url, { Accept: JSON_API, 'Content-Type': JSON_API }, JSON.stringify(doc));
           expectRefusal(await patch({ data: { type: WRONG_TYPE, id: data?.id, attributes: {} } }), 409, context, undefined, 'TYPE_CONFLICT');
           expectRefusal(await patch({ data: { type: data?.type, id: 'conformance-other-id', attributes: {} } }), 409, context, undefined, 'ID_CONFLICT');
           expectRefusal(await patch({ data: { type: data?.type, attributes: {} } }), 400, context);

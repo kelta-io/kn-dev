@@ -53,6 +53,13 @@ services:
       retries: 60
     stop_grace_period: 35s
 
+  kn-identity:
+    environment:
+      KN_NOTIFY_INTERNAL_URL: http://kn-notify:8081
+    depends_on:
+      kn-notify:
+        condition: service_healthy
+
   kn-edge:
     environment:
       KN_NOTIFY_URL: http://kn-notify:8080

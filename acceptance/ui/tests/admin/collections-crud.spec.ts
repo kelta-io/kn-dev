@@ -78,8 +78,8 @@ test.describe('Collections CRUD', () => {
 
     await list.sortBy('name');
     await expect(page.getByTestId('header-name')).toHaveAttribute('aria-sort', 'descending');
-    const descending = await list.names();
-    expect(descending[0]).not.toBe(ascending[0]);
+    // The header flips before the re-sorted rows land.
+    await expect.poll(async () => (await list.names())[0]).not.toBe(ascending[0]);
   });
 
   test('navigates to collection detail on row click', async ({ page, data }) => {

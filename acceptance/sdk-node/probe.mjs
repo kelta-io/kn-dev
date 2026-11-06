@@ -143,7 +143,7 @@ export async function checkRecords(client: ApiClient): Promise<void> {
   assert.equal(linkedName, 'Account');
   assert(includedIndex(first.document).get('${target}')?.get(account.data.id));
   const pages = [];
-  for await (const page of rows.pages({ sort: ['title'], page: { size: 1 } })) pages.push(...page.data);
+  for await (const page of rows.pages({ sort: ['title'], page: { number: 1, size: 1 } })) pages.push(...page.data);
   assert.equal(pages.length, 2);
   const read = await rows.get(a.data.id, { include: ['account'] });
   assert.equal(typeof read.etag, 'string');

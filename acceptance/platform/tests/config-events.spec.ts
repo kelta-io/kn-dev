@@ -49,7 +49,7 @@ test.beforeAll(async ({ request }) => {
 
 test.afterAll(async ({ request }) => {
   for (const id of cleanup) {
-    await call(request, tenantA, 'DELETE', `/api/collections/${id}`);
+    await call(request, tenantA, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
   }
 });
 

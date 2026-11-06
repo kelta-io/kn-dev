@@ -28,7 +28,10 @@ const chrome = {
 
 export default defineConfig({
   testDir: "./tests",
-  fullyParallel: true,
+  // One worker: every case defines collections and grants in the same tenant, and each change
+  // rebuilds that tenant's authorization snapshot. Parallel workers keep it rebuilding, and the
+  // cases then spend their time waiting out `503`s instead of testing the UI.
+  workers: 1,
   forbidOnly: !!process.env.CI,
   retries: 0,
   globalTimeout: 50 * 60_000,
