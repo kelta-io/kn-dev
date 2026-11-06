@@ -4,6 +4,8 @@
 > admission. Alternative B remains comparison/history and is not selected for implementation.
 > See [decision record](18-admission-decision.md). Full spec/security review and the remaining
 > product policies are still required; architecture selection is not measured acceptance.
+> **2026-11-06:** every budget now defaults to unlimited, and an unlimited path makes no admission
+> call (spec → What applies only once a limit is set). Alternative A's costs below apply to finite paths only.
 
 
 Technical proposal only. No Java/reference18, Rust/runtime/shared-spec edits or product approval. The current draft's oracle (±10% every specified window), B1, first-attempt cold traffic, fixed skew/partition workloads, supported policy bounds, four-key operation accounting and full-cardinality measurements remain unchanged in this analysis.
