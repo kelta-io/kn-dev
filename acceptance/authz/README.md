@@ -60,9 +60,11 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 | `tests/runtime-faults.spec.ts` | `core.authz.record-authz`, `core.events.record-change-events` |
 | `tests/field-security.spec.ts` | `core.authz.field-level-security` |
 
-P2.24's five field-security cases are draft contracts, not runtime evidence. They cover
-projection, atomic refusal and policy updates; includes, system-maintained capability,
-formula dependencies and alternate-path/race tests remain required by the draft spec.
+P2.24's field-security cases are draft contracts, not runtime evidence. They hold fixtures
+A1–A26 of `specs/p2/24-field-security-contract.md` §10: projection, atomic refusal, query
+refusal, write-only responses, relationships, system-maintained values, formula closure,
+definitions, realtime, `ETag` and history. The fixtures that need real SQL or races (N1–N20)
+are native kn-core tests for the implementer.
 
 ## Slice p2/14 executable specification
 

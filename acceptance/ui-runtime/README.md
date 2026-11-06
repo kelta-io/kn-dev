@@ -64,6 +64,19 @@ settings, so those groups run serially, and no other writer may share the tenant
 KN_PHASE=2 KN_SLICES=p2/22,p2/23,p2/28 npm test
 ```
 
+## Routes, record pages and the builder — draft P2/33, P2/34, P2/35
+
+`tests/routes.spec.ts`, `tests/record-pages.spec.ts` and `tests/builder.spec.ts` are drafts of
+specs [33](../../specs/p2/33-routes-navigation.md), [34](../../specs/p2/34-record-pages-slots.md)
+and [35](../../specs/p2/35-view-builder.md), whose decisions Craig made on 2026-11-06. Nothing they call is
+built. Their cases use `forSlice`, stay outside Phase 1 and the closed cohort, and CI only
+typechecks and lists them. Setup views they name are seeded by p2/41. Selectors and paths are the specs' proposals: the implementer settles
+them in the slice's PR. Owned rows go through `support/routing.ts`, because `name()` in
+`support/runtime.ts` is not in the `ui-views.name` grammar.
+
+They read the environment above, plus `PORTAL_TOKEN` (a `PORTAL` user's PAT, p2/33 R19),
+`MEMBER_PROFILE` (the profile of `MEMBER_TOKEN`'s user) and `OTHER_PROFILE` (any other profile).
+
 ## Inventory rows
 
 | Test | Inventory rows | Tags |
@@ -73,3 +86,6 @@ KN_PHASE=2 KN_SLICES=p2/22,p2/23,p2/28 npm test
 | `tests/menus.spec.ts` | `core.ui-meta.menus`, `core.ui-meta.saved-views-favorites` | @p2-22 |
 | `tests/themes.spec.ts` | `core.ui-meta.saved-views-favorites` | @p2-23 |
 | `tests/list-views.spec.ts` | `core.ui-meta.list-views`, `core.ui-meta.saved-views-favorites`, `shell.list-view-modes` | @p2-28 |
+| `tests/routes.spec.ts` | — | @p2-33 |
+| `tests/record-pages.spec.ts` | `core.ui-meta.page-layouts`, `core.ui-meta.layout-tree-api`, `core.ui-meta.layout-assignments` | @p2-34 |
+| `tests/builder.spec.ts` | `core.ui-meta.page-builder` | @p2-35 |

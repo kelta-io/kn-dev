@@ -953,9 +953,21 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/ui-runtime/tests/builder.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 91,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "core.ui-meta.page-builder"
+    ],
+    "tags": [
+      "@p2-35"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 71,
+    "line": 84,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-render"
@@ -967,7 +979,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 75,
+    "line": 88,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.list-views",
@@ -981,7 +993,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/menus.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 73,
+    "line": 86,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.menus",
@@ -992,9 +1004,33 @@
     ]
   },
   {
+    "id": "kn-dev:acceptance/ui-runtime/tests/record-pages.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 90,
+    "suite": "acceptance/ui-runtime",
+    "rows": [
+      "core.ui-meta.layout-assignments",
+      "core.ui-meta.layout-tree-api",
+      "core.ui-meta.page-layouts"
+    ],
+    "tags": [
+      "@p2-34"
+    ]
+  },
+  {
+    "id": "kn-dev:acceptance/ui-runtime/tests/routes.spec.ts",
+    "file": "acceptance/ui-runtime/README.md",
+    "line": 89,
+    "suite": "acceptance/ui-runtime",
+    "rows": [],
+    "tags": [
+      "@p2-33"
+    ]
+  },
+  {
     "id": "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 72,
+    "line": 85,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.custom-pages-app",
@@ -1007,7 +1043,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/themes.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 74,
+    "line": 87,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.saved-views-favorites"

@@ -2963,6 +2963,7 @@
     - "e2e:admin/customization/related-list-column-order.spec.ts › *"
     - "kn-acc:ui/tests/admin/customization/page-layouts.spec.ts"
     - "kn-acc:ui/tests/admin/customization/related-list-column-order.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/record-pages.spec.ts"
   notes: |
     planned: slice p2/34
     Phase 2 plan (specs/p2/README.md → Cut or merged): a record page is a view of record blocks, edited in the view builder (slice p2/34).
@@ -2986,6 +2987,7 @@
     - "kn-acc:api/tests/endpoints/apps-pages.spec.ts › Endpoint index: page layouts › GET /api/page-layouts/{layoutId}/tree"
     - "kn-acc:api/tests/endpoints/apps-pages.spec.ts › Endpoint index: page layouts › PUT /api/page-layouts/{layoutId}/tree"
     - "kn-acc:api/tests/endpoints/data-collections.spec.ts › Endpoint index: /api/collections/{name}/… › PUT /api/collections/{collectionName}/layouts/{layoutName}/tree"
+    - "kn-dev:acceptance/ui-runtime/tests/record-pages.spec.ts"
   notes: |
     Upsert by natural key, returns {created,updated,deleted,unchanged}, 400 with `source.pointer`.
     planned: api/ — layout tree apply is idempotent
@@ -3005,7 +3007,8 @@
     - "table:layout_assignment"
   usage: { requests30d: null, tenantsUsing: 1, rowCount: 9 }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/ui-runtime/tests/record-pages.spec.ts"
   notes: |
     planned: api/ — layout resolves per profile and record type
     planned: slice p2/34
@@ -3159,6 +3162,7 @@
     - "kn-acc:api/tests/harness/ui-page-create.spec.ts"
     - "kn-acc:ui/tests/admin/building/page-builder.spec.ts"
     - "kn-acc:ui/tests/page-builder-v2.spec.ts"
+    - "kn-dev:acceptance/ui-runtime/tests/builder.spec.ts"
   notes: |
     finding: plugin/module page components are rejected by the page validator; no positive Playwright e2e of the builder canvas.
     planned: slice p2/35

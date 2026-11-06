@@ -43,7 +43,8 @@
         "path",
         "kind",
         "clientIp",
-        "loginGet"
+        "loginGet",
+        "patLookup"
       ],
       "properties": {
         "contextId": {
@@ -102,6 +103,9 @@
           "maxLength": 45
         },
         "loginGet": {
+          "type": "boolean"
+        },
+        "patLookup": {
           "type": "boolean"
         }
       }
@@ -352,6 +356,7 @@
             "none",
             "generic-ip",
             "login-ip",
+            "pat-ip",
             "tenant",
             "user"
           ]
@@ -452,6 +457,7 @@
                 "enum": [
                   "generic-ip",
                   "login-ip",
+                  "pat-ip",
                   "tenant",
                   "user"
                 ]
@@ -527,7 +533,8 @@
                 "enum": [
                   "none",
                   "generic-ip",
-                  "login-ip"
+                  "login-ip",
+                  "pat-ip"
                 ]
               }
             }
