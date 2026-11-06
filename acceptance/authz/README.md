@@ -60,12 +60,21 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 | `tests/field-security.spec.ts` | `core.authz.field-level-security` |
 | `tests/search-access.spec.ts` | `core.search.full-text`, `core.search.search-settings` |
 | `tests/field-protection.spec.ts` | `core.authz.field-encryption` |
+| `tests/owner-scope.spec.ts` | `core.authz.owner-scope` |
+| `tests/caller-context.spec.ts` | `core.authz.caller-context` |
+| `tests/guest-access.spec.ts` | `core.authz.guest-access` |
+| `tests/record-history.spec.ts` | `core.audit.record-versions` |
 
 P2.24's field-security cases are draft contracts, not runtime evidence. They hold fixtures
 A1–A26 of `specs/p2/24-field-security-contract.md` §10: projection, atomic refusal, query
 refusal, write-only responses, relationships, system-maintained values, formula closure,
 definitions, realtime, `ETag` and history. The fixtures that need real SQL or races (N1–N20)
 are native kn-core tests for the implementer.
+
+P2.25's owner-scope, caller and guest cases and P2.30's history cases are draft contracts, not
+runtime evidence (specs `25-owner-scope-caller-guest.md`, `30-record-history.md`). Portal callers
+are admin-minted PATs (design call 8); `support/owner.ts` holds their helpers. The guest cases run
+serially: guest admission is per tenant, and they turn it on and off.
 
 ## Slice p2/14 executable specification
 

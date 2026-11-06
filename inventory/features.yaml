@@ -1432,6 +1432,7 @@
     - "kn-acc:authz/tests/included-resources.spec.ts › Included resources › an included record outside the caller's owner scope is left out"
     - "kn-acc:authz/tests/owner-scope.spec.ts"
     - "kn-acc:ui/tests/admin/collections/collection-ownership.spec.ts"
+    - "kn-dev:acceptance/authz/tests/owner-scope.spec.ts"
   notes: |
     finding: raw-JDBC member repositories are not owner-scoped; connected-app identities are admitted as internal tier.
     planned: slice p2/25
@@ -1530,6 +1531,7 @@
   docs: []
   tests:
     - "kn-acc:authz/tests/guest-access.spec.ts"
+    - "kn-dev:acceptance/authz/tests/guest-access.spec.ts"
   notes: |
     Guest read is how public media and public pages work; gateway resolves the guest profile per tenant.
     planned: authz/ — anonymous request gets only the guest profile's grants
@@ -1553,6 +1555,7 @@
     - "kn-acc:authz/tests/owner-scope.spec.ts › Owner scope PORTAL › *"
     - "kn-acc:authz/tests/portal-users.spec.ts"
     - "kn-acc:authz/tests/profile-permissions.spec.ts › Callers › *"
+    - "kn-dev:acceptance/authz/tests/caller-context.spec.ts"
   notes: |
     PATs carry the owner's type; machine identities bind no CallerContext.
     planned: slice p2/25
@@ -2560,6 +2563,8 @@
     - "e2e:end-user/record-history.spec.ts › *"
     - "harness:RecordVersionScenarioTest#*"
     - "kn-acc:ui/tests/end-user/record-history.spec.ts"
+    - "kn-dev:acceptance/authz/tests/record-history.spec.ts"
+    - "kn-dev:acceptance/ui/tests/end-user/record-history.spec.ts"
   notes: |
     Security — RecordVersionSecurityAdvice. DELETED author = last updater; historical lookup ids render raw.
     planned: slice p2/30
@@ -6828,7 +6833,8 @@
     - "status-row:activity-timeline"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/ui/tests/end-user/record-history.spec.ts"
   notes: |
     Merges record create/update, approvals, sharing, notes, attachments, flow runs and emails.
     planned: slice p2/30

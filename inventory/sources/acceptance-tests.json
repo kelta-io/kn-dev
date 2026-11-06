@@ -347,6 +347,16 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/authz/tests/caller-context.spec.ts",
+    "file": "acceptance/authz/README.md",
+    "line": 64,
+    "suite": "acceptance/authz",
+    "rows": [
+      "core.authz.caller-context"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/authz/tests/field-protection.spec.ts",
     "file": "acceptance/authz/README.md",
     "line": 62,
@@ -367,6 +377,16 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/authz/tests/guest-access.spec.ts",
+    "file": "acceptance/authz/README.md",
+    "line": 65,
+    "suite": "acceptance/authz",
+    "rows": [
+      "core.authz.guest-access"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/authz/tests/me-permissions.spec.ts",
     "file": "acceptance/authz/README.md",
     "line": 57,
@@ -374,6 +394,16 @@
     "rows": [
       "core.authz.profiles",
       "core.identity-data.me"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/authz/tests/owner-scope.spec.ts",
+    "file": "acceptance/authz/README.md",
+    "line": 63,
+    "suite": "acceptance/authz",
+    "rows": [
+      "core.authz.owner-scope"
     ],
     "tags": []
   },
@@ -404,6 +434,16 @@
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.record-authz"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/authz/tests/record-history.spec.ts",
+    "file": "acceptance/authz/README.md",
+    "line": 66,
+    "suite": "acceptance/authz",
+    "rows": [
+      "core.audit.record-versions"
     ],
     "tags": []
   },
@@ -1224,7 +1264,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/admin/formula-fields.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 108,
+    "line": 109,
     "suite": "acceptance/ui",
     "rows": [
       "core.metadata.field-types",
@@ -1235,7 +1275,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/admin/generated-admin-workflows.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 113,
+    "line": 114,
     "suite": "acceptance/ui",
     "rows": [
       "core.audit.setup-audit-trail"
@@ -1245,7 +1285,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/admin/generated-config-editors.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 112,
+    "line": 113,
     "suite": "acceptance/ui",
     "rows": [
       "core.audit.setup-audit-trail"
@@ -1255,7 +1295,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/admin/picklist-fields.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 96,
+    "line": 97,
     "suite": "acceptance/ui",
     "rows": [
       "core.metadata.picklists"
@@ -1265,7 +1305,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/admin/profiles.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 97,
+    "line": 98,
     "suite": "acceptance/ui",
     "rows": [
       "core.authz.permission-catalog",
@@ -1277,7 +1317,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/admin/rollup-auto-number-fields.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 111,
+    "line": 112,
     "suite": "acceptance/ui",
     "rows": [
       "core.formula.auto-number",
@@ -1288,7 +1328,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/admin/search-settings.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 115,
+    "line": 116,
     "suite": "acceptance/ui",
     "rows": [
       "core.search.search-settings"
@@ -1298,7 +1338,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/admin/security-audit.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 100,
+    "line": 101,
     "suite": "acceptance/ui",
     "rows": [
       "core.audit.login-history",
@@ -1309,7 +1349,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/admin/user-api-tokens.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 99,
+    "line": 100,
     "suite": "acceptance/ui",
     "rows": [
       "core.identity-data.pats"
@@ -1319,7 +1359,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/admin/validation-rules.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 109,
+    "line": 110,
     "suite": "acceptance/ui",
     "rows": [
       "core.metadata.validation-rules"
@@ -1415,7 +1455,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/end-user/api-tokens.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 98,
+    "line": 99,
     "suite": "acceptance/ui",
     "rows": [
       "core.identity-data.pats"
@@ -1454,6 +1494,17 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/ui/tests/end-user/record-history.spec.ts",
+    "file": "acceptance/ui/README.md",
+    "line": 96,
+    "suite": "acceptance/ui",
+    "rows": [
+      "core.audit.record-versions",
+      "shell.activity-timeline"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/ui/tests/end-user/record-list.spec.ts",
     "file": "acceptance/ui/README.md",
     "line": 93,
@@ -1467,7 +1518,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/end-user/search.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 114,
+    "line": 115,
     "suite": "acceptance/ui",
     "rows": [
       "core.search.full-text"
@@ -1477,7 +1528,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/end-user/validation-rules.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 110,
+    "line": 111,
     "suite": "acceptance/ui",
     "rows": [
       "core.metadata.validation-rules"
@@ -1487,7 +1538,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/shell/a11y.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 107,
+    "line": 108,
     "suite": "acceptance/ui",
     "rows": [
       "sdk.components",
@@ -1498,7 +1549,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/shell/errors.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 106,
+    "line": 107,
     "suite": "acceptance/ui",
     "rows": [
       "shell.record-pages"
@@ -1508,7 +1559,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/shell/resource-browser.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 104,
+    "line": 105,
     "suite": "acceptance/ui",
     "rows": [
       "shell.resource-browser"
@@ -1518,7 +1569,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/shell/routes.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 101,
+    "line": 102,
     "suite": "acceptance/ui",
     "rows": [
       "shell.routing"
@@ -1528,7 +1579,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/shell/security.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 105,
+    "line": 106,
     "suite": "acceptance/ui",
     "rows": [
       "shell.routing"
@@ -1538,7 +1589,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/shell/setup-hub.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 103,
+    "line": 104,
     "suite": "acceptance/ui",
     "rows": [
       "shell.setup-hub"
@@ -1548,7 +1599,7 @@
   {
     "id": "kn-dev:acceptance/ui/tests/shell/users.spec.ts",
     "file": "acceptance/ui/README.md",
-    "line": 102,
+    "line": 103,
     "suite": "acceptance/ui",
     "rows": [
       "core.identity-data.users"
