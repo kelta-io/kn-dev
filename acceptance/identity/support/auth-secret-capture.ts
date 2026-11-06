@@ -6,13 +6,21 @@ interface CapturedRequest {
   url(): string;
   headers(): Record<string, string>;
   postData(): string | null;
+  method(): string;
+  isNavigationRequest(): boolean;
 }
+type CapturedHeaders = Array<{ name: string; value: string }>;
 interface CapturedResponse {
   url(): string;
-  headersArray(): Array<{ name: string; value: string }>;
+  headersArray(): CapturedHeaders | Promise<CapturedHeaders>;
   body(): Promise<Buffer>;
 }
+interface CapturedBrowserResponse extends CapturedResponse {
+  request(): CapturedRequest;
+}
 interface CapturedRoute {
+  request(): CapturedRequest;
+  continue(): Promise<void>;
   fetch(options: { maxRedirects: number }): Promise<CapturedResponse>;
   // Playwright takes its own response class here; `never` keeps this surface structural, and the
   // only value ever passed is what `fetch` returned.
@@ -21,7 +29,9 @@ interface CapturedRoute {
 }
 interface CapturedContext {
   on(event: 'request', listener: (request: CapturedRequest) => void): unknown;
+  on(event: 'response', listener: (response: CapturedBrowserResponse) => void): unknown;
   off(event: 'request', listener: (request: CapturedRequest) => void): unknown;
+  off(event: 'response', listener: (response: CapturedBrowserResponse) => void): unknown;
   route(match: (url: URL) => boolean, handler: (route: CapturedRoute) => Promise<void>): Promise<unknown>;
   unroute(match: (url: URL) => boolean, handler: (route: CapturedRoute) => Promise<void>): Promise<unknown>;
   cookies(): Promise<Array<{ name: string; value: string }>>;
@@ -116,12 +126,13 @@ export async function captureAuthSecrets(context: CapturedContext): Promise<Auth
     } catch { fail('request'); }
   };
   const matches = (url: URL): boolean => endpoint.test(url.pathname);
+  const pageLoad = (req: CapturedRequest): boolean => req.isNavigationRequest() && req.method() === 'GET';
   // The browser drops a JSON response's buffer under `/auth/` once the page navigates, so a
   // `response` listener loses the token body to a race. The route reads each response here,
   // before the page sees any of it, and hands the same response on unchanged. Redirects are
   // not followed: the browser takes them itself, and each hop passes through this route.
-  const inspect = async (res: CapturedResponse): Promise<void> => {
-    const headers = res.headersArray();
+  const inspectHeaders = async (res: CapturedResponse): Promise<CapturedHeaders> => {
+    const headers = await res.headersArray();
     if (headers.length > 256 || headers.reduce((n, h) => n + Buffer.byteLength(h.name) + Buffer.byteLength(h.value), 0) > BODY_LIMIT) throw new Error('capture limit');
     for (const { name, value } of headers) {
       if (name.toLowerCase() === 'set-cookie') captureCookies(value, save);
@@ -130,6 +141,10 @@ export async function captureAuthSecrets(context: CapturedContext): Promise<Auth
         captureForm(url.search.slice(1), save);
       }
     }
+    return headers;
+  };
+  const inspect = async (res: CapturedResponse): Promise<void> => {
+    const headers = await inspectHeaders(res);
     const contentType = headers.find(h => h.name.toLowerCase() === 'content-type')?.value ?? '';
     if (!contentType.includes('json')) return;
     const declared = headers.find(h => h.name.toLowerCase() === 'content-length')?.value;
@@ -145,7 +160,11 @@ export async function captureAuthSecrets(context: CapturedContext): Promise<Auth
   // Only the fetch and the scan are tracked: they decide whether a secret was seen. Handing the
   // response back to the page is not, since a page that has already moved on (a test ending on
   // a navigation) may never take it, and teardown must not wait for that.
+  // A page the route fulfills has no network address, so Chromium refuses its cross-origin calls
+  // to a loopback host: the shell's discovery on the split stack's issuer origin. A page load
+  // therefore stays on the network; it has no JSON body to lose, and `navigated` reads its headers.
   const intercept = async (route: CapturedRoute): Promise<void> => {
+    if (pageLoad(route.request())) { await route.continue().catch(() => {}); return; }
     let scanned!: () => void;
     const tracked = new Promise<void>(resolve => { scanned = resolve; });
     pending.add(tracked);
@@ -166,7 +185,11 @@ export async function captureAuthSecrets(context: CapturedContext): Promise<Auth
     // not through a hung navigation.
     await route.fulfill({ response: res as never }).catch(() => {});
   };
+  const navigated = (res: CapturedBrowserResponse): void => {
+    if (pageLoad(res.request()) && matches(new URL(res.url()))) schedule(async () => { await inspectHeaders(res); });
+  };
   context.on('request', request);
+  context.on('response', navigated);
   await context.route(matches, intercept);
   // Seed shared saved-state refresh cookies as well as future rotation responses.
   schedule(async () => { for (const cookie of await context.cookies()) if ((/^(?:__Secure-)?kn_rt$/.test(cookie.name) || SESSION_COOKIE.test(cookie.name)) && cookie.value) save(cookie.value); });
@@ -191,6 +214,7 @@ export async function captureAuthSecrets(context: CapturedContext): Promise<Auth
     finally {
       if (timeout) clearTimeout(timeout);
       context.off('request', request);
+      context.off('response', navigated);
       finished = true;
     }
     if (!failed) complete();

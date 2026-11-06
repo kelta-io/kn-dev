@@ -153,6 +153,10 @@ selection:
       cases: 1
       timeout: 1200
   exclude:
+    - case: acceptance/api/tests/router-golden.spec.ts › *
+      why: The goldens are Phase 1 shapes, which slice p2/40 (JSON:API 1.1) drops on
+        purpose, so every case skips once it is built. record-crud, list-query,
+        records and jsonapi-conformance cover the jobs they pinned.
     - case: acceptance/ui/tests/shell/setup-hub.spec.ts › Setup Home › filter tab
         narrows the visible groups
       why: Current implemented cohort still seeds only core; second-group contribution
