@@ -514,6 +514,19 @@ Spec 06's rules, built here:
   `kn.config.profile-system-permissions.changed.<tenantId>` drops the tenant's entries;
   `kn.config.platform-admins.changed` drops everything; a `reloaded` delivery on any of these
   subscriptions drops everything; every NATS reconnect drops everything (spike h §5).
+- (milestone p2-b8, 2026-11-05) An invalidation refuses only the bindings it covers. An answer
+  fetched before an invalidation that covers its `(tenantId, userId)` is not cached and never
+  reaches the route check, whether it came from a call in flight or from the cache; the request
+  then fetches at most once more, and a second race answers `503`. An invalidation that does not
+  cover the binding leaves it alone. Before this, every drop cancelled every decision in flight:
+  a new tenant's bundle drops that tenant once per grant, and an unrelated tenant's request lost
+  both attempts and answered `503`. The cache keeps the last 256 invalidations; an answer older
+  than the oldest kept counts as covered (a retry, never a stale decision). The PAT cache shares
+  this for insertion only: a covered answer is not cached, but a request already holding one
+  still uses it; the PAT path has no decision guard. Test map: `cache::tests::invalidation_of_another_key_leaves_a_decision_current`,
+  `::invalidation_during_a_fetch_blocks_only_its_own_key`,
+  `::an_answer_older_than_the_record_is_refused`, `::clear_covers_every_key_and_forgets_the_record`,
+  `principal::tests::another_bindings_invalidation_does_not_cancel_a_decision`.
 - The principal is not sent upstream. Core reads its own principal from the assertion's `sub`
   (spec 06 C22, C24). The edge needs it only for the status check and the route check.
 
