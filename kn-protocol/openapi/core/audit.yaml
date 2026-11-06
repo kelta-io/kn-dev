@@ -9,13 +9,15 @@ info:
   version: 1.0.0
   description: |
     The audit events of scope `platform` (tenant created, tenant status changed, platform-admin
-    granted and revoked), stored by core's audit writer in `platform_audit_event`. Only a platform
+    granted and revoked), and the paired row of every action a platform admin took in a tenant,
+    stored by core's audit writer in `platform_audit_event`. Only a platform
     admin may call these routes: anyone else gets `403` `FORBIDDEN`, detail `Platform admin
     required`, checked as `platform-admin.yaml` does (a fresh read of the caller's grant, never a
     cache). Reads run in a `PlatformTx` labelled `audit-read`.
 
     The list admits exactly these parameters (spec p2/40 rule 2): `filter[eventType][eq]`,
-    `filter[targetId][eq]`, `filter[occurredAt][gte]`, `filter[occurredAt][lt]`, `sort`
+    `filter[targetId][eq]`, `filter[targetTenantId][eq]`, `filter[occurredAt][gte]`,
+    `filter[occurredAt][lt]`, `sort`
     (`occurredAt` or `-occurredAt`, default `-occurredAt`, ties broken by `id` descending),
     `page[number]` and `page[size]` (spec p1/08's clamp, `meta.page.clamped`). Anything else
     answers `400` `INVALID_QUERY`.
@@ -35,6 +37,7 @@ paths:
       parameters:
         - { name: 'filter[eventType][eq]', in: query, required: false, schema: { type: string } }
         - { name: 'filter[targetId][eq]', in: query, required: false, schema: { type: string } }
+        - { name: 'filter[targetTenantId][eq]', in: query, required: false, schema: { type: string, format: uuid } }
         - { name: 'filter[occurredAt][gte]', in: query, required: false, schema: { type: string, format: date-time } }
         - { name: 'filter[occurredAt][lt]', in: query, required: false, schema: { type: string, format: date-time } }
         - { name: sort, in: query, required: false, schema: { enum: [occurredAt, -occurredAt] }, description: 'Default `-occurredAt`; ties by `id` descending.' }

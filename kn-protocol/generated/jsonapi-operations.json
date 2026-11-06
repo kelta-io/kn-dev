@@ -18,6 +18,7 @@
         "filter[occurredAt][gte]",
         "filter[occurredAt][lt]",
         "filter[targetId][eq]",
+        "filter[targetTenantId][eq]",
         "page[number]",
         "page[size]",
         "sort"

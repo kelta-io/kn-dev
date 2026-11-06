@@ -108,11 +108,14 @@ channels:
   auditEventTenant:
     address: kn.audit.{tenantId}.{eventType}
     description: |
-      One audit event of a tenant (spec p2/11 → The KN_AUDIT stream): an `audit: true` entry of
+      One audit event of a tenant (spec p2/11 → Durable transfer): an `audit: true` entry of
       `schemas/events/event-types.v1.yaml` with scope `tenant`. Stream `KN_AUDIT` (subjects
-      `kn.audit.>`, max age `events.stream.kn-audit.max-age-ms`, default 7 days; duplicate
-      window 2 min). Read only by core's work consumer `kn-core-audit-writer`, which stores each
-      event once by `eventId`. Tenant events only.
+      `kn.audit.>`): WorkQueue retention, FileStorage, no max age and no message-count limit,
+      DiscardNew at `audit.queue.max-bytes`, duplicate window
+      `events.stream.kn-audit.duplicate-window-ms` (2 min). Nothing expires: a full stream refuses
+      publication, and the source keeps the event in its pending SQL. Read only by core's durable
+      pull consumer `kn-core-audit-writer`, which stores each event once by `eventId`. Tenant
+      events only.
     parameters:
       tenantId:
         description: The writing transaction's tenant.
@@ -214,16 +217,16 @@ operations:
     channel:
       $ref: '#/channels/auditEventTenant'
     description: |
-      The outbox relay of the producer named in the entry's `producers`: kn-identity's own relay
-      (sign-in, session, password, claim-link events) and kn-core's (its own events and the
-      `access.denied` events kn-edge reports through `POST /internal/audit-events`). Producers
-      enqueue through kn-sdk-rust `kn-audit` in the transaction of the change, or alone in a
-      `TenantTx` for a failure that changes nothing.
+      The audit relay of the producer named in the entry's `producers`, never its ordinary relay:
+      kn-identity's over the schema `identity_audit_queue` (sign-in, session, password, claim-link
+      events) and kn-core's over the schema `audit_queue` (its own events and the `access.denied`
+      events kn-edge reports through `POST /internal/audit-events`). Producers enqueue through
+      kn-sdk-rust `kn-audit` in the transaction of the action, with the event's pending record.
   publishAuditEventPlatform:
     action: send
     channel:
       $ref: '#/channels/auditEventPlatform'
-    description: kn-core's outbox relay (`enqueue_platform`).
+    description: kn-core's audit relay (`enqueue_platform`, on the schema `audit_queue`).
 components:
   messageTraits:
     outbox:
@@ -340,8 +343,33 @@ components:
     auditEvent:
       name: auditEvent
       title: kn.audit
+      description: |
+        The body is one line of JSON from typed fields: `PlatformEvent<AuditEvent>` keys in contract
+        order, `timestamp` RFC 3339 UTC with six fractional digits and `Z`, integers exact, no
+        insignificant whitespace. It is published unchanged; a re-publication sends the stored bytes
+        and headers again.
+
+        The audit digest, lower-case hex in lookups, is SHA-256 of `kn-audit-digest-v1`, then for
+        each of `Kelta-Audit-Producer`, `Kelta-Audit-Schema-Version` and
+        `Kelta-Audit-Platform-Actor` (empty when absent) a NUL and the value, then a NUL and the body
+        bytes. `schemas/events/examples/audit-digest.golden.json` holds golden bytes and digests.
       traits:
         - $ref: '#/components/messageTraits/outbox'
+      headers:
+        type: object
+        required: [Kelta-Audit-Producer, Kelta-Audit-Schema-Version]
+        properties:
+          Kelta-Audit-Producer:
+            type: string
+            pattern: '^kn-[a-z][a-z0-9-]*$'
+            description: The service that emitted the event. The writer requires it in the entry's `producers`. Trusted-service provenance, not cryptographic authentication; Phase 4's per-service NATS credentials authenticate it.
+          Kelta-Audit-Schema-Version:
+            const: audit-event.v1
+            description: The payload's contract. A re-publication sends the stored value unchanged, so the digest holds across a producer upgrade.
+          Kelta-Audit-Platform-Actor:
+            type: string
+            pattern: '^[0-9a-f-]{36}:[0-9a-f-]{36}$'
+            description: '`<homeTenantId>:<userId>`, required on a tenant event with `actor.type` `platform-admin` and refused on any other: the writer turns it into the paired platform row. Part of the digest, never of the payload (spec p1/06 C26).'
       payload:
         allOf:
           - $ref: '../schemas/events/platform-event.v1.schema.json'

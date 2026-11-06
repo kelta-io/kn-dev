@@ -21,7 +21,7 @@
         "login": {
           "type": ["string", "null"],
           "maxLength": 320,
-          "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD."
+          "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window."
         }
       }
     },
@@ -52,7 +52,7 @@
           "additionalProperties": false,
           "properties": {
             "ip": { "type": ["string", "null"], "maxLength": 45, "description": "The edge's resolved client address (one value)." },
-            "userAgent": { "type": ["string", "null"], "maxLength": 512, "description": "At most 512 bytes, cut at a character boundary." }
+            "userAgent": { "type": ["string", "null"], "maxLength": 512, "description": "At most 512 bytes, cut at a character boundary; null on a closed window event." }
           }
         },
         { "type": "null" }
@@ -61,7 +61,7 @@
     },
     "details": {
       "type": "object",
-      "description": "Valid against the event type's `detailsSchema`; `{}` when it has no members. A coalesced entry's details may carry `repeats` (≥ 1) and `windowEndsAt` (spec p2/11 → Coalescing)."
+      "description": "Valid against the event type's `detailsSchema`; `{}` when it has no members. A coalesced entry's details carry `coalescing` `{windowId, phase, windowEndsAt, …}`; a `closed` event also `coalescing.firstEventId` and `repeats` (≥ 0, excluding the first event) (spec p2/11 → Coalescing)."
     }
   }
 }

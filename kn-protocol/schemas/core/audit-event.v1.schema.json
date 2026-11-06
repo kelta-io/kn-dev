@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/core/audit-event.v1.schema.json",
   "title": "Audit event resources v1 (audit-events, platform-audit-events)",
-  "description": "The stored audit events (spec p2/11 → Read API). The root is one `audit-events` resource of the tenant log: a log collection of core's package served by the generic record API (`/api/audit-events`, records.yaml), so its list and single documents are the record API's; `readPermission` `MANAGE_USERS`; read-only (`403` `READ_ONLY_COLLECTION`). `actor` and `user` are relationships to `users` (spec p2/40 D6). `category` and `severity` are copied from the event type when the row is stored. `$defs/platformAuditEvent` is one `platform-audit-events` resource of the platform log (`GET /api/admin/audit-events`, openapi/core/audit.yaml): the same attributes plus `actorUserId` and `actorTenantId`, no relationships. `$defs/platformList` and `$defs/platformDocument` are its answers.",
+  "description": "The stored audit events (spec p2/11 → Read API). The root is one `audit-events` resource of the tenant log: a log collection of core's package served by the generic record API (`/api/audit-events`, records.yaml), so its list and single documents are the record API's; `readPermission` `MANAGE_USERS`; read-only (`403` `READ_ONLY_COLLECTION`). `actor` and `user` are relationships to `users` (spec p2/40 D6). `category` and `severity` are copied from the event type when the row is stored. `$defs/platformAuditEvent` is one `platform-audit-events` resource of the platform log (`GET /api/admin/audit-events`, openapi/core/audit.yaml): the same attributes plus `actorUserId`, `actorTenantId` and `targetTenantId` (a paired row: the tenant acted in), no relationships. `$defs/platformList` and `$defs/platformDocument` are its answers.",
   "type": "object",
   "required": ["type", "id", "attributes", "relationships", "links"],
   "additionalProperties": false,
@@ -73,10 +73,11 @@
             { "$ref": "#/$defs/attributes" },
             {
               "type": "object",
-              "required": ["actorUserId", "actorTenantId"],
+              "required": ["actorUserId", "actorTenantId", "targetTenantId"],
               "properties": {
                 "actorUserId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] },
-                "actorTenantId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] }
+                "actorTenantId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] },
+                "targetTenantId": { "oneOf": [{ "type": "string", "format": "uuid" }, { "type": "null" }] }
               }
             }
           ]

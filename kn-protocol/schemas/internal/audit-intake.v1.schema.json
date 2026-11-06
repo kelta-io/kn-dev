@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/audit-intake.v1.schema.json",
   "title": "Audit intake v1 (POST /internal/audit-events)",
-  "description": "The body of kn-edge's batched report to core (spec p2/11 → Edge reports). Each item becomes one audit event in its tenant: core checks that `eventType` is an `audit` entry of scope `tenant` whose `producers` lists `kn-edge`, that the tenant exists, and that `payload` validates against audit-event.v1 and the entry's `detailsSchema`; a failing item is skipped and counted. The edge makes each `eventId` (UUIDv7) at the denial, so a retried batch stores each event once.",
+  "description": "The body of kn-edge's batched report to core (spec p2/11 → Edge reports). Each item becomes one audit event in its tenant: core checks that `eventType` is an `audit` entry of scope `tenant` whose `producers` lists `kn-edge`, that the tenant exists, and that `payload` validates against audit-event.v1 and the entry's `detailsSchema`; a failing item is skipped and counted. Past the schema the item must be what the edge can observe: `actor.type` `user`, `actor.userId` equal to `user`, and `target.type` `route`. The edge makes each `eventId` (UUIDv7) at the denial; core's `audit_intake_key` binds tenant and `eventId` to the digest, so an identical retry reuses the result and a conflicting payload is refused and counted.",
   "type": "object",
   "required": ["events"],
   "additionalProperties": false,

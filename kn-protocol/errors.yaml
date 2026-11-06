@@ -13,6 +13,11 @@
 # spec p2/40 C15) and `header`. No error carries database internals (`meta.sqlState`, SQL text,
 # constraint names).
 codes:
+  - code: AUDIT_LIMIT_EXCEEDED
+    status: 429
+    title: Too Many Requests
+    detail: "Audited actions exceed this account's limit; retry after the time in Retry-After"
+    since: p2/11
   - code: EXPORT_LIMIT_EXCEEDED
     status: 503
     title: Service Unavailable

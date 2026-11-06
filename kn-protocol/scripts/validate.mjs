@@ -127,6 +127,35 @@ const checkCatalog = ajv.getSchema(catalogSchema.$id)
 if (!checkCatalog(catalog)) fail(rel(catalogFile), formatErrors(checkCatalog.errors))
 const validateEnvelope = ajv.getSchema(envelope.$id)
 const seen = new Set()
+// The semantic rules JSON Schema cannot state (spec p2/11 → Audit event, Coalescing).
+const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied'])
+function auditEventProblems(event, entry) {
+  const { actor, user, target, client, details } = event.payload ?? {}
+  const problems = []
+  if (actor?.login !== null && event.eventType !== 'sign-in.failed') problems.push('actor.login is set only on sign-in.failed')
+  if (actor?.type === 'user' && !actor.userId) problems.push('actor.type user has a userId')
+  if (actor?.type === 'user' && event.userId !== actor.userId) problems.push('the envelope userId is the user actor')
+  if (actor?.type !== 'user' && event.userId !== null) problems.push('the envelope userId is null unless a user of the tenant acted')
+  if (entry.scope === 'tenant' && (actor?.userId !== null || actor?.tenantId !== null) && actor?.type !== 'user') {
+    problems.push('a tenant event names no foreign actor ids')
+  }
+  const window = details?.coalescing
+  const wrongPassword = details?.reason === 'wrong-password'
+  if (COALESCED.has(event.eventType) && !wrongPassword && !window) problems.push('a coalesced entry has details.coalescing')
+  if ((!COALESCED.has(event.eventType) || wrongPassword) && window) problems.push('this outcome is individual, never coalesced')
+  if (window?.phase === 'first' && ('repeats' in details || 'firstEventId' in window)) {
+    problems.push('a first event has no repeats and no firstEventId')
+  }
+  if (window?.phase === 'closed') {
+    if (!Number.isInteger(details.repeats) || !window.firstEventId) problems.push('a closed event has repeats and firstEventId')
+    if (client && client.userAgent !== null) problems.push('a closed event has no userAgent')
+  }
+  if (window?.aggregate && (actor?.login !== null || user !== null || target !== null || client !== null)) {
+    problems.push('an aggregate window holds no identity')
+  }
+  return problems
+}
+
 for (const entry of catalog.eventTypes ?? []) {
   const where = `${rel(catalogFile)} ${entry.eventType}`
   counts.catalogEntries++
@@ -148,6 +177,7 @@ for (const entry of catalog.eventTypes ?? []) {
     const prefix = entry.scope === 'platform' ? 'kn.audit.platform.' : 'kn.audit.<tenantId>.'
     if (entry.subject !== `${prefix}${entry.eventType}`) fail(where, `subject ${entry.subject}, expected ${prefix}${entry.eventType}`)
     if (!(entry.examples ?? []).length) fail(where, 'an audit entry has at least one example')
+    if (entry.scope !== 'tenant' && entry.lane) fail(where, 'only a tenant entry has a lane')
   }
   for (const name of entry.examples ?? []) {
     const file = join(eventsDir, name)
@@ -165,6 +195,7 @@ for (const entry of catalog.eventTypes ?? []) {
     }
     if (entry.audit && entry.scope === 'platform' && event.tenantId !== null) fail(rel(file), 'a platform audit event has tenantId null')
     if (entry.audit && entry.scope === 'tenant' && event.tenantId === null) fail(rel(file), 'a tenant audit event has a tenantId')
+    if (entry.audit) for (const problem of auditEventProblems(event, entry)) fail(rel(file), problem)
     if (event.eventType !== entry.eventType) fail(rel(file), `eventType ${event.eventType}, catalog says ${entry.eventType}`)
     if (JSON.stringify(Object.keys(event)) !== JSON.stringify(envelopeKeys)) {
       fail(rel(file), `envelope keys out of order: ${Object.keys(event).join(', ')}`)

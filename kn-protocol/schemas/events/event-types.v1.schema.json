@@ -38,6 +38,10 @@
           },
           "audit": { "type": "boolean", "description": "True: an audit event, stored in the audit log (spec p2/11)." },
           "severity": { "enum": ["info", "warning"], "description": "Audit entries only." },
+          "lane": {
+            "enum": ["ordinary", "containment", "intake"],
+            "description": "Tenant audit entries only: the capacity lane its events draw on (spec p2/11 → Audit capacity). A `containment` entry whose actor is its own `user` draws on `ordinary`."
+          },
           "detailsSchema": {
             "type": "object",
             "description": "Audit entries only: the JSON Schema of the payload's `details` object. Every example's `details` validates against it, and each producer's details type is checked against it."
@@ -48,9 +52,12 @@
         "if": { "properties": { "audit": { "const": true } }, "required": ["audit"] },
         "then": {
           "required": ["severity", "detailsSchema"],
-          "properties": { "payload": { "const": "audit-event.v1.schema.json" }, "stream": { "const": "KN_AUDIT" } }
+          "properties": { "payload": { "const": "audit-event.v1.schema.json" }, "stream": { "const": "KN_AUDIT" } },
+          "if": { "properties": { "scope": { "const": "tenant" } }, "required": ["scope"] },
+          "then": { "required": ["lane"] },
+          "else": { "not": { "required": ["lane"] } }
         },
-        "else": { "not": { "anyOf": [{ "required": ["severity"] }, { "required": ["detailsSchema"] }] } }
+        "else": { "not": { "anyOf": [{ "required": ["severity"] }, { "required": ["detailsSchema"] }, { "required": ["lane"] }] } }
       }
     }
   }

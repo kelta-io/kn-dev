@@ -1,8 +1,10 @@
-# The edge's audit report to core (spec p2/11 → Edge reports). Never routed by the edge (it
-# answers 404 for `/internal/**`). Caller: kn-edge only.
+# The edge's audit report to core (spec p2/11 → Edge reports) and a source's receipt lookup (spec
+# p2/11 → Durable transfer). Never routed by the edge (it answers 404 for `/internal/**`). Callers:
+# kn-edge for the report, kn-identity for the lookup. Shared internal authentication is the current
+# trusted-service boundary, not per-service identity; scoped credentials are Phase 4's.
 openapi: 3.1.0
 info:
-  title: Kelta Next internal audit intake API
+  title: Kelta Next internal audit intake and receipt API
   version: 1.0.0
   description: |
     Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
@@ -15,15 +17,33 @@ paths:
       operationId: reportAuditEvents
       description: |
         The edge's batched report: every `edge.audit.flush-ms`, or at once when
-        `edge.audit.batch-max` events wait, under `edge.internal-call.timeout-ms`. Core groups the
-        items by tenant and enqueues each valid item, with the edge's `eventId`, in one `TenantTx`
-        per tenant; the relay's `Nats-Msg-Id` and the writer's `eventId` key make a retried batch
-        store each event once. An item is skipped and counted (metric
-        `kn_audit_intake_rejected_total{reason}`) when its event type is not an `audit` entry of
-        scope `tenant` that lists `kn-edge` among its `producers`, its tenant does not exist, or its
-        payload fails audit-event.v1 or the entry's `detailsSchema`. The edge retries a failed call
-        with the same body until its buffer (`edge.audit.buffer-max`) is full, then drops the
-        oldest events and counts them (`kn_edge_audit_dropped_total`).
+        `edge.audit.batch-max` events wait, under the edge's internal-call timeout. The edge retries
+        a failed or timed-out call once with the same body; a second failure drops the batch and
+        counts it (`kn_edge_audit_dropped_total{reason="core-unavailable"}`). A denial that finds
+        the buffer (`edge.audit.buffer-max`) full is dropped and counted (`reason="buffer-full"`):
+        new work is dropped, never the oldest.
+
+        An item is skipped, counted (`kn_core_audit_intake_rejected_total{reason}`) and logged at
+        WARN when its event type is not an `audit` entry of scope `tenant` that lists `kn-edge`
+        among its `producers`, its tenant does not exist, its payload fails audit-event.v1 or the
+        entry's `detailsSchema`, or it is not what the edge can observe (`actor.type` `user`,
+        `actor.userId` equal to `user`, `target.type` `route`). Core stamps the producer header
+        `kn-edge` itself.
+
+        Core groups the rest by tenant and enqueues each group in one `TenantTx`, with the edge's
+        `eventId`. Each accepted item writes `audit_intake_key` (tenant, `eventId`, digest, window
+        and phase): an identical retry reuses the result, and a conflicting payload for a known
+        `eventId`, or a second distinct event for one window phase, is refused and counted without
+        overwriting. The durable uniqueness boundary is that key, never the stream's duplicate
+        window.
+
+        A tenant whose `intake` lane is closed drops the item, counted with `reason="budget"`, and
+        the answer stays `204`: edge reports are best-effort, so capacity never answers `503`. A
+        dropped item leaves the rest of its group committing. A closed summary whose window has no
+        accepted first phase is labelled `coalescing.incomplete` by core.
+
+        Tenant groups are not globally atomic. A storage failure answers `503`: groups already
+        committed stay committed, and the identical retry is idempotent.
       security:
         - internalToken: []
       requestBody:
@@ -33,11 +53,46 @@ paths:
             schema: { $ref: '../../schemas/internal/audit-intake.v1.schema.json' }
       responses:
         '204':
-          description: Every valid item is enqueued (committed).
+          description: Every valid item that kept its lane is committed; the rest are counted.
         '400':
           description: A malformed body (not audit-intake.v1). No body; the edge drops the batch and counts it.
         '401':
           description: A missing or wrong internal token.
+        '503':
+          description: A storage failure. Groups already committed stay committed; retry the identical body.
+  /internal/audit-receipts/lookup:
+    post:
+      operationId: lookupAuditReceipts
+      description: |
+        A source's read-only question (spec p2/11 → Durable transfer): which of these pending events
+        has a committed writer receipt with this digest? One batch per tenant per pending pass,
+        under the caller's internal-call timeout. Core answers `STORED` only for a committed
+        `audit_receipt` matching tenant, producer, `eventId` and digest; anything else, a digest
+        mismatch included, is `MISSING`, which is not acceptance. The source deletes its pending
+        record only after `STORED`, in a source transaction; a lost reply is retried identically.
+
+        This operation writes nothing: no receipt, no handler, no ack, no caller-selected success.
+        The answer also carries both storage states of the tenant. A tenant with a closed lane and
+        nothing pending sends an empty `items`, so a raised limit reopens the source's lanes.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/audit-receipt-lookup.v1.schema.json#/$defs/request' }
+      responses:
+        '200':
+          description: One result per item, in request order, and the tenant's storage states.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/audit-receipt-lookup.v1.schema.json#/$defs/response' }
+        '400':
+          description: A body outside the request schema, including more than 500 items. No body.
+        '401':
+          description: A missing or wrong internal token.
+        '503':
+          description: The answer could not be read. Retry identically; nothing is deleted.
 components:
   securitySchemes:
     internalToken:

@@ -39,6 +39,12 @@
       "pattern": "^/",
       "description": "The path and query exactly as forwarded to the service, before the service strips any prefix (`/<slug>/api/…?…`). On a `ws` route the edge removes the `token` query parameter first (spec p2/02 E10), so the credential never reaches the service."
     },
+    "cip": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 45,
+      "description": "(spec p2/11 C16) The client address the edge resolved (spec p1/10 → Forwarding): audit records it and kn-identity's pre-authentication admission keys on it. A service never reads the address from `X-Forwarded-For`, which is outside this signature. Absent when the edge resolved none."
+    },
     "cexp": {
       "type": "integer",
       "minimum": 0,
