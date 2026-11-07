@@ -2995,6 +2995,7 @@
   notes: |
     planned: slice p2/34
     Phase 2 plan (specs/p2/README.md → Cut or merged): a record page is a view of record blocks, edited in the view builder (slice p2/34).
+    Built by spec specs/p2/34-record-pages-slots.md: core, blocks and shell, except R25 (waits for p2/33's manifest.changed) and the round trip of R26 (waits for slice 31). The black-box file has not run on a stack; no gate run yet.
 
 - id: core.ui-meta.layout-tree-api
   name: "Layout tree endpoint (idempotent apply)"
@@ -3021,6 +3022,7 @@
     planned: api/ — layout tree apply is idempotent
     planned: slice p2/34
     Phase 2 plan (specs/p2/README.md → Cut or merged): a record page view is applied by natural key like every config item (slices p2/34, p2/31).
+    Built by spec specs/p2/34-record-pages-slots.md: core, blocks and shell, except R25 (waits for p2/33's manifest.changed) and the round trip of R26 (waits for slice 31). The black-box file has not run on a stack; no gate run yet.
 
 - id: core.ui-meta.layout-assignments
   name: "Layout assignments (per profile / record type)"
@@ -3041,6 +3043,7 @@
     planned: api/ — layout resolves per profile and record type
     planned: slice p2/34
     Phase 2 plan (specs/p2/README.md → Cut or merged): slot assignments on record-page and shell slots (slice p2/34).
+    Built by spec specs/p2/34-record-pages-slots.md: core, blocks and shell, except R25 (waits for p2/33's manifest.changed) and the round trip of R26 (waits for slice 31). The black-box file has not run on a stack; no gate run yet.
 
 - id: core.ui-meta.layout-rules
   name: "Conditional layout rules"
