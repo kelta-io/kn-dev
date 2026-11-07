@@ -14,6 +14,7 @@ use core_authz::{AuthzState, InternalState, RecordGate};
 use core_settings::api::ApiState;
 use core_settings::internal::{LayersState, QuotaUsageState};
 
+use crate::admission::routes::AdmissionState;
 use crate::audit::AuditState;
 use crate::edge::internal::EdgeState;
 use crate::realtime::CoreRealtime;
@@ -31,6 +32,7 @@ pub struct CoreState {
     audit: AuditState,
     records: RecordsState<RecordGate>,
     realtime: CoreRealtime,
+    admission: AdmissionState,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -52,6 +54,7 @@ impl CoreState {
         audit: AuditState,
         records: RecordsState<RecordGate>,
         realtime: CoreRealtime,
+        admission: AdmissionState,
     ) -> Self {
         Self {
             layers,
@@ -63,7 +66,14 @@ impl CoreState {
             audit,
             records,
             realtime,
+            admission,
         }
+    }
+}
+
+impl FromRef<CoreState> for AdmissionState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.admission.clone()
     }
 }
 
@@ -124,6 +134,7 @@ impl FromRef<CoreState> for CoreRealtime {
 fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_settings::internal::add(routes);
     let routes = core_settings::internal::add_quota_usage(routes);
+    let routes = crate::admission::routes::add(routes);
     let routes = core_authz::internal::add(routes);
     let routes = crate::edge::internal::add(routes);
     let routes = crate::audit::add(routes);

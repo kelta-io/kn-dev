@@ -48,6 +48,15 @@ profile_field_permission
 profile_object_permission
 profile_system_permission
 quota_usage
+rate_authority
+rate_context
+rate_install_marker
+rate_ip_head
+rate_ip_realm
+rate_ip_receipt
+rate_tenant_head
+rate_tenant_realm
+rate_tenant_receipt
 record_version
 setting_definition
 setting_platform_value

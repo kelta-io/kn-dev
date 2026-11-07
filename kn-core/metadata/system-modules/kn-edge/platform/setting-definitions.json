@@ -808,6 +808,235 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "edge.rate-limit.user-share",
+      "label": "Member share of the tenant budget",
+      "description": "The share of a tenant's API rate and burst one member may use (kn-dev spec p2/18). Empty (null) is no member cap. It does nothing until quota.api-calls-per-day is finite.",
+      "category": "edge",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.001,
+        "exclusiveMaximum": 1
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.burst-seconds",
+      "label": "Rate burst",
+      "description": "How many seconds of a finite rate may arrive at once, shared by every replica (kn-dev spec p2/18). A value of D calls a day allows D / 86400 a second with a burst of about D x this / 86400. A shape, not a budget.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 300
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.guest-burst-seconds",
+      "label": "Guest rate burst",
+      "description": "How many seconds of a finite guest budget may arrive at once (kn-dev spec p2/18 -> Guest budget). The default of an hour keeps a day's total within about 4 % of the budget. A shape, not a budget.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.exempt-cidrs",
+      "label": "Rate-limit exempt networks",
+      "description": "Literal networks that bypass tenant, member and app or global address budgets (kn-dev spec p2/18, D3). They never bypass the sign-in page limit, the PAT lookup budget, an issuer rule, a guest budget, authentication or authorization.",
+      "category": "edge",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "cidr"
+        },
+        "uniqueItems": true,
+        "maxItems": 1000
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.ip-path-budgets",
+      "label": "Address budgets by path",
+      "description": "Per-address budgets on path prefixes (kn-dev spec p2/18). The longest matching prefix of the surface wins; a rule whose methods exclude the request does not match. An IPv6 address counts by its /64. Empty is no limit.",
+      "category": "edge",
+      "schema": {
+        "type": "array",
+        "maxItems": 256,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "surface",
+            "pathPrefix",
+            "requestsPerMinute",
+            "burst"
+          ],
+          "properties": {
+            "surface": {
+              "enum": [
+                "app",
+                "issuer",
+                "global"
+              ]
+            },
+            "pathPrefix": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^/"
+            },
+            "methods": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "GET",
+                  "HEAD",
+                  "POST",
+                  "PUT",
+                  "PATCH",
+                  "DELETE",
+                  "OPTIONS"
+                ]
+              }
+            },
+            "requestsPerMinute": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "burst": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          }
+        },
+        "x-kn-check": "rate-limit-rules"
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.rate-limit.pat-lookup-per-minute",
+      "label": "PAT lookups per address",
+      "description": "Real personal access token lookups one address may cause a minute, spent before the lookup (kn-dev spec p2/18 -> Refused PATs). Every reloaded delivery empties the PAT cache, so size it for all the live tokens behind one address. Empty (null) is no limit.",
+      "category": "edge",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.rate-limit.admission-timeout-ms",
+      "label": "Admission timeout",
+      "description": "One total timeout per Core admission call, pool, locks and commit included (kn-dev spec p2/18). A call past it answers 503.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 5000
+      },
+      "default": 250,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.max-active-keys",
+      "label": "Active rate keys",
+      "description": "Active keys and deny-memo entries one replica holds (kn-dev spec p2/18). An evicted memo entry only costs a Core call; in-flight results are never dropped.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4096
+      },
+      "default": 1024,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.authority-installed",
+      "label": "Rate authority installed",
+      "description": "Written by kn rate-admission install. True tells an edge to create its admission context. It is a signal and not a budget; history is the install marker, so this value opens nothing.",
+      "category": "edge",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.idle-seconds",
+      "label": "Rate key idle time",
+      "description": "How long a fully refilled rate key stays before it may be collected (kn-dev spec p2/18).",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

@@ -9,6 +9,7 @@
 //! registries have loaded (slices p1/04, p1/06). Later slices add the core's other startup
 //! tasks, background tasks and health checks here, and nowhere else.
 
+pub mod admission;
 pub mod audit;
 pub mod audit_writer;
 pub mod cli;
@@ -248,6 +249,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         &registry,
         &realtime,
     );
+    let admission_token = internal_token.clone();
     let state = routes::CoreState::new(
         LayersState::new(
             settings::layers(&db, &tenants),
@@ -286,7 +288,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         edge::internal::EdgeState::new(db.clone(), internal_token.clone()).with_authorization(authorization.clone()),
         audit::AuditState {
             db: db.clone(),
-            token: internal_token,
+            token: internal_token.clone(),
             settings: settings.clone(),
             tenants: tenants.clone(),
             queue: audit_queue.clone(),
@@ -303,6 +305,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             dispatcher.clone(),
         ),
         realtime.clone(),
+        admission::routes::AdmissionState::new(db.clone(), Arc::new(tenants.clone()), admission_token),
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -351,6 +354,16 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         .background_task(BackgroundTask::critical(OUTBOX_RELAY, move |cancel| {
             let relay = relay.clone();
             async move { relay.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::restartable(admission::recovery::LABEL, {
+            let db = db.clone();
+            move |cancel| {
+                let db = db.clone();
+                async move {
+                    admission::recovery::run(db, cancel).await;
+                    Ok(())
+                }
+            }
         }))
         .background_task(BackgroundTask::critical(audit::AUDIT_RELAY, {
             let relay = audit_relay.clone();

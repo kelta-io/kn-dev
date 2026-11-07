@@ -43,11 +43,13 @@ kn-jsonapi.workspace = true
 kn-routes.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true
+kn-rate.workspace = true
 kn-service.workspace = true
 kn-settings.workspace = true
 kn-telemetry.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -62,7 +64,6 @@ core-authz = { workspace = true, features = ["testing"] }
 core-query = { workspace = true, features = ["testing"] }
 insta.workspace = true
 jiff.workspace = true
-sha2.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }

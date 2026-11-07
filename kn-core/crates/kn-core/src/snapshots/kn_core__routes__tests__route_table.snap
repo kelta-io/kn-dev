@@ -8,6 +8,10 @@ GET /actuator/health/readiness
 GET /actuator/info
 GET /internal/settings/layers
 POST /internal/quota-usage
+POST /internal/rate-admission/contexts
+POST /internal/rate-admission/contexts/renew
+POST /internal/rate-admission/close-through
+POST /internal/rate-admission
 POST /internal/identity-security/creation-receipts
 POST /internal/identity-security/automatic-policy
 POST /internal/identity-security/password-policy

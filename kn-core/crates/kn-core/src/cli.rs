@@ -17,6 +17,7 @@ use kn_outbox::QueueSchema;
 use kn_service::BoxError;
 use uuid::Uuid;
 
+use crate::admission::operator::{self, ClearScope, Exit};
 use crate::config::IssuerBase;
 use crate::tenancy::CoreSegments;
 
@@ -30,7 +31,7 @@ pub struct Cli {
 }
 
 /// A `kn-core` subcommand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum Command {
     /// Serve HTTP until SIGTERM (the default).
     Serve,
@@ -48,11 +49,37 @@ pub enum Command {
         #[command(subcommand)]
         command: StreamsCommand,
     },
+    /// The rate authority (kn-dev spec p2/18).
+    RateAdmission {
+        /// What to do.
+        #[command(subcommand)]
+        command: RateAdmissionCommand,
+    },
     /// Messages a work consumer gave up on.
     Events {
         /// What to do.
         #[command(subcommand)]
         command: EventsCommand,
+    },
+}
+
+/// `kn-core rate-admission …`: `DATABASE_*` only (spec p2/18 §7).
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum RateAdmissionCommand {
+    /// Exit `0` only when a finite path would be served, and list what stands. Writes nothing.
+    Check,
+    /// Create the first ledger generation, or set the installed flag back on a whole state.
+    Install,
+    /// Write `null` (`[]` for the rule list) to one budget, at the platform by default.
+    Clear {
+        /// The budget's key.
+        key: String,
+        /// One tenant's value.
+        #[arg(long, conflicts_with = "tier")]
+        tenant: Option<Uuid>,
+        /// One tier's value, by code.
+        #[arg(long)]
+        tier: Option<String>,
     },
 }
 
@@ -111,7 +138,7 @@ pub enum StreamsCommand {
 impl Cli {
     /// The subcommand to run.
     pub fn command(&self) -> Command {
-        self.command.unwrap_or(Command::Serve)
+        self.command.clone().unwrap_or(Command::Serve)
     }
 }
 
@@ -157,6 +184,7 @@ pub fn main() -> ExitCode {
         Command::Migrate => crate::migrate::main(),
         Command::Outbox { command } => outbox(command),
         Command::Streams { command } => streams(crate::BUILD.name, command),
+        Command::RateAdmission { command } => rate_admission_with(command, &[]),
         Command::Events { command } => events(crate::BUILD.name, command),
     }
 }
@@ -208,6 +236,50 @@ pub fn outbox_with(command: OutboxCommand, declared: &[ServiceVars], modules: &[
                 db.close().await;
                 found
             })
+        }
+    }
+}
+
+/// Runs `rate-admission`, accepting the `KN_*` names `declared` lists. Exits as spec p2/18 §7 says:
+/// `0`, `1`, or `2` when `clear` wrote nothing.
+pub fn rate_admission_with(command: RateAdmissionCommand, declared: &[ServiceVars]) -> ExitCode {
+    let config = match database_config(declared) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("cannot start the tokio runtime: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let answer = runtime.block_on(async move {
+        let db = Db::connect(&config.database, DbOptions::default())?;
+        let mut out = std::io::stdout().lock();
+        let answer = match command {
+            RateAdmissionCommand::Check => operator::check(&db, &mut out).await,
+            RateAdmissionCommand::Install => operator::install(&db, &mut out).await,
+            RateAdmissionCommand::Clear { key, tenant, tier } => {
+                let scope = match (tenant, tier) {
+                    (Some(tenant), _) => ClearScope::Tenant(tenant),
+                    (None, Some(tier)) => ClearScope::Tier(tier),
+                    (None, None) => ClearScope::Platform,
+                };
+                let tenants = core_settings::TenantTable::new(db.clone());
+                operator::clear(&db, &tenants, &key, &scope, &mut out).await
+            }
+        };
+        db.close().await;
+        answer
+    });
+    match answer {
+        Ok(Exit::Ok) => ExitCode::SUCCESS,
+        Ok(Exit::Failed) => ExitCode::FAILURE,
+        Ok(Exit::Refused) => ExitCode::from(2),
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
         }
     }
 }

@@ -556,6 +556,36 @@ counter metric without tenant labels. A permit lives through response-body compl
 or cancellation; its drop removes an idle tenant entry. Router tests cover live changes,
 tenant isolation, racing admissions and all release paths without timing sleeps.
 
+## Rate admission (spec p2/18)
+
+`crates/kn-core/src/admission/` is the durable authority behind the edge's rate limits. Migration
+`0031_rate_admission.sql` holds its `rate_*` tables; `0030_migrate_once.sql` adds
+the generic once-only migrate step. The algorithm, policy parsing and wire types are kn-sdk-rust's
+`kn-rate`, which Core takes at an exact source rev beside the SDK's `v0.19.0` tags.
+
+- **Routes** (`admission/routes.rs`): `/internal/rate-admission/contexts` (201),
+  `/contexts/renew`, `/close-through` (204) and `/internal/rate-admission`, internal token only.
+  The edge never calls them on an unlimited path: no call, no context, no clock read. A refusal it
+  must not fail open on is a 503 with `{"reason": …}` from kn-protocol's closed list.
+- **Lock order** (`admission/ledger.rs`): authority shared, context shared, policy guard
+  (`rate_admission_gate`), realm head, ledger heads sorted by hash, receipt. The clock is sampled
+  after the last lock. Change this order and the racing tests in `admission/it.rs` fail.
+- **Realms**: a preauth bundle (generic IP, login IP, PAT IP) runs in the global realm under a
+  labelled `PlatformTx`; a postauth or guest bundle runs in the tenant realm under a `TenantTx`.
+- **Clock** (`admission/clock.rs`): `kn_infra.rate_clock_sample_v1()`, provided by the
+  kn-dev `clock-provider/` extension on the database host. Without the provider finite paths close;
+  unlimited ones keep serving.
+- **Recovery** (`admission/recovery.rs`): an unknown clock moves the authority from `ACTIVE` to
+  `RECOVERING`. Members reopen after the elapsed drift-corrected time covers the largest horizon,
+  guest stages at their own horizon. The scan is one labelled `PlatformTx` across tenants.
+- **Operator** (`admission/operator.rs`, runbook `docs/runbooks/rate-admission.md`):
+  `kn rate-admission check|install|clear <key> [--tenant|--tier]` reads `DATABASE_*` only and exits
+  `0`, `1` or `2`. `check` is read-only and lists every finite value that would close at rollout.
+- **Definitions**: Core ships the edge's and identity's vendored setting definitions first, since
+  their strict readers refuse a key they cannot read. Core checks the `rate-limit-rules` value with
+  `kn_rate::policy::rule_problems`.
+- `admission/it.rs` holds the ledger's database tests (`postgres: true`).
+
 ## Dependencies
 
 `kn-config`, `kn-db`, `kn-nats`, `kn-outbox`, `kn-routes`, `kn-service`, `kn-settings` and

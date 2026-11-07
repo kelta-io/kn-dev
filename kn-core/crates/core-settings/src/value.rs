@@ -24,6 +24,10 @@
 //! - `"map-image-url"`: an `https://` URL template whose only placeholders are `{lat}`, `{lng}`,
 //!   `{zoom}`, `{width}`, `{height}`, `{style}` and `{token}` (spec p2/05 → Map settings). Code
 //!   `format`.
+//! - `"rate-limit-rules"`: an `edge.rate-limit.ip-path-budgets` value (spec p2/18): `burst` at most
+//!   `requestsPerMinute`, a normalized prefix, and no method in two rules of one surface and
+//!   prefix ([`kn_rate::policy::rule_problems`]). Codes `maxValue`, `format`, `unique`, at the first
+//!   rule that breaks one; it fails the whole write.
 //! - `{"name": "window-of", "sibling": "<last segment>", "atLeast": <n>}`: an integer at most the
 //!   effective value of the sibling key (the key with its last segment replaced), and at least
 //!   `atLeast`, or the sibling's value when that is smaller. Codes `maxValue`, `minValue`.
@@ -31,13 +35,14 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
+use kn_rate::policy::{PathRule, RuleProblem, rule_problems};
 use kn_settings::{Definition, Scope, View};
 use serde_json::Value;
 
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 10] = [
+pub const CHECKS: [&str; 11] = [
     "tier-code",
     "map-image-url",
     "time-zone",
@@ -47,6 +52,7 @@ pub const CHECKS: [&str; 10] = [
     "response-header-profiles",
     "oidc-clients",
     "at-most-inherited",
+    "rate-limit-rules",
     "window-of",
 ];
 
@@ -285,6 +291,27 @@ fn response_header_profiles(value: &Value) -> Vec<Violation> {
     violations
 }
 
+fn rate_limit_rules(value: &Value) -> Option<Violation> {
+    let rules: Vec<PathRule> = serde_json::from_value(value.clone()).ok()?;
+    rule_problems(&rules).first().map(|problem| match *problem {
+        RuleProblem::BurstAboveRate(index) => Violation::new(
+            &format!("/{index}/burst"),
+            "maxValue",
+            "must be at most requestsPerMinute",
+        ),
+        RuleProblem::Prefix(index) => Violation::new(
+            &format!("/{index}/pathPrefix"),
+            "format",
+            "must be a normalized path with no encoded, dot or empty segment",
+        ),
+        RuleProblem::DuplicateMethod(index) => Violation::new(
+            &format!("/{index}"),
+            "unique",
+            "a method is in two rules of this surface and prefix",
+        ),
+    })
+}
+
 fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) -> Option<Violation> {
     match definition.schema.get(CHECK_ANNOTATION)? {
         Value::String(name) => match name.as_str() {
@@ -317,6 +344,7 @@ fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) 
                     .err()
                     .map(|e| Violation::new("", "format", format!("not a log filter: {e}")))
             }
+            "rate-limit-rules" => rate_limit_rules(value),
             "at-most-inherited" => {
                 let v = value.as_f64()?;
                 let (limit, from) = inherited(definition, scope, view)?;

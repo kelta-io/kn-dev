@@ -913,6 +913,7 @@ dependencies = [
  "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
+ "kn-rate",
  "kn-service",
  "kn-settings",
  "serde",
@@ -2392,6 +2393,7 @@ dependencies = [
  "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
+ "kn-rate",
  "kn-revocation",
  "kn-routes",
  "kn-service",
@@ -2485,6 +2487,18 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "kn-rate"
+version = "0.21.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?rev=375986f6dd13372cc8fea895e4fd31a58f895de6#375986f6dd13372cc8fea895e4fd31a58f895de6"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror",
  "uuid",
 ]
 
