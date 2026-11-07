@@ -299,15 +299,64 @@ paths:
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/_history:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+    get:
+      operationId: listCollectionVersions
+      x-kn-caller: member
+      summary: A user collection's versions across records, newest first (spec p2/30 C15).
+      description: |
+        Needs an all-row read of the collection: any narrowed scope is `403`. This is how a deleted
+        record is found. Only `filter[recordId][eq]` and `filter[changeType][eq]` are admitted, and
+        no `sort`: any other is `400`. A system or config collection is `404`. When the caller may
+        not read `updatedAt`, the order is by record, then version, and no time is shown.
+      parameters:
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+        - name: filter[recordId][eq]
+          in: query
+          required: false
+          description: One record's id.
+          schema: { type: string, format: uuid }
+        - name: filter[changeType][eq]
+          in: query
+          required: false
+          description: One change type.
+          schema: { enum: [CREATED, UPDATED, DELETED] }
+      responses:
+        '200':
+          description: The `record-versions` resources, paged.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/metadata/record-version.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
   /api/{collection}/{id}/_history:
     parameters:
       - $ref: '#/components/parameters/collection'
       - $ref: '#/components/parameters/id'
     get:
       operationId: listRecordVersions
-      x-kn-caller: admin
-      summary: The record's metadata versions, newest first (spec p1/03 → History contract).
-      description: Authorized as a read of the record. The versions stay readable after the record is deleted. Not paged.
+      x-kn-caller: member
+      summary: The record's versions, newest first (spec p1/03 → History contract, spec p2/30 → Read).
+      description: |
+        Authorized as a read of the record. A `config` collection's versions stay readable after
+        the record is deleted, and so do a user collection's for a caller with an all-row scope; for
+        any narrowed caller a deleted record is `404`, like a missing one. A live record of a
+        collection with no tracking answers an empty list. On a user collection fields the
+        caller may not read leave `snapshot` and `changedFields`, and author and time obey spec
+        p2/30 C10.
+      parameters:
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
       responses:
         '200':
           description: The `record-versions` resources.
@@ -334,8 +383,8 @@ paths:
         schema: { type: integer, minimum: 1 }
     get:
       operationId: getRecordVersion
-      x-kn-caller: admin
-      summary: One metadata version of the record.
+      x-kn-caller: member
+      summary: One version of the record, under the same rules as the list.
       responses:
         '200':
           description: The `record-versions` resource.
@@ -357,8 +406,12 @@ paths:
       - $ref: '#/components/parameters/id'
     get:
       operationId: diffRecordVersions
-      x-kn-caller: admin
+      x-kn-caller: member
       summary: The tracked attributes that differ between two versions, in field order.
+      description: |
+        Both sides are projected to what the caller may read before they are compared. A key one
+        side does not hold is no change (spec p2/30 → Read). `toVersion=current` of a deleted record
+        is `404`.
       parameters:
         - name: fromVersion
           in: query

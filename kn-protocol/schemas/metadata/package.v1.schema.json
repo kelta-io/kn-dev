@@ -8255,7 +8255,8 @@
           "displayName": "Formula",
           "key": "FORMULA",
           "renderer": "formula",
-          "search": "none"
+          "search": "none",
+          "platformDerived": true
         },
         {
           "active": true,
@@ -9177,6 +9178,89 @@
         "MANAGE_USERS",
         "MODIFY_ALL_DATA"
       ]
+    },
+    {
+      "description": "What a record's activity timeline reads (spec p2/30 → Activity sources). Only packages write it.",
+      "displayField": "name",
+      "displayName": "Activity sources",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "default": 0,
+          "description": "The tie-break for entries with equal times.",
+          "name": "order",
+          "required": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "`versions` renders record versions; `entries` renders generic results through the attribute names below.",
+          "enum": [
+            "versions",
+            "entries"
+          ],
+          "name": "kind",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The API read, under `/api/`. Its only placeholders are `{collection}` and `{id}`.",
+          "name": "path",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "Query parameters by name. A value may use the same two placeholders.",
+          "name": "params",
+          "type": "JSON"
+        },
+        {
+          "description": "The attribute of a result that holds its time (`entries`).",
+          "name": "timeField",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The attribute of a result that holds its author (`entries`).",
+          "name": "actorField",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The attribute of a result that holds its title (`entries`).",
+          "name": "titleField",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "activity-sources",
+      "naturalKey": [
+        "name"
+      ],
+      "readOnly": true,
+      "table": "activity_source"
     },
     {
       "description": "The setup hub's categories (spec p1/11 → Setup hub). Read-only in Phase 1: the core package seeds them; later slices add theirs with their routes.",

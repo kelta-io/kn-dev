@@ -1245,6 +1245,27 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/{collection}/_history",
+      "operationId": "listCollectionVersions",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[changeType][eq]",
+        "filter[recordId][eq]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/{collection}/{id}",
       "operationId": "getRecord",
       "caller": "member",
@@ -1302,7 +1323,7 @@
       "method": "GET",
       "path": "/api/{collection}/{id}/_diff",
       "operationId": "diffRecordVersions",
-      "caller": "admin",
+      "caller": "member",
       "body": false,
       "families": [],
       "familyParameters": [],
@@ -1324,10 +1345,15 @@
       "method": "GET",
       "path": "/api/{collection}/{id}/_history",
       "operationId": "listRecordVersions",
-      "caller": "admin",
+      "caller": "member",
       "body": false,
-      "families": [],
-      "familyParameters": [],
+      "families": [
+        "page"
+      ],
+      "familyParameters": [
+        "page[number]",
+        "page[size]"
+      ],
       "parameters": [],
       "success": 200,
       "file": "openapi/core/records.yaml"
@@ -1337,7 +1363,7 @@
       "method": "GET",
       "path": "/api/{collection}/{id}/_history/{version}",
       "operationId": "getRecordVersion",
-      "caller": "admin",
+      "caller": "member",
       "body": false,
       "families": [],
       "familyParameters": [],
