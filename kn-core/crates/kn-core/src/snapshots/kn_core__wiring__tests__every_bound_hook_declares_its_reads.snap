@@ -18,11 +18,15 @@ profiles on write description: profiles.isSystem
 profiles on write description: profiles.name
 profiles on write name: profiles.isSystem
 profiles on write name: profiles.name
+profiles on write name: ui-slot-assignments.name
+profiles on write name: ui-slot-assignments.profile
 profiles on Delete: profile-field-permissions.profileId
 profiles on Delete: profile-object-permissions.profileId
 profiles on Delete: profile-system-permissions.profileId
 profiles on Delete: profiles.isSystem
 profiles on Delete: profiles.name
+profiles on Delete: ui-slot-assignments.name
+profiles on Delete: ui-slot-assignments.profile
 profiles on Delete: users.profileId
 collections on write currentVersion: collections.currentVersion
 collections on write currentVersion: collections.systemCollection
@@ -31,6 +35,8 @@ collections on write displayFieldId: collections.systemCollection
 collections on write displayFieldId: fields.collectionId
 collections on write name: collections.name
 collections on write name: collections.systemCollection
+collections on write name: ui-slot-assignments.collection
+collections on write name: ui-slot-assignments.name
 collections on write path: collections.path
 collections on write path: collections.systemCollection
 collections on write uniqueConstraints: collections.name
@@ -57,6 +63,8 @@ collections on Delete: fields.picklist
 collections on Delete: fields.referenceCollectionId
 collections on Delete: profile-field-permissions.fieldId
 collections on Delete: profile-object-permissions.collectionId
+collections on Delete: ui-slot-assignments.collection
+collections on Delete: ui-slot-assignments.name
 fields on write cascadeDelete: fields.cascadeDelete
 fields on write collectionId: collections.name
 fields on write collectionId: collections.systemCollection
@@ -187,9 +195,13 @@ field-types on Delete: fields.name
 components on write key: components.key
 components on write key: ui-routes.name
 components on write key: ui-routes.target
+components on write key: ui-slot-assignments.name
+components on write key: ui-slot-assignments.target
 components on Delete: components.key
 components on Delete: ui-routes.name
 components on Delete: ui-routes.target
+components on Delete: ui-slot-assignments.name
+components on Delete: ui-slot-assignments.target
 event-types on write name: event-types.name
 event-types on Delete: event-types.name
 global-picklists on write name: collections.name
@@ -322,15 +334,25 @@ ui-routes on Delete: ui-routes.name
 ui-routes on Delete: ui-routes.target
 ui-views on write name: ui-routes.name
 ui-views on write name: ui-routes.target
+ui-views on write name: ui-slot-assignments.name
+ui-views on write name: ui-slot-assignments.target
 ui-views on write name: ui-views.name
 ui-views on write requiredPermission: permissions.name
 ui-views on AnyUpdate: permissions.name
+ui-views on AnyUpdate: ui-slot-assignments.active
+ui-views on AnyUpdate: ui-slot-assignments.collection
+ui-views on AnyUpdate: ui-slot-assignments.slot
+ui-views on AnyUpdate: ui-slot-assignments.target
+ui-views on AnyUpdate: ui-views.active
 ui-views on AnyUpdate: ui-views.area
 ui-views on AnyUpdate: ui-views.definition
+ui-views on AnyUpdate: ui-views.name
 ui-views on AnyUpdate: ui-views.published
 ui-views on AnyUpdate: ui-views.requiredPermission
 ui-views on Delete: ui-routes.name
 ui-views on Delete: ui-routes.target
+ui-views on Delete: ui-slot-assignments.name
+ui-views on Delete: ui-slot-assignments.target
 ui-views on Delete: ui-views.name
 ui-menus on write items: ui-routes.name
 ui-menus on write name: ui-menus.name
@@ -342,6 +364,42 @@ ui-menus on AnyUpdate: ui-routes.name
 ui-menus on Delete: ui-menus.name
 ui-menus on Delete: ui-menus.ownerId
 ui-menus on Delete: ui-menus.region
+ui-slot-assignments on write collection: collections.name
+ui-slot-assignments on write name: ui-slot-assignments.name
+ui-slot-assignments on write profile: profiles.name
+ui-slot-assignments on write target: components.key
+ui-slot-assignments on write target: ui-views.name
+ui-slot-assignments on AnyCreate: components.bundle
+ui-slot-assignments on AnyCreate: components.key
+ui-slot-assignments on AnyCreate: components.placements
+ui-slot-assignments on AnyCreate: ui-slot-assignments.active
+ui-slot-assignments on AnyCreate: ui-slot-assignments.area
+ui-slot-assignments on AnyCreate: ui-slot-assignments.collection
+ui-slot-assignments on AnyCreate: ui-slot-assignments.profile
+ui-slot-assignments on AnyCreate: ui-slot-assignments.slot
+ui-slot-assignments on AnyCreate: ui-slot-assignments.target
+ui-slot-assignments on AnyCreate: ui-views.active
+ui-slot-assignments on AnyCreate: ui-views.area
+ui-slot-assignments on AnyCreate: ui-views.definition
+ui-slot-assignments on AnyCreate: ui-views.name
+ui-slot-assignments on AnyCreate: ui-views.published
+ui-slot-assignments on AnyUpdate: collections.name
+ui-slot-assignments on AnyUpdate: components.bundle
+ui-slot-assignments on AnyUpdate: components.key
+ui-slot-assignments on AnyUpdate: components.placements
+ui-slot-assignments on AnyUpdate: profiles.name
+ui-slot-assignments on AnyUpdate: ui-slot-assignments.active
+ui-slot-assignments on AnyUpdate: ui-slot-assignments.area
+ui-slot-assignments on AnyUpdate: ui-slot-assignments.collection
+ui-slot-assignments on AnyUpdate: ui-slot-assignments.profile
+ui-slot-assignments on AnyUpdate: ui-slot-assignments.slot
+ui-slot-assignments on AnyUpdate: ui-slot-assignments.target
+ui-slot-assignments on AnyUpdate: ui-views.active
+ui-slot-assignments on AnyUpdate: ui-views.area
+ui-slot-assignments on AnyUpdate: ui-views.definition
+ui-slot-assignments on AnyUpdate: ui-views.name
+ui-slot-assignments on AnyUpdate: ui-views.published
+ui-slot-assignments on Delete: ui-slot-assignments.name
 message-templates on write key: message-templates.key
 message-templates on write key: message-templates.locale
 message-templates on write locale: message-templates.key

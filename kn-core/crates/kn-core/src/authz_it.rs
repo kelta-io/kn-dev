@@ -2526,10 +2526,13 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
         body["data"]["attributes"]["fieldPermissions"],
         json!({
             "accounts": {"secret": "HIDDEN"},
-            // Closure-derived (spec p2/24 §1): the checks read `global-picklists`, `ui-views` and
-            // `ui-menus`, which need VIEW_SETUP.
+            // Closure-derived (spec p2/24 §1): the checks read `global-picklists`, `ui-views`,
+            // `ui-menus` and `ui-slot-assignments`, which need VIEW_SETUP.
+            "collections": {"name": "READ_ONLY"},
+            "components": {"key": "READ_ONLY"},
             "fields": {"picklist": "READ_ONLY"},
             "permissions": {"name": "READ_ONLY"},
+            "profiles": {"name": "READ_ONLY"},
             "ui-routes": {"name": "READ_ONLY", "target": "READ_ONLY"},
         })
     );

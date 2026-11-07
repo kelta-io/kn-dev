@@ -8,9 +8,10 @@
 
 use std::sync::Arc;
 
-use core_metadata::hooks::{HookContext, HooksBuilder, ValidatorHook};
+use core_metadata::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{Actor, FieldError, WriteError};
+use core_model::Collection;
 use core_views::{RECORD_DETAIL, RECORD_FORM, is_record_page};
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -240,6 +241,30 @@ impl ValidatorHook for SlotAssignment {
         }
         .boxed()
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `after` holds the stored row on an update, and the rules read the target and the rows
+        // beside this one. The answers name each field.
+        [Trigger::AnyCreate, Trigger::AnyUpdate]
+            .iter()
+            .flat_map(|trigger| {
+                [
+                    StoredRead::each(
+                        trigger,
+                        UI_VIEWS,
+                        &["name", "area", "published", "active", "definition"],
+                    ),
+                    StoredRead::each(trigger, COMPONENTS, &["key", "bundle", "placements"]),
+                    StoredRead::each(
+                        trigger,
+                        UI_SLOT_ASSIGNMENTS,
+                        &["area", "slot", "collection", "profile", "active", "target"],
+                    ),
+                ]
+                .concat()
+            })
+            .collect()
+    }
 }
 
 /// `ui-views`: a view an active row names stays published, active and fit for its page.
@@ -294,6 +319,23 @@ impl ValidatorHook for AssignedView {
             Ok(errors)
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `after` holds the stored view on an update, and every active row naming it is judged.
+        [
+            StoredRead::each(
+                &Trigger::AnyUpdate,
+                UI_VIEWS,
+                &["name", "published", "active", "definition"],
+            ),
+            StoredRead::each(
+                &Trigger::AnyUpdate,
+                UI_SLOT_ASSIGNMENTS,
+                &["active", "target", "slot", "collection"],
+            ),
+        ]
+        .concat()
     }
 }
 
@@ -376,7 +418,7 @@ mod tests {
     fn a_tenant_row_starts_tenant_but_a_package_row_need_not() {
         let row = record(json!({"name": "core.a", "slot": "shell.overlay", "target": view_target()}));
         assert_eq!(codes(&scope_errors(&row, &user())), ["VALIDATION_FAILED"]);
-        assert!(scope_errors(&row, &Actor::Platform("package-install")).is_empty());
+        assert!(scope_errors(&row, &Actor::PACKAGE_INSTALL).is_empty());
     }
 
     #[test]
