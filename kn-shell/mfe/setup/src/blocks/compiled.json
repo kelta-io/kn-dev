@@ -88,16 +88,19 @@
       "additionalProperties": false,
       "properties": {
         "configType": {
-          "type": "string"
+          "type": "string",
+          "x-kn-bindable": true
         },
         "id": {
-          "type": "string"
+          "type": "string",
+          "x-kn-bindable": true
         },
         "listRoute": {
           "type": "string"
         },
         "mode": {
-          "type": "string"
+          "type": "string",
+          "x-kn-bindable": true
         },
         "newRoute": {
           "type": "string"
@@ -134,7 +137,8 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "type": "string"
+          "type": "string",
+          "x-kn-bindable": true
         },
         "listRoute": {
           "type": "string"
@@ -244,7 +248,8 @@
           "type": "string"
         },
         "view": {
-          "type": "string"
+          "type": "string",
+          "x-kn-bindable": true
         }
       },
       "required": [

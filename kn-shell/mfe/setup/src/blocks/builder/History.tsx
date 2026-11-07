@@ -29,8 +29,8 @@ function VersionDiff({ path, version }: { readonly path: `/api/${string}`; reado
     queryFn: async ({ signal }) =>
       (
         await api.get<{ readonly data: { readonly attributes: { readonly changes: readonly Change[] } } }>(
-          `${path}/_diff?fromVersion=${version}&toVersion=current`,
-          { signal },
+          `${path}/_diff`,
+          { signal, query: { fromVersion: String(version), toVersion: 'current' } },
         )
       ).data.data.attributes.changes,
   });

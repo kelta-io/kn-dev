@@ -55,12 +55,17 @@ function harness(definition: ViewDefinition) {
   };
   const patches: { body: unknown; options: unknown }[] = [];
   const api = {
-    get: async (path: string) =>
-      path.startsWith('/api/components')
+    // The SDK client refuses a query in the path; the fake refuses it the same way.
+    get: async (path: string, options?: { query?: Record<string, string> }) => {
+      if (path.includes('?')) {
+        throw new Error('Refused: pass the query through options.query, never in the path');
+      }
+      return path === '/api/components'
         ? { data: { data: [{ id: 'c', attributes: SECTION }] }, etag: null }
-        : path.includes('filter')
+        : options?.query?.['filter[name][eq]'] === 'accounts'
           ? { data: { data: [{ id: 'v1', attributes }] }, etag: null }
-          : { data: { data: { id: 'v1', attributes } }, etag: '"1"' },
+          : { data: { data: { id: 'v1', attributes } }, etag: '"1"' };
+    },
     post: (_: string) =>
       new Promise((resolve, reject) => {
         answers.push({

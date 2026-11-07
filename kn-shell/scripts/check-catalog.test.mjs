@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  blockContracts,
   canonicalPretty,
   checkCatalog,
   entryProblems,
@@ -126,6 +127,22 @@ describe('catalog', () => {
       canonicalPretty({ b: [1, { d: null, c: {} }], a: [] }),
       '{\n  "a": [],\n  "b": [\n    1,\n    {\n      "c": {},\n      "d": null\n    }\n  ]\n}\n',
     );
+  });
+
+  it('a block contract keeps x-kn-bindable and drops author-only keywords', () => {
+    const entry = {
+      ...descriptor('kn.block', ['view']),
+      bundle: 'setup',
+      propsSchema: {
+        type: 'object',
+        properties: {
+          view: { type: 'string', title: 'View', 'x-kn-bindable': true, 'x-kn-order': 0 },
+        },
+        additionalProperties: false,
+      },
+    };
+    const [contract] = blockContracts({ records: [entry] });
+    assert.deepEqual(contract.props.properties.view, { type: 'string', 'x-kn-bindable': true });
   });
 
   it('S4: every seeded component route names a route entry', () => {

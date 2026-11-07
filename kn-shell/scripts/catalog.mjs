@@ -48,7 +48,9 @@ const DESCRIPTOR_KEYS = new Set([
 /** The contracts of the setup bundle's blocks: what the runtime checks, without author-only text. */
 export const BLOCK_CONTRACTS_FILE = join(root, 'mfe/setup/src/blocks/compiled.json');
 
-const AUTHOR_ONLY = /^(?:title|description|examples|x-kn-.*)$/;
+// `x-kn-bindable` is a validation keyword: the runtime refuses a binding where it is absent, as
+// the SDK's own compiled contracts keep it.
+const AUTHOR_ONLY = /^(?:title|description|examples|x-kn-(?!bindable$).*)$/;
 
 function compiledSchema(schema) {
   if (Array.isArray(schema)) return schema.map(compiledSchema);

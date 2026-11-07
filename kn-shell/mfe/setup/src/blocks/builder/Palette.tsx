@@ -42,7 +42,6 @@ export function Palette(): ReactNode {
               variant="secondary"
               size="sm"
               draggable
-              aria-label={entry.displayName}
               onDragStart={(event) => event.dataTransfer.setData(COMPONENT_DRAG, entry.key)}
               onClick={() => addComponent(store, entry, t)}
             >

@@ -195,9 +195,9 @@ export class BuilderStore {
   }
 
   private async readRow(): Promise<ViewRow | null> {
-    const list = await this.api.get<{ readonly data: readonly Resource[] }>(
-      `/api/ui-views?filter[name][eq]=${encodeURIComponent(this.viewName)}`,
-    );
+    const list = await this.api.get<{ readonly data: readonly Resource[] }>('/api/ui-views', {
+      query: { 'filter[name][eq]': this.viewName },
+    });
     const [found] = list.data.data;
     if (found === undefined) {
       return null;
@@ -212,7 +212,7 @@ export class BuilderStore {
       readonly data: readonly Resource[];
       readonly links?: { readonly next?: string | null };
     };
-    let reply = await this.api.get<Page>('/api/components?page[size]=200');
+    let reply = await this.api.get<Page>('/api/components', { query: { 'page[size]': '200' } });
     for (;;) {
       entries.push(...reply.data.data.map((item) => item.attributes as unknown as Descriptor));
       const next = reply.data.links?.next;
