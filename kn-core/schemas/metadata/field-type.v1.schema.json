@@ -272,6 +272,7 @@
       "description": "Read-only record-local expression; no stored output column.",
       "displayName": "Formula",
       "key": "FORMULA",
+      "platformDerived": true,
       "renderer": "formula",
       "search": "none"
     },
@@ -671,6 +672,10 @@
     },
     "masking": {
       "description": "Masking default (Phase 2)."
+    },
+    "platformDerived": {
+      "description": "The platform derives the value: record history keeps it out of snapshots, `changedFields`\nand `_diff` (spec p2/30). True on computed entries and on stored rollups, which `computed`\ndoes not cover.",
+      "type": "boolean"
     },
     "relationship": {
       "anyOf": [

@@ -233,7 +233,10 @@ column follows its parent, and a computed field is hidden with any field of its 
   selected. Naming a hidden field in `filter`, `sort`, a group, a measure or `include` is
   `403`, before the grammar runs; `fields[...]` intersects. `_history`, `_diff` and `_version`
   project by field identity (`record_version.field_ids`), and write responses are projected reads,
-  or a receipt for a caller without READ.
+  or a receipt for a caller without READ. A user collection's history (`data_record_version`,
+  spec p2/30) reads the record through the scope first, then projects by field id with
+  `scope.admits_field`, a companion by its parent's name. Version author and time are field
+  values, and a platform admin's session obeys the same restrictions.
 - **Writes.** The name pass in `core-api::field_gate` refuses the whole write, one error per
   restricted path. `Request::caller` is the one way an API write enters the pipeline, and an
   `Actor::User` with no admission entry is refused there. `PlatformWriter` is a closed set of

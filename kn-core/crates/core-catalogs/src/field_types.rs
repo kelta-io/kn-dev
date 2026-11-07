@@ -198,6 +198,11 @@ pub struct FieldTypeEntry {
     /// A computed logical entry has no physical storage type.
     #[serde(default, skip_serializing_if = "is_false")]
     pub computed: bool,
+    /// The platform derives the value: record history keeps it out of snapshots, `changedFields`
+    /// and `_diff` (spec p2/30). True on computed entries and on stored rollups, which `computed`
+    /// does not cover.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub platform_derived: bool,
     /// The physical storage type; absent only for a computed entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "StorageType")]
@@ -245,6 +250,11 @@ pub struct FieldTypeEntry {
 }
 
 impl FieldTypeEntry {
+    /// Whether the platform derives the value (spec p2/30): a computed entry always does.
+    pub fn is_platform_derived(&self) -> bool {
+        self.computed || self.platform_derived
+    }
+
     /// The storage parameters, defaults when none.
     pub fn config(&self) -> StorageConfig {
         self.storage_config.clone().unwrap_or_default()

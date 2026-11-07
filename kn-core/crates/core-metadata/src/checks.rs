@@ -342,6 +342,7 @@ pub fn platform_package_problems(registry: &SystemCollectionRegistry, package: &
         problems.push("system module tenant content must match a checked compiled registry package".to_owned());
     }
     problems.extend(registry.platform_problems(package));
+    problems.extend(core_model::activity_sources::check(package));
     platform_record_problems(registry, package, &mut problems);
     problems
 }

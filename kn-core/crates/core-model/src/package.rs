@@ -299,6 +299,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/profile-field-permissions.json"),
     ),
     (
+        "collections/activity-sources.json",
+        include_str!("../../../metadata/system/collections/activity-sources.json"),
+    ),
+    (
+        "records/activity-sources.json",
+        include_str!("../../../metadata/system/records/activity-sources.json"),
+    ),
+    (
         "collections/ui-setup-categories.json",
         include_str!("../../../metadata/system/collections/ui-setup-categories.json"),
     ),

@@ -101,6 +101,7 @@ POST /{slug}/api/formula-checks
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}
 GET /{slug}/api/{collection}/_aggregate
+GET /{slug}/api/{collection}/_history
 GET /{slug}/api/{collection}/{id}
 PATCH /{slug}/api/{collection}/{id}
 DELETE /{slug}/api/{collection}/{id}

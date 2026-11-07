@@ -21,6 +21,17 @@ impl RecordAccess for Access {
     }
 }
 
+const ALL: Window = Window { size: 1000, skip: 0 };
+
+async fn every(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    record: Uuid,
+    access: &dyn RecordAccess,
+) -> Result<Vec<Version>, WriteError> {
+    list(tx, collection, record, ALL, access).await.map(|(found, _)| found)
+}
+
 /// R31: a snapshot holds the tracked attributes: no server-only value, no audit field.
 #[sqlx::test(migrations = false)]
 async fn snapshot_without_server_only(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -31,7 +42,7 @@ async fn snapshot_without_server_only(pool: PgPoolOptions, connect: PgConnectOpt
         .unwrap();
     let db = f.tdb.db();
     let mut tx = begin(&db, f.tenant).await;
-    let versions = list(
+    let versions = every(
         &mut Tx::Tenant(&mut tx),
         f.collection("tools"),
         id(&a.record),
@@ -143,10 +154,10 @@ async fn history_read_needs_record_read(pool: PgPoolOptions, connect: PgConnectO
         let mut tx = begin(&db, f.tenant).await;
         let mut t = Tx::Tenant(&mut tx);
         assert_eq!(
-            list(&mut t, tools, record, &Access(false)).await.unwrap_err().status(),
+            every(&mut t, tools, record, &Access(false)).await.unwrap_err().status(),
             404
         );
-        let versions = list(&mut t, tools, record, &Access(true)).await.unwrap();
+        let versions = every(&mut t, tools, record, &Access(true)).await.unwrap();
         assert_eq!(
             versions.iter().map(|v| v.version_number).collect::<Vec<_>>(),
             [2, 1],
@@ -165,7 +176,7 @@ async fn history_read_needs_record_read(pool: PgPoolOptions, connect: PgConnectO
     f.delete(&user, "tools", record, false).await.unwrap();
     let mut tx = begin(&db, f.tenant).await;
     let mut t = Tx::Tenant(&mut tx);
-    let versions = list(&mut t, tools, record, &Access(true)).await.unwrap();
+    let versions = every(&mut t, tools, record, &Access(true)).await.unwrap();
     assert_eq!(versions.len(), 3, "history outlives the record");
     assert_eq!(versions[0].change_type, "DELETED");
     assert_eq!(
@@ -199,7 +210,7 @@ async fn a_snapshot_is_projected_at_read(pool: PgPoolOptions, connect: PgConnect
         .unwrap();
     let db = f.tdb.db();
     let mut tx = begin(&db, f.tenant).await;
-    let versions = list(
+    let versions = every(
         &mut Tx::Tenant(&mut tx),
         &now_server_only(&f, "size"),
         id(&a.record),

@@ -170,8 +170,9 @@ fn tenant_row_errors(before: Option<&Record>, after: &Record) -> Vec<FieldError>
 }
 
 /// The attributes of a `field-types` row that are entry attributes (not the audit fields).
-const ENTRY_ATTRIBUTES: [&str; 17] = [
+const ENTRY_ATTRIBUTES: [&str; 18] = [
     "key",
+    "platformDerived",
     "displayName",
     "description",
     "computed",

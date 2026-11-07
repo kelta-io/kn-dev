@@ -24,6 +24,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`profile-system-permissions`](#profile-system-permissions) | `profile_system_permission` | core package | `config` |
 | [`profile-object-permissions`](#profile-object-permissions) | `profile_object_permission` | core package | `config` |
 | [`profile-field-permissions`](#profile-field-permissions) | `profile_field_permission` | core package | `config` |
+| [`activity-sources`](#activity-sources) | `activity_source` | core package | `config` |
 | [`ui-setup-categories`](#ui-setup-categories) | `ui_setup_category` | core package | `config` |
 | [`ui-routes`](#ui-routes) | `ui_route` | core package | `config` |
 | [`ui-views`](#ui-views) | `ui_view` | core package | `config` |
@@ -110,7 +111,7 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `currentVersion` | `INTEGER` | `current_version` | required, system-maintained, default `1` | Version number of the collection's current schema. |
 | `displayFieldId` | `LOOKUP` → `fields` | `display_field_id` |  | Field used as the record's display label. |
 | `adapterConfig` | `JSON` | `adapter_config` |  | JSON storage-adapter configuration. |
-| `trackHistory` | `BOOLEAN` | `track_history` | default `false` | Whether record versions are captured for this collection. |
+| `trackHistory` | `BOOLEAN` | `track_history` | default `false` | Whether each write of a record of this collection also writes a version (spec p2/30). Turning it off keeps the versions already written. |
 | `captureGeo` | `BOOLEAN` | `capture_geo` | default `false` | Whether request-origin geo is stamped onto records. |
 | `uniqueConstraints` | `JSON` | `unique_constraints` | default `[]` | Composite unique keys: a list of {"fields": [names]} whose values together must be unique. |
 | `ownerField` | `STRING` | `owner_field` | ≤ 100 chars | Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned. |
@@ -175,6 +176,7 @@ Field Types · table `field_type` · kernel · kind `config` · tenancy `tenant`
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | Label. |
 | `description` | `STRING` | `description` | ≤ 500 chars | What the type is for. |
 | `computed` | `BOOLEAN` | `computed` | required, default `false` | Logical computed type without physical storage. |
+| `platformDerived` | `BOOLEAN` | `platform_derived` | required, system-maintained, default `false` | The platform derives the value: it stays out of record history (spec p2/30). |
 | `storageType` | `STRING` | `storage_type` | one of string, text, integer, float, decimal, boolean, date, datetime, json, uuid, vector, bytes, reference | The storage type the field type is built on. |
 | `storageConfig` | `JSON` | `storage_config` |  | Storage parameters: maxLength, bits, precision, scale, dimension, many. |
 | `validation` | `JSON` | `validation` |  | Type rules every value meets, under the field's own: pattern, minLength, maxLength, minValue, maxValue. |
@@ -391,6 +393,29 @@ Immutable: `profileId`, `fieldId`.
 | `profileId` | `MASTER_DETAIL` → `profiles` | `profile_id` | required | The profile. |
 | `fieldId` | `MASTER_DETAIL` → `fields` | `field_id` | required | The field. |
 | `visibility` | `STRING` | `visibility` | required, default `"VISIBLE"`, one of VISIBLE, READ_ONLY, HIDDEN | VISIBLE: read and write; READ_ONLY: read only; HIDDEN: neither. |
+
+## `activity-sources`
+
+What a record's activity timeline reads (spec p2/30 → Activity sources). Only packages write it.
+
+Activity sources · table `activity_source` · core package · kind `config` · tenancy `tenant` · read-only · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key. |
+| `order` | `INTEGER` | `order` | required, default `0` | The tie-break for entries with equal times. |
+| `kind` | `STRING` | `kind` | required, one of versions, entries | `versions` renders record versions; `entries` renders generic results through the attribute names below. |
+| `path` | `STRING` | `path` | required, ≤ 200 chars | The API read, under `/api/`. Its only placeholders are `{collection}` and `{id}`. |
+| `params` | `JSON` | `params` |  | Query parameters by name. A value may use the same two placeholders. |
+| `timeField` | `STRING` | `time_field` | ≤ 100 chars | The attribute of a result that holds its time (`entries`). |
+| `actorField` | `STRING` | `actor_field` | ≤ 100 chars | The attribute of a result that holds its author (`entries`). |
+| `titleField` | `STRING` | `title_field` | ≤ 100 chars | The attribute of a result that holds its title (`entries`). |
 
 ## `ui-setup-categories`
 

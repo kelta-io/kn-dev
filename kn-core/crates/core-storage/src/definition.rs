@@ -167,6 +167,8 @@ pub struct UserCollection {
     /// Its active validation rules, in name order (spec p2/26), read with the definition, so a
     /// rule write's version bump makes a stale pod retry (spec p1/08 C21).
     pub rules: Vec<ValidationRule>,
+    /// `trackHistory`: record versions are written (spec p2/30).
+    pub track_history: bool,
 }
 
 impl UserCollection {
@@ -233,6 +235,16 @@ impl UserCollection {
             let own = field.companion_of.as_deref().unwrap_or(field.spec.name.as_str());
             field.id = self.field(own).map(|f| f.id);
         }
+        collection.identity = Some(core_model::CollectionIdentity {
+            id: self.id,
+            track_history: self.track_history,
+            fields: self
+                .fields
+                .iter()
+                .filter(|f| f.active)
+                .map(|f| (f.name.clone(), f.id))
+                .collect(),
+        });
         Ok(collection)
     }
 
@@ -287,22 +299,23 @@ type CollectionRow = (
     Option<String>,
     Option<String>,
     Option<bool>,
+    bool,
 );
 
 const COLLECTIONS: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text, owner_field, owner_scope, owner_scope_reads FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ORDER BY name";
+     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false) FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ORDER BY name";
 
 const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text, owner_field, owner_scope, owner_scope_reads FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
+     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false) FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
 
 /// [`COLLECTION`] by name, `FOR SHARE`: a write that rebuilds a stale definition holds it, so no
 /// definition change can commit under the write (spec p1/08 C21).
 const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false) FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
 
 /// [`COLLECTION`] by name, read in the caller's transaction (its snapshot, for a read).
 const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false) FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
 
 /// The definition version of user collection `$2` (spec p1/07 Storage contract, item 10).
 const VERSION: &str = "SELECT current_version FROM collection WHERE tenant_id = $1 AND id = $2";
@@ -463,7 +476,19 @@ fn collection(
     types: &[FieldTypeEntry],
     rules: Vec<ValidationRule>,
 ) -> Result<UserCollection, DbError> {
-    let (id, name, active, version, display_name, display_field_id, constraints, owner_field, owner_scope, reads) = row;
+    let (
+        id,
+        name,
+        active,
+        version,
+        display_name,
+        display_field_id,
+        constraints,
+        owner_field,
+        owner_scope,
+        reads,
+        track_history,
+    ) = row;
     let display_field = display_field_id.and_then(|d| fields.iter().find(|f| f.id == d).map(|f| f.name.clone()));
     let field_types = types
         .iter()
@@ -484,6 +509,7 @@ fn collection(
         owner_scope,
         owner_scope_reads: reads,
         rules,
+        track_history,
     })
 }
 
@@ -492,7 +518,8 @@ pub const TENANT_TYPE_PREFIX: &str = "CUSTOM_";
 
 /// A `field_type` row as its entry JSON.
 const TENANT_TYPES: &str = "SELECT jsonb_strip_nulls(jsonb_build_object('key', key, 'displayName', display_name, \
-     'description', description, 'computed', computed, 'storageType', storage_type, 'storageConfig', storage_config, \
+     'description', description, 'computed', computed, 'platformDerived', platform_derived, \
+     'storageType', storage_type, 'storageConfig', storage_config, \
      'validation', validation, 'companions', companions, 'unique', \"unique\", 'schema', schema, \
      'renderer', renderer, 'formatter', formatter, 'search', search, 'active', active))::text \
      FROM field_type WHERE tenant_id = $1 AND starts_with(key, 'CUSTOM_') ORDER BY key";

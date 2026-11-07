@@ -203,12 +203,16 @@ pub fn list_resources(
     links: &LinkBuilder,
     params: &[(String, String)],
 ) -> Value {
+    paged(&links.path(&[collection.name()]), data, total, page, params)
+}
+
+/// A paged list document at `path`: `meta.page` and the page links.
+pub fn paged(path: &str, data: Vec<Value>, total: u64, page: &Page, params: &[(String, String)]) -> Value {
     let pages = page.total_pages(total);
-    let path = links.path(&[collection.name()]);
     json!({
         "data": data,
         "meta": { "page": page_meta(page.number, page.size, total, pages, page.requested) },
-        "links": LinkBuilder::page_links(&path, params, page.number, page.size, pages),
+        "links": LinkBuilder::page_links(path, params, page.number, page.size, pages),
     })
 }
 

@@ -25,6 +25,7 @@ files=(
   kn-notify/routes.json
   kn-notify/platform/setting-definitions.json
   kn-notify/collections/message-templates.json
+  kn-notify/records/activity-sources.json
   kn-notify/records/message-templates.json
   kn-notify/records/permissions.json
   kn-notify/records/profile-system-permissions.json

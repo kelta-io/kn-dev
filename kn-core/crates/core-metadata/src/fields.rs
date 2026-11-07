@@ -979,6 +979,17 @@ impl DeleteEffect for FieldRules {
                 )
                 .await
                 .map_err(|e| storage_error(e, &table, Some(&field.name)))?;
+                // Spec p2/30 → Protected fields: its values go from versions with its column.
+                let suffixes = catalog.get(&field.type_key).map(|entry| entry.companions());
+                let keys: Vec<String> = std::iter::once(field.id.to_string())
+                    .chain(
+                        suffixes
+                            .into_iter()
+                            .flatten()
+                            .map(|companion| history::data::companion_key(field.id, &companion.suffix)),
+                    )
+                    .collect();
+                history::data::remove_keys(tenant, collection_id, &keys).await?;
             }
             definition::bump_version(tenant, collection_id).await?;
             Ok(())

@@ -1,0 +1,6 @@
+{
+  "collection": "activity-sources",
+  "records": [
+    {"name":"record-versions","order":10,"kind":"versions","path":"/api/{collection}/{id}/_history"}
+  ]
+}

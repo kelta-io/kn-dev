@@ -14,19 +14,19 @@ expression: to_canonical_pretty(schema)
       "title": "active",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 16
+      "x-kn-order": 17
     },
     "aliases": {
       "description": "Input names accepted for this key.",
       "title": "aliases",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 10
+      "x-kn-order": 11
     },
     "companions": {
       "description": "Extra columns a field of the type stores beside its value, each served as <field>_<suffix>.",
       "title": "companions",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 7
+      "x-kn-order": 8
     },
     "computed": {
       "default": false,
@@ -58,7 +58,7 @@ expression: to_canonical_pretty(schema)
       "title": "formatter",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 13
+      "x-kn-order": 14
     },
     "key": {
       "description": "The catalog key a field's type names.",
@@ -74,7 +74,16 @@ expression: to_canonical_pretty(schema)
       "description": "Masking default.",
       "title": "masking",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 14
+      "x-kn-order": 15
+    },
+    "platformDerived": {
+      "default": false,
+      "description": "The platform derives the value: it stays out of record history (spec p2/30).",
+      "readOnly": true,
+      "title": "platformDerived",
+      "type": "boolean",
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 4
     },
     "relationship": {
       "description": "The relationship of a reference entry.",
@@ -85,7 +94,7 @@ expression: to_canonical_pretty(schema)
       "title": "relationship",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 11
+      "x-kn-order": 12
     },
     "renderer": {
       "description": "UI control key.",
@@ -93,13 +102,13 @@ expression: to_canonical_pretty(schema)
       "title": "renderer",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 12
+      "x-kn-order": 13
     },
     "schema": {
       "description": "On a json type: a JSON Schema every value meets.",
       "title": "schema",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 9
+      "x-kn-order": 10
     },
     "search": {
       "description": "Search behavior.",
@@ -111,13 +120,13 @@ expression: to_canonical_pretty(schema)
       "title": "search",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 15
+      "x-kn-order": 16
     },
     "storageConfig": {
       "description": "Storage parameters: maxLength, bits, precision, scale, dimension, many.",
       "title": "storageConfig",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 5
+      "x-kn-order": 6
     },
     "storageType": {
       "description": "The storage type the field type is built on.",
@@ -139,7 +148,7 @@ expression: to_canonical_pretty(schema)
       "title": "storageType",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 4
+      "x-kn-order": 5
     },
     "unique": {
       "default": false,
@@ -147,13 +156,13 @@ expression: to_canonical_pretty(schema)
       "title": "unique",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 8
+      "x-kn-order": 9
     },
     "validation": {
       "description": "Type rules every value meets, under the field's own: pattern, minLength, maxLength, minValue, maxValue.",
       "title": "validation",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 6
+      "x-kn-order": 7
     }
   },
   "required": [

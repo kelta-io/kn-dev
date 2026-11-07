@@ -82,6 +82,7 @@ const DEFINITION_FIELDS: &[(&str, &str)] = &[
 
 /// A package's maintained fields: the definition fields and `profiles.isSystem`.
 const PACKAGE_FIELDS: &[(&str, &str)] = &[
+    ("field-types", "platformDerived"),
     ("fields", "columnName"),
     ("collections", "path"),
     ("collections", "currentVersion"),
@@ -215,6 +216,16 @@ impl Actor {
             Actor::User { .. } | Actor::Guest { .. } => ChangeSource::Api,
             Actor::Platform(PlatformWriter::CONVERTER) => ChangeSource::Import,
             _ => ChangeSource::System,
+        }
+    }
+
+    /// A record version's `change_source` (spec p2/30 C6): every caller over HTTP is `API`, a
+    /// platform writer `SYSTEM`, the converter `IMPORT`.
+    pub fn data_change_source(&self) -> ChangeSource {
+        match self {
+            Actor::Platform(PlatformWriter::CONVERTER) => ChangeSource::Import,
+            Actor::Platform(_) => ChangeSource::System,
+            _ => ChangeSource::Api,
         }
     }
 }

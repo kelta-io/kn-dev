@@ -3,6 +3,7 @@ source: crates/kn-core/src/schema.rs
 expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
+activity_source
 audit_event
 audit_intake_key
 audit_pending
@@ -11,6 +12,7 @@ audit_storage_usage
 authz_revision
 collection
 component
+data_record_version
 edge_route
 edge_route_policy
 edge_route_version

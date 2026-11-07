@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use core_metadata::history::{self, Change, RecordAccess, Version};
+use core_metadata::history::{self, Change, RecordAccess, Version, Window, data};
 use core_metadata::messages::render;
 use core_metadata::protection::{Protected, Sealed};
 use core_metadata::store::{self, Record, Tx};
@@ -72,6 +72,24 @@ pub struct Listed {
     pub sealed: Vec<Sealed>,
     /// The count of every matching record.
     pub total: u64,
+}
+
+/// One page of versions.
+#[derive(Clone, Debug)]
+pub struct VersionPage {
+    /// The versions of the page, as the reader may see them.
+    pub versions: Vec<Version>,
+    /// The count of every matching version.
+    pub total: u64,
+}
+
+/// A record on a user collection's history routes (spec p2/30 → Read, step 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryRecord {
+    /// The live row, inside the caller's scope.
+    Live,
+    /// A deleted record's versions, for an all-row reader.
+    Deleted,
 }
 
 /// How a delete runs.
@@ -191,6 +209,14 @@ impl RecordAccess for Scoped<'_> {
             version.changed_by = None;
             version.changed_by_hidden = true;
         }
+    }
+}
+
+/// One page's rows of a history read.
+fn window(page: &Page) -> Window {
+    Window {
+        size: page.size,
+        skip: page.offset(),
     }
 }
 
@@ -793,20 +819,89 @@ impl Engine {
         Ok(written)
     }
 
-    /// `GET …/_history` (spec p1/03 → History contract): the record's versions, newest first,
-    /// readable after the record is deleted. A record without versions is `404`, so is every
-    /// record of a collection without history (C11: `config` collections only).
+    /// Spec p2/30 → Read, step 2: the live row through `scope`. Outside a narrowed scope a
+    /// foreign, a deleted and a never-existing id are one `404`, reached before any query of
+    /// versions, so they cost the same statements (C9). An all-row reader goes on to a deleted
+    /// record's versions, if it has any.
+    pub async fn history_record(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        collection_id: Uuid,
+        raw: &str,
+        scope: &ReadScope,
+    ) -> Result<HistoryRecord, EngineError> {
+        let id = record_id(collection, raw)?;
+        if self.readable(tx, collection, scope, id).await? {
+            return Ok(HistoryRecord::Live);
+        }
+        if !scope.is_all() {
+            return Err(not_found(collection, raw));
+        }
+        let found = data::exists(&mut Tx::Tenant(tx), collection_id, id)
+            .await
+            .map_err(|e| history_error(collection, raw, None, e))?;
+        if found {
+            Ok(HistoryRecord::Deleted)
+        } else {
+            Err(not_found(collection, raw))
+        }
+    }
+
+    /// `GET …/_history` (spec p1/03 → History contract; spec p2/30 → Read): one page of the
+    /// record's versions, newest first, readable after the record is deleted. A user
+    /// collection's live, readable row with none has an empty history, tracked or not; any other
+    /// collection's record without versions is `404`.
     pub async fn history(
         &self,
         tx: &mut TenantTx<'_>,
         collection: &Collection,
         raw: &str,
+        page: &Page,
         scope: &ReadScope,
-    ) -> Result<Vec<Version>, EngineError> {
+    ) -> Result<VersionPage, EngineError> {
         let id = record_id(collection, raw)?;
-        history::list(&mut Tx::Tenant(tx), collection, id, &Scoped(scope))
+        let Some(identity) = data::identity(collection) else {
+            let (versions, total) = history::list(&mut Tx::Tenant(tx), collection, id, window(page), &Scoped(scope))
+                .await
+                .map_err(|e| history_error(collection, raw, None, e))?;
+            return Ok(VersionPage { versions, total });
+        };
+        self.history_record(tx, collection, identity.id, raw, scope).await?;
+        let (mut versions, total) = data::list(&mut Tx::Tenant(tx), identity.id, id, window(page))
             .await
-            .map_err(|e| history_error(collection, raw, None, e))
+            .map_err(|e| history_error(collection, raw, None, e))?;
+        let admits = |name: &str| scope.admits_field(name);
+        for version in &mut versions {
+            data::project(collection, &admits, version);
+        }
+        Ok(VersionPage { versions, total })
+    }
+
+    /// `GET /api/{collection}/_history` (spec p2/30 C15): one page of a user collection's
+    /// versions, for an all-row reader; its caller refuses a narrowed scope. Without `updatedAt`
+    /// or `createdAt` readable, the order does not follow the time either.
+    pub async fn collection_history(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        filter: &data::Filter,
+        page: &Page,
+        scope: &ReadScope,
+    ) -> Result<VersionPage, EngineError> {
+        let Some(identity) = data::identity(collection) else {
+            return Err(not_found(collection, "_history"));
+        };
+        let by_time = scope.admits_field("updatedAt") && scope.admits_field("createdAt");
+        let (mut versions, total) =
+            data::list_collection(&mut Tx::Tenant(tx), identity.id, filter, by_time, window(page))
+                .await
+                .map_err(|e| history_error(collection, "_history", None, e))?;
+        let admits = |name: &str| scope.admits_field(name);
+        for version in &mut versions {
+            data::project(collection, &admits, version);
+        }
+        Ok(VersionPage { versions, total })
     }
 
     /// `GET …/_history/{version}`.
@@ -819,9 +914,67 @@ impl Engine {
         scope: &ReadScope,
     ) -> Result<Version, EngineError> {
         let id = record_id(collection, raw)?;
-        history::get(&mut Tx::Tenant(tx), collection, id, version, &Scoped(scope))
+        let Some(identity) = data::identity(collection) else {
+            return history::get(&mut Tx::Tenant(tx), collection, id, version, &Scoped(scope))
+                .await
+                .map_err(|e| history_error(collection, raw, Some(version), e));
+        };
+        self.history_record(tx, collection, identity.id, raw, scope).await?;
+        self.data_version(tx, collection, identity.id, raw, version, scope)
             .await
-            .map_err(|e| history_error(collection, raw, Some(version), e))
+    }
+
+    /// Version `number` of a record [`Engine::history_record`] admitted, projected.
+    async fn data_version(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        collection_id: Uuid,
+        raw: &str,
+        number: i64,
+        scope: &ReadScope,
+    ) -> Result<Version, EngineError> {
+        let id = record_id(collection, raw)?;
+        let mut version = data::get(&mut Tx::Tenant(tx), collection_id, id, number)
+            .await
+            .map_err(|e| history_error(collection, raw, Some(number), e))?
+            .ok_or_else(|| history_error(collection, raw, Some(number), WriteError::NotFound))?;
+        data::project(collection, &|name| scope.admits_field(name), &mut version);
+        Ok(version)
+    }
+
+    /// `_diff` of a user collection (spec p2/30 → Read, step 5): both sides projected, then
+    /// compared. `current` is the ordinary scoped read through the same snapshot builder.
+    async fn data_diff(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        collection_id: Uuid,
+        raw: &str,
+        (from, to): (i64, DiffTarget),
+        scope: &ReadScope,
+    ) -> Result<Vec<Change>, EngineError> {
+        let record = self.history_record(tx, collection, collection_id, raw, scope).await?;
+        let from = self
+            .data_version(tx, collection, collection_id, raw, from, scope)
+            .await?;
+        let to = match to {
+            DiffTarget::Version(n) => {
+                self.data_version(tx, collection, collection_id, raw, n, scope)
+                    .await?
+                    .snapshot
+            }
+            DiffTarget::Current if record == HistoryRecord::Deleted => return Err(not_found(collection, raw)),
+            DiffTarget::Current => {
+                let row = self.get(tx, collection, raw, scope).await?;
+                data::project_snapshot(
+                    collection,
+                    &|name| scope.admits_field(name),
+                    data::snapshot(collection, &row),
+                )
+            }
+        };
+        Ok(data::diff(collection, &from.snapshot, &to))
     }
 
     /// `GET …/_diff?from=…&to=…`: the tracked attributes that differ, in field order. A missing
@@ -835,6 +988,11 @@ impl Engine {
         to: DiffTarget,
         scope: &ReadScope,
     ) -> Result<Vec<Change>, EngineError> {
+        if let Some(identity) = data::identity(collection) {
+            return self
+                .data_diff(tx, collection, identity.id, raw, (from, to), scope)
+                .await;
+        }
         self.version(tx, collection, raw, from, scope).await?;
         let to = match to {
             DiffTarget::Version(n) => {

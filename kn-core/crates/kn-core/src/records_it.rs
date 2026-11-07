@@ -43,6 +43,7 @@ use crate::tenancy::CoreSegments;
 use crate::testing::migrated;
 
 mod golden;
+mod history_it;
 mod include;
 mod protection;
 
@@ -1565,12 +1566,13 @@ async fn history_routes_read_diff_and_revert(pool: PgPoolOptions, connect: PgCon
     assert_eq!((status, code(&body)), (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"));
     assert_eq!(body["errors"][0]["source"]["pointer"], "/data/attributes/version");
 
-    // A data record has no history; a malformed id names no record.
+    // A live record of an untracked collection has an empty history; a malformed id names no
+    // record.
     let gadget = h.create("gadgets", json!({"name": "g1", "size": 1})).await;
     let (status, body) = h
         .call(Method::GET, &format!("gadgets/{}/_history", id(&gadget)), None)
         .await;
-    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+    assert_eq!((status, versions(&body).len()), (StatusCode::OK, 0));
     let (status, _) = h.call(Method::GET, "collections/nope/_history", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 

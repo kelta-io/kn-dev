@@ -82,6 +82,10 @@ pub const MODULES: [SystemModule; 4] = [
                 include_str!("../../../metadata/system-modules/kn-notify/collections/message-templates.json"),
             ),
             (
+                "records/activity-sources.json",
+                include_str!("../../../metadata/system-modules/kn-notify/records/activity-sources.json"),
+            ),
+            (
                 "records/message-templates.json",
                 include_str!("../../../metadata/system-modules/kn-notify/records/message-templates.json"),
             ),

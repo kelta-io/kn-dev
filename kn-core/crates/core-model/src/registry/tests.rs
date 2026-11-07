@@ -35,6 +35,7 @@ fn built_from_embedded_package_without_db() {
             "profile-system-permissions",
             "profile-object-permissions",
             "profile-field-permissions",
+            "activity-sources",
             "ui-setup-categories",
             "ui-routes",
             "ui-views",

@@ -15,6 +15,8 @@ use crate::history::{self, RecordAccess};
 use crate::pipeline::Request;
 use crate::testing::{Fixture, begin, install, scope, tenant};
 
+const ALL: history::Window = history::Window { size: 1000, skip: 0 };
+
 struct Anyone;
 
 impl RecordAccess for Anyone {
@@ -72,11 +74,14 @@ async fn sees_only_own_rows(f: &Fixture, tx: &mut TenantTx<'_>, own: Uuid, other
     );
     assert!(delete(&mut t, tools, other).await.unwrap().is_none(), "{rls}: delete");
     assert_eq!(
-        history::list(&mut t, tools, other, &Anyone).await.unwrap_err().status(),
+        history::list(&mut t, tools, other, ALL, &Anyone)
+            .await
+            .unwrap_err()
+            .status(),
         404,
         "{rls}: history"
     );
-    let own_history = history::list(&mut t, tools, own, &Anyone).await.unwrap();
+    let (own_history, _) = history::list(&mut t, tools, own, ALL, &Anyone).await.unwrap();
     assert_eq!(own_history.len(), 1, "{rls}: own history");
     let mut record = Record::new();
     let new_id = Uuid::now_v7();

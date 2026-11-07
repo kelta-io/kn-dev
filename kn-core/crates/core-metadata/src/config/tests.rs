@@ -19,6 +19,7 @@ fn phase1_types() {
     assert_eq!(
         names,
         [
+            "activity-sources",
             "collections",
             "components",
             "event-types",

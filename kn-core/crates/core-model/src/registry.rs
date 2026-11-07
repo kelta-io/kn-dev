@@ -267,6 +267,8 @@ pub struct Collection {
     /// The `collection` row and the definition version a user collection was resolved from: what
     /// its compiled rules are held under (spec p2/26). `None` for a system collection.
     pub definition_stamp: Option<(Uuid, i32)>,
+    /// A user collection's definition rows (spec p2/30 → Seams); `None` on a system collection.
+    pub identity: Option<CollectionIdentity>,
 }
 
 /// The writes a validation rule runs on (spec p2/26).
@@ -350,6 +352,18 @@ pub struct ValidationRule {
     pub severity: RuleSeverity,
     /// `enforceOnClient`.
     pub enforce_on_client: bool,
+}
+
+/// The rows a user collection's definition came from: record history reads no control table on
+/// a record's write, so the registry carries these (spec p2/30 → Seams, S2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CollectionIdentity {
+    /// The `collection` row.
+    pub id: uuid::Uuid,
+    /// `trackHistory`.
+    pub track_history: bool,
+    /// Each served field's `field` row by name, the four audit fields included.
+    pub fields: std::collections::BTreeMap<String, uuid::Uuid>,
 }
 
 /// A to-many relationship (spec p2/03 → Terms): the records of `child` whose reference field
@@ -722,6 +736,7 @@ impl SystemCollectionRegistry {
         // Spec p1/11: the shell's routes and setup categories.
         problems.extend(crate::ui_routes::check(&package));
         problems.extend(crate::components::check(&package, &[]));
+        problems.extend(crate::activity_sources::check(&package));
 
         if problems.is_empty() {
             Ok(Self {
@@ -1188,6 +1203,7 @@ fn resolve(
                         display_name: companion.display_name.clone(),
                         description: None,
                         computed: false,
+                        platform_derived: false,
                         storage_type: Some(companion.storage_type),
                         storage_config: companion.storage_config.clone(),
                         validation: companion.validation.clone(),
@@ -1243,6 +1259,7 @@ fn resolve(
         to_many: Vec::new(),
         rules: Vec::new(),
         definition_stamp: None,
+        identity: None,
     };
     // Check 6.
     let field_names: Vec<&str> = collection.fields.iter().map(|f| f.name()).collect();

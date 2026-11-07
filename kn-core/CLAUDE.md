@@ -365,7 +365,8 @@ Deep dive: [`docs/query.md`](docs/query.md), [`docs/errors.md`](docs/errors.md).
 
 - **One route shape serves every collection.** `core_api::routes::add` registers
   `/{slug}/api/{collection}`, `/{slug}/api/{collection}/{id}` and the history routes under it
-  (`_history`, `_history/{version}`, `_diff`, `_revert`); never add a per-collection
+  (`_history`, `_history/{version}`, `_diff`, `_revert`, and `/{collection}/_history`, spec
+  p2/30); never add a per-collection
   route. A static route (`/api/me/…`, `/api/collection-definitions`) wins over the parameter; its
   first segment becomes a reserved collection name (`wiring::reserved_segments`), unless it is a
   kernel collection's own name. To add a static `/api/` route, add it to the router; the

@@ -29,6 +29,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use core_events::ConfigDispatcher;
 use core_metadata::admission::{Admissions, Write};
+use core_metadata::history::data as history_data;
 use core_metadata::protection::Sealed;
 use core_metadata::{Actor, Request};
 use core_model::Collection;
@@ -305,7 +306,8 @@ pub trait Gate: Send + Sync + 'static {
 pub enum GuestRoute {
     /// A read or a write of the collection's records.
     Records(Operation),
-    /// `_history`, `_history/{version}`, `_diff` or `_revert`: never a guest's.
+    /// `_history` (of a record or a collection), `_history/{version}`, `_diff` or `_revert`: never a
+    /// guest's.
     History,
 }
 
@@ -445,6 +447,8 @@ enum Op {
     Delete(String),
     /// `_history` (spec p1/03 → History contract).
     History(String),
+    /// The collection's `_history` (spec p2/30 C15).
+    CollectionHistory,
     /// `_history/{version}`, the version as sent.
     Version(String, String),
     /// `_diff`.
@@ -459,7 +463,9 @@ impl Op {
     /// What the guest preflight keys on.
     fn guest_route(&self) -> GuestRoute {
         match self {
-            Op::History(_) | Op::Version(..) | Op::Diff(_) | Op::Revert(..) => GuestRoute::History,
+            Op::History(_) | Op::CollectionHistory | Op::Version(..) | Op::Diff(_) | Op::Revert(..) => {
+                GuestRoute::History
+            }
             _ => GuestRoute::Records(self.operation()),
         }
     }
@@ -468,7 +474,13 @@ impl Op {
     /// an update (spec p1/08 → Routing contract, finding 9).
     fn operation(&self) -> Operation {
         match self {
-            Op::List | Op::Get(_) | Op::History(_) | Op::Version(..) | Op::Diff(_) | Op::Aggregate => Operation::Read,
+            Op::List
+            | Op::Get(_)
+            | Op::History(_)
+            | Op::CollectionHistory
+            | Op::Version(..)
+            | Op::Diff(_)
+            | Op::Aggregate => Operation::Read,
             Op::Create(_) => Operation::Create,
             Op::Update(..) | Op::Revert(..) => Operation::Update,
             Op::Delete(_) => Operation::Delete,
@@ -497,6 +509,46 @@ fn diff_detail(name: &str, current: bool) -> String {
     } else {
         format!("{name} is required: a version number from 1")
     }
+}
+
+/// The page a history read asks for (spec p2/30 C7, C13): `page[number]` and `page[size]`, with
+/// the list's limits.
+fn history_page(params: &[(String, String)], view: &View) -> Page {
+    let value = |name: &str| params.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+    let limits = PageLimits {
+        default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
+        max_size: view.u64_or(PAGE_SIZE_MAX_HTTP, 200),
+    };
+    Page::parse(value("page[number]"), value("page[size]"), &limits)
+}
+
+/// The filters of `GET /api/{collection}/_history` (spec p2/30 C15): `filter[changeType][eq]` and
+/// `filter[recordId][eq]`, nothing else.
+fn history_filter(params: &[(String, String)]) -> Result<history_data::Filter, ApiError> {
+    let mut filter = history_data::Filter::default();
+    for (name, value) in params.iter().filter(|(name, _)| name.starts_with("filter")) {
+        match name.as_str() {
+            "filter[changeType][eq]" if ["CREATED", "UPDATED", "DELETED"].contains(&value.as_str()) => {
+                filter.change_type = Some(value.clone());
+            }
+            "filter[changeType][eq]" => {
+                return Err(QueryError::new(name, "changeType is CREATED, UPDATED or DELETED".to_owned()).into());
+            }
+            "filter[recordId][eq]" => {
+                let id =
+                    Uuid::try_parse(value).map_err(|_| QueryError::new(name, "recordId is a record id".to_owned()))?;
+                filter.record_id = Some(id);
+            }
+            _ => {
+                return Err(QueryError::new(
+                    name,
+                    "the collection history filters only on changeType and recordId, with eq".to_owned(),
+                )
+                .into());
+            }
+        }
+    }
+    Ok(filter)
 }
 
 /// Why an attempt did not answer.
@@ -1142,18 +1194,50 @@ async fn perform<G: Gate>(
             return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::History(id) => {
-            let versions = state.engine.history(tx, collection, id, scope).await?;
-            let data = versions
+            let page = history_page(&params, view);
+            let found = state.engine.history(tx, collection, id, &page, scope).await?;
+            let data = found
+                .versions
                 .iter()
                 .map(|v| jsonapi::version(collection, id, v, &ctx.links))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(document_error)?;
-            return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
+            let path = ctx.links.path(&[collection.name(), id, "_history"]);
+            let document = jsonapi::paged(&path, data, found.total, &page, &params);
+            return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
+        }
+        Op::CollectionHistory => {
+            // A deleted record has no live row to test a predicate on, so this read is all-row only.
+            if !scope.is_all() {
+                return Err(ApiError::forbidden(op.operation().action(), collection.name()).into());
+            }
+            let filter = history_filter(&params)?;
+            let page = history_page(&params, view);
+            let found = state
+                .engine
+                .collection_history(tx, collection, &filter, &page, scope)
+                .await?;
+            let data = found
+                .versions
+                .iter()
+                .map(|v| jsonapi::version(collection, &v.record_id.to_string(), v, &ctx.links))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(document_error)?;
+            let path = ctx.links.path(&[collection.name(), "_history"]);
+            let document = jsonapi::paged(&path, data, found.total, &page, &params);
+            return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::Version(id, raw) => {
             let version = match raw.parse::<i64>() {
                 Ok(n) if n >= 1 => state.engine.version(tx, collection, id, n, scope).await?,
                 _ => {
+                    // A version names itself only on a record the caller may read (spec p2/30).
+                    if let Some(identity) = &collection.identity {
+                        state
+                            .engine
+                            .history_record(tx, collection, identity.id, id, scope)
+                            .await?;
+                    }
                     return Err(EngineError::VersionNotFound {
                         collection: collection.name().to_owned(),
                         id: id.clone(),
@@ -1223,6 +1307,14 @@ async fn perform<G: Gate>(
                 .map_err(|e| Failure::from(e).at_relationships(&relationships))?
         }
         Op::Revert(id, bytes) => {
+            // Spec p2/30 § 4: no restore of a record, answered before anything reads a version.
+            if collection.identity.is_some() {
+                return Err(EngineError::RecordNotFound {
+                    collection: collection.name().to_owned(),
+                    id: id.clone(),
+                }
+                .into());
+            }
             let version = body::revert_version(bytes)?;
             // §5.4: `newVersion` would show whether a snapshot equals the current row, and the
             // check uses the definition and the grants, never the stored values.
@@ -1671,6 +1763,16 @@ pub async fn history<G: Gate>(
     Path((_, collection, id)): Path<(String, String, String)>,
 ) -> Response {
     handle(&state, request_id, head, &collection, Op::History(id)).await
+}
+
+/// `GET /{slug}/api/{collection}/_history` (spec p2/30 C15).
+pub async fn collection_history<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((_, collection)): Path<(String, String)>,
+) -> Response {
+    handle(&state, request_id, head, &collection, Op::CollectionHistory).await
 }
 
 /// `GET /{slug}/api/{collection}/{id}/_history/{version}`.

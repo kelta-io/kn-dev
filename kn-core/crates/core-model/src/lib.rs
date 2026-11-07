@@ -12,6 +12,7 @@
 //! - [`ui_routes`]: the shell's route rows and setup categories, and their package checks
 //!   (spec p1/11).
 
+pub mod activity_sources;
 pub mod canonical;
 pub mod components;
 pub mod kernel;
@@ -31,8 +32,8 @@ mod tests;
 pub use package::{Apply, Manifest, Package, PackageDocument, PlatformFile, RecordFile};
 pub use platform::{PlatformLookup, PlatformResource};
 pub use registry::{
-    AuthorizationVersion, Collection, Field, Origin, Pattern, RuleEvent, RuleSeverity, SystemCollectionRegistry,
-    ToMany, UniqueKey, ValidationRule, to_many_of,
+    AuthorizationVersion, Collection, CollectionIdentity, Field, Origin, Pattern, RuleEvent, RuleSeverity,
+    SystemCollectionRegistry, ToMany, UniqueKey, ValidationRule, to_many_of,
 };
 
 /// The name of the `validation-rules` collection (spec p2/26).

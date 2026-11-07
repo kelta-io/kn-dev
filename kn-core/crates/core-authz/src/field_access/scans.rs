@@ -207,6 +207,7 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/field_types.rs",
             "core-metadata/src/fields.rs",
             "core-metadata/src/history.rs",
+            "core-metadata/src/history/data.rs",
             "core-metadata/src/loader.rs",
             "core-metadata/src/menus.rs",
             "core-metadata/src/message_templates.rs",

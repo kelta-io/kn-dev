@@ -426,13 +426,13 @@ impl DeleteEffect for CollectionRules {
                 return Ok(());
             }
             let name = text(deleted, "name").unwrap_or_default().to_owned();
-            engine::apply(
-                tenant_tx(tx)?,
-                self.config.lock_timeout.get(),
-                &[plan::drop_table(&name)],
-            )
-            .await
-            .map_err(|e| storage_error(e, &name, None))
+            let id = uuid(deleted, "id").ok_or_else(|| WriteError::Internal("a collection without an id".into()))?;
+            let tenant = tenant_tx(tx)?;
+            engine::apply(tenant, self.config.lock_timeout.get(), &[plan::drop_table(&name)])
+                .await
+                .map_err(|e| storage_error(e, &name, None))?;
+            // Spec p2/30 R8: no foreign key does this, and the drop's lock waited for writers.
+            history::data::remove_collection(tenant, id).await
         }
         .boxed()
     }

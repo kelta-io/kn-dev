@@ -901,3 +901,41 @@ async fn sustained_writes_do_not_delay_a_grant(pool: PgPoolOptions, connect: PgC
     };
     tokio::join!(writer(), writer(), writer(), writer(), edit);
 }
+
+/// Spec p2/30 A2: a platform admin's ordinary session reads history through its own field set.
+#[sqlx::test(migrations = false)]
+async fn platform_admin_history_obeys_field_restrictions(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let collection = w.h.collection_id(&w.h.b, COLLECTION).await;
+    let (status, body) =
+        w.h.patch(
+            &w.h.b,
+            w.h.b.admin,
+            "collections",
+            &collection.to_string(),
+            json!({"trackHistory": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) =
+        w.h.patch(
+            &w.h.b,
+            w.h.b.admin,
+            COLLECTION,
+            &w.record,
+            json!({"title": "next", "hidden": "private-next"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    w.grant("hidden", "HIDDEN").await;
+    let mut tx = w.h.db.begin_platform("test: grant").await.unwrap();
+    let granted = grant_platform_admin(&w.h.emitter, &mut tx, w.h.b.id, w.user)
+        .await
+        .unwrap();
+    w.h.emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
+    for route in ["_history", "_history/1", "_diff?fromVersion=1&toVersion=current"] {
+        let (status, body) = w.read(&format!("/{}/{route}", w.record)).await;
+        assert_eq!(status, StatusCode::OK, "{route}: {body}");
+        assert!(!body.to_string().contains("private-"), "{route}: {body}");
+    }
+}

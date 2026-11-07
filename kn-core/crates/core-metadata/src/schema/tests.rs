@@ -41,6 +41,7 @@ fn phase1_types_snapshot() {
     assert_eq!(
         names,
         [
+            "activity-sources",
             "collections",
             "components",
             "event-types",

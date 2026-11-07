@@ -15,6 +15,10 @@ use uuid::Uuid;
 use crate::error::WriteError;
 use crate::store::{self, Record, Tx, on_conn};
 
+pub mod data;
+
+pub use data::write_data_version;
+
 /// `change_type`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -64,7 +68,27 @@ impl ChangeSource {
     }
 }
 
-/// Whether writes to `collection` get history: `config` collections only (C11).
+/// The rows of one page of versions (`page[size]` and the rows before it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    /// Rows on the page.
+    pub size: u64,
+    /// Rows before it.
+    pub skip: u64,
+}
+
+impl Window {
+    fn limit(self) -> i64 {
+        i64::try_from(self.size).unwrap_or(i64::MAX)
+    }
+
+    fn offset(self) -> i64 {
+        i64::try_from(self.skip).unwrap_or(i64::MAX)
+    }
+}
+
+/// Whether writes to `collection` get metadata history: `config` collections only (C11). A user
+/// collection's records have their own store ([`data`]).
 pub fn tracked(collection: &Collection) -> bool {
     collection.kind() == Kind::Config
 }
@@ -291,6 +315,7 @@ async fn versions(
     collection: &Collection,
     record_id: Uuid,
     number: Option<i64>,
+    window: Option<Window>,
 ) -> Result<Vec<Version>, WriteError> {
     let tenant = tx
         .tenant()
@@ -303,12 +328,14 @@ async fn versions(
          FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
          WHERE v.tenant_id = $1 AND c.name = $2 AND v.record_id = $3 \
            AND ($4::bigint IS NULL OR v.version_number = $4) \
-         ORDER BY v.version_number DESC",
+         ORDER BY v.version_number DESC LIMIT $5 OFFSET $6",
     )
     .bind(tenant)
     .bind(collection.name())
     .bind(record_id)
-    .bind(number);
+    .bind(number)
+    .bind(window.map(Window::limit))
+    .bind(window.map_or(0, Window::offset));
     let rows: Vec<VersionRow> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
     rows.into_iter().map(to_version).collect()
 }
@@ -321,23 +348,43 @@ fn authorize(access: &dyn RecordAccess, collection: &Collection, id: Uuid) -> Re
     }
 }
 
-/// `GET /api/{collection}/{id}/_history`: the versions, newest first. They stay readable after
-/// the record is deleted; a record with no version in this tenant is `404`.
+/// The number of versions of a record, in this tenant.
+async fn count(tx: &mut Tx<'_, '_>, collection: &Collection, record_id: Uuid) -> Result<u64, WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("history needs a tenant".into()))?
+        .as_uuid();
+    let query = sqlx::query_scalar(
+        "SELECT count(*) FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
+         WHERE v.tenant_id = $1 AND c.name = $2 AND v.record_id = $3",
+    )
+    .bind(tenant)
+    .bind(collection.name())
+    .bind(record_id);
+    let total: i64 = on_conn!(tx, |conn| query.fetch_one(conn).await)?;
+    Ok(u64::try_from(total).unwrap_or_default())
+}
+
+/// `GET /api/{collection}/{id}/_history`: one page of the versions, newest first, and their
+/// count. They stay readable after the record is deleted; a record with no version in this
+/// tenant is `404`.
 pub async fn list(
     tx: &mut Tx<'_, '_>,
     collection: &Collection,
     record_id: Uuid,
+    window: Window,
     access: &dyn RecordAccess,
-) -> Result<Vec<Version>, WriteError> {
+) -> Result<(Vec<Version>, u64), WriteError> {
     authorize(access, collection, record_id)?;
-    let mut found = versions(tx, collection, record_id, None).await?;
-    if found.is_empty() {
+    let total = count(tx, collection, record_id).await?;
+    if total == 0 {
         return Err(WriteError::NotFound);
     }
+    let mut found = versions(tx, collection, record_id, None, Some(window)).await?;
     found
         .iter_mut()
         .for_each(|version| project(access, collection, version));
-    Ok(found)
+    Ok((found, total))
 }
 
 /// `GET /api/{collection}/{id}/_history/{version}`.
@@ -362,7 +409,7 @@ async fn stored(
     access: &dyn RecordAccess,
 ) -> Result<Version, WriteError> {
     authorize(access, collection, record_id)?;
-    versions(tx, collection, record_id, Some(number))
+    versions(tx, collection, record_id, Some(number), None)
         .await?
         .into_iter()
         .next()

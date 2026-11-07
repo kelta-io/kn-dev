@@ -1043,12 +1043,16 @@ impl Pipeline {
             id,
         });
         let changed = history::created_fields(collection, &stored);
+        let written_protected: Vec<String> = protected.valued().cloned().collect();
         self.finish(
             tx,
             request,
             collection,
             id,
-            Change::Created { record: &stored },
+            Change::Created {
+                record: &stored,
+                written_protected: &written_protected,
+            },
             changed,
         )
         .await
@@ -1314,7 +1318,7 @@ impl Pipeline {
             .ok_or_else(|| WriteError::Internal("a system collection write needs a tenant".into()))?;
         let actor_id = request.actor.stamp(tenant);
         let (change_type, record, config_change) = match change {
-            Change::Created { record } => (ChangeType::Created, record, ConfigChange::Created),
+            Change::Created { record, .. } => (ChangeType::Created, record, ConfigChange::Created),
             Change::Updated { after, .. } => (ChangeType::Updated, after, ConfigChange::Updated),
             Change::Deleted { before } => (ChangeType::Deleted, before, ConfigChange::Deleted),
         };
@@ -1339,6 +1343,34 @@ impl Pipeline {
                 )
                 .await?,
             )
+        } else if history::data::tracked(collection) {
+            // Spec p2/30 → Write: the version's own list, not the event's.
+            let changed = match change {
+                Change::Created {
+                    record,
+                    written_protected,
+                } => history::data::created_keys(collection, record, written_protected),
+                Change::Updated {
+                    before,
+                    after,
+                    written_protected,
+                    ..
+                } => history::data::updated_keys(collection, before, after, written_protected),
+                Change::Deleted { .. } => Vec::new(),
+            };
+            if changed.is_empty() && matches!(change, Change::Updated { .. }) {
+                None
+            } else {
+                let version = history::data::NewDataVersion {
+                    record_id: id,
+                    change_type,
+                    snapshot: history::data::snapshot(collection, record),
+                    changed_fields: changed,
+                    changed_by: actor_id,
+                    source: request.actor.data_change_source(),
+                };
+                Some(history::write_data_version(tx, collection, version).await?)
+            }
         } else {
             None
         };
@@ -1390,7 +1422,7 @@ impl Pipeline {
             collection: collection.name(),
             record_id: id,
             change: match change {
-                Change::Created { record } => RecordChange::Created { record },
+                Change::Created { record, .. } => RecordChange::Created { record },
                 Change::Updated {
                     before, after, written, ..
                 } => RecordChange::Updated { before, after, written },
@@ -1440,6 +1472,8 @@ pub(crate) fn parents(collection: &Collection, record: &Record) -> BTreeMap<Stri
 enum Change<'a> {
     Created {
         record: &'a Record,
+        /// The protected fields the create supplied with a value (spec p2/30 C8).
+        written_protected: &'a [String],
     },
     Updated {
         before: &'a Record,

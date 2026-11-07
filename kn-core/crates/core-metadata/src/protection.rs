@@ -165,6 +165,14 @@ impl Protected {
         self.0.keys()
     }
 
+    /// The names the write supplied with a value, not `null` (spec p2/30 C8: a create lists these).
+    pub fn valued(&self) -> impl Iterator<Item = &String> {
+        self.0
+            .iter()
+            .filter(|(_, value)| !value.expose().is_null())
+            .map(|(name, _)| name)
+    }
+
     /// Stages 6 to 8 of the map: the same coercion and per-field rules as a plain field, in
     /// place. `required` is judged here: absent or `null` on create, `null` on update (R12). No
     /// message holds a value.

@@ -16,7 +16,8 @@ One route shape serves every collection, system or user (no per-collection route
 | `GET` | `/{slug}/api/{collection}/{id}` | get by id, or by the display field when it is unique and required (R6) |
 | `PUT`, `PATCH` | `/{slug}/api/{collection}/{id}` | the same partial update (R4, R21) |
 | `DELETE` | `/{slug}/api/{collection}/{id}` | delete (`204`), with the cascade below |
-| `GET` | `/{slug}/api/{collection}/{id}/_history` | the record's metadata versions, newest first (a read) |
+| `GET` | `/{slug}/api/{collection}/_history` | a user collection's versions across records, newest first (an all-row read, spec p2/30 C15) |
+| `GET` | `/{slug}/api/{collection}/{id}/_history` | the record's versions, newest first and paged (a read) |
 | `GET` | `/{slug}/api/{collection}/{id}/_history/{version}` | one version (a read) |
 | `GET` | `/{slug}/api/{collection}/{id}/_diff?from={n}&to={n\|current}` | the tracked attributes that differ (a read) |
 | `POST` | `/{slug}/api/{collection}/{id}/_revert` | writes a version's snapshot as an update (an update) |
@@ -267,8 +268,9 @@ same tag cannot both commit. `updatedAt` strictly increases on every write (micr
 
 ## History (spec p1/03 → History contract)
 
-Only `config` collections keep versions (spec p1/03 C11); every other record's `_history` is
-`404`. The history routes run the same request order: `_history`, `_history/{version}` and
+`config` collections keep versions in `record_version` (spec p1/03 C11), and user collections
+with `trackHistory` on keep them in `data_record_version` (below); a system collection's other
+records' `_history` is `404`. The history routes run the same request order: `_history`, `_history/{version}` and
 `_diff` as a read of the collection, `_revert` as an update. Versions stay readable after the
 record is deleted. A version that does not exist (or a version segment that is not a number from
 1) is `404` `Version '<n>' of record '<id>' not found in collection '<name>'`. `_diff` needs
@@ -280,6 +282,33 @@ server-only, system-maintained and immutable fields, and fields the collection n
 and answers the record with its new `ETag`; a revert to the current state writes nothing; a
 deleted record is `404`. A platform-set attribute (`collections.path`, `currentVersion`) is
 system-maintained, so a revert never resends it.
+
+### Data history (spec p2/30)
+
+Tracking is `collections.trackHistory`, read from the served definition; a request on an older
+definition retries from the database. Each create, update and delete of a tracked record writes
+one version in the record's transaction (`core_metadata::history::data`), so a version that
+cannot be written fails the write. A no-op update writes none, and neither does a change to a
+platform-derived field alone (`field-types.platformDerived`). Stored keys are field ids, and a
+companion's is `<parent id>#<suffix>`, so a rename keeps its history and a new field reusing a
+name matches nothing. Deleting a field removes its keys from every version; deleting a collection
+removes its versions, after the drop's lock, so a writer in flight loses them too.
+No snapshot holds the value of a server-only (so every tenant `secret`) or encrypted field, or of
+its companion (C8). An encrypted field is in `changedFields` when the write supplied it, compared
+with nothing (a resend of the same value writes a version; a supplied `null` on create does not
+count); a secret never is, so an update of secrets alone writes no version.
+
+A read runs in this order: the gate (no read is `403`), the record through the caller's scope,
+then the versions, so a narrowed miss never reaches them. A live record of an untracked
+collection answers an empty list. A deleted record has versions only for an all-row reader; for
+a narrowed one it is the missing record's `404`. A malformed version is reported after the record
+check, so it names no record the caller may not read. Projection (`history::data::project`) drops
+hidden, inactive, unknown and ambiguous keys from `snapshot` and `changedFields` separately, and
+applies C10: `createdAt` and `changedBy` follow `updatedAt` and `updatedBy` (`createdAt` and
+`createdBy` on version 1), and are absent, not null, when hidden. `_diff` compares the projected
+sides; a key one side lacks is no change. `_revert` of a data record is `404` before the body is
+read. `GET /api/{collection}/_history` takes only `filter[recordId][eq]` and
+`filter[changeType][eq]`; with `updatedAt` hidden it orders by record and version.
 
 ## Relationship pointers (spec p1/07 C22)
 

@@ -358,7 +358,7 @@ fn collections_collection() -> CollectionSpec {
                 field("adapterConfig", "JSON").describe("JSON storage-adapter configuration."),
                 field("trackHistory", "BOOLEAN")
                     .default_value(json!(false))
-                    .describe("Whether record versions are captured for this collection."),
+                    .describe("Whether each write of a record of this collection also writes a version (spec p2/30). Turning it off keeps the versions already written."),
                 field("captureGeo", "BOOLEAN")
                     .default_value(json!(false))
                     .describe("Whether request-origin geo is stamped onto records."),
@@ -552,6 +552,11 @@ fn field_types() -> CollectionSpec {
                     .required()
                     .default_value(json!(false))
                     .describe("Logical computed type without physical storage."),
+                field("platformDerived", "BOOLEAN")
+                    .required()
+                    .system_maintained()
+                    .default_value(json!(false))
+                    .describe("The platform derives the value: it stays out of record history (spec p2/30)."),
                 field("storageType", "STRING")
                     .one_of(&storage_types)
                     .describe("The storage type the field type is built on."),

@@ -70,6 +70,10 @@ pub const AGGREGATE: Policy = Policy::new().filter().params(&core_query::aggrega
 pub const DELETE: Policy = Policy::new().params(&["confirmDestructive"]);
 /// `GET /api/{collection}/{id}/_diff` (spec p2/40 A13).
 pub const DIFF: Policy = Policy::new().params(&["fromVersion", "toVersion"]);
+/// `GET /api/{collection}/{id}/_history` (spec p2/30 C13): pages.
+pub const HISTORY: Policy = Policy::new().page();
+/// `GET /api/{collection}/_history` (spec p2/30 C15): pages, and two filters it checks itself.
+pub const COLLECTION_HISTORY: Policy = Policy::new().page().filter();
 /// Every other record route: no parameter.
 pub const NONE: Policy = Policy::NONE;
 
@@ -90,10 +94,19 @@ where
             &AGGREGATE,
             records::aggregate::<G>,
         )
+        .get_api(
+            "/{slug}/api/{collection}/_history",
+            &COLLECTION_HISTORY,
+            records::collection_history::<G>,
+        )
         .get_api("/{slug}/api/{collection}/{id}", &GET, records::get::<G>)
         .patch_api("/{slug}/api/{collection}/{id}", &NONE, records::update::<G>)
         .delete_api("/{slug}/api/{collection}/{id}", &DELETE, records::delete::<G>)
-        .get_api("/{slug}/api/{collection}/{id}/_history", &NONE, records::history::<G>)
+        .get_api(
+            "/{slug}/api/{collection}/{id}/_history",
+            &HISTORY,
+            records::history::<G>,
+        )
         .get_api(
             "/{slug}/api/{collection}/{id}/_history/{version}",
             &NONE,

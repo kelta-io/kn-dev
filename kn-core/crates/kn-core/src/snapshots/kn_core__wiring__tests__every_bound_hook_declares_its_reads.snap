@@ -216,6 +216,7 @@ field-types on AnyUpdate: field-types.displayName
 field-types on AnyUpdate: field-types.formatter
 field-types on AnyUpdate: field-types.key
 field-types on AnyUpdate: field-types.masking
+field-types on AnyUpdate: field-types.platformDerived
 field-types on AnyUpdate: field-types.relationship
 field-types on AnyUpdate: field-types.renderer
 field-types on AnyUpdate: field-types.schema
@@ -346,6 +347,8 @@ profile-field-permissions on Delete: fields.name
 profile-field-permissions on Delete: profile-field-permissions.fieldId
 profile-field-permissions on Delete: profile-field-permissions.profileId
 profile-field-permissions on Delete: profiles.name
+activity-sources on write name: activity-sources.name
+activity-sources on Delete: activity-sources.name
 ui-setup-categories on write name: ui-routes.name
 ui-setup-categories on write name: ui-routes.setupCategory
 ui-setup-categories on write name: ui-setup-categories.name

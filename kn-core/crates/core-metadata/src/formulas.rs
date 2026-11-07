@@ -419,6 +419,7 @@ mod tests {
             owner_scope: None,
             owner_scope_reads: None,
             rules: Vec::new(),
+            track_history: false,
         };
         let active = CollectionFormulas::compile_user(&prospective, &registry, Limits::default()).unwrap();
         assert!(active.schema().contains_key("Amount"));

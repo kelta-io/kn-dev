@@ -97,6 +97,7 @@ mod tests {
         .unwrap();
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
         let expected: Vec<(String, String)> = [
+            "activity_source",
             "audit_event",
             "audit_intake_key",
             "audit_pending",
@@ -105,6 +106,7 @@ mod tests {
             "authz_revision",
             "collection",
             "component",
+            "data_record_version",
             "event_dead_letter",
             "event_type",
             "field",
@@ -200,6 +202,7 @@ mod tests {
         // `ui_route` and `ui_setup_category` are tenant tables. Spec p2/06's `quota_usage` is a
         // tenant table. Spec p2/09's `component` is a tenant table too.
         let tables = [
+            "activity_source",
             "audit_event",
             "audit_intake_key",
             "audit_pending",
@@ -208,6 +211,7 @@ mod tests {
             "authz_revision",
             "collection",
             "component",
+            "data_record_version",
             "edge_route",
             "edge_route_policy",
             "edge_route_version",

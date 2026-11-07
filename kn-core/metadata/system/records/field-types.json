@@ -1,7 +1,7 @@
 {
   "collection": "field-types",
   "records": [
-    {"key":"FORMULA","displayName":"Formula","description":"Read-only record-local expression; no stored output column.","computed":true,"aliases":["formula"],"renderer":"formula","search":"none","active":true},
+    {"key":"FORMULA","displayName":"Formula","description":"Read-only record-local expression; no stored output column.","computed":true,"platformDerived":true,"aliases":["formula"],"renderer":"formula","search":"none","active":true},
     {"key":"PICKLIST","displayName":"Picklist","storageType":"string","aliases":["picklist"],"renderer":"picklist","search":"exact","active":true},
     {"key":"MULTI_PICKLIST","displayName":"Multi-picklist","storageType":"string","storageConfig":{"many":true},"aliases":["multi_picklist"],"renderer":"multi_picklist","search":"exact","active":true},
     {"key": "STRING", "displayName": "String", "description": "Short text. A length limit is a validation rule.", "storageType": "string", "aliases": ["string"], "renderer": "text", "search": "fulltext", "active": true},

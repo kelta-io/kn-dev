@@ -23,8 +23,8 @@ pub mod sql;
 mod testing;
 
 pub use engine::{
-    CollectionSnapshotSource, Definition, DeleteOptions, DiffTarget, Engine, Fresh, Listed, MetadataSnapshot, Resolved,
-    etag, served,
+    CollectionSnapshotSource, Definition, DeleteOptions, DiffTarget, Engine, Fresh, HistoryRecord, Listed,
+    MetadataSnapshot, Resolved, VersionPage, etag, served,
 };
 pub use error::{EngineError, QueryError};
 pub use grammar::{Condition, ListQuery, QueryField, SortKey, Typed};

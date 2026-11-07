@@ -578,7 +578,7 @@ async fn a_guest_gets_exactly_the_grants(pool: PgPoolOptions, connect: PgConnect
     for rest in [
         format!("{COLLECTION}/{row}/_history"),
         format!("{COLLECTION}/{row}/_history/1"),
-        format!("{COLLECTION}/{row}/_diff?fromVersion=1"),
+        format!("{COLLECTION}/{row}/_diff?fromVersion=1&toVersion=current"),
     ] {
         let (status, body) = w.anonymous(Method::GET, &rest, None).await;
         refused(status, &body);
@@ -1488,4 +1488,88 @@ async fn scoped_action_reports_true(pool: PgPoolOptions, connect: PgConnectOptio
     for action in ["canRead", "canEdit", "canDelete"] {
         assert_eq!(notes[action], true, "{action}: {body}");
     }
+}
+
+/// Spec p2/30 R11: a row outside the owner scope answers as a missing record on every history
+/// route, and the collection's history is all-row only.
+#[sqlx::test(migrations = false)]
+async fn history_follows_the_owner_scope(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let tracked = json!({"trackHistory": true});
+    let id = w.collection.to_string();
+    let (status, body) = w.h.patch(&w.h.b, w.h.b.admin, "collections", &id, tracked).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    w.scope("createdBy", "ALL", true).await;
+    let own = w.note(w.first, "own").await;
+    let foreign = w.note(w.second, "foreign").await;
+
+    let (status, body) = w.read(w.first, &format!("/{own}/_history")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 1, "{body}");
+
+    let (status, missing) = w.read(w.first, &format!("/{}/_history", Uuid::now_v7())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+    for route in [
+        "_history",
+        "_history/1",
+        "_history/nonsense",
+        "_diff?fromVersion=1&toVersion=current",
+    ] {
+        let (status, body) = w.read(w.first, &format!("/{foreign}/{route}")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{route}: {body}");
+        assert_eq!(code(&body), code(&missing), "{route}");
+    }
+
+    let (status, body) = w.read(w.first, "/_history").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+}
+
+/// Spec p2/30 Q3: history follows the current owner, so a reassignment moves all of it.
+#[sqlx::test(migrations = false)]
+async fn a_new_owner_reads_the_history_and_the_old_owner_gets_404(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let id = w.collection.to_string();
+    let tracked = json!({"trackHistory": true});
+    let (status, body) = w.h.patch(&w.h.b, w.h.b.admin, "collections", &id, tracked).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    w.scope("assignee", "ALL", true).await;
+    let row = w.note(w.first, "moved").await;
+
+    let change = json!({"data": {"type": COLLECTION, "id": row, "relationships": {
+        "assignee": {"data": {"type": "users", "id": w.second}}}}});
+    let path = api_path(&w.h.b, &format!("{COLLECTION}/{row}"));
+    let (status, body) =
+        w.h.call(Method::PATCH, &path, &w.h.b, Some(w.h.b.admin), Some(change))
+            .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = w.read(w.second, &format!("/{row}/_history")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 2, "{body}");
+    let (status, body) = w.read(w.first, &format!("/{row}/_history")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+/// Spec p2/30 R15: no grant opens history to a guest, whichever route it asks.
+#[sqlx::test(migrations = false)]
+async fn a_guest_gets_401_on_every_history_route(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let w = World::new(pool, connect, all()).await;
+    let row = w.note(w.first, "public").await;
+    w.open(w.collection, COLLECTION, json!({"canCreate": true, "canRead": true}))
+        .await;
+    let routes = [
+        format!("{COLLECTION}/_history"),
+        format!("{COLLECTION}/{row}/_history"),
+        format!("{COLLECTION}/{row}/_history/1"),
+        format!("{COLLECTION}/{row}/_diff?fromVersion=1&toVersion=current"),
+    ];
+    for rest in routes {
+        let (status, body) = w.anonymous(Method::GET, &rest, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{rest}: {body}");
+        refused(status, &body);
+    }
+    let rest = format!("{COLLECTION}/{row}/_revert");
+    let (status, body) = w.anonymous(Method::POST, &rest, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    refused(status, &body);
 }

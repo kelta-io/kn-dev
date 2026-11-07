@@ -520,6 +520,7 @@ fn build(
         "systemCollection": system,
         "readOnly": read_only,
         "displayField": display_field,
+        "trackHistory": collection.get("trackHistory").and_then(Value::as_bool).unwrap_or(false),
         "kind": kind,
         "tenancy": tenancy,
         "fields": out,
