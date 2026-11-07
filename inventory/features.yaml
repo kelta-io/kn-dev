@@ -605,6 +605,7 @@
     planned: slice p2/31
     Phase 2 does this job with a general mechanism (specs/p2/README.md → Cut or merged; `change` in Phase 2: Decisions Q1b, Craig, 2026-11-02): slice p2/31: a plan lists every DDL step and flags the destructive ones.
     Security — destructive execute (`ALTER`/`DROP COLUMN`); never auto-merge.
+    Built by spec specs/p2/31-plan-apply.md (2026-11-07): plan and apply in kn-core, `kn config plan|apply|approve` in kn-dev. A7 (a 10 000-step apply inside the admin deadline) stays open: see the spec's §10.
 
 - id: core.storage.rls
   name: "Row-level security tenant isolation"
@@ -2882,6 +2883,7 @@
     `platform_instance` is the per-installation id for cross-cluster package provenance (V157). Any id inside a JSON config column must export with a natural key.
     planned: slice p2/36
     Phase 2 plan (specs/p2/README.md → Cut or merged): export is the config tree (p2/20), preview a plan and import an apply (p2/31), installable packages are bundles (p2/36).
+    Preview and import built by spec specs/p2/31-plan-apply.md (2026-11-07): `POST /api/admin/config/plans` and `/applies`; bundles wait for p2/36.
 
 - id: core.tenancy.tenant-templates
   name: "Tenant templates (installable example apps)"

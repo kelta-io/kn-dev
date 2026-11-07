@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import { admin } from '../support/api';
 import { kn } from '../support/cli';
 import { createCollection, dropCollection, type Built } from '../support/fixtures';
-import { authored, exportTree, type TreeFile } from '../support/tree';
+import { authored, exportTree, fileOf, type TreeFile } from '../support/tree';
 import { forSlice } from '../support/slices';
 
 async function writeTree(root: string, files: readonly TreeFile[]): Promise<void> {
@@ -41,9 +41,9 @@ test.describe('kn config plan and apply', forSlice('p2/31'), () => {
     await writeTree(join(root, 'tree'), files);
     const clean = await kn(['config', 'plan', ...common(), '--mode', 'full', '--detailed-exitcode'], admin.token);
     expect(clean.code).toBe(0);
-    const item = files.find((file) => file.path.startsWith('collections/') && file.path.includes(built.name));
-    if (item === undefined) throw new Error('the collection is not in the tree');
-    await rm(join(root, 'tree', item.path));
+    const item = fileOf(files, 'collections', built.name);
+    const edited = { ...(JSON.parse(item.content) as Record<string, unknown>), description: 'changed by the CLI case' };
+    await writeFile(join(root, 'tree', item.path), `${JSON.stringify(edited, null, 2)}\n`);
     const changed = await kn(['config', 'plan', ...common(), '--mode', 'full', '--detailed-exitcode'], admin.token);
     expect(changed.code).toBe(3);
   });

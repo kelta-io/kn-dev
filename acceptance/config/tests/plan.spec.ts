@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { anonymous, attributesOf, call, errorWithCode, isRecord, member, show, uniqueName } from '../support/api';
 import { createCollection, createField, createRecord, dropCollection, fieldItem, fieldKey, type Built } from '../support/fixtures';
-import { added, authored, exportTree, MANIFEST, plan, planOf, planRaw, step, withItem, without } from '../support/tree';
+import { added, authored, encodeKey, exportTree, MANIFEST, plan, planOf, planRaw, step, withItem, without } from '../support/tree';
 import { forSlice } from '../support/slices';
 
 test.describe('plan', forSlice('p2/31'), () => {
@@ -124,14 +124,14 @@ test.describe('plan', forSlice('p2/31'), () => {
   });
 
   test('a protected setting is not writable by a tree', async ({ request }) => {
-    const item = { key: 'quota.max-users', value: 1000000 };
-    const files = added(authored(await exportTree(request)), 'setting-values', item.key, item);
+    const item = { scope: 'tenant', key: 'quota.max-users', value: 1000000 };
+    const files = added(authored(await exportTree(request)), 'setting-values', `${item.scope}:${item.key}`, item);
     errorWithCode(await planRaw(request, files, { mode: 'full' }), 422, 'ITEM_NOT_WRITABLE');
   });
 
   test('a protected value never reads as a delete', async ({ request }) => {
     const files = await exportTree(request);
-    expect(files.some((file) => file.path.startsWith('setting-values/k~quota.'))).toBe(false);
+    expect(files.some((file) => file.path.startsWith(`setting-values/k~${encodeKey('tenant:quota.')}`))).toBe(false);
     expect((await plan(request, authored(files))).empty).toBe(true);
   });
 
@@ -153,7 +153,8 @@ test.describe('plan', forSlice('p2/31'), () => {
   test('a plan is not stored', async ({ request }) => {
     const result = await planRaw(request, await exportTree(request));
     expect((result.body.data as { id?: unknown }).id).toBe(planOf(result).digest);
-    expect(result.headers['cache-control']).toBe('private, no-store');
+    // Core answers `private, no-store`; the edge's `api` header profile serves `no-store`.
+    expect(result.headers['cache-control']).toContain('no-store');
     expect(result.headers.location).toBeUndefined();
     const read = await call(request, 'GET', `/api/admin/config/plans/${String((result.body.data as { id?: unknown }).id)}`);
     expect([404, 405]).toContain(read.status);
@@ -187,7 +188,11 @@ test.describe('plan', forSlice('p2/31'), () => {
   });
 
   test('a read-only type is not writable', async ({ request }) => {
-    const files = added(authored(await exportTree(request)), 'permissions', 'NEW_PERMISSION', { name: 'NEW_PERMISSION' });
+    const files = added(authored(await exportTree(request)), 'permissions', 'NEW_PERMISSION', {
+      name: 'NEW_PERMISSION',
+      displayName: 'New permission',
+      category: 'Application Setup',
+    });
     errorWithCode(await planRaw(request, files, { mode: 'full' }), 422, 'ITEM_NOT_WRITABLE');
   });
 

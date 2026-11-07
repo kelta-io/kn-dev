@@ -75,8 +75,8 @@ export async function createRecord(
   return idOf(result.body.data);
 }
 
-/** A field's natural key: `collectionId:name`, the reference part being the collection's key. */
-export const fieldKey = (collection: string, name: string): string => `${collection}:${name}`;
+/** A field's natural key: `collectionId.name`, the reference part being the collection's key. */
+export const fieldKey = (collection: string, name: string): string => `${collection}.${name}`;
 
 /** The authored item of a field. */
 export function fieldItem(collection: string, name: string, fieldType = 'STRING'): Record<string, unknown> {

@@ -76,6 +76,15 @@ export async function applyRaw(
   return call(request, 'POST', '/api/admin/config/applies', body, client);
 }
 
+/** What an apply repeats of its plan: the digest and the administrator flag it binds. */
+export function applying(planned: Plan, allowDestructive = false): Record<string, unknown> {
+  return {
+    planDigest: planned.digest,
+    touchesAdministrators: planned.attributes.touchesAdministrators === true,
+    allowDestructive,
+  };
+}
+
 /** Plans and applies `files`, destructive steps allowed only when asked. */
 export async function applyTree(
   request: APIRequestContext,
@@ -83,8 +92,8 @@ export async function applyTree(
   options: { allowDestructive?: boolean; client?: Client } = {},
 ): Promise<ApiResult> {
   const client = options.client ?? admin;
-  const { digest } = await plan(request, files, { mode: 'full' }, client);
-  return applyRaw(request, files, { planDigest: digest, allowDestructive: options.allowDestructive ?? false }, client);
+  const planned = await plan(request, files, { mode: 'full' }, client);
+  return applyRaw(request, files, applying(planned, options.allowDestructive ?? false), client);
 }
 
 export function step(found: Plan, action: string, type: string, key: string): Step | undefined {
