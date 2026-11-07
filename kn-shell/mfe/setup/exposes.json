@@ -179,6 +179,11 @@
     "entry": "src/blocks/index.ts",
     "export": "searchSettingsBlock"
   },
+  "kn.packages": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "packagesBlock"
+  },
   "kn.user-tokens": {
     "kind": "block",
     "entry": "src/blocks/index.ts",

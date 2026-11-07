@@ -502,6 +502,54 @@ export const searchSettingsDescriptor: SetupDescriptor = {
   a11y: TABLE_A11Y,
 };
 
+/** `kn.packages`: bundle install, export and history (kn-dev spec p2/36 R23, R24). */
+export const packagesDescriptor: SetupDescriptor = {
+  ...BLOCK,
+  key: 'kn.packages',
+  icon: 'box',
+  displayName: 'Packages',
+  description:
+    'Installs a bundle: reads the file in the browser, shows the plan with destructive steps and kept changes apart, and applies it. Exports a bundle and lists past applies.',
+  authorPermission: 'CUSTOMIZE_APPLICATION',
+  propsSchema: {
+    type: 'object',
+    properties: {
+      environment: {
+        type: 'string',
+        title: 'Environment',
+        description: "The overlay a bundle's tree is planned with; `default` when empty.",
+        pattern: '^[a-z][a-z0-9-]{0,62}$',
+        'x-kn-order': 1,
+      },
+    },
+    additionalProperties: false,
+  },
+  testIds: {
+    root: 'packages-page',
+    parts: [
+      { id: 'packages-apply', description: 'Applies the plan.' },
+      { id: 'packages-apply-block', description: 'Why the apply cannot run.' },
+      { id: 'packages-conflicts', description: 'The changes the bundle keeps.' },
+      { id: 'packages-destructive', description: 'The destructive steps.' },
+      { id: 'packages-destructive-tick', description: 'Consents to the destructive steps.' },
+      { id: 'packages-export', description: 'Exports a bundle.' },
+      { id: 'packages-export-name', description: "The exported bundle's name." },
+      { id: 'packages-export-version', description: "The exported bundle's version." },
+      { id: 'packages-file', description: 'Picks a bundle file.' },
+      { id: 'packages-history', description: 'Past applies.' },
+      { id: 'packages-history-empty', description: 'Shown with no apply.' },
+      { id: 'packages-plan', description: 'The plan.' },
+      { id: 'packages-plan-button', description: 'Plans the bundle.' },
+      { id: 'packages-plan-error', description: 'Why the plan failed.' },
+      { id: 'packages-result', description: 'The apply result.' },
+      { id: 'packages-result-error', description: 'Why the apply failed.' },
+      { id: 'packages-seed', description: 'Includes the seed records.' },
+      { id: 'packages-steps', description: 'The other steps.' },
+    ],
+  },
+  a11y: PAGE_A11Y('A labelled file input, plan sections, consent checkbox, and a labelled history table.'),
+};
+
 /** `kn.user-tokens`: a user's personal access tokens. */
 export const userTokensDescriptor: SetupDescriptor = {
   ...BLOCK,

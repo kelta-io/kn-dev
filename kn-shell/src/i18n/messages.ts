@@ -31,6 +31,10 @@ export const shellMessages = {
   'shell.search.none': 'No results',
   'shell.error.title': 'This page could not be shown',
   'shell.safeMode.banner': 'Safe mode: these admin screens are the packaged defaults, not your changes.',
+  'shell.managedByGit.warn':
+    "This workspace's configuration is managed in git. A change made here is drift: pull it into the repository, or the next apply removes it.",
+  'shell.managedByGit.block':
+    "This workspace's configuration is managed in git and is read-only here. Change it in the repository: its config workflow applies each merge.",
   'shell.safeMode.exit': 'Exit safe mode',
   'shell.safeMode.open': 'Open safe mode',
   'shell.setupFrame.navigation': 'Setup',

@@ -4002,6 +4002,117 @@
     {
       "a11y": {
         "keyboard": [],
+        "notes": "A labelled file input, plan sections, consent checkbox, and a labelled history table.",
+        "pattern": "none"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Installs a bundle: reads the file in the browser, shows the plan with destructive steps and kept changes apart, and applies it. Exports a bundle and lists past applies.",
+      "displayName": "Packages",
+      "events": [],
+      "icon": "box",
+      "key": "kn.packages",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "environment": {
+            "description": "The overlay a bundle's tree is planned with; `default` when empty.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "title": "Environment",
+            "type": "string",
+            "x-kn-order": 1
+          }
+        },
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Applies the plan.",
+            "id": "packages-apply"
+          },
+          {
+            "description": "Why the apply cannot run.",
+            "id": "packages-apply-block"
+          },
+          {
+            "description": "The changes the bundle keeps.",
+            "id": "packages-conflicts"
+          },
+          {
+            "description": "The destructive steps.",
+            "id": "packages-destructive"
+          },
+          {
+            "description": "Consents to the destructive steps.",
+            "id": "packages-destructive-tick"
+          },
+          {
+            "description": "Exports a bundle.",
+            "id": "packages-export"
+          },
+          {
+            "description": "The exported bundle's name.",
+            "id": "packages-export-name"
+          },
+          {
+            "description": "The exported bundle's version.",
+            "id": "packages-export-version"
+          },
+          {
+            "description": "Picks a bundle file.",
+            "id": "packages-file"
+          },
+          {
+            "description": "Past applies.",
+            "id": "packages-history"
+          },
+          {
+            "description": "Shown with no apply.",
+            "id": "packages-history-empty"
+          },
+          {
+            "description": "The plan.",
+            "id": "packages-plan"
+          },
+          {
+            "description": "Plans the bundle.",
+            "id": "packages-plan-button"
+          },
+          {
+            "description": "Why the plan failed.",
+            "id": "packages-plan-error"
+          },
+          {
+            "description": "The apply result.",
+            "id": "packages-result"
+          },
+          {
+            "description": "Why the apply failed.",
+            "id": "packages-result-error"
+          },
+          {
+            "description": "Includes the seed records.",
+            "id": "packages-seed"
+          },
+          {
+            "description": "The other steps.",
+            "id": "packages-steps"
+          }
+        ],
+        "root": "packages-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
         "notes": "A plain container; the page header holds the h1.",
         "pattern": "none"
       },

@@ -6,7 +6,7 @@ import { createContext, type ReactNode, useContext } from 'react';
 import type { IssuerClient } from '../auth/issuerClient.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
 import type { ShellConfig } from '../boot/config.ts';
-import type { Principal, UiMenuRow, UiSetupCategoryRow, UiSlotRow } from '../boot/loads.ts';
+import type { ManagedByGit, Principal, UiMenuRow, UiSetupCategoryRow, UiSlotRow } from '../boot/loads.ts';
 import type { Workspace } from '../boot/machine.ts';
 import type { ApiFactory } from '../boot/ports.ts';
 import type { RouteTable } from '../router/table.ts';
@@ -47,6 +47,8 @@ export interface ShellValue {
   readonly safeMode: boolean;
   /** The manifest says the caller may enter safe mode. */
   readonly safeModeAvailable: boolean;
+  /** The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). */
+  readonly managedByGit: ManagedByGit;
   /** Loads the current page in safe mode (boot posts the entry first). */
   readonly enterSafeMode: () => void;
   /** Leaves safe mode for this tab and loads the current page normally. */

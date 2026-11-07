@@ -93,6 +93,8 @@ export interface SignedInLoads {
   readonly messagesVersion: string | null;
   /** The caller may enter safe mode (kn-dev spec p2/41 → Safe mode). */
   readonly safeModeAvailable: boolean;
+  /** The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). */
+  readonly managedByGit: ManagedByGit;
   /** This tab is in safe mode: every re-read goes to the safe routes. */
   readonly safeMode: boolean;
 }
@@ -233,6 +235,17 @@ function toSlotRow(resource: Resource): UiSlotRow | null {
 }
 
 /**
+ * Whether the tenant's configuration comes from git (kn-dev spec p2/37 R12, R18): `warn` shows a
+ * banner on setup pages, `block` makes them read-only. The server's hook is the control.
+ */
+export type ManagedByGit = 'off' | 'warn' | 'block';
+
+/** An unknown or missing mode is `off`: the banner is presentation, the hook refuses writes. */
+export function managedByGitOf(value: unknown): ManagedByGit {
+  return value === 'warn' || value === 'block' ? value : 'off';
+}
+
+/**
  * The `ui-manifests` singleton (kn-protocol `ui-manifest.v1`): each relationship's resources, in
  * its `data` order, from `included`. A member the shell does not know is ignored.
  */
@@ -246,6 +259,7 @@ export function readUiManifest(document: unknown): {
   readonly theme: UiTheme | null;
   readonly messagesVersion: string | null;
   readonly safeModeAvailable: boolean;
+  readonly managedByGit: ManagedByGit;
 } {
   const doc = record(document);
   const included = new Map<string, Resource>();
@@ -283,6 +297,7 @@ export function readUiManifest(document: unknown): {
     theme: theme === undefined ? null : toTheme(theme.attributes),
     messagesVersion: str(attributes.messagesVersion),
     safeModeAvailable: attributes.safeModeAvailable === true,
+    managedByGit: managedByGitOf(attributes.managedByGit),
   };
 }
 

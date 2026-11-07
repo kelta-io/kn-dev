@@ -322,6 +322,8 @@ export interface ShellOptions {
   readonly safeMode?: boolean;
   /** The manifest's `safeModeAvailable`. */
   readonly safeModeAvailable?: boolean;
+  /** The manifest's `managedByGit`. */
+  readonly managedByGit?: 'off' | 'warn' | 'block';
   /** The manifest's `messagesVersion`. */
   readonly messagesVersion?: string | null;
 }
@@ -391,6 +393,7 @@ export function testShell(options: ShellOptions = {}) {
     messagesVersion: options.messagesVersion ?? null,
     safeMode: options.safeMode ?? false,
     safeModeAvailable: options.safeModeAvailable ?? false,
+    managedByGit: options.managedByGit ?? 'off',
     enterSafeMode: vi.fn(),
     exitSafeMode: vi.fn(),
     now: () => Date.now(),

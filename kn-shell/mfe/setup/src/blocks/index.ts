@@ -21,6 +21,7 @@ import { ComponentSpec } from './pages/components/ComponentSpec.tsx';
 import { DependantsList } from './pages/components/DependantsList.tsx';
 import { SetupDirectory } from './pages/hub/SetupDirectory.tsx';
 import { SetupStats } from './pages/hub/SetupStats.tsx';
+import { Packages } from './pages/packages/Packages.tsx';
 import { ProfileHeader } from './pages/profiles/actions.tsx';
 import { GrantMatrix } from './pages/profiles/GrantMatrix.tsx';
 import { AdminChanges } from './pages/recovery/AdminChanges.tsx';
@@ -63,6 +64,7 @@ export const componentSpecBlock = defineBlock('kn.component-spec', ComponentSpec
 export const dependantsListBlock = defineBlock('kn.dependants-list', DependantsList);
 export const collectionCardsBlock = defineBlock('kn.collection-cards', CollectionCards);
 export const searchSettingsBlock = defineBlock('kn.search-settings', SearchSettings);
+export const packagesBlock = defineBlock('kn.packages', Packages);
 export const userTokensBlock = defineBlock('kn.user-tokens', UserTokensBlock);
 export const adminChangesBlock = defineBlock('kn.admin-changes', AdminChanges);
 export const themeEditorBlock = defineBlock('kn.theme-editor', ThemeEditor);

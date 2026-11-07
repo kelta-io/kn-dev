@@ -388,6 +388,22 @@
   },
   {
     "events": [],
+    "key": "kn.packages",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "pattern": "^[a-z][a-z0-9-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.profile-header",
     "props": {
       "additionalProperties": false,

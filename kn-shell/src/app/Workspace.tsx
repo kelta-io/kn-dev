@@ -143,6 +143,7 @@ export function Workspace({
       messagesVersion: loads.messagesVersion,
       safeMode: loads.safeMode,
       safeModeAvailable: loads.safeModeAvailable,
+      managedByGit: loads.managedByGit,
       enterSafeMode: () => deps.navigation.assign(safeModeUrl(true)),
       exitSafeMode: () => {
         forgetSafeMode(deps.sessionStorage);
