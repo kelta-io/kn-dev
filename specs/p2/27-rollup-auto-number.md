@@ -373,8 +373,8 @@ Calls the spec left open, or changed by the build:
 - Auto-number field ids are read by SQL at stage 9. The `0` default of `COUNT` and `SUM` comes from definition conversion.
 - A stale pod reads a collection's rollups from the database on its `Fresh::Database` retry (`definition::rollups_reading`): the registry's copy would miss a rollup another pod just added.
 - The read-scope check is static: a reader with READ on the child and its fields sees the stored value, which counts rows an owner scope hides from that reader.
-- kn-core pins kn-sdk-rust `e74dc13` by `rev`, since `v0.21.0` predates `LockTableShare`. The pin carries unrelated SDK changes.
+- kn-core takes `LockTableShare` from kn-sdk-rust `v0.22.0`.
 - The field dialog has no filter control; a stored filter survives an edit. The wizard hides rollup types: the parent does not exist yet.
 - Test names live in `kn-core::records_it::rollups`: only the core service wires the migrations and hooks together.
-- p2/30: `ROLLUP_SUMMARY*` entries need `platformDerived: true` once p2/30's field-types attribute reaches kn-core main, whichever PR lands second.
+- p2/30: the `ROLLUP_SUMMARY*` entries are `platformDerived: true`, so a rollup stays out of record history.
 - `› concurrent children all count` resends a write the tenant's concurrency limit answered `503`: such a write stores nothing.
