@@ -2776,3 +2776,5 @@ mod lifecycle_builds;
 mod message_templates;
 
 mod identity_security;
+
+mod views;

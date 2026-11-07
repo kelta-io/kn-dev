@@ -882,7 +882,9 @@
       ],
       "icon": "square",
       "key": "kn.button",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
@@ -936,7 +938,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -1905,7 +1907,9 @@
       "events": [],
       "icon": "layout-grid",
       "key": "kn.grid",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {},
@@ -1922,7 +1926,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -2539,7 +2543,9 @@
       "events": [],
       "icon": "layout-grid",
       "key": "kn.page",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {},
@@ -2556,7 +2562,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -2574,13 +2580,16 @@
       "events": [],
       "icon": "layout-grid",
       "key": "kn.page-header",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
           "title": {
             "title": "Title",
             "type": "string",
+            "x-kn-bindable": true,
             "x-kn-order": 0
           },
           "titleTestId": {
@@ -2611,7 +2620,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -2770,7 +2779,8 @@
       "icon": "file",
       "key": "kn.record-detail",
       "placements": [
-        "route"
+        "route",
+        "view"
       ],
       "propsSchema": {
         "additionalProperties": false,
@@ -2895,7 +2905,7 @@
         ],
         "root": "record-detail"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -2923,7 +2933,8 @@
       "icon": "pencil",
       "key": "kn.record-form",
       "placements": [
-        "route"
+        "route",
+        "view"
       ],
       "propsSchema": {
         "additionalProperties": false,
@@ -3047,7 +3058,7 @@
         ],
         "root": "record-form"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -3075,7 +3086,8 @@
       "icon": "table",
       "key": "kn.record-list",
       "placements": [
-        "route"
+        "route",
+        "view"
       ],
       "propsSchema": {
         "additionalProperties": false,
@@ -3330,7 +3342,7 @@
         ],
         "root": "record-list"
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -3490,13 +3502,16 @@
       "events": [],
       "icon": "layout-grid",
       "key": "kn.section",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
           "title": {
             "title": "Title",
             "type": "string",
+            "x-kn-bindable": true,
             "x-kn-order": 0
           }
         },
@@ -3518,7 +3533,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -3732,7 +3747,9 @@
       "events": [],
       "icon": "layers",
       "key": "kn.stack",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3772,7 +3789,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -3930,7 +3947,9 @@
       "events": [],
       "icon": "table",
       "key": "kn.table",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {},
@@ -3947,7 +3966,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -3965,7 +3984,9 @@
       "events": [],
       "icon": "table",
       "key": "kn.table-body",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {},
@@ -3982,7 +4003,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -4000,7 +4021,9 @@
       "events": [],
       "icon": "table",
       "key": "kn.table-cell",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {},
@@ -4017,7 +4040,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -4035,7 +4058,9 @@
       "events": [],
       "icon": "table",
       "key": "kn.table-head",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {},
@@ -4052,7 +4077,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -4070,7 +4095,9 @@
       "events": [],
       "icon": "table",
       "key": "kn.table-header-cell",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {},
@@ -4087,7 +4114,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -4105,7 +4132,9 @@
       "events": [],
       "icon": "table",
       "key": "kn.table-row",
-      "placements": [],
+      "placements": [
+        "view"
+      ],
       "propsSchema": {
         "additionalProperties": false,
         "properties": {},
@@ -4122,7 +4151,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {
@@ -4663,6 +4692,62 @@
           }
         ],
         "root": "change-password-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "One h1, the page title; focus moves to it after navigation.",
+        "pattern": "none"
+      },
+      "category": "pages",
+      "codeExport": null,
+      "description": "Renders one declarative view by name: the generic `/app/views/:view` route's page.",
+      "displayName": "View",
+      "events": [],
+      "icon": "layout-grid",
+      "key": "shell.view",
+      "placements": [
+        "route"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The view's name; a route binds it to a path parameter.",
+            "title": "View",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The runtime's root.",
+            "id": "view-runtime"
+          },
+          {
+            "description": "Shown until the view paints.",
+            "id": "view-loading"
+          },
+          {
+            "description": "Shown for a missing or denied view.",
+            "id": "view-not-found"
+          },
+          {
+            "description": "Shown when the view cannot be read.",
+            "id": "view-error"
+          }
+        ],
+        "root": "view-runtime"
       },
       "version": "1.0.0"
     }

@@ -1,0 +1,77 @@
+//! What the validator needs of the component catalog and of the tenant's routes.
+
+use core_formula::ValueType;
+use serde_json::Value;
+
+/// One slot of a descriptor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Slot {
+    /// The slot's name.
+    pub name: String,
+    /// Whether it takes a list or at most one node.
+    pub multiple: bool,
+}
+
+/// The parts of a `components` record a view node is checked against.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Descriptor {
+    /// The natural key.
+    pub key: String,
+    /// The component's semver.
+    pub version: String,
+    /// `route`, `record-action`, `view`.
+    pub placements: Vec<String>,
+    /// `setup` when the code is the setup bundle's.
+    pub bundle: Option<String>,
+    /// The props dialect's schema.
+    pub props_schema: Value,
+    /// Event names.
+    pub events: Vec<String>,
+    /// The slots.
+    pub slots: Vec<Slot>,
+}
+
+impl Descriptor {
+    /// Reads a `components` record's attributes, as the catalog file spells them. Used for rows
+    /// and fixtures alike; a malformed row is treated as absent by the caller.
+    pub fn from_record(record: &Value) -> Option<Self> {
+        let list = |name: &str| record.get(name)?.as_array();
+        Some(Self {
+            key: record.get("key")?.as_str()?.to_owned(),
+            version: record.get("version")?.as_str()?.to_owned(),
+            placements: list("placements")?
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+            bundle: record.get("bundle").and_then(Value::as_str).map(str::to_owned),
+            props_schema: record.get("propsSchema")?.clone(),
+            events: list("events")?
+                .iter()
+                .filter_map(|event| event.get("name")?.as_str().map(str::to_owned))
+                .collect(),
+            slots: list("slots")?
+                .iter()
+                .filter_map(|slot| {
+                    Some(Slot {
+                        name: slot.get("name")?.as_str()?.to_owned(),
+                        multiple: slot.get("multiple")?.as_bool()?,
+                    })
+                })
+                .collect(),
+        })
+    }
+}
+
+/// The tenant facts a definition refers to, read by the caller under its fences.
+pub trait Catalog {
+    /// The descriptor of `key`.
+    fn component(&self, key: &str) -> Option<&Descriptor>;
+    /// Whether a `ui-routes` row `name` exists.
+    fn route(&self, name: &str) -> bool;
+    /// Whether a registered adapter (`module`, `service` or `flow`) offers `operation`. Slice 29
+    /// registers none: their owning slices install them (Q2).
+    fn adapter(&self, adapter: &str, operation: &str) -> bool;
+    /// The formula type of `collection.field`, when the caller knows it.
+    fn field_type(&self, collection: &str, field: &str) -> Option<ValueType>;
+}

@@ -22,6 +22,8 @@
 //!   for `_define`, the `collections` collection's `writePermission`.
 //! - [`pats`]: the personal access token API (spec p2/01): `/api/me/tokens/**` and
 //!   `/api/admin/users/{userId}/tokens/**`, JSON:API through kn-jsonapi.
+//! - [`views`]: the view runtime's admission (spec p2/29): the render and validation routes, the
+//!   `ui-views` writer's proof and the `ui-views` validator hook.
 //! - [`internal`]: `/internal/tenants/**`, `/internal/principals/**`, `/internal/users/**`,
 //!   `/internal/pats/**`.
 
@@ -46,6 +48,7 @@ pub mod runtime;
 pub mod snapshot;
 pub mod tenant_edge;
 pub mod users;
+pub mod views;
 
 pub use api::{AuthzParts, AuthzState};
 pub use caller::{Authenticator, Caller};

@@ -177,6 +177,9 @@ impl Provisioner {
         client: Option<&kn_audit::Client>,
         new: NewTenant,
     ) -> Result<ProvisionedTenant, ProvisionError> {
+        // A new tenant's package writes UI inputs: this fence precedes the metadata guard the
+        // tenant write takes. No export sees the tenant until this commits, so no export guard.
+        tx.ui_input_shared().await.map_err(WriteError::from)?;
         let registry = self.pipeline.registry();
         let package = registry.package();
         // 1. (C21)

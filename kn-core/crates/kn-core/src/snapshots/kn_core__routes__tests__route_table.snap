@@ -31,6 +31,8 @@ POST /internal/audit-receipts/lookup
 GET /{slug}/api/me
 GET /{slug}/api/me/permissions
 GET /{slug}/api/ui/manifest
+GET /{slug}/api/ui-views/{name}/render
+POST /{slug}/api/ui-view-validations
 GET /{slug}/api/admin/tenants
 POST /{slug}/api/admin/tenants
 GET /{slug}/api/admin/tenants/{id}

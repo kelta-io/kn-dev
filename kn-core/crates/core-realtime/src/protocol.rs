@@ -3,6 +3,7 @@
 //! one JSON object per text frame, named by its `type`.
 
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 /// The subprotocol a client must offer and core selects (spec p2/02 C20).
 pub const SUBPROTOCOL: &str = "kn.realtime.v1";
@@ -49,6 +50,15 @@ pub enum ClientMessage {
     Subscribe(String),
     /// `{"type":"unsubscribe","collection":…}`.
     Unsubscribe(String),
+    /// `{"type":"view.subscribe","subscriptionId":…,"view":…}` (spec p2/29).
+    ViewSubscribe {
+        /// A fresh id per attempt.
+        subscription: Uuid,
+        /// The view's natural key.
+        view: String,
+    },
+    /// `{"type":"view.unsubscribe","subscriptionId":…}`.
+    ViewUnsubscribe(Uuid),
 }
 
 /// An `error` message: what a client branches on (`code`), for people (`detail`), and the
@@ -68,6 +78,20 @@ impl ErrorMessage {
         Self {
             code: INVALID_MESSAGE,
             detail: detail.to_owned(),
+            collection: None,
+        }
+    }
+
+    /// A `view.subscribe` that reuses a subscription id.
+    pub fn invalid_id() -> Self {
+        Self::invalid("A subscriptionId is used once per socket")
+    }
+
+    /// A `view.subscribe` over `realtime.socket.max-subscriptions`.
+    pub fn watch_limit() -> Self {
+        Self {
+            code: SUBSCRIPTION_LIMIT,
+            detail: "Too many subscriptions".to_owned(),
             collection: None,
         }
     }
@@ -97,15 +121,43 @@ pub fn parse(text: &str) -> Result<ClientMessage, ErrorMessage> {
         Some(Value::String(name)) if !name.is_empty() => Ok(name.clone()),
         _ => Err(ErrorMessage::invalid("Member collection must be a non-empty string")),
     };
+    let subscription = || match object
+        .get("subscriptionId")
+        .and_then(Value::as_str)
+        .map(Uuid::parse_str)
+    {
+        Some(Ok(id)) if !id.is_nil() => Ok(id),
+        _ => Err(ErrorMessage::invalid("Member subscriptionId must be a non-nil UUID")),
+    };
     match kind.as_str() {
         "subscribe" => Ok(ClientMessage::Subscribe(collection()?)),
         "unsubscribe" => Ok(ClientMessage::Unsubscribe(collection()?)),
+        "view.subscribe" => {
+            let view = match object.get("view") {
+                Some(Value::String(name)) if is_view_key(name) => name.clone(),
+                _ => return Err(ErrorMessage::invalid("Member view must be a view key")),
+            };
+            Ok(ClientMessage::ViewSubscribe {
+                subscription: subscription()?,
+                view,
+            })
+        }
+        "view.unsubscribe" => Ok(ClientMessage::ViewUnsubscribe(subscription()?)),
         other => Err(ErrorMessage {
             code: UNKNOWN_TYPE,
             detail: format!("Unknown message type: {other}"),
             collection: None,
         }),
     }
+}
+
+fn is_view_key(name: &str) -> bool {
+    let segment = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_lowercase())
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    name.len() <= 100 && name.contains('.') && name.split('.').all(segment)
 }
 
 /// `{"type":"subscribed","collection":…}`.

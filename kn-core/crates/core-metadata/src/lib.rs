@@ -36,7 +36,7 @@ pub mod validate;
 #[cfg(test)]
 mod testing;
 
-pub use actor::{Actor, UserAuthorization};
+pub use actor::{Actor, UserAuthorization, ViewCeilings};
 pub use error::{FieldError, WriteError};
 pub use hooks::{HookContext, Hooks, HooksBuilder};
 pub use pipeline::{Pipeline, Precondition, Request, Written};

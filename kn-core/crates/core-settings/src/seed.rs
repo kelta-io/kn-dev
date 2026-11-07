@@ -210,6 +210,18 @@ mod tests {
         ("events.consumer.ack-wait-ms", r#"30000"#, "P", "platform", false),
         ("events.consumer.max-deliver", r#"5"#, "P", "platform", false),
         ("events.consumer.nak-delay-ms", r#"2000"#, "P", "platform", false),
+        ("ui.views.max-bytes", r#"262144"#, "P N", "admin", false),
+        ("ui.views.max-nodes", r#"500"#, "P N", "admin", false),
+        ("ui.views.max-depth", r#"32"#, "P N", "admin", false),
+        ("ui.views.max-sources", r#"12"#, "P N", "admin", false),
+        ("ui.views.max-actions", r#"64"#, "P N", "admin", false),
+        ("ui.views.max-source-concurrency", r#"4"#, "P N", "admin", false),
+        ("ui.views.max-source-page-size", r#"200"#, "P N", "admin", false),
+        ("ui.views.max-binding-segments", r#"16"#, "P N", "admin", false),
+        ("ui.views.source-timeout-ms", r#"5000"#, "P N", "admin", false),
+        ("ui.views.max-actions-per-event", r#"8"#, "P N", "admin", false),
+        ("ui.views.catalog-max-components", r#"2000"#, "P N", "admin", false),
+        ("ui.views.catalog-max-bytes", r#"4194304"#, "P N", "admin", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

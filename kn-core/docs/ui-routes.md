@@ -127,3 +127,10 @@ The embedded component catalog matches kn-protocol commit
 `e7c44e007178e502e900c97cf783dfeb6699cf48` and kn-shell commit
 `1f13f8e22474abaa1634ad10e92ad9f7d1f8734e`, including the shared table keyboard contract.
 Snapshots use source commits while Phase 2 tags and releases are on hold.
+
+## View targets (spec p2/29, p2/41)
+
+A route target of kind `view` names a `ui-views` row by `ref`, or takes it from a path parameter
+with `{"$route": "<param>"}` in `params` (the seeded `core.app.views`, `/app/views/:view`).
+Setup-area targets take literal `params` only. The manifest drops a static view target the caller
+may not render, with its row, so a denied view's name and title never reach the browser.

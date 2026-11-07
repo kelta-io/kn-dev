@@ -554,6 +554,10 @@ impl SettingsService {
         };
         let mut tx = self.inner.db.begin_platform(WRITE_TX).await?;
         tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &[]).await?;
+        // These keys are the global UI input G (spec p2/29 annex §3): the trigger moves the head.
+        if key.starts_with("ui.views.") {
+            tx.ui_input_exclusive().await?;
+        }
         let changed: Option<(Uuid, ConfigChange)> = match value {
             Some(value) => {
                 let (id, inserted): (Uuid, bool) = sqlx::query_as(

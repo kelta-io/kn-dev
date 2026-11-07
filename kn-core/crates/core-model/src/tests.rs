@@ -28,6 +28,7 @@ fn every_collection_is_served_at_api_name() {
             "setting-values",
             "ui-routes",
             "ui-setup-categories",
+            "ui-views",
             "permissions",
         ]
         .contains(&collection.name())

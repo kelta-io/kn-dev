@@ -26,6 +26,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`profile-field-permissions`](#profile-field-permissions) | `profile_field_permission` | core package | `config` |
 | [`ui-setup-categories`](#ui-setup-categories) | `ui_setup_category` | core package | `config` |
 | [`ui-routes`](#ui-routes) | `ui_route` | core package | `config` |
+| [`ui-views`](#ui-views) | `ui_view` | core package | `config` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
@@ -208,6 +209,7 @@ Immutable: `key`.
 | `propsSchema` | `JSON` | `props_schema` | required | propsSchema |
 | `events` | `JSON` | `events` | required | What the component reports, each through the callback prop `on<Name>`; ordered by `name`. |
 | `slots` | `JSON` | `slots` | required | Where the component renders other components; ordered by `name`. |
+| `bundle` | `STRING` | `bundle` | one of setup | `setup` when the component's code is the setup bundle's: a view of area app may not hold it (spec p2/29). Absent: the shell's own. |
 | `testIds` | `JSON` | `test_ids` | required | testIds |
 | `a11y` | `JSON` | `a11y` | required | a11y |
 
@@ -427,6 +429,29 @@ UI routes · table `ui_route` · core package · kind `config` · tenancy `tenan
 | `setupCategory` | `STRING` | `setup_category` | ≤ 100 chars | A ui-setup-categories name: the route is a setup hub entry. |
 | `enabled` | `BOOLEAN` | `enabled` | default `true` | A disabled row is not routed. |
 | `sortOrder` | `INTEGER` | `sort_order` | default `0` | Order on the setup hub and in collisions. |
+
+## `ui-views`
+
+Declarative tenant views (spec p2/29): a versioned, permission-checked tree of catalog components, sources and actions. Members read one admitted view through GET /api/ui-views/{name}/render; this collection is the authors' surface.
+
+UI views · table `ui_view` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key a route's target and the generic route name. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The authors' label; never served before admission. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the view is for. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | False hides the view without unpublishing it. |
+| `published` | `BOOLEAN` | `published` | required, default `false` | False keeps it a draft: only validation runs, and render answers 404. |
+| `requiredPermission` | `STRING` | `required_permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A system permission the caller must hold; absent means API access alone. A permission entry it names cannot be deleted. |
+| `area` | `STRING` | `area` | required, default `"app"`, one of app, setup | Who the view is for. Any stored value but exactly app reads as setup (spec p2/41). |
+| `definition` | `JSON` | `definition` | required | The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer. |
 
 ## `message-templates`
 

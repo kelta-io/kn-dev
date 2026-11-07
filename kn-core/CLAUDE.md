@@ -48,6 +48,8 @@ and `docs/query.md`. Migration0017 adds the field source and shared tenant table
 | `crates/core-realtime` | the realtime socket (spec p2/02): `protocol` (messages, codes, texts, close codes), `registry` (the replica's sockets, the connection limits, the routing index by tenant and collection), `check` (the per-event check of a read scope over the event's images), `socket` (`SendQueue`: a full queue becomes one `resync`; liveness; the message rate), `settings` (the `realtime.*` keys), `Realtime` (`hub`: the handshake, each socket's task, the record and principal consumers, the scope recompute, expiry and revocation, `1012` at shutdown, metrics) | p2/02 |
 | `crates/kn-core` | `realtime` (`CoreRealtime`: core's gate and engine behind the socket, its `ConfigChanged` handlers on every config name, its tasks) | p2/02 |
 | `crates/core-metadata` | spec p2/08 (`docs/config-types.md`): `config` (`ConfigTypes`, the item form, the walk, `load`: a tenant's `Snapshot`, `KeyCache`), `graph` (`Graph`: edges, `order`, `deferred`, `cycles`, `impact`, `cascade_set`), `guards::references` (`ReferenceGuard`: G1–G5, K1), `schema` (the generated config type schemas, the walker), `checks::config_type_problems` (P10–P15); the pipeline refuses an API caller's unknown attribute (C16) | p2/08 |
+| `crates/core-views` | Pure P2/29 definition validator: `catalog` (the compiled view-safe catalog), `value`, `state`, `binding`, `graph` (source and enablement cycles), `definition` (budgets, exact pointers); the corpus `schemas/ui/view-corpus.v1.json` is vendored from kn-protocol | p2/29 |
+| `crates/core-authz` | **security path**, spec p2/29: `views` (`GET /api/ui-views/{name}/render`, `POST /api/ui-view-validations`, the save hooks of `ui-views` and `ui.views.*` tenant requests, the manifest's static view filter; the annex read sequence) | p2/29 |
 | `crates/core-config-tree` | spec p2/20: the portable tree codec: paths, sidecars, env overlays, manifest, digest, `verify`; no database or HTTP, `kn config export` shares it | p2/20 |
 | `crates/core-authz` | spec p2/20: `config_export` (`POST /{slug}/api/admin/config/exports`, docs/config-types.md); spec p2/08: `config_api` (`/{slug}/api/admin/config/**`: types, items, graph, dependants and dependencies) | p2/08 |
 | `crates/kn-core` | `tests` (`schemas/config/types/*.v1.schema.json`, written with `KN_UPDATE_DOCS=1`); `schemas/` holds the kn-protocol schemas `core_model::protocol` embeds (`scripts/vendor-protocol-schemas.sh`) | p2/08 |
@@ -440,6 +442,27 @@ Deep dive: [`.claude/docs/realtime.md`](.claude/docs/realtime.md).
   deliveries (re-reads included) finish before the next event's start.
 - `kn-core migrate` provisions `KN_REVOCATIONS`; `serve` stays not ready without it (the
   `realtime revocation view` startup task). Tests' `testing::nats()` provisions it too.
+
+## Views (spec p2/29, p2/41)
+
+`ui-views` is a config collection (table `ui_view`). Render and validation run the annex's read
+sequence in one read-only transaction: UI-input SHARED, the tenant's metadata SHARED, the fixed
+observation, one proof statement (permissions and the setup bit), R equals the installed
+generation, then the definition, the ticket recheck and the commit. Every admission refusal is
+the same `404 VIEW_NOT_FOUND`. `area` other than exactly `app` reads as setup.
+
+- **Guard order:** export, UI input, metadata, for every writer; kn-db refuses the UI-input fence
+  after a metadata guard. A writer of `ui-views`, `components`, `ui-routes` or `setting-values` gets it from
+  `Tx::security_fence`; package installs and tenant provisioning take it themselves, and provisioning takes no export
+  guard;
+  a `ui.views.*` definition or platform value takes it exclusive.
+- **Heads:** triggers of migration 0023 advance `ui_input_head` (G) and `ui_input_tenant_head`
+  (C, L) once per transaction. There is no view-input cache: C, L and G are read fresh under
+  the fences (spec p2/29 §8).
+- **Limits:** the effective limit is `min(tenant request, platform ceiling)`, read per request.
+  A stored definition over the current limit answers `503`, never a truncated view.
+- **Watches** (`core-realtime` `watches`): the server does not re-admit. A relevant event ends
+  the watch with `view.invalidated`, and the client subscribes again under a new id.
 
 ## Tests
 

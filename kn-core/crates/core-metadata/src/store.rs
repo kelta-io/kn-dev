@@ -84,12 +84,28 @@ impl<'db> Tx<'_, 'db> {
         Ok(())
     }
 
+    /// The UI-input fence, shared; a no-op when this transaction holds it or has no tenant.
+    async fn ui_input_shared(&mut self) -> Result<(), WriteError> {
+        match self {
+            Tx::Tenant(tx) if !tx.has_ui_input_guard() => tx.ui_input_shared().await?,
+            Tx::PlatformFor(tx, _) if !tx.has_ui_input_guard() => tx.ui_input_shared().await?,
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// Acquire the complete single-tenant metadata footprint before any security row lock.
     /// Platform maintenance spanning tenants must predeclare sorted guards before entering.
     pub async fn security_fence(&mut self, collection: &Collection) -> Result<(), WriteError> {
+        // Every writer's order: export, UI input, metadata (spec p2/29 §8).
         self.export_guard(collection).await?;
         let collection = collection.name();
-        if !core_events::authz::compiler_input(collection)
+        let ui_input = matches!(collection, "ui-views" | "components" | "ui-routes" | "setting-values");
+        if ui_input {
+            self.ui_input_shared().await?;
+        }
+        if !ui_input
+            && !core_events::authz::compiler_input(collection)
             && !matches!(collection, "users" | "tenants" | "profile-field-permissions")
         {
             return Ok(());

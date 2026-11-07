@@ -332,7 +332,7 @@ impl From<WriteError> for ApiError {
     fn from(error: WriteError) -> Self {
         let status = StatusCode::from_u16(error.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         match error {
-            WriteError::Validation(fields) => Self {
+            WriteError::Validation(fields) | WriteError::View { errors: fields, .. } => Self {
                 status,
                 errors: fields.iter().map(field_error).collect(),
                 retry_after: false,

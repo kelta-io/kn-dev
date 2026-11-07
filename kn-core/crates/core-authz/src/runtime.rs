@@ -65,6 +65,21 @@ fn refused(error: impl std::fmt::Display) -> Refused {
     Refused(error.to_string().chars().take(1024).collect())
 }
 
+/// The captured local epoch and bundle stamp of one view admission.
+#[derive(Clone, Copy, Debug)]
+pub struct ViewTicket {
+    build: crate::snapshot::BuildTicket,
+    version: MetadataVersion,
+    stamp: core_model::AuthorizationVersion,
+}
+
+impl ViewTicket {
+    /// The bundle stamp, the write's evidence.
+    pub fn version(&self) -> core_model::AuthorizationVersion {
+        self.stamp
+    }
+}
+
 impl TenantAuthorization {
     /// Explicit service wiring; construction begins closed until follower resynchronization.
     pub fn new(db: Db, registry: SystemCollectionRegistry, nats: kn_nats::Nats) -> Self {
@@ -499,6 +514,33 @@ impl TenantAuthorization {
     /// bags are never the report's grant source.
     pub fn with_input<R>(&self, tenant: TenantId, read: impl FnOnce(&Input) -> R) -> Option<R> {
         self.snapshots.with_usable(tenant, |bundle, _| read(&bundle.input))
+    }
+
+    /// The view admission's bundle check (spec p2/29 annex §2 step 4): the authoritative revision
+    /// `revision` must equal the installed generation, not merely reach it, and the SQL profile
+    /// must be a compiled profile. A `None` profile is valid and inherits nothing.
+    pub fn inspect_view(&self, tenant: TenantId, revision: i64, profile: Option<Uuid>) -> Option<ViewTicket> {
+        let build = self.snapshots.begin_build(tenant)?;
+        let version = self
+            .snapshots
+            .with_usable(tenant, |bundle, version| {
+                profile
+                    .is_none_or(|profile| bundle.input.profiles.contains_key(&profile))
+                    .then_some((version, bundle.metadata.version))
+            })
+            .flatten();
+        let (version, stamp) = version?;
+        (i64::try_from(version.generation.value()).ok() == Some(revision)).then_some(ViewTicket {
+            build,
+            version,
+            stamp,
+        })
+    }
+
+    /// Whether nothing invalidated the bundle since [`Self::inspect_view`]: a synchronous check,
+    /// with no await under the registry's lock.
+    pub fn view_ticket_holds(&self, tenant: TenantId, ticket: &ViewTicket) -> bool {
+        self.snapshots.still_current(tenant, ticket.build, ticket.version)
     }
 
     /// Current profile, API_ACCESS and this served collection's existing system write gate,

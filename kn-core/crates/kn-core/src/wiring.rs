@@ -35,7 +35,9 @@ pub fn platform_resources() -> Vec<PlatformResource> {
 /// spec p1/07 C14). A route under a kernel collection's own segment (`/api/collections/_define`)
 /// is that collection's route: the name already reserves it.
 pub fn reserved_segments() -> Vec<String> {
-    let kernel: BTreeSet<String> = core_model::kernel::collections().into_iter().map(|c| c.name).collect();
+    let mut kernel: BTreeSet<String> = core_model::kernel::collections().into_iter().map(|c| c.name).collect();
+    // `/api/ui-views/{name}/render` is that package collection's own route, as above.
+    kernel.insert(core_authz::views::UI_VIEWS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),
@@ -141,6 +143,7 @@ fn bind_authorization(
     );
     let builder = references.bind_delete_guards(SystemDefinitionGuard::bind(builder), registry);
     let builder = core_settings::hooks::bind(builder, settings);
+    let builder = core_authz::views::hooks(builder);
     let builder = core_authz::users::bind(builder, grants);
     let builder = core_identity_data::users::bind(builder);
     let builder = core_authz::profiles::bind(builder);

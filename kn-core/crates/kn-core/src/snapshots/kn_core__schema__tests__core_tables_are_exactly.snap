@@ -54,5 +54,8 @@ setting_value
 tenant
 tenant_db_role
 tier
+ui_input_head
+ui_input_tenant_head
 ui_route
 ui_setup_category
+ui_view

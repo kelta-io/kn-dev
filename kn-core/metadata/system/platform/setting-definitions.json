@@ -1864,6 +1864,222 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "ui.views.max-bytes",
+      "label": "Largest view definition",
+      "description": "The most bytes of canonical JSON a view definition may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16777216
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-nodes",
+      "label": "Most nodes in a view",
+      "description": "The most nodes one view may hold, every slot included. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-depth",
+      "label": "Deepest view tree",
+      "description": "How deeply a view's nodes, and state schemas, may nest. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 128
+      },
+      "default": 32,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-sources",
+      "label": "Most sources in a view",
+      "description": "The most sources one view may declare. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 12,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-actions",
+      "label": "Most actions in a view",
+      "description": "The most actions one view may declare. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 64,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-source-concurrency",
+      "label": "Concurrent view sources",
+      "description": "How many sources of one view may read at once. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-source-page-size",
+      "label": "Largest view source page",
+      "description": "The largest page a view's query source may ask for. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-binding-segments",
+      "label": "Longest binding path",
+      "description": "The most segments a source binding's path may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 16,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.source-timeout-ms",
+      "label": "View source timeout",
+      "description": "How long a view's source read may take, in milliseconds. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-actions-per-event",
+      "label": "Most actions per event",
+      "description": "How many actions one component event may run. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.catalog-max-components",
+      "label": "Most catalog components",
+      "description": "The most components a tenant's view catalog may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.catalog-max-bytes",
+      "label": "Largest view catalog",
+      "description": "The most bytes a tenant's view catalog may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16777216
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
     }
   ]
 }

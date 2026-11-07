@@ -101,6 +101,24 @@ impl Operation {
 /// completed a purpose-scoped preparation. Never a serializable/public capability.
 pub type WriteTransaction<'a> = (kn_db::TenantTx<'a>, Option<Arc<dyn core_metadata::UserAuthorization>>);
 
+/// The answer of [`Gate::admit_view`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ViewDecision {
+    /// Admitted now.
+    Admitted {
+        /// The view's id.
+        view: Uuid,
+        /// Whether it is a setup view.
+        setup: bool,
+    },
+    /// Missing, inactive, unpublished or refused: one answer for all of them.
+    Denied,
+    /// The admission could not prove a current answer.
+    Unavailable,
+    /// The caller's authentication or API access is gone.
+    Reauthenticate,
+}
+
 /// Steps 2, 4 and 7 of the request contract: who calls, and whether they may. core-authz
 /// implements it (a security path, rule 10); this crate only calls it, in order.
 pub trait Gate: Send + Sync + 'static {
@@ -121,6 +139,12 @@ pub trait Gate: Send + Sync + 'static {
         _operation: Operation,
     ) -> BoxFuture<'a, Result<WriteTransaction<'a>, ApiError>> {
         Box::pin(async move { Ok((db.begin_tenant(&scope).await.map_err(db_error)?, None)) })
+    }
+
+    /// The view runtime's admission for a verified socket identity (spec p2/29 annex §2). A gate
+    /// without one proves nothing.
+    fn admit_view<'a>(&'a self, _identity: &'a Self::Identity, _view: &'a str) -> BoxFuture<'a, ViewDecision> {
+        Box::pin(async { ViewDecision::Unavailable })
     }
 
     /// Step 2: verifies the request's identity and resolves the URL's tenant.

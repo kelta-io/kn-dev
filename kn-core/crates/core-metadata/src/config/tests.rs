@@ -32,7 +32,8 @@ fn phase1_types() {
             "profiles",
             "setting-values",
             "ui-routes",
-            "ui-setup-categories"
+            "ui-setup-categories",
+            "ui-views"
         ]
     );
     let fields = types.get("fields").unwrap();

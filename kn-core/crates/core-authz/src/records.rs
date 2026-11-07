@@ -99,6 +99,7 @@ pub struct RecordGate {
     db: Db,
     authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
     preparation: Option<Arc<kn_db::SecurityPreparationAuthority>>,
+    views: Option<Arc<crate::views::Views>>,
 }
 
 impl std::fmt::Debug for RecordGate {
@@ -115,13 +116,24 @@ impl RecordGate {
             db,
             authorization: None,
             preparation: None,
+            views: None,
         }
     }
 
-    /// Bootstrap-only preparation authority; ordinary hooks never receive this owner.
+    /// Bootstrap-only preparation authority; ordinary hooks never receive this owner. Call
+    /// [`Self::with_authorization`] first: the view coordinator needs both.
     pub fn with_security_preparation(mut self, authority: Arc<kn_db::SecurityPreparationAuthority>) -> Self {
+        self.views = self
+            .authorization
+            .clone()
+            .map(|authorization| Arc::new(crate::views::Views::new(authorization, &authority)));
         self.preparation = Some(authority);
         self
+    }
+
+    /// The view coordinator, when wired.
+    pub fn views(&self) -> Option<&Arc<crate::views::Views>> {
+        self.views.as_ref()
     }
 
     /// The production Cedar gate; absence of a usable bundle denies rather than filling it.
@@ -153,6 +165,32 @@ impl Gate for RecordGate {
         operation: core_api::records::Operation,
     ) -> BoxFuture<'a, Result<core_api::records::WriteTransaction<'a>, ApiError>> {
         Box::pin(async move {
+            if matches!(collection, crate::views::UI_VIEWS | "setting-values")
+                && let (Some(views), Some(user)) = (&self.views, identity.user)
+            {
+                let subject = crate::views::Subject {
+                    tenant: scope.id(),
+                    scope: scope.clone(),
+                    slug: identity.tenant.slug.clone(),
+                    user: user.id,
+                };
+                let (tx, ceilings, version, granted) =
+                    views.begin_write(&subject).await.map_err(|e| match e.status() {
+                        axum::http::StatusCode::UNAUTHORIZED => ApiError::unauthorized(),
+                        axum::http::StatusCode::NOT_FOUND => ApiError::tenant_not_found(&subject.slug),
+                        axum::http::StatusCode::FORBIDDEN => ApiError::forbidden(operation.action(), collection),
+                        _ => ApiError::busy(e.code()),
+                    })?;
+                let evidence: Arc<dyn core_metadata::UserAuthorization> = Arc::new(VerifiedUser {
+                    tenant: scope.id(),
+                    user: user.id,
+                    platform_admin: granted,
+                    version,
+                    prepared: None,
+                    view_ceilings: Some(ceilings),
+                });
+                return Ok((tx, Some(evidence)));
+            }
             if !matches!(
                 collection,
                 "users"
@@ -162,7 +200,18 @@ impl Gate for RecordGate {
                     | "profile-field-permissions"
             ) {
                 let mut tx = db.begin_tenant(&scope).await.map_err(|e| ApiError::internal(&e))?;
-                if core_events::authz::compiler_input(collection)
+                if matches!(
+                    collection,
+                    "components" | "ui-routes" | "setting-values" | crate::views::UI_VIEWS
+                ) {
+                    tx.export_write_guard(ExportGuardMode::RowExclusive)
+                        .await
+                        .map_err(|e| ApiError::internal(&e))?;
+                    tx.ui_input_shared().await.map_err(|e| ApiError::internal(&e))?;
+                    tx.security_metadata_exclusive(scope.id())
+                        .await
+                        .map_err(|e| ApiError::internal(&e))?;
+                } else if core_events::authz::compiler_input(collection)
                     || matches!(collection, "tenants" | "profile-field-permissions")
                 {
                     tx.export_write_guard(ExportGuardMode::RowExclusive)
@@ -263,8 +312,38 @@ impl Gate for RecordGate {
                     profile_write: collection != "users",
                     enforce_minimum: guarded_existing,
                 }),
+                view_ceilings: None,
             });
             Ok((tx, Some(evidence)))
+        })
+    }
+
+    fn admit_view<'a>(
+        &'a self,
+        identity: &'a Identity,
+        view: &'a str,
+    ) -> BoxFuture<'a, core_api::records::ViewDecision> {
+        use core_api::records::ViewDecision;
+        Box::pin(async move {
+            let (Some(views), Some(user)) = (&self.views, identity.user) else {
+                return ViewDecision::Reauthenticate;
+            };
+            let subject = crate::views::Subject {
+                tenant: identity.tenant.id,
+                scope: identity.tenant.scope(),
+                slug: identity.tenant.slug.clone(),
+                user: user.id,
+            };
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+            match views.admit(&subject, view, deadline).await {
+                Ok(admitted) => ViewDecision::Admitted {
+                    view: admitted.view,
+                    setup: admitted.setup,
+                },
+                Err(e) if e.code() == "VIEW_NOT_FOUND" => ViewDecision::Denied,
+                Err(e) if e.status().is_client_error() => ViewDecision::Reauthenticate,
+                Err(_) => ViewDecision::Unavailable,
+            }
         })
     }
 
@@ -458,6 +537,7 @@ pub(crate) fn verified_evidence(
         platform_admin: principal.platform_admin,
         version: snapshot.version,
         prepared: None,
+        view_ceilings: None,
     }))
 }
 
@@ -468,6 +548,7 @@ struct VerifiedUser {
     platform_admin: bool,
     version: core_model::AuthorizationVersion,
     prepared: Option<UserWritePlan>,
+    view_ceilings: Option<core_metadata::ViewCeilings>,
 }
 
 /// Closed single-user security write. This private completed owner is the only Core path
@@ -511,6 +592,9 @@ impl core_metadata::UserAuthorization for VerifiedUser {
     }
     fn authorization_version(&self) -> core_model::AuthorizationVersion {
         self.version
+    }
+    fn view_ceilings(&self) -> Option<&core_metadata::ViewCeilings> {
+        self.view_ceilings.as_ref()
     }
     fn permits_security_write(&self, collection: &str, id: Option<Uuid>) -> bool {
         self.prepared.as_ref().is_none_or(|plan| {

@@ -18,6 +18,7 @@ ref="${2:-origin/main}"
 files=(
   ui/component.v1.schema.json
   ui/ui-route-target.v1.schema.json
+  ui/view-corpus.v1.json
   metadata/unique-constraints.v1.schema.json
   metadata/picklist-options.v1.schema.json
   metadata/formula.v1.schema.json

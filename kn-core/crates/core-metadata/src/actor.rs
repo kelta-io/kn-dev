@@ -8,6 +8,9 @@ use uuid::Uuid;
 
 use crate::history::ChangeSource;
 
+/// The `ui.views.*` ceilings a view write's fixed observation read (spec p2/29 annex §3).
+pub type ViewCeilings = std::collections::BTreeMap<String, u64>;
+
 /// Immutable evidence bound by the verified HTTP caller to its request's pipeline clone.
 /// Not serialized, persisted, parsed from caller JSON or used to choose a trusted actor.
 /// Implementations belong to the authentication gate; hooks must verify tenant/user binding.
@@ -20,6 +23,10 @@ pub trait UserAuthorization: std::any::Any + std::fmt::Debug + Send + Sync {
     fn platform_admin(&self) -> bool;
     /// Complete authorization/served-metadata version current when the gate bound this evidence.
     fn authorization_version(&self) -> core_model::AuthorizationVersion;
+    /// The ceilings of a view write's preparation; `None` on every other write.
+    fn view_ceilings(&self) -> Option<&ViewCeilings> {
+        None
+    }
     /// A prepared security write may not expand to an undeclared metadata/user footprint.
     fn permits_security_write(&self, _collection: &str, _id: Option<Uuid>) -> bool {
         true

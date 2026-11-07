@@ -100,6 +100,7 @@ pub struct AuthzState {
     pub(crate) settings: Settings,
     dispatcher: ConfigDispatcher,
     pub(crate) config_types: crate::config_api::TypesCell,
+    pub(crate) views: Option<Arc<crate::views::Views>>,
 }
 
 impl std::fmt::Debug for AuthzState {
@@ -137,7 +138,12 @@ impl std::fmt::Debug for AuthzParts {
 
 impl AuthzState {
     /// Bootstrap-only same-pool preparation for closed platform tenant writes.
+    /// Call [`Self::with_authorization`] first: the view coordinator needs both.
     pub fn with_security_preparation(mut self, authority: Arc<kn_db::SecurityPreparationAuthority>) -> Self {
+        self.views = self
+            .authorization
+            .clone()
+            .map(|authorization| Arc::new(crate::views::Views::new(authorization, &authority)));
         self.preparation = Some(authority);
         self
     }
@@ -202,6 +208,7 @@ impl AuthzState {
             settings,
             dispatcher,
             config_types: crate::config_api::TypesCell::default(),
+            views: None,
         }
     }
 
@@ -275,6 +282,16 @@ where
         .get_api("/{slug}/api/me", &ME, enveloped(me))
         .get_api("/{slug}/api/me/permissions", &NONE, enveloped(me_permissions))
         .get_api("/{slug}/api/ui/manifest", &NONE, enveloped(manifest))
+        .get_api(
+            "/{slug}/api/ui-views/{name}/render",
+            &crate::views::NONE,
+            enveloped(crate::views::render),
+        )
+        .post_api(
+            "/{slug}/api/ui-view-validations",
+            &crate::views::NONE,
+            enveloped(crate::views::validate),
+        )
         .get_api("/{slug}/api/admin/tenants", &TENANT_LIST, enveloped(list_tenants))
         .post_api("/{slug}/api/admin/tenants", &NONE, enveloped(create_tenant))
         .get_api("/{slug}/api/admin/tenants/{id}", &NONE, enveloped(get_tenant))
@@ -556,6 +573,7 @@ async fn manifest(
         }
     };
     tx.commit().await?;
+    let route_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, route_rows).await?;
     let body = ui_manifest::document(&slug, caller.principal.user_id, &route_rows, &category_rows, |name| {
         caller.principal.has(name)
     })

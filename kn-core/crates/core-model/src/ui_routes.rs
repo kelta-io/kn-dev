@@ -66,6 +66,8 @@ pub enum TargetKind {
     Component,
     /// Another route, by name.
     Redirect,
+    /// A declarative view, by name (spec p2/29): the shell's `shell.view` with `name` set.
+    View,
 }
 
 /// `ui-route-target.v1`.
@@ -212,12 +214,30 @@ pub fn check(package: &Package) -> Vec<String> {
     problems.extend(names_unique(&routes, &categories));
     problems.extend(paths_follow_grammar(&routes));
     problems.extend(bindings_name_path_parameters(&routes));
+    problems.extend(view_targets_are_literal(&routes));
     problems.extend(no_two_enabled_rows_share_a_pattern(&routes));
     problems.extend(redirect_and_category_targets_exist(&routes, &categories));
     problems.extend(permissions_are_known(&routes, &known_permissions(package)));
     problems.extend(setup_routes_carry_a_permission(&routes));
     problems.extend(setup_routes_are_hub_entries_or_listed(&routes));
     problems
+}
+
+/// A `view` target names one view, so a bound name is the generic `shell.view` route's job
+/// (spec p2/29 → Routes): a static target's params hold literals only.
+pub fn view_targets_are_literal(routes: &[RouteRow]) -> Vec<String> {
+    routes
+        .iter()
+        .filter(|row| row.target.kind == TargetKind::View)
+        .filter(|row| {
+            let mut bound = Vec::new();
+            if let Some(params) = &row.target.params {
+                params.values().for_each(|value| bindings_in(value, &mut bound));
+            }
+            !bound.is_empty()
+        })
+        .map(|row| format!("ui-routes {}: a view target's params are literals", row.name))
+        .collect()
 }
 
 fn too_long(value: Option<&str>, max: usize) -> bool {

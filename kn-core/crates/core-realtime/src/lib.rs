@@ -19,6 +19,7 @@ pub mod protocol;
 pub mod registry;
 pub mod settings;
 pub mod socket;
+pub mod watches;
 
 mod consumer;
 mod hub;

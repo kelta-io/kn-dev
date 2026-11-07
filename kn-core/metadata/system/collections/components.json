@@ -103,6 +103,14 @@
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json#/properties/slots"
     },
     {
+      "name": "bundle",
+      "type": "STRING",
+      "enum": [
+        "setup"
+      ],
+      "description": "`setup` when the component's code is the setup bundle's: a view of area app may not hold it (spec p2/29). Absent: the shell's own."
+    },
+    {
       "name": "testIds",
       "type": "JSON",
       "description": "testIds",

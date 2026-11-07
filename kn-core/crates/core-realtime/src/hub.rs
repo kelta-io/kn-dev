@@ -10,6 +10,7 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, reject
 use axum::extract::{FromRef, State};
 use axum::http::{StatusCode, header};
 use axum::response::Response;
+use core_api::records::ViewDecision;
 use core_api::{ApiError, Gate, ReadDecisions, read_decisions};
 use core_events::ConfigDelivery;
 use core_query::Engine;
@@ -34,6 +35,7 @@ use crate::protocol::{self, ClientMessage, ErrorMessage, SUBPROTOCOL, close};
 use crate::registry::{Held, Registry, SocketId, Subscription};
 use crate::settings as keys;
 use crate::socket::{Liveness, NotificationGuard, Outgoing, Pushed, Rate, SendQueue};
+use crate::watches::{Admitted, Refused, Watches};
 
 /// The socket's route, after the tenant's slug (spec p2/02; core's `realtime.socket` route).
 pub const ROUTE_PATH: &str = "/{slug}/ws/realtime";
@@ -76,6 +78,7 @@ struct Inner<G: Gate> {
     settings: Settings,
     routable: Arc<dyn Fn(TenantId) -> bool + Send + Sync>,
     registry: Registry<G::Identity>,
+    watches: Watches,
     revocations: RevocationView,
     reads: Bounded,
     metrics: Metrics,
@@ -231,6 +234,7 @@ where
                 settings,
                 routable,
                 registry: Registry::default(),
+                watches: Watches::default(),
                 revocations: RevocationView::new(),
                 reads: Bounded::default(),
                 metrics: Metrics::new(),
@@ -323,6 +327,7 @@ where
         tracing::debug!(tenant = %admission.tenant, user = %admission.user, socket = id, "realtime socket open");
         let ended = self.run(id, socket, &admission, &queue).await;
         let removed = inner.registry.remove(id);
+        inner.watches.remove(id);
         inner.metrics.closed(&ended.label(), removed);
         tracing::debug!(tenant = %admission.tenant, user = %admission.user, socket = id, code = %ended.label(), "realtime socket closed");
     }
@@ -428,7 +433,7 @@ where
         }
     }
 
-    async fn on_message(&self, id: SocketId, admission: &Admission<G::Identity>, queue: &SendQueue, text: &str) {
+    async fn on_message(&self, id: SocketId, admission: &Admission<G::Identity>, queue: &Arc<SendQueue>, text: &str) {
         match protocol::parse(text) {
             Err(error) => {
                 queue.push_control(error.text());
@@ -440,6 +445,50 @@ where
                 queue.push_control(protocol::unsubscribed(&name));
             }
             Ok(ClientMessage::Subscribe(name)) => self.subscribe(id, admission, queue, name).await,
+            Ok(ClientMessage::ViewSubscribe { subscription, view }) => {
+                self.watch(id, admission, queue, subscription, &view).await;
+            }
+            Ok(ClientMessage::ViewUnsubscribe(subscription)) => self.inner.watches.retire(id, subscription),
+        }
+    }
+
+    /// `view.subscribe`: the watch is registered first, so an event during the admission reaches
+    /// it. The admission is the render's own (spec p2/29 annex §2); nothing is taken from the
+    /// client but the name.
+    async fn watch(
+        &self,
+        id: SocketId,
+        admission: &Admission<G::Identity>,
+        queue: &Arc<SendQueue>,
+        subscription: Uuid,
+        view: &str,
+    ) {
+        let inner = &self.inner;
+        let most = match inner.settings.tenant(admission.tenant).await {
+            Ok(settings) => keys::max_subscriptions(&settings),
+            Err(_) => 0,
+        };
+        match inner
+            .watches
+            .begin(id, admission.tenant, admission.user, queue, subscription, most)
+        {
+            Ok(_) => {}
+            Err(Refused::Reused) => {
+                queue.push_control(ErrorMessage::invalid_id().text());
+                return;
+            }
+            Err(Refused::Limit) => {
+                queue.push_control(ErrorMessage::watch_limit().text());
+                return;
+            }
+        }
+        match inner.gate.admit_view(&admission.identity, view).await {
+            ViewDecision::Admitted { view, setup } => {
+                inner.watches.admitted(id, subscription, Admitted { view, setup });
+            }
+            ViewDecision::Denied => inner.watches.refused(id, subscription, true),
+            ViewDecision::Unavailable => inner.watches.refused(id, subscription, false),
+            ViewDecision::Reauthenticate => queue.close(close::REAUTHENTICATE, "access lost"),
         }
     }
 
@@ -684,6 +733,7 @@ where
     /// routable (`4001`).
     pub async fn on_config(&self, delivery: ConfigDelivery) -> Result<(), BoxError> {
         self.suspend_config(&delivery);
+        self.on_view_input(&delivery);
         self.close_unroutable();
         if delivery.is_reloaded() {
             self.recompute(|_| true).await;
@@ -696,9 +746,26 @@ where
         Ok(())
     }
 
+    /// Ends the view watches `delivery` reaches, before any recompute.
+    fn on_view_input(&self, delivery: &ConfigDelivery) {
+        let watches = &self.inner.watches;
+        if delivery.is_reloaded() {
+            watches.resync();
+        } else if let Some(tenant) = delivery.tenant() {
+            let id = delivery.changed().map(|changed| changed.record_id);
+            watches.on_change(
+                tenant,
+                crate::watches::effect(delivery.collection().unwrap_or_default(), id),
+            );
+        } else if delivery.collection().is_some_and(|name| name.starts_with("setting")) {
+            watches.on_platform();
+        }
+    }
+
     /// Synchronous pre-handler/loss transition: no SQL or async recompute can emit using old
     /// scopes after this returns. Recovery only resumes matching recomputation epochs.
     pub fn suspend_all(&self) {
+        self.inner.watches.resync();
         self.inner.registry.suspend(|_| true);
     }
 
@@ -724,6 +791,7 @@ where
     /// `kn.inval.principal.<userId>`: recompute that user's sockets.
     async fn on_principal(&self, user: Uuid) {
         self.inner.registry.suspend_input(|socket| socket.user == user);
+        self.inner.watches.on_principal(user);
         self.recompute(|socket| socket.user == user).await;
     }
 

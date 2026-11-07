@@ -165,6 +165,26 @@ impl<T> Snapshots<T> {
             .is_ok_and(|state| state.epoch != u64::MAX && state.epoch == ticket.0 && state.follower_ready)
     }
 
+    /// Whether `ticket`'s follower and tenant epochs still hold and `version` is still the
+    /// usable bundle: no invalidation, loss or newer publication since the ticket.
+    pub fn still_current(&self, tenant: TenantId, ticket: BuildTicket, version: MetadataVersion) -> bool {
+        let Ok(state) = self.state.read() else {
+            return false;
+        };
+        let Some(current) = state.tenants.get(&tenant) else {
+            return false;
+        };
+        state.follower_ready
+            && state.epoch == ticket.epoch
+            && ticket.tenant == tenant
+            && current.build_epoch == ticket.build_epoch
+            && current.usable
+            && current
+                .installed
+                .as_ref()
+                .is_some_and(|installed| installed.metadata == version)
+    }
+
     /// Whether `tenant` has a usable published bundle.
     pub fn is_usable(&self, tenant: TenantId) -> bool {
         self.with_usable(tenant, |_, _| ()).is_some()

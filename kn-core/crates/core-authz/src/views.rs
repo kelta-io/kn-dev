@@ -1,0 +1,1070 @@
+//! The view runtime's admission and its two routes (spec p2/29 → Metadata, admission and render;
+//! annex §2–§4; spec p2/41 → Setup views; a security path, rule 10).
+//!
+//! A read holds one physical transaction from start to reply: UI input shared, tenant metadata
+//! shared, the fixed observation, the narrowing to the tenant, then one fresh proof statement.
+//! Only then is a definition loaded. The module alone makes these values; they neither serialize
+//! nor leave it, except as the admitted document.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse as _, Response};
+use core_formula::ValueType;
+use core_metadata::formulas::CollectionFormulas;
+use core_metadata::hooks::{HookContext, HooksBuilder, ValidatorHook};
+use core_metadata::store::{Record, Tx};
+use core_metadata::{FieldError, ViewCeilings, WriteError};
+use core_model::SystemCollectionRegistry;
+use core_model::canonical::{sha256_hex, to_canonical_string};
+use core_settings::api::RequestHead;
+use core_views::{Area, Catalog, Descriptor, Input, Limits, Report, Severity};
+use futures::FutureExt;
+use futures::future::BoxFuture;
+use kn_db::{
+    ExportGuardMode, ExportWriteTarget, TenantId, TenantScope, TenantTx, ViewReadAuthority, ViewWriteAuthority,
+};
+use kn_jsonapi::Policy;
+use serde_json::{Map, Value, json};
+use sqlx::Row;
+use tokio::time::Instant;
+use uuid::Uuid;
+
+use crate::api::AuthzState;
+use crate::error::{ApiError, document};
+use crate::runtime::{TenantAuthorization, ViewTicket};
+
+/// Runs `$body` on the transaction's connection.
+macro_rules! on_conn {
+    ($tx:expr, |$conn:ident| $body:expr) => {
+        match $tx {
+            Tx::Tenant(tx) => {
+                let $conn = tx.conn();
+                $body
+            }
+            Tx::PlatformFor(tx, _) | Tx::Platform(tx) => {
+                let $conn = tx.conn();
+                $body
+            }
+        }
+    };
+}
+
+/// The authors' collection.
+pub const UI_VIEWS: &str = "ui-views";
+/// The render resource type.
+pub const VIEW_RENDERS: &str = "view-renders";
+/// The validation resource type.
+pub const VIEW_VALIDATIONS: &str = "view-validations";
+
+const MANAGE_TENANTS: &str = "MANAGE_TENANTS";
+const AUTHOR: &str = "CUSTOMIZE_APPLICATION";
+/// Budget of one admission, from before the pool checkout to the commit.
+const BUDGET: Duration = Duration::from_secs(10);
+
+/// The fixed keys of the observation: never a caller's, never a prefix scan.
+pub const LIMIT_KEYS: [&str; 12] = [
+    "ui.views.max-bytes",
+    "ui.views.max-nodes",
+    "ui.views.max-depth",
+    "ui.views.max-sources",
+    "ui.views.max-actions",
+    "ui.views.max-source-concurrency",
+    "ui.views.max-source-page-size",
+    "ui.views.max-binding-segments",
+    "ui.views.source-timeout-ms",
+    "ui.views.max-actions-per-event",
+    "ui.views.catalog-max-components",
+    "ui.views.catalog-max-bytes",
+];
+
+/// The permissions that do not open setup (spec p2/41 → Setup access). Slice 41's catalog flag
+/// replaces this list.
+const NOT_SETUP_GRADE: [&str; 4] = ["API_ACCESS", "MANAGE_LISTVIEWS", "VIEW_CREDENTIALS", "MANAGE_APPROVALS"];
+
+/// The fixed observation: G, the definitions and platform values of [`LIMIT_KEYS`], the grant.
+const OBSERVE: &str = "SELECT h.incarnation, h.revision, h.schema_epoch, \
+     COALESCE((SELECT jsonb_agg(jsonb_build_object('key', d.key, 'schema', d.schema, 'default', d.default_value, \
+         'allowedScopes', d.allowed_scopes, 'exposure', d.exposure, 'owner', d.owner, 'platform', p.value)) \
+       FROM setting_definition d \
+       LEFT JOIN setting_platform_value p ON p.key = d.key AND p.scope = 'platform' \
+       WHERE d.key = ANY($1)), '[]'::jsonb) AS definitions, \
+     EXISTS (SELECT 1 FROM platform_admin g \
+       WHERE g.grantee_tenant_id = $2 AND g.grantee_user_id = $3 AND g.revoked_at IS NULL) AS granted \
+     FROM ui_input_head h";
+
+/// Every fact an admission decides on, in one statement of the narrowed transaction: `$1` tenant,
+/// `$2` subject, `$3` view name, `$4` setup-grade names, `$5` the observed grant, `$6` the fixed
+/// keys, `$7` an extra permission the caller needs.
+const PROOF: &str = "SELECT t.status AS tenant_status, a.revision, u.status AS user_status, u.user_type, u.profile_id, \
+     h.incarnation, h.catalog_generation, h.limit_generation, \
+     EXISTS (SELECT 1 FROM profile_system_permission s \
+       JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
+       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = 'API_ACCESS') AS api_access, \
+     EXISTS (SELECT 1 FROM profile_system_permission s \
+       JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
+       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = $7) AS extra_held, \
+     v.id AS view_id, v.active, v.published, v.area, v.required_permission, \
+     (SELECT max(r.version_number) FROM record_version r WHERE r.tenant_id = t.id AND r.record_id = v.id) AS version, \
+     EXISTS (SELECT 1 FROM profile_system_permission s \
+       JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
+       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = v.required_permission) \
+       AS permission_held, \
+     EXISTS (SELECT 1 FROM ui_route r \
+       CROSS JOIN LATERAL jsonb_array_elements_text( \
+         CASE WHEN jsonb_typeof(r.permissions) = 'array' THEN r.permissions ELSE '[]'::jsonb END) AS p(name) \
+       WHERE r.tenant_id = t.id AND r.area = 'setup' AND r.enabled IS NOT FALSE AND p.name = ANY($4) \
+         AND ((p.name = 'MANAGE_TENANTS' AND $5) OR (p.name <> 'MANAGE_TENANTS' AND EXISTS ( \
+           SELECT 1 FROM profile_system_permission s \
+           JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
+           WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = p.name)))) AS setup_access, \
+     COALESCE((SELECT jsonb_object_agg(sv.key, sv.value) FROM setting_value sv \
+       WHERE sv.tenant_id = t.id AND sv.scope = 'tenant' AND sv.key = ANY($6)), '{}'::jsonb) AS requests \
+     FROM tenant t \
+     JOIN authz_revision a ON a.tenant_id = t.id \
+     JOIN ui_input_tenant_head h ON h.tenant_id = t.id \
+     LEFT JOIN platform_user u ON u.tenant_id = t.id AND u.id = $2 \
+     LEFT JOIN ui_view v ON v.tenant_id = t.id AND v.name = $3 \
+     WHERE t.id = $1";
+
+/// The admitted row, from the live table (spec p2/41 → `render_reads_the_live_row`): `$3` is the
+/// byte limit, so a definition over it never reaches this process.
+const DEFINITION: &str = "SELECT active, published, area, required_permission, \
+     octet_length(definition::text) > $3 AS over, \
+     CASE WHEN octet_length(definition::text) <= $3 THEN definition END AS definition \
+     FROM ui_view WHERE tenant_id = $1 AND id = $2";
+
+/// Components of the tenant, at most `$2` rows.
+const COMPONENTS: &str = "SELECT jsonb_build_object('key', key, 'version', version, 'placements', placements, \
+     'bundle', bundle, 'propsSchema', props_schema, 'events', events, 'slots', slots) \
+     FROM component WHERE tenant_id = $1 ORDER BY key LIMIT $2";
+const ROUTES: &str = "SELECT name FROM ui_route WHERE tenant_id = $1";
+
+/// The setup-grade names: the embedded catalog's permissions but [`NOT_SETUP_GRADE`].
+fn setup_grade() -> &'static [String] {
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let catalog = core_model::package::CORE_FILES
+            .iter()
+            .find(|(path, _)| *path == "records/permissions.json")
+            .and_then(|(_, text)| serde_json::from_str::<Value>(text).ok())
+            .unwrap_or(Value::Null);
+        let mut names: Vec<String> = catalog["records"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|row| row["name"].as_str())
+            .filter(|name| !NOT_SETUP_GRADE.contains(name))
+            .map(str::to_owned)
+            .collect();
+        names.sort_unstable();
+        names
+    })
+}
+
+fn broken(what: &str) -> ApiError {
+    ApiError::busy(&format!("view admission: {what}"))
+}
+
+fn not_found() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "VIEW_NOT_FOUND", "View not found")
+}
+
+/// The stored area, failing closed (spec p2/41).
+fn area_of(stored: &str) -> Area {
+    if stored == "app" { Area::App } else { Area::Setup }
+}
+
+fn area_name(area: Area) -> &'static str {
+    match area {
+        Area::App => "app",
+        Area::Setup => "setup",
+    }
+}
+
+/// The global head G.
+#[derive(Clone, Copy, Debug)]
+struct Head {
+    incarnation: Uuid,
+    revision: i64,
+    schema_epoch: i32,
+}
+
+/// What the fixed observation returns, bound to the transaction it ran in.
+#[derive(Debug)]
+struct Observation {
+    head: Head,
+    ceilings: ViewCeilings,
+    granted: bool,
+}
+
+/// Typed ceilings from the observed rows; anything off the approved shape breaks the proof.
+fn ceilings(definitions: &Value) -> Result<ViewCeilings, String> {
+    let rows = definitions.as_array().ok_or("definitions are not a list")?;
+    let mut out = ViewCeilings::new();
+    for row in rows {
+        let key = row["key"].as_str().ok_or("a definition has no key")?;
+        let scopes = row["allowedScopes"].as_array().ok_or("no scopes")?;
+        let scoped = scopes.len() == 2 && ["platform", "tenant"].iter().all(|s| scopes.contains(&json!(s)));
+        if !scoped || row["exposure"] != json!("admin") || row["owner"] != json!("core") {
+            return Err(format!("{key} is not the approved definition"));
+        }
+        let maximum = row["schema"]["maximum"].as_u64().ok_or("no maximum")?;
+        let value = if row["platform"].is_null() {
+            &row["default"]
+        } else {
+            &row["platform"]
+        };
+        let value = value.as_u64().filter(|v| (1..=maximum).contains(v));
+        out.insert(
+            key.to_owned(),
+            value.ok_or_else(|| format!("{key} has no valid ceiling"))?,
+        );
+    }
+    if LIMIT_KEYS.iter().any(|key| !out.contains_key(*key)) {
+        return Err("a fixed limit definition is missing".to_owned());
+    }
+    Ok(out)
+}
+
+/// The effective bounds: `min(valid tenant request, ceiling)`, each key required.
+#[derive(Clone, Copy, Debug)]
+struct Effective {
+    limits: Limits,
+    catalog_components: u64,
+    catalog_bytes: u64,
+}
+
+fn effective(ceilings: &ViewCeilings, requests: &Value) -> Result<Effective, String> {
+    let bound = |key: &str| -> Result<u64, String> {
+        let ceiling = *ceilings.get(&format!("ui.views.{key}")).ok_or("a ceiling is missing")?;
+        match requests.get(format!("ui.views.{key}")) {
+            None => Ok(ceiling),
+            Some(value) => value
+                .as_u64()
+                .filter(|value| *value >= 1)
+                .map(|value| value.min(ceiling))
+                .ok_or_else(|| format!("the tenant's {key} is not a positive integer")),
+        }
+    };
+    Ok(Effective {
+        limits: Limits {
+            max_bytes: bound("max-bytes")?,
+            max_nodes: bound("max-nodes")?,
+            max_depth: bound("max-depth")?,
+            max_sources: bound("max-sources")?,
+            max_actions: bound("max-actions")?,
+            max_source_concurrency: bound("max-source-concurrency")?,
+            max_source_page_size: bound("max-source-page-size")?,
+            max_binding_segments: bound("max-binding-segments")?,
+            source_timeout_ms: bound("source-timeout-ms")?,
+            max_actions_per_event: bound("max-actions-per-event")?,
+        },
+        catalog_components: bound("catalog-max-components")?,
+        catalog_bytes: bound("catalog-max-bytes")?,
+    })
+}
+
+/// The view header of the proof.
+#[derive(Debug)]
+struct Header {
+    id: Uuid,
+    active: bool,
+    published: bool,
+    area: String,
+    required_permission: Option<String>,
+    version: i32,
+    permission_held: bool,
+}
+
+/// One proof statement's facts.
+#[derive(Debug)]
+struct Proof {
+    tenant_status: String,
+    revision: i64,
+    user_status: Option<String>,
+    user_type: Option<String>,
+    profile: Option<Uuid>,
+    incarnation: Uuid,
+    catalog: i64,
+    limit: i64,
+    api_access: bool,
+    extra_held: bool,
+    setup_access: bool,
+    requests: Value,
+    header: Option<Header>,
+}
+
+impl Proof {
+    fn visible(&self, granted: bool) -> Option<&Header> {
+        let header = self.header.as_ref()?;
+        if !header.active || !header.published {
+            return None;
+        }
+        // `MANAGE_TENANTS` comes only from the current grant, never from a profile row.
+        let permitted = match header.required_permission.as_deref() {
+            None => true,
+            Some(MANAGE_TENANTS) => granted,
+            Some(_) => header.permission_held,
+        };
+        let opened =
+            area_of(&header.area) == Area::App || (self.user_type.as_deref() == Some("INTERNAL") && self.setup_access);
+        (permitted && opened).then_some(header)
+    }
+}
+
+async fn prove(
+    tx: &mut TenantTx<'_>,
+    subject: &Subject,
+    name: &str,
+    granted: bool,
+    extra: &str,
+) -> Result<Proof, ApiError> {
+    let keys: Vec<&str> = LIMIT_KEYS.to_vec();
+    let row = sqlx::query(PROOF)
+        .bind(subject.tenant.as_uuid())
+        .bind(subject.user)
+        .bind(name)
+        .bind(setup_grade())
+        .bind(granted)
+        .bind(keys)
+        .bind(extra)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(|e| ApiError::busy(&e))?
+        .ok_or_else(|| broken("the tenant's heads are missing"))?;
+    let read = |e: sqlx::Error| ApiError::busy(&e);
+    let view_id: Option<Uuid> = row.try_get("view_id").map_err(read)?;
+    let header = match view_id {
+        None => None,
+        Some(id) => Some(Header {
+            id,
+            active: row.try_get("active").map_err(read)?,
+            published: row.try_get("published").map_err(read)?,
+            area: row.try_get("area").map_err(read)?,
+            required_permission: row.try_get("required_permission").map_err(read)?,
+            version: row.try_get::<Option<i32>, _>("version").map_err(read)?.unwrap_or(0),
+            permission_held: row.try_get("permission_held").map_err(read)?,
+        }),
+    };
+    Ok(Proof {
+        tenant_status: row.try_get("tenant_status").map_err(read)?,
+        revision: row.try_get("revision").map_err(read)?,
+        user_status: row.try_get("user_status").map_err(read)?,
+        user_type: row.try_get("user_type").map_err(read)?,
+        profile: row.try_get("profile_id").map_err(read)?,
+        incarnation: row.try_get("incarnation").map_err(read)?,
+        catalog: row.try_get("catalog_generation").map_err(read)?,
+        limit: row.try_get("limit_generation").map_err(read)?,
+        api_access: row.try_get("api_access").map_err(read)?,
+        extra_held: row.try_get("extra_held").map_err(read)?,
+        setup_access: row.try_get("setup_access").map_err(read)?,
+        requests: row.try_get("requests").map_err(read)?,
+        header,
+    })
+}
+
+/// Who asks: a verified tenant and subject, from the signed assertion alone.
+#[derive(Clone, Debug)]
+pub struct Subject {
+    /// The URL's tenant.
+    pub tenant: TenantId,
+    /// Its scope.
+    pub scope: TenantScope,
+    /// The URL's slug, for the tenant's own refusals.
+    pub slug: String,
+    /// The user.
+    pub user: Uuid,
+}
+
+/// A served definition.
+#[derive(Debug)]
+pub struct Rendered {
+    /// The JSON:API document.
+    pub body: Value,
+}
+
+/// A view admission that held: what a realtime watch keeps. Correlation data only.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WatchAdmission {
+    /// The view's id: a name reused after a delete is a different view.
+    pub view: Uuid,
+    /// The view's area.
+    pub setup: bool,
+}
+
+/// The view read and write coordinator, held by the gate and the routes.
+pub struct Views {
+    authorization: Arc<TenantAuthorization>,
+    read: ViewReadAuthority,
+    write: ViewWriteAuthority,
+}
+
+impl std::fmt::Debug for Views {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Views").finish_non_exhaustive()
+    }
+}
+
+impl Views {
+    /// Wiring: the two capabilities come from the bootstrap authority alone.
+    pub fn new(authorization: Arc<TenantAuthorization>, authority: &kn_db::SecurityPreparationAuthority) -> Self {
+        let (read, write) = authority.view_authorities();
+        Self {
+            authorization,
+            read,
+            write,
+        }
+    }
+
+    /// Fences, observation and narrowing.
+    async fn open(&self, subject: &Subject, deadline: Instant) -> Result<(TenantTx<'_>, Observation), ApiError> {
+        let mut preparing = self
+            .read
+            .begin(&subject.scope, deadline)
+            .await
+            .map_err(|e| ApiError::busy(&e))?;
+        let row = sqlx::query(OBSERVE)
+            .bind(LIMIT_KEYS.to_vec())
+            .bind(subject.tenant.as_uuid())
+            .bind(subject.user)
+            .fetch_optional(preparing.conn())
+            .await
+            .map_err(|e| ApiError::busy(&e))?;
+        let observation = observation(row)?;
+        let tx = preparing.narrow().await.map_err(|e| ApiError::busy(&e))?;
+        Ok((tx, observation))
+    }
+
+    /// Tenant and subject checks, then the runtime's bundle check: R equals the installed
+    /// generation, or nothing is decided.
+    fn check(&self, subject: &Subject, proof: &Proof) -> Result<ViewTicket, ApiError> {
+        if proof.tenant_status != "ACTIVE" {
+            return Err(ApiError::tenant_not_found(&subject.slug));
+        }
+        if proof.user_status.as_deref() != Some("ACTIVE") {
+            return Err(ApiError::unauthorized());
+        }
+        let ticket = self
+            .authorization
+            .inspect_view(subject.tenant, proof.revision, proof.profile)
+            .ok_or_else(|| broken("authorization is converging"))?;
+        if !proof.api_access {
+            return Err(ApiError::forbidden("API access required"));
+        }
+        Ok(ticket)
+    }
+
+    fn still_holds(&self, subject: &Subject, ticket: &ViewTicket) -> Result<(), ApiError> {
+        if self.authorization.view_ticket_holds(subject.tenant, ticket) {
+            Ok(())
+        } else {
+            Err(broken("authorization changed during the read"))
+        }
+    }
+
+    /// `GET /api/ui-views/{name}/render`'s whole read.
+    pub async fn render(&self, subject: &Subject, name: &str, deadline: Instant) -> Result<Rendered, ApiError> {
+        let (mut tx, observation) = self.open(subject, deadline).await?;
+        let proof = prove(&mut tx, subject, name, observation.granted, AUTHOR).await?;
+        let ticket = self.check(subject, &proof)?;
+        let Some(header) = proof.visible(observation.granted) else {
+            return Err(not_found());
+        };
+        let bounds = effective(&observation.ceilings, &proof.requests).map_err(|e| broken(&e))?;
+        let max_bytes = i64::try_from(bounds.limits.max_bytes).map_err(|_| broken("limit range"))?;
+        let row = sqlx::query(DEFINITION)
+            .bind(subject.tenant.as_uuid())
+            .bind(header.id)
+            .bind(max_bytes)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(|e| ApiError::busy(&e))?
+            .ok_or_else(|| broken("the view row left under the fence"))?;
+        let read = |e: sqlx::Error| ApiError::busy(&e);
+        let same = row.try_get::<bool, _>("active").map_err(read)? == header.active
+            && row.try_get::<bool, _>("published").map_err(read)? == header.published
+            && row.try_get::<String, _>("area").map_err(read)? == header.area
+            && row.try_get::<Option<String>, _>("required_permission").map_err(read)? == header.required_permission;
+        if !same {
+            return Err(broken("the view header moved under the fence"));
+        }
+        if row.try_get::<bool, _>("over").map_err(read)? {
+            return Err(broken("the stored definition is over the limit"));
+        }
+        let definition: Value = row.try_get("definition").map_err(read)?;
+        let hash = sha256_hex(to_canonical_string(&definition).as_bytes());
+        let body = render_document(subject, name, header, &definition, &hash, &proof, &observation, &bounds);
+        self.still_holds(subject, &ticket)?;
+        tx.commit().await.map_err(|e| ApiError::busy(&e))?;
+        self.still_holds(subject, &ticket)?;
+        Ok(Rendered { body })
+    }
+
+    /// The same admission without the definition: a watch and the manifest's view targets.
+    pub async fn admit(&self, subject: &Subject, name: &str, deadline: Instant) -> Result<WatchAdmission, ApiError> {
+        let (mut tx, observation) = self.open(subject, deadline).await?;
+        let proof = prove(&mut tx, subject, name, observation.granted, AUTHOR).await?;
+        let ticket = self.check(subject, &proof)?;
+        let Some(header) = proof.visible(observation.granted) else {
+            return Err(not_found());
+        };
+        let admission = WatchAdmission {
+            view: header.id,
+            setup: area_of(&header.area) == Area::Setup,
+        };
+        self.still_holds(subject, &ticket)?;
+        tx.commit().await.map_err(|e| ApiError::busy(&e))?;
+        Ok(admission)
+    }
+
+    /// `POST /api/ui-view-validations`: a save's checks, nothing written.
+    pub async fn validate(
+        &self,
+        subject: &Subject,
+        registry: &SystemCollectionRegistry,
+        definition: &Value,
+        published: bool,
+        area: Area,
+        deadline: Instant,
+    ) -> Result<Report, ApiError> {
+        let (mut tx, observation) = self.open(subject, deadline).await?;
+        let proof = prove(&mut tx, subject, "", observation.granted, AUTHOR).await?;
+        let ticket = self.check(subject, &proof)?;
+        if !proof.extra_held {
+            return Err(ApiError::forbidden("Validating a view needs CUSTOMIZE_APPLICATION"));
+        }
+        let bounds = effective(&observation.ceilings, &proof.requests).map_err(|e| broken(&e))?;
+        if to_canonical_string(definition).len() as u64 > bounds.limits.max_bytes {
+            return Err(too_large());
+        }
+        let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds)
+            .await
+            .map_err(ApiError::from)?;
+        let report = core_views::validate(&Input {
+            definition,
+            published,
+            area,
+            catalog: &catalog,
+            limits: bounds.limits,
+        });
+        self.still_holds(subject, &ticket)?;
+        tx.commit().await.map_err(|e| ApiError::busy(&e))?;
+        Ok(report)
+    }
+
+    /// The writable session of `ui-views` and `setting-values`: the same fences with metadata
+    /// exclusive, then the same proof, and the ceilings as the write's evidence.
+    pub(crate) async fn begin_write(
+        &self,
+        subject: &Subject,
+    ) -> Result<(TenantTx<'_>, ViewCeilings, core_model::AuthorizationVersion, bool), ApiError> {
+        let deadline = Instant::now() + BUDGET * 3;
+        let mut preparing = self
+            .write
+            .begin_with_export_guards(
+                &subject.scope,
+                &[ExportWriteTarget::existing(
+                    subject.scope.clone(),
+                    ExportGuardMode::RowExclusive,
+                )],
+                deadline,
+            )
+            .await
+            .map_err(|e| ApiError::busy(&e))?;
+        let row = sqlx::query(OBSERVE)
+            .bind(LIMIT_KEYS.to_vec())
+            .bind(subject.tenant.as_uuid())
+            .bind(subject.user)
+            .fetch_optional(preparing.conn())
+            .await
+            .map_err(|e| ApiError::busy(&e))?;
+        let observation = observation(row)?;
+        let mut tx = preparing.narrow().await.map_err(|e| ApiError::busy(&e))?;
+        let proof = prove(&mut tx, subject, "", observation.granted, AUTHOR).await?;
+        let ticket = self.check(subject, &proof)?;
+        Ok((tx, observation.ceilings, ticket.version(), observation.granted))
+    }
+}
+
+fn observation(row: Option<sqlx::postgres::PgRow>) -> Result<Observation, ApiError> {
+    let row = row.ok_or_else(|| broken("the global head is missing"))?;
+    let read = |e: sqlx::Error| ApiError::busy(&e);
+    let definitions: Value = row.try_get("definitions").map_err(read)?;
+    Ok(Observation {
+        head: Head {
+            incarnation: row.try_get("incarnation").map_err(read)?,
+            revision: row.try_get("revision").map_err(read)?,
+            schema_epoch: row.try_get("schema_epoch").map_err(read)?,
+        },
+        ceilings: ceilings(&definitions).map_err(|e| broken(&e))?,
+        granted: row.try_get("granted").map_err(read)?,
+    })
+}
+
+fn too_large() -> ApiError {
+    ApiError::at(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "VIEW_TOO_LARGE",
+        "The definition is over the limit",
+        "/data/attributes/definition",
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_document(
+    subject: &Subject,
+    name: &str,
+    header: &Header,
+    definition: &Value,
+    hash: &str,
+    proof: &Proof,
+    observation: &Observation,
+    bounds: &Effective,
+) -> Value {
+    let limits = &bounds.limits;
+    let area = area_name(area_of(&header.area));
+    json!({
+        "data": {
+            "type": VIEW_RENDERS,
+            "id": name,
+            "attributes": {
+                "contractVersion": 1,
+                "viewVersion": header.version,
+                "area": area,
+                "contentHash": hash,
+                "definition": definition,
+            },
+            "meta": {
+                "viewStamp": {
+                    "viewId": header.id,
+                    "viewVersion": header.version,
+                    "tenantId": subject.tenant.as_uuid(),
+                    "subjectId": subject.user,
+                    "tenantIncarnation": proof.incarnation,
+                    "globalIncarnation": observation.head.incarnation,
+                    "authzRevision": proof.revision.to_string(),
+                    "catalogGeneration": proof.catalog.to_string(),
+                    "limitGeneration": proof.limit.to_string(),
+                    "globalGeneration": observation.head.revision.to_string(),
+                    "schemaEpoch": observation.head.schema_epoch,
+                },
+                "effectiveLimits": {
+                    "maxBytes": limits.max_bytes,
+                    "maxNodes": limits.max_nodes,
+                    "maxDepth": limits.max_depth,
+                    "maxSources": limits.max_sources,
+                    "maxActions": limits.max_actions,
+                    "maxSourceConcurrency": limits.max_source_concurrency,
+                    "maxSourcePageSize": limits.max_source_page_size,
+                    "maxBindingSegments": limits.max_binding_segments,
+                    "sourceTimeoutMs": limits.source_timeout_ms,
+                    "maxActionsPerEvent": limits.max_actions_per_event,
+                },
+            },
+        },
+    })
+}
+
+/// The tenant's catalog and routes, read on the caller's transaction.
+struct TenantCatalog<'a> {
+    components: BTreeMap<String, Descriptor>,
+    routes: BTreeSet<String>,
+    registry: &'a SystemCollectionRegistry,
+}
+
+impl<'a> TenantCatalog<'a> {
+    async fn load(
+        tx: &mut Tx<'_, '_>,
+        registry: &'a SystemCollectionRegistry,
+        bounds: &Effective,
+    ) -> Result<Self, WriteError> {
+        let tenant = tx
+            .tenant()
+            .ok_or_else(|| WriteError::Internal("a view catalog read needs a tenant".into()))?;
+        // One over the bound, so a catalog over it is seen, not truncated.
+        let most = i64::try_from(bounds.catalog_components.saturating_add(1)).unwrap_or(i64::MAX);
+        let query = sqlx::query_scalar::<_, Value>(COMPONENTS)
+            .bind(tenant.as_uuid())
+            .bind(most);
+        let rows = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+        let bytes: u64 = rows.iter().map(|row| to_canonical_string(row).len() as u64).sum();
+        if rows.len() as u64 > bounds.catalog_components || bytes > bounds.catalog_bytes {
+            return Err(WriteError::Unavailable {
+                code: "VIEW_CATALOG_UNAVAILABLE",
+                detail: "The component catalog is over its limit".to_owned(),
+                retry_after_secs: 5,
+            });
+        }
+        let components = rows
+            .iter()
+            .filter_map(Descriptor::from_record)
+            .map(|descriptor| (descriptor.key.clone(), descriptor))
+            .collect();
+        let query = sqlx::query_scalar::<_, String>(ROUTES).bind(tenant.as_uuid());
+        let routes = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+        Ok(Self {
+            components,
+            routes: routes.into_iter().collect(),
+            registry,
+        })
+    }
+}
+
+impl Catalog for TenantCatalog<'_> {
+    fn component(&self, key: &str) -> Option<&Descriptor> {
+        self.components.get(key)
+    }
+
+    fn route(&self, name: &str) -> bool {
+        self.routes.contains(name)
+    }
+
+    /// No adapter is installed in this slice (spec p2/29 → Adapter capabilities).
+    fn adapter(&self, _adapter: &str, _operation: &str) -> bool {
+        false
+    }
+
+    fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
+        let collection = self.registry.get(collection)?;
+        CollectionFormulas::logical_schema(collection)
+            .get(field)
+            .map(|field| field.value_type)
+    }
+}
+
+/// `definition`'s diagnostics as the write's refusal.
+fn refusal(report: &Report) -> Vec<FieldError> {
+    report
+        .diagnostics
+        .iter()
+        .filter(|item| item.severity == Severity::Error)
+        .map(|item| {
+            let mut meta = Map::new();
+            meta.insert("diagnostic".to_owned(), json!(item.code));
+            FieldError::new(
+                &format!("definition{}", item.pointer),
+                "VIEW_INVALID",
+                item.message.clone(),
+            )
+            .with_meta(meta)
+        })
+        .collect()
+}
+
+/// The ceilings of a write: its proof, or the owning platform transaction's fixed read.
+async fn write_ceilings(context: &HookContext<'_>, tx: &mut Tx<'_, '_>) -> Result<ViewCeilings, WriteError> {
+    if let Some(ceilings) = context.user_authorization.and_then(|evidence| evidence.view_ceilings()) {
+        return Ok(ceilings.clone());
+    }
+    let Tx::PlatformFor(platform, _) = tx else {
+        return Err(WriteError::Internal("a view write without its proof".into()));
+    };
+    let row = sqlx::query(OBSERVE)
+        .bind(LIMIT_KEYS.to_vec())
+        .bind(Uuid::nil())
+        .bind(Uuid::nil())
+        .fetch_optional(platform.conn())
+        .await?;
+    let observation = observation(row).map_err(|e| WriteError::Internal(e.code().to_owned()))?;
+    Ok(observation.ceilings)
+}
+
+/// The tenant's requests, on the write's own transaction.
+async fn requests(tx: &mut Tx<'_, '_>) -> Result<Value, WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("a view write needs a tenant".into()))?;
+    let query = sqlx::query_scalar::<_, Value>(
+        "SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) FROM setting_value \
+         WHERE tenant_id = $1 AND scope = 'tenant' AND key = ANY($2)",
+    )
+    .bind(tenant.as_uuid())
+    .bind(LIMIT_KEYS.to_vec());
+    on_conn!(tx, |conn| query.fetch_one(conn).await).map_err(WriteError::Database)
+}
+
+/// `ui-views`: a save runs the validator, under the fences the gate already holds.
+#[derive(Debug, Default)]
+pub struct ViewDefinition;
+
+impl ValidatorHook for ViewDefinition {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let ceilings = write_ceilings(&context, tx).await?;
+            let bounds = effective(&ceilings, &requests(tx).await?).map_err(WriteError::Internal)?;
+            let null = Value::Null;
+            let definition = after.get("definition").unwrap_or(&null);
+            if to_canonical_string(definition).len() as u64 > bounds.limits.max_bytes {
+                return Err(WriteError::View {
+                    status: 413,
+                    errors: vec![FieldError::new(
+                        "definition",
+                        "VIEW_TOO_LARGE",
+                        "The definition is over the limit",
+                    )],
+                });
+            }
+            let catalog = TenantCatalog::load(tx, context.registry, &bounds).await?;
+            let published = after.get("published").and_then(Value::as_bool).unwrap_or(false);
+            let area = area_of(after.get("area").and_then(Value::as_str).unwrap_or("app"));
+            let report = core_views::validate(&Input {
+                definition,
+                published,
+                area,
+                catalog: &catalog,
+                limits: bounds.limits,
+            });
+            if report.valid() {
+                return Ok(Vec::new());
+            }
+            Err(WriteError::View {
+                status: 422,
+                errors: refusal(&report),
+            })
+        }
+        .boxed()
+    }
+}
+
+/// `setting-values`: a tenant request above the ceiling is refused when the write holds the
+/// proof. The settings service's own write has none: its value is clamped at every read.
+#[derive(Debug, Default)]
+pub struct LimitRequest;
+
+impl ValidatorHook for LimitRequest {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let Some(key) = after.get("key").and_then(Value::as_str) else {
+                return Ok(Vec::new());
+            };
+            let ceiling = context
+                .user_authorization
+                .and_then(|evidence| evidence.view_ceilings())
+                .and_then(|ceilings| ceilings.get(key));
+            let (Some(ceiling), Some(value)) = (ceiling, after.get("value").and_then(Value::as_u64)) else {
+                return Ok(Vec::new());
+            };
+            if value > *ceiling {
+                return Ok(vec![FieldError::new(
+                    "value",
+                    "VALIDATION_FAILED",
+                    format!("The platform allows at most {ceiling}"),
+                )]);
+            }
+            Ok(Vec::new())
+        }
+        .boxed()
+    }
+}
+
+/// This module's hooks.
+pub fn hooks(builder: HooksBuilder) -> HooksBuilder {
+    builder
+        .validator(UI_VIEWS, "view-definition", Arc::new(ViewDefinition))
+        .validator("setting-values", "view-limit-request", Arc::new(LimitRequest))
+}
+
+/// The two routes admit no query parameter.
+pub(crate) const NONE: Policy = Policy::NONE;
+
+fn no_store(mut response: Response, value: &'static str) -> Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+    response
+}
+
+fn subject(caller: &crate::caller::Caller, slug: String) -> Subject {
+    Subject {
+        tenant: caller.tenant.id,
+        scope: caller.tenant.scope(),
+        slug,
+        user: caller.principal.user_id,
+    }
+}
+
+/// Drops every route whose static `view` target the caller is not admitted to, by the render's
+/// own admission (annex §2): a denied target must not leak its ref or title.
+pub(crate) async fn filter_manifest_targets(
+    views: Option<&Views>,
+    caller: &crate::caller::Caller,
+    slug: &str,
+    rows: Vec<Record>,
+) -> Result<Vec<Record>, ApiError> {
+    let view_of = |row: &Record| {
+        let target = row.get("target")?;
+        (target.get("kind")?.as_str()? == "view")
+            .then(|| target.get("ref")?.as_str().map(str::to_owned))
+            .flatten()
+    };
+    if !rows.iter().any(|row| view_of(row).is_some()) {
+        return Ok(rows);
+    }
+    let views = views.ok_or_else(|| broken("not wired"))?;
+    let subject = Subject {
+        tenant: caller.tenant.id,
+        scope: caller.tenant.scope(),
+        slug: slug.to_owned(),
+        user: caller.principal.user_id,
+    };
+    let deadline = Instant::now() + BUDGET;
+    let mut kept = Vec::with_capacity(rows.len());
+    for row in rows {
+        match view_of(&row) {
+            None => kept.push(row),
+            Some(name) => match views.admit(&subject, &name, deadline).await {
+                Ok(_) => kept.push(row),
+                Err(error) if error.code() == "VIEW_NOT_FOUND" => {}
+                Err(error) => return Err(error),
+            },
+        }
+    }
+    Ok(kept)
+}
+
+/// `GET /{slug}/api/ui-views/{name}/render`.
+pub(crate) async fn render(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((slug, name)): Path<(String, String)>,
+) -> Response {
+    let answer = render_view(&state, &head, slug, &name).await;
+    no_store(
+        answer.unwrap_or_else(|error| error.into_response()),
+        "private, no-store",
+    )
+}
+
+async fn render_view(state: &AuthzState, head: &RequestHead, slug: String, name: &str) -> Result<Response, ApiError> {
+    let deadline = Instant::now() + BUDGET;
+    let caller = state.auth.signed_in(head).await?;
+    let views = state.views.as_ref().ok_or_else(|| broken("not wired"))?;
+    let rendered = views.render(&subject(&caller, slug), name, deadline).await?;
+    Ok(document(StatusCode::OK, rendered.body))
+}
+
+/// `POST /{slug}/api/ui-view-validations`.
+pub(crate) async fn validate(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    body: axum::body::Bytes,
+) -> Result<Response, ApiError> {
+    let deadline = Instant::now() + BUDGET;
+    let caller = state.auth.signed_in(&head).await?;
+    let views = state.views.as_ref().ok_or_else(|| broken("not wired"))?;
+    let request: Value = serde_json::from_slice(&body).map_err(|_| ApiError::invalid("The body is not JSON"))?;
+    let data = &request["data"];
+    if data["type"] != json!(VIEW_VALIDATIONS) {
+        return Err(ApiError::invalid("The resource type must be view-validations"));
+    }
+    let attributes = &data["attributes"];
+    let Some(definition) = attributes.get("definition") else {
+        return Err(ApiError::at(
+            StatusCode::BAD_REQUEST,
+            "INVALID_REQUEST",
+            "A definition is required",
+            "/data/attributes/definition",
+        ));
+    };
+    let published = attributes.get("published").and_then(Value::as_bool).unwrap_or(false);
+    let area = area_of(attributes.get("area").and_then(Value::as_str).unwrap_or("app"));
+    let report = views
+        .validate(
+            &subject(&caller, slug),
+            state.pipeline.registry(),
+            definition,
+            published,
+            area,
+            deadline,
+        )
+        .await?;
+    let diagnostics: Vec<Value> = report
+        .diagnostics
+        .iter()
+        .map(|item| {
+            json!({
+                "severity": if item.severity == Severity::Error { "error" } else { "warning" },
+                "code": item.code,
+                "pointer": item.pointer,
+                "message": item.message,
+            })
+        })
+        .collect();
+    let body = json!({"data": {
+        "type": VIEW_VALIDATIONS,
+        "id": Uuid::now_v7(),
+        "attributes": {"valid": report.valid(), "diagnostics": diagnostics},
+    }});
+    Ok(no_store(document(StatusCode::CREATED, body), "no-store"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn definitions(default: u64, platform: Value) -> Value {
+        Value::Array(
+            LIMIT_KEYS
+                .iter()
+                .map(|key| {
+                    json!({"key": key, "schema": {"maximum": 1000}, "default": default, "exposure": "admin",
+                           "owner": "core", "allowedScopes": ["platform", "tenant"], "platform": platform})
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn effective_is_the_lower_of_request_and_ceiling_and_no_key_widens() {
+        let rows = ceilings(&definitions(500, json!(100))).unwrap();
+        assert_eq!(rows["ui.views.max-nodes"], 100);
+        let lowered = effective(&rows, &json!({"ui.views.max-nodes": 7})).unwrap();
+        assert_eq!(lowered.limits.max_nodes, 7);
+        let clamped = effective(&rows, &json!({"ui.views.max-nodes": 900})).unwrap();
+        assert_eq!(
+            clamped.limits.max_nodes, 100,
+            "a later platform lowering clamps an old request"
+        );
+        assert!(effective(&rows, &json!({"ui.views.max-nodes": "7"})).is_err());
+        assert!(effective(&rows, &json!({"ui.views.max-nodes": 0})).is_err());
+    }
+
+    #[test]
+    fn a_definition_off_the_fixed_shape_breaks_the_proof() {
+        let mut rows = definitions(500, Value::Null);
+        assert!(ceilings(&rows).is_ok());
+        rows[3]["exposure"] = json!("client");
+        assert!(ceilings(&rows).is_err());
+        let mut rows = definitions(500, json!(2000));
+        assert!(ceilings(&rows).is_err(), "over its own schema maximum");
+        rows.as_array_mut().unwrap().truncate(11);
+        assert!(ceilings(&definitions(500, Value::Null)).is_ok());
+        assert!(ceilings(&rows).is_err(), "a missing key cannot turn a bound off");
+    }
+
+    #[test]
+    fn any_stored_area_but_app_reads_as_setup() {
+        assert_eq!(area_of("app"), Area::App);
+        for stored in ["setup", "APP", "", "other"] {
+            assert_eq!(area_of(stored), Area::Setup);
+        }
+    }
+}

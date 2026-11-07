@@ -68,6 +68,7 @@ profiles delete-guard reference-guard
 profiles delete-guard built-in-profiles
 profiles delete-guard grants-follow-their-target
 setting-values validator setting-value-checks
+setting-values validator view-limit-request
 setting-values validator reference-guard
 setting-values delete-guard reference-guard
 tenants normalize edition-code
@@ -77,6 +78,9 @@ ui-routes validator reference-guard
 ui-routes delete-guard reference-guard
 ui-setup-categories validator reference-guard
 ui-setup-categories delete-guard reference-guard
+ui-views validator view-definition
+ui-views validator reference-guard
+ui-views delete-guard reference-guard
 users access grant-holders
 users normalize login-names
 users defaults default-locale-and-timezone

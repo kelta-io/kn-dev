@@ -54,7 +54,8 @@ fn phase1_types_snapshot() {
             "profiles",
             "setting-values",
             "ui-routes",
-            "ui-setup-categories"
+            "ui-setup-categories",
+            "ui-views"
         ]
     );
     for (name, schema) in &types {

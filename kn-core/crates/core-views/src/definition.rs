@@ -1,0 +1,725 @@
+//! The walk over a definition.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Map, Value};
+
+use crate::binding::{self, Position, is_binding};
+use crate::catalog::{Catalog, Descriptor};
+use crate::value::check;
+use crate::{Limits, Report, Severity, child, forbidden, graph, is_name, state};
+
+const INVALID: &str = "VIEW_INVALID";
+
+/// `ui-views.area`. Any stored value but exactly `app` reads as [`Area::Setup`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Area {
+    /// The end-user app.
+    App,
+    /// The setup area (spec p2/41).
+    Setup,
+}
+
+/// What [`validate`] checks.
+pub struct Input<'a> {
+    /// The definition, any JSON.
+    pub definition: &'a Value,
+    /// Check as publishing would: references must resolve.
+    pub published: bool,
+    /// The view's area.
+    pub area: Area,
+    /// The catalog and the tenant's routes.
+    pub catalog: &'a dyn Catalog,
+    /// The effective limits.
+    pub limits: Limits,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SourceFacts<'a> {
+    pub(crate) control: bool,
+    pub(crate) collection: &'a str,
+}
+
+/// The walk's state.
+pub(crate) struct Walk<'a> {
+    pub(crate) input: &'a Input<'a>,
+    pub(crate) report: Report,
+    pub(crate) state: BTreeMap<&'a str, &'a Value>,
+    pub(crate) sources: BTreeMap<&'a str, SourceFacts<'a>>,
+    pub(crate) edges: Vec<(String, String)>,
+    actions: BTreeSet<&'a str>,
+    ids: BTreeSet<String>,
+    nodes: u64,
+}
+
+impl Walk<'_> {
+    /// A cross-reference that does not resolve: a warning on a draft, an error on publish.
+    pub(crate) fn reference(&mut self, code: &'static str, pointer: &str, message: &str) {
+        let severity = if self.input.published {
+            Severity::Error
+        } else {
+            Severity::Warning
+        };
+        self.report.push(severity, code, pointer, message);
+    }
+}
+
+/// Runs every check of spec p2/29 R5 and R6 over `input`.
+pub fn validate(input: &Input<'_>) -> Report {
+    let mut report = Report::default();
+    let Some(root) = input.definition.as_object() else {
+        report.error(INVALID, "", "A definition is an object");
+        return report;
+    };
+    if root.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+        report.error(
+            "VIEW_CONTRACT_UNSUPPORTED",
+            "/schemaVersion",
+            "This contract version is not supported",
+        );
+        return report;
+    }
+    let mut walk = Walk {
+        input,
+        report,
+        state: BTreeMap::new(),
+        sources: BTreeMap::new(),
+        edges: Vec::new(),
+        actions: BTreeSet::new(),
+        ids: BTreeSet::new(),
+        nodes: 0,
+    };
+    for name in root.keys() {
+        if !matches!(
+            name.as_str(),
+            "schemaVersion" | "state" | "sources" | "actions" | "nodes"
+        ) {
+            walk.report
+                .error(INVALID, child("", name), "This member is not part of a definition");
+        }
+    }
+    let empty = Map::new();
+    let section = |name: &str, walk: &mut Walk<'_>| match root.get(name) {
+        Some(Value::Object(members)) => Some(members),
+        _ => {
+            walk.report
+                .error(INVALID, child("", name), "This section must be an object");
+            None
+        }
+    };
+    let state_map = section("state", &mut walk).unwrap_or(&empty);
+    let source_map = section("sources", &mut walk).unwrap_or(&empty);
+    let action_map = section("actions", &mut walk).unwrap_or(&empty);
+
+    declare_state(state_map, &mut walk);
+    declare_sources(source_map, &mut walk);
+    walk.actions = action_map.keys().map(String::as_str).collect();
+    for (name, source) in source_map {
+        check_source(name, source, &mut walk);
+    }
+    if graph::has_cycle(&walk.edges) {
+        walk.report.error(
+            "VIEW_SOURCE_CYCLE",
+            "/sources",
+            "Sources may not depend on each other in a cycle",
+        );
+    }
+    match root.get("nodes") {
+        Some(Value::Array(nodes)) => {
+            for (index, node) in nodes.iter().enumerate() {
+                check_node(node, &format!("/nodes/{index}"), 1, &mut walk);
+            }
+        }
+        _ => walk.report.error(INVALID, "/nodes", "Nodes must be a list"),
+    }
+    if walk.nodes > input.limits.max_nodes {
+        walk.report
+            .error("VIEW_LIMIT_EXCEEDED", "/nodes", "The view has too many nodes");
+    }
+    // After the nodes: a dialog or a form action names a node id.
+    if action_map.len() as u64 > input.limits.max_actions {
+        walk.report
+            .error("VIEW_LIMIT_EXCEEDED", "/actions", "The view has too many actions");
+    }
+    for (name, action) in action_map {
+        check_action(name, action, &mut walk);
+    }
+    walk.report
+}
+
+fn declare_state<'a>(entries: &'a Map<String, Value>, walk: &mut Walk<'a>) {
+    let depth = walk.input.limits.max_depth;
+    for (name, entry) in entries {
+        let at = child("/state", name);
+        if !is_name(name) {
+            walk.report
+                .error("VIEW_STATE_SCHEMA", at, "This state name is not allowed");
+            continue;
+        }
+        let shaped = entry
+            .as_object()
+            .filter(|members| members.len() == 2 && members.contains_key("schema") && members.contains_key("default"));
+        let Some(members) = shaped else {
+            walk.report.error(
+                "VIEW_STATE_SCHEMA",
+                at,
+                "A state entry is exactly a schema and a default",
+            );
+            continue;
+        };
+        let before = walk.report.diagnostics.len();
+        state::schema(&members["schema"], &child(&at, "schema"), 1, depth, &mut walk.report);
+        walk.state.insert(name, &members["schema"]);
+        if walk.report.diagnostics.len() == before {
+            for mismatch in state::mismatches(&members["schema"], &members["default"], &child(&at, "default")) {
+                walk.report
+                    .error("VIEW_STATE_DEFAULT", mismatch.pointer, mismatch.message);
+            }
+        }
+    }
+}
+
+fn declare_sources<'a>(sources: &'a Map<String, Value>, walk: &mut Walk<'a>) {
+    if sources.len() as u64 > walk.input.limits.max_sources {
+        walk.report
+            .error("VIEW_LIMIT_EXCEEDED", "/sources", "The view has too many sources");
+    }
+    for (name, source) in sources {
+        if !is_name(name) {
+            walk.report.error(
+                "VIEW_SOURCE_INVALID",
+                child("/sources", name),
+                "This source name is not allowed",
+            );
+            continue;
+        }
+        walk.sources.insert(
+            name,
+            SourceFacts {
+                control: source.get("activation").and_then(Value::as_str) == Some("control"),
+                collection: source.get("collection").and_then(Value::as_str).unwrap_or_default(),
+            },
+        );
+    }
+}
+
+fn check_source(name: &str, source: &Value, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_INVALID";
+    let at = child("/sources", name);
+    let Some(members) = source.as_object() else {
+        walk.report.error(CODE, at, "A source is an object");
+        return;
+    };
+    let kind = members.get("kind").and_then(Value::as_str);
+    if !matches!(kind, Some("query" | "record")) {
+        walk.report
+            .error(CODE, child(&at, "kind"), "A source reads records: kind query or record");
+        return;
+    }
+    let allowed: &[&str] = if kind == Some("query") {
+        &[
+            "kind",
+            "collection",
+            "select",
+            "filter",
+            "sort",
+            "pageSize",
+            "activation",
+        ]
+    } else {
+        &["kind", "collection", "id", "select", "activation"]
+    };
+    for member in members.keys() {
+        if !allowed.contains(&member.as_str()) {
+            walk.report
+                .error(CODE, child(&at, member), "This member is not part of a source");
+        }
+    }
+    let field = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .is_some_and(|name| !name.is_empty() && !forbidden(name))
+    };
+    if !field(members.get("collection")) {
+        walk.report
+            .error(CODE, child(&at, "collection"), "A source names a collection");
+    }
+    let select = members.get("select").and_then(Value::as_array);
+    if !select.is_some_and(|list| list.iter().all(|item| field(Some(item)))) {
+        walk.report
+            .error(CODE, child(&at, "select"), "A source selects field names");
+    }
+    if !matches!(
+        members.get("activation").and_then(Value::as_str),
+        None | Some("consumer" | "control")
+    ) || members.get("activation").is_some_and(|value| !value.is_string())
+    {
+        walk.report
+            .error(CODE, child(&at, "activation"), "Activation is consumer or control");
+    }
+    if kind == Some("record") {
+        match members.get("id") {
+            Some(Value::String(text)) if !text.is_empty() => {}
+            Some(value) if is_binding(value) => {
+                binding::check(value, &child(&at, "id"), Position::Source(name), walk);
+            }
+            _ => walk.report.error(CODE, child(&at, "id"), "A record source needs an id"),
+        }
+        return;
+    }
+    let size = members.get("pageSize").and_then(Value::as_u64);
+    match size {
+        Some(size) if (1..=1000).contains(&size) => {
+            if size > walk.input.limits.max_source_page_size {
+                walk.report.error(
+                    "VIEW_LIMIT_EXCEEDED",
+                    child(&at, "pageSize"),
+                    "The page size is over the limit",
+                );
+            }
+        }
+        _ => walk
+            .report
+            .error(CODE, child(&at, "pageSize"), "A query needs a bounded page size"),
+    }
+    if let Some(filter) = members.get("filter") {
+        check_filter(name, filter, &child(&at, "filter"), walk);
+    }
+    if let Some(sort) = members.get("sort")
+        && !sort.as_array().is_some_and(|list| {
+            list.len() <= 8
+                && list.iter().all(|item| {
+                    item.as_str().is_some_and(|text| {
+                        !text.trim_start_matches('-').is_empty() && !forbidden(text.trim_start_matches('-'))
+                    })
+                })
+        })
+    {
+        walk.report
+            .error(CODE, child(&at, "sort"), "Sort is a short list of field names");
+    }
+}
+
+fn check_filter(owner: &str, filter: &Value, at: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_SOURCE_INVALID";
+    let Some(fields) = filter.as_object() else {
+        walk.report.error(CODE, at, "A filter maps fields to operators");
+        return;
+    };
+    for (field, operators) in fields {
+        let field_at = child(at, field);
+        if forbidden(field) {
+            walk.report.error(CODE, field_at, "This member name is not allowed");
+            continue;
+        }
+        let Some(operators) = operators.as_object().filter(|map| !map.is_empty()) else {
+            walk.report
+                .error(CODE, field_at, "A filter field maps operators to values");
+            continue;
+        };
+        for (operator, value) in operators {
+            let operator_at = child(&field_at, operator);
+            if is_binding(value) {
+                binding::check(value, &operator_at, Position::Source(owner), walk);
+            } else if value.is_object() || value.is_array() {
+                walk.report
+                    .error(CODE, operator_at, "A filter value is a literal or a binding");
+            }
+        }
+    }
+}
+
+fn check_node(node: &Value, at: &str, depth: u64, walk: &mut Walk<'_>) {
+    walk.nodes += 1;
+    if depth > walk.input.limits.max_depth {
+        walk.report
+            .error("VIEW_LIMIT_EXCEEDED", at, "The tree is nested too deeply");
+        return;
+    }
+    let Some(members) = node.as_object() else {
+        walk.report.error(INVALID, at, "A node is an object");
+        return;
+    };
+    let id = members.get("id").and_then(Value::as_str).unwrap_or_default();
+    let shaped = id.len() <= 64
+        && id.starts_with(|c: char| c.is_ascii_alphabetic())
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !shaped {
+        walk.report.error(INVALID, child(at, "id"), "A node id is a short name");
+    } else if !walk.ids.insert(id.to_owned()) {
+        walk.report.error(
+            "VIEW_NODE_DUPLICATE",
+            child(at, "id"),
+            "Node ids are unique across the view",
+        );
+    }
+    if let Some(visible) = members.get("visible")
+        && !visible.is_boolean()
+    {
+        if is_binding(visible) {
+            binding::check(visible, &child(at, "visible"), Position::Visible, walk);
+        } else {
+            walk.report.error(
+                "VIEW_BINDING_UNKNOWN",
+                child(at, "visible"),
+                "Visibility is a boolean or a binding",
+            );
+        }
+    }
+    match members.get("kind").and_then(Value::as_str) {
+        Some("text") => check_text(members, at, walk),
+        Some("component") => check_component(members, at, depth, walk),
+        _ => walk
+            .report
+            .error(INVALID, child(at, "kind"), "A node's kind is component or text"),
+    }
+}
+
+fn check_text(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    for name in members.keys() {
+        if !matches!(name.as_str(), "kind" | "id" | "visible" | "value") {
+            walk.report
+                .error(INVALID, child(at, name), "This member is not part of a text node");
+        }
+    }
+    match members.get("value") {
+        Some(Value::String(_)) => {}
+        Some(value) if is_binding(value) => binding::check(value, &child(at, "value"), Position::Text, walk),
+        _ => walk
+            .report
+            .error(INVALID, child(at, "value"), "A text node holds text or a binding"),
+    }
+}
+
+fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mut Walk<'_>) {
+    for name in members.keys() {
+        if !matches!(
+            name.as_str(),
+            "kind" | "id" | "type" | "componentVersion" | "visible" | "props" | "slots" | "events"
+        ) {
+            walk.report
+                .error(INVALID, child(at, name), "This member is not part of a component node");
+        }
+    }
+    let key = members.get("type").and_then(Value::as_str).unwrap_or_default();
+    let descriptor = walk.input.catalog.component(key);
+    let Some(descriptor) = descriptor else {
+        walk.report.error(
+            "VIEW_COMPONENT_UNKNOWN",
+            child(at, "type"),
+            "The catalog has no such component",
+        );
+        return;
+    };
+    if !descriptor.placements.iter().any(|placement| placement == "view") {
+        walk.report.error(
+            "VIEW_COMPONENT_PLACEMENT",
+            child(at, "type"),
+            "This component cannot be a view node",
+        );
+    }
+    if walk.input.area == Area::App && descriptor.bundle.as_deref() == Some("setup") {
+        walk.report
+            .error("VIEW_SETUP_CODE", at, "A view of area app may not hold a setup block");
+    }
+    let major = |version: &str| version.split('.').next().map(str::to_owned);
+    let version = members
+        .get("componentVersion")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if version.is_empty() || major(version) != major(&descriptor.version) {
+        walk.report.error(
+            "VIEW_COMPONENT_VERSION",
+            child(at, "componentVersion"),
+            "The component's major differs",
+        );
+    }
+    check_props(descriptor, members.get("props"), &child(at, "props"), walk);
+    check_slots(descriptor, members.get("slots"), &child(at, "slots"), depth, walk);
+    check_events(descriptor, members.get("events"), &child(at, "events"), walk);
+}
+
+fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &mut Walk<'_>) {
+    let Some(props) = props.and_then(Value::as_object) else {
+        walk.report.error(INVALID, at, "Props must be an object");
+        return;
+    };
+    let schema = &descriptor.props_schema;
+    let known = schema.get("properties").and_then(Value::as_object);
+    if let Some(required) = schema.get("required").and_then(Value::as_array) {
+        for name in required.iter().filter_map(Value::as_str) {
+            if !props.contains_key(name) {
+                walk.report
+                    .error("VIEW_PROP_REQUIRED", child(at, name), "A required prop is missing");
+            }
+        }
+    }
+    for (name, value) in props {
+        let prop_at = child(at, name);
+        let Some(sub) = known.and_then(|known| known.get(name)) else {
+            walk.report
+                .error("VIEW_PROP_UNKNOWN", prop_at, "The component declares no such prop");
+            continue;
+        };
+        // Bindings are collected, then checked: the value walk holds no borrow of the report.
+        let mut bindings = Vec::new();
+        let mut mismatches = Vec::new();
+        check(
+            sub,
+            value,
+            &prop_at,
+            &mut |schema, value, pointer| {
+                if !is_binding(value) {
+                    return false;
+                }
+                bindings.push((schema.clone(), value.clone(), pointer.to_owned()));
+                true
+            },
+            &mut mismatches,
+        );
+        for mismatch in mismatches {
+            walk.report
+                .error("VIEW_PROP_INVALID", mismatch.pointer, mismatch.message);
+        }
+        for (schema, value, pointer) in bindings {
+            if schema.get("x-kn-bindable") != Some(&Value::Bool(true)) {
+                // An unknown tag is the stronger finding, and names the escape it is.
+                let tags = ["$route", "$message", "$state", "$source", "$formula"];
+                let known = value
+                    .as_object()
+                    .is_some_and(|map| map.keys().any(|key| tags.contains(&key.as_str())));
+                let code = if known {
+                    "VIEW_BINDING_POSITION"
+                } else {
+                    "VIEW_BINDING_UNKNOWN"
+                };
+                walk.report.error(code, pointer, "This prop takes a literal only");
+                continue;
+            }
+            let text = schema.get("type").and_then(Value::as_str) == Some("string");
+            let position = if text { Position::Text } else { Position::Value };
+            binding::check(&value, &pointer, position, walk);
+        }
+    }
+}
+
+fn check_slots(descriptor: &Descriptor, slots: Option<&Value>, at: &str, depth: u64, walk: &mut Walk<'_>) {
+    let Some(slots) = slots.and_then(Value::as_object) else {
+        walk.report.error(INVALID, at, "Slots must be an object");
+        return;
+    };
+    for (name, nodes) in slots {
+        let slot_at = child(at, name);
+        let Some(slot) = descriptor.slots.iter().find(|slot| &slot.name == name) else {
+            walk.report
+                .error("VIEW_SLOT_UNKNOWN", slot_at, "The component declares no such slot");
+            continue;
+        };
+        let Some(nodes) = nodes.as_array() else {
+            walk.report
+                .error("VIEW_SLOT_INVALID", slot_at, "A slot holds a list of nodes");
+            continue;
+        };
+        if !slot.multiple && nodes.len() > 1 {
+            walk.report
+                .error("VIEW_SLOT_INVALID", &*slot_at, "This slot holds one node");
+        }
+        for (index, node) in nodes.iter().enumerate() {
+            check_node(node, &format!("{slot_at}/{index}"), depth + 1, walk);
+        }
+    }
+}
+
+fn check_events(descriptor: &Descriptor, events: Option<&Value>, at: &str, walk: &mut Walk<'_>) {
+    let Some(events) = events.and_then(Value::as_object) else {
+        walk.report.error(INVALID, at, "Events must be an object");
+        return;
+    };
+    for (name, actions) in events {
+        let event_at = child(at, name);
+        if !descriptor.events.iter().any(|event| event == name) {
+            walk.report
+                .error("VIEW_EVENT_UNKNOWN", event_at, "The component declares no such event");
+            continue;
+        }
+        let Some(actions) = actions.as_array() else {
+            walk.report
+                .error("VIEW_ACTION_INVALID", event_at, "An event lists action names");
+            continue;
+        };
+        if actions.len() as u64 > walk.input.limits.max_actions_per_event {
+            walk.report
+                .error("VIEW_LIMIT_EXCEEDED", &*event_at, "The event runs too many actions");
+        }
+        for (index, action) in actions.iter().enumerate() {
+            if !action.as_str().is_some_and(|name| walk.actions.contains(name)) {
+                walk.reference(
+                    "VIEW_ACTION_UNRESOLVED",
+                    &format!("{event_at}/{index}"),
+                    "The action is not declared",
+                );
+            }
+        }
+    }
+}
+
+fn check_action(name: &str, action: &Value, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_ACTION_INVALID";
+    let at = child("/actions", name);
+    if !is_name(name) {
+        walk.report.error(CODE, at, "This action name is not allowed");
+        return;
+    }
+    let Some(members) = action.as_object() else {
+        walk.report.error(CODE, at, "An action is an object");
+        return;
+    };
+    let kind = members.get("kind").and_then(Value::as_str).unwrap_or_default();
+    let (allowed, required): (&[&str], &[&str]) = match kind {
+        "navigate" => (&["kind", "routeId", "params"], &["routeId"]),
+        "setState" => (&["kind", "name", "value"], &["name", "value"]),
+        "openDialog" | "closeDialog" | "submitForm" => (&["kind", "nodeId"], &["nodeId"]),
+        "toast" => (&["kind", "message", "severity"], &["message", "severity"]),
+        "invoke" => (&["kind", "adapter", "operation", "input"], &["adapter", "operation"]),
+        _ => {
+            walk.report
+                .error(CODE, child(&at, "kind"), "This action kind does not exist");
+            return;
+        }
+    };
+    for member in members.keys() {
+        if !allowed.contains(&member.as_str()) {
+            walk.report
+                .error(CODE, child(&at, member), "This member is not part of the action");
+        }
+    }
+    if required.iter().any(|member| !members.contains_key(*member)) {
+        walk.report.error(CODE, at, "The action is missing a required member");
+        return;
+    }
+    match kind {
+        "navigate" => navigate(members, &at, walk),
+        "setState" => set_state(members, &at, walk),
+        "toast" => toast(members, &at, walk),
+        "invoke" => invoke(members, &at, walk),
+        _ => {
+            if !members["nodeId"].as_str().is_some_and(|id| walk.ids.contains(id)) {
+                walk.reference(
+                    "VIEW_ACTION_UNRESOLVED",
+                    &child(&at, "nodeId"),
+                    "The node is not in this view",
+                );
+            }
+        }
+    }
+}
+
+fn navigate(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    let route = members["routeId"].as_str().unwrap_or_default();
+    if !walk.input.catalog.route(route) {
+        walk.reference(
+            "VIEW_ACTION_UNRESOLVED",
+            &child(at, "routeId"),
+            "The route does not exist",
+        );
+    }
+    let Some(params) = members.get("params") else { return };
+    let Some(params) = params.as_object() else {
+        walk.report
+            .error("VIEW_ACTION_INVALID", child(at, "params"), "Params map names to values");
+        return;
+    };
+    for (name, value) in params {
+        let param_at = format!("{}/{}", child(at, "params"), name);
+        if is_binding(value) {
+            binding::check(value, &param_at, Position::Value, walk);
+        } else if !value.is_string() {
+            walk.report.error(
+                "VIEW_ACTION_INVALID",
+                param_at,
+                "A route parameter is text or a binding",
+            );
+        }
+    }
+}
+
+fn set_state(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    let name = members["name"].as_str().unwrap_or_default();
+    let value = &members["value"];
+    let value_at = child(at, "value");
+    let Some(schema) = walk.state.get(name).copied() else {
+        walk.reference(
+            "VIEW_STATE_UNRESOLVED",
+            &child(at, "name"),
+            "The state entry is not declared",
+        );
+        return;
+    };
+    if is_binding(value) {
+        binding::check(value, &value_at, Position::Value, walk);
+        return;
+    }
+    for mismatch in state::mismatches(schema, value, &value_at) {
+        walk.report
+            .error("VIEW_STATE_ASSIGNMENT", mismatch.pointer, mismatch.message);
+    }
+}
+
+fn toast(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    if !matches!(
+        members["severity"].as_str(),
+        Some("info" | "success" | "warning" | "error")
+    ) {
+        walk.report.error(
+            "VIEW_ACTION_INVALID",
+            child(at, "severity"),
+            "This severity does not exist",
+        );
+    }
+    let message = &members["message"];
+    if is_binding(message) {
+        binding::check(message, &child(at, "message"), Position::Text, walk);
+    } else if !message.is_string() {
+        walk.report.error(
+            "VIEW_ACTION_INVALID",
+            child(at, "message"),
+            "A toast shows text or a binding",
+        );
+    }
+}
+
+fn invoke(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    let adapter = members["adapter"].as_str().unwrap_or_default();
+    if !matches!(adapter, "module" | "service" | "flow") {
+        walk.report.error(
+            "VIEW_ACTION_INVALID",
+            child(at, "adapter"),
+            "This adapter kind does not exist",
+        );
+        return;
+    }
+    let operation = members["operation"].as_str().unwrap_or_default();
+    if !walk.input.catalog.adapter(adapter, operation) {
+        walk.reference(
+            "VIEW_ADAPTER_UNAVAILABLE",
+            &child(at, "adapter"),
+            "That capability is not installed",
+        );
+    }
+    let Some(input) = members.get("input") else { return };
+    let Some(input) = input.as_object() else {
+        walk.report
+            .error("VIEW_ACTION_INVALID", child(at, "input"), "Input maps names to values");
+        return;
+    };
+    for (name, value) in input {
+        if is_binding(value) {
+            binding::check(
+                value,
+                &format!("{}/{}", child(at, "input"), name),
+                Position::Value,
+                walk,
+            );
+        }
+    }
+}

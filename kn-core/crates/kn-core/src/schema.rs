@@ -130,8 +130,10 @@ mod tests {
             "record_version",
             "setting_value",
             "tenant",
+            "ui_input_tenant_head",
             "ui_route",
             "ui_setup_category",
+            "ui_view",
         ]
         .iter()
         .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
@@ -242,8 +244,11 @@ mod tests {
             "setting_value",
             "tenant",
             "tier",
+            "ui_input_head",
+            "ui_input_tenant_head",
             "ui_route",
             "ui_setup_category",
+            "ui_view",
         ];
         let expected: Vec<(String, String)> = tables
             .iter()
@@ -357,6 +362,7 @@ mod tests {
             ("setting_definition".to_owned(), definitions),
             ("setting_platform_value".to_owned(), tier_values),
             ("tier".to_owned(), tiers),
+            ("ui_input_head".to_owned(), 1),
         ];
         let seeded: Vec<(String, i64)> = rows
             .iter()

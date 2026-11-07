@@ -510,6 +510,10 @@ impl Loader {
         tenant: TenantId,
         items: &mut Vec<Item>,
     ) -> Result<Vec<PendingReceipt>, WriteError> {
+        // A package writes UI inputs: this fence comes before the metadata guard (spec p2/29 §8).
+        if !tx.has_ui_input_guard() {
+            tx.ui_input_shared().await?;
+        }
         tx.security_metadata_exclusive(tenant).await?;
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(0x6b6e_5f61_646d_696e_i64)
@@ -1162,6 +1166,8 @@ impl Loader {
             };
             let mut tx = db.begin_platform(PLATFORM_CONTENT).await?;
             tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &[]).await?;
+            // Setting definitions are the global UI input G (spec p2/29 annex §3).
+            tx.ui_input_exclusive().await?;
             let mut resource_items = Vec::new();
             let result = self
                 .apply_resource(

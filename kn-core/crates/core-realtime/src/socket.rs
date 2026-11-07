@@ -108,6 +108,12 @@ impl SendQueue {
         }
     }
 
+    /// Everything queued, in order.
+    #[cfg(test)]
+    pub(crate) fn drain_for_test(&self) -> Vec<String> {
+        self.lock().messages.drain(..).map(|queued| queued.text).collect()
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

@@ -60,6 +60,15 @@ pub enum WriteError {
     /// `400`, one error object per problem (R10).
     #[error("{} validation error(s)", .0.len())]
     Validation(Vec<FieldError>),
+    /// A view save refused (spec p2/29): `413` `VIEW_TOO_LARGE` or `422` `VIEW_INVALID`, one
+    /// error object per diagnostic.
+    #[error("the view was refused")]
+    View {
+        /// The HTTP status.
+        status: u16,
+        /// The diagnostics.
+        errors: Vec<FieldError>,
+    },
     /// `404` `NOT_FOUND` (R18).
     #[error("not found")]
     NotFound,
@@ -124,6 +133,7 @@ impl WriteError {
         match self {
             WriteError::ReadOnly(_) | WriteError::Forbidden(_) => 403,
             WriteError::Validation(_) => 400,
+            WriteError::View { status, .. } => *status,
             WriteError::NotFound => 404,
             WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
             WriteError::Limited { .. } => 429,
@@ -153,6 +163,7 @@ impl WriteError {
             WriteError::ReadOnly(_) => "READ_ONLY_COLLECTION",
             WriteError::Forbidden(_) => "FORBIDDEN",
             WriteError::Validation(_) => "VALIDATION_FAILED",
+            WriteError::View { .. } => "VIEW_INVALID",
             WriteError::NotFound => "NOT_FOUND",
             WriteError::ConfirmationRequired { .. } => "CONFIRMATION_REQUIRED",
             WriteError::Conflict { code, .. }

@@ -99,3 +99,15 @@ the entire route migration without a write or event (p2/13).
 
 The internal tenant document includes its committed display `name` (protocol #55), allowing
 identity page titles to follow tenant metadata without a separate product-name setting.
+
+## View codes (spec p2/29)
+
+| Code | Status | Meaning |
+|---|---|---|
+| `VIEW_NOT_FOUND` | 404 | Unknown, unpublished, inactive, foreign or denied view: one envelope for all of them, so a caller cannot tell which |
+| `VIEW_INVALID` | 422 | A save refused: one error per diagnostic, `source.pointer` under `/data/attributes/definition`, the validator's code in `meta.diagnostic` |
+| `VIEW_TOO_LARGE` | 413 | The definition is over the effective byte limit |
+
+A stored definition over the current limit, or a broken admission proof, answers `503`. A caller
+without `API_ACCESS` gets `403`, and an unauthenticated one `401`, before any view is looked at.
+
