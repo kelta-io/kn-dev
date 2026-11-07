@@ -6,12 +6,19 @@
 #   eval "$(~/GitHub/kn-dev/scripts/test-db.sh up)"   # starts it; exports DATABASE_URL, PGBOUNCER_URL, SQLX_OFFLINE
 #   ~/GitHub/kn-dev/scripts/test-db.sh down           # removes it
 #
-# Needs docker and yq (mikefarah, v4). One cluster at a time; `up` replaces a running one.
+# Each checkout has its own cluster, so sessions in different checkouts or worktrees never touch
+# each other's: `up` replaces only this checkout's running cluster, and `down` removes only it.
+# The checkout is the one you run from (the git top level, else the current directory), not
+# kn-dev's. Two sessions in one checkout each set their own KN_TEST_DB_KEY, any string, on `up`
+# and `down`; it replaces the checkout as the key.
+#
+# Needs docker and yq (mikefarah, v4).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 workflow="$here/../.github/workflows/rust-ci.yml"
-state="${XDG_RUNTIME_DIR:-/tmp}/kn-test-db.id"
+key=${KN_TEST_DB_KEY:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}
+state="${XDG_RUNTIME_DIR:-/tmp}/kn-test-db.$(printf '%s' "$key" | sha256sum | cut -c1-16).id"
 
 step() { yq ".jobs.rust.steps[] | select(.id == \"$1\") | .run" < "$workflow"; }
 
