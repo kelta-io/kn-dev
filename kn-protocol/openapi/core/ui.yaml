@@ -13,6 +13,16 @@ info:
     caller's effective system permissions grant at least one name of it (spec p1/06 R27); a
     setup category only when a returned route names it. So a user who may open no setup route
     gets no setup route, chrome or category, and the shell never loads the setup bundle for them.
+
+    Menus (spec p2/22 → Manifest): `menus` holds the caller's visible shared `ui-menus` rows, and
+    `favorites` the caller's personal row or null. Each tree is filtered for the caller, sources
+    are expanded and every link's label is filled in. A menu is presentation, never authorization.
+
+    Personal rows (spec p2/22 P1–P8): `/api/me/ui-menus` reads and writes the caller's own rows of
+    `ui-menus` (at most one). The server sets the owner, which is in neither a request nor a
+    response. A row of another user answers `404` `NOT_FOUND`. Shared rows stay on the generic
+    `/api/ui-menus`, which never serves or accepts a personal row. Any signed-in caller may use
+    these routes: they need no other permission.
 servers:
   - url: /{tenantSlug}
     variables:
@@ -49,7 +59,123 @@ paths:
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/me/ui-menus:
+    get:
+      operationId: listOwnMenus
+      x-kn-caller: member
+      summary: The caller's personal menus (at most one).
+      responses:
+        '200':
+          description: The list.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: createOwnMenu
+      x-kn-caller: member
+      summary: Creates the caller's personal menu. A second one answers `409`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/PersonalMenuWrite' }
+      responses:
+        '201':
+          description: The new row, with `Location` its `links.self`.
+          headers:
+            Location:
+              schema: { type: string }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/me/ui-menus/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getOwnMenu
+      x-kn-caller: member
+      summary: One of the caller's personal menus.
+      responses:
+        '200':
+          description: The row.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    patch:
+      operationId: updateOwnMenu
+      x-kn-caller: member
+      summary: Updates the caller's personal menu. A stale `If-Match` answers `409` `STALE_WRITE`.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/PersonalMenuWrite' }
+      responses:
+        '200':
+          description: The updated row.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+    delete:
+      operationId: deleteOwnMenu
+      x-kn-caller: member
+      summary: Deletes the caller's personal menu.
+      responses:
+        '204':
+          description: Deleted.
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
 components:
+  schemas:
+    PersonalMenuWrite:
+      description: A write of a personal row. `owner` is refused, and `region` stays null.
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: ui-menus }
+            id: { type: string, format: uuid }
+            attributes: { $ref: '../../schemas/ui/generated/ui-menus-attributes.v1.schema.json' }
   securitySchemes:
     bearer:
       type: http
