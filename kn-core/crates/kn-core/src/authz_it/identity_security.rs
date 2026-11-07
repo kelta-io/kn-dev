@@ -1402,3 +1402,79 @@ async fn guarded_target_projects_exact_current_lifecycle_timestamps_and_rejects_
         fault.rollback().await.unwrap();
     }
 }
+
+/// Spec p2/17 F06: a provision that fails at its receipt leaves no tenant, no receipt and no
+/// trigger, so no work can ever appear; the same request then commits with its reference.
+#[sqlx::test(migrations = false)]
+async fn a_failed_provision_leaves_no_trigger_or_receipt(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let create = json!({"data": {"type": "tenants", "attributes": {
+        "slug": "tenant-rollback", "name": "Rollback", "adminEmail": "admin@rollback.example.com"}}});
+    let path = admin_path(&h.a, "tenants");
+    let mut admin = h.tdb.admin().await;
+    let triggers = "SELECT count(*) FROM public.outbox WHERE kind LIKE 'kn.identity.invitation-requested.%'";
+    let before: i64 = sqlx::query_scalar(triggers).fetch_one(&mut admin).await.unwrap();
+    sqlx::query("CREATE FUNCTION reject_receipt_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic receipt failure'; END $$")
+        .execute(&mut admin).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_receipt_fixture AFTER INSERT ON identity_creation_receipt FOR EACH ROW EXECUTE FUNCTION reject_receipt_fixture()")
+        .execute(&mut admin).await.unwrap();
+    drop(admin);
+    let (status, body) = h
+        .call(Method::POST, &path, &h.a, Some(h.a.admin), Some(create.clone()))
+        .await;
+    assert!(status.is_server_error(), "{status} {body}");
+    let mut admin = h.tdb.admin().await;
+    let tenants: i64 = sqlx::query_scalar("SELECT count(*) FROM tenant WHERE slug='tenant-rollback'")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(tenants, 0);
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM identity_creation_receipt")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(receipts, 0);
+    let after: i64 = sqlx::query_scalar(triggers).fetch_one(&mut admin).await.unwrap();
+    assert_eq!(after, before, "no canonical trigger outlives the rollback");
+    sqlx::query("DROP TRIGGER reject_receipt_fixture ON identity_creation_receipt")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    drop(admin);
+    let (status, body) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(create)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(body["meta"]["adminIdentityWork"]["id"].is_string());
+}
+
+/// Spec p2/17 F17: exact work admission binds the id without reading Identity's tables, and a
+/// caller who cannot select the tenant is refused for a real or random id alike.
+#[sqlx::test(migrations = false)]
+async fn work_admission_binds_the_exact_id_and_refuses_foreign_tenants(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admission = |actor_tenant: Uuid, actor: Uuid, target: Uuid, resource: Value| json!({"schemaVersion":1,"requestId":Uuid::now_v7(),"actor":{"tenantId":actor_tenant,"userId":actor,"credentialKind":"OIDC"},"action":"VIEW_DELIVERY_WORK","target":{"tenantId":target,"resource":resource}});
+    let path = "/internal/identity-security/admissions";
+    let work = Uuid::now_v7();
+    let resource = json!({"kind":"DELIVERY_WORK","workId":work});
+    let own = admission(h.a.uuid(), h.a.admin, h.a.uuid(), resource.clone());
+    let (status, body) = h.internal(Method::POST, path, Some(TOKEN), Some(own)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["target"]["resource"], resource);
+    let wrong = json!({"kind":"DELIVERY_WORK","userId":h.a.admin});
+    let (status, _) = h
+        .internal(
+            Method::POST,
+            path,
+            Some(TOKEN),
+            Some(admission(h.a.uuid(), h.a.admin, h.a.uuid(), wrong)),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a work resource never carries a user id"
+    );
+    let foreign = admission(h.b.uuid(), h.b.admin, h.a.uuid(), resource);
+    let (status, body) = h.internal(Method::POST, path, Some(TOKEN), Some(foreign)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert!(body.get("caller").is_none(), "no facts on a refusal");
+}
