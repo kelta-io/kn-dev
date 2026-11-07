@@ -60,6 +60,7 @@ fn view_definitions_take_no_field_grants() {
     .unwrap();
     assert!(!registry.get("ui-views").unwrap().spec.field_grants);
     assert!(!registry.get("ui-menus").unwrap().spec.field_grants);
+    assert!(!registry.get("ui-slot-assignments").unwrap().spec.field_grants);
 }
 
 #[test]

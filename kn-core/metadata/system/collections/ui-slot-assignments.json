@@ -3,6 +3,7 @@
   "displayName": "UI slot assignments",
   "description": "Which view or component renders in a slot, per collection and profile (spec p2/34): a record page, a form, a tab, the rail, actions, the list toolbar, a form section, a shell header item or overlay. Members get only the rows that apply to them, through the manifest; this collection is the authors' surface.",
   "table": "ui_slot_assignment",
+  "fieldGrants": false,
   "naturalKey": [
     "name"
   ],

@@ -410,5 +410,6 @@ no metadata collection or public record route.
 
 P2/24 adds `permission.copies` (`jsonb`, qualified fields a permission's route serves as stored
 copies) and `record_version.field_ids` (`jsonb`, attribute name to field id at write time, how
-history follows a field's identity), in migration 0025. The migration refuses existing grants on a
-collection with `fieldGrants: false`.
+history follows a field's identity), in migration 0026. The migration refuses existing grants on a
+collection with `fieldGrants: false`; migration 0040 does the same for `ui-slot-assignments`,
+which joined that list after 0026 shipped.
