@@ -140,7 +140,7 @@ async fn a_bad_row_is_refused_at_its_attribute(pool: PgPoolOptions, connect: PgC
     let tab = json!({"slot": "detail.tab", "title": "Tab", "target": view_target("tenant.page")});
     refused(&h.slot(&h.a, row(tab)).await, "slotScope", "collection");
     let unplaced = json!({"slot": "list.toolbar", "collection": "users",
-        "target": {"kind": "component", "ref": "core.setup-hub"}});
+        "target": {"kind": "component", "ref": "kn.record-detail"}});
     refused(&h.slot(&h.a, row(unplaced)).await, "slotScope", "target");
     refused(
         &h.slot(&h.a, row(page("tenant.setup"))).await,

@@ -924,6 +924,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "One collection's settings and its fields, with the field dialog, Edit and Delete.",
@@ -976,6 +977,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation. The step indicator marks the current step with aria-current; errors are announced.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "Creates a collection step by step: basics, fields, authorization and review.",
@@ -1021,6 +1023,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation. Each section is a section with an h2; each table has header cells.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "One component's descriptor as a reference: summary, import line, props, events, slots, test ids, accessibility and what uses it.",
@@ -1106,6 +1109,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation. The grant tabs are a WAI-ARIA tablist.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "One profile's system, object and field grants, each tab saved as records.",
@@ -1145,6 +1149,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation. The result count is a polite live region.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "A card per collection the caller may read, system ones included, with a search over names.",
@@ -1191,6 +1196,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation. Each category is a section with an h2.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "Setup's start page: the setup categories and their routes, search, pinned and recent entries, and counts of chosen collections.",
@@ -1281,6 +1287,7 @@
             "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
             "pattern": "dialog"
           },
+          "bundle": "setup",
           "category": "actions",
           "codeExport": null,
           "description": "A record action on a user: lists, creates and revokes that user's personal access tokens.",
@@ -1331,6 +1338,7 @@
             "notes": "Returns focus to the record action menu; queued outcome is a live status.",
             "pattern": "dialog"
           },
+          "bundle": "setup",
           "category": "actions",
           "codeExport": null,
           "description": "Queues a first-password invitation after explicit confirmation; never displays a secret URL.",
@@ -1377,6 +1385,7 @@
             "notes": "Returns focus to the record action menu; queued outcome is a live status.",
             "pattern": "dialog"
           },
+          "bundle": "setup",
           "category": "actions",
           "codeExport": null,
           "description": "Confirms session revocation and queues a single-use password reset; never displays a secret URL.",
@@ -1423,6 +1432,7 @@
             "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
             "pattern": "dialog"
           },
+          "bundle": "setup",
           "category": "actions",
           "codeExport": null,
           "description": "A record action on a user: mints a one-time sign-in link the admin hands over.",
@@ -2998,6 +3008,12 @@
                 "type": "object",
                 "x-kn-order": 3
               },
+              "returnTypeFixed": {
+                "default": false,
+                "title": "Return type is fixed",
+                "type": "boolean",
+                "x-kn-order": 7
+              },
               "sampleValues": {
                 "title": "Explicit sample attributes",
                 "type": "object",
@@ -3059,7 +3075,7 @@
             ],
             "root": "formula-editor"
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -3301,6 +3317,11 @@
                 "type": "boolean",
                 "x-kn-order": 1
               },
+              "formula": {
+                "title": "Collection a formula widget checks against",
+                "type": "object",
+                "x-kn-order": 2
+              },
               "idPrefix": {
                 "title": "Id prefix",
                 "type": "string",
@@ -3317,7 +3338,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -4285,6 +4306,10 @@
           "testIds": {
             "parts": [
               {
+                "description": "One entry of the activity timeline.",
+                "id": "activity-entry"
+              },
+              {
                 "description": "The delete confirmation's confirm button.",
                 "id": "confirm-dialog-confirm"
               },
@@ -4309,17 +4334,33 @@
                 "id": "inline-field-{field}"
               },
               {
+                "description": "The record's activity timeline, in the rail.",
+                "id": "record-activity"
+              },
+              {
                 "description": "The column of rail items.",
                 "id": "record-rail"
               },
               {
                 "description": "The tabs, when the page has any besides the body.",
                 "id": "record-tabs"
+              },
+              {
+                "description": "The Changed badge of a field in an open version.",
+                "id": "record-version-changed"
+              },
+              {
+                "description": "The open version in the History tab, read-only.",
+                "id": "record-version-detail"
+              },
+              {
+                "description": "One version in the History tab.",
+                "id": "record-version-row"
               }
             ],
             "root": "record-detail"
           },
-          "version": "1.2.0"
+          "version": "1.3.0"
         },
         {
           "a11y": {
@@ -5200,6 +5241,63 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the fields; Enter on Save saves.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Every control is labelled; an error is an alert at its field.",
+            "pattern": "form"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Creates or edits one route: its path, area and target. Refusals show at their fields.",
+          "displayName": "Route form",
+          "events": [],
+          "icon": "route",
+          "key": "kn.route-form",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "The row's id; a route binds it to a path parameter. Empty creates a row.",
+                "title": "Route",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "listRoute": {
+                "description": "Where a save goes.",
+                "title": "List route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "listRoute"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Follows the link.",
                 "keys": "Enter"
               }
@@ -5489,6 +5587,99 @@
             "type": "object"
           },
           "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Move and select.",
+                "keys": "Left, Right"
+              },
+              {
+                "action": "Jump to the first or last tab.",
+                "keys": "Home, End"
+              }
+            ],
+            "notes": "A labelled tablist of tabs controlling tabpanels.",
+            "pattern": "tabs"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Tabs in a setup view: each tab shows the blocks of its own slot.",
+          "displayName": "Setup tabs",
+          "events": [],
+          "icon": "route",
+          "key": "kn.setup-tabs",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "description": "Names the tab list.",
+                "title": "Label",
+                "type": "string",
+                "x-kn-order": 0
+              },
+              "tabs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "title": "Tabs",
+                "type": "array",
+                "x-kn-order": 1
+              }
+            },
+            "required": [
+              "label",
+              "tabs"
+            ],
+            "type": "object"
+          },
+          "slots": [
+            {
+              "description": "The panel of tab 1.",
+              "multiple": true,
+              "name": "tab1"
+            },
+            {
+              "description": "The panel of tab 2.",
+              "multiple": true,
+              "name": "tab2"
+            },
+            {
+              "description": "The panel of tab 3.",
+              "multiple": true,
+              "name": "tab3"
+            },
+            {
+              "description": "The panel of tab 4.",
+              "multiple": true,
+              "name": "tab4"
+            }
+          ],
           "testIds": {
             "parts": [],
             "root": null
