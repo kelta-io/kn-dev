@@ -2,11 +2,11 @@
 import { expect, test } from '@playwright/test';
 import { attributesOf, call, errorWithCode, isRecord, patClient, show, uniqueName } from '../support/api';
 import { createCollection, createField, createRecord, describeCollection, dropCollection, fieldItem, fieldKey, type Built } from '../support/fixtures';
-import { added, applyRaw, applyTree, authored, exportTree, fileOf, plan, withItem, without } from '../support/tree';
+import { added, applying, applyRaw, applyTree, authored, exportTree, fileOf, plan, withItem, without } from '../support/tree';
 import { forSlice } from '../support/slices';
 
 /** A field name stage 8's validator refuses and a plan, which runs no validator, does not. */
-const RESERVED = 'createdAt';
+const RESERVED = 'attributes';
 
 test.describe('apply', forSlice('p2/31'), () => {
   let built: Built;
@@ -31,9 +31,9 @@ test.describe('apply', forSlice('p2/31'), () => {
     const files = withItem(authored(await exportTree(request)), 'collections', name, (item) => {
       item.description = 'stale';
     });
-    const { digest } = await plan(request, files);
+    const planned = await plan(request, files);
     await describeCollection(request, built, 'written in between');
-    const error = errorWithCode(await applyRaw(request, files, { planDigest: digest }), 409, 'PLAN_STALE');
+    const error = errorWithCode(await applyRaw(request, files, applying(planned)), 409, 'PLAN_STALE');
     expect(isRecord(error.meta) && error.meta.currentPlanDigest).toBeTruthy();
   });
 
@@ -106,8 +106,8 @@ test.describe('apply', forSlice('p2/31'), () => {
     test.skip(patClient === null, 'PAT_TOKEN is not set');
     if (patClient === null) return;
     const files = without(authored(await exportTree(request)), 'fields', title());
-    const { digest } = await plan(request, files, { mode: 'full' }, patClient);
-    const refused = await applyRaw(request, files, { planDigest: digest, allowDestructive: true }, patClient);
+    const planned = await plan(request, files, { mode: 'full' }, patClient);
+    const refused = await applyRaw(request, files, applying(planned, true), patClient);
     errorWithCode(refused, 403, 'DESTRUCTIVE_NEEDS_SESSION');
   });
 
@@ -137,21 +137,21 @@ test.describe('apply', forSlice('p2/31'), () => {
     const set = added(authored(await exportTree(request)), 'fields', extra, fieldItem(name, 'approved'));
     expect((await applyTree(request, set)).status).toBe(201);
     const files = without(set, 'fields', extra);
-    const { digest } = await plan(request, files, { mode: 'full' }, patClient);
+    const planned = await plan(request, files, { mode: 'full' }, patClient);
     const approved = await call(request, 'POST', '/api/admin/config/approvals', {
-      data: { type: 'config-approvals', attributes: { environment: 'default', mode: 'full', files, planDigest: digest } },
+      data: { type: 'config-approvals', attributes: { environment: 'default', mode: 'full', files, planDigest: planned.digest } },
     });
     expect(approved.status, show(approved)).toBe(201);
-    const applied = await applyRaw(request, files, { planDigest: digest, allowDestructive: true }, patClient);
+    const applied = await applyRaw(request, files, applying(planned, true), patClient);
     expect(applied.status, show(applied)).toBe(201);
-    expect((await applyRaw(request, set, { planDigest: digest, allowDestructive: true }, patClient)).status).toBeGreaterThanOrEqual(400);
+    expect((await applyRaw(request, set, applying(planned, true), patClient)).status).toBeGreaterThanOrEqual(400);
   });
 
   test('a destructive plan needs allowDestructive', async ({ request }) => {
     const id = await createRecord(request, built, { notes: 'still here' });
     const files = without(authored(await exportTree(request)), 'fields', notes());
-    const { digest } = await plan(request, files);
-    errorWithCode(await applyRaw(request, files, { planDigest: digest }), 409, 'DESTRUCTIVE_NOT_ALLOWED');
+    const planned = await plan(request, files);
+    errorWithCode(await applyRaw(request, files, applying(planned)), 409, 'DESTRUCTIVE_NOT_ALLOWED');
     const read = await call(request, 'GET', `/api/${name}/${id}`);
     expect(attributesOf(read).notes).toBe('still here');
   });
@@ -176,8 +176,8 @@ test.describe('apply', forSlice('p2/31'), () => {
     let files = authored(before);
     files = added(files, 'collections', collection, { name: collection, displayName: collection });
     files = added(files, 'fields', fieldKey(collection, RESERVED), fieldItem(collection, RESERVED));
-    const { digest } = await plan(request, files);
-    const result = await applyRaw(request, files, { planDigest: digest });
+    const planned = await plan(request, files);
+    const result = await applyRaw(request, files, applying(planned));
     expect(result.status, show(result)).toBeGreaterThanOrEqual(400);
     expect(await exportTree(request)).toEqual(before);
   });
@@ -187,8 +187,8 @@ test.describe('apply', forSlice('p2/31'), () => {
     let files = authored(await exportTree(request));
     files = added(files, 'collections', collection, { name: collection, displayName: collection });
     files = added(files, 'fields', fieldKey(collection, RESERVED), fieldItem(collection, RESERVED));
-    const { digest } = await plan(request, files);
-    await applyRaw(request, files, { planDigest: digest });
+    const planned = await plan(request, files);
+    await applyRaw(request, files, applying(planned));
     const read = await call(request, 'GET', `/api/${collection}`);
     expect(read.status, show(read)).toBe(404);
   });
@@ -226,8 +226,8 @@ test.describe('apply', forSlice('p2/31'), () => {
 
   test('a refused apply is recorded', async ({ request }) => {
     const files = without(authored(await exportTree(request)), 'fields', notes());
-    const { digest } = await plan(request, files);
-    await applyRaw(request, files, { planDigest: digest });
+    const planned = await plan(request, files);
+    await applyRaw(request, files, applying(planned));
     const list = await call(request, 'GET', '/api/admin/config/applies');
     const rows = Array.isArray(list.body.data) ? list.body.data.filter(isRecord) : [];
     expect(JSON.stringify(rows[0])).toContain('DESTRUCTIVE_NOT_ALLOWED');

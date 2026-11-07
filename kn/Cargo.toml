@@ -30,16 +30,16 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 base64 = "0.22"
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # `kn config export`: the tree's verification (spec p2/20).
-core-config-tree = { git = "https://github.com/kelta-io/kn-core", tag = "v0.30.0" }
+core-config-tree = { git = "https://github.com/kelta-io/kn-core", tag = "v0.31.0" }
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.0" }
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.30.0" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.31.0" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.0" }
 # The edge Pingora adapter and core share one tagged SDK (v0.22.0) with Core and Identity.
 kn-edge = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.6.3" }
 kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.6.3" }
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.6.2" }
-kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.6.2" }
-kn-notify = { git = "https://github.com/kelta-io/kn-notify", rev = "2ee998516d106c79ddc9e2194624dfe09f1419bf" }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.6.3" }
+kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.6.3" }
+kn-notify = { git = "https://github.com/kelta-io/kn-notify", rev = "e57d067fd25f59812b88e0684020343637838a15" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.0" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.0" }
 # `kn config bundle`: a bundle is gzip (spec p2/36).
@@ -63,7 +63,7 @@ rustix = { version = "1.1.5", features = ["fs"] }
 form_urlencoded = "1"
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.0", features = ["testing"] }
 # The test signing keys of JWK_SET.
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.6.2", features = ["testing"] }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.6.3", features = ["testing"] }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.0", features = ["testing"] }
 # A fresh edge signing key per test (`kn_edge_core::testing::signing_key_pem`).
 kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.6.3", features = ["testing"] }

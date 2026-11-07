@@ -1,12 +1,10 @@
 # P2.31 — Plan and apply
 
-> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Not
-> built. Independent adversarial reviews found blockers, closed in the text; the last pass reported
-> no blockers, see [§9](#9-independent-review). Security-relevant: apply changes a tenant's live configuration and
-> runs destructive DDL.
+> **Status:** 🟡 Built in kn-protocol, kn-core, kn-identity, kn-edge and kn-dev (§10). A7 (a 10 000-step
+> apply inside the admin deadline) stays open. Security-relevant: apply changes a tenant's live
+> configuration and runs destructive DDL. Reviews: [§9](#9-independent-review).
 > **Repos:** kn-core, kn-sdk-rust, kn-protocol, kn-dev, kn-identity, kn-edge (`guard` in their setting packages) · **Extractor session:** spec extractor
-> for slices 31, 36, 37, 2026-11-06 · **Implementer session:** unassigned; this extractor read
-> the Java and must not implement this slice.
+> for slices 31, 36, 37, 2026-11-06 · **Implementer session:** p2/31 session of 2026-11-07; not the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Trust the code at
 > that SHA over any doc.
 > **Audited Next sources (origin/main, 2026-11-06):** kn-core `c30839a`, kn-sdk-rust `946226d`,
@@ -182,40 +180,40 @@ approvals and keeping those two paths.
 
 ## 6. Test map
 
-Draft black-box cases are in `acceptance/config/`, tagged `forSlice('p2/31')`. They run against a
-real stack and are not evidence of anything until the slice is built. `unit` names are required
-kn-core or kn-sdk-rust tests the implementer writes.
+Black-box cases are in `acceptance/config/`, tagged `forSlice('p2/31')`, and run against a real
+stack. `unit` names are kn-core tests: `authz_it::config_plan::…` in `kn-core`'s integration module
+(real PostgreSQL), the rest in the crate they name.
 
 | Rule | Test | Where |
 |---|---|---|
 | R1, R3, R6 | `tests/plan.spec.ts › a tampered sealed tree is refused`, `› an unknown type is an error`, `› a path that disagrees with its key is refused` | black-box |
 | R2 | `tests/plan.spec.ts › a mode that disagrees with the selection is refused`, `› an empty full tree is refused` | black-box |
-| R1, R4, R5 | `tests/plan.spec.ts › a missing overlay entry names the item`; `core-config::tree::authored_sidecar_positions`, `::marker_at_unannotated_position_is_literal` | black-box, unit |
+| R1, R4, R5 | `tests/plan.spec.ts › a missing overlay entry names the item`; `core-config::tree::authored_sidecar_positions`, `core-config::tree::marker_at_unannotated_position_is_literal` | black-box, unit |
 | R7, R9 | `tests/plan.spec.ts › a read-only type is not writable` | black-box |
 | R8 | `tests/plan.spec.ts › an unresolved reference refuses the plan` | black-box |
 | R10 | `tests/plan.spec.ts › a plan writes nothing` | black-box |
-| R11, R48 | `tests/plan.spec.ts › a plan needs setup permissions`, `› anonymous is refused`; `core-config::plan::hidden_row_refuses_whole_plan` | black-box, unit |
-| R12, R13, R14, R15 | `tests/plan.spec.ts › an exported tree plans empty`, `› create, update and delete are listed by key`; `tests/apply.spec.ts › an omitted attribute is cleared`; `core-config::plan::defaults_do_not_plan_updates`, `::hook_filled_omission_keeps_stored`, `::reset_returns_package_content`, `::platform_exposure_rows_do_not_refuse_a_plan` | black-box, unit |
-| R16, R20, C9 | `tests/plan.spec.ts › a changed field type is a destructive replace`; `core-config::plan::replace_keeps_tree_held_grants`, `::merge_replace_refuses_unnamed_cascade_member`, `::alias_of_a_stored_type_is_not_a_replace`, `::replace_of_public_reference_is_refused`, `::deferred_drop_pulls_its_parent_table`, `::removal_order_child_sorts_before_parent`, `::mutual_references_promote_a_field`, `::root_after_a_late_root_is_late`, `::package_cascade_member_refuses_replace`, `::deferred_edge_is_never_replace_on_change` | black-box, unit |
-| R17, R20 | `tests/plan.spec.ts › steps follow dependency order`; `tests/apply.spec.ts › a display field applies through the deferred pass`, `› a collection with a display field can be deleted`; `core-config::plan::order_and_deferred`, `::early_delete_frees_quota_and_column` | black-box, unit |
+| R11, R48 | `tests/plan.spec.ts › a plan needs setup permissions`, `› anonymous is refused`; `authz_it::config_plan::hidden_row_refuses_whole_plan` | black-box, unit |
+| R12, R13, R14, R15 | `tests/plan.spec.ts › an exported tree plans empty`, `› create, update and delete are listed by key`; `tests/apply.spec.ts › an omitted attribute is cleared`; `core-config::plan::defaults_do_not_plan_updates`, `core-config::plan::hook_filled_omission_keeps_stored`, `core-config::plan::reset_returns_package_content`, `core-config::plan::platform_exposure_rows_do_not_refuse_a_plan` | black-box, unit |
+| R16, R20, C9 | `tests/plan.spec.ts › a changed field type is a destructive replace`; `core-config::plan::replace_keeps_tree_held_grants`, `core-config::plan::merge_replace_refuses_unnamed_cascade_member`, `core-config::plan::alias_of_a_stored_type_is_not_a_replace`, `core-config::plan::replace_of_public_reference_is_refused`, `core-config::plan::deferred_drop_pulls_its_parent_table`, `core-config::plan::removal_order_child_sorts_before_parent`, `core-config::plan::mutual_references_promote_a_field`, `core-config::plan::root_after_a_late_root_is_late`, `core-config::plan::package_cascade_member_refuses_replace`, `core-config::plan::deferred_edge_is_never_replace_on_change` | black-box, unit |
+| R17, R20 | `tests/plan.spec.ts › steps follow dependency order`; `tests/apply.spec.ts › a display field applies through the deferred pass`, `› a collection with a display field can be deleted`; `core-config::plan::order_and_deferred`, `core-config::plan::early_delete_frees_quota_and_column` | black-box, unit |
 | R18, R32, C5 | `tests/plan.spec.ts › a dropped column is destructive even with no records`, `› the count of affected records is shown and changes no flag`, `› a delete with no DDL is destructive`; `tests/apply.spec.ts › a destructive plan needs allowDestructive` | black-box |
 | R19 | `tests/plan.spec.ts › a delete in use is refused at plan time`; `tests/apply.spec.ts › a display field can be repointed and the old field deleted` | black-box |
-| R21, R22, C10, C11 | `tests/plan.spec.ts › a grant change is in the access section`, `› a grant addition needs consent`, `› removing the caller's own setup access is flagged`; `core-config::apply::last_admin_refused_in_a_mixed_apply` | black-box, unit |
-| R23, R33 | `core-config::plan::bundle_reset_is_blocked`, `::adopted_reset_is_blocked`, `core-config::apply::reset_after_package_upgrade_converges` | unit |
+| R21, R22, C10, C11 | `tests/plan.spec.ts › a grant change is in the access section`, `› a grant addition needs consent`, `› removing the caller's own setup access is flagged`; `authz_it::config_plan::last_admin_refused_in_a_mixed_apply` | black-box, unit |
+| R23, R33 | `core-config::plan::bundle_reset_is_blocked`, `core-config::plan::adopted_reset_is_blocked`, `authz_it::config_plan::reset_after_package_upgrade_converges` | unit |
 | R24, R25, R26 | `tests/plan.spec.ts › the digest is stable across calls`, `› a plan is not stored`, `› the plan binds its tree, its base and its mode`; `core-config::plan::digest_differs_across_tenants_and_ddl` | black-box, unit |
 | R27, R28 | `tests/apply.spec.ts › drift is a non-empty full plan`, `› a validator refusal at apply leaves nothing` | black-box |
 | R29, R31, R32, C4 | `tests/apply.spec.ts › a stale plan is refused`, `› apply needs a plan digest`, `› a PAT needs the setting for a destructive apply` | black-box |
-| R30, R41, C12 | `core-config::apply::lock_order_matches_universal_order`, `::two_applies_serialize`, `::pool_one_no_second_checkout`, `::pgbouncer_transaction_mode`, `::public_ddl_runs_last_and_times_out`, `::admin_lock_only_when_flagged`, `::false_admin_flag_is_stale`, `::lock_budget_is_apart_from_deadline`, `::demoted_during_the_wait_is_refused`, `::ddl_session_stays_bounded`, `::two_tenants_public_ddl_no_deadlock`; races A1–A7 below | unit (real PG) |
-| R33, R35 | `tests/apply.spec.ts › apply runs the write pipeline`; `core-config::apply::no_store_call_outside_pipeline` | black-box, unit |
-| R34, R39, R40, C8 | `tests/apply.spec.ts › an apply is recorded`, `› history names the apply`, `› a refused apply is recorded`; `core-config::apply::cascade_history_names_the_apply` | black-box, unit |
-| R36, C1 | `tests/apply.spec.ts › a failure rolls back the DDL too`; `core-config::apply::crash_before_commit_leaves_nothing` | black-box, unit |
-| R37 | `core-config::apply::a_rewriting_hook_is_not_converged`, `::a_lost_cascade_child_is_not_converged`, `::keep_modified_is_not_compared`, `::unedited_package_keep_converges`, `::consented_self_lockout_commits`, `::steps_after_a_removed_permission_still_run` | unit |
+| R30, R41, C12 | `authz_it::config_plan::lock_order_matches_universal_order`, `authz_it::config_plan::two_applies_serialize`, `authz_it::config_plan::pool_one_no_second_checkout`, `authz_it::config_plan::pgbouncer_transaction_mode`, `authz_it::config_plan::public_ddl_runs_last_and_times_out`, `authz_it::config_plan::admin_lock_only_when_flagged`, `authz_it::config_plan::false_admin_flag_is_stale`, `authz_it::config_plan::lock_budget_is_apart_from_deadline`, `authz_it::config_plan::demoted_during_the_wait_is_refused`, `authz_it::config_plan::ddl_session_stays_bounded`, `authz_it::config_plan::two_tenants_public_ddl_no_deadlock`; races A1–A7 below | unit (real PG) |
+| R33, R35 | `tests/apply.spec.ts › apply runs the write pipeline`; `authz_it::config_plan::no_store_call_outside_pipeline` | black-box, unit |
+| R34, R39, R40, C8 | `tests/apply.spec.ts › an apply is recorded`, `› history names the apply`, `› a refused apply is recorded`; `authz_it::config_plan::cascade_history_names_the_apply` | black-box, unit |
+| R36, C1 | `tests/apply.spec.ts › a failure rolls back the DDL too`; `authz_it::config_plan::crash_before_commit_leaves_nothing` | black-box, unit |
+| R37 | `authz_it::config_plan::a_rewriting_hook_is_not_converged`, `authz_it::config_plan::a_lost_cascade_child_is_not_converged`, `core-config::plan::keep_modified_is_not_compared`, `authz_it::config_plan::unedited_package_keep_converges`, `authz_it::config_plan::consented_self_lockout_commits`, `authz_it::config_plan::steps_after_a_removed_permission_still_run` | unit |
 | R38 | `tests/apply.spec.ts › applying twice changes nothing` | black-box |
-| R42, R43 | `core-config::apply::create_over_keep_deleted` | unit |
-| R44, R45 | `tests/apply.spec.ts › an oversized tree is refused whole`; route-table snapshot; `core-config::limits::checked_while_reading` | black-box, unit |
+| R42, R43 | `authz_it::config_plan::create_over_keep_deleted` | unit |
+| R44, R45 | `tests/apply.spec.ts › an oversized tree is refused whole`; route-table snapshot; `core-config::tree::checked_while_reading` | black-box, unit |
 | R46, R47 | `tests/cli.spec.ts` | black-box |
-| R14, R49, C14 | `tests/plan.spec.ts › a protected setting is not writable by a tree`, `› a protected value never reads as a delete`; `tests/apply.spec.ts › a PAT cannot write a guard setting`, `› a PAT cannot delete by the resource route`; `core-config::plan::a_delete_after_a_removed_grant_keeps_pinned_authority`, `::unwritable_is_outside_the_digest`, `core-authz::hooks::non_destructive_apply_step_passes_pat_consent`, `::create_at_default_is_no_access_change` | black-box, unit |
-| R50 | `tests/apply.spec.ts › an approval lets a PAT apply that digest once`; `core-config::approval::expired_refused`, `::other_tenant_refused`, `::rollback_restores`, `::replay_refused`, `::demoted_approver_refused`, `::approver_must_be_able_to_write`, `::no_generic_route` | black-box, unit |
+| R14, R49, C14 | `tests/plan.spec.ts › a protected setting is not writable by a tree`, `› a protected value never reads as a delete`; `tests/apply.spec.ts › a PAT cannot write a guard setting`, `› a PAT cannot delete by the resource route`; `authz_it::config_plan::a_delete_after_a_removed_grant_keeps_pinned_authority`, `authz_it::config_plan::unwritable_is_outside_the_digest`, `core-authz::hooks::non_destructive_apply_step_passes_pat_consent`, `core-authz::hooks::create_at_default_is_no_access_change` | black-box, unit |
+| R50 | `tests/apply.spec.ts › an approval lets a PAT apply that digest once`; `authz_it::config_plan::approval::expired_refused`, `authz_it::config_plan::approval::other_tenant_refused`, `authz_it::config_plan::approval::rollback_restores`, `authz_it::config_plan::approval::replay_refused`, `authz_it::config_plan::approval::demoted_approver_refused`, `authz_it::config_plan::approval::approver_must_be_able_to_write`, `authz_it::config_plan::approval::no_generic_route` | black-box, unit |
 | Round trip (Definition of done) | `tests/round-trip.spec.ts › export, apply to an empty tenant, export again is byte-identical` | black-box |
 
 **Required races (real PostgreSQL, unit level):**
@@ -229,6 +227,12 @@ kn-core or kn-sdk-rust tests the implementer writes.
 | A5 | Crash after the last step, before commit | No row, no DDL, no event; re-plan equals the first plan |
 | A6 | Connection lost at commit | Client sees an error; re-plan is empty if it committed and unchanged if not |
 | A7 | A 10,000-step apply | Inside `config.apply.deadline-seconds`, work linear in steps; handlers reload a tenant once per burst; plain record traffic on untouched tables is unaffected. Callers of the shared metadata fence on that tenant (`identity-security-admission`, `identity-security-subject`, `platform-caller-admission`) wait for the apply, bounded by their own lock budget, not the apply's deadline |
+
+The races are in `authz_it::config_plan`: A1 `a_write_after_the_plan_makes_it_stale`, A2
+`a_ui_write_waits_for_an_apply`, A3 `an_export_and_a_plan_wait_for_an_apply`, A4
+`a_definition_change_waits_for_an_apply`, A5 `crash_before_commit_leaves_nothing`, A6
+`a_lost_connection_is_an_error_and_changes_nothing`, A7 `the_largest_apply_is_linear` (ignored on
+pull requests, run by the nightly suite).
 
 ## 7. Contracts touched
 
@@ -424,3 +428,47 @@ three-table chain, mutual references and a self-reference through R17, reading c
 it. **Verdict: no blockers.** PostgreSQL behaviour stays unverified. Its three P2 notes (a root after
 a late root, a promoted field its own collection names, `replace` deletes as roots) were then closed
 in R17; that wording alone was not re-read by a reviewer.
+
+## 10. As built
+
+- **Approvals at the edge.** `core.config.approvals` reuses the route tag `credential-issuance`:
+  the edge refuses a PAT on it, and core refuses again on `amr`, so a stolen PAT cannot approve.
+- **Route ceilings.** The plan, apply and approval write routes set `maxBodyBytes` 268435456 and
+  `readMs` 3660000 as outer bounds at the edge. The settings stay the limit an operator tunes:
+  `config.apply.max-request-bytes` is checked while the tree is read (R45).
+- **`touchesAdministrators` in a merge.** R30's check that a true flag names a footprint type
+  reads the tree's paths, and only for `merge`: a `full` tree can remove footprint items it does
+  not name, so R31 decides those. A merge whose flag is true without such a path does not take the
+  platform-wide lock.
+- **Lock wait.** A lock wait that ends at the admin lock answers `503 SCHEMA_BUSY` like the
+  others, not `DATABASE_BUSY`.
+- **Approver authority.** Consumption rechecks the approver (R50): active, not portal,
+  `VIEW_SETUP` and `CUSTOMIZE_APPLICATION`, the same visibility check, and a non-empty `unwritable`
+  list refuses `422`. The recheck reads platform-admin grants in the preparing transaction.
+- **CLI.** `kn config approve` takes `--issuer` and `--client-id` (default `kelta-cli`) for the
+  browser sign-in. `kn config apply` accepts `--environment`, which must match the plan. A
+  directory walk skips `.git`.
+- **Personal rows.** R49's consent hooks skip a write on `Pipeline::for_owner`: a personal row
+  (p2/22 P3) is one user's data, outside every config surface, so a PAT keeps its own favorites.
+- **A3 after commit.** p2/24's D3 check reads the authorization bundle, which an apply invalidates.
+  An export that waited for the apply also waits for the bundle (`settled_definition_view`, until
+  the export's deadline) instead of answering `503` in the moment after the commit.
+- **Deadline.** Past `config.apply.deadline-seconds` (or the admin deadline) the transaction
+  refuses every statement, so the apply answers `503 DATABASE_BUSY` with `Retry-After`, whatever
+  step was running, never the step's own error.
+- **A7's type.** The race uses `ui-menus`: `profiles` are in the administrator footprint, whose
+  plans have `config.apply.admin-deadline-seconds` (30), and a `global-picklists` write lists every
+  global picklist and every field (p2/15's validator), so an apply of many picklists is quadratic.
+  That validator needs the apply's shared map before a 10,000-picklist apply fits; a follow-up.
+- **A7 is open.** On the implementer's shared machine (debug build, load 10 to 40) 1,000 menu steps
+  took 15 s and 4,000 took 65 s, near linear, and 10,000 ran past the 120 s deadline (answered
+  `503`). The nightly run on `kn-runner` decides; nothing here shows 10,000 steps inside the
+  deadline yet.
+- **Migration.** `0041_config_apply.sql`.
+- **Edge cache header.** Core answers a plan with `Cache-Control: private, no-store` (R25); the
+  edge's seeded `api` header profile replaces it with `no-store`, which is what a client sees. The
+  black-box case checks `no-store`.
+- **Black-box run (2026-11-07).** `tests/plan.spec.ts`, `apply.spec.ts` and `cli.spec.ts` passed on
+  a local all-in-one test stack with the Phase 2 overlay (kn pinned to kn-core v0.31.0, kn-identity
+  v0.6.3): 44 passed, 9 skipped. The skips need `PAT_TOKEN` or `MEMBER_TOKEN`, edited grants or
+  an environment value, which the gate fixtures supply. R46 and R47 (`cli.spec.ts`) all passed.

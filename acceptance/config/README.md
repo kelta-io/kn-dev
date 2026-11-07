@@ -5,12 +5,12 @@ Playwright `request` specs for kn-dev slices p2/31, p2/36 and p2/37:
 [`specs/p2/36-bundles.md`](../../specs/p2/36-bundles.md) and
 [`specs/p2/37-git-workflow.md`](../../specs/p2/37-git-workflow.md). Kelta Next only.
 
-**Draft.** The specs await Craig's review and nothing here has been built. CI typechecks and lists
-these cases; they have never run against a stack, and no case is evidence of anything until its
-slice lands. Each describe takes `forSlice('p2/<n>')` (`support/slices.ts`, acceptance/api's file:
-`../gate/test/slices.test.mjs` checks the copy), so the cases skip until the stack has the slice,
-and they are in no gate list. Attribute names, routes and errors are the specs' §7 proposals, and
-the implementer may correct a case in the slice's PR with its spec.
+p2/31's cases are built: they run with `KN_PHASE=2` and `KN_SLICES` unset or naming `p2/31`. p2/36's and
+p2/37's are drafts: their specs await Craig's review, and they have never run against a stack. Each
+describe takes `forSlice('p2/<n>')` (`support/slices.ts`, acceptance/api's file:
+`../gate/test/slices.test.mjs` checks the copy), so a case skips until the stack has its slice. No
+case is in a gate list yet. For the drafts, attribute names, routes and errors are the specs' §7
+proposals, and the implementer may correct a case in the slice's PR with its spec.
 
 The internal rules (locks, races, crash points, digest vectors) are unit tests in kn-core; the
 specs' §6 name them.
