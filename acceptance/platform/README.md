@@ -202,7 +202,7 @@ when p2/05 lands" until the stack has the slice, and is out of the Phase 1 gate 
 | `› anonymous settings read is 401` | R3 | |
 | `› a value in one tenant is invisible in another` | R4 | `TENANT_B_*` |
 | `› unknown tier code is 400` | R6 | `PLATFORM_TOKEN` |
-| `› precedence chain user to default` | R7, C2 | `PLATFORM_TOKEN`, `ALLOW_MUTATION`; the user and profile steps wait for those values (Q29) |
+| `› precedence chain user to default` | R7, C2 | `PLATFORM_TOKEN`, `ALLOW_MUTATION`; the user and profile steps need `KN_PROFILE_USER_VALUES` (spec p2/23) |
 | `› a write answers the stored value` | R9 | |
 | `› seeded defaults` | R10 | platform-exposure keys: `PLATFORM_TOKEN` |
 | `› map settings are client settings` | R12, C18 | slice p2/05 (`@p2-05`) |
@@ -214,7 +214,7 @@ when p2/05 lands" until the stack has the slice, and is out of the Phase 1 gate 
 | `› scope not allowed is 400 SCOPE_NOT_ALLOWED` | C4 | |
 | `› tenant admin cannot write a protected value` | C5 | |
 | `› tenant admin cannot write the platform value` | C5 | |
-| `› member edits own user value` | C5 | slice p2/23 (`@p2-23`), profile and user values (Q29) |
+| `› member edits own user value` | C5 | slice p2/23 (`@p2-23`), `KN_PROFILE_USER_VALUES`; `/api/me/setting-values` |
 | `› me lists client settings only` | C6 | |
 | `› me hides admin keys as 404` | C6 | |
 | `› admin read shows source and chain` | C6 | |
@@ -270,7 +270,7 @@ storage isolation, the outbox rows) and is not repeated here.
 | `TENANT_B_BASE_URL`, `TENANT_B_TOKEN` | a tenant B admin | R4's cross-tenant cases |
 | `API_TOKEN`, `POD_URLS` | the tenant A admin, and each all-in-one `kn` replica's own base URL (with tenant A's slug) | `settings-propagation.sh` only |
 | `ALLOW_MUTATION` | `1` on a throwaway stack | writes platform and tier values of `query.page-size.default`, which every tenant sees; each case puts back what it changed |
-| `KN_PROFILE_USER_VALUES`, `MEMBER_USER_ID`, `MEMBER_PROFILE_ID` | once profile and user values land (Q29) | the user and profile steps |
+| `KN_PROFILE_USER_VALUES`, `MEMBER_USER_ID`, `MEMBER_PROFILE_ID` | on a platform with profile and user values (spec p2/23) | the user and profile steps |
 
 A read after a write may reach another replica through the edge: such reads retry for up to
 `SETTLE_MS`. `settings-propagation.sh` addresses each replica's own public listener with the same

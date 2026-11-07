@@ -43,6 +43,10 @@ process current. It delivers:
     `PlatformTx` reads them. They are not collections. Core loads them into the in-memory
     registry, and tenant requests see them only through that registry and the settings API
     (Cache and invalidation contract).
+- (2026-11-06) **Profile and user values are built by slice p2/23**, which changes the design
+  marked "(not in Phase 1, Q29)" below: own writes are `/api/me/setting-values`, no admin route
+  reaches a user value, nothing caches one, and a user value writes no history and no event
+  (spec p2/23 C1–C4). Where that spec and this one differ, spec p2/23 rules.
 - (review 2026-11-01) **Phase 1 builds platform, tier and tenant values only** (Q29 accepted).
   The resolver and the definition format keep all five scope names and the fixed order. The
   profile and user parts of this spec stay as the design for when the first setting needs them
@@ -407,7 +411,8 @@ events, idempotency, local echo); this section adds what is specific to settings
   for the same load). (build 2026-11-01) The tenant's `TenantScope` (its data schema) comes from
   a `TenantScopes` port: slice 06's tenant registry implements it; until then
   `core_settings::TenantTable` reads the `tenant` row in a `PlatformTx`.
-- **User values** (not in Phase 1, Q29). A `moka` cache keyed by (tenant id, user id): capacity
+- **User values.** Cut by spec p2/23 C3: nothing caches one, and the two `/api/me` reads load them
+  in the request. The design was a `moka` cache keyed by (tenant id, user id): capacity
   `settings.cache.max-users`, same time to live. A user with no values caches an empty map.
 - **Lookups are memory only.** A hit does no I/O and does not await (latency budget).
 - **Rule 3.** Only two code paths change the caches: `apply(&ConfigDelivery, …)` (slice 03),
@@ -456,12 +461,12 @@ events, idempotency, local echo); this section adds what is specific to settings
 |---|---|---|---|
 | GET | `/api/me/settings` | signed in (portal users included) | Effective values of every `client` setting for the caller. Optional `filter[key][in]=a,b`. |
 | GET | `/api/me/settings/{key}` | signed in | One `client` setting. Any other key: 404 `NOT_FOUND`, so admin keys cannot be probed. |
-| PUT, DELETE | `/api/me/settings/{key}` | signed in; the setting is `client`, `userEditable` and allows `user` | The caller's own user value. (not in Phase 1, Q29) |
+| PUT, DELETE | `/api/me/settings/{key}` | signed in; the setting is `client`, `userEditable` and allows `user` | The caller's own user value. Never built: `/api/me/setting-values` (spec p2/23 C1). |
 | GET | `/api/admin/settings` | `VIEW_SETUP` | Every `client` and `admin` setting (and `platform` ones for platform admins), effective at tenant level, with source and definition. Filters `filter[key][in]`, `filter[category][eq]`. |
 | GET | `/api/admin/settings/{key}` | `VIEW_SETUP`; a platform admin for `platform` exposure (anyone else: 404) | One setting with its `chain`. `?profileId=` and `?userId=` preview those scopes. |
 | PUT, DELETE | `/api/admin/settings/{key}/tenant` | `writePermission`; plus the platform-admin grant when `protected` (revised 2026-11-01) | The tenant value. |
-| PUT, DELETE | `/api/admin/settings/{key}/profiles/{profileId}` | `writePermission`; plus the platform-admin grant when `protected` (revised 2026-11-01) | A profile value. (not in Phase 1, Q29) |
-| PUT, DELETE | `/api/admin/settings/{key}/users/{userId}` | `MANAGE_USERS` | A user value. (not in Phase 1, Q29) |
+| PUT, DELETE | `/api/admin/settings/{key}/profiles/{profileId}` | `writePermission`; plus the platform-admin grant when `protected` (revised 2026-11-01) | A profile value. Never built: `POST /api/admin/setting-values` with `scope: profile` (spec p2/23, p2/40 A20). |
+| PUT, DELETE | `/api/admin/settings/{key}/users/{userId}` | `MANAGE_USERS` | A user value. Cut: no admin reaches one (spec p2/23 C2). |
 | PUT, DELETE | `/api/admin/settings/{key}/tiers/{tier}` | platform admin | A tier value: a `setting_platform_value` row, written in a `PlatformTx` (revised 2026-11-01). `{tier}` is a tier code. |
 | PUT, DELETE | `/api/admin/settings/{key}/platform` | platform admin | The platform value: a `setting_platform_value` row, written in a `PlatformTx` (revised 2026-11-01). |
 | GET, POST, PATCH, DELETE | `/api/setting-values`, `/api/setting-values/{id}` | reads: `VIEW_SETUP`; writes: `VIEW_SETUP` at the route check, then as the matching `/api/admin/settings` write | Generic CRUD (slice 03) with the same write checks. (revised 2026-11-01) The collection holds only tenant, profile and user values: a `platform` or `tier` scope fails validation (400, constraint `enum`). Reads leave out values of `platform`-exposure settings for anyone but a platform admin. |
@@ -601,12 +606,12 @@ namespace. Spec 05's `events.consumer.*` keys come with the first work consumer 
 | `service.log-filter` | string, `tracing` EnvFilter syntax, at most 1024 characters (build 2026-11-01: `x-kn-check` `log-filter`) | `info` | P | platform | kn-telemetry (reloadable filter) | slice 01 Q8; `KN_LOG` stays a startup override |
 | `telemetry.traces.sample-ratio` | number 0–1 | 1.0 | P | platform | kn-telemetry | `management.tracing.sampling.probability` |
 | `cache.backstop-ttl-seconds` | integer 10–86400 | 600 | P | platform | every NATS-invalidated cache | `W/cache/WorkerCacheManager.java:50` (10 min); spike h |
-| `query.page-size.default` | integer 1–1000 | 20 | P T N (review 2026-11-01, Q29: R U and `userEditable` when profile and user values land) | client | slice 08 (clamped to `query.page-size.max-http`) | `RC/query/Pagination.java:38` |
+| `query.page-size.default` | integer 1–1000 | 20 | P T N R U, `userEditable` (spec p2/23) | client | slice 08 (clamped to `query.page-size.max-http`) | `RC/query/Pagination.java:38` |
 | `query.page-size.max-http` | integer 1–1000 | 200 | P T | client | slice 08 | `RC/query/Pagination.java:62` |
 | `query.page-size.max-internal` | integer 1–10000 | 1000 | P | platform | slice 08 | `RC/query/Pagination.java:50` |
 | `settings.value-max-bytes` | integer 1024–1048576 | 65536 | P | platform | this slice | new (C19) |
 | `settings.cache.max-tenants` | integer 100–1000000 | 10000 | P | platform | this slice | new |
-| `settings.cache.max-users` | integer 100–10000000 | 100000 | P | platform | the user cache (not in Phase 1, Q29: seeded when user values land) | new |
+| `settings.cache.max-users` | integer 100–10000000 | 100000 | P | platform | cut: no user cache (spec p2/23 C3) | new |
 | `tenancy.default-tier` | string, a `tier` code (build 2026-11-01: `x-kn-check` `tier-code`, the code names a `tier` row) | `PROFESSIONAL` | P | platform | slice 03's defaults stage for a new tenant's `edition`, wired by this slice (spec 03 Q24, C32); `TenantTierSource` for a tenant whose edition is blank or unknown | `RC/model/system/CoreSystemCollections.java:34-37`; `W/service/TenantTierQuotas.java:18-32` (today constants); new key, Q28 |
 | `users.locale.default` | string, at most 35 characters, pattern `^[a-z]{2,3}(_[A-Z]{2})?$` | `en_US` | P N | admin | slice 03's defaults stage for a new user's `locale`, wired by this slice (spec 03 Q24, C32, R14) | `users.locale` default today; new key (revised 2026-11-01) |
 | `users.timezone.default` | string, at most 64 characters (build 2026-11-01: `x-kn-check` `time-zone`, an IANA time zone name) | `UTC` | P N | admin | slice 03's defaults stage for a new user's `timezone`, wired by this slice (spec 03 Q24, C32, R14) | `users.timezone` default today; new key (revised 2026-11-01) |

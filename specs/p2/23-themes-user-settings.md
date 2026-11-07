@@ -1,8 +1,12 @@
 # P2.23 — Themes and user settings
 
-> **Status:** ⚪ Draft, decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Nothing here is implemented; the draft cases in
-> `acceptance/ui-runtime/tests/themes.spec.ts` and `acceptance/platform/tests/settings-api.spec.ts`
-> (`@p2-23`) have not run.
+> **Status:** 🟡 Settings half built (2026-11-06): **Profile and user values** below, in
+> kelta-io/kn-protocol#108, kelta-io/kn-sdk-rust#56 (v0.20.0) and kelta-io/kn-core#121: `setting_value`,
+> `/api/me/setting-values` and resolver wiring, with its tests in kn-core. Slice 23's implementer
+> builds only the rest: themes, `ui.theme.*`, `ui.density`, and the shell's mode, density and writes
+> of user values, `ui.nav.menu` included. `themes.spec.ts`'s private-value cases name `ui.theme.mode`,
+> so they wait for that seed. The `@p2-23` cases in `acceptance/platform/tests/settings-api.spec.ts` and
+> `acceptance/ui-runtime/tests/themes.spec.ts` have not run on a stack.
 > **Repos:** kn-protocol, kn-sdk-rust, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
@@ -44,6 +48,8 @@ The design in spec p1/04 marked "(not in Phase 1, Q29)" lands here, with these c
   `GET`, `PATCH` (`value` only) and `DELETE /api/me/setting-values/{id}`. A key that is not `client`
   and `userEditable` and allowing `user` answers `404 NOT_FOUND`, so admin keys cannot be probed
   (spec p1/04 write check 2). The other write checks run as in spec p1/04.
+  The routes are `core_settings::own`, not core-authz's `personal` routes: they add the definition's
+  checks and the `409`. The admin list has no `filter[profileId]`: a caller reads the relationship.
 - **Reads.** `/api/me/settings` and `/api/me/settings/{key}` resolve user, profile, tenant, tier,
   platform, default, and report `source.scope`. `/api/admin/settings/{key}?profileId=` previews a
   profile. An effective read is the only place a user value is resolved.
@@ -199,22 +205,22 @@ editor, how an admin block stays out of a non-admin browser, and recovery of a b
 | R1, R2, C6 | `themes.spec.ts › the mode applies at once and follows the user to another browser` | black-box, browser |
 | R3, C9 | `themes.spec.ts › a pair below its contrast is refused with a pointer` | black-box |
 | R3 | `core_metadata::theme::contrast_matches_the_catalog_defaults`; kn-sdk-web `tokens.test.ts › pairs equal the schema annotation` | unit |
-| R4, P1, P2, P3 | `themes.spec.ts › a user value is private to its owner` | black-box |
+| R4, P1, P2, P3 | `themes.spec.ts › a user value is private to its owner`; `kn_core::settings::it::a_user_value_is_private_to_its_owner`; `kn_core::authz_it::config_export::a_profile_value_exports_and_a_user_value_does_not` | black-box; kn-core |
 | R5, R7 | `themes.spec.ts › density follows the user` | black-box, browser |
-| R6 | `settings-api.spec.ts › concurrent writes of different settings` | black-box |
-| R8 | `settings-api.spec.ts › precedence walks every scope` | black-box |
-| R9, R10, C1 | `settings-api.spec.ts › member edits own user value` | black-box |
+| R6 | `settings-api.spec.ts › concurrent writes to different rows both stick`; `kn_core::settings::it::a_user_value_is_private_to_its_owner` (the `PATCH`) | black-box; kn-core |
+| R8 | `settings-api.spec.ts › precedence chain user to default`; `kn_core::settings::it::precedence_walks_user_profile_tenant` | black-box; kn-core |
+| R9, R10, C1 | `settings-api.spec.ts › member edits own user value`; `kn_core::settings::it::own_writes_refuse_what_a_user_cannot_write` | black-box; kn-core |
 | R10 | `themes.spec.ts › a key that is not user-editable is not found` | black-box |
 | R11 | `themes.spec.ts › the logo shows with the tenant name and falls back to the mark` | black-box, browser |
 | C2 | `themes.spec.ts › the admin API has no user scope` | black-box |
 | C3 | `kn_core::routes` route-table snapshot; `core_settings::tests::no_user_cache` | kn-core unit |
-| C4, P4 | `core_settings::tests::user_values_write_no_history_and_no_event` | kn-core unit |
-| C5 | `core_model::tests` (no `user-ui-preferences` collection) | kn-core unit |
+| C4, P4 | `kn_core::settings::it::user_values_write_no_history_and_no_event` | kn-core |
+| C5 | `core_model::tests::no_user_preference_collection` | kn-core unit |
 | C7 | `themes.spec.ts › a theme round-trips and the manifest serves the active one` | black-box |
 | C7 | `themes.spec.ts › the shell applies tokens through CSSOM with no style element` | black-box, browser |
 | C7 | `themes.spec.ts › malformed tokens are refused` ; `› a member cannot read or write themes` ; `› another tenant's theme is not found` ; `› the active theme cannot be deleted` | black-box |
 | C8 | `themes.spec.ts › a profile value picks that profile's theme` | black-box |
-| C10 | `settings-api.spec.ts › precedence walks every scope` (two scope rows of one key); `metadata-contract/` round trip | black-box |
+| C10 | `settings-api.spec.ts › precedence chain user to default` (two scope rows of one key); `metadata-contract/` round trip; `core_metadata::natural_key::tests::an_optional_part_with_no_value_adds_nothing` | black-box; kn-core unit |
 | Definitions check | `core_settings::definitions::user_editable_needs_client_and_user` | kn-core unit |
 | C11 | `themes.spec.ts › the editor saves a theme and activates it` | black-box, browser |
 

@@ -3148,8 +3148,9 @@
   notes: |
     finding: MenuBuilder does not persist nesting; submenus are authorable only via API/MCP.
     Slice p2/22 built 2026-11-06 (kelta-io/kn-protocol#103, kelta-io/kn-core#118, kelta-io/kn-sdk-web#50, kelta-io/kn-shell#48 and #49): `ui-menus` rows drive the app nav, the setup sidebar and the user menu; items name routes; `kn.menu-tree` keeps nesting.
-    deferred: the switcher's persisted choice and the `ui.nav.menu` user value — slice p2/23 (`/api/me/setting-values`)
-    deferred: the seeded menu editor view — slice p2/41
+    `/api/me/setting-values` and the `ui.nav.menu` user value are built (spec p2/23's settings half).
+    deferred: the shell writing the switcher's choice as that user value — slice p2/23
+    deferred: the seeded menu editor view (`kn.menu-tree` C7, C15) — slice p2/41
 
 - id: core.ui-meta.page-builder
   name: "Page builder (custom UI pages)"

@@ -330,6 +330,8 @@ is a resource reached by a fixed URL; its `id` is stable for what it describes.
   permission per scope, platform admin for `tier` and `platform`, schema validation) runs as
   today, in the same order after rule 2 and 6. The six `/api/admin/settings/{key}/…` write routes
   go. The generic record routes of the `setting-values` collection keep their Phase 1 behavior.
+  A caller's own values are `/api/me/setting-values`, the same shape without `scope` (spec p2/23
+  C1, kn-protocol `own-setting-value.v1`).
 - **Config graph and impact** (S5, S6; p2/08). `GET /api/admin/config/graph` answers the
   `config-graphs` singleton (`id` `current`, attributes `nodes`, `edges`, `order`, `deferred`,
   `cycles`, `nodeCount`, `edgeCount`, `hasCycle`; `filter[type]` as specified). The impact query

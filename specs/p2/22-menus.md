@@ -1,8 +1,9 @@
 # P2.22 — Menus by route id, favorites, command palette
 
-> **Status:** 🟡 Built except the open rows below (2026-11-06). Open: R2–R4 and C4's user value need
-> slice 23's `/api/me/setting-values` and the user and profile values of the settings resolver; C7
-> and C15's browser case needs p2/41's seeded admin view; `shell.density` needs slice 23's density.
+> **Status:** 🟡 Built except the open rows below (2026-11-06). Open: `kn.menu-tree` C7 and C15 wait
+> on p2/41's seeded admin view, and no stand-in view is seeded for them. R2–R4 and C4's user value:
+> the server side is built (spec p2/23's settings half); the shell does not write `ui.nav.menu` yet,
+> and their browser cases have not run. `shell.density` needs slice 23's density.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
