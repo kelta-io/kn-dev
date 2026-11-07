@@ -73,6 +73,10 @@ pub enum WriteError {
     /// or `VALIDATION_RULE_ERROR`, in rule name order.
     #[error("{} validation rule(s) failed", .0.len())]
     Rule(Vec<FieldError>),
+    /// `422 ROLLUP_OVERFLOW`: a child write would take the named rollup past `numeric(28,10)`
+    /// (spec p2/27). Nothing is stored.
+    #[error("The rollup value does not fit its field")]
+    RollupOverflow(String),
     /// `404` `NOT_FOUND` (R18).
     #[error("not found")]
     NotFound,
@@ -138,7 +142,7 @@ impl WriteError {
             WriteError::ReadOnly(_) | WriteError::Forbidden(_) => 403,
             WriteError::Validation(_) => 400,
             WriteError::View { status, .. } => *status,
-            WriteError::Rule(_) => 422,
+            WriteError::Rule(_) | WriteError::RollupOverflow(_) => 422,
             WriteError::NotFound => 404,
             WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
             WriteError::Limited { .. } => 429,
@@ -170,6 +174,7 @@ impl WriteError {
             WriteError::Validation(_) => "VALIDATION_FAILED",
             WriteError::View { .. } => "VIEW_INVALID",
             WriteError::Rule(_) => crate::rules::VALIDATION_RULE_FAILED,
+            WriteError::RollupOverflow(_) => "ROLLUP_OVERFLOW",
             WriteError::NotFound => "NOT_FOUND",
             WriteError::ConfirmationRequired { .. } => "CONFIRMATION_REQUIRED",
             WriteError::Conflict { code, .. }

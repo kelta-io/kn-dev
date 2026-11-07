@@ -121,17 +121,40 @@ impl Plan {
 /// The active user collections of the transaction's tenant that reference anything.
 async fn referrers(pipeline: &Pipeline, tx: &mut TenantTx<'_>) -> Result<Vec<Collection>, EngineError> {
     let all = definition::load_all(tx).await.map_err(EngineError::internal)?;
+    let rollups: Vec<core_model::ChildRollup> = all
+        .iter()
+        .filter(|parent| parent.active)
+        .flat_map(|parent| {
+            parent.fields.iter().filter(|field| field.active).filter_map(|field| {
+                Some(core_model::ChildRollup {
+                    parent: parent.name.clone(),
+                    field: field.name.clone(),
+                    spec: field.attributes.rollup.clone()?,
+                })
+            })
+        })
+        .collect();
     let mut collections = Vec::new();
     for user in all.into_iter().filter(|c| c.active) {
         if user.fields.iter().all(|f| f.reference_target.is_none()) {
             continue;
         }
-        let collection = user
+        let mut collection = user
             .resolve(pipeline.registry())
             .map_err(|problems| EngineError::internal(problems.join("; ")))?;
+        collection.rollups = all_rollups(&rollups, collection.name());
         collections.push(collection);
     }
     Ok(collections)
+}
+
+/// The rollups reading `child`.
+fn all_rollups(rollups: &[core_model::ChildRollup], child: &str) -> Vec<core_model::ChildRollup> {
+    rollups
+        .iter()
+        .filter(|rollup| rollup.spec.child_collection == child)
+        .cloned()
+        .collect()
 }
 
 async fn ids(
@@ -430,16 +453,41 @@ pub async fn run(
             .map_err(|e| write_error(collection, Write::Update, &body, Some(&raw), e))?;
         pending.extend(written.pending);
     }
+    // Spec p2/27: a deleted child skips stage 10c; each surviving parent is recomputed once below.
+    let mut watched: BTreeMap<&str, core_metadata::rollups::Parents> = BTreeMap::new();
     for (name, record) in plan.deleted.iter().rev() {
         let Some(collection) = by_name(name) else { continue };
         let raw = record.to_string();
         let admissions = cascaded(request, name, &[], &[])?;
-        let child = child_request(request, admissions.as_ref());
+        let child = child_request(request, admissions.as_ref()).in_cascade();
         let written = pipeline
             .delete(&mut Tx::Tenant(tx), &child, collection, *record, false)
             .await
             .map_err(|e| write_error(collection, Write::Delete, &Record::new(), Some(&raw), e))?;
+        watched
+            .entry(name)
+            .or_default()
+            .extend(core_metadata::rollups::parents_of(
+                collection,
+                Some(&written.record),
+                None,
+            ));
         pending.extend(written.pending);
+    }
+    let gone: BTreeSet<(&str, Uuid)> = plan
+        .deleted
+        .iter()
+        .map(|(name, id)| (name.as_str(), *id))
+        .chain([(root.name(), id)])
+        .collect();
+    for (name, mut parents) in watched {
+        let Some(collection) = by_name(name) else { continue };
+        parents.retain(|(parent, id)| !gone.contains(&(parent.as_str(), *id)));
+        let receipts = pipeline
+            .maintain_rollups(&mut Tx::Tenant(tx), request, collection, parents)
+            .await
+            .map_err(|e| write_error(collection, Write::Delete, &Record::new(), None, e))?;
+        pending.extend(receipts);
     }
     Ok(pending)
 }

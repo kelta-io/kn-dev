@@ -1805,4 +1805,5 @@ mod picklists;
 #[path = "formulas_it.rs"]
 mod formulas;
 
+mod rollups;
 mod rules;

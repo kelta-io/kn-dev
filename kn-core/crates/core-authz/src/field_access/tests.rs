@@ -205,6 +205,39 @@ fn an_unresolved_copy_counts_as_hidden() {
     assert!(copies_lost(&["users.email".to_owned()], &known, &known));
 }
 
+/// Spec p2/27: a rollup is hidden with its aggregated field, a filter field or its child.
+#[test]
+fn rollup_needs_its_sources() {
+    let mut world = world();
+    let spec = serde_json::from_value(serde_json::json!({
+        "childCollection": "users",
+        "relationshipField": "manager",
+        "function": "MAX",
+        "field": "email",
+        "filter": [{"field": "status", "op": "eq", "value": "ACTIVE"}],
+    }))
+    .unwrap();
+    let served = world.served.values_mut().next().unwrap();
+    let field = served
+        .fields
+        .iter_mut()
+        .find(|field| field.name() == "username")
+        .unwrap();
+    field.spec.rollup = Some(spec);
+
+    assert_eq!(world.compile(&[]).visibility("username"), Visibility::Visible);
+    world.grant("status", Visibility::Hidden);
+    assert_eq!(world.compile(&[]).visibility("username"), Visibility::Hidden);
+    world.grant("status", Visibility::Visible);
+    world.grant("email", Visibility::Hidden);
+    assert_eq!(world.compile(&[]).visibility("username"), Visibility::Hidden);
+    world.grant("email", Visibility::Visible);
+    let objects = &mut world.input.profiles.get_mut(&world.profile).unwrap().objects;
+    objects.values_mut().next().unwrap().read = false;
+    world.input.collections[0].access.system = false;
+    assert_eq!(world.compile(&[]).visibility("username"), Visibility::Hidden);
+}
+
 /// An inactive row resolves to nothing, so its grant is ignored.
 #[test]
 fn an_inactive_field_row_is_ignored() {

@@ -22,10 +22,18 @@ pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 11] = [
+const FILES: [(&str, &str); 13] = [
     (
         "metadata/formula.v1.schema.json",
         include_str!("../../../schemas/metadata/formula.v1.schema.json"),
+    ),
+    (
+        "metadata/rollup.v1.schema.json",
+        include_str!("../../../schemas/metadata/rollup.v1.schema.json"),
+    ),
+    (
+        "metadata/auto-number.v1.schema.json",
+        include_str!("../../../schemas/metadata/auto-number.v1.schema.json"),
     ),
     (
         "metadata/picklist-options.v1.schema.json",

@@ -81,6 +81,8 @@ pub struct Request<'a> {
     /// The request's client, for the audit event of this write (spec p2/11); `None` for work with
     /// no request.
     pub client: Option<&'a kn_audit::Client>,
+    /// Stage 10c does not run: the cascade recomputes each surviving parent once (spec p2/27).
+    in_cascade: bool,
     /// Stage 8a does not run: the platform keeping integrity, not an edit (spec p2/26 C6).
     skips_rules: bool,
 }
@@ -109,6 +111,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            in_cascade: false,
         }
     }
 
@@ -124,6 +127,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            in_cascade: false,
         }
     }
 
@@ -141,6 +145,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            in_cascade: false,
         }
     }
 
@@ -163,6 +168,16 @@ impl<'a> Request<'a> {
         }
     }
 
+    /// The same request for a delete of the cascade: stage 10c does not run, the cascade
+    /// recomputes each surviving parent once, after its deletes (spec p2/27).
+    #[must_use]
+    pub fn in_cascade(self) -> Self {
+        Self {
+            in_cascade: true,
+            ..self
+        }
+    }
+
     /// The caller's admissions.
     pub fn admissions(&self) -> Option<&'a Admissions> {
         self.admissions
@@ -178,6 +193,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            in_cascade: false,
         }
     }
 }
@@ -489,6 +505,22 @@ impl Pipeline {
             }
         }
         Ok(warnings)
+    }
+
+    /// Stage 10c (spec p2/27): the rollups watching `collection`, which no path can forget.
+    async fn rollups(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: Option<&Record>,
+        after: Option<&Record>,
+    ) -> Result<Vec<PendingReceipt>, WriteError> {
+        if request.in_cascade || collection.rollups.is_empty() {
+            return Ok(Vec::new());
+        }
+        let parents = crate::rollups::parents_of(collection, before, after);
+        self.maintain_rollups(tx, request, collection, parents).await
     }
 
     /// Stage 8b (spec p2/06 → Enforcement: the quota stage): every actor but a platform writer.
@@ -1019,6 +1051,7 @@ impl Pipeline {
             body.insert("createdBy".into(), actor_id.clone());
             body.insert("updatedBy".into(), actor_id);
         }
+        crate::auto_number::assign(tx, request, collection, &mut body).await?;
         // 10.
         let sealed = protected.seal(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)?;
         let stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
@@ -1033,6 +1066,8 @@ impl Pipeline {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
         }
+        // 10c.
+        effects.extend(self.rollups(tx, request, collection, None, Some(&stored)).await?);
         let creation = tx.tenant().map(|tenant| CreationIdentity {
             tenant,
             transaction: match tx {
@@ -1155,6 +1190,11 @@ impl Pipeline {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);
         }
+        // 10c.
+        effects.extend(
+            self.rollups(tx, request, collection, Some(&before), Some(&stored))
+                .await?,
+        );
         let changed = history::changed_fields(collection, &before, &stored);
         // Spec p2/21 R7: a supplied protected value counts as a write, and is never compared.
         if changed.is_empty() && protected.is_empty() {
@@ -1251,6 +1291,8 @@ impl Pipeline {
             let context = self.context(collection, request);
             effect.after_delete(context, tx, &deleted).await?;
         }
+        // 10c.
+        prepared.extend(self.rollups(tx, request, collection, Some(&deleted), None).await?);
         let (version, pending) = self
             .finish(
                 tx,
@@ -1413,6 +1455,48 @@ impl Pipeline {
             .map_err(|e| WriteError::Internal(e.to_string()))?;
             pending.extend(revision);
         }
+        pending.push(self.emit_record(tx, &context, collection, id, change).await?);
+        Ok((version, pending))
+    }
+
+    /// Stage 12 of a rollup write (spec p2/27): one `record.updated` naming the rollups. It makes
+    /// no record version and leaves the parent's `updatedAt` alone.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn emit_rollups(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        parent: &Collection,
+        id: Uuid,
+        before: &Record,
+        after: &Record,
+        written: &[String],
+    ) -> Result<PendingReceipt, WriteError> {
+        let tenant = tx
+            .tenant()
+            .ok_or_else(|| WriteError::Internal("a rollup write needs a tenant".into()))?;
+        let context = EventContext {
+            correlation_id: request.correlation_id.map(str::to_owned),
+            user_id: request.actor.stamp(tenant),
+        };
+        let change = Change::Updated {
+            before,
+            after,
+            written,
+            written_protected: &[],
+        };
+        self.emit_record(tx, &context, parent, id, change).await
+    }
+
+    /// The `record.*` event of `change`.
+    async fn emit_record(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        context: &EventContext,
+        collection: &Collection,
+        id: Uuid,
+        change: Change<'_>,
+    ) -> Result<PendingReceipt, WriteError> {
         let withheld = collection.withheld();
         let written_protected = match change {
             Change::Updated { written_protected, .. } => written_protected,
@@ -1433,8 +1517,8 @@ impl Pipeline {
             contains_masked_fields: false,
             owner_scoped: collection.spec.owner.is_some(),
         };
-        pending.push(match tx {
-            Tx::Tenant(tx) => self.emitter.emit_record_changed(tx, &context, write).await?,
+        Ok(match tx {
+            Tx::Tenant(tx) => self.emitter.emit_record_changed(tx, context, write).await?,
             Tx::PlatformFor(tx, tenant) => {
                 let payload = write.payload();
                 let event = Event {
@@ -1445,12 +1529,11 @@ impl Pipeline {
                     payload,
                 };
                 self.emitter
-                    .emit_platform(tx, EventScope::Tenant(*tenant), &context, event)
+                    .emit_platform(tx, EventScope::Tenant(*tenant), context, event)
                     .await?
             }
             Tx::Platform(_) => return Err(WriteError::Internal("a tenant event needs a tenant".into())),
-        });
-        Ok((version, pending))
+        })
     }
 }
 

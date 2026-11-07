@@ -158,6 +158,8 @@ fn bind_authorization(
     );
     let builder = core_metadata::formulas::bind(builder, settings);
     let builder = core_metadata::rules::bind(builder, settings);
+    let builder = core_metadata::rollups::bind(builder, crate::settings::ddl_lock_timeout(settings));
+    let builder = core_metadata::auto_number::bind(builder);
     let builder = core_metadata::menus::Rules::bind(builder, settings);
     let builder = core_metadata::theme::Rules::bind(builder);
     references.bind_validators(builder, registry)

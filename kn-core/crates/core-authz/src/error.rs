@@ -227,6 +227,10 @@ impl From<WriteError> for ApiError {
             WriteError::ConfirmationRequired { detail, meta } => {
                 Self::new(status, "CONFIRMATION_REQUIRED", detail).with_meta(meta)
             }
+            WriteError::RollupOverflow(field) => {
+                let meta = serde_json::Map::from_iter([("field".to_owned(), json!(field))]);
+                Self::new(status, "ROLLUP_OVERFLOW", "The rollup value does not fit its field").with_meta(meta)
+            }
             WriteError::Conflict { code, detail, meta } => Self::new(status, code, detail).with_meta(meta),
             e if e.is_busy() => Self::busy(&e),
             e if status.is_server_error() => Self::internal(&e),

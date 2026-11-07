@@ -10,6 +10,34 @@
         }
       ]
     },
+    "AutoNumberSpec": {
+      "additionalProperties": false,
+      "description": "Closed auto-number configuration (spec p2/27). `prefix` and `padding` apply to later numbers\nonly; `start_value` is immutable.",
+      "properties": {
+        "padding": {
+          "default": 6,
+          "description": "The number's zero-padded width; a wider number keeps all its digits.",
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "prefix": {
+          "description": "Text before the number.",
+          "maxLength": 60,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startValue": {
+          "default": 1,
+          "description": "The first number.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "Classification": {
       "description": "A field's classification (spec p2/21 R15): a closed vocabulary, each value naming enforcement\nin code.",
       "oneOf": [
@@ -170,6 +198,17 @@
       "additionalProperties": false,
       "description": "One field of a collection document.",
       "properties": {
+        "autoNumber": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AutoNumberSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Auto-number configuration of an `AUTO_NUMBER` field (spec p2/27)."
+        },
         "classification": {
           "anyOf": [
             {
@@ -286,6 +325,17 @@
             "boolean",
             "null"
           ]
+        },
+        "rollup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RollupSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Rollup configuration of a `ROLLUP_SUMMARY*` field (spec p2/27)."
         },
         "schema": {
           "description": "A `JSON` field's value schema: the `$id` of a kn-protocol schema kn-core embeds (spec\np2/08).",
@@ -634,6 +684,105 @@
           "description": "`self`: the value is the last part of the target's key (a `STRING` field only)."
         }
       },
+      "type": "object"
+    },
+    "RollupCondition": {
+      "additionalProperties": false,
+      "description": "One condition of a rollup's filter, in the list grammar's operators (spec p2/27).",
+      "properties": {
+        "field": {
+          "description": "A stored field of the child, not a rollup or a formula.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "op": {
+          "description": "The operator.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The operand, coerced to the field's type on save."
+        }
+      },
+      "required": [
+        "field",
+        "op",
+        "value"
+      ],
+      "type": "object"
+    },
+    "RollupFunction": {
+      "description": "What a rollup computes over the children (spec p2/27).",
+      "oneOf": [
+        {
+          "const": "COUNT",
+          "description": "The number of children.",
+          "type": "string"
+        },
+        {
+          "const": "SUM",
+          "description": "The sum of a numeric field.",
+          "type": "string"
+        },
+        {
+          "const": "AVG",
+          "description": "The mean of a numeric field, rounded half away from zero to scale 10.",
+          "type": "string"
+        },
+        {
+          "const": "MIN",
+          "description": "The smallest value of a numeric, date or date-time field.",
+          "type": "string"
+        },
+        {
+          "const": "MAX",
+          "description": "The largest value of a numeric, date or date-time field.",
+          "type": "string"
+        }
+      ]
+    },
+    "RollupSpec": {
+      "additionalProperties": false,
+      "description": "Closed rollup configuration (spec p2/27): an aggregate of the master-detail children, stored\non the parent and exact when the child's write commits.",
+      "properties": {
+        "childCollection": {
+          "description": "The child collection. Immutable.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        },
+        "field": {
+          "description": "The aggregated child field; none for `COUNT`.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "filter": {
+          "description": "The conditions a counted child meets, ANDed.",
+          "items": {
+            "$ref": "#/$defs/RollupCondition"
+          },
+          "type": "array"
+        },
+        "function": {
+          "$ref": "#/$defs/RollupFunction",
+          "description": "What it computes."
+        },
+        "relationshipField": {
+          "description": "The child's `MASTER_DETAIL` field targeting this collection. Immutable.",
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "childCollection",
+        "relationshipField",
+        "function"
+      ],
       "type": "object"
     },
     "SchemaFromSpec": {
@@ -8593,6 +8742,65 @@
           "platformDerived": true,
           "renderer": "formula",
           "search": "none"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "rollup_summary"
+          ],
+          "description": "Count, sum, average, minimum or maximum over master-detail children, kept current by their writes.",
+          "displayName": "Rollup summary",
+          "key": "ROLLUP_SUMMARY",
+          "platformDerived": true,
+          "renderer": "number",
+          "search": "none",
+          "storageConfig": {
+            "precision": 28,
+            "scale": 10
+          },
+          "storageType": "decimal"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "rollup_summary_date"
+          ],
+          "description": "Earliest or latest date among master-detail children.",
+          "displayName": "Rollup summary (date)",
+          "key": "ROLLUP_SUMMARY_DATE",
+          "platformDerived": true,
+          "renderer": "date",
+          "search": "none",
+          "storageType": "date"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "rollup_summary_datetime"
+          ],
+          "description": "Earliest or latest date and time among master-detail children.",
+          "displayName": "Rollup summary (date and time)",
+          "key": "ROLLUP_SUMMARY_DATETIME",
+          "platformDerived": true,
+          "renderer": "datetime",
+          "search": "none",
+          "storageType": "datetime"
+        },
+        {
+          "active": true,
+          "aliases": [
+            "auto_number"
+          ],
+          "description": "The next formatted number of a per-field counter, given to each new record.",
+          "displayName": "Auto-number",
+          "key": "AUTO_NUMBER",
+          "renderer": "text",
+          "search": "exact",
+          "storageType": "string",
+          "unique": true,
+          "validation": {
+            "maxLength": 100
+          }
         },
         {
           "active": true,

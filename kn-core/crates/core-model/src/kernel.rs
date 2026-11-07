@@ -455,15 +455,23 @@ fn fields() -> CollectionSpec {
                     ..field("formula", "JSON")
                         .describe("Nonblank formula source and immutable logical return type; never a stored output.")
                 },
+                FieldSpec {
+                    schema: Some("https://schemas.kelta.io/kn-protocol/schemas/metadata/rollup.v1.schema.json".into()),
+                    ..field("rollup", "JSON")
+                        .describe("What a rollup field aggregates over its master-detail children.")
+                },
+                FieldSpec {
+                    schema: Some(
+                        "https://schemas.kelta.io/kn-protocol/schemas/metadata/auto-number.v1.schema.json".into(),
+                    ),
+                    ..field("autoNumber", "JSON").describe("The format of an auto-number field's numbers.")
+                },
                 field("constraints", "JSON").describe("JSON validation constraints for the field."),
                 field("description", "STRING")
                     .max(500)
                     .describe("One-line explanation of the field, surfaced by the schema endpoint."),
                 field("fieldTypeConfig", "JSON")
                     .describe("JSON type-specific settings (currency code, formula, rollup, masking)."),
-                field("autoNumberSequenceName", "STRING")
-                    .max(100)
-                    .describe("Database sequence backing an auto-number field."),
                 field("relationshipType", "STRING")
                     .max(20)
                     .derived()

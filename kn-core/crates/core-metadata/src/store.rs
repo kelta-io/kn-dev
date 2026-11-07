@@ -159,7 +159,7 @@ impl<'db> Tx<'_, 'db> {
 }
 
 /// `"name"`: identifiers are checked definitions, quoted anyway.
-fn quote(identifier: &str) -> String {
+pub(crate) fn quote(identifier: &str) -> String {
     format!("\"{}\"", identifier.replace('"', "\"\""))
 }
 
@@ -186,7 +186,7 @@ pub(crate) fn table_of(tx: &Tx<'_, '_>, collection: &Collection) -> Result<Strin
 /// definition: `(jsonb_build_object('id', t."id", 'name', t."name", …) || …)::text`. A call takes
 /// at most 100 arguments, so the pairs go in groups of 50. A `decimal` column goes in as its text,
 /// so a value a double cannot hold reads back exact (spec p2/05 D9).
-fn row_json(collection: &Collection) -> String {
+pub(crate) fn row_json(collection: &Collection) -> String {
     let mut columns = vec!["id".to_owned()];
     columns.extend(
         collection
@@ -231,7 +231,11 @@ fn tenant_column(collection: &Collection) -> Option<&'static str> {
 }
 
 /// `WHERE <tenant predicate>` (always present on a tenant table).
-fn push_where(qb: &mut QueryBuilder<Postgres>, tx: &Tx<'_, '_>, collection: &Collection) -> Result<(), WriteError> {
+pub(crate) fn push_where(
+    qb: &mut QueryBuilder<Postgres>,
+    tx: &Tx<'_, '_>,
+    collection: &Collection,
+) -> Result<(), WriteError> {
     qb.push(" WHERE TRUE");
     if let Some(column) = tenant_column(collection) {
         let tenant = tx.tenant().ok_or_else(|| {
@@ -247,7 +251,7 @@ fn push_where(qb: &mut QueryBuilder<Postgres>, tx: &Tx<'_, '_>, collection: &Col
 }
 
 /// Binds `value` as `field`'s column type.
-fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: &Value) -> Result<(), WriteError> {
+pub(crate) fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: &Value) -> Result<(), WriteError> {
     // No value in the message (spec p2/21 R5).
     let wrong = || {
         WriteError::Internal(format!(
@@ -414,6 +418,23 @@ pub async fn find(
     if lock {
         qb.push(" FOR UPDATE");
     }
+    let row: Option<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_optional(conn).await)?;
+    row.map(|r| to_record(collection, &r)).transpose()
+}
+
+/// Reads the record `id` of `collection` under `FOR NO KEY UPDATE`, if it exists: compatible with
+/// the `FOR KEY SHARE` of a child's foreign-key check, so a child's insert is not blocked and
+/// concurrent children queue here (spec p2/27).
+pub async fn lock_no_key(tx: &mut Tx<'_, '_>, collection: &Collection, id: Uuid) -> Result<Option<Record>, WriteError> {
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    qb.push(" AND t.\"id\" = ");
+    qb.push_bind(id);
+    qb.push(" FOR NO KEY UPDATE");
     let row: Option<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_optional(conn).await)?;
     row.map(|r| to_record(collection, &r)).transpose()
 }

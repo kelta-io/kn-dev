@@ -514,6 +514,10 @@ fn grant_records_name_grantable_catalog_entries() {
 fn every_phase1_field_type_has_a_catalog_renderer() {
     let expected = [
         ("FORMULA", "formula"),
+        ("ROLLUP_SUMMARY", "number"),
+        ("ROLLUP_SUMMARY_DATE", "date"),
+        ("ROLLUP_SUMMARY_DATETIME", "datetime"),
+        ("AUTO_NUMBER", "text"),
         ("PICKLIST", "picklist"),
         ("MULTI_PICKLIST", "multi_picklist"),
         ("STRING", "text"),

@@ -153,6 +153,19 @@ fn kernel_matches_reference() {
                     .unwrap()
                     .clone();
                 fields.insert(at + 1, formula);
+                // Spec p2/27 adds the closed rollup and auto-number attributes after it, and drops
+                // the sequence name.
+                for (offset, name) in [(2, "rollup"), (3, "autoNumber")] {
+                    let field = added["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|field| field["name"] == name)
+                        .unwrap()
+                        .clone();
+                    fields.insert(at + offset, field);
+                }
+                fields.retain(|field| field["name"] != "autoNumberSequenceName");
                 // Spec p2/03: `inverseName` names a reference's to-many relationship on its
                 // target (after `relationshipName`).
                 let inverse = added["fields"]

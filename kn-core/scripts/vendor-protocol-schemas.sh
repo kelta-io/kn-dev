@@ -26,6 +26,8 @@ files=(
   metadata/unique-constraints.v1.schema.json
   metadata/picklist-options.v1.schema.json
   metadata/formula.v1.schema.json
+  metadata/rollup.v1.schema.json
+  metadata/auto-number.v1.schema.json
   settings/definition-schema.v1.schema.json
   config/config-type-schema.v1.schema.json
   metadata/collection-type-schema.v1.schema.json

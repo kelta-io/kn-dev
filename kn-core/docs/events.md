@@ -28,6 +28,9 @@ id), `userId` (the acting principal, `null` when none acts), `timestamp` (RFC 33
 `data` and `previousData` removed, `payloadOmitted: true`; consumers re-read the record. Any
 other event over the limit, or a slim one still over it, fails the write (`500 INTERNAL_ERROR`).
 
+A rollup write (spec p2/27) emits `record.updated` for the parent, in the child's transaction, and
+only when the value changed. It makes no record version, and `updatedAt` stays.
+
 ## Headers
 
 | Header | Value | On |

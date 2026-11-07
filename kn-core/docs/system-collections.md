@@ -144,10 +144,11 @@ Immutable: `collectionId`, `columnName`.
 | `active` | `BOOLEAN` | `active` | default `true` | Whether the record is active; inactive rows are ignored by the runtime. |
 | `picklist` | `JSON` | `picklist` |  | Field-owned options or a shared global source, with optional dependency. |
 | `formula` | `JSON` | `formula` |  | Nonblank formula source and immutable logical return type; never a stored output. |
+| `rollup` | `JSON` | `rollup` |  | What a rollup field aggregates over its master-detail children. |
+| `autoNumber` | `JSON` | `auto_number` |  | The format of an auto-number field's numbers. |
 | `constraints` | `JSON` | `constraints` |  | JSON validation constraints for the field. |
 | `description` | `STRING` | `description` | ≤ 500 chars | One-line explanation of the field, surfaced by the schema endpoint. |
 | `fieldTypeConfig` | `JSON` | `field_type_config` |  | JSON type-specific settings (currency code, formula, rollup, masking). |
-| `autoNumberSequenceName` | `STRING` | `auto_number_sequence_name` | ≤ 100 chars | Database sequence backing an auto-number field. |
 | `relationshipType` | `STRING` | `relationship_type` | ≤ 20 chars | LOOKUP (nullable, set null on delete) or MASTER_DETAIL (required, cascade). |
 | `relationshipName` | `STRING` | `relationship_name` | ≤ 100 chars | Human-readable name of the relationship. |
 | `inverseName` | `STRING` | `inverse_name` | ≤ 100 chars | Name of the to-many relationship this reference field gives its target collection, listing the records that reference a target record. |

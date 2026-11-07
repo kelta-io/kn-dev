@@ -310,6 +310,18 @@ sides; a key one side lacks is no change. `_revert` of a data record is `404` be
 read. `GET /api/{collection}/_history` takes only `filter[recordId][eq]` and
 `filter[changeType][eq]`; with `updatedAt` hidden it orders by record and version.
 
+## Rollups (spec p2/27)
+
+A rollup is a stored field of the parent. Stage 10c of a child's create, update or delete locks the
+affected parents in id order (`FOR NO KEY UPDATE`), then aggregates in a **later statement**: writes
+run in `READ COMMITTED`, and a statement that waited for the lock keeps the snapshot it began with.
+The value is recomputed from the child rows, never by a delta, and an unchanged value writes nothing.
+A rollup write changes neither `updatedAt` nor the `ETag`, makes no record version and emits one
+`record.updated`. The delete cascade recomputes each surviving parent once and no deleted parent.
+A filter takes the list grammar's operators on stored single-valued child fields. A reader sees a
+rollup only with READ on the child and on every field it reads; the check is static, so the stored
+value still counts rows an owner scope would hide from that reader.
+
 ## Relationship pointers (spec p1/07 C22)
 
 An error about an attribute the body sent under `data.relationships` points at

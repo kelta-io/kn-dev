@@ -106,6 +106,14 @@ Field errors on `ui-slot-assignments`, status 400: `slotViewMismatch`, `slotScop
 `slotDuplicate`, `slotTargetInactive`. The last also answers a `ui-views` write that would unpublish
 or deactivate an assigned view.
 
+## Rollup and auto-number codes (spec p2/27)
+
+| Code | Status | Meaning |
+|---|---|---|
+| `ROLLUP_INVALID` | 400 | A rollup that does not check on save, at `/data/attributes/rollup`. |
+| `AUTO_NUMBER_INVALID` | 400 | An auto-number configuration that does not check on save, at `/data/attributes/autoNumber`. |
+| `ROLLUP_OVERFLOW` | 422 | A child write whose `SUM` passes `numeric(28,10)`; `meta.field` names the rollup, and nothing is stored. |
+
 ## Validation rule codes (spec p2/26)
 
 | Code | Status | Meaning |

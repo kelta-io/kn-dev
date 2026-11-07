@@ -44,6 +44,7 @@ fn phase_2_entries_build_a_catalog() {
         keys,
         [
             "ARRAY",
+            "AUTO_NUMBER",
             "BOOLEAN",
             "CURRENCY",
             "DATE",
@@ -63,6 +64,9 @@ fn phase_2_entries_build_a_catalog() {
             "PHONE",
             "PICKLIST",
             "RICH_TEXT",
+            "ROLLUP_SUMMARY",
+            "ROLLUP_SUMMARY_DATE",
+            "ROLLUP_SUMMARY_DATETIME",
             "STRING",
             "TEXT",
             "URL"
@@ -77,10 +81,11 @@ fn phase_2_entries_build_a_catalog() {
         Some("numeric(8,4)")
     );
     assert!(catalog.get("EXTERNAL_ID").unwrap().is_unique());
+    assert!(catalog.get("AUTO_NUMBER").unwrap().is_unique());
     assert!(
         catalog
             .entries()
-            .filter(|e| e.key != "EXTERNAL_ID")
+            .filter(|e| e.key != "EXTERNAL_ID" && e.key != "AUTO_NUMBER")
             .all(|e| !e.is_unique())
     );
     assert_eq!(
@@ -109,7 +114,9 @@ fn every_entry_has_search() {
     for entry in catalog().entries() {
         let expected = match entry.key.as_str() {
             "STRING" | "TEXT" | "RICH_TEXT" => SearchMode::Fulltext,
-            "PHONE" | "EMAIL" | "URL" | "EXTERNAL_ID" | "PICKLIST" | "MULTI_PICKLIST" => SearchMode::Exact,
+            "PHONE" | "EMAIL" | "URL" | "EXTERNAL_ID" | "PICKLIST" | "MULTI_PICKLIST" | "AUTO_NUMBER" => {
+                SearchMode::Exact
+            }
             _ => SearchMode::None,
         };
         assert_eq!(entry.search, Some(expected), "{}", entry.key);

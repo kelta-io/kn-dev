@@ -37,6 +37,10 @@ pub struct FieldAttributes {
     pub constraints: Option<Map<String, Value>>,
     /// Closed formula source configuration (p2/16), never a stored output.
     pub formula: Option<core_model::FormulaSpec>,
+    /// Closed rollup configuration (p2/27).
+    pub rollup: Option<core_model::RollupSpec>,
+    /// Closed auto-number configuration (p2/27).
+    pub auto_number: Option<core_model::AutoNumberSpec>,
     /// Resolved picklist configuration (p2/15).
     pub picklist: Option<Value>,
     /// `fieldTypeConfig`.
@@ -112,10 +116,16 @@ impl UserField {
             description: a.description.clone(),
             required: Some(self.required),
             unique: self.unique,
-            default: a.default.clone().filter(|v| !v.is_null()),
+            // Spec p2/27: `COUNT` and `SUM` of no children are `0`, also on a new parent.
+            default: match &a.rollup {
+                Some(rollup) => rollup.starts_at_zero().then(|| Value::from(0)),
+                None => a.default.clone().filter(|v| !v.is_null()),
+            },
             enum_values,
             picklist: a.picklist.clone(),
             formula: a.formula.clone(),
+            rollup: a.rollup.clone(),
+            auto_number: a.auto_number.clone(),
             validation,
             reference: self.reference_target.as_ref().map(|target| ReferenceSpec {
                 relationship_name: a.relationship_name.clone(),
@@ -127,7 +137,8 @@ impl UserField {
             server_only: a.classification == Some(Classification::Secret),
             encrypted: a.encrypted,
             classification: a.classification,
-            system_maintained: a.system_maintained,
+            // Spec p2/27: only the platform writes a rollup or a number.
+            system_maintained: a.system_maintained || a.rollup.is_some() || a.auto_number.is_some(),
             type_config: a.type_config.clone(),
             ..FieldSpec::new(&self.name, &self.type_key)
         })
@@ -317,6 +328,12 @@ const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, tr
 const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
      display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false) FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
 
+/// The active rollups of the tenant reading collection `$2`, in parent and field order (p2/27).
+const ROLLUPS_READING: &str = "SELECT c.name, f.name, f.rollup::text FROM field f \
+     JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+     WHERE f.tenant_id = $1 AND f.rollup ->> 'childCollection' = $2 AND f.active AND c.active \
+     ORDER BY c.name, f.name";
+
 /// The definition version of user collection `$2` (spec p1/07 Storage contract, item 10).
 const VERSION: &str = "SELECT current_version FROM collection WHERE tenant_id = $1 AND id = $2";
 
@@ -333,7 +350,8 @@ macro_rules! field_select {
                 CASE WHEN f.picklist ? 'global' THEN (f.picklist - 'global') || \
                   (SELECT jsonb_build_object('values', g.\"values\", 'restricted', coalesce(g.restricted,true)) \
                    FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
-                ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification ",
+                ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification, \
+                f.rollup::text, f.auto_number::text ",
             $from
         )
     };
@@ -446,6 +464,16 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
                     })
                 })
                 .transpose()?,
+            rollup: json(row.try_get(23)?, "rollup")?
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field rollup: {error}").into())))?,
+            auto_number: json(row.try_get(24)?, "auto_number")?
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| {
+                    DbError::Database(sqlx::Error::Decode(format!("field auto_number: {error}").into()))
+                })?,
         },
     };
     Ok((row.try_get(1)?, field))
@@ -635,6 +663,22 @@ pub async fn version(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<i32>, DbE
 /// Adds 1 to collection `id`'s `current_version`, unless this transaction already did (or
 /// created the collection). Writes no metadata version and no event, and never touches
 /// `updated_at` (storage contract, item 10).
+pub async fn rollups_reading(tx: &mut TenantTx<'_>, child: &str) -> Result<Vec<core_model::ChildRollup>, DbError> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(ROLLUPS_READING)
+        .bind(tx.tenant().as_uuid())
+        .bind(child)
+        .fetch_all(tx.conn())
+        .await?;
+    rows.into_iter()
+        .map(|(parent, field, spec)| {
+            let spec = serde_json::from_str(&spec)
+                .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field rollup: {error}").into())))?;
+            Ok(core_model::ChildRollup { parent, field, spec })
+        })
+        .collect()
+}
+
+/// Bumps `id`'s definition version once in this transaction, so a stale pod retries (spec p1/08 C21).
 pub async fn bump_version(tx: &mut TenantTx<'_>, id: Uuid) -> Result<(), DbError> {
     sqlx::query(
         "UPDATE collection SET current_version = current_version + 1, definition_xact = pg_current_xact_id() \

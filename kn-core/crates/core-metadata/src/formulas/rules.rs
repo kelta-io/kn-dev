@@ -87,6 +87,8 @@ fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Result<UserFiel
             constraints: record.get("constraints").and_then(Value::as_object).cloned(),
             picklist: record.get("picklist").filter(|value| !value.is_null()).cloned(),
             formula,
+            rollup: crate::rollups::attribute(record),
+            auto_number: crate::auto_number::attribute(record),
             type_config: record.get("fieldTypeConfig").and_then(Value::as_object).cloned(),
             immutable: flag(record, "immutable"),
             system_maintained: flag(record, "systemMaintained"),

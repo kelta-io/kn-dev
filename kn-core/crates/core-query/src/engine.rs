@@ -119,6 +119,11 @@ impl MetadataSnapshot {
     pub fn to_many(&self, name: &str) -> Vec<core_model::ToMany> {
         Engine::to_many_in(self.collections.values(), name)
     }
+
+    /// The rollups reading `name`, from the same bundle (spec p2/27).
+    pub fn rollups(&self, name: &str) -> Vec<core_model::ChildRollup> {
+        Engine::rollups_in(self.collections.values(), name)
+    }
 }
 
 /// Read-only typed access to the usable authorization bundle's served metadata. There is no
@@ -538,6 +543,13 @@ impl Engine {
             Some(snapshot) => snapshot.to_many(name),
             None => self.to_many(tx.tenant(), name),
         };
+        // Spec p2/27: a retry after a stale definition must meet a rollup added since, or its
+        // write would skip maintenance and leave the value wrong for good.
+        collection.rollups = match (fresh, &authorized) {
+            (Fresh::Database { .. }, _) => definition::rollups_reading(tx, name).await.map_err(from_database)?,
+            (Fresh::Registry, Some(snapshot)) => snapshot.rollups(name),
+            (Fresh::Registry, None) => Self::rollups_in(self.users.snapshot().of(tx.tenant()), name),
+        };
         collection.authorization_version = authorized.as_ref().map(|snapshot| snapshot.version);
         Ok(Resolved {
             collection,
@@ -553,6 +565,28 @@ impl Engine {
     fn to_many(&self, tenant: kn_db::TenantId, name: &str) -> Vec<core_model::ToMany> {
         let snapshot = self.users.snapshot();
         Self::to_many_in(snapshot.of(tenant), name)
+    }
+
+    /// The rollups of active user collections reading `name`, in parent and field order.
+    fn rollups_in<'a>(
+        collections: impl Iterator<Item = &'a Arc<UserCollection>>,
+        name: &str,
+    ) -> Vec<core_model::ChildRollup> {
+        let mut found: Vec<core_model::ChildRollup> = collections
+            .filter(|parent| parent.active)
+            .flat_map(|parent| {
+                parent.fields.iter().filter_map(move |field| {
+                    let spec = field.attributes.rollup.as_ref()?;
+                    (field.active && spec.child_collection == name).then(|| core_model::ChildRollup {
+                        parent: parent.name.clone(),
+                        field: field.name.clone(),
+                        spec: spec.clone(),
+                    })
+                })
+            })
+            .collect();
+        found.sort_by(|a, b| (&a.parent, &a.field).cmp(&(&b.parent, &b.field)));
+        found
     }
 
     fn to_many_in<'a>(

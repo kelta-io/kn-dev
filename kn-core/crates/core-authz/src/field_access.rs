@@ -6,6 +6,7 @@
 //! - A grant names a field UUID; this module resolves it to a served name.
 //! - A companion has no row and no grant: it inherits its parent.
 //! - A computed field is readable only if every field of its static closure is (§5.1).
+//! - A rollup is readable only with its child collection and every field it reads (spec p2/27).
 //! - **Stored-value closure** (§1): a write a hook would answer from a hidden field is not
 //!   available to that caller. A stored field counts as hidden here if it is `Hidden`, or if the
 //!   caller has no READ on its collection. A derived restriction feeds `readOnlyFields`, so Cedar
@@ -348,6 +349,29 @@ fn profile_fields(
         guest_hidden(definitions, &readable_collections, &mut collections);
     }
     let mut removed_rows = BTreeSet::new();
+    let hidden = |collections: &BTreeMap<String, FieldAccess>, collection: &str, field: &str| {
+        !readable_collections.contains(collection)
+            || !definitions.collections.contains_key(collection)
+            || collections
+                .get(collection)
+                .is_some_and(|access| access.visibility(field) == Visibility::Hidden)
+    };
+    // Spec p2/27: a rollup reveals its child, so it needs the child and every field it reads. The
+    // check is static: the stored value counts rows an owner scope would hide from the reader.
+    for (name, collection) in &definitions.collections {
+        for field in &collection.fields {
+            let Some(rollup) = &field.spec.rollup else { continue };
+            if rollup
+                .reads()
+                .any(|read| hidden(&collections, &rollup.child_collection, read))
+            {
+                collections
+                    .entry((*name).to_owned())
+                    .or_default()
+                    .tighten(field.name(), Visibility::Hidden);
+            }
+        }
+    }
     // Companions follow their parent; a computed root follows its closure.
     for (name, collection) in &definitions.collections {
         let Some(access) = collections.get_mut(*name) else {
@@ -370,13 +394,6 @@ fn profile_fields(
             }
         }
     }
-    let hidden = |collections: &BTreeMap<String, FieldAccess>, collection: &str, field: &str| {
-        !readable_collections.contains(collection)
-            || !definitions.collections.contains_key(collection)
-            || collections
-                .get(collection)
-                .is_some_and(|access| access.visibility(field) == Visibility::Hidden)
-    };
     // The hooks' declared reads.
     for (name, reads) in closure {
         for read in reads {

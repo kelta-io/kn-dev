@@ -279,6 +279,65 @@
     {
       "active": true,
       "aliases": [
+        "rollup_summary"
+      ],
+      "description": "Count, sum, average, minimum or maximum over master-detail children, kept current by their writes.",
+      "displayName": "Rollup summary",
+      "key": "ROLLUP_SUMMARY",
+      "platformDerived": true,
+      "renderer": "number",
+      "search": "none",
+      "storageConfig": {
+        "precision": 28,
+        "scale": 10
+      },
+      "storageType": "decimal"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "rollup_summary_date"
+      ],
+      "description": "Earliest or latest date among master-detail children.",
+      "displayName": "Rollup summary (date)",
+      "key": "ROLLUP_SUMMARY_DATE",
+      "platformDerived": true,
+      "renderer": "date",
+      "search": "none",
+      "storageType": "date"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "rollup_summary_datetime"
+      ],
+      "description": "Earliest or latest date and time among master-detail children.",
+      "displayName": "Rollup summary (date and time)",
+      "key": "ROLLUP_SUMMARY_DATETIME",
+      "platformDerived": true,
+      "renderer": "datetime",
+      "search": "none",
+      "storageType": "datetime"
+    },
+    {
+      "active": true,
+      "aliases": [
+        "auto_number"
+      ],
+      "description": "The next formatted number of a per-field counter, given to each new record.",
+      "displayName": "Auto-number",
+      "key": "AUTO_NUMBER",
+      "renderer": "text",
+      "search": "exact",
+      "storageType": "string",
+      "unique": true,
+      "validation": {
+        "maxLength": 100
+      }
+    },
+    {
+      "active": true,
+      "aliases": [
         "picklist"
       ],
       "displayName": "Picklist",

@@ -262,6 +262,9 @@ pub struct Collection {
     /// collection's from the kernel and the package; the query engine adds a user collection's
     /// from the tenant's user-collection registry when it resolves one.
     pub to_many: Vec<ToMany>,
+    /// The rollups of other collections that read this one's rows, in parent and field order
+    /// (spec p2/27). Added like [`Self::to_many`], from the user-collection registry.
+    pub rollups: Vec<ChildRollup>,
     /// A user collection's active validation rules, in name order (spec p2/26).
     pub rules: Vec<ValidationRule>,
     /// The `collection` row and the definition version a user collection was resolved from: what
@@ -398,6 +401,17 @@ pub fn to_many_of<'a>(target: &str, collections: impl IntoIterator<Item = &'a Co
         .collect();
     found.sort();
     found
+}
+
+/// A rollup that reads a collection's rows, as its child sees it (spec p2/27).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChildRollup {
+    /// The parent collection.
+    pub parent: String,
+    /// The rollup field of the parent.
+    pub field: String,
+    /// Its configuration.
+    pub spec: crate::spec::RollupSpec,
 }
 
 /// One item of a user collection's `uniqueConstraints` (spec p2/05 → Unique constraints contract).
@@ -1257,6 +1271,7 @@ fn resolve(
         origin,
         unique_keys: Vec::new(),
         to_many: Vec::new(),
+        rollups: Vec::new(),
         rules: Vec::new(),
         definition_stamp: None,
         identity: None,

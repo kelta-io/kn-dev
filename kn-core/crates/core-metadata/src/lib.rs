@@ -6,6 +6,7 @@
 pub mod actor;
 pub mod admission;
 pub mod audit;
+pub mod auto_number;
 pub mod checks;
 pub mod collection_schema;
 pub mod collections;
@@ -33,6 +34,7 @@ pub mod protection;
 pub mod provenance;
 pub mod quota;
 pub mod resource;
+pub mod rollups;
 pub mod rules;
 pub mod schema;
 pub mod store;

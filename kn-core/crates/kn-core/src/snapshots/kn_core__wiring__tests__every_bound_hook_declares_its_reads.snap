@@ -74,6 +74,7 @@ collections on Delete: fields.collectionId
 collections on Delete: fields.name
 collections on Delete: fields.picklist
 collections on Delete: fields.referenceCollectionId
+collections on Delete: fields.rollup
 collections on Delete: profile-field-permissions.fieldId
 collections on Delete: profile-object-permissions.collectionId
 collections on Delete: ui-slot-assignments.collection
@@ -149,6 +150,7 @@ fields on AnyCreate: fields.name
 fields on AnyCreate: fields.picklist
 fields on AnyCreate: fields.referenceTarget
 fields on AnyCreate: fields.required
+fields on AnyCreate: fields.rollup
 fields on AnyCreate: fields.searchable
 fields on AnyCreate: fields.systemMaintained
 fields on AnyCreate: fields.trackHistory
@@ -181,6 +183,7 @@ fields on AnyUpdate: fields.name
 fields on AnyUpdate: fields.picklist
 fields on AnyUpdate: fields.referenceTarget
 fields on AnyUpdate: fields.required
+fields on AnyUpdate: fields.rollup
 fields on AnyUpdate: fields.searchable
 fields on AnyUpdate: fields.systemMaintained
 fields on AnyUpdate: fields.trackHistory
@@ -202,6 +205,7 @@ fields on Delete: fields.columnName
 fields on Delete: fields.fieldType
 fields on Delete: fields.name
 fields on Delete: fields.picklist
+fields on Delete: fields.rollup
 fields on Delete: profile-field-permissions.fieldId
 field-types on write key: collections.name
 field-types on write key: field-types.key

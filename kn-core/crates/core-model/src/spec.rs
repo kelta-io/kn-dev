@@ -267,6 +267,106 @@ impl Classification {
     }
 }
 
+/// What a rollup computes over the children (spec p2/27).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RollupFunction {
+    /// The number of children.
+    Count,
+    /// The sum of a numeric field.
+    Sum,
+    /// The mean of a numeric field, rounded half away from zero to scale 10.
+    Avg,
+    /// The smallest value of a numeric, date or date-time field.
+    Min,
+    /// The largest value of a numeric, date or date-time field.
+    Max,
+}
+
+/// One condition of a rollup's filter, in the list grammar's operators (spec p2/27).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RollupCondition {
+    /// A stored field of the child, not a rollup or a formula.
+    #[schemars(length(min = 1, max = 100))]
+    pub field: String,
+    /// The operator.
+    pub op: String,
+    /// The operand, coerced to the field's type on save.
+    pub value: Value,
+}
+
+/// Closed rollup configuration (spec p2/27): an aggregate of the master-detail children, stored
+/// on the parent and exact when the child's write commits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RollupSpec {
+    /// The child collection. Immutable.
+    #[schemars(length(min = 1, max = 100))]
+    pub child_collection: String,
+    /// The child's `MASTER_DETAIL` field targeting this collection. Immutable.
+    #[schemars(length(min = 1, max = 100))]
+    pub relationship_field: String,
+    /// What it computes.
+    pub function: RollupFunction,
+    /// The aggregated child field; none for `COUNT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 100))]
+    pub field: Option<String>,
+    /// The conditions a counted child meets, ANDed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filter: Vec<RollupCondition>,
+}
+
+impl RollupSpec {
+    /// Whether no children give `0` rather than null.
+    pub fn starts_at_zero(&self) -> bool {
+        matches!(self.function, RollupFunction::Count | RollupFunction::Sum)
+    }
+
+    /// The child fields whose change can change the value, the relationship field first.
+    pub fn reads(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.relationship_field.as_str())
+            .chain(self.field.as_deref())
+            .chain(self.filter.iter().map(|condition| condition.field.as_str()))
+    }
+}
+
+fn default_padding() -> u8 {
+    6
+}
+
+fn default_start() -> i64 {
+    1
+}
+
+/// Closed auto-number configuration (spec p2/27). `prefix` and `padding` apply to later numbers
+/// only; `start_value` is immutable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AutoNumberSpec {
+    /// Text before the number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 60))]
+    pub prefix: Option<String>,
+    /// The number's zero-padded width; a wider number keeps all its digits.
+    #[serde(default = "default_padding")]
+    #[schemars(range(min = 1, max = 10))]
+    pub padding: u8,
+    /// The first number.
+    #[serde(default = "default_start")]
+    #[schemars(range(min = 0))]
+    pub start_value: i64,
+}
+
+impl AutoNumberSpec {
+    /// The stored value of `number`.
+    pub fn format(&self, number: i64) -> String {
+        let width = usize::from(self.padding);
+        format!("{}{number:0width$}", self.prefix.as_deref().unwrap_or_default())
+    }
+}
+
 /// One field of a collection document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -303,6 +403,12 @@ pub struct FieldSpec {
     /// Formula source and immutable logical result type (spec p2/16).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formula: Option<FormulaSpec>,
+    /// Rollup configuration of a `ROLLUP_SUMMARY*` field (spec p2/27).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollup: Option<RollupSpec>,
+    /// Auto-number configuration of an `AUTO_NUMBER` field (spec p2/27).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_number: Option<AutoNumberSpec>,
     /// Picklist source and optional controller whitelist (spec p2/15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "picklist_schema")]
@@ -383,6 +489,8 @@ impl FieldSpec {
             enum_values: None,
             picklist: None,
             formula: None,
+            rollup: None,
+            auto_number: None,
             validation: None,
             reference: None,
             immutable: false,
