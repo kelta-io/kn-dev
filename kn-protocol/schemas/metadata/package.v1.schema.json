@@ -3024,6 +3024,12 @@
                 "type": "object",
                 "x-kn-order": 3
               },
+              "returnTypeFixed": {
+                "default": false,
+                "title": "Return type is fixed",
+                "type": "boolean",
+                "x-kn-order": 7
+              },
               "sampleValues": {
                 "title": "Explicit sample attributes",
                 "type": "object",
@@ -3085,7 +3091,7 @@
             ],
             "root": "formula-editor"
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -3327,6 +3333,11 @@
                 "type": "boolean",
                 "x-kn-order": 1
               },
+              "formula": {
+                "title": "Collection a formula widget checks against",
+                "type": "object",
+                "x-kn-order": 2
+              },
               "idPrefix": {
                 "title": "Id prefix",
                 "type": "string",
@@ -3343,7 +3354,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -4311,6 +4322,10 @@
           "testIds": {
             "parts": [
               {
+                "description": "One entry of the activity timeline.",
+                "id": "activity-entry"
+              },
+              {
                 "description": "The delete confirmation's confirm button.",
                 "id": "confirm-dialog-confirm"
               },
@@ -4335,17 +4350,33 @@
                 "id": "inline-field-{field}"
               },
               {
+                "description": "The record's activity timeline, in the rail.",
+                "id": "record-activity"
+              },
+              {
                 "description": "The column of rail items.",
                 "id": "record-rail"
               },
               {
                 "description": "The tabs, when the page has any besides the body.",
                 "id": "record-tabs"
+              },
+              {
+                "description": "The Changed badge of a field in an open version.",
+                "id": "record-version-changed"
+              },
+              {
+                "description": "The open version in the History tab, read-only.",
+                "id": "record-version-detail"
+              },
+              {
+                "description": "One version in the History tab.",
+                "id": "record-version-row"
               }
             ],
             "root": "record-detail"
           },
-          "version": "1.2.0"
+          "version": "1.3.0"
         },
         {
           "a11y": {
