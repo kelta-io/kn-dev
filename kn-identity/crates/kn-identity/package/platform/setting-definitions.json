@@ -1081,6 +1081,25 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "identity.rate-limit.login-page-per-minute",
+      "label": "Sign-in page loads per address",
+      "description": "GET and HEAD of the sign-in page one address may make a minute, enforced by the edge (kn-dev spec p2/18). The form's POST is not counted. Empty (null) is no limit.",
+      "category": "identity",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }
