@@ -1,10 +1,10 @@
 # P2.29 — Authorized declarative view runtime
 
-> **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed, 2026-11-03; runtime proof pending. Not Built. No runtime implementation or deployed acceptance claimed.
+> **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed, 2026-11-03; implementation in review (§8). Not Built: no deployed acceptance run, and the G01–G20 proof is partial (§8).
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev.
 > **Security annex:** [current-read, cross-scope inputs, writer order and realtime proof map](29-security-contract.md), independent SPEC review closed; runtime proof pending.
 > **Amended by [p2/41](41-admin-as-views.md) (2026-11-06):** admin screens are views. It adds `area`, setup access in admission, `view` targets in the setup area with literal `params`, the `$message` binding, and blocks with `bundle: setup` in a `view` placement. Views of area `setup` take narrower watch rules (annex §5). Its security review covers these additions; the review closed above predates them.
-> **Extractor:** invitation_spec_closure, 2026-11-03; this session has read the reference and MUST NOT implement Rust for this slice. **Implementer:** separate session, not assigned.
+> **Extractor:** invitation_spec_closure, 2026-11-03; this session has read the reference and MUST NOT implement Rust for this slice. **Implementer:** separate session, 2026-11-06.
 > **Reference:** `kelta-io/kelta` `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.
 
 ## 1. Scope and evidence
@@ -429,3 +429,57 @@ Update inventory notes (statuspartial), specindex29 link, new suiteREADME mappin
 TypeScript/discovery, protocol/SDK/Core/shell guides only when each owning change lands. No tags,
 release, frozen implemented milestone expansion, built marker, or integration success inferred
 from this PR's green static CI.
+
+## 8. Implementation record
+
+Implemented on 2026-11-06 in kn-protocol, kn-sdk-rust (the UI-input fence), kn-core, kn-sdk-web
+and kn-shell. These are the places the build settled a question the sections above left open,
+or departs from them. The annex departures need the security reviewer's eye, because they were
+decided after the SPEC review closed.
+
+**Departures from the annex**
+
+- **No lifecycle-published view-input bundle.** The annex has C, L and G published in a complete
+  bundle beside the authorization bundle. Render and validation read C, L and G fresh from SQL
+  under the held fences instead, and keep the check that R equals the installed generation. A
+  fresh read under the fence cannot be older than the writer it waited for, so no bundle can go
+  stale, and there is one less cache to broadcast (rule 3). G18's bundle race has no subject here.
+- **Heads move by SQL trigger** (kn-core migration `0023_ui_views.sql`), once per transaction, in
+  the writer's transaction. A writer cannot change an input and leave its head behind, and a row
+  edited by SQL moves its head too.
+- **A settings-service write of a tenant `ui.views.*` value carries no proof evidence.** It takes
+  the fence and the trigger moves L, but only the record route refuses a value above the ceiling.
+  A value that arrives another way is clamped at read: the effective limit is always
+  `min(tenant request, platform ceiling)`.
+- **The server does not re-admit a view watch.** Any relevant event retires the watch with
+  `view.invalidated`; the client subscribes again under a new subscription id, and that
+  subscription is admitted as new. The watch is registered before its admission, so an event that
+  crosses the admission still ends it.
+- **No all-tenant UI operation exists,** so the annex's tenant-creator and all-tenant fence rows
+  reduce to one rule: tenant provisioning takes UI SHARED before its first metadata guard.
+
+**Settled here**
+
+- `definition` is plain JSON in the collection, so the save hook reports exact pointers:
+  `422 VIEW_INVALID`, one error per diagnostic, `source.pointer`
+  `/data/attributes/definition/...` and `meta.diagnostic`.
+- `ui-views` joins the kernel set of `reserved_segments`, so `/api/ui-views/{name}/render` is its
+  own route and not a record path.
+- The `404` envelope is `{status, code, title: "Not Found", detail: "View not found"}`, with the
+  caller's own path in `meta`.
+- Components gain a `bundle` field. The catalog's `setupGrade` flag is left to p2/41; until then
+  Core holds the non-grade list as a constant.
+- No source adapter is registered yet, so an adapter source fails `VIEW_ADAPTER_UNAVAILABLE`.
+- The end-user JavaScript budget rises to the measured 756,464 plus 4%, 786,723 (spec p2/09a D9):
+  the shell's view watch and the SDK's form controls and block messages. The runtime is a lazy
+  chunk outside the walk.
+
+**Proof**
+
+The required Core cases pass against real Postgres and NATS: `view_render_denied_equals_missing`,
+`view_render_admission_snapshot_races`, `view_validate_catalog_revision_race`,
+`view_validate_budgets_and_pointer_corpus`, `view_admission_setup_bit_in_one_statement` and
+`render_reads_the_live_row`. That is not the whole G01–G20 map: the cases prove the fence order,
+the live read and uniform refusal, not mixed-version deployment or full-resync races. The
+`acceptance/ui-runtime/` cases compile and list; they have not run against a stack. Built needs
+both.

@@ -1,6 +1,6 @@
 /** Draft P2/29 contract: runs against real Next only after slice selection. */
 import { forSlice } from '../support/slices';
-import { api, attributes, createView, definition, dropView, expect, heading, name, object, render, required, resource, test, validate, type Json } from '../support/runtime';
+import { api, attributes, createView, definition, dropView, expect, heading, object, render, required, resource, test, validate, viewKey, type Json } from '../support/runtime';
 
 test.describe('P2.29 view admission and validation', forSlice('p2/29'), () => {
   const owned = new Map<string, string[]>();
@@ -32,12 +32,14 @@ test.describe('P2.29 view admission and validation', forSlice('p2/29'), () => {
     const inactive = await make(request, info.testId, definition(), { active: false });
     const restricted = await make(request, info.testId, definition(), { requiredPermission: 'VIEW_SETUP' });
     const member = required('MEMBER_TOKEN');
-    for (const key of [draft.name, inactive.name, restricted.name, name()]) {
+    // `meta` echoes the caller's own request path; every other member must match.
+    const envelope = (body: Json) => (body.errors as Json[]).map(({ meta: _meta, ...error }) => error);
+    for (const key of [draft.name, inactive.name, restricted.name, viewKey()]) {
       const reply = await render(request, key, member);
       expect(reply.status).toBe(404);
       expect(reply.body.data).toBeUndefined();
-      expect(reply.body.errors).toEqual([{ status: '404', code: 'VIEW_NOT_FOUND', title: 'View not found' }]);
-      expect(reply.headers['cache-control']).toContain('no-store');
+      expect(envelope(reply.body)).toEqual([{ status: '404', code: 'VIEW_NOT_FOUND', title: 'Not Found', detail: 'View not found' }]);
+      expect(reply.headers['cache-control']).toContain('private, no-store');
     }
   });
 
@@ -64,7 +66,7 @@ test.describe('P2.29 view admission and validation', forSlice('p2/29'), () => {
   test('member cannot create a view or invoke author validation', async ({ request }) => {
     const options = { token: required('MEMBER_TOKEN') };
     const create = await api(request, 'POST', '/api/ui-views', { data: { type: 'ui-views', attributes: {
-      name: name(), displayName: 'Denied author', definition: definition(), published: true,
+      name: viewKey(), displayName: 'Denied author', definition: definition(), published: true,
     } } }, options);
     expect(create.status).toBe(403);
     const check = await api(request, 'POST', '/api/ui-view-validations', { data: { type: 'view-validations', attributes: { definition: definition(), published: true } } }, options);

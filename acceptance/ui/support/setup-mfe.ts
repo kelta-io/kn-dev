@@ -26,8 +26,10 @@ export function setupMfeBuilt(): boolean {
  * The end-user walk's JavaScript budget, uncompressed bytes (spec p2/09a D9). kn-shell's
  * `scripts/check-bundles.mjs` (B5) holds the same number: a change raises both. Spec p2/01 raised
  * it from 720,000 to its measured 721,065 plus 4% (the user menu's API tokens entry and route).
+ * Spec p2/29 raised it to its measured 756,464 plus 4% (the shell's view watch and the SDK's
+ * RecordForm controls and block messages; the view runtime itself is a lazy chunk).
  */
-export const END_USER_JS_BUDGET = 750_000;
+export const END_USER_JS_BUDGET = 786_723;
 
 /** Where the setup bundle is served (spec p2/09a Serving). */
 export const SETUP_PREFIX = '/ui/setup/';
