@@ -572,6 +572,7 @@
       ],
       "title": "Profile system permissions",
       "type": "object",
+      "x-kn-grants": true,
       "x-kn-natural-key": [
         "profileId",
         "permissionName"
