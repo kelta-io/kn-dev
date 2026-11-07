@@ -62,8 +62,8 @@ jobs:
   topology:
     name: ${{ matrix.topology }}
     runs-on: kn-runner
-    # Spec p1/12 → Steps and timeouts: the job, preflight and two runs.
-    timeout-minutes: 420
+    # Spec p1/12 → Steps and timeouts: the job, preflight and two runs (Phase 2: 270 min each).
+    timeout-minutes: 600
     strategy:
       fail-fast: false
       matrix:
@@ -164,12 +164,12 @@ jobs:
         timeout-minutes: 40
         run: scripts/gate.sh prepare
       - name: Run 1
-        timeout-minutes: 185
+        timeout-minutes: 270
         env:
           TOPOLOGY: ${{ matrix.topology }}
         run: scripts/gate.sh run "$TOPOLOGY" 1
       - name: Run 2
-        timeout-minutes: 185
+        timeout-minutes: 270
         env:
           TOPOLOGY: ${{ matrix.topology }}
         run: scripts/gate.sh run "$TOPOLOGY" 2

@@ -331,8 +331,14 @@ every attempt is spec p1/12 §9 → Gate attempts.
 
 The manual `gate` workflow accepts `phase` (1 or 2) and a tracked `distribution` path
 (`distribution.yaml` or `candidates/*.yaml`). Push-triggered runs retain Phase 1 defaults.
-The selected complete checked list must exist; Phase 2 is unavailable until its cumulative
-suites and fixtures are ready. Selecting a phase does not create missing acceptance.
+The selected complete checked list must exist. [`p2.yaml`](p2.yaml) is Phase 2's cumulative
+list: every Phase 1 suite again plus `metadata-contract`, `authz` (and its runtime pass),
+`config`, `ui-runtime` and the installed Node probe, with `KN_PHASE=2`. Its Phase 2 fixtures:
+tenant C (`gate-c`, empty: the config round trip's `EMPTY_*`), a PAT of tenant A's admin
+(`PAT_TOKEN`), the member's and minimum user's profile ids (`MEMBER_PROFILE`, `OTHER_PROFILE`)
+and the pinned `kn` image's binary copied into the runner (`KN_CONFIG_BIN`,
+`KN_CONFIG_EXPORT_BIN`). The Phase 1 cases Phase 2 supersedes are `status: proposed` exclusions
+until Craig accepts them. Selecting a phase does not create missing acceptance.
 Artifacts use `p<n>-gate-*`, later-phase runs use `out/p<n>/`, and report downloads retain
 that phase across attempts. Candidate preflight uses Rust 1.99.1 for actual locked metadata,
 `KN_GATE_GH_TOKEN` for private source metadata, and the job's own token for registry reads.
