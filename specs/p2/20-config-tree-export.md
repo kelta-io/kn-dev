@@ -1,8 +1,8 @@
 # P2.20 — Config tree and export
 
-> **Status:** ⚪ Product Q1/Q2 approved 2026-11-03; independent SPEC security review closed at `d7e84fdfc1872b62fbca775ae8c382919395a6a6`. Not Built; runtime/deployed evidence pending.
+> **Status:** 🟡 Built in kn-protocol, kn-core and kn-dev, with the Windows publication adapter still explicit `unsupported`; product Q1/Q2 approved 2026-11-03; independent SPEC security review closed at `d7e84fdfc1872b62fbca775ae8c382919395a6a6`. Deployed and gate evidence pending (§6 → Build evidence).
 > **Repos:** kn-core, kn-protocol, kn-dev · **Extractor:** edge_identity_knobs, 2026-11-03, distinct from the future implementer.
-> **Implementer:** unassigned; this extractor read reference Java and must not implement20 Rust.
+> **Implementer:** p2/20 implementer session, 2026-11-06, distinct from the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`; historical `kn-acceptance` at `222d884`.
 
 ## 1. Scope
@@ -268,6 +268,38 @@ with no load errors; gate-list validation PASS; inventory mappings regenerated w
 reference status. Native gate-tooling run:97 PASS,28 failures due host Bash3 lacking mapfile;
 this is NOT a full tooling pass. Linux CI remains required. No API/CLI/browser/SMTP/live tree
 was run.
+
+### Build evidence
+
+Merged: [kn-protocol #94](https://github.com/kelta-io/kn-protocol/pull/94) and
+[#95](https://github.com/kelta-io/kn-protocol/pull/95), [kn-core #114](https://github.com/kelta-io/kn-core/pull/114)
+(`426b6b5`). `kn` builds on Core `8c08bed`, the first commit every service pins that includes #114.
+
+Ran on Linux, 2026-11-06, against real PostgreSQL through kn-core's test harness. The acceptance
+cases ran once against a local `kn serve` debug build with Core's export branch patched in, not
+a compose stack and not the final pins: 16 of 17 passed, and `ordinary member cannot export` did
+not run for want of a `MEMBER_TOKEN` fixture. Nothing here is deployed or gate evidence.
+
+| Rules | Test |
+|---|---|
+| R1, R3, C1, C6, C14 (p2/31) | `authz_it::config_export::whole_export_is_complete_repeatable_and_writes_nothing`, `::platform_managed_values_leave_the_tree` |
+| R2, C1 | `::selection_refuses_rather_than_widens`; `core-metadata::export::tests` (closures, cycles, excludes, roots) |
+| R4, C2 | `core-config-tree`: `determinism_and_the_empty_tree`, `file_set_digest_follows_the_published_frames` |
+| R5 | `core-config-tree`: `portable_paths_and_sidecars`, `published_paths`, `later_chunks_keep_their_prefix_and_escapes_stay_whole`, `no_collisions`, `noncanonical_spellings_are_refused` |
+| R6 | `core-config-tree`: `overlay_roundtrip`, `a_label_change_preserves_base_items_and_logical_values`, `a_sidecar_inside_an_environment_subtree` |
+| R7, R8, C4 | `::only_a_current_administrator_exports`; `core-authz::config_export::tests::every_field_must_be_visible` |
+| R9 | `::an_export_waits_for_a_protected_writer_and_sees_its_commit`, `::config_writes_wait_for_an_export`, `::grants_guard_an_existing_tenant_before_metadata`, `::the_catalog_guard_is_exclusive_with_a_platform_writer`, `::a_pool_of_one_exports`, `settings::it::a_platform_value_waits_for_an_export` |
+| R10, C3 | `::whole_export_is_complete_repeatable_and_writes_nothing` (outbox and audit marks unchanged) |
+| Limits | `::a_limit_refuses_and_names_itself`, `::a_mixed_package_refuses`, `core-config-tree::limits_refuse_the_whole_tree` |
+| R11, R12, C5 | `kn/tests/config_export.rs` (the binary through the edge, no service environment); `kn::config_export` unit tests (argument parsing, answer verification, Unix publication) |
+
+Not run or not built: the cases on a compose stack; both topologies; native macOS and Windows publication proofs. Windows exclusive publication has no safe
+handle-relative primitive, so the CLI refuses there with an explicit `unsupported`: this stays a
+blocker for the Windows job, not an adopted fallback.
+
+Two calls the spec left open. A read-only field counts as visible for R7. `export.max-items` bounds
+every config row the export reads, not only the rows it selects; the default of 10000 has not been
+measured against a full tenant.
 
 Slice31 adds export/apply/export against fresh tenant.36 adds bundles/UI,37 Git checkout.
 Neither is claimed passing by20. Final20 needs realcandidate CLI+API in split/allinone, zero

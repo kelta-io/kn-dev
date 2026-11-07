@@ -370,6 +370,14 @@ browser or API client does: first access by claim link, the code flow, then the 
 (`kn/tests/edge.rs › a_request_through_the_edge_reaches_core_as_the_user`, spec p1/10 C7, M1).
 None signs a `Kn-Assertion`: the edge strips a client's.
 
+`kn config export --base-url <origin>/<slug> --output <new-directory>` (spec p2/20,
+`kn/src/config_export.rs`) writes the tenant's configuration tree through the public API alone: no
+`DATABASE_*`, `NATS_*` or service value. The token is `KN_API_TOKEN` or a `0600` `--token-file`,
+never an argument. `core_config_tree::verify` checks the whole answer before a byte is written. A
+private sibling stage and one `renameat_with(NOREPLACE)` publish it: an existing name is refused,
+never replaced, and every step is relative to a held directory handle. Windows refuses: no safe
+handle-relative exclusive move exists yet (annex → Windows). Exit `0`, `2` usage, `1` the rest.
+
 ## Dev stack (`compose.yaml`)
 
 `docker compose up --build --wait` (with `GH_TOKEN=$(gh auth token)` for the build, which reads

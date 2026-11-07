@@ -1,5 +1,5 @@
-/** Draft P2/20 API contracts. Real Next HTTP, not an export implementation/mock.
- * No deployed result. Sidecar/overlay hydrate and concurrent PG proofs remain named in spec20.
+/** P2/20 API contracts over real Next HTTP, not an export mock.
+ * Concurrent PostgreSQL proofs are kn-core's (`authz_it::config_export`).
  */
 import { createHash } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
@@ -125,7 +125,8 @@ test.describe('config tree export', forSlice('p2/20'), () => {
   });
 
   test('maximum Unicode profile key remains reversible without truncation or key hashing', async ({ request }) => {
-    const name = '😀'.repeat(255);
+    // Core's maxLength counts UTF-16 units: 127 astral characters and one more make its 255.
+    const name = `${'😀'.repeat(127)}x`;
     const created = await call(request, 'POST', '/api/profiles', { data: { type: 'profiles', attributes: { name } } });
     expect(created.status, 'actual maximum legal Unicode key fixture').toBe(201);
     const id = isRecord(created.body.data) ? String(created.body.data.id) : '';
@@ -133,7 +134,7 @@ test.describe('config tree export', forSlice('p2/20'), () => {
       const result = await exportConfig(request, { roots: [{ type: 'profiles', key: name }] });
       const entry = result.entries.find(item => item.type === 'profiles' && item.key === name);
       if (!entry) throw new Error('maximum key item missing');
-      expect(Buffer.byteLength(entry.file, 'utf8') > 3000 && Buffer.byteLength(entry.file, 'utf8') <= 8192, 'full reversible path, not a hash or truncated key').toBe(true);
+      expect(Buffer.byteLength(entry.file, 'utf8') > 1500 && Buffer.byteLength(entry.file, 'utf8') <= 8192, 'full reversible path, not a hash or truncated key').toBe(true);
       const chunks = entry.file.split('/').slice(1, -1);
       expect(chunks.length > 1 && chunks.every(chunk => chunk.startsWith('k~') && chunk.length <= 182)).toBe(true);
       const encoded = chunks.map(chunk => chunk.slice(2)).join('');

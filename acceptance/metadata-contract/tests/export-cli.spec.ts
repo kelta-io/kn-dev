@@ -1,4 +1,4 @@
-/** Draft P2/20 installed-candidate CLI acceptance. No mocked export server or Rust implementation.
+/** P2/20 installed-candidate CLI acceptance. No mocked export server or Rust implementation.
  * KN_CONFIG_EXPORT_BIN points to the actual candidate kn binary on the runner, not a command string.
  */
 import { execFile } from 'node:child_process';

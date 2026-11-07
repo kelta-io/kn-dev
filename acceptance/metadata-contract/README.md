@@ -103,14 +103,14 @@ npx playwright test
 npm run typecheck
 ```
 
-## Draft P2/20 config tree export cases
+## P2/20 config tree export cases
 
-[Spec20](../../specs/p2/20-config-tree-export.md) is an unapproved extraction, not an implemented
-export contract. `tests/export.spec.ts` proposes whole/selected/empty deterministic file-set
-exports, hashes, read protection, malformed selection, actual message-template sidecars and
-schema-from environment overlays. `tests/export-cli.spec.ts` invokes the actual candidate
-`kn` API-client binary, compares every file byte with the real API response, and refuses existing
-or symlink destinations without changing their files. No fake export server or credential fixture.
+[Spec20](../../specs/p2/20-config-tree-export.md). `tests/export.spec.ts` covers whole, selected and
+empty deterministic file-set exports, hashes, read protection, malformed selection, actual
+message-template sidecars and schema-from environment overlays. `tests/export-cli.spec.ts` invokes
+the actual candidate `kn` binary, compares every file byte with the real API response, and refuses
+existing or symlink destinations without changing their files. No fake export server or credential
+fixture.
 
 CLI cases require `KN_CONFIG_EXPORT_BIN` (an executable path, never a shell command), plus
 existing `API_BASE_URL` and `API_TOKEN`; only the PAT/bearer is passed privately in `KN_API_TOKEN`,
@@ -118,16 +118,13 @@ not a command argument. The child deliberately receives no DB/NATS/service boots
 `MEMBER_TOKEN` is required for the selected P2/20 denial case; missing fixture fails, not skips.
 A full candidate gate must provide it. Cases carry `forSlice('p2/20')` and are always discoverable.
 
-Validation in extraction: strict suite typecheck and discovery only. No live API/CLI/export or
-roundtrip was run. The [technical annex](../../specs/p2/20-snapshot-format-contract.md) pins proposed snapshot/format/
-publication contracts. Independent SPEC security review closed at `d7e84fd`; Craig approved
-Q1/Q2 on2026-11-03. All runtime/OS/dependency proof remains pending; status is Not Built. Two additional
-draft cases cover maximum Unicode keys and real CLI publication contenders (17 total).
+The [technical annex](../../specs/p2/20-snapshot-format-contract.md) pins the snapshot, format and
+publication contracts. The spec's status line says what has run against a deployed stack.
 `npm run test:helpers` includes conservative key-domain arithmetic, not an exporter;
 `node support/export-key-domain-audit.mjs <actual generated Protocol schemas/config/types>`
 checks every supplied registered domain and refuses unbounded/cyclic/oversized future keys.31 owns apply/roundtrip,
 36 bundles/download UI,37 managed-checkout/Git workflow. Do not map all packages inventory jobs
-to complete because these draft cases exist.
+to complete because these cases exist.
 Positive metadata builders and collection-schema fixture setup use a five-second owned-definition
 GET barrier between collection/field writes, matching exact UUIDs and names. Transient
 fail-closed 403/404/503 may be polled only here; writes and assertion reads are never retried.
