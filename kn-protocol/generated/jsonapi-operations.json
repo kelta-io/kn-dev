@@ -130,11 +130,11 @@
       ],
       "familyParameters": [
         "filter[actorUUID][eq]",
+        "filter[before]",
         "filter[configType][eq]",
         "filter[recordUUID][eq]",
         "filter[since]",
         "filter[until]",
-        "page[after]",
         "page[size]"
       ],
       "parameters": [],

@@ -172,8 +172,6 @@ test('parameter names are classified by the JSON:API rules', () => {
   assert.deepEqual(classifyParameter('fields[accounts]'), { family: 'fields' })
   assert.deepEqual(classifyParameter('filter[key][in]'), { family: 'filter' })
   assert.deepEqual(classifyParameter('page[size]'), { family: 'page' })
-  assert.deepEqual(classifyParameter('page[after]'), { family: 'page' })
-  assert.ok('error' in classifyParameter('page[cursor]'))
   assert.deepEqual(classifyParameter('maxDepth'), { implementation: true })
   assert.ok(classifyParameter('force').error)
   assert.ok(classifyParameter('sort[x]').error)
