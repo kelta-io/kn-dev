@@ -68,6 +68,32 @@
       "description": "Spec p2/10: SHA-256 (lower-case hex) of `schema`'s canonical compact serialization (schemas/config/README.md → Canonical serialization). It changes exactly when the schema does.",
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "relatedLists": {
+      "type": "array",
+      "description": "Spec p2/34 R2: one entry per active `LOOKUP` or `MASTER_DETAIL` field of another collection that targets this one and that the caller's profile may read, so a member can build the record page's default related lists without setup access. By `collection`, then `field`. A generated definitions list (`GET /api/collection-definitions`) leaves it out.",
+      "items": {
+        "type": "object",
+        "required": [
+          "collection",
+          "field"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "type": "string",
+            "description": "The child collection's name."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "The child collection's label."
+          },
+          "field": {
+            "type": "string",
+            "description": "The child's reference field to this collection."
+          }
+        }
+      }
     }
   },
   "dependentRequired": {

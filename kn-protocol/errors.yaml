@@ -637,6 +637,21 @@ constraints:
   - code: computed
     since: p2/16
     description: A caller supplied a computed formula attribute, even if equal to its computed result. Source pointer names that record attribute; no record/history/event mutation occurs.
+  - code: slotViewMismatch
+    since: p2/34
+    description: "A `ui-slot-assignments` page target whose view is not a record page of the row's collection: the root data block must be `kn.record-detail` (`detail.page`) or `kn.record-form` (`form.page`) with that `collection` as a literal and `id` bound with `{\"$route\":\"id\"}`. Pointer `/data/attributes/target`."
+  - code: slotScope
+    since: p2/34
+    description: "A `ui-slot-assignments` row whose `slot` and scope do not fit: a record slot without `collection`, a shell slot with one, a `detail.tab` without `title`, or a target kind the slot does not take."
+  - code: slotSetupCode
+    since: p2/34
+    description: "A row of area `app` that names a component of `bundle: setup` or a view of area `setup` (kn-dev spec p2/34 R16; p2/33 R20). Pointer `/data/attributes/target`."
+  - code: slotDuplicate
+    since: p2/34
+    description: "A second active `detail.page` or `form.page` row with the same area, collection and profile. Pointer `/data/attributes/slot`."
+  - code: slotTargetInactive
+    since: p2/34
+    description: "An active row whose view is unpublished or inactive, or a `ui-views` write that would leave one so. Pointer `/data/attributes/target` on the row, `/data/attributes/published` or `/data/attributes/active` on the view."
 meta:
   - key: diagnostic
     since: p2/29

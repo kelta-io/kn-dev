@@ -28,7 +28,7 @@ const OUT = join(root, 'packages/protocol/src/index.ts')
 const NAMES_OUT = join(root, 'generated/type-names.json')
 
 // Keep wire projections generated from the same config schemas the SDK consumes.
-for (const name of ['ui-menus', 'ui-routes', 'ui-setup-categories', 'ui-views']) {
+for (const name of ['ui-menus', 'ui-routes', 'ui-setup-categories', 'ui-slot-assignments', 'ui-views']) {
   const source = JSON.parse(readFileSync(join(root, `schemas/config/types/${name}.v1.schema.json`), 'utf8'))
   const file = `schemas/ui/generated/${name}-attributes.v1.schema.json`
   const text = JSON.stringify(recordAttributes(source, `https://schemas.kelta.io/kn-protocol/${file}`), null, 2) + '\n'
