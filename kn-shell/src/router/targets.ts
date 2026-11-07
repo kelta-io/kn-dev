@@ -9,6 +9,12 @@ export type RouteTarget =
   /** Anything else: the placeholder names `ref` (or the kind) and the route. */
   | { readonly kind: 'unsupported'; readonly ref: string };
 
+/** A bundle's block keys, as a setup view reads them (the router's `BundleKeys`). */
+export interface ViewBlockLoader {
+  kindOf(key: string): string | undefined;
+  load(key: string): Promise<unknown>;
+}
+
 /** The page key every view target renders. */
 export const VIEW_PAGE = 'shell.view';
 
@@ -17,6 +23,8 @@ export interface ViewTargetProps {
   readonly params: Readonly<Record<string, string | boolean>>;
   /** The row's area is `setup`: a hint the render's own `area` must confirm. */
   readonly setup: boolean;
+  /** The setup bundle's blocks. Only a setup row has them, so any other row can load none. */
+  readonly blocks?: ViewBlockLoader;
 }
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>

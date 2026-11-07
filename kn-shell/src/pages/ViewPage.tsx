@@ -3,18 +3,117 @@
 // Everything the host keeps for a view lives in `ViewHost`, whose key is the tenant, the principal,
 // the route, its parameters and the view: any change of those is a new host with nothing in it.
 // The workspace is one sign-in session: a new sign-in loads the page.
-import { readView, ViewError, ViewLoading, ViewNotFound, ViewRuntime } from '@kn/blocks/view-runtime';
+import {
+  type AdmittedView,
+  createViewRegistry,
+  readView,
+  ViewError,
+  ViewLoading,
+  ViewNotFound,
+  type ViewRegistry,
+  type ViewRegistryEntry,
+  ViewRuntime,
+} from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useMatches, useParams } from 'react-router';
 import { useViewWatch } from '../realtime/provider.tsx';
 import { recheckMs, ViewGate } from '../realtime/viewGate.ts';
 import { type PageProps, text } from '../router/params.ts';
-import type { ViewTargetProps } from '../router/targets.ts';
+import type { ViewBlockLoader, ViewTargetProps } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
+import { BundleUnavailable } from './status.tsx';
 
 const RECHECK_SETTING = 'ui.manifest.recheck-seconds';
+
+/** Every node type of a definition's tree, at any depth of any slot. */
+function nodeTypes(nodes: unknown, found: Set<string> = new Set()): Set<string> {
+  if (!Array.isArray(nodes)) {
+    return found;
+  }
+  for (const node of nodes as readonly { readonly type?: unknown; readonly slots?: unknown }[]) {
+    if (typeof node.type === 'string') {
+      found.add(node.type);
+    }
+    for (const slot of Object.values((node.slots ?? {}) as Readonly<Record<string, unknown>>)) {
+      nodeTypes(slot, found);
+    }
+  }
+  return found;
+}
+
+/** A block as its bundle exposes it: its registry entry, and the messages it brings. */
+type LoadedBlock = ViewRegistryEntry & { readonly messages?: Readonly<Record<string, string>> };
+
+type BlockLoad =
+  | { readonly state: 'loading' }
+  | { readonly state: 'failed' }
+  | { readonly state: 'ready'; readonly registry: ViewRegistry };
+
+/**
+ * The registry of a setup view: the compiled table plus the blocks its tree names, each through the
+ * bundle loader by hash (spec p2/41). A key no bundle exposes as a block stays out, so the node
+ * shows the runtime's placeholder and requests nothing.
+ */
+function SetupViewBlocks({
+  view,
+  blocks,
+  children,
+}: {
+  readonly view: AdmittedView;
+  readonly blocks: ViewBlockLoader;
+  readonly children: (registry: ViewRegistry) => ReactNode;
+}): ReactNode {
+  const { addMessages } = useShell();
+  const keys = useMemo(
+    () =>
+      [...nodeTypes(view.definition.nodes)]
+        .filter((key) => blocks.kindOf(key) === 'block')
+        .sort()
+        .join(' '),
+    [view, blocks],
+  );
+  const [load, setLoad] = useState<BlockLoad>({ state: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => {
+    setLoad({ state: 'loading' });
+    setAttempt((value) => value + 1);
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is what Retry changes.
+  useEffect(() => {
+    let live = true;
+    const wanted = keys === '' ? [] : keys.split(' ');
+    Promise.all(wanted.map((key) => blocks.load(key) as Promise<LoadedBlock>)).then(
+      (entries) => {
+        if (live) {
+          for (const entry of entries) {
+            if (entry.messages !== undefined) {
+              addMessages(entry.messages);
+            }
+          }
+          setLoad({ state: 'ready', registry: createViewRegistry(entries) });
+        }
+      },
+      () => {
+        if (live) {
+          setLoad({ state: 'failed' });
+        }
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [keys, blocks, addMessages, attempt]);
+  switch (load.state) {
+    case 'loading':
+      return <ViewLoading />;
+    case 'failed':
+      return <BundleUnavailable onRetry={retry} />;
+    case 'ready':
+      return children(load.registry);
+  }
+}
 
 interface ViewHostProps {
   readonly name: string;
@@ -24,9 +123,18 @@ interface ViewHostProps {
   readonly refuseSetup: boolean;
   /** Shown in place of the view when the caller has none; default the not-found page. */
   readonly notFound?: ReactNode;
+  readonly blocks: ViewBlockLoader | undefined;
 }
 
-function ViewHost({ name, routeParams, principalKey, setupRoute, refuseSetup, notFound }: ViewHostProps): ReactNode {
+function ViewHost({
+  name,
+  routeParams,
+  principalKey,
+  setupRoute,
+  refuseSetup,
+  notFound,
+  blocks,
+}: ViewHostProps): ReactNode {
   const api = useApi();
   const watch = useViewWatch();
   const { settings } = useShell();
@@ -59,13 +167,14 @@ function ViewHost({ name, routeParams, principalKey, setupRoute, refuseSetup, no
       return notFound === undefined ? <ViewNotFound /> : notFound;
     case 'error':
       return <ViewError onRetry={gate.retry} />;
-    case 'open':
-      return (
+    case 'open': {
+      const runtime = (registry?: ViewRegistry) => (
         <ViewRuntime
           view={state.view}
           routeParams={routeParams}
           principalKey={principalKey}
           setupRoute={state.view.area === 'setup'}
+          {...(registry === undefined ? {} : { registry })}
           {...(state.view.area === 'setup'
             ? {
                 drafts: {
@@ -76,6 +185,14 @@ function ViewHost({ name, routeParams, principalKey, setupRoute, refuseSetup, no
             : {})}
         />
       );
+      return state.view.area === 'setup' && blocks !== undefined ? (
+        <SetupViewBlocks view={state.view} blocks={blocks}>
+          {runtime}
+        </SetupViewBlocks>
+      ) : (
+        runtime()
+      );
+    }
   }
 }
 
@@ -91,8 +208,10 @@ function MountedView({
   setupRoute,
   refuseSetup,
   notFound,
+  blocks,
 }: Pick<ViewHostProps, 'name' | 'setupRoute' | 'refuseSetup' | 'notFound'> & {
   readonly params?: ViewTargetProps['params'] | undefined;
+  readonly blocks?: ViewBlockLoader | undefined;
 }): ReactNode {
   const { principal, workspace } = useShell();
   const pathParams = useParams();
@@ -108,6 +227,7 @@ function MountedView({
       setupRoute={setupRoute}
       refuseSetup={refuseSetup}
       notFound={notFound}
+      blocks={blocks}
     />
   );
 }
@@ -124,6 +244,7 @@ export function ViewPage(props: PageProps): ReactNode {
       params={target?.params}
       setupRoute={target?.setup === true}
       refuseSetup={target === undefined}
+      blocks={target?.blocks}
     />
   );
 }
