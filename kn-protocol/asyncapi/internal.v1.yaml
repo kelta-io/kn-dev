@@ -74,6 +74,25 @@ channels:
     messages:
       configChanged:
         $ref: '#/components/messages/configChanged'
+  configReload:
+    address: kn.config.reload
+    description: |
+      An operator's wholesale reload of one cached config type (kn-dev spec p2/41 → Direct
+      database updates, R13): `kn config refresh <tenant-slug> --type <type>` (a tenant event,
+      enqueued in one `TenantTx`; `X-Tenant-Id`, the envelope `tenantId` and the payload
+      `tenantId` agree) or `kn config refresh --platform --type <type>` (a platform event in one
+      labelled `PlatformTx`: envelope and payload `tenantId` null, no `X-Tenant-Id`). Exactly this
+      one subject, on stream `KN_CONFIG`, whose subjects grow by it (`kn streams sync` before the
+      first publish). It is not a `kn.config.changed`: subscribers add a filter for
+      `kn.config.reload` beside `kn.config.<collection>.>` and branch by subject before parsing.
+      kn-sdk-rust's `ConfigDispatcher` maps it to the `reloaded` delivery of that collection's
+      handlers, so registries mutate only in their handler (rule 3); core's realtime hub also
+      takes it and, for a `ui-*` type, closes that tenant's view watches and sends
+      `manifest.changed`. A pod without the dispatcher never subscribes and reloads at its
+      backstop or restart.
+    messages:
+      configReload:
+        $ref: '#/components/messages/configReload'
   cacheInvalidated:
     address: kn.inval.{cache}.{key}
     description: Drop one cache entry on every process that holds it. Stream `KN_INVAL` (5 min, 2 min). Tenant or platform events.
@@ -192,6 +211,11 @@ operations:
     channel:
       $ref: '#/channels/configChangedPlatform'
     description: kn-core's outbox relay.
+  publishConfigReload:
+    action: send
+    channel:
+      $ref: '#/channels/configReload'
+    description: kn-core's outbox relay; enqueued only by `kn config refresh` (reads `DATABASE_*` only).
   publishCacheInvalidated:
     action: send
     channel:
@@ -305,6 +329,17 @@ components:
           - properties:
               payload:
                 $ref: '../schemas/events/config-changed.v1.schema.json'
+    configReload:
+      name: configReload
+      title: kn.config.reload
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/config-reload.v1.schema.json'
     cacheInvalidated:
       name: cacheInvalidated
       title: kn.cache.invalidated

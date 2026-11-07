@@ -77,6 +77,20 @@ codes:
     detail: "A view of area app may not hold a setup block"
     since: p2/41
     description: "`source.pointer` names the node."
+  - code: VIEW_CHROME_OUTLET
+    status: 400
+    title: Bad Request
+    detail: "The setup chrome view must keep exactly one unconditional outlet"
+    source: pointer
+    since: p2/41
+    description: "A write that would leave the published `core.chrome.setup` view without exactly one `kn.outlet`, or with it under a `visible` condition or in a slot a block mounts conditionally (`kn.tabs`, a dialog). Pointer `/data/attributes/definition`; nothing is written. A lockout guard, like p2/22's; the shell's fallback frame covers a SQL edit the validator never saw (kn-dev spec p2/41 → The setup chrome)."
+  - code: VIEW_AUTHOR_NOT_PERMITTED
+    status: 403
+    title: Forbidden
+    detail: "You may not place what you could not do yourself"
+    source: pointer
+    since: p2/41
+    description: "Author limits (kn-dev spec p2/41 R16): on a create, `PATCH`, revert or apply of `ui-views`, `ui-routes` or `ui-slot-assignments`, an added or changed view node, view `actions` entry, `target` or `target.params` names a component or record action whose `authorPermission` the caller lacks, writes a literal collection or config type whose `writePermission` the caller does not pass (a prop marked `x-kn-writes`, a `params` value included), or writes a collection named by a binding without `MODIFY_ALL_DATA`. Pointer at the node or target; nothing is written. Removing a node and a reset are exempt."
   - code: VIEW_TOO_LARGE
     status: 413
     title: Content Too Large
@@ -465,6 +479,12 @@ codes:
     detail: "The database is busy; retry shortly"
     since: p1/08
     description: "Retryable, with `Retry-After` from the setting `api.retry-after-seconds`: no database connection within the pool's acquire timeout, a deadlock (`40P01`), a serialization failure (`40001`), or a collection definition that changed again during the request's one retry. Nothing was written (spec p1/08 C21, C23, Q4)."
+  - code: RESET_NOT_AVAILABLE
+    status: 409
+    title: Conflict
+    detail: "This item has no packaged content to reset to"
+    since: p2/41
+    description: "A reset (`config-item-resets`, `kn ui reset`) of a row whose provenance is `ADOPTED`, `bundle:<name>` or the tenant: this binary holds no packaged content it owns (kn-dev spec p2/41 → Recovery; p2/31 R23). Nothing is written."
   - code: CONFLICT
     status: 409
     title: Conflict
@@ -721,7 +741,7 @@ constraints:
     description: "A `ui-routes` row of another area that names setup-bundle code: as `target.ref`, as a `params` string, through a view of area `setup` (pointer `/data/attributes/target`) or as `chrome: setup` (pointer `/data/attributes/chrome`). Setup code reaches only setup routes (kn-dev spec p2/33 R20)."
   - code: routeSetupPermission
     since: p2/33
-    description: "A `ui-routes` row of area `setup` with no permission. Pointer `/data/attributes/permissions`."
+    description: "A `ui-routes` row of area `setup` with no permission, or (kn-dev spec p2/41 → Views gain an area) with a permission that is not setup-grade (`setupGrade: true` in the embedded permission catalog): such a row must list at least one setup-grade permission and only those, so `API_ACCESS` or `MANAGE_LISTVIEWS` is refused. Pointer `/data/attributes/permissions`."
   - code: slotViewMismatch
     since: p2/34
     description: "A `ui-slot-assignments` page target whose view is not a record page of the row's collection: the root data block must be `kn.record-detail` (`detail.page`) or `kn.record-form` (`form.page`) with that `collection` as a literal and `id` bound with `{\"$route\":\"id\"}`. Pointer `/data/attributes/target`."
@@ -737,6 +757,15 @@ constraints:
   - code: slotTargetInactive
     since: p2/34
     description: "An active row whose view is unpublished or inactive, or a `ui-views` write that would leave one so. Pointer `/data/attributes/target` on the row, `/data/attributes/published` or `/data/attributes/active` on the view."
+  - code: viewNameReserved
+    since: p2/41
+    description: "A `ui-views` name a tenant may not take: it starts `core.` or the prefix of a module this binary embeds, installed or not. Only a package or a reset creates one (kn-dev spec p2/41 R29). Pointer `/data/attributes/name`."
+  - code: messageKeyReserved
+    since: p2/41
+    description: "A tenant-created `ui-messages` key that does not start `tenant.` or `label.`. A tenant may still edit a packaged row and add a locale variant of a packaged key (kn-dev spec p2/41 → Copy). Pointer `/data/attributes/key`."
+  - code: messagePlaceholders
+    since: p2/41
+    description: "A `ui-messages` write to a key with a packaged row whose `text` does not keep exactly the packaged text's `{placeholders}`, in every plural form (kn-dev spec p2/41 → Copy, Placeholders). Pointer `/data/attributes/text`."
 meta:
   - key: diagnostic
     since: p2/29

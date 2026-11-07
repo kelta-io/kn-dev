@@ -346,7 +346,7 @@
       }
     },
     "configItemAttributes": {
-      "description": "A `config-items` resource's attributes; the resource id is `<type>/<key>`. `configType` is the item's config type (spec p2/08's `type` renamed: a resource may not have an attribute named `type`, spec p2/40 S9). `content` is the item form, which validates against the type's schema.",
+      "description": "A `config-items` resource's attributes; the resource id is `<type>/<key>`. `configType` is the item's config type (spec p2/08's `type` renamed: a resource may not have an attribute named `type`, spec p2/40 S9). `content` is the item form, which validates against the type's schema. `packageUpdate` (kn-dev spec p2/41) flags an edited package item whose package content moved.",
       "type": "object",
       "required": [
         "configType",
@@ -355,6 +355,7 @@
         "modified",
         "personal",
         "inTree",
+        "packageUpdate",
         "content"
       ],
       "additionalProperties": false,
@@ -376,6 +377,10 @@
         },
         "inTree": {
           "type": "boolean"
+        },
+        "packageUpdate": {
+          "type": "boolean",
+          "description": "True when the item is a package item that is modified and the embedded package content now differs from the content the row was installed from (kn-dev spec p2/41 → Package upgrades): an upgrade kept the tenant's edit (`KEEP_MODIFIED`), so an update is available. `GET …/items/{key}/packaged` returns the package's item form for a diff, and a reset (`config-item-resets`) takes it. Always false for tenant and platform items and for an unmodified package item."
         },
         "content": {
           "type": "object"

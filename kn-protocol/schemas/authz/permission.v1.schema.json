@@ -2,12 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/authz/permission.v1.schema.json",
   "title": "Permission v1",
-  "description": "The attributes of a `permissions` record (spec p2/04 → The `permissions` catalog): one system permission, what the profile editor shows for it and what it grants on data. A config collection that only packages write (`readOnly`); every caller reads it. Natural key `name`. Core's package ships the 16 entries in `examples`; a module ships its own with its package. A profile holds a permission through a `profile-system-permissions` record; a `platformOnly` one only the platform-admin grant carries. The record API serves an unset optional field as `null` and adds the four audit attributes.",
+  "description": "The attributes of a `permissions` record (spec p2/04 → The `permissions` catalog): one system permission, what the profile editor shows for it and what it grants on data. A config collection that only packages write (`readOnly`); every caller reads it. Natural key `name`. Core's package ships the 16 entries in `examples`, each with `setupGrade` (kn-dev spec p2/41); a module ships its own with its package. A profile holds a permission through a `profile-system-permissions` record; a `platformOnly` one only the platform-admin grant carries. The record API serves an unset optional field as `null` and adds the four audit attributes.",
   "type": "object",
   "required": [
     "name",
     "displayName",
-    "category"
+    "category",
+    "setupGrade"
   ],
   "additionalProperties": false,
   "properties": {
@@ -49,6 +50,10 @@
       "default": false,
       "description": "True: no profile may hold it; only the platform-admin grant carries it (`MANAGE_TENANTS`)."
     },
+    "setupGrade": {
+      "type": "boolean",
+      "description": "True: holding it opens the setup area (kn-dev spec p2/41 → Views gain an area). A `ui-routes` row of area `setup` must list at least one setup-grade permission and only those (`routeSetupPermission`), and setup access, the manifest and setup-view admission count only these names, read from the embedded catalog, never from a database row. Core's catalog seeds it true on every permission except the four ordinary users hold (`API_ACCESS`, `MANAGE_LISTVIEWS`, `VIEW_CREDENTIALS`, `MANAGE_APPROVALS`); a module states it on each of its rows. Package data tied to code: not configurable, so no edit can open admin code to a member."
+    },
     "dataActions": {
       "type": "array",
       "default": [],
@@ -71,6 +76,7 @@
       "description": "View the setup and configuration area",
       "category": "Application Setup",
       "sortOrder": 10,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": []
     },
@@ -80,6 +86,7 @@
       "description": "Modify application metadata, collections, and fields",
       "category": "Application Setup",
       "sortOrder": 20,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": []
     },
@@ -89,6 +96,7 @@
       "description": "Create, edit, and deactivate user accounts",
       "category": "User & Group Management",
       "sortOrder": 10,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": []
     },
@@ -98,6 +106,7 @@
       "description": "Create and manage public and private groups",
       "category": "User & Group Management",
       "sortOrder": 20,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": []
     },
@@ -107,6 +116,7 @@
       "description": "Configure organization-wide sharing defaults",
       "category": "User & Group Management",
       "sortOrder": 30,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": []
     },
@@ -116,6 +126,7 @@
       "description": "Define delegated-admin scopes for scoped user management",
       "category": "User & Group Management",
       "sortOrder": 40,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": []
     },
@@ -125,6 +136,7 @@
       "description": "Create and modify workflow rules and automations",
       "category": "Automation & Workflows",
       "sortOrder": 10,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": []
     },
@@ -134,6 +146,7 @@
       "description": "Configure approval processes and chains",
       "category": "Automation & Workflows",
       "sortOrder": 20,
+      "setupGrade": false,
       "platformOnly": false,
       "dataActions": []
     },
@@ -143,6 +156,7 @@
       "description": "Create and manage public list views",
       "category": "Data & Reporting",
       "sortOrder": 10,
+      "setupGrade": false,
       "platformOnly": false,
       "dataActions": []
     },
@@ -152,6 +166,7 @@
       "description": "View all records regardless of sharing rules",
       "category": "Data & Reporting",
       "sortOrder": 20,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": [
         "read"
@@ -163,6 +178,7 @@
       "description": "Create, edit, and delete all records regardless of sharing rules",
       "category": "Data & Reporting",
       "sortOrder": 30,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": [
         "create",
@@ -176,6 +192,7 @@
       "description": "Configure OAuth and third-party integrations",
       "category": "Integration & API",
       "sortOrder": 10,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": []
     },
@@ -185,6 +202,7 @@
       "description": "Access the platform through its API",
       "category": "Integration & API",
       "sortOrder": 20,
+      "setupGrade": false,
       "platformOnly": false,
       "dataActions": []
     },
@@ -194,6 +212,7 @@
       "description": "Create, rotate and delete stored credentials",
       "category": "Integration & API",
       "sortOrder": 30,
+      "setupGrade": true,
       "platformOnly": false,
       "dataActions": []
     },
@@ -203,6 +222,7 @@
       "description": "See stored credentials' names and metadata, never their secrets",
       "category": "Integration & API",
       "sortOrder": 40,
+      "setupGrade": false,
       "platformOnly": false,
       "dataActions": []
     },
@@ -212,6 +232,7 @@
       "description": "Provision tenants and run the platform. Held only through the platform-admin grant",
       "category": "Platform",
       "sortOrder": 10,
+      "setupGrade": true,
       "platformOnly": true,
       "dataActions": []
     }
