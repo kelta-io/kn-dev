@@ -62,6 +62,10 @@ pub const VIEW_RENDERS: &str = "view-renders";
 pub const VIEW_VALIDATIONS: &str = "view-validations";
 
 const MANAGE_TENANTS: &str = "MANAGE_TENANTS";
+/// The field code of a reserved view name (spec p2/41 R29).
+pub const NAME_RESERVED: &str = "viewNameReserved";
+/// A write that would leave the setup chrome without its one visible outlet (spec p2/41 R24).
+pub const CHROME_OUTLET: &str = "VIEW_CHROME_OUTLET";
 const AUTHOR: &str = "CUSTOMIZE_APPLICATION";
 /// Budget of one admission, from before the pool checkout to the commit.
 pub(crate) const BUDGET: Duration = Duration::from_secs(10);
@@ -81,10 +85,6 @@ pub const LIMIT_KEYS: [&str; 12] = [
     "ui.views.catalog-max-components",
     "ui.views.catalog-max-bytes",
 ];
-
-/// The permissions that do not open setup (spec p2/41 → Setup access). Slice 41's catalog flag
-/// replaces this list.
-const NOT_SETUP_GRADE: [&str; 4] = ["API_ACCESS", "MANAGE_LISTVIEWS", "VIEW_CREDENTIALS", "MANAGE_APPROVALS"];
 
 /// The fixed observation: G, the definitions and platform values of [`LIMIT_KEYS`], the grant.
 const OBSERVE: &str = "SELECT h.incarnation, h.revision, h.schema_epoch, \
@@ -212,27 +212,24 @@ const COMPONENTS: &str = "SELECT jsonb_build_object('key', key, 'version', versi
      FROM component WHERE tenant_id = $1 ORDER BY key LIMIT $2";
 const ROUTES: &str = "SELECT name FROM ui_route WHERE tenant_id = $1";
 
-/// The setup-grade names: the embedded catalog's permissions but [`NOT_SETUP_GRADE`].
-fn setup_grade() -> &'static [String] {
+/// The setup-grade names: the embedded catalog's permissions marked `setupGrade` (spec p2/41 →
+/// Setup-grade permissions), sorted. Read from the binary, never from a row, so neither an author
+/// nor a SQL edit can make a member's permission open setup. A catalog that fails to parse gives
+/// no name, which fails closed.
+pub(crate) fn setup_grade() -> &'static [String] {
     static NAMES: OnceLock<Vec<String>> = OnceLock::new();
     NAMES.get_or_init(|| {
-        let catalog = core_model::package::CORE_FILES
-            .iter()
-            .find(|(path, _)| *path == "records/permissions.json")
-            .and_then(|(_, text)| serde_json::from_str::<Value>(text).ok())
-            .unwrap_or(Value::Null);
-        let mut names: Vec<String> = catalog["records"]
-            .as_array()
-            .map(Vec::as_slice)
+        core_model::package::core()
+            .map(|package| core_model::registry::setup_grade_permissions(&package))
             .unwrap_or_default()
-            .iter()
-            .filter_map(|row| row["name"].as_str())
-            .filter(|name| !NOT_SETUP_GRADE.contains(name))
-            .map(str::to_owned)
-            .collect();
-        names.sort_unstable();
-        names
+            .into_iter()
+            .collect()
     })
+}
+
+/// Whether `name` is setup-grade.
+pub(crate) fn is_setup_grade(name: &str) -> bool {
+    setup_grade().binary_search_by(|held| held.as_str().cmp(name)).is_ok()
 }
 
 fn broken(what: &str) -> ApiError {
@@ -1000,21 +997,95 @@ impl ValidatorHook for ViewDefinition {
                 catalog: &catalog,
                 limits: bounds.limits,
             });
-            if report.valid() {
-                return Ok(Vec::new());
+            if !report.valid() {
+                return Err(WriteError::View {
+                    status: 422,
+                    errors: refusal(&report),
+                });
             }
-            Err(WriteError::View {
-                status: 422,
-                errors: refusal(&report),
-            })
+            // Spec p2/41 R24: the outlet's rules, and the published chrome keeps its one outlet.
+            let chrome = published && after.get("name").and_then(Value::as_str) == Some(core_views::CHROME_VIEW);
+            match core_views::outlet_problem(definition, area, chrome, &catalog) {
+                Some(problem) => Err(WriteError::View {
+                    status: 400,
+                    errors: vec![FieldError::new("definition", CHROME_OUTLET, problem)],
+                }),
+                None => Ok(Vec::new()),
+            }
         }
         .boxed()
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        // `after` holds the stored definition, `published` and `area` on an update that does not
-        // send them, and the diagnostics echo the definition. The limits are in every render.
-        StoredRead::each(&Trigger::AnyUpdate, UI_VIEWS, &["definition", "published", "area"])
+        // `after` holds the stored definition, `published`, `area` and `name` on an update that
+        // does not send them, and the diagnostics echo the definition. The limits are in every
+        // render.
+        StoredRead::each(
+            &Trigger::AnyUpdate,
+            UI_VIEWS,
+            &["definition", "published", "area", "name"],
+        )
+    }
+}
+
+/// `ui-views` names under `core.` or an embedded module's prefix (spec p2/41 R29): only a package
+/// install or a reset creates one, so a tenant cannot take over a seeded name and reset finds its
+/// row. An API caller's create of one is refused.
+#[derive(Debug, Default)]
+pub struct ViewName {
+    /// The ids of the modules this binary embeds.
+    modules: Vec<&'static str>,
+}
+
+/// Whether `after` is the embedded package's view `name`: its definition, area and flags as packaged.
+fn is_packaged_content(
+    registry: &SystemCollectionRegistry,
+    collection: &Collection,
+    name: &str,
+    after: &Record,
+) -> bool {
+    core_metadata::packaged::rows(registry, collection)
+        .into_iter()
+        .find(|row| row.get("name").and_then(Value::as_str) == Some(name))
+        .is_some_and(|packaged| {
+            ["definition", "area", "published", "active"]
+                .iter()
+                .all(|field| packaged.get(*field) == after.get(*field))
+        })
+}
+
+impl ValidatorHook for ViewName {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let name = after.get("name").and_then(Value::as_str).unwrap_or_default();
+            let kept = before.and_then(|row| row.get("name")).and_then(Value::as_str) == Some(name);
+            if !context.actor.is_api_caller() || kept || !core_views::is_reserved_view_name(name, &self.modules) {
+                return Ok(Vec::new());
+            }
+            // A user-run reset (spec p2/41 R21) re-creates a deleted package view under its reserved
+            // name; it writes the packaged content, so a create equal to that content passes and any
+            // other content under the name is still refused.
+            if before.is_none() && is_packaged_content(context.registry, context.collection, name, after) {
+                return Ok(Vec::new());
+            }
+            Ok(vec![FieldError::new(
+                "name",
+                NAME_RESERVED,
+                "This view name is reserved for packages",
+            )])
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `after` holds the stored name on an update that does not send it.
+        StoredRead::each(&Trigger::AnyUpdate, UI_VIEWS, &["name"])
     }
 }
 
@@ -1060,9 +1131,14 @@ impl ValidatorHook for LimitRequest {
     }
 }
 
-/// This module's hooks.
-pub fn hooks(builder: HooksBuilder) -> HooksBuilder {
+/// This module's hooks. `modules`: the ids of the modules this binary embeds, whose prefixes
+/// are reserved view names (spec p2/41 R29).
+pub fn hooks(builder: HooksBuilder, modules: &[&'static str]) -> HooksBuilder {
+    let names = ViewName {
+        modules: modules.to_vec(),
+    };
     builder
+        .validator(UI_VIEWS, "view-name", Arc::new(names))
         .validator(UI_VIEWS, "view-definition", Arc::new(ViewDefinition))
         .validator("setting-values", "view-limit-request", Arc::new(LimitRequest))
 }

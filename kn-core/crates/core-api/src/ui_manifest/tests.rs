@@ -579,7 +579,7 @@ fn each_user_type_gets_its_areas() {
     };
     let areas = |user_type: &str| -> Vec<String> {
         let (keys, views) = (BTreeSet::new(), BTreeSet::new());
-        visible_routes(rows(), user_type, &keys, &views)
+        visible_routes(rows(), user_type, &keys, &views, |_| true)
             .iter()
             .map(|row| text(row, "area").to_owned())
             .collect()
@@ -638,4 +638,86 @@ fn label_messages_overlay_the_served_rows() {
     assert_eq!(items[0]["label"], json!("Start"));
     assert_eq!(items[1]["label"], json!("Reports"));
     assert_eq!(items[1]["children"][0]["label"], json!("Funnel"));
+}
+
+/// Spec p2/41 R6: a setup row keeps only its setup-grade permissions, so a member's permission
+/// on it never opens it, and a setup row left with none is dropped. An app row keeps its list.
+#[test]
+fn a_setup_route_opened_to_a_member_by_sql_stays_closed() {
+    let home = json!({"kind": "component", "ref": "shell.app-home"});
+    let with = |area: &str, permissions: Value| {
+        let mut row = route_of(area, area, home.clone());
+        row.insert("permissions".into(), permissions);
+        row
+    };
+    let grade = |name: &str| !matches!(name, "API_ACCESS" | "MANAGE_LISTVIEWS");
+    let (keys, views) = (BTreeSet::new(), BTreeSet::new());
+    let kept = visible_routes(
+        vec![
+            with("setup", json!(["API_ACCESS"])),
+            with("setup", json!(["MANAGE_LISTVIEWS", "MANAGE_USERS"])),
+            with("setup", json!("API_ACCESS")),
+            with("app", json!(["API_ACCESS"])),
+        ],
+        "INTERNAL",
+        &keys,
+        &views,
+        grade,
+    );
+    let lists: Vec<&Value> = kept.iter().map(|row| &row["permissions"]).collect();
+    assert_eq!(lists, [&json!(["MANAGE_USERS"]), &json!(["API_ACCESS"])]);
+    let member = |name: &str| name == "API_ACCESS" || name == "MANAGE_LISTVIEWS";
+    assert!(!opens_setup(&kept, member), "a member opens no setup row");
+}
+
+fn config_schema(name: &str) -> Value {
+    use core_model::package::{CORE_FILES, CORE_VERSION};
+    use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/"))
+        .copied()
+        .collect();
+    let package = core_model::Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap();
+    let registry =
+        core_model::SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
+    core_metadata::schema::config_type_schema(registry.get(name).unwrap(), "core")
+}
+
+/// Spec p2/41 R12: a stored row that fails its schema, a wrong-typed `permissions` included, is
+/// dropped from routes, categories and menus; the rest of the manifest stands.
+#[test]
+fn a_malformed_route_row_does_not_stop_the_manifest() {
+    let good = route(1, "core.app.home", &[], json!({}));
+    let wrong_permissions = route(2, "tenant.open", &[], json!({"permissions": "VIEW_SETUP"}));
+    let bad_target = route(3, "tenant.target", &[], json!({"target": {"kind": "teleport"}}));
+    let bad_area = route(4, "tenant.area", &[], json!({"area": 7}));
+    let kept = conforming(
+        UI_ROUTES,
+        vec![good, wrong_permissions, bad_target, bad_area],
+        &config_schema(UI_ROUTES),
+    );
+    let names: Vec<&str> = kept.iter().map(|row| text(row, "name")).collect();
+    assert_eq!(names, ["core.app.home"]);
+
+    let categories = conforming(
+        UI_SETUP_CATEGORIES,
+        vec![
+            category(1, "dataModel", 10),
+            row(json!({"id": "x", "name": "broken", "displayName": 5, "group": "core"})),
+        ],
+        &config_schema(UI_SETUP_CATEGORIES),
+    );
+    assert_eq!(categories.len(), 1);
+
+    let menus = conforming(
+        UI_MENUS,
+        vec![
+            row(json!({"id": "a", "name": "app", "displayName": "App", "region": "app", "items": [], "ownerId": null})),
+            row(json!({"id": "b", "name": "bad", "displayName": "Bad", "region": "app", "items": "nope"})),
+        ],
+        &config_schema(UI_MENUS),
+    );
+    let names: Vec<&str> = menus.iter().map(|row| text(row, "name")).collect();
+    assert_eq!(names, ["app"]);
 }

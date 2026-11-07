@@ -1402,9 +1402,56 @@ fn catalog_entries(package: &Package) -> impl Iterator<Item = (&str, bool)> {
         })
 }
 
+/// The permission a member holds to use the API at all (spec p2/04).
+const API_ACCESS: &str = "API_ACCESS";
+/// The permission that opens the setup area (spec p2/09a).
+const VIEW_SETUP: &str = "VIEW_SETUP";
+
+/// The setup-grade permissions of `package`: each catalog entry with `setupGrade: true` (spec
+/// p2/41 → Setup-grade permissions). A setup route may list only these, and only these open
+/// setup. Data, never a list in code.
+pub fn setup_grade_permissions(package: &Package) -> BTreeSet<String> {
+    package
+        .records_of(PERMISSIONS)
+        .into_iter()
+        .flat_map(|file| file.records.iter())
+        .filter(|record| record.get("setupGrade").and_then(Value::as_bool) == Some(true))
+        .filter_map(|record| record.get("name").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Spec p2/41 R6: no seeded profile that holds `API_ACCESS` and not `VIEW_SETUP` (an ordinary
+/// member's profile) holds a setup-grade permission, so the flag never opens setup to a member.
+pub fn no_ordinary_profile_holds_a_setup_grade_permission(package: &Package) -> Vec<String> {
+    let grade = setup_grade_permissions(package);
+    let mut held: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for record in package
+        .records_of(SYSTEM_PERMISSIONS)
+        .into_iter()
+        .flat_map(|f| f.records.iter())
+    {
+        let profile = record.get("profileId").and_then(Value::as_str).unwrap_or_default();
+        let name = record.get("permissionName").and_then(Value::as_str).unwrap_or_default();
+        held.entry(profile).or_default().insert(name);
+    }
+    let mut problems = Vec::new();
+    for (profile, names) in held {
+        if !names.contains(API_ACCESS) || names.contains(VIEW_SETUP) {
+            continue;
+        }
+        for name in names.into_iter().filter(|name| grade.contains(*name)) {
+            problems.push(format!(
+                "records/{SYSTEM_PERMISSIONS}.json: profile {profile} is an ordinary member's (API_ACCESS without {VIEW_SETUP}) and holds the setup-grade {name}"
+            ));
+        }
+    }
+    problems
+}
+
 /// Spec p2/04 C1, C14: each catalog entry's `dataActions` is an array of distinct record
 /// actions; each `profile-system-permissions` record names a catalog entry that is not
-/// `platformOnly`.
+/// `platformOnly`. Spec p2/41 C7: each catalog entry states `setupGrade`.
 fn check_catalog(package: &Package, problems: &mut Vec<String>) {
     for record in package
         .records_of(PERMISSIONS)
@@ -1412,6 +1459,11 @@ fn check_catalog(package: &Package, problems: &mut Vec<String>) {
         .flat_map(|f| f.records.iter())
     {
         let name = record.get("name").and_then(Value::as_str).unwrap_or_default();
+        if !record.get("setupGrade").is_some_and(Value::is_boolean) {
+            problems.push(format!(
+                "records/{PERMISSIONS}.json: {name}: setupGrade must be stated, true or false"
+            ));
+        }
         let Some(actions) = record.get("dataActions").filter(|v| !v.is_null()) else {
             continue;
         };
@@ -1445,6 +1497,7 @@ fn check_catalog(package: &Package, problems: &mut Vec<String>) {
             Some(false) => {}
         }
     }
+    problems.extend(no_ordinary_profile_holds_a_setup_grade_permission(package));
 }
 
 fn is_permission_name(s: &str) -> bool {

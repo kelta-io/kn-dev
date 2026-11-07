@@ -222,6 +222,7 @@ Immutable: `key`.
 | `events` | `JSON` | `events` | required | What the component reports, each through the callback prop `on<Name>`; ordered by `name`. |
 | `slots` | `JSON` | `slots` | required | Where the component renders other components; ordered by `name`. |
 | `bundle` | `STRING` | `bundle` | one of setup | `setup` when the component's code is the setup bundle's: a view of area app may not hold it (spec p2/29). Absent: the shell's own. |
+| `authorPermission` | `STRING` | `author_permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring. |
 | `testIds` | `JSON` | `test_ids` | required | testIds |
 | `a11y` | `JSON` | `a11y` | required | a11y |
 
@@ -370,6 +371,7 @@ Immutable: `name`.
 | `category` | `STRING` | `category` | required, ≤ 100 chars | The editor groups permissions by it. |
 | `sortOrder` | `INTEGER` | `sort_order` |  | Order inside the category; null sorts last, then by name. |
 | `platformOnly` | `BOOLEAN` | `platform_only` | default `false` | True: no profile may hold it; only the platform-admin grant carries it. |
+| `setupGrade` | `BOOLEAN` | `setup_grade` | default `false` | True: a setup route may list it, and holding it can open setup (kn-dev spec p2/41 → Setup-grade permissions). False on the permissions ordinary users hold. Code reads the flag from the embedded catalog, never from this row. |
 | `dataActions` | `JSON` | `data_actions` | default `[]` | The record actions (read, create, edit, delete) holding the permission grants on every data collection. |
 | `copies` | `JSON` | `copies` | default `[]` | Qualified fields (`<collection>.<field>`) whose values this permission's route serves as stored copies. A profile with any of them HIDDEN loses the permission (kn-dev spec p2/24 → Copies). Refused on a permission a collection names in readPermission or writePermission. |
 
@@ -454,9 +456,11 @@ Immutable: `name`.
 
 ## `ui-setup-categories`
 
-The setup hub's categories (spec p1/11 → Setup hub). Read-only in Phase 1: the core package seeds them; later slices add theirs with their routes.
+The setup hub's categories (spec p1/11 → Setup hub; spec p2/41 C8): the core package seeds them and a tenant edits them, adds its own, and reverts them. A category a route names cannot be deleted, and its name never changes.
 
-UI setup categories · table `ui_setup_category` · core package · kind `config` · tenancy `tenant` · read-only · natural key `name`
+UI setup categories · table `ui_setup_category` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|

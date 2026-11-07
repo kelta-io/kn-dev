@@ -27,6 +27,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use core_metadata::menus::UI_MENUS;
+use core_metadata::schema::json::{Resources, validate};
 use core_model::canonical;
 use core_model::ui_routes::{UI_ROUTES, UI_SETUP_CATEGORIES, strings_in};
 use kn_jsonapi::{Document, DocumentError, Identifier, LinkBuilder, Relationship, Resource};
@@ -187,17 +188,66 @@ fn area_open(row: &Map<String, Value>, user_type: &str) -> bool {
 
 /// The rows a caller of `user_type` may receive at all (spec p2/33 R17, R19, R20): the area is
 /// open to the type, and the boundary holds. Rows can change outside the validator, so a row of
-/// another area naming setup code, and a setup row without a permission, are dropped here too.
+/// another area naming setup code is dropped here too. Spec p2/41 R6: a setup row keeps only its
+/// setup-grade permissions (`setup_grade`, from the embedded catalog), so a member's permission
+/// on it is ignored, and a setup row with none left is dropped.
 pub fn visible_routes(
     rows: Vec<Map<String, Value>>,
     user_type: &str,
     keys: &BTreeSet<&str>,
     setup_views: &BTreeSet<&str>,
+    setup_grade: impl Fn(&str) -> bool,
 ) -> Vec<Map<String, Value>> {
     rows.into_iter()
         .filter(|row| area_open(row, user_type))
         .filter(|row| setup_code_at(row, keys, setup_views).is_none())
-        .filter(|row| text(row, "area") != "setup" || !permissions(row).is_empty())
+        .filter_map(|mut row| {
+            if text(&row, "area") != "setup" {
+                return Some(row);
+            }
+            let kept: Vec<Value> = permissions(&row)
+                .into_iter()
+                .filter(|name| setup_grade(name))
+                .map(|name| Value::String(name.to_owned()))
+                .collect();
+            if kept.is_empty() {
+                return None;
+            }
+            row.insert("permissions".to_owned(), Value::Array(kept));
+            Some(row)
+        })
+        .collect()
+}
+
+/// Spec p2/41 R12: the rows of `kind` that pass `schema`, the config type's generated schema.
+/// SQL skips every validator, so a stored row may hold anything: a row that fails is dropped,
+/// and its name alone is logged, once per read. The stored row's own columns (`id`, audit
+/// fields) and null members are not part of the item form and are not checked. A route's
+/// `permissions` must be a list of names, since [`may_open`] would read anything else as empty
+/// and open the row.
+pub fn conforming(kind: &str, rows: Vec<Map<String, Value>>, schema: &Value) -> Vec<Map<String, Value>> {
+    let resources = Resources::new([schema]);
+    let base = schema.get("$id").and_then(Value::as_str).unwrap_or_default();
+    let properties = schema.get("properties").and_then(Value::as_object);
+    rows.into_iter()
+        .filter(|row| {
+            let item: Map<String, Value> = row
+                .iter()
+                .filter(|(key, value)| !value.is_null() && properties.is_some_and(|p| p.contains_key(*key)))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            let listed = |value: &Value| value.as_array().is_some_and(|list| list.iter().all(Value::is_string));
+            let typed = kind != UI_ROUTES || row.get("permissions").is_none_or(|v| v.is_null() || listed(v));
+            let passes = typed && validate(&resources, base, schema, &Value::Object(item)).is_empty();
+            if !passes {
+                tracing::warn!(
+                    kind,
+                    name = %text(row, "name"),
+                    "a stored row fails its schema; the manifest leaves it out"
+                );
+            }
+            passes
+        })
         .collect()
 }
 

@@ -132,7 +132,7 @@ fn resolve_problems(registry: &SystemCollectionRegistry, spec: &CollectionSpec, 
 fn module_package(label: &str) -> Package {
     let record = serde_json::json!({"collection":"permissions","records":[{
         "name":"SEND_EMAIL","displayName":label,"description":"Send templated mail",
-        "category":"Email","platformOnly":false,"dataActions":[]
+        "category":"Email","setupGrade":false,"platformOnly":false,"dataActions":[]
     }]})
     .to_string();
     Package::parse(&[

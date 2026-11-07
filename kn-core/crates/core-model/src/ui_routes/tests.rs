@@ -260,30 +260,41 @@ fn setup_routes_carry_a_permission() {
     );
 }
 
+/// Spec p2/41 R6: a setup row of a package lists setup-grade permissions only.
 #[test]
-fn setup_routes_are_hub_entries_or_listed() {
-    let routes = core_routes();
-    assert!(super::setup_routes_are_hub_entries_or_listed(&routes).is_empty());
-    // Every listed exception is a core setup route without parameters and without a category.
-    for name in NOT_HUB_ENTRIES {
-        let route = routes.iter().find(|r| r.name == name).unwrap();
-        assert_eq!(route.area, Area::Setup, "{name}");
-        assert!(
-            route.parameters().is_empty() && route.setup_category.is_none(),
-            "{name}"
-        );
-    }
-
-    let orphan = with(setup_row("x.a", "/a"), "setupCategory", json!(null));
-    let with_parameter = with(setup_row("x.b", "/b/:id"), "setupCategory", json!(null));
-    let disabled = with(
-        with(setup_row("x.c", "/c"), "setupCategory", json!(null)),
-        "enabled",
-        json!(false),
+fn setup_routes_list_only_setup_grade() {
+    let core = core().unwrap();
+    let grade = crate::registry::setup_grade_permissions(&core);
+    assert!(super::setup_routes_list_only_setup_grade(&core_routes(), &grade).is_empty());
+    let member = with(
+        setup_row("x.a", "/a"),
+        "permissions",
+        json!(["VIEW_SETUP", "API_ACCESS"]),
+    );
+    let app = with(
+        with(setup_row("x.b", "/b"), "area", json!("app")),
+        "permissions",
+        json!(["MANAGE_LISTVIEWS"]),
     );
     assert_eq!(
-        super::setup_routes_are_hub_entries_or_listed(&[row(orphan), row(with_parameter), row(disabled)]),
-        ["route x.a: a setup page without parameters needs a setupCategory (a hub entry)"]
+        super::setup_routes_list_only_setup_grade(&[row(member), row(app)], &grade),
+        ["route x.a: API_ACCESS is not setup-grade, so a setup route may not list it"]
+    );
+}
+
+/// Spec p2/41 C6: a row is a hub entry exactly when it has a `setupCategory`. The golden file
+/// lists the seeded entries, so a setup page that loses its category (the reference's finding) or
+/// a new one fails here until the file is updated on purpose.
+#[test]
+fn seeded_hub_entries_match_the_golden() {
+    let golden: Vec<&str> = include_str!("hub-entries.golden")
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    assert_eq!(
+        hub_entries(&core_routes()),
+        golden,
+        "update crates/core-model/src/ui_routes/hub-entries.golden on purpose"
     );
 }
 

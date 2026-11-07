@@ -397,6 +397,8 @@ activity-sources on Delete: activity-sources.name
 ui-setup-categories on write name: ui-routes.name
 ui-setup-categories on write name: ui-routes.setupCategory
 ui-setup-categories on write name: ui-setup-categories.name
+ui-setup-categories on AnyUpdate: ui-setup-categories.displayName
+ui-setup-categories on AnyUpdate: ui-setup-categories.group
 ui-setup-categories on Delete: ui-routes.name
 ui-setup-categories on Delete: ui-routes.setupCategory
 ui-setup-categories on Delete: ui-setup-categories.name

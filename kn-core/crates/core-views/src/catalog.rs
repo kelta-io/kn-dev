@@ -10,6 +10,9 @@ pub struct Slot {
     pub name: String,
     /// Whether it takes a list or at most one node.
     pub multiple: bool,
+    /// Whether the block mounts the slot only under a condition of its own (a tab panel, a
+    /// dialog): the descriptor's `conditional` (spec p2/41 R24). Absent reads as false.
+    pub conditional: bool,
 }
 
 /// The parts of a `components` record a view node is checked against.
@@ -29,6 +32,8 @@ pub struct Descriptor {
     pub events: Vec<String>,
     /// The slots.
     pub slots: Vec<Slot>,
+    /// The permission an author must hold now to place it (`authorPermission`, spec p2/41 R16).
+    pub author_permission: Option<String>,
 }
 
 impl Descriptor {
@@ -56,9 +61,15 @@ impl Descriptor {
                     Some(Slot {
                         name: slot.get("name")?.as_str()?.to_owned(),
                         multiple: slot.get("multiple")?.as_bool()?,
+                        conditional: slot.get("conditional").and_then(Value::as_bool).unwrap_or(false),
                     })
                 })
                 .collect(),
+            author_permission: record
+                .get("authorPermission")
+                .and_then(Value::as_str)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned),
         })
     }
 }

@@ -1063,6 +1063,15 @@
           "type": "STRING"
         },
         {
+          "description": "The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring.",
+          "name": "authorPermission",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        {
           "description": "testIds",
           "name": "testIds",
           "required": true,
@@ -10130,6 +10139,12 @@
           "type": "BOOLEAN"
         },
         {
+          "default": false,
+          "description": "True: a setup route may list it, and holding it can open setup (kn-dev spec p2/41 → Setup-grade permissions). False on the permissions ordinary users hold. Code reads the flag from the embedded catalog, never from this row.",
+          "name": "setupGrade",
+          "type": "BOOLEAN"
+        },
+        {
           "default": [],
           "description": "The record actions (read, create, edit, delete) holding the permission grants on every data collection.",
           "name": "dataActions",
@@ -10162,6 +10177,7 @@
           "displayName": "View Setup",
           "name": "VIEW_SETUP",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 10
         },
         {
@@ -10171,6 +10187,7 @@
           "displayName": "Customize Application",
           "name": "CUSTOMIZE_APPLICATION",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 20
         },
         {
@@ -10180,6 +10197,7 @@
           "displayName": "Manage Users",
           "name": "MANAGE_USERS",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 10
         },
         {
@@ -10189,6 +10207,7 @@
           "displayName": "Manage Groups",
           "name": "MANAGE_GROUPS",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 20
         },
         {
@@ -10198,6 +10217,7 @@
           "displayName": "Manage Sharing",
           "name": "MANAGE_SHARING",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 30
         },
         {
@@ -10207,6 +10227,7 @@
           "displayName": "Manage Delegated Admins",
           "name": "MANAGE_DELEGATED_ADMINS",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 40
         },
         {
@@ -10216,6 +10237,7 @@
           "displayName": "Manage Workflows",
           "name": "MANAGE_WORKFLOWS",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 10
         },
         {
@@ -10225,6 +10247,7 @@
           "displayName": "Manage Approvals",
           "name": "MANAGE_APPROVALS",
           "platformOnly": false,
+          "setupGrade": false,
           "sortOrder": 20
         },
         {
@@ -10234,6 +10257,7 @@
           "displayName": "Manage List Views",
           "name": "MANAGE_LISTVIEWS",
           "platformOnly": false,
+          "setupGrade": false,
           "sortOrder": 10
         },
         {
@@ -10245,6 +10269,7 @@
           "displayName": "View All Data",
           "name": "VIEW_ALL_DATA",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 20
         },
         {
@@ -10258,6 +10283,7 @@
           "displayName": "Modify All Data",
           "name": "MODIFY_ALL_DATA",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 30
         },
         {
@@ -10267,6 +10293,7 @@
           "displayName": "Manage Connected Apps",
           "name": "MANAGE_CONNECTED_APPS",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 10
         },
         {
@@ -10276,6 +10303,7 @@
           "displayName": "API Access",
           "name": "API_ACCESS",
           "platformOnly": false,
+          "setupGrade": false,
           "sortOrder": 20
         },
         {
@@ -10285,6 +10313,7 @@
           "displayName": "Manage Credentials",
           "name": "MANAGE_CREDENTIALS",
           "platformOnly": false,
+          "setupGrade": true,
           "sortOrder": 30
         },
         {
@@ -10294,6 +10323,7 @@
           "displayName": "View Credentials",
           "name": "VIEW_CREDENTIALS",
           "platformOnly": false,
+          "setupGrade": false,
           "sortOrder": 40
         },
         {
@@ -10303,6 +10333,7 @@
           "displayName": "Manage Tenants",
           "name": "MANAGE_TENANTS",
           "platformOnly": true,
+          "setupGrade": true,
           "sortOrder": 10
         }
       ]
@@ -10768,7 +10799,7 @@
       ]
     },
     {
-      "description": "The setup hub's categories (spec p1/11 → Setup hub). Read-only in Phase 1: the core package seeds them; later slices add theirs with their routes.",
+      "description": "The setup hub's categories (spec p1/11 → Setup hub; spec p2/41 C8): the core package seeds them and a tenant edits them, adds its own, and reverts them. A category a route names cannot be deleted, and its name never changes.",
       "displayField": "displayName",
       "displayName": "UI setup categories",
       "fieldGrants": false,
@@ -10825,8 +10856,10 @@
           "type": "INTEGER"
         }
       ],
+      "immutableFields": [
+        "name"
+      ],
       "name": "ui-setup-categories",
-      "readOnly": true,
       "table": "ui_setup_category",
       "writePermission": [
         "CUSTOMIZE_APPLICATION",

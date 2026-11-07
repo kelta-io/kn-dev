@@ -5,7 +5,9 @@
 //! `ui-route-target.v1`): [`RouteRow`] mirrors it with unknown keys refused, and kn-protocol
 //! validates the same seeded rows as that schema's `examples`. [`check`] runs every package check
 //! over a package's `records/ui-routes.json`; each check is its own function and its own named
-//! test, so the reference's "8 setup routes have no hub entry" finding cannot recur unnoticed.
+//! test. A row is a setup hub entry exactly when it has a `setupCategory` (spec p2/41 C6), and a
+//! golden file of the seeded entries keeps the reference's "8 setup routes have no hub entry"
+//! finding caught.
 //! A tenant's route write runs the same rules as core-authz's `routes` hook (spec p2/33), through
 //! the functions here that take one row.
 
@@ -25,17 +27,6 @@ pub const UI_SETUP_CATEGORIES: &str = "ui-setup-categories";
 
 /// First path segments a route may not use: the edge and the shell own them under the slug.
 pub const RESERVED_FIRST_SEGMENTS: [&str; 7] = ["api", "auth", "login", "ui", "ws", "internal", "actuator"];
-
-/// Parameterless `setup` routes that are deliberately not setup hub entries: the hub itself and
-/// the create pages, which their lists open.
-pub const NOT_HUB_ENTRIES: [&str; 6] = [
-    "core.setup",
-    "core.collections.new",
-    "core.users.new",
-    "core.profiles.new",
-    "core.views.new",
-    "core.routes.new",
-];
 
 /// At most this many permissions on a route.
 pub const MAX_PERMISSIONS: usize = 10;
@@ -233,7 +224,10 @@ pub fn check(package: &Package) -> Vec<String> {
     problems.extend(redirect_and_category_targets_exist(&routes, &categories));
     problems.extend(permissions_are_known(&routes, &known_permissions(package)));
     problems.extend(setup_routes_carry_a_permission(&routes));
-    problems.extend(setup_routes_are_hub_entries_or_listed(&routes));
+    problems.extend(setup_routes_list_only_setup_grade(
+        &routes,
+        &crate::registry::setup_grade_permissions(package),
+    ));
     problems
 }
 
@@ -616,20 +610,31 @@ pub fn setup_routes_carry_a_permission(routes: &[RouteRow]) -> Vec<String> {
         .collect()
 }
 
-/// Every enabled `setup` route without a path parameter is a setup hub entry (it has a
-/// `setupCategory`), except [`NOT_HUB_ENTRIES`].
-pub fn setup_routes_are_hub_entries_or_listed(routes: &[RouteRow]) -> Vec<String> {
-    routes
-        .iter()
-        .filter(|row| row.enabled && row.area == Area::Setup && row.parameters().is_empty())
-        .filter(|row| row.setup_category.is_none() && !NOT_HUB_ENTRIES.contains(&row.name.as_str()))
-        .map(|row| {
-            format!(
-                "route {}: a setup page without parameters needs a setupCategory (a hub entry)",
+/// Spec p2/41 R6: every `area: setup` row lists only setup-grade permissions (`grade`, the
+/// catalog's `setupGrade` entries), so no package can open setup code to a member's permission.
+pub fn setup_routes_list_only_setup_grade(routes: &[RouteRow], grade: &BTreeSet<String>) -> Vec<String> {
+    let mut problems = Vec::new();
+    for row in routes.iter().filter(|row| row.area == Area::Setup) {
+        for permission in row.permissions().iter().filter(|name| !grade.contains(*name)) {
+            problems.push(format!(
+                "route {}: {permission} is not setup-grade, so a setup route may not list it",
                 row.name
-            )
-        })
-        .collect()
+            ));
+        }
+    }
+    problems
+}
+
+/// The setup hub's entries (spec p2/41 C6): a row is one exactly when it has a `setupCategory`.
+/// Each as `<name> <category>`, by name; a golden file in the tests catches a forgotten entry.
+pub fn hub_entries(routes: &[RouteRow]) -> Vec<String> {
+    let mut entries: Vec<String> = routes
+        .iter()
+        .filter(|row| row.area == Area::Setup)
+        .filter_map(|row| Some(format!("{} {}", row.name, row.setup_category.as_deref()?)))
+        .collect();
+    entries.sort();
+    entries
 }
 
 #[cfg(test)]

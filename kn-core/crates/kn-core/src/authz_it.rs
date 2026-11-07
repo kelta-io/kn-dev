@@ -2825,6 +2825,7 @@ mod message_templates;
 
 mod identity_security;
 
+mod admin_views;
 mod list_views;
 mod menus;
 mod messages;

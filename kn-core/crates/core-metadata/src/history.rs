@@ -496,7 +496,8 @@ pub async fn diff(
 }
 
 /// The body a revert writes: the snapshot's attributes the collection still has, without
-/// audit, server-only, system-maintained and immutable fields.
+/// audit, server-only, system-maintained and immutable fields, nor the `personalField` the
+/// server sets (spec p2/22 P1; a revert never moves a row between owners, spec p2/41 R20).
 pub fn revert_body(collection: &Collection, snapshot: &Map<String, Value>) -> Record {
     revert_fields(collection)
         .filter_map(|f| snapshot.get(f.name()).map(|v| (f.name().to_owned(), v.clone())))
@@ -512,6 +513,7 @@ pub fn revert_fields(collection: &Collection) -> impl Iterator<Item = &core_mode
             && !f.spec.encrypted
             && !f.spec.system_maintained
             && !collection.is_immutable(f.name())
+            && collection.spec.personal_field.as_deref() != Some(f.name())
     })
 }
 

@@ -1,11 +1,13 @@
 {
   "name": "ui-setup-categories",
   "displayName": "UI setup categories",
-  "description": "The setup hub's categories (spec p1/11 → Setup hub). Read-only in Phase 1: the core package seeds them; later slices add theirs with their routes.",
+  "description": "The setup hub's categories (spec p1/11 → Setup hub; spec p2/41 C8): the core package seeds them and a tenant edits them, adds its own, and reverts them. A category a route names cannot be deleted, and its name never changes.",
   "table": "ui_setup_category",
   "fieldGrants": false,
-  "readOnly": true,
   "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
   "writePermission": [
     "CUSTOMIZE_APPLICATION",
     "MODIFY_ALL_DATA"

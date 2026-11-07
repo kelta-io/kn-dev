@@ -146,6 +146,7 @@ fn direct_store_reads_are_the_checked_list() {
         set(&[
             "core-api/src/formula_checks.rs",
             "core-authz/src/api.rs",
+            "core-authz/src/author.rs",
             "core-authz/src/collections.rs",
             "core-authz/src/profiles.rs",
             "core-authz/src/records.rs",
@@ -189,6 +190,7 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/access.rs",
             "core-authz/src/api.rs",
             "core-authz/src/audit_log.rs",
+            "core-authz/src/author.rs",
             "core-authz/src/caller.rs",
             "core-authz/src/config_export.rs",
             "core-authz/src/config_plan.rs",

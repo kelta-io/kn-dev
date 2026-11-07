@@ -297,3 +297,26 @@ carries the budgets (C23), so no production route admits a guest yet.
   one sorted `unknownAttribute` list. A required field `Guest` cannot write closes the create with
   a `400` and no pointer. Audit columns and owner fields are hidden from guests (C25).
 - **Concurrency.** Guest requests count against `GUEST_KEY`, a separate limit from the tenant's.
+
+## Setup grade and author limits (spec p2/41)
+
+- **Setup grade.** Every row of the permissions catalog states `setupGrade` (the package check
+  refuses a row without it). All are setup grade except `API_ACCESS`, `MANAGE_LISTVIEWS`,
+  `VIEW_CREDENTIALS` and `MANAGE_APPROVALS`; kn-notify's `SEND_EMAIL` is not, `VIEW_EMAIL_LOG` is.
+  `core_model::registry::setup_grade_permissions` reads the set from the embedded catalog;
+  `no_ordinary_profile_holds_a_setup_grade_permission` keeps every seeded profile but the
+  administrator's off it. A setup route (`area: setup`) lists at least one permission and only
+  setup-grade ones (`routeSetupPermission`); the manifest keeps only a setup row's setup-grade
+  names and drops a row left with none, so a row opened to a member by SQL stays closed.
+  `MANAGE_TENANTS` opens only through a platform grant.
+- **Author limits** (`core-authz::author`). A write of `ui-views`, `ui-routes` or
+  `ui-slot-assignments` by an API caller is refused `403 VIEW_AUTHOR_NOT_PERMITTED` when it places
+  something the author could not do themselves: a component whose catalog row names an
+  `authorPermission` they do not hold, or a component prop marked `x-kn-writes` whose target
+  collection's write permission they lack (a bound target needs `MODIFY_ALL_DATA`). Only new or
+  changed nodes, actions and targets are checked; a view target counts the props the target view
+  binds to `$route`. Package installs and resets are trusted.
+- **Reserved names and the chrome outlet** (`core-authz::views`). An API caller cannot create or
+  rename a view to a name under `core.` or an embedded module's prefix (`viewNameReserved`). A
+  `kn.outlet` is allowed only in a setup view, at most once; `core.chrome.setup` must keep exactly
+  one, visible and outside a conditional slot (`VIEW_CHROME_OUTLET`, `core_views::chrome`).

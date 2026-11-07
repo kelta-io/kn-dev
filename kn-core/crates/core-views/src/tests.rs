@@ -545,3 +545,106 @@ fn seeded_views_are_valid() {
         assert_eq!(report.diagnostics, vec![], "{}", view["name"]);
     }
 }
+
+/// A test catalog of the chrome's blocks: a frame with plain slots, tabs whose panels mount
+/// conditionally (the descriptor says so), and the outlet.
+fn chrome_catalog() -> Fixture {
+    let block = |key: &str, slots: Value| {
+        Descriptor::from_record(&json!({"key": key, "version": "1.0.0", "placements": ["view"],
+            "bundle": "setup", "propsSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+            "events": [], "slots": slots}))
+        .unwrap()
+    };
+    let components = [
+        block(
+            "kn.setup-frame",
+            json!([{"name": "header", "multiple": true}, {"name": "main", "multiple": true}]),
+        ),
+        block(
+            "kn.tabs",
+            json!([{"name": "children", "multiple": true, "conditional": true}]),
+        ),
+        block(crate::OUTLET, json!([])),
+    ]
+    .into_iter()
+    .map(|d| (d.key.clone(), d))
+    .collect();
+    Fixture {
+        components,
+        collections: BTreeMap::new(),
+    }
+}
+
+fn outlet(extra: Value) -> Value {
+    let mut node = json!({"kind": "component", "id": "outlet", "type": "kn.outlet", "componentVersion": "1.0.0",
+        "props": {}, "slots": {}, "events": {}});
+    node.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    node
+}
+
+fn chrome(main: Value) -> Value {
+    json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [{
+        "kind": "component", "id": "frame", "type": "kn.setup-frame", "componentVersion": "1.0.0",
+        "props": {}, "events": {}, "slots": {"header": [], "main": main}}]})
+}
+
+/// Spec p2/41 R24: the published chrome keeps exactly one outlet, visible and in a slot its block
+/// always mounts; an outlet is valid only in a setup view, once.
+#[test]
+fn the_chrome_must_keep_its_outlet() {
+    let catalog = chrome_catalog();
+    let check =
+        |definition: &Value, area: Area, chrome: bool| crate::outlet_problem(definition, area, chrome, &catalog);
+    assert_eq!(check(&chrome(json!([outlet(json!({}))])), Area::Setup, true), None);
+    assert!(check(&chrome(json!([])), Area::Setup, true).is_some(), "no outlet");
+    assert_eq!(
+        check(&chrome(json!([])), Area::Setup, false),
+        None,
+        "only the chrome needs one"
+    );
+    let two = chrome(json!([outlet(json!({})), outlet(json!({"id": "again"}))]));
+    assert!(check(&two, Area::Setup, false).is_some(), "at most one per view");
+    assert!(
+        check(&chrome(json!([outlet(json!({}))])), Area::App, false).is_some(),
+        "setup only"
+    );
+    let hidden = chrome(json!([outlet(json!({"visible": {"$state": "show"}}))]));
+    assert!(
+        check(&hidden, Area::Setup, true).is_some(),
+        "a hidden outlet is refused"
+    );
+    let mut hidden_parent = chrome(json!([outlet(json!({}))]));
+    hidden_parent["nodes"][0]["visible"] = json!(false);
+    assert!(
+        check(&hidden_parent, Area::Setup, true).is_some(),
+        "an ancestor's condition counts"
+    );
+    let shown = chrome(json!([outlet(json!({"visible": true}))]));
+    assert_eq!(check(&shown, Area::Setup, true), None, "literal true is unconditional");
+    let tabs = chrome(
+        json!([{"kind": "component", "id": "tabs", "type": "kn.tabs", "componentVersion": "1.0.0",
+        "props": {}, "events": {}, "slots": {"children": [outlet(json!({}))]}}]),
+    );
+    assert!(
+        check(&tabs, Area::Setup, true).is_some(),
+        "a conditional slot is refused"
+    );
+}
+
+/// Spec p2/41 R29: `core.` and each embedded module's prefix are reserved; other names are not.
+#[test]
+fn reserved_view_names() {
+    let modules = ["kn-notify", "kn-shell"];
+    for name in [
+        "core.setup",
+        "core.chrome.setup",
+        "kn-notify.log",
+        "notify.log",
+        "shell.home",
+    ] {
+        assert!(crate::is_reserved_view_name(name, &modules), "{name}");
+    }
+    for name in ["tenant.page", "corel.x", "kn.page", "notifyx.y", "my.core.x", "core"] {
+        assert!(!crate::is_reserved_view_name(name, &modules), "{name}");
+    }
+}

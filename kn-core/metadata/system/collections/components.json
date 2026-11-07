@@ -112,6 +112,15 @@
       "description": "`setup` when the component's code is the setup bundle's: a view of area app may not hold it (spec p2/29). Absent: the shell's own."
     },
     {
+      "name": "authorPermission",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "description": "The permission an author must hold now to place the component or record action in a view, a route target or a slot assignment (kn-dev spec p2/41 R16). Absent: no permission beyond authoring."
+    },
+    {
       "name": "testIds",
       "type": "JSON",
       "description": "testIds",

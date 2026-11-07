@@ -108,6 +108,7 @@ impl<'db> Tx<'_, 'db> {
                 | "ui-slot-assignments"
                 | "components"
                 | "ui-routes"
+                | "ui-setup-categories"
                 | "setting-values"
                 // Spec p2/41 R27: a message write takes the tenant fence before its row locks.
                 | "ui-messages"

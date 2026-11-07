@@ -30,6 +30,7 @@
 pub mod access;
 pub mod api;
 pub mod audit_log;
+pub mod author;
 pub mod caller;
 pub mod collections;
 pub mod compiler;

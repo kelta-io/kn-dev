@@ -703,11 +703,18 @@ async fn manifest(
         }
     };
     tx.commit().await?;
+    // Spec p2/41 R12: a row a SQL edit broke is dropped, never served and never opened.
+    let schemas = manifest_schemas(registry);
+    let route_rows = ui_manifest::conforming(UI_ROUTES, route_rows, &schemas.routes);
+    let category_rows = ui_manifest::conforming(UI_SETUP_CATEGORIES, category_rows, &schemas.categories);
+    let menu_rows = ui_manifest::conforming(UI_MENUS, menu_rows, &schemas.menus);
+    let own_rows = ui_manifest::conforming(UI_MENUS, own_rows, &schemas.menus);
     let route_rows = ui_manifest::visible_routes(
         route_rows,
         &caller.principal.user_type,
         &ui_manifest::setup_keys(&component_rows),
         &setup_views.iter().map(String::as_str).collect(),
+        crate::views::is_setup_grade,
     );
     let route_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, route_rows).await?;
     let held = |name: &str| caller.principal.has(name);
@@ -761,6 +768,31 @@ async fn manifest(
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
+}
+
+/// The generated config type schemas the manifest checks stored rows against (spec p2/41 R12).
+struct ManifestSchemas {
+    routes: Value,
+    categories: Value,
+    menus: Value,
+}
+
+/// Built once: they derive from the embedded collection definitions, which never change while
+/// the process runs, and hold no tenant row.
+fn manifest_schemas(registry: &core_model::SystemCollectionRegistry) -> &'static ManifestSchemas {
+    static SCHEMAS: std::sync::OnceLock<ManifestSchemas> = std::sync::OnceLock::new();
+    SCHEMAS.get_or_init(|| {
+        let schema = |name: &str| {
+            registry.get(name).map_or(Value::Bool(false), |collection| {
+                core_metadata::schema::config_type_schema(collection, core_metadata::config::CORE_PACKAGE)
+            })
+        };
+        ManifestSchemas {
+            routes: schema(UI_ROUTES),
+            categories: schema(UI_SETUP_CATEGORIES),
+            menus: schema(UI_MENUS),
+        }
+    })
 }
 
 fn ts(micros: i64) -> String {

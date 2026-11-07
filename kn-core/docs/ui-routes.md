@@ -97,7 +97,13 @@ refused (G1); a route a redirect names, or a category a route names, cannot be d
 `409 IN_USE`); a redirect cycle is refused (G5).
 | `permissions_are_known` | Every permission is a system permission of the package (`profile-system-permissions`). |
 | `setup_routes_carry_a_permission` | Every `area: setup` row has a non-empty `permissions`. |
-| `setup_routes_are_hub_entries_or_listed` | Every enabled `setup` route without a path parameter has a `setupCategory`, except `NOT_HUB_ENTRIES`: `core.setup` (the hub), `core.collections.new`, `core.users.new` and `core.profiles.new` (opened from their lists). |
+| `setup_routes_list_only_setup_grade` | Every `area: setup` row lists only setup-grade permissions (spec p2/41 R6). |
+
+A row is a setup hub entry exactly when it has a `setupCategory` (spec p2/41 C6): no name list
+in code says which setup pages are not entries. `ui_routes::tests::seeded_hub_entries_match_the_golden`
+compares the seeded entries (`ui_routes::hub_entries`) with
+`crates/core-model/src/ui_routes/hub-entries.golden`, so a setup page that loses its category,
+or a new entry, fails until the file is changed on purpose.
 
 Component keys are checked against the generated `components` catalog (spec p2/09 P1–P3).
 `core_model::components::check` validates each descriptor against `component.v1`, requires a
@@ -221,12 +227,44 @@ skip them: `ui_routes::check` covers those at load.
 | `routePermissionUnknown` | `permissions` | A name is not a permission. |
 | `routeExternalInvalid` | `target` | An `external` URL is unsafe, or the row has path parameters or is of area `setup`. |
 | `routeSetupCode` | the attribute | A row outside the setup area names setup-bundle code. |
-| `routeSetupPermission` | `permissions` | A `setup` row has no permission. |
+| `routeSetupPermission` | `permissions` | A `setup` row has no permission, or lists one that is not setup-grade (spec p2/41 R6, X13). |
 
 `propsSchema` runs only when the target changes, on literal top-level params: a stored row never
 blocks a title edit. Disabling a route an enabled redirect names answers `409 IN_USE` with the
 redirect in `meta.dependants`. A package row that would take an enabled row's URLs installs
 disabled and keeps the package's hash, so it reads as modified and an upgrade keeps it (R23).
+
+## Setup-grade permissions and author limits (spec p2/41)
+
+- **Setup-grade.** The embedded permission catalog states `setupGrade` on every row (a package
+  check); all but `API_ACCESS`, `MANAGE_LISTVIEWS`, `VIEW_CREDENTIALS` and `MANAGE_APPROVALS`
+  are setup-grade, and no seeded ordinary member's profile (`API_ACCESS` without `VIEW_SETUP`)
+  holds one (`no_ordinary_profile_holds_a_setup_grade_permission`). Code reads the flag from the
+  binary's catalog (`core_model::registry::setup_grade_permissions`), never from a row: a setup
+  row must list at least one and only those on a write (`routeSetupPermission`); on a manifest
+  read a setup row keeps only its setup-grade names (the others are ignored, and dropped from
+  the served `permissions`), and one with none left is dropped. `MANAGE_TENANTS` counts only
+  through the platform-admin grant. Module catalogs state the flag too; admission and the
+  manifest count the core catalog's.
+- **A bad row** (R12). The manifest checks each stored `ui-routes`, `ui-setup-categories` and
+  `ui-menus` row against its generated config type schema (`ui_manifest::conforming`; the
+  row's own columns and null members aside) and a route's `permissions` against "a list of
+  names". A failing row is dropped and its name logged, never its content; the manifest still
+  answers `200`.
+- **Author limits** (R16, `core_authz::author`): on a create, `PATCH`, revert or apply of
+  `ui-views`, `ui-routes` or `ui-slot-assignments`, each view node, view `actions` entry or
+  `target` added or changed asks its author for the catalog entry's `authorPermission`, for the
+  `writePermission` of a collection or config type a literal `x-kn-writes` prop names (a view
+  route's literal `params` value feeding a `{"$route": …}`-bound one included), and for
+  `MODIFY_ALL_DATA` when such a prop is bound. Record actions are found by the props schema's
+  `x-kn-ref` to `components`. Refusal: `403 VIEW_AUTHOR_NOT_PERMITTED` at the placement, nothing
+  written. Removing a node, and every trusted actor (packages, resets), is free. A user
+  collection has no `writePermission`, so a literal one asks nothing beyond its object grants.
+- **`ui-setup-categories`** (C8) is writable like `ui-routes` (`CUSTOMIZE_APPLICATION` or
+  `MODIFY_ALL_DATA`), takes the tenant fence, has an immutable `name`, refuses a blank label or
+  group (`categoryBlank`), keeps a category a route names (G2) and reverts. `_revert` works on
+  `ui-routes`, `ui-setup-categories`, `ui-menus`, `ui-slot-assignments`, `ui-views` and
+  `ui-themes` (a revert never writes a personal row's owner).
 
 ## The manifest's stamp and frame (spec p2/33 R25, R26)
 

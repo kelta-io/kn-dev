@@ -10,6 +10,7 @@
 
 mod binding;
 mod catalog;
+mod chrome;
 mod definition;
 mod graph;
 mod record;
@@ -17,6 +18,7 @@ mod state;
 mod value;
 
 pub use catalog::{Catalog, CollectionField, Descriptor, Slot};
+pub use chrome::{CHROME_VIEW, OUTLET, outlet_problem};
 pub use definition::{Area, Input, validate};
 pub use record::{RECORD_DETAIL, RECORD_FORM, is_record_page, record_collections};
 
@@ -115,6 +117,19 @@ impl Report {
             message: message.to_owned(),
         });
     }
+}
+
+/// Whether a view `name` is reserved for packages and resets (spec p2/41 R29): under `core.` or
+/// the prefix of a module this binary embeds (`modules`, their ids), installed or not. A module's
+/// prefix is its id and its id without `kn-` (`kn-notify.` and `notify.`), as its keys and routes
+/// spell it. Only a package install or a reset creates such a view; p2/31's plan turns a create
+/// of one into a reset step.
+pub fn is_reserved_view_name(name: &str, modules: &[&str]) -> bool {
+    let under = |prefix: &str| name.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('.'));
+    under("core")
+        || modules
+            .iter()
+            .any(|id| under(id) || id.strip_prefix("kn-").is_some_and(under))
 }
 
 /// One segment appended to a JSON pointer, escaped (RFC 6901).

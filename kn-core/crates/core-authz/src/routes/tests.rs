@@ -36,7 +36,7 @@ fn view() -> Record {
 fn codes(after: &Record, others: &[Record]) -> Vec<String> {
     let (component, view) = (page(), view());
     let setup_keys: BTreeSet<&str> = ["core.setup-hub"].into();
-    let permissions: BTreeSet<&str> = ["VIEW_SETUP"].into();
+    let permissions: BTreeSet<&str> = ["VIEW_SETUP", "API_ACCESS", "MANAGE_LISTVIEWS", "MANAGE_TENANTS"].into();
     let facts = Facts {
         recorded: false,
         others,
@@ -196,6 +196,28 @@ fn a_setup_row_keeps_a_known_permission() {
     assert!(codes(&row, &[]).is_empty());
 }
 
+/// Spec p2/41 R6 (X13): a setup row lists setup-grade permissions only, and at least one: a
+/// member's permission is refused alone and beside a setup-grade one. An app row may list any.
+#[test]
+fn a_setup_route_cannot_open_to_a_member_permission() {
+    let mut row = view_route("tenant.a", "/a");
+    row.insert("area".into(), json!("setup"));
+    row.insert("chrome".into(), json!("setup"));
+    for list in [
+        json!(["API_ACCESS"]),
+        json!(["MANAGE_LISTVIEWS"]),
+        json!(["VIEW_SETUP", "API_ACCESS"]),
+    ] {
+        row.insert("permissions".into(), list.clone());
+        assert_eq!(codes(&row, &[]), [SETUP_PERMISSION], "{list}");
+    }
+    row.insert("permissions".into(), json!(["MANAGE_TENANTS"]));
+    assert!(codes(&row, &[]).is_empty(), "MANAGE_TENANTS is setup-grade");
+    let mut app = view_route("tenant.b", "/b");
+    app.insert("permissions".into(), json!(["API_ACCESS", "MANAGE_LISTVIEWS"]));
+    assert!(codes(&app, &[]).is_empty());
+}
+
 #[test]
 fn a_disabled_row_refuses_while_an_enabled_redirect_names_it() {
     let before = view_route("tenant.a", "/a");
@@ -249,4 +271,14 @@ fn an_unchanged_target_does_not_check_stored_params() {
         permissions: &permissions,
     };
     assert!(row_errors(Some(&stored), &stored, &target_of(&stored), &facts).is_empty());
+}
+
+/// Spec p2/41 C8: a category's label and group are not blank.
+#[test]
+fn a_category_keeps_a_label_and_a_group() {
+    let good = record(json!({"name": "mine", "displayName": "Mine", "group": "core"}));
+    assert!(category_errors(&good).is_empty());
+    let blank = record(json!({"name": "mine", "displayName": "  ", "group": ""}));
+    let codes: Vec<String> = category_errors(&blank).iter().map(|e| e.pointer()).collect();
+    assert_eq!(codes, ["/data/attributes/displayName", "/data/attributes/group"]);
 }

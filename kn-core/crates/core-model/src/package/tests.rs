@@ -508,6 +508,68 @@ fn grant_records_name_grantable_catalog_entries() {
     }
 }
 
+/// Spec p2/41 R6, C7: every catalog entry states `setupGrade`, the seeded catalog marks all but
+/// the four ordinary-member permissions, and no ordinary member's profile holds a setup-grade one.
+#[test]
+fn no_ordinary_profile_holds_a_setup_grade_permission() {
+    let core = crate::package::core().unwrap();
+    let grade = crate::registry::setup_grade_permissions(&core);
+    let known = crate::registry::known_permissions(&core);
+    let ordinary: BTreeSet<String> = ["API_ACCESS", "MANAGE_LISTVIEWS", "VIEW_CREDENTIALS", "MANAGE_APPROVALS"]
+        .map(str::to_owned)
+        .into();
+    assert_eq!(
+        grade,
+        &known - &ordinary,
+        "every catalog entry but the four is setup-grade"
+    );
+    assert!(crate::registry::no_ordinary_profile_holds_a_setup_grade_permission(&core).is_empty());
+
+    let core_catalog = CORE_FILES
+        .iter()
+        .find(|(p, _)| *p == "records/permissions.json")
+        .unwrap()
+        .1;
+    let mut catalog: serde_json::Value = serde_json::from_str(core_catalog).unwrap();
+    let records = catalog["records"].as_array_mut().unwrap();
+    for record in records.iter_mut() {
+        if record["name"] == "MANAGE_SHARING" {
+            record.as_object_mut().unwrap().remove("setupGrade");
+        }
+    }
+    let catalog = catalog.to_string();
+    let grants = r#"{"collection": "profile-system-permissions", "records": [
+        {"profileId": "Standard User", "permissionName": "API_ACCESS"},
+        {"profileId": "Standard User", "permissionName": "MANAGE_USERS"},
+        {"profileId": "Solution Manager", "permissionName": "API_ACCESS"},
+        {"profileId": "Solution Manager", "permissionName": "VIEW_SETUP"},
+        {"profileId": "Solution Manager", "permissionName": "MANAGE_USERS"},
+        {"profileId": "Read Only", "permissionName": "VIEW_ALL_DATA"}]}"#;
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(p, _)| !p.starts_with("platform/"))
+        .map(|&(path, content)| match path {
+            "records/permissions.json" => (path, catalog.as_str()),
+            "records/profile-system-permissions.json" => (path, grants),
+            _ => (path, content),
+        })
+        .collect();
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0").unwrap();
+    let problems =
+        SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap_err();
+    let ours: Vec<&String> = problems
+        .iter()
+        .filter(|p| p.contains("setup-grade") || p.contains("setupGrade"))
+        .collect();
+    assert_eq!(
+        ours,
+        [
+            "records/permissions.json: MANAGE_SHARING: setupGrade must be stated, true or false",
+            "records/profile-system-permissions.json: profile Standard User is an ordinary member's (API_ACCESS without VIEW_SETUP) and holds the setup-grade MANAGE_USERS",
+        ]
+    );
+}
+
 /// Spec p1/11 X6: every Phase 1 field type names the shell control that renders it (spec p1/11
 /// → Field controls); the keys are catalog data, so a module's type can name its own.
 #[test]

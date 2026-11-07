@@ -148,9 +148,11 @@ fn bind_authorization(
     };
     let builder = references.bind_delete_guards(SystemDefinitionGuard::bind(builder), registry);
     let builder = core_settings::hooks::bind(builder, settings);
-    let builder = core_authz::views::hooks(builder);
+    let modules: Vec<&'static str> = crate::system_modules::MODULES.iter().map(|module| module.id).collect();
+    let builder = core_authz::views::hooks(builder, &modules);
     let builder = core_authz::slots::hooks(builder);
     let builder = core_authz::routes::hooks(builder);
+    let builder = core_authz::author::hooks(builder);
     let builder = core_authz::users::bind(builder, grants);
     let builder = core_identity_data::users::bind(builder);
     let builder = core_authz::profiles::bind(builder);

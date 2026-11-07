@@ -298,6 +298,20 @@ async fn reset_puts_an_edited_row_back(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(actions(&again), [one("ui-views", "core.views", "unchanged")]);
 }
 
+/// R29 beside R21: once a package view is deleted, a tenant still cannot take its reserved name
+/// with content of its own; only the packaged content (what a reset writes) passes.
+#[sqlx::test(migrations = false)]
+async fn a_deleted_package_view_name_stays_reserved(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.exec("DELETE FROM ui_view WHERE tenant_id = $1 AND name = 'core.views'", &h.a)
+        .await;
+    let definition = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": []});
+    let attributes = json!({"name": "core.views", "displayName": "Mine", "area": "setup", "definition": definition});
+    let (status, body) = h.post(&h.a, h.a.admin, "ui-views", attributes).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.to_string().contains("viewNameReserved"), "{body}");
+}
+
 /// R21, D7: a deleted package row is re-created and recorded `CREATED` with its new id.
 #[sqlx::test(migrations = false)]
 async fn reset_recreates_a_deleted_row(pool: PgPoolOptions, connect: PgConnectOptions) {

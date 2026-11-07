@@ -146,7 +146,8 @@ moved since the request read it is retried once from the database (C21).
 
 `routePathReserved`, `routePathCollision`, `routeNameReserved`, `routeTargetUnavailable`,
 `routeTargetInvalid`, `routeParamUnbound`, `routePermissionUnknown`, `routeExternalInvalid`,
-`routeAreaUnknown`, `routeSetupCode` and `routeSetupPermission` are field codes of a
+`routeAreaUnknown`, `routeSetupCode` and `routeSetupPermission` (also a non-setup-grade name on a
+setup row, spec p2/41) are field codes of a
 `ui-routes` write, under `400 VALIDATION_FAILED`. Each row's meaning is in
 [`ui-routes.md`](ui-routes.md).
 
@@ -157,6 +158,14 @@ moved since the request read it is retried once from the database (C21).
 | `VIEW_NOT_FOUND` | 404 | Unknown, unpublished, inactive, foreign or denied view: one envelope for all of them, so a caller cannot tell which |
 | `VIEW_INVALID` | 422 | A save refused: one error per diagnostic, `source.pointer` under `/data/attributes/definition`, the validator's code in `meta.diagnostic` |
 | `VIEW_TOO_LARGE` | 413 | The definition is over the effective byte limit |
+| `VIEW_CHROME_OUTLET` | 400 | Spec p2/41 R24: at `/data/attributes/definition`. A `kn.outlet` outside a view of area `setup`, a second one, or a write that leaves the published `core.chrome.setup` without exactly one outlet, or with it under a `visible` condition or in a slot its block mounts conditionally (the slot's `conditional`) |
+| `VIEW_AUTHOR_NOT_PERMITTED` | 403 | Spec p2/41 R16: one error per placement the author could not do themselves, `source.pointer` at the node, action or target; nothing written ([`ui-routes.md`](ui-routes.md) → Author limits) |
+
+`viewNameReserved` (spec p2/41 R29) is a field code of a `ui-views` write under `400
+VALIDATION_FAILED`, at `/data/attributes/name`: an API caller may not create a view named under
+`core.` or an embedded module's prefix (`<id>.` and the id without `kn-`); only a package install
+or a reset does (`core_views::is_reserved_view_name`). `categoryBlank` is a field code of a
+`ui-setup-categories` write: a blank `displayName` or `group`.
 
 The record block rules (spec p2/34) add the diagnostics `VIEW_FIELD_UNKNOWN`,
 `VIEW_FIELD_DUPLICATE` and `VIEW_FORM_REQUIRED_FIELD_MISSING` under `VIEW_INVALID`.

@@ -1112,8 +1112,8 @@ async fn seed_value_of_missing_tier_skipped(pool: PgPoolOptions, connect: PgConn
 fn module_registry(label: &str) -> Arc<SystemCollectionRegistry> {
     let base = test_registry();
     let rows = json!({"collection":"permissions","records":[
-        {"name":"SEND_EMAIL","displayName":label,"description":"Send mail","category":"Email","platformOnly":false,"dataActions":[]},
-        {"name":"VIEW_EMAIL_LOG","displayName":"View email log","description":"Read mail log","category":"Email","platformOnly":false,"dataActions":[]}
+        {"name":"SEND_EMAIL","displayName":label,"description":"Send mail","category":"Email","setupGrade":false,"platformOnly":false,"dataActions":[]},
+        {"name":"VIEW_EMAIL_LOG","displayName":"View email log","description":"Read mail log","category":"Email","setupGrade":false,"platformOnly":false,"dataActions":[]}
     ]}).to_string();
     let module = core_model::Package::parse(
         &[

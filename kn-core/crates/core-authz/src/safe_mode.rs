@@ -129,6 +129,7 @@ fn routes_for(caller: &Caller, registry: &SystemCollectionRegistry, components: 
         &caller.principal.user_type,
         &ui_manifest::setup_keys(components),
         &names.iter().map(String::as_str).collect(),
+        crate::views::is_setup_grade,
     )
 }
 

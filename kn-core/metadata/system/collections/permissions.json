@@ -62,6 +62,12 @@
       "description": "True: no profile may hold it; only the platform-admin grant carries it."
     },
     {
+      "name": "setupGrade",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "True: a setup route may list it, and holding it can open setup (kn-dev spec p2/41 → Setup-grade permissions). False on the permissions ordinary users hold. Code reads the flag from the embedded catalog, never from this row."
+    },
+    {
       "name": "dataActions",
       "type": "JSON",
       "default": [],

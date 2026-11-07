@@ -19,14 +19,15 @@ use core_metadata::store::{self, Record, Tx};
 use core_metadata::{FieldError, WriteError};
 use core_model::Collection;
 use core_model::ui_routes::{
-    Area, PathProblem, Target, TargetKind, UI_ROUTES, bound_parameters, check_external, check_path, pattern_of,
+    Area, PathProblem, Target, TargetKind, UI_ROUTES, UI_SETUP_CATEGORIES, bound_parameters, check_external,
+    check_path, pattern_of,
 };
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
 use crate::slots::by_key;
-use crate::views::UI_VIEWS;
+use crate::views::{UI_VIEWS, is_setup_grade};
 
 const COMPONENTS: &str = "components";
 const PERMISSIONS: &str = "permissions";
@@ -244,29 +245,38 @@ fn target_errors(after: &Record, target: &Target, changed: bool, facts: &Facts<'
     }
 }
 
-/// R8, R20: every permission is known, and a setup row keeps one.
+/// R8, R20: every permission is known, and a setup row keeps one. Spec p2/41 R6 (X13): a setup
+/// row lists at least one setup-grade permission and only those, read from the embedded catalog,
+/// so no write can open setup code to a member's permission.
 fn permission_errors(after: &Record, facts: &Facts<'_>) -> Vec<FieldError> {
     let list = after.get("permissions").and_then(Value::as_array);
     let names: Vec<&str> = list.into_iter().flatten().filter_map(Value::as_str).collect();
-    if area_of(after) == Some(Area::Setup) && names.is_empty() {
+    if let Some(name) = names.iter().find(|name| !facts.permissions.contains(*name)) {
+        let unknown = error(
+            "permissions",
+            PERMISSION_UNKNOWN,
+            format!("Unknown permission '{name}'"),
+        );
+        return vec![unknown];
+    }
+    if area_of(after) != Some(Area::Setup) {
+        return Vec::new();
+    }
+    if names.is_empty() {
         return vec![error(
             "permissions",
             SETUP_PERMISSION,
             "A setup route needs at least one permission",
         )];
     }
-    names
-        .into_iter()
-        .find(|name| !facts.permissions.contains(name))
-        .map(|name| {
-            error(
-                "permissions",
-                PERMISSION_UNKNOWN,
-                format!("Unknown permission '{name}'"),
-            )
-        })
-        .into_iter()
-        .collect()
+    match names.iter().find(|name| !is_setup_grade(name)) {
+        Some(name) => vec![error(
+            "permissions",
+            SETUP_PERMISSION,
+            format!("A setup route lists only setup-grade permissions; '{name}' is not one"),
+        )],
+        None => Vec::new(),
+    }
 }
 
 /// R18: a tenant takes names under `tenant.`, on a create and on a rename.
@@ -456,12 +466,60 @@ impl ValidatorHook for RouteRules {
     }
 }
 
+/// A blank label or group (spec p2/41 C8).
+const CATEGORY_BLANK: &str = "categoryBlank";
+
+/// `ui-setup-categories`: what a row's schema cannot say (spec p2/41 C8). The field rules give
+/// the name's grammar, the lengths and the order's range; a label and a group are not blank. A
+/// category a route names is kept by the reference guard (G2, `setupCategory` restricts), and
+/// its name is immutable, so no write orphans a route.
+pub fn category_errors(after: &Record) -> Vec<FieldError> {
+    ["displayName", "group"]
+        .into_iter()
+        .filter(|field| {
+            after
+                .get(*field)
+                .and_then(Value::as_str)
+                .is_some_and(|v| v.trim().is_empty())
+        })
+        .map(|field| error(field, CATEGORY_BLANK, "This may not be blank"))
+        .collect()
+}
+
+/// `ui-setup-categories`' rules, for an API writer.
+#[derive(Debug, Default)]
+pub struct CategoryRules;
+
+impl ValidatorHook for CategoryRules {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            if !context.actor.is_api_caller() {
+                return Ok(Vec::new());
+            }
+            Ok(category_errors(after))
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Reads only what the write sends, and the stored label and group it keeps.
+        StoredRead::each(&Trigger::AnyUpdate, UI_SETUP_CATEGORIES, &["displayName", "group"])
+    }
+}
+
 /// This module's hooks.
 pub fn hooks(builder: HooksBuilder) -> HooksBuilder {
     let rules = Arc::new(RouteRules);
     builder
         .normalize(UI_ROUTES, "route-rules", rules.clone())
         .validator(UI_ROUTES, "route-rules", rules)
+        .validator(UI_SETUP_CATEGORIES, "category-rules", Arc::new(CategoryRules))
 }
 
 #[cfg(test)]
