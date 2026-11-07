@@ -57,7 +57,7 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 | `tests/me-permissions.spec.ts` | `core.authz.profiles`, `core.identity-data.me` |
 | `tests/record-authorization.spec.ts` | `core.authz.record-authz` |
 | `tests/runtime-faults.spec.ts` | `core.authz.record-authz`, `core.events.record-change-events` |
-| `tests/field-security.spec.ts` | `core.authz.field-level-security` |
+| `tests/field-security.spec.ts` | `core.authz.field-level-security`, `core.authz.system-maintained-fields` |
 | `tests/search-access.spec.ts` | `core.search.full-text`, `core.search.search-settings` |
 | `tests/field-protection.spec.ts` | `core.authz.field-encryption` |
 | `tests/owner-scope.spec.ts` | `core.authz.owner-scope` |
@@ -65,11 +65,12 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 | `tests/guest-access.spec.ts` | `core.authz.guest-access` |
 | `tests/record-history.spec.ts` | `core.audit.record-versions` |
 
-P2.24's field-security cases are draft contracts, not runtime evidence. They hold fixtures
-A1–A26 of `specs/p2/24-field-security-contract.md` §10: projection, atomic refusal, query
-refusal, write-only responses, relationships, system-maintained values, formula closure,
-definitions, realtime, `ETag` and history. The fixtures that need real SQL or races (N1–N20)
-are native kn-core tests for the implementer.
+P2.24's field-security cases hold fixtures A1–A26 of `specs/p2/24-field-security-contract.md`
+§10: projection, atomic refusal, query refusal, write-only responses, relationships,
+system-maintained values, formula closure, definitions, realtime, `ETag` and history. They passed
+on a local stack on 2026-11-06 (`KN_SLICES=p2/24`). The fixtures that need real SQL or races
+(N1–N20) are native kn-core tests. Run the suite with the config's one worker: a second worker's
+grant edit closes the tenant's snapshot, and a concurrent claim link answers `503`.
 
 P2.25's owner-scope, caller and guest cases and P2.30's history cases are draft contracts, not
 runtime evidence (specs `25-owner-scope-caller-guest.md`, `30-record-history.md`). Portal callers

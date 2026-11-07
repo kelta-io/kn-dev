@@ -1352,7 +1352,7 @@
     - "kn-dev:acceptance/authz/tests/field-security.spec.ts"
   notes: |
     finding: zero e2e coverage of FLS (ROADMAP gap list); service-layer QueryEngine callers bypass both advices.
-    planned: slice p2/24
+    built: slice p2/24 (kn-core, Cedar field checks in the tenant bundle; native fixtures N1-N20).
 
 - id: core.authz.data-masking
   name: "Data masking (MASKED visibility)"
@@ -1514,8 +1514,9 @@
   tests:
     - "harness:SystemMaintainedFieldScenarioTest#*"
     - "kn-acc:api/tests/harness/system-maintained-field.spec.ts"
+    - "kn-dev:acceptance/authz/tests/field-security.spec.ts"
   notes: |
-    planned: slice p2/24
+    built: slice p2/24 (kn-core: every supplied value is rejected, Q3).
 
 - id: core.authz.guest-access
   name: "Guest (anonymous) access profile"

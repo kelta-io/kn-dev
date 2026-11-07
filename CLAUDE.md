@@ -915,6 +915,13 @@ Phase2 completion, including the complete cumulative gate twice on both topologi
 unrelated implementation, review and candidate validation across individual blockers; source
 CI and partial milestone integration do not lift this hold.
 
+### Field security (P2/24)
+
+kn-core enforces field grants from the tenant's Cedar bundle on every read and write path (specs
+`p2/24-*`). `acceptance/authz/tests/field-security.spec.ts` holds A1–A26 and the native fixtures
+N1–N20 are in kn-core. `Actor::Platform` takes a `PlatformWriter`, so a repo moving its kn-core pin
+past this slice uses a named writer: kn-identity's bootstrap uses `PlatformWriter::BOOTSTRAP`.
+
 ### View-runtime contracts (P2/29)
 
 `acceptance/ui-runtime/` holds the view admission, validation and browser cases. The slice is

@@ -99,7 +99,7 @@ test.describe('P2.19 current config projection', forSlice('p2/19'),()=>{
     const got=form(await http(request,'GET',`${root}/${id}`));const {description:unused,...content}=got.content;void unused;
     expect((await http(request,'PATCH',`${root}/${id}`,patch(id,content),got.headers)).status).toBe(200);
     const fresh=await afterWrite(request,id);expect(Object.hasOwn(fresh.content,'description')).toBe(false);
-    error(await http(request,'PATCH',`${root}/${id}`,patch(id,{...fresh.content,isSystem:false}),fresh.headers),403,'FORBIDDEN');
+    error(await http(request,'PATCH',`${root}/${id}`,patch(id,{...fresh.content,isSystem:false}),fresh.headers),400,'systemMaintained');
     expect(form(await http(request,'GET',`${root}/${id}`)).headers['If-Match']===fresh.headers['If-Match']).toBe(true);
   }));
   test('history revert creates a new version and old versions stay immutable',async({request})=>fixture(request,async(id)=>{
@@ -132,7 +132,7 @@ test.describe('P2.19 current config projection', forSlice('p2/19'),()=>{
     const path=`/api/admin/config/audit?filter[configType][eq]=profiles&filter[recordUUID][eq]=${id}`;
     const before=await http(request,'GET',path,undefined,{},token);expect(before.status).toBe(200);
     const got=form(await http(request,'GET',`${root}/${id}`));
-    error(await http(request,'PATCH',`${root}/${id}`,patch(id,{...got.content,isSystem:false}),got.headers),403,'FORBIDDEN');
+    error(await http(request,'PATCH',`${root}/${id}`,patch(id,{...got.content,isSystem:false}),got.headers),400,'systemMaintained');
     const unchanged=await http(request,'GET',path,undefined,{},token);expect(unchanged.status).toBe(200);
     expect(JSON.stringify(unchanged.body.data)===JSON.stringify(before.body.data)).toBe(true);
     expect((await http(request,'PATCH',`${root}/${id}`,patch(id,{...got.content,description:'audit committed'}),got.headers)).status).toBe(200);
