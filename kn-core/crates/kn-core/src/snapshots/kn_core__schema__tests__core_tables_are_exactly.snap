@@ -23,6 +23,7 @@ identity_creation_receipt
 identity_profile_security
 identity_tenant_security
 identity_user_security
+kn_export_catalog_guard
 message_template
 outbox
 outbox_dead

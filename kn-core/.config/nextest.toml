@@ -1,8 +1,9 @@
 # Bound Docker-backed core fixtures independently of CPU-only tests. Each fixture provisions
 # a database and starts a private NATS container/network; unrestricted parallel startup can
-# leave a container without a running server during the 30 s readiness budget.
+# leave a container without a running server during the 30 s readiness budget. Three keeps the
+# suite inside the template's 30-minute Tests limit.
 [test-groups]
-docker-fixtures = { max-threads = 2 }
+docker-fixtures = { max-threads = 3 }
 
 # Run the catalog-sensitive DDL budget first for quick regression feedback. It still reserves
 # the entire test pool, uses the original assertion, and is followed by the complete suite.

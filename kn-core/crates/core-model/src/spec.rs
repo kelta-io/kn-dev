@@ -196,6 +196,16 @@ pub struct SchemaFromSpec {
     pub pointer: String,
 }
 
+/// `sidecar` of a string field (spec p2/20): the value always leaves its item as a file of this
+/// extension, exact bytes included. An annotation of the file format, never of validation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SidecarSpec {
+    /// The file extension.
+    #[schemars(regex(pattern = r"^[a-z0-9]{1,12}$"), length(max = 12))]
+    pub extension: String,
+}
+
 /// A formula's immutable logical result type, independent of physical storage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -300,6 +310,9 @@ pub struct FieldSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = r"^[a-z]+/[a-zA-Z0-9.+-]+$"))]
     pub media_type: Option<String>,
+    /// The value is authored text the config tree holds as a sidecar file (spec p2/20).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidecar: Option<SidecarSpec>,
 }
 
 // Keep package JSON values on the same published strict options contract as field rows.
@@ -337,6 +350,7 @@ impl FieldSpec {
             environment: false,
             widget: None,
             media_type: None,
+            sidecar: None,
         }
     }
 

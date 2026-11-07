@@ -66,6 +66,9 @@
       "validation": {
         "maxLength": 524288,
         "minLength": 1
+      },
+      "sidecar": {
+        "extension": "html"
       }
     },
     {
@@ -73,6 +76,9 @@
       "type": "TEXT",
       "validation": {
         "maxLength": 524288
+      },
+      "sidecar": {
+        "extension": "txt"
       }
     },
     {

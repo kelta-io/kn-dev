@@ -16,7 +16,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use kn_db::DbOptions;
-    use kn_db::testing::{TestDatabase, check_catalog, history_exceptions};
+    use kn_db::testing::{Convention, Exception, TestDatabase, check_catalog, history_exceptions};
     use kn_db::{SchemaName, TenantId, TenantScope};
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
@@ -30,6 +30,11 @@ mod tests {
         let mut exceptions = history_exceptions(&[super::migrations()]);
         // The outbox's queue tables are keyed by (partition, seq), not a uuid (spec p1/05 Q29).
         exceptions.extend(kn_outbox::testing::catalog_exceptions());
+        // The export fence is a lock target with no column and no row (spec p2/20).
+        exceptions.extend(
+            [Convention::Ids, Convention::Types, Convention::Names]
+                .map(|c| Exception::new("kn_export_catalog_guard", c, "a lock target")),
+        );
         if let Err(violations) = check_catalog(&mut tx, &["public"], &exceptions).await {
             panic!("the core schema breaks the conventions:\n{violations}");
         }
@@ -207,6 +212,7 @@ mod tests {
             "identity_profile_security",
             "identity_tenant_security",
             "identity_user_security",
+            "kn_export_catalog_guard",
             "message_template",
             "outbox",
             "outbox_dead",

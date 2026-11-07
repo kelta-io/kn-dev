@@ -481,4 +481,14 @@ impl core_metadata::config::PlatformRows for DefinitionRows {
         let definition = registry.definition(key)?;
         Some(serde_json::json!({"key": definition.key, "schema": definition.schema}))
     }
+
+    fn platform_managed(&self, kind: &str, record: &core_metadata::store::Record) -> bool {
+        let registry = self.settings.registry();
+        kind == kn_settings::SETTING_VALUES
+            && record
+                .get("key")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|key| registry.definition(key))
+                .is_some_and(|d| d.protected || d.exposure == kn_settings::Exposure::Platform)
+    }
 }

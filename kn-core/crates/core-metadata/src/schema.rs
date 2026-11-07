@@ -294,6 +294,9 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     if let Some(media) = &spec.media_type {
         p.insert("contentMediaType".into(), json!(media));
     }
+    if let Some(sidecar) = &spec.sidecar {
+        p.insert("x-kn-sidecar".into(), json!({"extension": sidecar.extension}));
+    }
     Value::Object(p)
 }
 
@@ -422,6 +425,8 @@ pub enum Annotation {
     Env,
     /// The value validates against a schema found in another row.
     SchemaFrom(SchemaFrom),
+    /// The string is a sidecar file of this extension in a config tree (spec p2/20).
+    Sidecar(String),
 }
 
 /// One annotation and the JSON pointer of the value it applies to.
@@ -544,6 +549,18 @@ impl Walker<'_> {
             self.found.push(Found {
                 path: path.to_owned(),
                 annotation: Annotation::Env,
+            });
+        }
+        // Only a string: an actual null stays in the item.
+        if let (Some(extension), Value::String(_)) = (
+            map.get("x-kn-sidecar")
+                .and_then(|s| s.get("extension"))
+                .and_then(Value::as_str),
+            value,
+        ) {
+            self.found.push(Found {
+                path: path.to_owned(),
+                annotation: Annotation::Sidecar(extension.to_owned()),
             });
         }
         if let Some(from) = map.get("x-kn-schema-from").and_then(Value::as_object) {

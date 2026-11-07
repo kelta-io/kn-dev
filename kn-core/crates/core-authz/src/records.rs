@@ -29,7 +29,7 @@ use core_query::ReadScope;
 use core_settings::api::{Refusal, RequestHead};
 use core_tenancy::Tenant;
 use futures::future::BoxFuture;
-use kn_db::{Db, TenantScope, TenantTx};
+use kn_db::{Db, ExportGuardMode, ExportWriteTarget, TenantScope, TenantTx};
 use kn_service::assertion::Credential;
 use uuid::Uuid;
 
@@ -165,6 +165,9 @@ impl Gate for RecordGate {
                 if core_events::authz::compiler_input(collection)
                     || matches!(collection, "tenants" | "profile-field-permissions")
                 {
+                    tx.export_write_guard(ExportGuardMode::RowExclusive)
+                        .await
+                        .map_err(|e| ApiError::internal(&e))?;
                     tx.security_metadata_exclusive(scope.id())
                         .await
                         .map_err(|e| ApiError::internal(&e))?;
@@ -178,7 +181,15 @@ impl Gate for RecordGate {
             let user = identity.user.ok_or_else(ApiError::unauthorized)?;
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
             let mut preparing = authority
-                .begin(&scope, &[scope.id()], deadline)
+                .begin_with_export_guards(
+                    &scope,
+                    None,
+                    &[ExportWriteTarget::existing(
+                        scope.clone(),
+                        ExportGuardMode::RowExclusive,
+                    )],
+                    deadline,
+                )
                 .await
                 .map_err(|e| ApiError::internal(&e))?;
             let actor:Option<(String,String,Option<Uuid>,bool,i64,String)>=sqlx::query_as("SELECT u.status,u.user_type,u.profile_id,EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=u.tenant_id AND grantee_user_id=u.id AND revoked_at IS NULL),a.revision,t.status FROM platform_user u JOIN authz_revision a ON a.tenant_id=u.tenant_id JOIN tenant t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2")

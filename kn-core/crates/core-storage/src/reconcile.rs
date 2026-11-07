@@ -14,8 +14,8 @@ use core_model::SystemCollectionRegistry;
 use kn_db::ddl::{CatalogOnDelete, CatalogTable, ConstraintKind, names, tenant_check_expression};
 use kn_db::migrate::Failures;
 use kn_db::{
-    ColumnType, DataCatalog, Db, DdlOp, OnDelete, ReferenceTarget, SchemaName, SystemColumn, TableKey, TenantId,
-    TenantScope, TenantTx,
+    ColumnType, DataCatalog, Db, DdlOp, ExportGuardMode, OnDelete, ReferenceTarget, SchemaName, SystemColumn, TableKey,
+    TenantId, TenantScope, TenantTx,
 };
 use serde::Serialize;
 use serde::ser::SerializeMap as _;
@@ -27,6 +27,9 @@ use crate::plan::{self, ColumnPlan};
 
 /// The step's name, on every report line.
 pub const STEP: &str = "reconcile-collection-tables";
+
+/// The export fence of every data schema (spec p2/20): `kn migrate` owns it, not a collection.
+const EXPORT_GUARD: &str = "_kn_export_snapshot_guard";
 
 /// The owner of every user table and data schema.
 const OWNER: &str = "kn_platform";
@@ -391,7 +394,7 @@ pub fn diff(
     }
     let desired_names: BTreeSet<&str> = desired.iter().map(|c| c.name.as_str()).collect();
     for table in actual.tables.keys() {
-        if !desired_names.contains(table.as_str()) {
+        if !desired_names.contains(table.as_str()) && table != EXPORT_GUARD {
             b.other(None, format!("table {table}"), Action::Orphaned, None);
         }
     }
@@ -577,6 +580,7 @@ pub async fn run(
     for scope in scopes {
         let tenant = scope.id().as_uuid();
         let mut tx = db.begin_tenant(scope).await?;
+        tx.export_write_guard(ExportGuardMode::RowExclusive).await?;
         let items = match reconcile_tenant(&mut tx, registry, lock_timeout).await {
             Ok(items) => items,
             Err(error) => vec![Item {

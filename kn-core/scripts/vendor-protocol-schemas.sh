@@ -25,6 +25,8 @@ files=(
   config/config-type-schema.v1.schema.json
   metadata/collection-type-schema.v1.schema.json
   config/canonical-vectors.json
+  config/20-export-codec-vectors.json
+  config/20-sidecar-hash-vectors.json
   events/event-types.v1.yaml
 )
 

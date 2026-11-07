@@ -40,6 +40,7 @@ core-formula = { path = "crates/core-formula" }
 core-catalogs = { path = "crates/core-catalogs" }
 core-events = { path = "crates/core-events" }
 core-metadata = { path = "crates/core-metadata" }
+core-config-tree = { path = "crates/core-config-tree" }
 core-model = { path = "crates/core-model" }
 core-outbox = { path = "crates/core-outbox" }
 core-query = { path = "crates/core-query" }

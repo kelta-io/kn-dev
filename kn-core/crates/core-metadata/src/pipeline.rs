@@ -586,7 +586,7 @@ impl Pipeline {
         effects: &[&dyn EffectHook],
     ) -> Result<Written, WriteError> {
         self.check_security_footprint(collection, None)?;
-        tx.security_fence(collection.name()).await?;
+        tx.security_fence(collection).await?;
         // 1, 1a.
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
@@ -702,7 +702,7 @@ impl Pipeline {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
         self.check_security_footprint(collection, Some(id))?;
-        tx.security_fence(collection.name()).await?;
+        tx.security_fence(collection).await?;
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
@@ -799,7 +799,7 @@ impl Pipeline {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
         self.check_security_footprint(collection, Some(id))?;
-        tx.security_fence(collection.name()).await?;
+        tx.security_fence(collection).await?;
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;

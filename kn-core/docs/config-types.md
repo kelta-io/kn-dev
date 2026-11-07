@@ -71,6 +71,31 @@ Bound by `kn_core::wiring::bind` to every config type: the delete guard right af
 Package installs (the loader) do not run the pipeline's hooks; package content is checked by
 P10–P15 and the package checks.
 
+## The export (`core_authz::config_export`, `core_metadata::export`, `core-config-tree`)
+
+`POST /{slug}/api/admin/config/exports` (spec p2/20, its annex, kn-protocol
+`openapi/core/config-exports.yaml`) answers one complete file set or refuses. One read-only
+transaction runs the annex's program: both SHARE guards, the frozen platform facts (tenant,
+guard identities, `export.*` values, `setting_definition`, `package_state`, the platform-admin
+fact), the shared metadata fence, the narrowing, then admission (`API_ACCESS`, `VIEW_SETUP`,
+`CUSTOMIZE_APPLICATION`, not a portal user), the package check and the reads.
+
+- Reads are strict where `config::load` is lenient: a row without a unique natural key or a
+  reference without a target refuses (`EXPORT_REFERENCE_UNRESOLVED`); nothing falls back to a
+  UUID. `export.max-items` bounds every config row read, tree or not.
+- Selection (`export::select`): omitted roots are the tree, `roots: []` nothing. Closures walk the
+  tree's items only; `dependants-with-dependencies` freezes the reverse closure first. Excludes
+  come off last. Targets outside the selection, platform rows included, become
+  `externalRequirements`.
+- A type the caller cannot read or a hidden field of a selected type refuses the whole export
+  (`EXPORT_INCOMPLETE_VISIBILITY`). `protected` and platform-exposure setting values are in no tree
+  for any caller (spec p2/31 C14): `PlatformRows::platform_managed`, so `inTree` is `false` on the
+  read API too. As a root, one is `ROOT_NOT_EXPORTABLE`, or `404` where the read API hides it.
+- `core-config-tree` is the codec: paths, sidecars, overlays, digest, `verify`. It has no database
+  or HTTP dependency, so `kn config export` verifies with the same code.
+- A field's `sidecar: {extension}` publishes `x-kn-sidecar`: the string leaves the item file for
+  an exact-bytes sidecar. The manifest records it; hydrate puts it back.
+
 ## The read API (`core_authz::config_api`)
 
 `/{slug}/api/admin/config/types`, `…/types/{type}` (with `schema`), `…/types/{type}/items`

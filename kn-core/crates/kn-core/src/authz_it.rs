@@ -2771,6 +2771,7 @@ mod tenant_documents;
 mod request_evidence;
 mod runtime_faults;
 
+mod config_export;
 mod lifecycle_builds;
 mod message_templates;
 

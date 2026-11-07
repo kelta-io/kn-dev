@@ -15,7 +15,7 @@ use std::sync::Arc;
 use core_events::{ConfigChange, ConfigChanged, ConfigDispatcher, emit_platform_config_changed};
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{Actor, FieldError, Pipeline, Request, WriteError};
-use kn_db::{Db, TenantScope};
+use kn_db::{Db, ExportGuardMode, TenantScope};
 use kn_nats::EventContext;
 use kn_outbox::{EventScope, OutboxReceipt};
 use kn_settings::{Definition, SETTING_PLATFORM_VALUES, SETTING_VALUES, Scope, Settings, Tier, View};
@@ -553,6 +553,7 @@ impl SettingsService {
             Actor::Platform(_) => None,
         };
         let mut tx = self.inner.db.begin_platform(WRITE_TX).await?;
+        tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &[]).await?;
         let changed: Option<(Uuid, ConfigChange)> = match value {
             Some(value) => {
                 let (id, inserted): (Uuid, bool) = sqlx::query_as(

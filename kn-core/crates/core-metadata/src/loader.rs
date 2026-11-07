@@ -16,7 +16,7 @@ use core_model::registry::record_key;
 use core_model::{Collection, Field, Package, PlatformResource, SystemCollectionRegistry};
 use core_outbox::Emitter;
 use kn_db::migrate::{Failures, Step};
-use kn_db::{Db, PlatformTx, TenantId};
+use kn_db::{Db, ExportGuardMode, ExportWriteTarget, PlatformTx, SchemaName, TenantId, TenantScope};
 use kn_nats::EventContext;
 use kn_outbox::{EventScope, Outbox, PendingReceipt};
 use serde::Serialize;
@@ -1161,6 +1161,7 @@ impl Loader {
                 continue;
             };
             let mut tx = db.begin_platform(PLATFORM_CONTENT).await?;
+            tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &[]).await?;
             let mut resource_items = Vec::new();
             let result = self
                 .apply_resource(
@@ -1276,6 +1277,9 @@ impl Loader {
         }
         if report.tenants.failed == 0 {
             let mut tx = db.begin_platform(INSTALL).await?;
+            tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &[])
+                .await
+                .map_err(|e| one(format!("package_state: {e}")))?;
             sqlx::query(
                 "INSERT INTO package_state (id, package_key, version, package_hash, installed_at, updated_at) \
                  VALUES ($1, $2, $3, $4, now(), now()) \
@@ -1305,6 +1309,15 @@ impl Loader {
 
     async fn install_one(&self, db: &Db, tenant: TenantId, items: &mut Vec<Item>) -> Result<(), WriteError> {
         let mut tx = db.begin_platform(INSTALL).await?;
+        // `install` itself also serves provisioning, where the new tenant is invisible to any
+        // export until this transaction commits; an existing tenant declares its guard here.
+        let schema: String = sqlx::query_scalar("SELECT data_schema FROM tenant WHERE id = $1")
+            .bind(tenant.as_uuid())
+            .fetch_one(tx.conn())
+            .await?;
+        let schema = SchemaName::parse(&schema).map_err(|e| WriteError::Internal(e.to_string()))?;
+        let target = ExportWriteTarget::existing(TenantScope::new(tenant, schema), ExportGuardMode::RowExclusive);
+        tx.export_write_guards(None, &[target]).await?;
         match self.install(&mut tx, tenant, items).await {
             Ok(pending) => {
                 self.emitter

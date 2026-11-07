@@ -1114,6 +1114,9 @@ async fn a_field_add_never_deadlocks_with_its_collection_delete(pool: PgPoolOpti
     // Locks the collection's row, as a delete's first stage does, then deletes it.
     let delete = async {
         let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        tx.export_write_guard(kn_db::ExportGuardMode::RowExclusive)
+            .await
+            .unwrap();
         tx.security_metadata_exclusive(f.scope.id()).await.unwrap();
         core_metadata::store::find(&mut Tx::Tenant(&mut tx), collections, doomed, true)
             .await
@@ -1173,6 +1176,16 @@ async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnect
         Convention::Names,
         "a collection name may hold a hyphen (spec p1/07 R2)",
     ));
+    // The export fence is a lock target with no column and no row (spec p2/20).
+    for table in [
+        "kn_export_catalog_guard".to_owned(),
+        format!("{schema}._kn_export_snapshot_guard"),
+    ] {
+        exceptions.extend(
+            [Convention::Ids, Convention::Types, Convention::Names]
+                .map(|c| Exception::new(table.clone(), c, "a lock target")),
+        );
+    }
     if let Err(violations) = check_catalog(&mut tx, &["public", &schema], &exceptions).await {
         panic!("a user table breaks the conventions:\n{violations}");
     }

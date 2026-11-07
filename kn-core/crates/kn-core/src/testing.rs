@@ -173,9 +173,11 @@ impl Running {
             Ok(registry) => Arc::new(registry),
             Err(problems) => panic!("the core registry: {problems:?}"),
         };
+        let (preparation, export) = db.security_preparation_for_testing().with_export_snapshot();
         let service = crate::service_on(
             crate::Wiring {
-                preparation: Arc::new(db.security_preparation_for_testing()),
+                preparation: Arc::new(preparation),
+                export: Arc::new(export),
                 db,
                 nats,
                 settings,

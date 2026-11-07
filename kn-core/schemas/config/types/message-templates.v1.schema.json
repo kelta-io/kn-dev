@@ -189,7 +189,10 @@
       "title": "html",
       "type": "string",
       "x-kn-field-type": "TEXT",
-      "x-kn-order": 5
+      "x-kn-order": 5,
+      "x-kn-sidecar": {
+        "extension": "html"
+      }
     },
     "key": {
       "maxLength": 100,
@@ -229,7 +232,10 @@
       "title": "text",
       "type": "string",
       "x-kn-field-type": "TEXT",
-      "x-kn-order": 6
+      "x-kn-order": 6,
+      "x-kn-sidecar": {
+        "extension": "txt"
+      }
     },
     "variables": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",

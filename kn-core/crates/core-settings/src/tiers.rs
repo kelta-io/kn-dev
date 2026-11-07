@@ -15,7 +15,7 @@ use axum::extract::{FromRef, Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use core_events::{ConfigChange, ConfigChanged, emit_platform_config_changed};
-use kn_db::PlatformTx;
+use kn_db::{ExportGuardMode, PlatformTx};
 use kn_jsonapi::{Document, Policy, QueryParams, Rendered, Resource, Source};
 use kn_nats::EventContext;
 use kn_outbox::{EventScope, PendingReceipt};
@@ -424,6 +424,9 @@ async fn delete(
         .service
         .db()
         .begin_platform(WRITE_TX)
+        .await
+        .map_err(|e| db_failed(&call, &e))?;
+    tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &[])
         .await
         .map_err(|e| db_failed(&call, &e))?;
     let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM tier WHERE code = $1 FOR UPDATE")

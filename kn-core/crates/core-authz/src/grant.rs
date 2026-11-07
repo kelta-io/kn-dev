@@ -14,7 +14,7 @@ use core_settings::TenantScopes;
 use core_tenancy::{PLATFORM_ADMINS, TenantRegistry, reads};
 use kn_audit::details::{PlatformAdminGranted, PlatformAdminRevoked};
 use kn_audit::{AuditEventBuilder, Client, Target as AuditTarget};
-use kn_db::{Db, DbError, PlatformTx, TenantId};
+use kn_db::{Db, DbError, ExportGuardMode, ExportWriteTarget, PlatformTx, SchemaName, TenantId, TenantScope};
 use kn_nats::EventContext;
 use kn_outbox::{EventScope, PendingReceipt};
 use serde_json::{Value, json};
@@ -75,6 +75,12 @@ pub async fn lock<'c>(conn: impl Executor<'c, Database = Postgres>) -> Result<()
         .execute(conn)
         .await
         .map(drop)
+}
+
+/// Declares the grant's one target before its metadata lock (spec p2/20 annex).
+async fn declare_target(tx: &mut PlatformTx<'_>, scope: TenantScope) -> Result<(), DbError> {
+    let target = ExportWriteTarget::existing(scope, ExportGuardMode::RowExclusive);
+    tx.export_write_guards(None, &[target]).await
 }
 
 /// One grant in effect.
@@ -268,6 +274,7 @@ impl Grants {
             return Err(bad_tenant());
         }
         let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
+        declare_target(&mut tx, TenantScope::new(id, target.data_schema.clone())).await?;
         tx.security_metadata_exclusive(id).await?;
         lock(tx.conn()).await?;
         let live: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM tenant WHERE id=$1 AND status='ACTIVE')")
@@ -345,7 +352,11 @@ impl Grants {
         let tenant = found
             .and_then(|t| TenantId::from_uuid(t).ok())
             .ok_or_else(|| ApiError::not_found("Platform admin grant not found"))?;
+        let target = reads::tenant(&self.db, tenant)
+            .await?
+            .ok_or_else(|| ApiError::not_found("Platform admin grant not found"))?;
         let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
+        declare_target(&mut tx, TenantScope::new(tenant, target.data_schema)).await?;
         tx.security_metadata_exclusive(tenant).await?;
         lock(tx.conn()).await?;
         let target: Option<(Uuid, Uuid, Option<String>)> =
@@ -410,6 +421,16 @@ pub async fn grant_platform_admin(
     tenant: TenantId,
     user: Uuid,
 ) -> Result<BootstrapGrant, ApiError> {
+    // A tenant provisioned in `tx` already holds its metadata, and no export can see it before
+    // the commit; an existing one declares its guard first (spec p2/20 annex).
+    if !tx.has_security_metadata_guard(tenant) {
+        let schema: String = sqlx::query_scalar("SELECT data_schema FROM tenant WHERE id = $1")
+            .bind(tenant.as_uuid())
+            .fetch_one(tx.conn())
+            .await?;
+        let schema = SchemaName::parse(&schema).map_err(|e| ApiError::internal(&e))?;
+        declare_target(tx, TenantScope::new(tenant, schema)).await?;
+    }
     tx.security_metadata_exclusive(tenant).await?;
     lock(tx.conn()).await?;
     let row: Option<(String, String, String, String)> = sqlx::query_as(GRANTEE_IN_PLATFORM_TX)

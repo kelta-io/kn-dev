@@ -35,6 +35,12 @@ pub use crate::provenance::{CORE_PACKAGE, PLATFORM, TENANT, in_tree, modified, p
 pub trait PlatformRows: Send + Sync {
     /// The row `key` of platform resource `resource`, if it exists.
     fn row(&self, resource: &str, key: &str) -> Option<Value>;
+
+    /// Whether `record` of config type `kind` is platform-managed, so in no tree for any caller
+    /// (spec p2/31 C14: `protected` and platform-exposure setting values).
+    fn platform_managed(&self, _kind: &str, _record: &Record) -> bool {
+        false
+    }
 }
 
 /// No platform rows: every platform reference is missing.
@@ -346,20 +352,44 @@ fn keys_of(types: &ConfigTypes, rows: &BTreeMap<String, Vec<Record>>) -> HashMap
 /// The `package_resource` rows of the transaction's tenant: `(type, resource id)` → (package
 /// key, recorded hash).
 async fn provenance_rows(tx: &mut Tx<'_, '_>) -> Result<HashMap<(String, Uuid), (String, Option<String>)>, WriteError> {
+    let rows = provenance_read(tx, i64::MAX).await?;
+    Ok(provenance_map(rows))
+}
+
+/// The provenance rows, or `None` past `limit` (a configuration export's bounded read).
+pub(crate) async fn provenance_at_most(
+    tx: &mut Tx<'_, '_>,
+    limit: usize,
+) -> Result<Option<HashMap<(String, Uuid), (String, Option<String>)>>, WriteError> {
+    let bound = i64::try_from(limit).unwrap_or(i64::MAX - 1);
+    let rows = provenance_read(tx, bound + 1).await?;
+    Ok((rows.len() <= limit).then(|| provenance_map(rows)))
+}
+
+async fn provenance_read(
+    tx: &mut Tx<'_, '_>,
+    limit: i64,
+) -> Result<Vec<(String, String, Uuid, Option<String>)>, WriteError> {
     let tenant = tx
         .tenant()
         .ok_or_else(|| WriteError::Internal("config items are read in a tenant transaction".into()))?;
     let query = sqlx::query_as::<_, (String, String, Uuid, Option<String>)>(
         "SELECT package_key, resource_type, resource_id, content_hash FROM package_resource WHERE tenant_id = $1 \
-         ORDER BY package_key, resource_type, natural_key",
+         ORDER BY package_key, resource_type, natural_key LIMIT $2",
     )
-    .bind(tenant.as_uuid());
-    let rows = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
+    .bind(tenant.as_uuid())
+    .bind(limit);
+    Ok(on_conn!(tx, |conn| query.fetch_all(conn).await)?)
+}
+
+fn provenance_map(
+    rows: Vec<(String, String, Uuid, Option<String>)>,
+) -> HashMap<(String, Uuid), (String, Option<String>)> {
     let mut map = HashMap::new();
     for (package, kind, id, hash) in rows {
         map.entry((kind, id)).or_insert((package, hash));
     }
-    Ok(map)
+    map
 }
 
 /// Every config item of the transaction's tenant, with its provenance (ownership checks from
@@ -472,7 +502,7 @@ pub fn build(
                 id: *id,
                 record: record.clone(),
                 content: content.clone(),
-                in_tree: in_tree(&provenance, modified, personal),
+                in_tree: in_tree(&provenance, modified, personal) && !platform.platform_managed(&node.kind, record),
                 provenance,
                 modified,
                 personal,

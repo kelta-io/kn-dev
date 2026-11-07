@@ -1736,6 +1736,134 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "export.max-items",
+      "label": "Export max items",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-files",
+      "label": "Export max files",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 400000
+      },
+      "default": 40000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-content-bytes",
+      "label": "Export max content bytes",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 134217728
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-response-bytes",
+      "label": "Export max response bytes",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 268435456
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-graph-edges",
+      "label": "Export max graph edges",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-schema-nodes",
+      "label": "Export max schema nodes",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-schema-depth",
+      "label": "Export max schema depth",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 8,
+        "maximum": 128
+      },
+      "default": 64,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-platform-definition-bytes",
+      "label": "Export max platform definition bytes",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16777216
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

@@ -309,6 +309,27 @@ async fn write_version_and_outbox_row_commit_together(pool: PgPoolOptions, conne
     );
 }
 
+/// Spec p2/20 X04: a platform value is a catalog write, so it waits for an export's SHARE lock.
+#[sqlx::test(migrations = false)]
+async fn a_platform_value_waits_for_an_export(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let actor = operator(&f.a);
+    let mut admin = f.tdb.admin().await;
+    let mut export = sqlx::Connection::begin(&mut admin).await.unwrap();
+    sqlx::query("LOCK TABLE ONLY public.kn_export_catalog_guard IN SHARE MODE")
+        .execute(&mut *export)
+        .await
+        .unwrap();
+    let blocked = tokio::time::timeout(
+        std::time::Duration::from_millis(300),
+        f.put(&actor, PAGE, Target::Platform, json!(30)),
+    )
+    .await;
+    assert!(blocked.is_err(), "the write waits for the export");
+    export.rollback().await.unwrap();
+    f.put(&actor, PAGE, Target::Platform, json!(30)).await;
+}
+
 /// C9, Q24, Q25: a platform or tier value and its platform `ConfigChanged` commit in one
 /// `PlatformTx`, with no version.
 #[sqlx::test(migrations = false)]

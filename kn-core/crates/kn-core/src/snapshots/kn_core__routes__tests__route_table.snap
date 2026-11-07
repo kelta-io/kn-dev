@@ -50,6 +50,7 @@ GET /{slug}/api/admin/config/types/{type}/items
 GET /{slug}/api/admin/config/types/{type}/items/{key}/dependants
 GET /{slug}/api/admin/config/types/{type}/items/{key}/dependencies
 GET /{slug}/api/admin/config/graph
+POST /{slug}/api/admin/config/exports
 GET /{slug}/api/tenants
 POST /{slug}/api/tenants
 GET /{slug}/api/tenants/{id}

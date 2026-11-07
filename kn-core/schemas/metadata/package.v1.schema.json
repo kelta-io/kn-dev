@@ -270,6 +270,17 @@
           "description": "Never served; a caller's value is dropped (R5).",
           "type": "boolean"
         },
+        "sidecar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SidecarSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The value is authored text the config tree holds as a sidecar file (spec p2/20)."
+        },
         "systemMaintained": {
           "description": "Only platform writers set or change it (R6).",
           "type": "boolean"
@@ -614,6 +625,22 @@
           "type": "string"
         }
       ]
+    },
+    "SidecarSpec": {
+      "additionalProperties": false,
+      "description": "`sidecar` of a string field (spec p2/20): the value always leaves its item as a file of this\nextension, exact bytes included. An annotation of the file format, never of validation.",
+      "properties": {
+        "extension": {
+          "description": "The file extension.",
+          "maxLength": 12,
+          "pattern": "^[a-z0-9]{1,12}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "extension"
+      ],
+      "type": "object"
     },
     "Tenancy": {
       "description": "How a collection's rows belong to tenants. There is no shared tenancy (C26) and no child\ntenancy: a child carries `tenant_id` and references its parent by composite key (spec p1/02\nC11).",
@@ -6785,6 +6812,7 @@
         "credentials",
         "db",
         "events",
+        "export",
         "flows",
         "formula",
         "history",
@@ -10646,6 +10674,134 @@
           "schema": {
             "maximum": 3600000,
             "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "export",
+          "default": 10000,
+          "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+          "exposure": "platform",
+          "key": "export.max-items",
+          "label": "Export max items",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "export",
+          "default": 40000,
+          "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+          "exposure": "platform",
+          "key": "export.max-files",
+          "label": "Export max files",
+          "schema": {
+            "maximum": 400000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "export",
+          "default": 16777216,
+          "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+          "exposure": "platform",
+          "key": "export.max-content-bytes",
+          "label": "Export max content bytes",
+          "schema": {
+            "maximum": 134217728,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "export",
+          "default": 33554432,
+          "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+          "exposure": "platform",
+          "key": "export.max-response-bytes",
+          "label": "Export max response bytes",
+          "schema": {
+            "maximum": 268435456,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "export",
+          "default": 100000,
+          "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+          "exposure": "platform",
+          "key": "export.max-graph-edges",
+          "label": "Export max graph edges",
+          "schema": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "export",
+          "default": 100000,
+          "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+          "exposure": "platform",
+          "key": "export.max-schema-nodes",
+          "label": "Export max schema nodes",
+          "schema": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "export",
+          "default": 64,
+          "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+          "exposure": "platform",
+          "key": "export.max-schema-depth",
+          "label": "Export max schema depth",
+          "schema": {
+            "maximum": 128,
+            "minimum": 8,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "export",
+          "default": 4194304,
+          "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+          "exposure": "platform",
+          "key": "export.max-platform-definition-bytes",
+          "label": "Export max platform definition bytes",
+          "schema": {
+            "maximum": 16777216,
+            "minimum": 1,
             "type": "integer"
           }
         }

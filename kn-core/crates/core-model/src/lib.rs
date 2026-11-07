@@ -35,7 +35,7 @@ pub use registry::{
 };
 pub use spec::{
     CollectionSpec, FieldSpec, FormulaReturnType, FormulaSpec, Kind, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec,
-    SchemaFromSpec, Tenancy, Within,
+    SchemaFromSpec, SidecarSpec, Tenancy, Within,
 };
 
 /// Picklist configuration and validation (p2/15).

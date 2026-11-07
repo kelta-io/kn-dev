@@ -15,7 +15,7 @@
 
 use core_catalogs::StorageType;
 use core_model::{Collection, Field, Origin, Tenancy};
-use kn_db::{PlatformTx, TenantId, TenantTx};
+use kn_db::{ExportGuardMode, PlatformTx, TenantId, TenantTx};
 use serde_json::{Map, Value};
 use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
@@ -64,9 +64,31 @@ impl<'db> Tx<'_, 'db> {
         }
     }
 
+    /// Excludes an export of this write's target (spec p2/20 annex → Universal writer footprint),
+    /// before any other lock. Row data of a user collection is never exported, so only metadata
+    /// and security writes take it. A tenant transaction takes its own guard once, a platform one
+    /// the catalog's; `PlatformFor` belongs to an owner that declared its footprint at its start.
+    async fn export_guard(&mut self, collection: &Collection) -> Result<(), WriteError> {
+        if collection.origin == Origin::User {
+            return Ok(());
+        }
+        match self {
+            Tx::Tenant(tx) if !tx.has_export_write_guard() => {
+                tx.export_write_guard(ExportGuardMode::RowExclusive).await?;
+            }
+            Tx::Platform(tx) if !tx.has_export_catalog_guard() => {
+                tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &[]).await?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// Acquire the complete single-tenant metadata footprint before any security row lock.
     /// Platform maintenance spanning tenants must predeclare sorted guards before entering.
-    pub async fn security_fence(&mut self, collection: &str) -> Result<(), WriteError> {
+    pub async fn security_fence(&mut self, collection: &Collection) -> Result<(), WriteError> {
+        self.export_guard(collection).await?;
+        let collection = collection.name();
         if !core_events::authz::compiler_input(collection)
             && !matches!(collection, "users" | "tenants" | "profile-field-permissions")
         {
@@ -396,6 +418,24 @@ pub async fn list(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<Vec<Re
     ));
     push_where(&mut qb, tx, collection)?;
     qb.push(" ORDER BY t.\"id\"");
+    let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
+    rows.iter().map(|r| to_record(collection, r)).collect()
+}
+
+/// At most `limit` rows of `collection`, by id (a configuration export's bounded read).
+pub async fn list_at_most(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    limit: usize,
+) -> Result<Vec<Record>, WriteError> {
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    qb.push(" ORDER BY t.\"id\" LIMIT ");
+    qb.push_bind(i64::try_from(limit).unwrap_or(i64::MAX));
     let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
     rows.iter().map(|r| to_record(collection, r)).collect()
 }

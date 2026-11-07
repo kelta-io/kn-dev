@@ -39,7 +39,7 @@ use core_settings::api::RequestHead;
 use core_tenancy::lifecycle::INVALID_STATUS_TRANSITION;
 use core_tenancy::provision::PROVISION_TX;
 use core_tenancy::{NewTenant, Provisioner, TENANTS, TenantRegistry, check_transition, reads};
-use kn_db::{Db, TenantId};
+use kn_db::{Db, ExportGuardMode, ExportWriteTarget, TenantId};
 use kn_jsonapi::{Document, Identifier, LinkBuilder, Policy, QueryParams, Relationship, Resource, page_meta};
 use kn_outbox::OutboxReceipt;
 use kn_service::{Routes, TenantStatus};
@@ -50,7 +50,7 @@ use uuid::Uuid;
 use crate::caller::{Authenticator, Caller};
 use crate::error::{ApiError, created, document, enveloped};
 use crate::grant::{self, Grants};
-use crate::{collections, config_api};
+use crate::{collections, config_api, config_export};
 
 /// The detail of the platform tenant API's `403`.
 pub const PLATFORM_ADMIN_REQUIRED: &str = "Platform admin required";
@@ -86,6 +86,10 @@ type TenantRow = (Uuid, String, String, String, String, Option<Uuid>, i64, i64);
 #[derive(Clone)]
 pub struct AuthzState {
     preparation: Option<Arc<kn_db::SecurityPreparationAuthority>>,
+    pub(crate) export: Option<(
+        Arc<kn_db::ExportSnapshotAuthority>,
+        kn_config::Live<std::time::Duration>,
+    )>,
     pub(crate) auth: Authenticator,
     pub(crate) authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
     grants: Grants,
@@ -138,6 +142,16 @@ impl AuthzState {
         self
     }
 
+    /// The export's read-only snapshot authority and its whole-request deadline (spec p2/20).
+    pub fn with_export_snapshot(
+        mut self,
+        authority: Arc<kn_db::ExportSnapshotAuthority>,
+        deadline: kn_config::Live<std::time::Duration>,
+    ) -> Self {
+        self.export = Some((authority, deadline));
+        self
+    }
+
     /// Wires the complete production authorization bundle for reports and metadata writes.
     pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
         self.authorization = Some(authorization);
@@ -177,6 +191,7 @@ impl AuthzState {
         } = parts;
         Self {
             preparation: None,
+            export: None,
             auth,
             authorization: None,
             grants,
@@ -322,6 +337,11 @@ where
             "/{slug}/api/admin/config/graph",
             &config_api::GRAPH,
             enveloped(config_api::graph),
+        )
+        .post_api(
+            "/{slug}/api/admin/config/exports",
+            &config_export::POLICY,
+            enveloped(config_export::export),
         )
         .get_api("/{slug}/api/tenants", &TENANT_VIEW_LIST, enveloped(tenant_list))
         .post_api("/{slug}/api/tenants", &NONE, enveloped(tenant_write))
@@ -891,10 +911,20 @@ async fn update_tenant(
         .preparation
         .as_ref()
         .ok_or_else(|| ApiError::busy(&"security preparation unavailable"))?;
+    let caller_scope = state
+        .tenants
+        .scope(caller.principal.tenant_id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .ok_or_else(|| ApiError::internal(&"the caller's tenant is missing"))?;
     let mut prepared = authority
-        .begin(
+        .begin_with_export_guards(
             &scope,
-            &[tenant, caller.principal.tenant_id],
+            None,
+            &[
+                ExportWriteTarget::existing(scope.clone(), ExportGuardMode::RowExclusive),
+                ExportWriteTarget::existing(caller_scope, ExportGuardMode::RowExclusive),
+            ],
             tokio::time::Instant::now() + std::time::Duration::from_secs(30),
         )
         .await?;

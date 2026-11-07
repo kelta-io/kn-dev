@@ -53,6 +53,11 @@ the edge).
 | 405 | `METHOD_NOT_ALLOWED` | `Method <METHOD> is not supported for this endpoint` | R3 |
 | 406 | `NOT_ACCEPTABLE` | `The Accept header allows no supported JSON:API media type` (`source.header` `Accept`) | spec p2/40 (kn-jsonapi) |
 | 409 | `TYPE_CONFLICT` | `Resource type '<sent>' does not match '<expected>'` (pointer `/data/type`) | spec p2/40 R10 |
+| 403 | `EXPORT_INCOMPLETE_VISIBILITY` | The caller cannot read all of the selection; nothing is masked | spec p2/20 |
+| 422 | `ROOT_NOT_EXPORTABLE` | An existing export root outside the tenant's tree | spec p2/20 |
+| 422 | `EXPORT_REFERENCE_UNRESOLVED` | A row has no unique natural key, or a reference no target | spec p2/20 |
+| 422 | `EXPORT_PATH_UNREPRESENTABLE` | A natural key has no portable path | spec p2/20 |
+| 503 | `EXPORT_LIMIT_EXCEEDED` | An `export.*` limit was passed; `meta.limit` names it | spec p2/20 |
 | 409 | `ID_CONFLICT` | `Resource id '<sent>' does not match '<expected>'` (pointer `/data/id`) | spec p2/40 R11 |
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |

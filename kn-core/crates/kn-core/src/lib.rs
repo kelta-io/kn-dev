@@ -108,9 +108,11 @@ pub fn service(
         wiring::registry_with(settings::regex_backtrack_limit(&settings)).map_err(|problems| problems.join("; "))?;
     let keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;
     let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
+    let (preparation, export) = preparation.with_export_snapshot();
     service_on(
         Wiring {
             preparation: Arc::new(preparation),
+            export: Arc::new(export),
             db,
             nats,
             settings,
@@ -127,6 +129,8 @@ pub fn service(
 /// What [`service_on`] wires the core service from.
 pub(crate) struct Wiring {
     pub(crate) preparation: Arc<kn_db::SecurityPreparationAuthority>,
+    /// The configuration export's read-only snapshot authority (spec p2/20).
+    pub(crate) export: Arc<kn_db::ExportSnapshotAuthority>,
     /// The pool.
     pub(crate) db: Db,
     /// The NATS connection.
@@ -155,6 +159,7 @@ pub(crate) struct Wiring {
 pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Result<Service, BoxError> {
     let Wiring {
         preparation,
+        export,
         db,
         nats,
         settings,
@@ -268,7 +273,8 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             dispatcher: dispatcher.clone(),
         })
         .with_authorization(authorization.clone())
-        .with_security_preparation(preparation.clone()),
+        .with_security_preparation(preparation.clone())
+        .with_export_snapshot(export.clone(), settings::request_deadline(&settings)),
         InternalState::new(db.clone(), internal_token.clone())
             .with_templates(registry.clone())
             .with_authorization(authorization.clone()),

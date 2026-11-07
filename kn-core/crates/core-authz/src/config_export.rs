@@ -1,0 +1,528 @@
+//! `POST /api/admin/config/exports` (spec p2/20 and its snapshot annex; kn-protocol
+//! `openapi/core/config-exports.yaml`): the tenant's configuration as one exact file set.
+//!
+//! One read-only transaction from the first lock to the last hash, in the annex's order: the two
+//! SHARE guards, the frozen platform facts, the shared metadata fence, the narrowing, then
+//! admission, rows, selection and the tree, all in that snapshot. Nothing is cached, written or
+//! partly answered: a caller who cannot see everything selected gets a refusal, not less.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::time::Duration;
+
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::Response;
+use core_api::body::{Target, resource_object};
+use core_config_tree::{Closure, ItemRef, Limits, Selection, Tree, TreeError, TreeFile};
+use core_metadata::config::{ConfigTypes, PlatformRows};
+use core_metadata::export::{self, Bounds, ExportError};
+use core_metadata::graph::NodeId;
+use core_metadata::store::{Record, Tx};
+use core_settings::api::RequestHead;
+use core_settings::authz::VIEW_SETUP;
+use kn_db::{ExportPreparingRead, TenantTx};
+use kn_jsonapi::Policy;
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use sha2::{Digest as _, Sha256};
+use uuid::Uuid;
+
+use crate::access::{self, Action, Inputs, Visibility};
+use crate::api::AuthzState;
+use crate::caller::Caller;
+use crate::error::{ApiError, document, meta};
+use crate::principal;
+
+/// The operation's resource type.
+pub const CONFIG_EXPORTS: &str = "config-exports";
+/// `503`: a bound was passed; `meta.limit` names the setting.
+pub const EXPORT_LIMIT_EXCEEDED: &str = "EXPORT_LIMIT_EXCEEDED";
+/// `422`: a key or a reference does not resolve.
+pub const EXPORT_REFERENCE_UNRESOLVED: &str = "EXPORT_REFERENCE_UNRESOLVED";
+/// `422`: a natural key has no portable path.
+pub const EXPORT_PATH_UNREPRESENTABLE: &str = "EXPORT_PATH_UNREPRESENTABLE";
+/// `403`: the caller cannot see all of the selection.
+pub const EXPORT_INCOMPLETE_VISIBILITY: &str = "EXPORT_INCOMPLETE_VISIBILITY";
+/// `422`: an existing root outside the tenant's tree.
+pub const ROOT_NOT_EXPORTABLE: &str = "ROOT_NOT_EXPORTABLE";
+
+/// The `403` detail of a caller who may not export.
+pub const EXPORT_REQUIRED: &str =
+    "Exporting the config needs the API_ACCESS, VIEW_SETUP and CUSTOMIZE_APPLICATION permissions";
+const CUSTOMIZE_APPLICATION: &str = "CUSTOMIZE_APPLICATION";
+const API_ACCESS: &str = "API_ACCESS";
+
+const FORMAT_VERSION: u32 = 1;
+const DEFAULT_ENVIRONMENT: &str = "default";
+const PLATFORM_EXPOSURE: &str = "platform";
+
+/// The route takes no query parameter.
+pub(crate) const POLICY: Policy = Policy::NONE;
+
+const MAX_FILES: &str = "export.max-files";
+const MAX_CONTENT_BYTES: &str = "export.max-content-bytes";
+const MAX_RESPONSE_BYTES: &str = "export.max-response-bytes";
+const MAX_PLATFORM_DEFINITION_BYTES: &str = "export.max-platform-definition-bytes";
+const LIMIT_NAMES: [&str; 8] = [
+    export::MAX_ITEMS,
+    MAX_FILES,
+    MAX_CONTENT_BYTES,
+    MAX_RESPONSE_BYTES,
+    export::MAX_GRAPH_EDGES,
+    export::MAX_SCHEMA_NODES,
+    export::MAX_SCHEMA_DEPTH,
+    MAX_PLATFORM_DEFINITION_BYTES,
+];
+
+const TENANT: &str = "SELECT t.data_schema, t.status, \
+     to_regclass(quote_ident(t.data_schema) || '._kn_export_snapshot_guard')::oid::bigint, \
+     to_regclass('public.kn_export_catalog_guard')::oid::bigint FROM tenant t WHERE t.id = $1";
+const LIMITS: &str = "SELECT d.key, COALESCE(v.value, d.default_value) FROM setting_definition d \
+     LEFT JOIN setting_platform_value v ON v.key = d.key AND v.scope = 'platform' WHERE d.key = ANY($1)";
+const DEFINITION_BYTES: &str =
+    "SELECT COALESCE(sum(octet_length(key) + octet_length(schema::text)), 0)::bigint FROM setting_definition";
+const DEFINITIONS: &str = "SELECT key, schema, exposure, protected FROM setting_definition ORDER BY key";
+const PACKAGE_STATE: &str = "SELECT package_key, version, package_hash FROM package_state ORDER BY package_key";
+const PACKAGE_INSTALL: &str =
+    "SELECT package_key, version, package_hash FROM package_install WHERE tenant_id = $1 ORDER BY package_key";
+const PLATFORM_ADMIN: &str = "SELECT EXISTS (SELECT 1 FROM platform_admin \
+     WHERE grantee_tenant_id = $1 AND grantee_user_id = $2 AND revoked_at IS NULL)";
+
+/// The request's attributes.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Attributes {
+    environment: Option<String>,
+    roots: Option<Vec<ItemRef>>,
+    closure: Option<Closure>,
+    exclude_types: Option<Vec<String>>,
+}
+
+/// A request that passed the checks that need no data.
+#[derive(Debug)]
+struct Request {
+    environment: String,
+    roots: Option<Vec<ItemRef>>,
+    closure: Closure,
+    excludes: BTreeSet<String>,
+}
+
+fn parse(bytes: &[u8]) -> Result<Request, ApiError> {
+    let document: Value = serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not JSON"))?;
+    if document
+        .as_object()
+        .is_some_and(|d| d.keys().any(|k| k != "data" && k != "jsonapi"))
+    {
+        return Err(ApiError::invalid("The document has an unknown member"));
+    }
+    let mut data = resource_object(bytes, Target::Create(CONFIG_EXPORTS))?;
+    if data.keys().any(|k| k != "type" && k != "attributes") {
+        return Err(ApiError::invalid("The resource has an unknown member"));
+    }
+    let attributes = data
+        .remove("attributes")
+        .ok_or_else(|| ApiError::invalid("The resource has no attributes"))?;
+    let attributes: Attributes = serde_json::from_value(attributes)
+        .map_err(|_| ApiError::invalid("The attributes are not an export request"))?;
+    if attributes.closure.is_some() && attributes.roots.is_none() {
+        return Err(ApiError::invalid("A closure needs roots"));
+    }
+    let environment = attributes.environment.unwrap_or_else(|| DEFAULT_ENVIRONMENT.to_owned());
+    core_config_tree::path::environment(&environment)
+        .map_err(|_| ApiError::invalid("The environment is not a label"))?;
+    if let Some(roots) = &attributes.roots
+        && roots.iter().collect::<BTreeSet<_>>().len() != roots.len()
+    {
+        return Err(ApiError::invalid("A root is repeated"));
+    }
+    let excludes = attributes.exclude_types.unwrap_or_default();
+    let count = excludes.len();
+    let excludes: BTreeSet<String> = excludes.into_iter().collect();
+    if excludes.len() != count {
+        return Err(ApiError::invalid("An excluded type is repeated"));
+    }
+    Ok(Request {
+        environment,
+        roots: attributes.roots,
+        closure: attributes.closure.unwrap_or_default(),
+        excludes,
+    })
+}
+
+/// One setting definition, as an export needs it.
+#[derive(Debug)]
+struct Definition {
+    schema: Value,
+    exposure: String,
+    protected: bool,
+}
+
+/// The platform facts of one export, frozen in its snapshot: no live registry is read again.
+#[derive(Debug)]
+struct Frozen {
+    definitions: BTreeMap<String, Definition>,
+    limits: BTreeMap<String, usize>,
+    packages: Vec<(String, String, String)>,
+    platform_admin: bool,
+}
+
+impl PlatformRows for Frozen {
+    fn row(&self, resource: &str, key: &str) -> Option<Value> {
+        if resource != core_settings::definitions::RESOURCE {
+            return None;
+        }
+        self.definitions
+            .get(key)
+            .map(|d| json!({"key": key, "schema": d.schema}))
+    }
+
+    fn platform_managed(&self, kind: &str, record: &Record) -> bool {
+        kind == kn_settings::SETTING_VALUES
+            && self
+                .definition_of(record)
+                .is_some_and(|d| d.protected || d.exposure == PLATFORM_EXPOSURE)
+    }
+}
+
+impl Frozen {
+    fn definition_of(&self, record: &Record) -> Option<&Definition> {
+        self.definitions.get(record.get("key")?.as_str()?)
+    }
+
+    fn limit(&self, name: &str) -> Result<usize, ApiError> {
+        self.limits
+            .get(name)
+            .copied()
+            .ok_or_else(|| ApiError::busy(&format!("{name} is not defined")))
+    }
+
+    fn bounds(&self) -> Result<Bounds, ApiError> {
+        Ok(Bounds {
+            items: self.limit(export::MAX_ITEMS)?,
+            graph_edges: self.limit(export::MAX_GRAPH_EDGES)?,
+            schema_nodes: self.limit(export::MAX_SCHEMA_NODES)?,
+            schema_depth: self.limit(export::MAX_SCHEMA_DEPTH)?,
+        })
+    }
+}
+
+fn limit_error(limit: &str) -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        EXPORT_LIMIT_EXCEEDED,
+        format!("The export passes {limit}; nothing was exported"),
+    )
+    .with_meta(meta(&[("limit", json!(limit))]))
+}
+
+fn incomplete(detail: impl Into<String>) -> ApiError {
+    ApiError::new(StatusCode::FORBIDDEN, EXPORT_INCOMPLETE_VISIBILITY, detail)
+}
+
+impl From<ExportError> for ApiError {
+    fn from(error: ExportError) -> Self {
+        match error {
+            ExportError::Limit(limit) => limit_error(limit),
+            ExportError::Unresolved(detail) => {
+                ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, EXPORT_REFERENCE_UNRESOLVED, detail)
+            }
+            ExportError::NotExportable(root) => ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ROOT_NOT_EXPORTABLE,
+                format!("{}/{} is not in the tenant's tree", root.kind, root.key),
+            ),
+            ExportError::RootNotFound(root) => ApiError::not_found(format!("{}/{} not found", root.kind, root.key)),
+            ExportError::Write(error) => error.into(),
+        }
+    }
+}
+
+impl From<TreeError> for ApiError {
+    fn from(error: TreeError) -> Self {
+        match error {
+            TreeError::Limit(limit) => limit_error(limit),
+            TreeError::Path(detail) => {
+                ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, EXPORT_PATH_UNREPRESENTABLE, detail)
+            }
+            TreeError::Invalid(detail) => ApiError::internal(&detail),
+        }
+    }
+}
+
+/// Step 3 of the annex: every platform fact, on the privileged connection, before the narrowing.
+async fn platform_facts(
+    prepared: &mut ExportPreparingRead<'_>,
+    tenant: Uuid,
+    schema: &str,
+    user: Uuid,
+) -> Result<Frozen, ApiError> {
+    let row: Option<(String, String, Option<i64>, Option<i64>)> = sqlx::query_as(TENANT)
+        .bind(tenant)
+        .fetch_optional(prepared.conn())
+        .await?;
+    let Some((data_schema, status, tenant_guard, catalog_guard)) = row else {
+        return Err(ApiError::busy(&"the export's tenant is gone"));
+    };
+    let (locked_catalog, locked_tenant) = prepared.guard_relations();
+    if data_schema != schema
+        || status != "ACTIVE"
+        || tenant_guard != Some(locked_tenant)
+        || catalog_guard != Some(locked_catalog)
+    {
+        return Err(ApiError::busy(&"the export's tenant does not match its guards"));
+    }
+    let names: Vec<String> = LIMIT_NAMES.iter().map(|name| (*name).to_owned()).collect();
+    let values: Vec<(String, Value)> = sqlx::query_as(LIMITS).bind(&names).fetch_all(prepared.conn()).await?;
+    let limits = values
+        .into_iter()
+        .filter_map(|(key, value)| Some((key, usize::try_from(value.as_u64()?).ok()?)))
+        .collect::<BTreeMap<_, _>>();
+    let allowed = limits
+        .get(MAX_PLATFORM_DEFINITION_BYTES)
+        .copied()
+        .ok_or_else(|| ApiError::busy(&"the export limits are not defined"))?;
+    let bytes: i64 = sqlx::query_scalar(DEFINITION_BYTES).fetch_one(prepared.conn()).await?;
+    if usize::try_from(bytes).map_or(true, |bytes| bytes > allowed) {
+        return Err(limit_error(MAX_PLATFORM_DEFINITION_BYTES));
+    }
+    let rows: Vec<(String, Value, String, bool)> = sqlx::query_as(DEFINITIONS).fetch_all(prepared.conn()).await?;
+    let definitions = rows
+        .into_iter()
+        .map(|(key, schema, exposure, protected)| {
+            (
+                key,
+                Definition {
+                    schema,
+                    exposure,
+                    protected,
+                },
+            )
+        })
+        .collect();
+    let packages = sqlx::query_as(PACKAGE_STATE).fetch_all(prepared.conn()).await?;
+    let platform_admin = sqlx::query_scalar(PLATFORM_ADMIN)
+        .bind(tenant)
+        .bind(user)
+        .fetch_one(prepared.conn())
+        .await?;
+    Ok(Frozen {
+        definitions,
+        limits,
+        packages,
+        platform_admin,
+    })
+}
+
+/// The deployment's packages agree: this binary's, the platform's and the tenant's.
+async fn check_packages(state: &AuthzState, tx: &mut TenantTx<'_>, frozen: &Frozen) -> Result<(), ApiError> {
+    let package = state.pipeline.registry().package();
+    let binary = frozen
+        .packages
+        .iter()
+        .any(|(key, _, hash)| key == package.key() && *hash == package.hash);
+    let tenant = tx.tenant().as_uuid();
+    let installed: Vec<(String, String, String)> = sqlx::query_as(PACKAGE_INSTALL)
+        .bind(tenant)
+        .fetch_all(tx.conn())
+        .await?;
+    if !binary || !frozen.packages.iter().all(|package| installed.contains(package)) {
+        return Err(ApiError::busy(&"the tenant's packages are being installed"));
+    }
+    Ok(())
+}
+
+/// Whether the caller reads rows of `kind`, and all of `fields` in them.
+fn reads_all<'f>(inputs: &Inputs, kind: &str, mut fields: impl Iterator<Item = &'f str>) -> bool {
+    inputs
+        .collections
+        .iter()
+        .find(|c| c.name == kind)
+        .is_some_and(|c| access::allowed(&inputs.grants, &inputs.catalog, c, Action::Read))
+        && fields.all(|field| access::visibility(&inputs.grants, kind, field) != Visibility::Hidden)
+}
+
+/// Whether the caller reads every field of every row of `kind`.
+fn sees_all(inputs: &Inputs, types: &ConfigTypes, kind: &str) -> bool {
+    types
+        .collection(kind)
+        .is_some_and(|collection| reads_all(inputs, kind, collection.fields.iter().map(|f| f.name())))
+}
+
+/// Steps 5 to 7 of the annex, in the narrowed transaction.
+async fn build(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    caller: &Caller,
+    frozen: &Frozen,
+    types: &ConfigTypes,
+    request: Request,
+) -> Result<Tree, ApiError> {
+    let principal = principal::read(tx, caller.principal.user_id, frozen.platform_admin)
+        .await?
+        .filter(|p| p.status == "ACTIVE")
+        .ok_or_else(ApiError::unauthorized)?;
+    if principal.user_type == "PORTAL"
+        || ![API_ACCESS, VIEW_SETUP, CUSTOMIZE_APPLICATION]
+            .iter()
+            .all(|permission| principal.has(permission))
+    {
+        return Err(ApiError::forbidden(EXPORT_REQUIRED));
+    }
+    check_packages(state, tx, frozen).await?;
+    let unknown = |kind: &str| ApiError::invalid(format!("'{kind}' is not a config type"));
+    if let Some(kind) = request.excludes.iter().find(|kind| types.get(kind).is_none()) {
+        return Err(unknown(kind));
+    }
+    let inputs = access::load(tx, state.pipeline.registry(), &principal).await?;
+    for root in request.roots.iter().flatten() {
+        if types.get(&root.kind).is_none() {
+            return Err(unknown(&root.kind));
+        }
+        if !sees_all(&inputs, types, &root.kind) {
+            return Err(incomplete(format!("The caller cannot read all of {}", root.kind)));
+        }
+    }
+    let bounds = frozen.bounds()?;
+    let snapshot = export::load(&mut Tx::Tenant(tx), types, state.pipeline.hooks(), frozen, bounds).await?;
+    // The read API hides a platform-exposure value from who is no platform admin: as a root it
+    // is simply not there, where an admin learns it is outside the tree.
+    if !frozen.platform_admin
+        && let Some(root) = request.roots.iter().flatten().find(|root| {
+            root.kind == kn_settings::SETTING_VALUES
+                && snapshot
+                    .items
+                    .get(&NodeId::new(&root.kind, &root.key))
+                    .and_then(|item| frozen.definition_of(&item.record))
+                    .is_some_and(|d| d.exposure == PLATFORM_EXPOSURE)
+        })
+    {
+        return Err(ExportError::RootNotFound(root.clone()).into());
+    }
+    let selected = export::select(&snapshot, request.roots.as_deref(), request.closure, &request.excludes)?;
+    let external = export::external_requirements(&snapshot, &selected)?;
+    let kinds = selected
+        .iter()
+        .map(|node| node.kind.as_str())
+        .chain(external.iter().map(|item| item.kind.as_str()))
+        .filter(|kind| types.get(kind).is_some())
+        .collect::<BTreeSet<_>>();
+    if let Some(kind) = kinds.into_iter().find(|kind| !sees_all(&inputs, types, kind)) {
+        return Err(incomplete(format!("The caller cannot read all of {kind}")));
+    }
+    let (table, items) = export::inputs(types, frozen, &snapshot, &selected, bounds)?;
+    let selection = Selection {
+        closure: request.closure,
+        environment: request.environment,
+        exclude_types: request.excludes.into_iter().collect(),
+        roots: request.roots.map(|mut roots| {
+            roots.sort();
+            roots
+        }),
+    };
+    let limits = Limits {
+        files: frozen.limit(MAX_FILES)?,
+        content_bytes: frozen.limit(MAX_CONTENT_BYTES)?,
+    };
+    let tree = core_config_tree::build(selection, table, items, external, limits)?;
+    core_config_tree::verify(&tree.files, &tree.digest)?;
+    Ok(tree)
+}
+
+fn file_resource(file: &TreeFile) -> Value {
+    let digest = Sha256::digest(file.content.as_bytes());
+    json!({
+        "path": file.path,
+        "content": file.content,
+        "bytes": file.content.len(),
+        "sha256": digest.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+    })
+}
+
+/// A writer that stops at its capacity.
+struct Counted {
+    written: usize,
+    capacity: usize,
+}
+
+impl Write for Counted {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.written += bytes.len();
+        if self.written > self.capacity {
+            return Err(std::io::Error::other("over capacity"));
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn respond(tree: &Tree, capacity: usize) -> Result<Response, ApiError> {
+    let mut attributes = Map::new();
+    attributes.insert("formatVersion".to_owned(), json!(FORMAT_VERSION));
+    attributes.insert("digest".to_owned(), json!(tree.digest));
+    attributes.insert(
+        "files".to_owned(),
+        Value::Array(tree.files.iter().map(file_resource).collect()),
+    );
+    let body = json!({"data": {"type": CONFIG_EXPORTS, "id": tree.digest, "attributes": attributes}});
+    let mut counted = Counted { written: 0, capacity };
+    if serde_json::to_writer(&mut counted, &body).is_err() {
+        return Err(limit_error(MAX_RESPONSE_BYTES));
+    }
+    let mut response = document(StatusCode::OK, body);
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    Ok(response)
+}
+
+/// `POST /api/admin/config/exports`.
+pub(crate) async fn export(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(_slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let caller = state.auth.signed_in(&head).await?;
+    let request = parse(&bytes)?;
+    let (authority, budget) = state
+        .export
+        .as_ref()
+        .ok_or_else(|| ApiError::busy(&"the export snapshot is unavailable"))?;
+    let budget: Duration = budget.get();
+    let deadline = tokio::time::Instant::now() + budget;
+    let scope = caller.tenant.scope();
+    let types = state.config_types.get(&state);
+    let mut prepared = authority.begin(&scope, deadline).await?;
+    let frozen = platform_facts(
+        &mut prepared,
+        scope.id().as_uuid(),
+        scope.data_schema().as_str(),
+        caller.principal.user_id,
+    )
+    .await?;
+    prepared.security_metadata_shared().await?;
+    let mut tx = prepared.narrow().await?;
+    let built = build(&state, &mut tx, &caller, &frozen, &types, request).await;
+    let tree = match built {
+        Ok(tree) => tree,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error);
+        }
+    };
+    let capacity = frozen.limit(MAX_RESPONSE_BYTES)?;
+    if tokio::time::Instant::now() >= deadline {
+        tx.rollback().await?;
+        return Err(ApiError::busy(&"the export passed its deadline"));
+    }
+    tx.commit().await?;
+    respond(&tree, capacity)
+}
+
+#[cfg(test)]
+mod tests;

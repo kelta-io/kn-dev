@@ -64,7 +64,7 @@ pub(crate) const IMPACT: Policy = Policy::new().params(&["maxDepth"]);
 pub(crate) struct TypesCell(Arc<OnceLock<Arc<ConfigTypes>>>);
 
 impl TypesCell {
-    fn get(&self, state: &AuthzState) -> Arc<ConfigTypes> {
+    pub(crate) fn get(&self, state: &AuthzState) -> Arc<ConfigTypes> {
         self.0
             .get_or_init(|| Arc::new(ConfigTypes::new(state.pipeline.registry_arc())))
             .clone()

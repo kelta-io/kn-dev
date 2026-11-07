@@ -32,6 +32,7 @@ pub mod caller;
 pub mod collections;
 pub mod compiler;
 pub mod config_api;
+pub mod config_export;
 pub mod error;
 pub mod grant;
 pub mod internal;

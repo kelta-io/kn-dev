@@ -126,7 +126,7 @@ pub(crate) async fn tenant(tdb: &TestDatabase, slug: &str) -> TenantId {
 /// A new tenant row with `status`.
 pub(crate) async fn tenant_with_status(tdb: &TestDatabase, slug: &str, status: &str) -> TenantId {
     let id = TenantId::generate();
-    let schema = format!("t_{}", slug.replace('-', "_"));
+    let schema = format!("t_{}", id.as_uuid().simple());
     let db = tdb.db();
     let mut tx = db.begin_platform("test: seed declared tenant").await.unwrap();
     tx.security_metadata_exclusive(id).await.unwrap();

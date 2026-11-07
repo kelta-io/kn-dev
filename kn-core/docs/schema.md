@@ -246,6 +246,24 @@ audit partition count, changed only with both queues empty and every writer stop
 has no privilege on any table above. The audit relay needs its own pool connection, so size a pool
 for it as for the ordinary relay.
 
+## Export guards (spec p2/20)
+
+`public.kn_export_catalog_guard` and each tenant's `<data_schema>._kn_export_snapshot_guard` are
+empty tables that exist for their lock alone (migration `0022`). A configuration export takes
+both in SHARE mode before its first snapshot query; a protected writer takes its footprint in ROW
+EXCLUSIVE mode before any other lock, in the universal order catalog, sorted tenants, metadata,
+`LAST_ADMIN`, rows. Writers stay compatible with each other; an export pauses only them.
+
+- The `tenant` AFTER INSERT trigger `kn_tenant_export_guard` creates the schema (when absent) and
+  the guard with the row, so provisioning and fixtures get it in their own transaction. A
+  relation already under that name fails the insert: it is never adopted.
+- **Tenant guard**: every pipeline write to a non-user collection (`Tx::security_fence`), the
+  closed `/api/users`, profile and tenant-status programs, `Loader::install_one`, reconcile, and
+  grants. Rows of a user collection are not exported, so their writes take no guard.
+- **Catalog guard**: platform content, `package_state`, platform and tier setting values.
+- `grant_platform_admin` runs inside provisioning too: a tenant whose metadata the transaction
+  already holds was created by it and no export can see it yet, so it declares nothing.
+
 ## Module schemas
 
 A module's tables live in its own schema, written by the module's migrations (history table
