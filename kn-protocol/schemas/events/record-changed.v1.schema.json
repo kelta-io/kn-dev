@@ -15,16 +15,16 @@
     "recordId": { "type": "string", "format": "uuid" },
     "changeType": { "enum": ["CREATED", "UPDATED", "DELETED"] },
     "data": {
-      "description": "CREATED: the created record; UPDATED: the record after the write; DELETED: the record before the delete. Server-only fields are never included. Absent when `payloadOmitted`.",
+      "description": "CREATED: the created record; UPDATED: the record after the write; DELETED: the record before the delete. Server-only and encrypted fields are never included (spec p2/21 R7). Absent when `payloadOmitted`.",
       "type": "object"
     },
     "previousData": {
-      "description": "UPDATED: the record before the write, without server-only fields; `null` on CREATED and DELETED. Absent when `payloadOmitted`.",
+      "description": "UPDATED: the record before the write, without server-only or encrypted fields; `null` on CREATED and DELETED. Absent when `payloadOmitted`.",
       "type": ["object", "null"]
     },
     "changedFields": {
       "type": "array",
-      "description": "UPDATED: the written fields whose value changed, never `updatedAt`; empty on CREATED and DELETED.",
+      "description": "UPDATED: the written fields whose value changed, never `updatedAt`, and every supplied encrypted field, whose value is never compared (spec p2/21 R7); empty on CREATED and DELETED.",
       "items": { "type": "string" }
     },
     "containsMaskedFields": {

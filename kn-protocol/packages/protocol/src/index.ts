@@ -814,6 +814,8 @@ export type RecordResource = {
   /** Formula runtime errors stay on their resource; failed values are null, never a top-level errors/data mixture. Both value and diagnostic are suppressed when any transitive source is unreadable. */
   meta?: {
     formulaErrors?: FormulaDiagnosticErrors;
+    /** Present only when an encrypted value the caller is served could not be opened (spec p2/21 C11). Each named attribute is null, a formula reading it is suppressed, and the response stays 200. */
+    unavailableFields?: string[];
     [key: string]: unknown;
   };
   /**
@@ -2114,6 +2116,12 @@ export type CollectionSchemaField = {
   isRelationship: boolean;
   description: string | null;
   systemMaintained: boolean;
+  /** The stored value is ciphertext (spec p2/21): no filter, sort, group or unique on it. */
+  encrypted?: boolean;
+  /** How sensitive the value is (spec p2/21); null is unclassified. */
+  classification?: "pii" | "sensitive" | "secret" | null;
+  /** Present only on a tenant `secret` field: a write takes it, no read serves it (spec p2/21). A package `serverOnly` field stays left out of the list. */
+  writeOnly?: true;
   default?: unknown;
   enum?: unknown[];
   /** Shortest string (constraints.minLength). */

@@ -161,6 +161,24 @@
         "systemMaintained": {
           "type": "boolean"
         },
+        "encrypted": {
+          "description": "The stored value is ciphertext (spec p2/21). Set when the field is created, never changed; on a user collection only. `classification: secret` implies true, and an explicit false with it is refused.",
+          "type": "boolean",
+          "default": false
+        },
+        "classification": {
+          "description": "How sensitive the value is (spec p2/21): a closed vocabulary, each value naming enforcement in code; null is unclassified. `secret` implies `encrypted`, and is refused in a package.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "pii",
+            "sensitive",
+            "secret",
+            null
+          ]
+        },
         "typeConfig": {
           "type": "object"
         },

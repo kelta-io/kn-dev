@@ -687,6 +687,12 @@ components:
           properties:
             formulaErrors:
               $ref: '../../schemas/metadata/formula-diagnostic.v1.schema.json#/$defs/errors'
+            unavailableFields:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items: { type: string }
+              description: Present only when an encrypted value the caller is served could not be opened (spec p2/21 C11). Each named attribute is null, a formula reading it is suppressed, and the response stays 200.
           additionalProperties: true
           description: Formula runtime errors stay on their resource; failed values are null, never a top-level errors/data mixture. Both value and diagnostic are suppressed when any transitive source is unreadable.
         attributes:

@@ -10,6 +10,26 @@
         }
       ]
     },
+    "Classification": {
+      "description": "A field's classification (spec p2/21 R15): a closed vocabulary, each value naming enforcement\nin code.",
+      "oneOf": [
+        {
+          "const": "pii",
+          "description": "Personal data: reported only in this slice; masking, retention and export read it later.",
+          "type": "string"
+        },
+        {
+          "const": "sensitive",
+          "description": "Refuses `searchable`.",
+          "type": "string"
+        },
+        {
+          "const": "secret",
+          "description": "Server-only and encrypted on a tenant field; never served.",
+          "type": "string"
+        }
+      ]
+    },
     "CollectionSpec": {
       "additionalProperties": false,
       "description": "One collection document (`collections/<name>.json`).",
@@ -158,6 +178,17 @@
           "description": "A change of this attribute changes access: a plan lists it and needs consent (spec p2/31\nR21).",
           "type": "boolean"
         },
+        "classification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Classification"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How sensitive the value is (spec p2/21). `secret` is refused in a package."
+        },
         "column": {
           "description": "The column; default the snake_case of `name`.",
           "pattern": "^[a-z_][a-z0-9_]{0,62}$",
@@ -187,6 +218,10 @@
             "string",
             "null"
           ]
+        },
+        "encrypted": {
+          "description": "The stored value is ciphertext (spec p2/21). Set when a tenant creates the field, never\nchanged; refused on a system collection and in a package.",
+          "type": "boolean"
         },
         "enum": {
           "description": "The allowed values.",

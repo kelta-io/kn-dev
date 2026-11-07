@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/protection-status-line.v1.schema.json",
+  "title": "Protection status line v1 (`kn protection status --json`)",
+  "description": "One JSON line per (tenant, field, part, key id) the operator command counts (spec p2/21). Ids and counts only, never a value, ciphertext or key.",
+  "type": "object",
+  "required": [
+    "tenantId",
+    "collectionId",
+    "fieldId",
+    "part",
+    "keyId",
+    "known",
+    "rows"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "tenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "collectionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fieldId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "part": {
+      "type": "string",
+      "description": "Empty for the field's own column, else the companion suffix."
+    },
+    "keyId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{16}$",
+      "description": "Null for a value too short to carry a key id (malformed)."
+    },
+    "known": {
+      "type": "boolean",
+      "description": "Whether this process's ring holds keyId; false for a null keyId."
+    },
+    "rows": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

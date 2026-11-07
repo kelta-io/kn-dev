@@ -167,6 +167,27 @@
         "systemMaintained": {
           "type": "boolean"
         },
+        "encrypted": {
+          "description": "The stored value is ciphertext (spec p2/21): no filter, sort, group or unique on it.",
+          "type": "boolean"
+        },
+        "classification": {
+          "description": "How sensitive the value is (spec p2/21); null is unclassified.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "pii",
+            "sensitive",
+            "secret",
+            null
+          ]
+        },
+        "writeOnly": {
+          "description": "Present only on a tenant `secret` field: a write takes it, no read serves it (spec p2/21). A package `serverOnly` field stays left out of the list.",
+          "const": true
+        },
         "default": {},
         "enum": {
           "type": "array"
