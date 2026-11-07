@@ -685,3 +685,17 @@ kn-core `docs/ui-routes.md`, `docs/metadata-package.md`, `docs/config-types.md` 
 reset, safe mode, `kn ui reset`, `kn config refresh`, the SQL rules above); kn-shell `CLAUDE.md` (the split rule: a setup screen is a view
 of blocks); `acceptance/ui-runtime/README.md`; `specs/ops/homelab-staging.md` §6 (a broken admin view recovers); ROADMAP UI §5; this status
 line.
+
+## Built ahead by slice 35 (2026-11-07)
+
+Slice 35 needed the setup blocks' loading, so these parts are built; the implementer keeps them:
+
+- The `block` expose kind (kn-protocol #104; kn-shell #47, removed by #49, restored by #52): the
+  catalog entry's generated `bundle: setup`, placement `view`.
+- `ViewPage` loads a tree's blocks only on an `area: setup` row and only for an entry of confirmed
+  `area: setup`. A failed load shows `bundle-unavailable` with a retry.
+- `@kn/blocks/view-runtime` on the shared list; its facade stays outside the end-user walk (B5).
+- The seeded setup views `core.views`, `core.views.new` and `core.views.edit`.
+
+`VIEW_SETUP_CODE`, `setup_rows_target_views`, the setup-grade permissions and the other seeded
+admin rows are not built.

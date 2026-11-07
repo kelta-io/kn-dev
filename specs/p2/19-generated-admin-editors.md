@@ -273,3 +273,17 @@ page and explicit Refresh for late commits above the cursor. No UUID/sequence co
 claim or retained cross-request transaction. S09 requires actual paused production SQL writer
 races below and above the cursor, same-timestamp ties, revocation/reload and rollback. Static
 black-box pagination proves ordering/no duplicates only, not that concurrency injection.
+
+## 7. Built ahead by slice 35 (2026-11-07)
+
+Slice 35's R5 and R17 needed two parts of this slice, built to this spec's shape; the implementer
+keeps them and does not rebuild them:
+
+- `JsonSchemaForm` in `@kn/blocks` (kn-sdk-web #51): a form from a JSON Schema and the `x-kn`
+  vocabulary, with errors by JSON pointer and `renderField` for custom controls. Its descriptor
+  `kn.json-schema-form` has no placement: code only. The server stays the validator.
+- The history panel (`mfe/setup/src/blocks/builder/History.tsx`, kn-shell #53): versions newest
+  first, `_diff` against the current version, `_revert` under `If-Match`. It lives in the builder
+  and reads `ui-views`. Slice 19 lifts it to a shared block and passes the collection and the id.
+
+Nothing else of this slice is built.

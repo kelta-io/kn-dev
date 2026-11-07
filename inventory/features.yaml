@@ -3211,6 +3211,7 @@
     finding: plugin/module page components are rejected by the page validator; no positive Playwright e2e of the builder canvas.
     planned: slice p2/35
     Phase 2 delivery (2026-11-02): slice p2/09 supplies the descriptor/catalog foundation; protocol kn-protocol#49/#50 and SDK/shell descriptors are merged. Core catalog kn-core#63 is merged after green CI; latest shell catalog snapshot alignment remains. The view/page builder and integrated acceptance remain; this does not complete p2/35.
+    p2/35 (2026-11-07): the view builder is in kn-shell's setup bundle (kn-shell#53, #59), with JsonSchemaForm and preview mode in kn-sdk-web#51 and seeded views core.views, core.views.new and core.views.edit in kn-core#122. 11 of 14 builder.spec.ts cases pass on a local all-in-one stack. R16, R24 and Add a route stay open (slices 34, 41, 33), so the row stays partial.
 
 
 - id: core.ui-meta.page-render

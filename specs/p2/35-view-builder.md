@@ -1,6 +1,12 @@
 # P2.35 — View builder
 
-> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Not Built.
+> **Status:** 🟡 Implemented in kn-sdk-web (#51, #53), kn-shell (#52, #53, #59) and kn-core (#122);
+> **Not Built.** On 2026-11-07, 11 of the 14 `builder.spec.ts` cases passed twice on a local
+> all-in-one stack (`KN_PHASE=2 KN_SLICES=p2/29,p2/35`, gate fixtures). The kn image used kn-core
+> `6da1f7e`, kn-sdk-rust `191a938` and kn-identity patched for kn-core's `PlatformWriter`; the shell
+> image was kn-shell `main` plus #59. Three cases are skipped by `forSlice` and stay open: R16 on
+> slice 34, R24 on slice 41, and R19's "Add a route" on slice 33. No split-topology or gate run
+> has been made. The internal tests of R18 and R23 pass in kn-shell.
 > **Repos:** kn-sdk-web, kn-shell, kn-core · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** not assigned; never the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `PB/` = `kelta-ui/app/src/pages/PageBuilderPage/`, `UI/` = `kelta-ui/app/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-shell `94c8897`, kn-sdk-web `a69fa3e`, kn-core `c30839a`, kn-protocol `16ebb01`.
@@ -105,6 +111,7 @@ No other product question: the rest follow p2/29's approved decisions.
 | R11, R13 | `tests/builder.spec.ts › undo and the unsaved guard` | ui-runtime |
 | R12 | `tests/builder.spec.ts › a stale save never overwrites` | ui-runtime |
 | R14, R19 | `tests/builder.spec.ts › publish is one write and offers the page` | ui-runtime |
+| R19 (Add a route) | `tests/builder.spec.ts › publish offers a route for the view` (`forSlice('p2/33')`) | ui-runtime |
 | R15 | `tests/builder.spec.ts › preview shows real data and runs no mutation` | ui-runtime |
 | R16 | `tests/builder.spec.ts › a record page starts from the generated view and is assigned` | ui-runtime |
 | R17 | `tests/builder.spec.ts › history restores as a new version` | ui-runtime |
