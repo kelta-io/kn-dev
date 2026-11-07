@@ -515,7 +515,8 @@
         "platform",
         "tenant"
       ],
-      "exposure": "admin"
+      "exposure": "admin",
+      "guard": true
     },
     {
       "key": "edge.cors.allowed-headers",
