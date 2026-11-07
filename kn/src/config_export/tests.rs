@@ -9,7 +9,9 @@ fn parse(args: &[&str]) -> Result<ExportArgs, clap::Error> {
     all.extend_from_slice(args);
     match Cli::try_parse_from(all)?.command() {
         Command::Config { command } => {
-            let ConfigCommand::Export(args) = command;
+            let ConfigCommand::Export(args) = command else {
+                panic!("{command:?}")
+            };
             Ok(args)
         }
         other => panic!("{other:?}"),
@@ -89,7 +91,7 @@ fn an_answer_verifies_whole_or_not_at_all() {
         |d| d["data"]["attributes"]["files"][0]["bytes"] = json!(1),
         |d| d["data"]["attributes"]["files"] = json!([]),
     ] {
-        assert!(matches!(checked(&answer(tamper)), Err(ExportFailure::Invalid(_))));
+        assert!(matches!(checked(&answer(tamper)), Err(ConfigFailure::Invalid(_))));
     }
     assert!(checked(b"not json").is_err());
 }

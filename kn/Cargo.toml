@@ -26,6 +26,8 @@ print_stdout = "warn"
 [dependencies]
 # The health-only listener of KN_EDGE_HEALTH_PORT (kn-service's health router).
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+# `kn config approve`: the PKCE challenge (spec p2/31 R46).
+base64 = "0.22"
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # `kn config export`: the tree's verification (spec p2/20).
 core-config-tree = { git = "https://github.com/kelta-io/kn-core", tag = "v0.30.0" }
@@ -56,7 +58,6 @@ rustix = { version = "1.1.5", features = ["fs"] }
 
 [dev-dependencies]
 # tests/process.rs: the access token's claims (its `jti`) in the OIDC requests through `kn serve`.
-base64 = "0.22"
 form_urlencoded = "1"
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.0", features = ["testing"] }
 # The test signing keys of JWK_SET.
