@@ -3097,7 +3097,7 @@
     - "kn-acc:ui/tests/admin/customization/list-views.spec.ts"
     - "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts"
   notes: |
-    planned: slice p2/28
+    built: slice p2/28 (kelta-io/kn-protocol#132, kelta-io/kn-core#147, kelta-io/kn-sdk-web#60 and #61, kelta-io/kn-shell#67 and #68): shared `list-views` rows, read through their collection.
 
 - id: core.ui-meta.saved-views-favorites
   name: "Personal saved views, favorites and UI preferences"
@@ -3123,7 +3123,7 @@
     - "kn-dev:acceptance/ui-runtime/tests/themes.spec.ts"
   notes: |
     Recents stay localStorage-only.
-    planned: slice p2/28
+    built: slice p2/28 (kelta-io/kn-protocol#132, kelta-io/kn-core#147, kelta-io/kn-sdk-web#60 and #61, kelta-io/kn-shell#67 and #68): a saved view is a `list-views` row with an owner, on `/api/me/list-views`.
     built: slice p2/23 (UI preferences: `ui.theme.mode` and `ui.density` are user values through `/api/me/setting-values`).
     Phase 2 plan (specs/p2/README.md → Cut or merged): a saved view is a list view with a user owner (slice p2/28); favorites are a personal menu (slice p2/22); UI preferences are user settings (slice p2/23).
 
@@ -6844,7 +6844,7 @@
     - "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts"
   notes: |
     Filter builder is AND-only.
-    planned: slice p2/28
+    built: slice p2/28 (kelta-io/kn-protocol#132, kelta-io/kn-core#147, kelta-io/kn-sdk-web#60 and #61, kelta-io/kn-shell#67 and #68): `kn.record-list` 1.4.0 with the column chooser, filter builder, grouping and the kanban, calendar and gallery modes.
 
 - id: shell.activity-timeline
   name: "Record activity timeline"

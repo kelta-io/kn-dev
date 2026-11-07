@@ -6,7 +6,7 @@ import { api, expect, object, required, resource, type Json } from './runtime';
 import { sliceBuilt } from './slices';
 
 export type Reply = Awaited<ReturnType<typeof api>>;
-export interface OwnedCollection { readonly id: string; readonly name: string; readonly recordAccessGrant?: string }
+export interface OwnedCollection { readonly id: string; readonly name: string; readonly recordAccessGrant?: string; readonly memberAccessGrant?: string }
 
 export const unique = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 export const memberToken = () => required('MEMBER_TOKEN');
@@ -77,8 +77,9 @@ export async function removeOwnSetting(request: APIRequestContext, key: string, 
 
 /** The tenant's value of `key`, written by the admin token. Returns a restore step for the case's cleanup. */
 export async function writeTenantSetting(request: APIRequestContext, key: string, value: unknown): Promise<() => Promise<void>> {
-  const list = `/api/admin/setting-values?filter[key]=${encodeURIComponent(key)}&filter[scope]=tenant`;
-  const before = rows((await api(request, 'GET', list)).body)[0];
+  // The setting-values routes filter by `filter[key]` only (kn-core); the scope is picked here.
+  const list = `/api/admin/setting-values?filter[key]=${encodeURIComponent(key)}`;
+  const before = rows((await api(request, 'GET', list)).body).find(row => attrs(row).scope === 'tenant');
   const route = (id: unknown) => `/api/admin/setting-values/${String(id)}`;
   if (before === undefined) {
     const id = await createRow(request, '/api/admin/setting-values', 'setting-values', { key, scope: 'tenant', value });
@@ -99,8 +100,11 @@ async function settle(description: string, check: () => Promise<boolean>): Promi
   throw new Error(`${description} did not settle`);
 }
 
-/** A collection with `fields`, granted to the fixture's profile as `access` asks. */
-export async function createCollection(request: APIRequestContext, fields: readonly Json[], access?: RecordAccess): Promise<OwnedCollection> {
+/**
+ * A collection with `fields`, granted to the fixture's profile as `access` asks, and to
+ * `MEMBER_TOKEN`'s profile as `memberAccess` asks.
+ */
+export async function createCollection(request: APIRequestContext, fields: readonly Json[], access?: RecordAccess, memberAccess?: RecordAccess): Promise<OwnedCollection> {
   const collectionName = `acc_${unique('list').replaceAll('-', '_')}`;
   const options = { timeout: 30_000 };
   const made = await api(request, 'POST', '/api/collections', jsonapi('collections', { name: collectionName, displayName: collectionName }), options);
@@ -110,6 +114,9 @@ export async function createCollection(request: APIRequestContext, fields: reado
   await waitForOwnedDefinition(definition, collection);
   const call = (method: 'GET' | 'POST' | 'DELETE', route: string, body?: Json) => api(request, method, route, body, options);
   const recordAccessGrant = await grantOwnedRecordAccess(call, settle, sliceBuilt('p2/14'), collection, access);
+  const member = (method: 'GET' | 'POST' | 'DELETE', route: string, body?: Json) => api(request, method, route, body, { ...options, token: memberToken() });
+  const memberAccessGrant = memberAccess === undefined ? undefined
+    : await grantOwnedRecordAccess(call, settle, sliceBuilt('p2/14'), collection, memberAccess, member);
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {
     const { type, ...rest } = field;
@@ -117,10 +124,11 @@ export async function createCollection(request: APIRequestContext, fields: reado
       { collectionId: { data: { type: 'collections', id: collection.id } } });
     await waitForOwnedDefinition(definition, collection, fieldIds);
   }
-  return { ...collection, ...(recordAccessGrant === undefined ? {} : { recordAccessGrant }) };
+  return { ...collection, ...(recordAccessGrant === undefined ? {} : { recordAccessGrant }), ...(memberAccessGrant === undefined ? {} : { memberAccessGrant }) };
 }
 export async function dropCollection(request: APIRequestContext, collection: OwnedCollection): Promise<void> {
   const call = (method: 'GET' | 'POST' | 'DELETE', route: string, body?: Json) => api(request, method, route, body, { timeout: 30_000 });
+  if (collection.memberAccessGrant !== undefined) await releaseOwnedRecordAccess(call, settle, collection.memberAccessGrant);
   if (collection.recordAccessGrant !== undefined) await releaseOwnedRecordAccess(call, settle, collection.recordAccessGrant);
   await dropRow(request, `/api/collections/${collection.id}?confirmDestructive=true`);
 }

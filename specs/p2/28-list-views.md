@@ -1,7 +1,7 @@
 # P2.28 — List views and list modes
 
-> **Status:** ⚪ Draft, decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Nothing here is implemented; the draft cases in
-> `acceptance/ui-runtime/tests/list-views.spec.ts` have not run.
+> **Status:** 🟡 Built in kn-protocol, kn-core, kn-sdk-web and kn-shell (§9). `tests/list-views.spec.ts` passed 21 of 21 on a local
+> all-in-one stack with one worker (2026-11-07), not yet on a pinned `kn` or in a gate run (§9).
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
@@ -37,7 +37,7 @@ SV = `.claude/docs/specs/_archive/app-surfacing/5-saved-views.md`.
 | `pageSize` | `INTEGER` | optional, 1 to the largest `ui.list.page-sizes` value |
 | `groupBy` | `STRING` | optional, a field name |
 | `mode` | `STRING` | `table` (default), `kanban`, `calendar`, `gallery` |
-| `modeConfig` | `JSON`, schema `list-view-modes.v1` | optional; only the section for `mode` is read |
+| `modeConfig` | `JSON`, schema `list-view-modes.v1` | optional; every section present is checked, only the one for `mode` is read |
 
 ```json
 { "kanban": { "laneField": "status", "cardFields": ["title", "owner"] },
@@ -49,7 +49,13 @@ Every field name above is an `x-kn-ref` to `fields` (`within: {attribute: "colle
 p2/15), so an unknown name is refused (G1), and a shared view blocks deleting its field (`409
 IN_USE`, G2) instead of breaking later. A personal view's references do not restrict (P5).
 
-`writePermission` is `MANAGE_LISTVIEWS` or `CUSTOMIZE_APPLICATION`. There is no `readPermission`.
+`columns`, `filters` and `sort` have their own schemas (`list-view-columns.v1`, `list-view-filters.v1`,
+`list-view-sort.v1`), so each field name in them carries its `x-kn-ref`. A view names a user
+collection only (`400` at `collectionId` otherwise).
+
+`writePermission` is `MANAGE_LISTVIEWS` or `CUSTOMIZE_APPLICATION`. There is no `readPermission`:
+the collection spec's `readThrough: "collectionId"` makes the access stage add `collectionId IN
+(collections the caller may read)` to the read scope (§9).
 Personal rows follow spec p2/22 → Personal rows; a personal row's `name` is unique per collection
 and owner.
 
@@ -69,7 +75,7 @@ The write validator refuses, with a `source.pointer` per failure:
   paths agree.
 - `/api/me/list-views`, `/api/me/list-views/{id}` (P2): the caller's own views, the same filter,
   and `GET`, `POST`, `PATCH`, `DELETE`. A user's view count per collection stops at
-  `ui.list-views.max-personal-per-collection`: past it, `400` at `/data`.
+  `ui.list-views.max-personal-per-collection`: past it, `400` at `/data/attributes/_record` (the record-level pointer, R11), code `limit`.
 - A view's `filters` are config text. A constant an author typed into a shared view is readable by
   everyone who can read the collection, so a filter value is not a place for a secret.
 
@@ -257,3 +263,50 @@ Black-box cases are in `acceptance/ui-runtime/tests/list-views.spec.ts` (`@p2-28
 kn-core `docs/config-types.md`, `docs/errors.md`, `docs/schema.md`; kn-dev
 `acceptance/ui-runtime/README.md`, this status line, the rows `core.ui-meta.list-views`,
 `core.ui-meta.saved-views-favorites` and `shell.list-view-modes`.
+
+## 9. Built
+
+PRs: kelta-io/kn-protocol#132, kelta-io/kn-core#147, kelta-io/kn-sdk-web#60 and #61, kelta-io/kn-shell#67
+and #68, and this spec's kn-dev PR.
+
+- **Read through the collection.** C13 is a generic collection key, `readThrough` (a
+  `MASTER_DETAIL` or `LOOKUP` to `collections`), not a list-views case in authz. The Cedar read scope
+  adds `id IN (collections the caller may read)`, computed with the subject's decisions; the
+  non-Cedar `read_scope` adds `Nothing`, so it fails closed. The list, the get, includes and the
+  socket share it.
+- **The validator** is a core-authz hook (core-query depends on core-metadata, so the list grammar
+  is reachable only there). An unknown field name is left to the reference guard (G1); the hook
+  refuses a non-queryable filter field, an operator that does not apply, a value the grammar
+  refuses, a non-sortable sort or `groupBy`, a `pageSize` over the largest `ui.list.page-sizes`
+  value, a mode field of the wrong type and a non-table mode with no field of its type. Gallery
+  needs no image field (it shows the title's initial).
+- **One default** per collection and owner: `409 DEFAULT_VIEW_EXISTS` with `meta.existing`, under an
+  advisory lock per collection and owner; the partial unique index backs it.
+- **The personal limit** answers `400` at `/data/attributes/_record` (the record pointer of R11),
+  code `limit`, `meta.limit`.
+- **`/api/me/list-views`** accepts only `filter[collectionId][eq]` (or `filter[collectionId]`); any
+  other parameter is `400 INVALID_QUERY`. Personal rows now answer references as relationships, for
+  menus too.
+- **`ui.list.mode-choices`** has no `maxProperties`/`propertyNames` (the settings grammar refuses
+  them, Q11); `settings.value-max-bytes` bounds it and `@kn/blocks` keeps the newest 500.
+- **The UI.** `kn.record-list` 1.4.0 (`views`, `view`), `kn.filter-builder`, `kn.column-chooser` and
+  `kn.list-mode-picker` 1.0.0; the board, calendar and gallery are lazy chunks. List-state changes
+  replace the URL; the shell no longer moves focus on a query-only replace (kn-shell#67). The kanban
+  move's `If-Match` comes from the row's `updatedAt`. The setting-values routes take `filter[key]`,
+  not `filter[key][eq]` (kn-sdk-web#61). The shell's `img-src` stays `'self' data:`, so a gallery
+  shows the placeholder for an image on another origin.
+- **The stack run** (2026-11-07) used a local `kn` image whose `kn/Cargo.toml` patched every kn-core
+  crate to kn-core#147's branch, kn-shell built from #68's branch, and `acceptance/gate/fixtures.sh`
+  for the accounts, with `KN_PHASE=2` and `KN_SLICES` unset (the record-access fixture needs p2/14).
+  The run settled the cases: the member's collections get their own record-access grant; the
+  refusal cases use a profile without `MANAGE_LISTVIEWS` (Standard User holds it, and a built-in
+  profile cannot lose it), by a new user's PAT for the API and by moving the browser member for the
+  shell; the refused move is refused by a validation rule (a stale `If-Match` races the realtime update that refreshes the card); the calendar names the record by id (the fixture
+  has no display field). With one worker it passed 21 of 21 twice in a row. On a loaded host, metadata writes need the
+  30 s timeout `createCollection` uses. Once the edge's tenant policy reload failed (`obsolete or
+  below-watermark tenant policy reply`), it answered `503` to every metadata write until `kn`
+  restarted: a kn-edge follow-up, not this slice.
+- **Accepted risks.** A member may probe field names of a collection they cannot read by writing a
+  personal view (G1's messages name the field). A shared-view writer is not narrowed by
+  `readThrough`: `MANAGE_LISTVIEWS` may write a view of any collection. Filter values are config
+  text, readable by everyone who may read the collection.
