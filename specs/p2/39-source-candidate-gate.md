@@ -1,14 +1,16 @@
 # P2.39 — Source candidates and the Phase 2 gate
 
-> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. Source graph, phase runner/evidence binding, cumulative parity, strict provenance, trusted publisher/artifact transport, and candidate-mode integration are merged (#187–#210). Edge candidate publication and its independent gate-credential image probe passed; Shell publisher run 41604893559 passed and its trusted artifact/lock match were verified. The independent Shell gate-credential registry probe also passed in run 41605235439. Workflow phase/candidate selection #212, optional Notify-key transport #214 and bounded CI budget #215 are merged. Phase-aware compose discovery and gate runner #216 are merged. Notify #14 fixed metadata export; exact-source publisher 41616848259 passed, while independent Dev image read 41618092553 returned HTTP404. Package read configuration and the final coherent cohort remain pending. Final coherent source candidates, complete cumulative fixtures/list, both twice-fresh topology pairs and final reports remain pending. No Phase 2 completion or release is claimed.
+> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. The cumulative list `acceptance/gate/p2.yaml` and its Phase 2 fixtures (tenant C, a PAT, profile ids, the candidate `kn` binary, the installed Node probe) are authored; PORTAL and limited-author fixtures and kn-dev `samples/` remain open. Source graph, phase runner/evidence binding, cumulative parity, strict provenance, trusted publisher/artifact transport, and candidate-mode integration are merged (#187–#210). Edge candidate publication and its independent gate-credential image probe passed; Shell publisher run 41604893559 passed and its trusted artifact/lock match were verified. The independent Shell gate-credential registry probe also passed in run 41605235439. Workflow phase/candidate selection #212, optional Notify-key transport #214 and bounded CI budget #215 are merged. Phase-aware compose discovery and gate runner #216 are merged. Notify #14 fixed metadata export; exact-source publisher 41616848259 passed, while independent Dev image read 41618092553 returned HTTP404. Package read configuration and the final coherent cohort remain pending. Final coherent source candidates, complete cumulative fixtures/list, both twice-fresh topology pairs and final reports remain pending. No Phase 2 completion or release is claimed.
 > **Repos:** kn-dev; image workflow callers in kn-core, kn-identity, kn-edge, kn-shell and
 > kn-notify when available. kn-sdk-web supplies its existing private Node candidate artifact.
 > **Extractor session:** parallel edge_identity_knobs agent, 2026-11-02.
 > **Implementer session:** root orchestrator, distinct from the extractor.
 > **Reference:** Kelta Next only, kn-dev `b536a3f`, p1/12 as built and p2/README.
 > No Java/reference implementation is needed or consulted: this is Next delivery tooling.
-> **Standing decision:** Craig holds Git version tags/releases until Phase 2 is complete.
-> Exact source commits, green-CI merges and candidate images remain permitted.
+> **Release decision:** the Phase 2 tag/release hold of 2026-11-02 ended on 2026-11-06 (Craig,
+> kn-dev #344). Craig then chose to skip intermediate tags (2026-11-07): candidates pin exact
+> source SHAs, and the platform gets one coordinated tag and release after the full Phase 2
+> gate passes twice on both topologies.
 
 ## 1. Scope
 
@@ -119,7 +121,7 @@ The existing released distribution remains separate and still rejects its histor
 
 | # | Rule | Next source / design |
 |---|---|---|
-| R1 | A candidate uses exact40 source commits and digest-pinned images; no Git version tag/release is needed or created. Mutable/short refs, unavailable images and wrong source labels fail closed. | User release hold; distribution contract above. |
+| R1 | A candidate uses exact40 source commits and digest-pinned images; no Git version tag/release is needed, and candidate construction creates none. Mutable/short refs, unavailable images and wrong source labels fail closed. | Release decision (header); distribution contract above. |
 | R2 | Every service/library is discovered recursively and each manifest/lock/metadata agrees with one candidate graph. Rust SDK SourceIDs must be identical, not merely resolve to the same commit; npm subdirectory packages resolve to one SDK-Web commit. | `distribution.py:discover/build_pin_problems`, Phase2 consumer pin experience. |
 | R3 | Candidate publication runs trusted exact clean source after required CI; source/digest/label provenance and build workflow are retained. Existing released-mode validation is not relaxed. | `rust-ci.yml:image`, `ts-ci.yml:image`; agent guide CI/security rules. |
 | R4 | The private Node candidate is clean and exactly matches the pinned SDK-Web commit; installed-package Node/PAT/ETag, CLI and strict NodeNext checks pass. It is not published to npm. | SDK26 source package and provenance contract. |
@@ -137,7 +139,7 @@ The existing released distribution remains separate and still rejects its histor
 | R16 | Phase-aware artifacts/reports use `p<n>-gate-*`, `reports/p<n>-gate.json` and `reports/p<n>-parity.md`; Phase1 historical reports remain reproducible/readable. | p2/README; `parity.py` current hardcoded paths. |
 | R17 | Parity for phase n covers kept inventory rows with target.phase <= n and visible deliberate changes from specs/p1 through p<n>. It reports green/red/untested/untestable and deferred work with actual evidence. | p1/12 parity semantics; p2/README cumulative gate. |
 | R18 | A full Phase2 pass requires all prerequisites built and both pairs passing, generated/committed gate+parity reports, no required row red/untested and no pending approval. A diagnostic/slice run or repo CI result cannot close Phase2. | p2/README definition of done/gate; release hold. |
-| R19 | Only after the source-candidate gate/report completes Phase2 may coordinated Git tags/releases and the `phase-2` tag be created. A later release image/distribution with different digests needs its own validation; candidate evidence is never relabeled as released-image evidence. | User release hold; p2/README release/validation order. |
+| R19 | The coordinated Phase 2 tags/releases and the `phase-2` tag follow the source-candidate gate/report that completes Phase2 (Craig, 2026-11-07: no intermediate tags). The hold that once forbade earlier tags ended 2026-11-06 (kn-dev #344). A later release image/distribution with different digests needs its own validation; candidate evidence is never relabeled as released-image evidence. | Release decision (header); p2/README release/validation order. |
 | R20 | After accepted Phase2 completion, update ROADMAP/status and end the temporary Phase2 security auto-merge exception as documented; do not disable current authorized work early. | p2/README exit; shared CLAUDE rule10. |
 
 ### The Phase 2 list and fixtures

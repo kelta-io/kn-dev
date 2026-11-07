@@ -428,16 +428,19 @@ EOF
   json_meta "$topology" "$run" > "$stage/meta.json"
   cp "$stage/meta.json" "$dir/meta.json"
 
-  # Prepare only when the reviewed named milestone actually selects the installed probe.
-  # The host retains all authenticated authority; runner receives no Actions/deploy credentials.
+  # Prepare only when the reviewed named milestone, or the official Phase 2+ list, actually
+  # selects the installed probe. The host retains all authenticated authority; runner receives no
+  # Actions/deploy credentials.
   local node_sdk=0 selected_plan
   if [[ -n "$MILESTONE" ]]; then
     selected_plan="$(node "$ROOT/$RUN_CLI" plan --list "$LIST" --topology "$topology")" || return 1
     node_sdk="$(jq -er 'if any(.[]; .id == "kn-sdk-node" and .dir == "acceptance/sdk-node" and .kind == "probes") then 1 else 0 end' <<<"$selected_plan")" || return 1
-    if ((node_sdk)); then
-      timeout -k 30 "$(limit preflight)" "$PY" "$ROOT/scripts/node_sdk_bundle.py" --distribution "$DIST" --output "$stage/sdk-node" || return 1
-      cp "$stage/sdk-node/receipt.json" "$dir/node-sdk-preparation.json"
-    fi
+  elif ((PHASE >= 2)); then
+    node_sdk="$("$PY" -c 'import sys, yaml; print(int(any(s.get("id") == "kn-sdk-node" and s.get("dir") == "acceptance/sdk-node" and "probes" in s for s in yaml.safe_load(open(sys.argv[1])).get("suites", []))))' "$LIST")" || return 1
+  fi
+  if ((node_sdk)); then
+    timeout -k 30 "$(limit preflight)" "$PY" "$ROOT/scripts/node_sdk_bundle.py" --distribution "$DIST" --output "$stage/sdk-node" || return 1
+    cp "$stage/sdk-node/receipt.json" "$dir/node-sdk-preparation.json"
   fi
 
   say "$topology run $run: up"
@@ -484,6 +487,16 @@ EOF
     tar -C "$stage" -cf - sdk-node \
       | timeout -k 30 "$(limit up)" docker exec -i "$RUNNER" tar --no-same-owner -xf - -C /run/kn-gate
     timeout -k 30 "$(limit up)" docker exec -i "$RUNNER" sh -c 'cat > /run/kn-gate/selected-distribution.yaml' <"$DIST"
+  fi
+  if ((PHASE >= 2)); then
+    # The config and export suites run the candidate kn binary (KN_CONFIG_BIN): the pinned kn
+    # image's own static binary, copied through a stopped container, never built here.
+    local kn_box
+    kn_box="$(timeout -k 30 "$(limit up)" docker create "$KN_IMAGE")" || die "cannot create a container of KN_IMAGE"
+    timeout -k 30 "$(limit up)" docker cp "$kn_box:/usr/local/bin/kn" - \
+      | timeout -k 30 "$(limit up)" docker exec -i -u 0 "$RUNNER" tar --no-same-owner -xf - -C /usr/local/bin \
+      || { docker rm -f "$kn_box" >/dev/null 2>&1; die "cannot copy the kn binary into the runner"; }
+    timeout -k 30 "$(limit up)" docker rm -f "$kn_box" >/dev/null
   fi
   local waited=0
   until timeout -k 30 10 docker logs "$RUNNER" 2>&1 | grep -q '^loopback: listening'; do
@@ -631,7 +644,7 @@ run_suites() {
         seconds="${script##* }"
         script="${script% *}"
         say "run $id $script (${seconds}s)"
-        if [[ -n "$MILESTONE" && "$id" == kn-sdk-node && "$dir" == acceptance/sdk-node ]]; then
+        if [[ ( -n "$MILESTONE" || "$PHASE" -ge 2 ) && "$id" == kn-sdk-node && "$dir" == acceptance/sdk-node ]]; then
           env+=(-e KN_NODE_SDK_PREPARED=/run/kn-gate/sdk-node -e KN_NODE_SDK_DISTRIBUTION=/run/kn-gate/selected-distribution.yaml)
         fi
         in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \

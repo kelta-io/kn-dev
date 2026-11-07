@@ -76,7 +76,9 @@ jobs:
         run: npm test
       - name: Validate the gate list
         timeout-minutes: 2
-        run: node verdict.mjs validate
+        run: |
+          node verdict.mjs validate
+          node verdict.mjs validate --list p2.yaml
 
   counts:
     name: case counts
@@ -101,9 +103,11 @@ jobs:
           npm ci --no-audit --no-fund
           official_aio=$(node verdict.mjs plan --topology all-in-one)
           official_split=$(node verdict.mjs plan --topology split)
+          p2_aio=$(node verdict.mjs plan --list p2.yaml --topology all-in-one)
+          p2_split=$(node verdict.mjs plan --list p2.yaml --topology split)
           milestone_aio=$(node milestone.mjs plan --list ../milestones/implemented-platform-cohort.yaml --topology all-in-one)
           milestone_split=$(node milestone.mjs plan --list ../milestones/implemented-platform-cohort.yaml --topology split)
-          dirs=$(printf '%s\n' "$official_aio" "$official_split" "$milestone_aio" "$milestone_split" |
+          dirs=$(printf '%s\n' "$official_aio" "$official_split" "$p2_aio" "$p2_split" "$milestone_aio" "$milestone_split" |
             jq -r '.[] | select(.kind == "playwright") | .dir' | sort -u)
           for dir in $dirs; do
             echo "npm ci in $dir"
@@ -111,7 +115,9 @@ jobs:
           done
       - name: Every entry's cases equal playwright test --list
         timeout-minutes: 5
-        run: node verdict.mjs counts
+        run: |
+          node verdict.mjs counts
+          node verdict.mjs counts --list p2.yaml
       - name: Named milestone cases equal exact frozen discovery
         timeout-minutes: 5
         run: node milestone.mjs counts --list ../milestones/implemented-platform-cohort.yaml

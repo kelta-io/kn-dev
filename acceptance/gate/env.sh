@@ -64,7 +64,7 @@ fi
 
 # The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
 case "$suite" in
-  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract)
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime)
     [[ -z "$script" ]] || usage ;;
   kn-sdk-node) [[ "$script" == sdk-node.sh ]] || usage ;;
   kn-probes)
@@ -87,6 +87,8 @@ file="${KN_GATE_SECRETS:-}"
 source "$file"
 
 unset KN_SLICES
+# The candidate kn binary, copied into the runner from the pinned kn image (gate.sh, Phase 2).
+KN_BIN=/usr/local/bin/kn
 ORIGIN="$GATE_ORIGIN"
 A_BASE="$ORIGIN/$GATE_TENANT_A"
 B_BASE="$ORIGIN/$GATE_TENANT_B"
@@ -112,6 +114,23 @@ mint() {
   if [[ -n "${5:-}" ]]; then printf -v "$5" '%s' "$(sed -n 's/^ID_TOKEN=//p' <<<"$out")"; fi
   # ./scan-secrets.sh searches the run's output for these too (R24).
   (umask 077 && sed -n 's/^\(ACCESS\|ID\)_TOKEN=//p' <<<"$out" >>"$file.minted")
+  export "${1?}"
+}
+# pat <var> <tenant base> <name>: a one-day personal access token of the token in API_TOKEN
+# (POST /api/me/tokens), registered for ./scan-secrets.sh like the minted tokens.
+pat() {
+  local out
+  out="$(mktemp -p "$(dirname "$file")" .env.XXXXXX)"
+  jq -cn --arg n "$3-$(date +%s)" --arg e "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)" \
+      '{data: {type: "personal-access-tokens", attributes: {name: $n, expiresAt: $e}}}' \
+    | curl -sS --max-time 30 -o "$out" -w '%{http_code}' -X POST "$2/api/me/tokens" \
+        -H @<(printf 'Authorization: Bearer %s\n' "$API_TOKEN") \
+        -H 'Content-Type: application/vnd.api+json' -H 'Accept: application/vnd.api+json' --data-binary @- \
+    | grep -qx 201 || { rm -f "$out"; die "minting a PAT at $2 failed"; }
+  printf -v "$1" '%s' "$(jq -r '.data.attributes.token // empty' "$out")"
+  rm -f "$out"
+  [[ -n "${!1}" ]] || die "the PAT answer at $2 holds no token"
+  (umask 077 && printf '%s\n' "${!1}" >>"$file.minted")
   export "${1?}"
 }
 admin_a() { mint API_TOKEN "$GATE_A_ISSUER" "$GATE_A_USERNAME" GATE_A_PASSWORD "$@"; }
@@ -201,8 +220,24 @@ case "$suite" in
     export API_BASE_URL="$A_BASE" EDGE_URL="$ORIGIN" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; member; minimum; platform; tenant_b ;;
   kn-metadata-contract)
-    export API_BASE_URL="$A_BASE" ALLOW_MUTATION=1
+    export API_BASE_URL="$A_BASE" ALLOW_MUTATION=1 KN_CONFIG_EXPORT_BIN="$KN_BIN"
     admin_a; member ;;
+  kn-config)
+    [[ -n "${GATE_TENANT_C:-}" ]] || die "kn-config needs tenant C (fixtures.sh with KN_PHASE=2)"
+    export API_BASE_URL="$A_BASE" EMPTY_BASE_URL="$ORIGIN/$GATE_TENANT_C" KN_CONFIG_BIN="$KN_BIN"
+    export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD" ALLOW_MUTATION=1
+    admin_a; member; platform
+    mint EMPTY_TOKEN "$GATE_C_ISSUER" "$GATE_C_USERNAME" GATE_C_PASSWORD
+    pat PAT_TOKEN "$A_BASE" kn-gate-config ;;
+  kn-ui-runtime)
+    export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
+    export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
+    export UI_MEMBER_USERNAME="$GATE_MEMBER_USERNAME" UI_MEMBER_PASSWORD="$GATE_MEMBER_PASSWORD"
+    export TENANT_B_API_BASE_URL="$B_BASE" MEMBER_PROFILE="$GATE_MEMBER_PROFILE_ID" OTHER_PROFILE="$GATE_MINIMUM_PROFILE_ID"
+    export API_BASE_URL="$A_BASE" ALLOW_MUTATION=1
+    probe_common
+    export PGUSER="$GATE_PG_USER" PGPASSWORD="$GATE_PG_PASSWORD"
+    admin_a; member; tenant_b ;;
   kn-authz | kn-authz-runtime)
     export API_BASE_URL="$A_BASE" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; platform; tenant_b

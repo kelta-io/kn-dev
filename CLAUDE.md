@@ -601,8 +601,8 @@ compose.split.test.yaml compose.split.gate.yaml` (split), with `up --no-build --
 Missing/unsafe phase inputs or mismatched list/suite `KN_PHASE` values fail before stack work.
 Every host/container verdict command receives the selected list and fixtures receive the
 phase. Later phases use separate compose project/output defaults; Phase 1 keeps its paths.
-The complete Phase 2 list is not supplied by this foundation: it remains unavailable until
-its suites/fixtures are ready. The manual workflow accepts a phase and a tracked
+Phase 2's cumulative list is `acceptance/gate/p2.yaml` (acceptance/gate README → Source-candidate
+workflow selection). The manual workflow accepts a phase and a tracked
 `distribution.yaml` or `candidates/*.yaml`; push-triggered released checks retain Phase 1.
 Workflow artifacts/output paths follow the phase, including reuse of topology pairs across
 attempts. Candidate preflight installs Rust 1.99.1 for actual locked Cargo metadata and uses
