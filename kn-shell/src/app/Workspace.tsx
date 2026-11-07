@@ -1,11 +1,12 @@
 // A signed-in workspace (boot step 7, Ready): the session upkeep, the workspace's API client and
 // QueryClient, what every page reads from the shell, and the router built from its `ui-routes`
-// under the basename `/{slug}`.
+// under the basename `/{slug}`. The router is created once: a changed manifest swaps its routes in
+// place (spec p2/33 R29).
 import { createApiClient } from '@kn/sdk';
 import { ApiProvider } from '@kn/sdk/react';
 import type { Messages } from '@kn/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { createIssuerClient } from '../auth/issuerClient.ts';
@@ -16,12 +17,15 @@ import { createTokenChanges } from '../auth/tokenChanges.ts';
 import { type SignedInSessionDeps, useSignedInSession } from '../auth/useSignedInSession.ts';
 import { BUNDLE_MAP, SHARED_MODULES } from '../boot/bundleMap.ts';
 import { createBundleLoader } from '../boot/bundles.ts';
+import { reloadManifest } from '../boot/loads.ts';
 import type { BootState } from '../boot/machine.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
 import { realtimeUrl } from '../realtime/client.ts';
 import { RealtimeProvider } from '../realtime/provider.tsx';
-import { type BundleKeys, buildRoutes } from '../router/build.tsx';
+import { type BuildOptions, type BundleKeys, buildRoutes } from '../router/build.tsx';
+import { ManifestContext, ManifestWatcher, recheckMs } from '../router/manifest.ts';
+import { swapRoutes } from '../router/rebuild.ts';
 import { PAGE_REGISTRY } from '../router/registry.ts';
 import { RouteError, ShellRoot } from '../router/ShellRoot.tsx';
 import { createRouteTable } from '../router/table.ts';
@@ -53,8 +57,9 @@ export function Workspace({
   readonly deps: AppDeps;
   readonly addMessages: (messages: Messages) => void;
 }): ReactNode {
-  const { config, workspace, session, loads } = state;
+  const { config, workspace, session } = state;
   const slug = workspace.slug;
+  const [loads, setLoads] = useState(state.loads);
 
   const tokenFeed = useMemo(() => createTokenChanges(slug, deps.window), [slug, deps.window]);
   const sessionDeps = useMemo<SignedInSessionDeps>(
@@ -72,6 +77,33 @@ export function Workspace({
     [slug, deps, session],
   );
   const queryClient = useMemo(() => createQueryClient(), []);
+
+  const watcher = useMemo(
+    () =>
+      new ManifestWatcher({
+        version: state.loads.version,
+        read: (known) => reloadManifest(client, known),
+        apply: (change) => setLoads((current) => ({ ...current, ...change })),
+        recheckMs: () => recheckMs(state.loads.settings),
+        setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
+        clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
+        random: Math.random,
+      }),
+    [client, state.loads],
+  );
+  useEffect(() => {
+    const visible = (): void => {
+      if (document.visibilityState === 'visible') {
+        void watcher.check();
+      }
+    };
+    watcher.start();
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      document.removeEventListener('visibilitychange', visible);
+      watcher.stop();
+    };
+  }, [watcher]);
 
   const shell = useMemo<ShellValue>(
     () => ({
@@ -107,21 +139,29 @@ export function Workspace({
     return { kindOf: (key) => loader.bundleFor(key)?.exposes[key], load: (key) => loader.loadExpose(key) };
   }, [deps.bundles]);
 
-  const router = useMemo(
-    () =>
-      createBrowserRouter(
-        buildRoutes(shell.routes, {
-          registry: PAGE_REGISTRY,
-          bundles,
-          layouts: { app: <AppChrome />, none: <BareChrome /> },
-          root: <ShellRoot />,
-          error: <RouteError />,
-          shellPath: <ShellPathReload navigation={deps.navigation} />,
-        }),
-        { basename: `/${encodeURIComponent(slug)}` },
-      ),
-    [shell.routes, slug, deps.navigation, bundles],
+  const routeOptions = useMemo<BuildOptions>(
+    () => ({
+      registry: PAGE_REGISTRY,
+      bundles,
+      layouts: { app: <AppChrome />, none: <BareChrome /> },
+      root: <ShellRoot />,
+      error: <RouteError />,
+      shellPath: <ShellPathReload navigation={deps.navigation} />,
+    }),
+    [deps.navigation, bundles],
   );
+  const basename = `/${encodeURIComponent(slug)}`;
+  const built = useRef(shell.routes);
+  const router = useMemo(
+    () => createBrowserRouter(buildRoutes(built.current, routeOptions), { basename }),
+    [routeOptions, basename],
+  );
+  useEffect(() => {
+    if (built.current !== shell.routes) {
+      built.current = shell.routes;
+      void swapRoutes(router, buildRoutes(shell.routes, routeOptions), shell.routes, basename);
+    }
+  }, [router, shell.routes, routeOptions, basename]);
 
   return (
     <ShellProvider value={shell}>
@@ -134,8 +174,11 @@ export function Workspace({
               enabled={holds(shell.permissions, API_ACCESS)}
               token={session}
               tokenChanges={tokenFeed.subscribe}
+              manifest={watcher}
             >
-              <RouterProvider router={router} />
+              <ManifestContext.Provider value={watcher}>
+                <RouterProvider router={router} />
+              </ManifestContext.Provider>
             </RealtimeProvider>
           </QueryClientProvider>
         </ApiProvider>

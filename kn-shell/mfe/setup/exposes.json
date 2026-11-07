@@ -83,5 +83,15 @@
     "kind": "block",
     "entry": "src/blocks/index.ts",
     "export": "viewNewBlock"
+  },
+  "kn.setup-tabs": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "setupTabsBlock"
+  },
+  "kn.route-form": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "routeFormBlock"
   }
 }

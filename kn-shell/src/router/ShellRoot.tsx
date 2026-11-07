@@ -3,15 +3,15 @@
 // failed lazy page (C16).
 import { type BlocksFallbacks, BlocksProvider, type RecordAction } from '@kn/blocks';
 import { ErrorMessage, LiveRegion, Page, useT } from '@kn/ui';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { Outlet, useRouteError } from 'react-router';
 import { NewVersionError, reloadForNewVersion } from '../boot/chunk.ts';
 import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
 import { BarePage, NewVersion, NotFound } from '../pages/status.tsx';
-import { useRealtimeCollection } from '../realtime/provider.tsx';
 import { useShell } from '../shell/context.tsx';
 import { useRouteEffects } from './effects.ts';
-import { useShellNavigation } from './navigation.ts';
+import { useManifestWatcher } from './manifest.ts';
+import { useCurrentRow, useShellNavigation } from './navigation.ts';
 
 const FALLBACKS: BlocksFallbacks = { Forbidden: AccessDeniedRoute, NotFound };
 
@@ -26,9 +26,10 @@ export function ShellRoot({
   const { permissions, settings } = useShell();
   const navigation = useShellNavigation();
   const announcement = useRouteEffects();
-  // The chrome's own data (spec p2/02 S1, C17): slice 33 rebuilds the router on their events.
-  useRealtimeCollection('ui-routes');
-  useRealtimeCollection('ui-setup-categories');
+  // The setup host re-reads the manifest on the timer even with a healthy socket (spec p2/33 R27).
+  const watcher = useManifestWatcher();
+  const setupHost = useCurrentRow()?.area === 'setup';
+  useEffect(() => watcher?.setupHost(setupHost), [watcher, setupHost]);
   return (
     <BlocksProvider
       navigation={navigation}

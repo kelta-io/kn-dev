@@ -6,7 +6,7 @@ import { useMatches, useNavigate, useParams } from 'react-router';
 import type { UiRouteRow } from '../boot/loads.ts';
 import { useShell } from '../shell/context.tsx';
 import { mayOpen, type RouteParams, type RouteTable, workspaceHref } from './table.ts';
-import { parseTarget } from './targets.ts';
+import { parseTarget, type RouteTarget } from './targets.ts';
 
 /** What a route of the tree carries in its `handle`. */
 export interface RouteHandle {
@@ -57,6 +57,16 @@ export function recordRouteFor(
   return row === undefined ? null : { route: row.name, params: { collection } };
 }
 
+/** The `external` target of a route, or null: a link to it opens the URL directly (spec p2/33 R14). */
+export function externalTarget(
+  table: RouteTable,
+  route: string,
+): Extract<RouteTarget, { readonly kind: 'external' }> | null {
+  const row = table.get(route);
+  const target = row === undefined ? null : parseTarget(row.target);
+  return target?.kind === 'external' ? target : null;
+}
+
 /** The current route row (the deepest match that carries one), or undefined. */
 export function useCurrentRow(): UiRouteRow | undefined {
   const matches = useMatches();
@@ -90,7 +100,7 @@ export function useCurrentPage(): { readonly route: string; readonly params: Blo
 
 export function useShellNavigation(): ShellNavigation {
   const navigate = useNavigate();
-  const { routes, workspace, permissions } = useShell();
+  const { routes, workspace, permissions, navigation: pageNavigation } = useShell();
   const area = useCurrentRow()?.area ?? null;
   const page = useCurrentPage();
   return useMemo<ShellNavigation>(() => {
@@ -99,10 +109,23 @@ export function useShellNavigation(): ShellNavigation {
     return {
       has: (route) => routes.get(route) !== undefined,
       href: (route, params) => {
+        const external = externalTarget(routes, route);
+        if (external !== null) {
+          return external.url;
+        }
         const found = path(route, params);
         return found === null ? '#' : workspaceHref(workspace.slug, found);
       },
       navigate: (route, params, options) => {
+        const external = externalTarget(routes, route);
+        if (external !== null) {
+          if (external.newTab) {
+            window.open(external.url, '_blank', 'noopener');
+          } else {
+            pageNavigation.replace(external.url);
+          }
+          return;
+        }
         const found = path(route, params);
         if (found === null) {
           console.warn(`navigation: no route '${String(route)}' with these parameters`);
@@ -114,7 +137,7 @@ export function useShellNavigation(): ShellNavigation {
       recordRoute: (collection) => recordRouteFor(routes, permissions.systemPermissions, collection, area),
       current: () => page,
     };
-  }, [navigate, routes, workspace.slug, permissions, area, page]);
+  }, [navigate, routes, workspace.slug, permissions, area, page, pageNavigation]);
 }
 
 /** One route by name: its href, a way to go there, and whether it exists. */

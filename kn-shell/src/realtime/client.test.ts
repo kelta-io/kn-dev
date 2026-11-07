@@ -362,4 +362,65 @@ describe('RealtimeClient', () => {
     fresh.serverSend({ type: 'subscribed', collection: 'customers' });
     expect(old.closedWith).toBe(1000);
   });
+
+  describe('manifest sink (spec p2/33 R26, R27)', () => {
+    function withManifest() {
+      const clock = new ManualClock();
+      const { sockets, create } = fakeSockets();
+      const calls: string[] = [];
+      const client = new RealtimeClient({
+        url: URL_,
+        createSocket: create,
+        token: { accessToken: () => 't1', refresh: async () => true },
+        sink: { recordChanged() {}, collectionStale() {}, collectionDropped() {} },
+        manifest: { stale: () => calls.push('stale'), connection: (open) => calls.push(`open:${open}`) },
+        random: () => 0.5,
+        setTimeout: clock.setTimeout,
+        clearTimeout: clock.clearTimeout,
+      });
+      return { clock, sockets, client, calls };
+    }
+
+    it('keeps the socket open with nothing subscribed', () => {
+      const { sockets, client, calls } = withManifest();
+      client.start();
+      expect(sockets).toHaveLength(1);
+      last(sockets).serverOpen();
+      expect(calls).toEqual(['open:true']);
+      client.add('accounts');
+      client.remove('accounts');
+      expect(last(sockets).readyState).toBe(1);
+    });
+
+    it('a manifest.changed frame tells the sink', () => {
+      const { sockets, client, calls } = withManifest();
+      client.start();
+      last(sockets).serverOpen();
+      last(sockets).serverSend({ type: 'manifest.changed' });
+      expect(calls).toEqual(['open:true', 'stale']);
+    });
+
+    it('a server resync and a reconnect tell the sink', () => {
+      const { clock, sockets, client, calls } = withManifest();
+      client.start();
+      last(sockets).serverOpen();
+      last(sockets).serverSend({ type: 'resync' });
+      expect(calls).toEqual(['open:true', 'stale']);
+
+      last(sockets).serverClose(1006);
+      expect(calls.at(-1)).toBe('open:false');
+      clock.advance(1000);
+      last(sockets).serverOpen();
+      expect(calls.slice(-2)).toEqual(['open:true', 'stale']);
+    });
+
+    it('stop closes the kept socket and never reconnects', () => {
+      const { clock, sockets, client } = withManifest();
+      client.start();
+      last(sockets).serverOpen();
+      client.stop();
+      clock.advance(60_000);
+      expect(sockets).toHaveLength(1);
+    });
+  });
 });

@@ -173,6 +173,29 @@ describe('router/build', () => {
     expect(router.state.location.pathname).toBe('/acme-co/somewhere/home');
   });
 
+  it('redirect_to_absent_route_is_not_found', async () => {
+    renderShell('/gone', {
+      rows: [row({ name: 'x.gone', path: '/gone', target: { kind: 'redirect', ref: 'x.private' } })],
+    });
+    expect(await screen.findByTestId('not-found-page')).toBeVisible();
+    expect(screen.queryByText(/x\.private/)).toBeNull();
+  });
+
+  it('an external route replaces the entry and leaves the app', async () => {
+    const { navigation } = renderShell('/docs', {
+      rows: [row({ name: 'x.docs', path: '/docs', target: { kind: 'external', url: 'https://example.com/docs' } })],
+    });
+    await waitFor(() => expect(navigation.moves).toContainEqual(['replace', 'https://example.com/docs']));
+  });
+
+  it('a bad external url shows the placeholder and never navigates', async () => {
+    const { navigation } = renderShell('/docs', {
+      rows: [row({ name: 'x.docs', path: '/docs', target: { kind: 'external', url: 'javascript:alert(1)' } })],
+    });
+    expect(await screen.findByTestId('unknown-component')).toBeVisible();
+    expect(navigation.moves).toEqual([]);
+  });
+
   it('the seeded root redirects to the app home', async () => {
     const { router } = renderShell('/', { api: { 'GET /api/collections': () => list([]) } });
     expect(await screen.findByTestId('app-home-page')).toBeVisible();

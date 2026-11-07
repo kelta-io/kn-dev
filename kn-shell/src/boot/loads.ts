@@ -71,6 +71,8 @@ export interface UiSlotRow {
 }
 
 export interface SignedInLoads {
+  /** The manifest's stamp (spec p2/33 R25): a later read with the same one changes nothing. */
+  readonly version: string;
   readonly principal: Principal;
   readonly permissions: PrincipalPermissions;
   /** Effective `client` settings, by key. */
@@ -225,6 +227,7 @@ function toSlotRow(resource: Resource): UiSlotRow | null {
  * its `data` order, from `included`. A member the shell does not know is ignored.
  */
 export function readUiManifest(document: unknown): {
+  readonly version: string;
   readonly routes: UiRouteRow[];
   readonly setupCategories: UiSetupCategoryRow[];
   readonly menus: UiMenuRow[];
@@ -252,6 +255,7 @@ export function readUiManifest(document: unknown): {
   const single = record(record(record(record(doc.data).relationships).favorites).data);
   const favorite = included.get(`ui-menus:${str(single.id)}`);
   return {
+    version: str(record(record(doc.data).attributes).version) ?? '',
     routes: related('routes', 'ui-routes').map(toRouteRow).filter(notNull),
     setupCategories: related('setupCategories', 'ui-setup-categories').map(toCategoryRow).filter(notNull),
     menus: related('menus', 'ui-menus').map(toMenuRow).filter(notNull),
@@ -306,6 +310,22 @@ export async function loadSignedIn(api: BootApi, signal?: AbortSignal): Promise<
     settings: toSettings(settings),
     ...readUiManifest(manifest.data),
   };
+}
+
+/** What a changed manifest replaces in the signed-in loads. */
+export type ManifestChange = Omit<SignedInLoads, 'settings'>;
+
+/**
+ * A later read of the manifest (spec p2/33 R27): null when its `version` is `known`, else the
+ * document with the caller's permissions, since a row the caller gained needs both.
+ */
+export async function reloadManifest(api: BootApi, known: string): Promise<ManifestChange | null> {
+  const manifest = readUiManifest((await api.get<unknown>('/api/ui/manifest')).data);
+  if (manifest.version === known) {
+    return null;
+  }
+  const me = await api.get<unknown>('/api/me', { query: { include: 'permissions' } });
+  return { ...readMe(me.data), ...manifest };
 }
 
 /** `ui.http.timeout-ms` when it is an integer from 1 000 to 120 000 (spec p1/11 X18), else null. */

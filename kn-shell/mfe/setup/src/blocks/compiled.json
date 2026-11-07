@@ -45,6 +45,84 @@
   },
   {
     "events": [],
+    "key": "kn.route-form",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "listRoute": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "listRoute"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.setup-tabs",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "tabs": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "value"
+            ],
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "tabs"
+      ],
+      "type": "object"
+    },
+    "slots": [
+      {
+        "multiple": true,
+        "name": "tab1"
+      },
+      {
+        "multiple": true,
+        "name": "tab2"
+      },
+      {
+        "multiple": true,
+        "name": "tab3"
+      },
+      {
+        "multiple": true,
+        "name": "tab4"
+      }
+    ],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.view-builder",
     "props": {
       "additionalProperties": false,

@@ -5,7 +5,7 @@ import type { UiMenuItems, UiMenuItemsItem } from '@kn/sdk';
 import type { MenuArea, MenuItemsProps, MenuRegion } from '@kn/shell-api';
 import { cn, Icon } from '@kn/ui';
 import { type ReactNode, useState } from 'react';
-import { useCurrentPage, useShellNavigation } from '../router/navigation.ts';
+import { externalTarget, useCurrentPage, useShellNavigation } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
 import { regionItems } from './menus.ts';
 
@@ -35,8 +35,10 @@ function MenuLink({
   readonly layout: MenuItemsProps['layout'];
 }): ReactNode {
   const navigation = useShellNavigation();
+  const { routes } = useShell();
   const page = useCurrentPage();
   const route = item.route ?? '';
+  const external = externalTarget(routes, route);
   const active =
     page?.route === route && Object.entries(item.params ?? {}).every(([name, value]) => page.params[name] === value);
   const search = new URLSearchParams(item.query ?? {}).toString();
@@ -44,11 +46,12 @@ function MenuLink({
   return (
     <a
       data-testid={`nav-item-${item.key}`}
-      href={search === '' ? href : `${href}?${search}`}
+      href={search === '' || external !== null ? href : `${href}?${search}`}
+      {...(external?.newTab === true ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
       {...(active ? { 'aria-current': 'page' as const } : {})}
       className={cn(LINK[layout], active ? 'bg-primary/10 font-medium text-primary' : 'text-muted-fg hover:text-fg')}
       onClick={(event) => {
-        if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+        if (external === null && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
           event.preventDefault();
           navigation.navigate(route, item.params, { query: item.query });
         }

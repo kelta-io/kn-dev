@@ -9,7 +9,7 @@ import { useParams } from 'react-router';
 import type { UiSlotRow } from '../boot/loads.ts';
 import { Loading } from '../pages/status.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
-import { parseTarget, resolveBindings } from '../router/targets.ts';
+import { parseTarget, resolveBindings, targetKey } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 
 type SlotProps = Readonly<Record<string, unknown>>;
@@ -71,7 +71,7 @@ function SlotTarget({
   }
   const Item = target.kind === 'component' ? components[target.ref] : undefined;
   if (target.kind !== 'component' || Item === undefined) {
-    return <SlotPlaceholder componentKey={target.ref} />;
+    return <SlotPlaceholder componentKey={targetKey(target)} />;
   }
   return <Item {...(resolveBindings(target.params, pathParams) as SlotProps)} />;
 }
@@ -118,7 +118,7 @@ function slotAction(
 ): RecordSlotAction {
   const target = parseTarget(row.target);
   if (target.kind !== 'component' || target.ref !== 'kn.action-button') {
-    return { key: row.name, label: placeholder(target.ref) };
+    return { key: row.name, label: placeholder(targetKey(target)) };
   }
   const props = resolveBindings(target.params, pathParams) as SlotProps;
   return {

@@ -10,14 +10,16 @@
 // place; every other route is unaffected.
 import { type BlocksContextValue, BlocksProvider, type RecordAction, useBlocks } from '@kn/blocks';
 import { type ComponentType, type ReactNode, useCallback, useEffect, useState } from 'react';
-import { Navigate, type RouteObject, useParams } from 'react-router';
+import { Navigate, type RouteObject, useLocation, useParams } from 'react-router';
 import type { ExposeKind } from '../boot/bundles.ts';
 import type { UiRouteRow } from '../boot/loads.ts';
 import { BareChromeFrame } from '../chrome/parts.tsx';
 import { BundleUnavailable, Loading, NotFound, UnknownComponent } from '../pages/status.tsx';
 import { useShell } from '../shell/context.tsx';
+import { useManifestRecheck } from './manifest.ts';
 import type { RouteHandle } from './navigation.ts';
 import type { PageProps } from './params.ts';
+import { isRebuilt } from './rebuild.ts';
 import { mayOpen, type RouteTable } from './table.ts';
 import { parseTarget, type RouteTarget, resolveBindings, VIEW_PAGE, type ViewTargetProps } from './targets.ts';
 
@@ -81,7 +83,8 @@ function strings(value: unknown, out: string[] = []): string[] {
  */
 export function bundleKeysOf(row: UiRouteRow, bundles: BundleKeys): string[] {
   const target = parseTarget(row.target);
-  const candidates = [row.chrome ?? '', target.ref, ...(target.kind === 'component' ? strings(target.params) : [])];
+  const ref = target.kind === 'external' ? '' : target.ref;
+  const candidates = [row.chrome ?? '', ref, ...(target.kind === 'component' ? strings(target.params) : [])];
   return [...new Set(candidates.filter((key) => key !== '' && bundles.kindOf(key) !== undefined))];
 }
 
@@ -244,10 +247,45 @@ function RedirectPage({ row, to }: { readonly row: UiRouteRow; readonly to: stri
     return <NotFound />;
   }
   const path = routes.path(to, pathParams);
+  // Absent from the caller's table: never name a route the caller may not know (spec p2/33 R31).
   if (path === null) {
-    return <UnknownComponent componentKey={to} route={row.name} />;
+    return <NotFound />;
   }
   return <Navigate replace to={path} />;
+}
+
+/** `external`: leaves the app in place of this history entry (spec p2/33 R14). */
+function ExternalPage({ row, url }: { readonly row: UiRouteRow; readonly url: string }): ReactNode {
+  const { permissions, navigation } = useShell();
+  const open = mayOpen(row, permissions.systemPermissions);
+  useEffect(() => {
+    if (open) {
+      navigation.replace(url);
+    }
+  }, [open, navigation, url]);
+  return open ? <Loading /> : <NotFound />;
+}
+
+/**
+ * The `*` route: one re-read of the manifest first, since a route saved a moment ago may be behind
+ * a missed event (spec p2/33 R27). A table that just changed is already current.
+ */
+function UnmatchedPage(): ReactNode {
+  const recheck = useManifestRecheck();
+  const location = useLocation();
+  const [settled, setSettled] = useState<string | null>(null);
+  const current = recheck === null || isRebuilt(location.state);
+  useEffect(() => {
+    if (current) {
+      return undefined;
+    }
+    let live = true;
+    void recheck().then(() => live && setSettled(location.key));
+    return () => {
+      live = false;
+    };
+  }, [current, recheck, location.key]);
+  return current || settled === location.key ? <NotFound /> : <Loading />;
 }
 
 /** A `view` target is the page `shell.view` with the view's name: one path to the gate (spec p2/29). */
@@ -267,6 +305,9 @@ function rowRoute(row: UiRouteRow, registry: PageRegistry, bundles: BundleKeys):
   const target = pageTarget(row, bundles);
   if (target.kind === 'redirect') {
     return { id: row.name, handle, ...where, element: <RedirectPage row={row} to={target.ref} /> };
+  }
+  if (target.kind === 'external') {
+    return { id: row.name, handle, ...where, element: <ExternalPage row={row} url={target.url} /> };
   }
   const bundled = target.kind === 'component' && bundles.kindOf(target.ref) === 'page';
   const load =
@@ -327,7 +368,7 @@ export function buildRoutes(table: RouteTable, options: BuildOptions): RouteObje
     children.set(chrome, group);
   }
   const notFound: RouteHandle = { notFound: true };
-  children.get('app')?.push({ id: '#not-found', path: '*', handle: notFound, element: <NotFound /> });
+  children.get('app')?.push({ id: '#not-found', path: '*', handle: notFound, element: <UnmatchedPage /> });
   const layout = (chrome: string): ReactNode =>
     chrome === 'app' || chrome === 'none' ? (
       options.layouts[chrome]

@@ -6,6 +6,7 @@ import { recordKeys } from '@kn/sdk/react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, useContext, useEffect, useMemo } from 'react';
 import {
+  type ManifestSink,
   RealtimeClient,
   type RealtimeSink,
   type RecordChanged,
@@ -203,6 +204,8 @@ export interface RealtimeProviderProps {
   readonly enabled: boolean;
   readonly token: TokenSource;
   readonly tokenChanges: TokenChanges;
+  /** The route manifest's watcher: it keeps the socket open for `manifest.changed` (spec p2/33). */
+  readonly manifest?: ManifestSink;
   readonly createSocket?: SocketFactory;
   readonly timers?: Pick<InvalidatorDeps, 'setTimeout' | 'clearTimeout'>;
   readonly random?: () => number;
@@ -222,6 +225,7 @@ export function RealtimeProvider({
   enabled,
   token,
   tokenChanges,
+  manifest,
   createSocket = browserSocket,
   timers = browserTimers,
   random = Math.random,
@@ -235,8 +239,19 @@ export function RealtimeProvider({
       return undefined;
     }
     const sink = new Invalidator({ queryClient, slug, ...timers });
-    const client = new RealtimeClient({ url, createSocket, token, sink, random, ...timers });
+    const client = new RealtimeClient({
+      url,
+      createSocket,
+      token,
+      sink,
+      random,
+      ...timers,
+      ...(manifest === undefined ? {} : { manifest }),
+    });
     registry.attach(client);
+    if (manifest !== undefined) {
+      client.start();
+    }
     const stopWatching = tokenChanges(() => client.tokenChanged());
     return () => {
       stopWatching();
@@ -244,7 +259,7 @@ export function RealtimeProvider({
       client.stop();
       sink.cancel();
     };
-  }, [enabled, registry, queryClient, slug, url, createSocket, token, tokenChanges, timers, random]);
+  }, [enabled, registry, queryClient, slug, url, createSocket, token, tokenChanges, manifest, timers, random]);
 
   return (
     <RealtimeContext.Provider value={registry}>

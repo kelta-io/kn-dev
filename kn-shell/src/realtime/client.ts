@@ -95,6 +95,14 @@ export interface RealtimeSink {
   collectionDropped(collection: string): void;
 }
 
+/** What the route manifest's watcher hears from the socket (spec p2/33 R26, R27). */
+export interface ManifestSink {
+  /** A `manifest.changed` frame, a resync or a reconnect: the table may be behind. */
+  stale(): void;
+  /** The socket came up, or went down with no other to take over. */
+  connection(open: boolean): void;
+}
+
 export interface RealtimeClientDeps {
   readonly url: string;
   readonly createSocket: SocketFactory;
@@ -105,6 +113,8 @@ export interface RealtimeClientDeps {
   readonly random: () => number;
   /** A fresh watch id (default `crypto.randomUUID`). */
   readonly uuid?: () => string;
+  /** Given, the socket stays open with nothing subscribed: the frame reaches every socket (R26). */
+  readonly manifest?: ManifestSink;
 }
 
 interface Connection {
@@ -145,6 +155,13 @@ export class RealtimeClient {
   private stopped = false;
 
   constructor(private readonly deps: RealtimeClientDeps) {}
+
+  /** Opens the socket a `manifest` sink keeps; without one, a holder opens it. */
+  start(): void {
+    if (this.current === null && this.timer === null && !this.reauthenticating) {
+      this.connect();
+    }
+  }
 
   /** The collections the client subscribes to now (held and not dropped). */
   collections(): string[] {
@@ -226,6 +243,8 @@ export class RealtimeClient {
       if (socket !== null) {
         this.next = { socket, pending: new Set(), resync: false, opened: false };
       }
+    } else if (this.deps.manifest !== undefined) {
+      this.start();
     }
     this.closeWatches(() => true, { kind: 'lost', cause: 'token' });
   }
@@ -238,9 +257,9 @@ export class RealtimeClient {
     this.closeWatches(() => true, { kind: 'lost', cause: 'disconnect' });
   }
 
-  /** Nothing holds the socket open: no collection and no view watch. */
+  /** Nothing holds the socket open: no manifest sink, no collection and no view watch. */
   private idle(): boolean {
-    return this.held.size === 0 && this.watches.size === 0;
+    return this.deps.manifest === undefined && this.held.size === 0 && this.watches.size === 0;
   }
 
   /** The socket a new watch may use: the swap candidate first, never one a token change passed. */
@@ -344,6 +363,12 @@ export class RealtimeClient {
       this.subscribe(connection, collection);
     }
     this.bindWatches(connection);
+    if (connection === this.current) {
+      this.deps.manifest?.connection(true);
+      if (connection.resync) {
+        this.deps.manifest?.stale();
+      }
+    }
     this.promoteIfReady();
   }
 
@@ -369,6 +394,11 @@ export class RealtimeClient {
     const value = parseObject(event.data);
     if (value !== null && typeof value.type === 'string' && value.type.startsWith('view.')) {
       this.receivedView(connection, value);
+      return;
+    }
+    if (value !== null && value.type === 'manifest.changed') {
+      // During a swap both sockets deliver: the watcher's reads are single-flight.
+      this.deps.manifest?.stale();
       return;
     }
     const message = value === null ? null : typed(value);
@@ -412,6 +442,7 @@ export class RealtimeClient {
           this.deps.sink.collectionStale(collection);
         }
         this.closeWatches((watch) => watch.connection === connection, { kind: 'lost', cause: 'gap' });
+        this.deps.manifest?.stale();
         return;
       }
       default:
@@ -524,9 +555,11 @@ export class RealtimeClient {
           }
         }
         this.bindWatches(candidate);
+        this.deps.manifest?.stale();
       }
       return;
     }
+    this.deps.manifest?.connection(false);
     if (this.stopped || this.idle() || event.code === CLOSE_NORMAL) {
       return;
     }

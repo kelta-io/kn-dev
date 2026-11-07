@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { type UIMatch, useLocation, useMatches } from 'react-router';
 import { useShell } from '../shell/context.tsx';
 import type { RouteHandle } from './navigation.ts';
+import { isRebuilt } from './rebuild.ts';
 
 /** The page's title: the deepest route row's `title` (else its name), or the not-found title. */
 export function routeTitle(matches: readonly UIMatch[], t: Translate): string {
@@ -68,15 +69,17 @@ export function useRouteEffects(): string {
   // A page is its path and query: a change of the hash alone (a skip link) moves nothing.
   const page = `${location.pathname}${location.search}`;
   const lastPage = useRef<string | null>(null);
+  // A rebuild that moved the URL is not a navigation: the mounted page keeps focus (spec p2/33 R29).
+  const rebuilt = isRebuilt(location.state);
   useEffect(() => {
     document.title = t('shell.documentTitle', { page: title, workspace: workspace.name });
     const previous = lastPage.current;
     lastPage.current = page;
-    if (previous === null || previous === page) {
+    if (previous === null || previous === page || rebuilt) {
       return undefined;
     }
     setAnnouncement(title);
     return focusHeadingWhenReady(document);
-  }, [page, title, t, workspace.name]);
+  }, [page, title, t, workspace.name, rebuilt]);
   return announcement;
 }

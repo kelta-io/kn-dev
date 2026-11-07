@@ -68,10 +68,10 @@ function compiledSchema(schema) {
   );
 }
 
-/** The contract of every `bundle: setup` entry, by key. */
+/** The contract of every block of the setup bundle, by key: an entry a view can place. */
 export function blockContracts(catalog) {
   return catalog.records
-    .filter((entry) => entry.bundle === 'setup')
+    .filter((entry) => entry.bundle === 'setup' && entry.placements.includes('view'))
     .map((entry) => ({
       key: entry.key,
       version: entry.version,
@@ -132,7 +132,7 @@ export function merge(list, problems = [], exposes = readJson(join(root, 'mfe/se
       icon: null,
       ...descriptor,
       // `bundle` is generated, never written in a descriptor (component.v1).
-      ...(exposes[descriptor.key]?.kind === 'block' ? { bundle: 'setup' } : {}),
+      ...(exposes[descriptor.key] === undefined ? {} : { bundle: 'setup' }),
     }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return { collection: 'components', records };

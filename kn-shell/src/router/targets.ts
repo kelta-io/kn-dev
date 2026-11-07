@@ -1,11 +1,13 @@
 // A route row's `target` (JSON Schema `ui-route-target.v1`, spec p1/11 → Router → Targets) and
 // its `{"$route": "<param>"}` bindings. A `view` target (spec p2/29) renders the page `shell.view`
-// with `name` from `ref` and its literal `params`. `external` still renders the placeholder.
+// with `name` from `ref` and its literal `params`. An `external` target (spec p2/33 R13, R14)
+// leaves the app; a URL that is not safe is `unsupported`, so it shows the placeholder.
 
 export type RouteTarget =
   | { readonly kind: 'component'; readonly ref: string; readonly params: Readonly<Record<string, unknown>> }
   | { readonly kind: 'redirect'; readonly ref: string }
   | { readonly kind: 'view'; readonly ref: string; readonly params: Readonly<Record<string, string | boolean>> }
+  | { readonly kind: 'external'; readonly url: string; readonly newTab: boolean }
   /** Anything else: the placeholder names `ref` (or the kind) and the route. */
   | { readonly kind: 'unsupported'; readonly ref: string };
 
@@ -42,6 +44,28 @@ function literals(value: unknown): Readonly<Record<string, string | boolean>> {
   );
 }
 
+/** The URL schemes a route may leave the app by (spec p2/33 R4). */
+const EXTERNAL_SCHEMES: ReadonlySet<string> = new Set(['http:', 'https:', 'mailto:', 'tel:']);
+
+/**
+ * `true` for an absolute URL of an allowed scheme, without userinfo: core's rule (R13), checked
+ * again since a manifest row may have bypassed it. `//host` has no base, so it does not parse, and
+ * `https:host` parses but names no authority.
+ */
+export function isSafeExternalUrl(value: string): boolean {
+  if (value.length > 2048 || !URL.canParse(value)) {
+    return false;
+  }
+  const url = new URL(value);
+  const hierarchical = url.protocol === 'http:' || url.protocol === 'https:';
+  return (
+    EXTERNAL_SCHEMES.has(url.protocol) &&
+    url.username === '' &&
+    url.password === '' &&
+    (!hierarchical || /^https?:\/\//i.test(value))
+  );
+}
+
 export function parseTarget(value: unknown): RouteTarget {
   if (!isObject(value)) {
     return { kind: 'unsupported', ref: '' };
@@ -56,7 +80,15 @@ export function parseTarget(value: unknown): RouteTarget {
   if (value.kind === 'view' && ref !== '') {
     return { kind: 'view', ref, params: literals(value.params) };
   }
+  if (value.kind === 'external' && typeof value.url === 'string' && isSafeExternalUrl(value.url)) {
+    return { kind: 'external', url: value.url, newTab: value.newTab !== false };
+  }
   return { kind: 'unsupported', ref: ref !== '' ? ref : typeof value.kind === 'string' ? value.kind : '' };
+}
+
+/** What a placeholder names: the target's `ref`, or the kind of a target without one. */
+export function targetKey(target: RouteTarget): string {
+  return target.kind === 'external' ? target.kind : target.ref;
 }
 
 /** `{"$route": "<name>"}`: exactly one key, a string. */
