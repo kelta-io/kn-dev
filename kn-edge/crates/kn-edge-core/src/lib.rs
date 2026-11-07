@@ -52,6 +52,7 @@ pub mod credential;
 pub mod errors;
 pub mod forward;
 pub mod framing;
+pub mod guest;
 pub mod headers;
 pub mod health;
 pub mod jwks;

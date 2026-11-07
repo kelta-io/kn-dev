@@ -41,6 +41,7 @@ use crate::clients::{CallError, CoreApi, CoreClient, IdentityClient, KeySource};
 use crate::cors::{self, CorsOutcome};
 use crate::credential::Offered;
 use crate::errors::{EdgeError, answers_json_api, is_api_target, render};
+use crate::guest::{self, Budget, GuestDebit, GuestLedger, GuestSlot, GuestSlots, LedgerAnswer};
 use crate::headers::{self, DEFAULT_PROFILE};
 use crate::jwks::Jwks;
 use crate::jwt::{self, Expected, Refusal};
@@ -57,6 +58,7 @@ use crate::settings::{
     REVOCATION_MAX_STALE, UPSTREAM_IDLE_TIMEOUT, Values, WRITE_IDLE_TIMEOUT,
 };
 use crate::tenant::{TENANTS, TenantDoc, Tenants};
+use crate::tenant_policies::GuestGate;
 use crate::trace::ClientTrace;
 use crate::upgrade::{self, UpgradeRefusal};
 use crate::usage::ApiCalls;
@@ -242,6 +244,9 @@ pub struct ForwardPlan {
     pub close: bool,
     meta_path: String,
     json_api: bool,
+    /// A guest request's in-flight slot: the adapter keeps the plan for the whole request, so it
+    /// is freed when the request ends.
+    _guest_slot: Option<Arc<GuestSlot>>,
 }
 
 impl fmt::Debug for ForwardPlan {
@@ -400,6 +405,8 @@ pub struct EdgeOptions {
     pub core: Arc<dyn CoreApi>,
     /// kn-identity's key set.
     pub keys: Arc<dyn KeySource>,
+    /// The guest budgets' ledger ([`guest::NoLedger`] until spec 18 lands one).
+    pub guest_ledger: Arc<dyn GuestLedger>,
 }
 
 struct Inner {
@@ -419,6 +426,8 @@ struct Inner {
     api_calls: ApiCalls,
     reporter: Reporter,
     revocations: Revocations,
+    guest_ledger: Arc<dyn GuestLedger>,
+    guest_slots: GuestSlots,
 }
 
 /// What a denial records of the request, beyond the route check's answer.
@@ -500,6 +509,8 @@ impl Edge {
                 principals: Principals::new(options.core),
                 jwks: Jwks::new(options.keys),
                 revocations: Revocations::new(),
+                guest_ledger: options.guest_ledger,
+                guest_slots: GuestSlots::default(),
                 issuer: options.issuer,
                 public_scheme: options.public_scheme,
                 proxy_protocol: options.proxy_protocol,
@@ -563,6 +574,7 @@ impl Edge {
                 config.internal_token.clone(),
                 timeout,
             )),
+            guest_ledger: Arc::new(guest::NoLedger),
         })
     }
 
@@ -633,6 +645,11 @@ impl Edge {
     /// The PAT cache and the last-used window (kn-dev spec p2/01).
     pub fn pats(&self) -> &Pats {
         &self.inner.pats
+    }
+
+    /// The in-flight guest requests (kn-dev spec p2/25).
+    pub fn guest_slots(&self) -> &GuestSlots {
+        &self.inner.guest_slots
     }
 
     /// The API calls forwarded since the last usage report (kn-dev spec p2/06).
@@ -1081,6 +1098,16 @@ impl Edge {
                 Err(error) => return self.refuse(&answer, &error),
             }
         };
+        // A `guest` route with no credential: guest admission, then the budgets (kn-dev spec
+        // p2/25). A sent credential was checked above, as on a `required` route.
+        let guest_slot = if route.auth == Auth::Guest && verified.is_none() && !upstream_preflight {
+            match self.admit_guest(route, tenant.as_ref(), &values, method).await {
+                Ok(slot) => Some(Arc::new(slot)),
+                Err(error) => return self.refuse(&answer, &error),
+            }
+        } else {
+            None
+        };
 
         // 13. The edge-local handler, or forward.
         let service = match route.target {
@@ -1156,8 +1183,10 @@ impl Edge {
         if answer.draining {
             response.set.insert(CONNECTION, HeaderValue::from_static("close"));
         }
+        // A guest request spends the guest budget, never the tenant's (kn-dev spec p2/25, C23).
         if let Some((_, doc)) = &tenant
             && is_api_target(&head.target)
+            && guest_slot.is_none()
         {
             self.inner.api_calls.record(doc.id, Timestamp::now());
         }
@@ -1181,7 +1210,58 @@ impl Edge {
             close: answer.draining,
             meta_path: answer.meta_path,
             json_api: answer.json_api,
+            _guest_slot: guest_slot,
         }))
+    }
+
+    /// Guest admission on a `guest` route with no credential (kn-dev spec p2/25 → Edge admission,
+    /// Budget): the snapshot's gate, then the budgets, so a tenant with no guests pays no ledger
+    /// call. The answer holds the request's in-flight slot.
+    async fn admit_guest(
+        &self,
+        route: &Route,
+        tenant: Option<&(String, TenantDoc)>,
+        values: &Values,
+        method: Method,
+    ) -> Result<GuestSlot, EdgeError> {
+        let id = tenant.map(|(_, doc)| doc.id);
+        let no_credential = || {
+            metrics().auth_refused("missing");
+            audit::auth_refused("missing", &route.id, id);
+            EdgeError::MissingAuthorization
+        };
+        // The route validator requires `tenant: true`.
+        let Some(id) = id else {
+            return Err(no_credential());
+        };
+        match self.inner.tenant_policies.guest_gate(&self.inner.policies, route, id) {
+            GuestGate::Admit => {}
+            GuestGate::Refuse => return Err(no_credential()),
+            GuestGate::Closed => return Err(EdgeError::ServiceUnavailable { retry_after: Some(1) }),
+        }
+        let (calls_per_day, records_per_day) = match (
+            guest::budget(values, guest::CALLS_PER_DAY),
+            guest::budget(values, guest::RECORDS_PER_DAY),
+        ) {
+            (Budget::Off, _) | (_, Budget::Off) => return Err(no_credential()),
+            (Budget::Limit(calls), Budget::Limit(records)) => (calls, records),
+            _ => return Err(EdgeError::RateLimitUnavailable),
+        };
+        let cap = guest::max_concurrent(values);
+        let Some(slot) = self.inner.guest_slots.acquire(id, cap) else {
+            return Err(EdgeError::RateLimitExceeded);
+        };
+        let debit = GuestDebit {
+            tenant: id,
+            calls_per_day,
+            records_per_day,
+            create: method == Method::Post,
+        };
+        match self.inner.guest_ledger.debit(debit).await {
+            LedgerAnswer::Debited => Ok(slot),
+            LedgerAnswer::Spent => Err(EdgeError::RateLimitExceeded),
+            LedgerAnswer::Unavailable => Err(EdgeError::RateLimitUnavailable),
+        }
     }
 
     /// The tenant's values; `None` when its settings layer cannot be read (`503`).
@@ -1196,7 +1276,8 @@ impl Edge {
         }
     }
 
-    /// Steps 10–12 on an `optional` or `required` route. `Some` when a credential was verified.
+    /// Steps 10–12 on an `optional`, `required` or `guest` route. `Some` when a credential was
+    /// verified.
     ///
     /// On a `ws` route the access token comes from exactly one source: `Authorization: Bearer`
     /// or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (kn-dev spec p2/02 E2); a PAT is
@@ -1230,7 +1311,8 @@ impl Edge {
             (None, None) => {
                 return match route.auth {
                     Auth::Required => Err(refused("missing", EdgeError::MissingAuthorization)),
-                    Auth::Optional | Auth::Public => Ok(None),
+                    // `Edge::admit_guest` decides a `guest` route with no credential.
+                    Auth::Optional | Auth::Public | Auth::Guest => Ok(None),
                 };
             }
             (None, Some(value)) => {

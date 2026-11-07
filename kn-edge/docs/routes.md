@@ -47,7 +47,7 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
 | `path` | Literal segments, `*` (one segment), a final `**` (any rest, none included); `/` alone matches only the empty rest. |
 | `methods` | Absent: `GET HEAD POST PUT PATCH DELETE OPTIONS`. `TRACE` and `CONNECT` are never routed. |
 | `target` | `{"service": "kn-core" \| "kn-identity" \| "kn-shell"}` or `{"handler": "robots" \| "not-found"}`. |
-| `auth` | `public` (no credential read), `optional` (a credential is checked when sent), `required`. |
+| `auth` | `public` (no credential read), `optional` (a credential is checked when sent), `required`, `guest` (a sent credential is checked as on `required`; none goes through [guest admission](operations.md#guest-admission)). Only core's `tenant: true` routes can be `guest`, never `admin`-tagged, `issuer` or `ws` ones. |
 | `permission` | The system permission the principal needs (Cedar). Not allowed on `public`. |
 | `tags` | Inputs to the route policies (Phase 1: `admin`). |
 | `kind` | `http`, `sse` or `ws` (a WebSocket handshake, then a tunnel: below). A `ws` route has `methods` exactly `["GET"]`, a `service` target, `auth` `required` and `cors` `edge`. |
@@ -109,6 +109,8 @@ not ready. The shared validator refuses a table when:
 - a `public` route names a `permission`, or a `forwardCredentials` route is not `public`;
 - a `ws` route lists methods other than exactly `GET`, has a handler target, `auth` other than
   `required`, or `cors` `upstream`;
+- a `guest` route is not `tenant: true`, is tagged `admin`, is on the `issuer` base, or belongs to
+  a package other than core's;
 - a route under `/{slug}/api/<segment>` targets a service other than kn-core, and `<segment>`
   is not listed for it in kn-protocol `public-api/api-prefixes.yaml`.
 

@@ -24,6 +24,7 @@ paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2
 | `upgrade`, `credential`, `forward` | `ws` routes: step 7a's WebSocket upgrade check (`400` before the credential); the credential from `Authorization` or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (`Offered`, never in `Debug`); the forwarded handshake (`Upgrade`/`Connection` set again, the protocols without the bearer entry, no `Sec-WebSocket-Extensions`) | kn-dev p2/02 E2–E10; [`docs/routes.md`](docs/routes.md) → `ws` routes |
 | `usage` | API-call usage (kn-dev spec p2/06): each forwarded `/{slug}/api/**` request counts for its tenant and UTC day; the `quota usage` task reports the counts in batches to `POST /internal/quota-usage`; [`docs/operations.md`](docs/operations.md) → Quota usage | kn-dev p2/06 → Usage |
 | `pat` | step 10 for a personal access token (kn-dev spec p2/01): shape, the `pat.<sha256>` marker first, the `(tenantId, sha256)` cache over `GET /internal/pats/{tenantId}/{sha256}` (`404` cached briefly, a failed call `503` and never cached), expiry, the batched last-used reports (`POST /internal/pats/last-used`); [`docs/operations.md`](docs/operations.md) → Personal access tokens | kn-dev p2/01 → Edge |
+| `guest` | guest admission's budgets (kn-dev spec p2/25): the strict `quota.guest-*` reads, the per-tenant in-flight slots, and `GuestLedger`, spec 18's seam (`NoLedger` until 18 lands); [`docs/operations.md`](docs/operations.md) → Guest admission | kn-dev p2/25 → Budget |
 | `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc` or `pat`; `Policies::check_as`) | Principal; Route check |
 | `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc` or `pat`; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` route also `cexp`/`cjti`, the token's `exp`/`jti`); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
@@ -246,7 +247,7 @@ Upstream resolution reads `edge.upstream.dns-ttl-seconds` per connection; zero b
 answers. The settings client's timeout follows `edge.internal-call.timeout-ms` through a weak
 live platform view. NATS drain receives only the remaining process shutdown budget. Route
 validation reads `kn_routes::ApiPrefixes::contract()`, shared with migrate and reserved names.
-The SDK dependency is one exact unreleased commit while Phase 2 tags/releases are held.
+The SDK dependency is one tag, for every crate.
 
 ## P2/14 principal binding prerequisite
 
@@ -294,14 +295,27 @@ P2/14 tenant-policy catch-up: only actual HTTP503 policy responses retry inside 
 The target remains invalidated; ordinary requests never fetch policies. Other statuses, parse
 errors, timeout exhaustion and genuine follower loss retain fail-closed recovery.
 
-The P2/17 dependency cohort uses Rust SDK source `0cbcce171056d22e8191ca1e7db140fbf94fe2b6`
-(merged SDK41). Keep one SDK SourceID throughout Edge and its eventual composed consumers.
+Keep one SDK SourceID throughout Edge and its composed consumers (kn-sdk-rust v0.19.0 at P2/25).
 This source update does not establish Identity/Core17 runtime acceptance; the earlier
 SDK486678 Edge68a1088 artifact remains a distinct qualified source for the repair cohort.
 
+## P2/25 guest admission
+
+`Auth::Guest` with an `Authorization` header is `required`, whatever the header holds. With none,
+`Edge::admit_guest` runs after step 12: `TenantPolicies::guest_gate` (the closed-snapshot answer,
+`guest.enabled`, the route check as the fixed `User` `guest`), then the budgets, then the forward
+with today's `tid`-only assertion. `guest_gate` never waits and never calls core: do not route it
+through `settled` or `confirm_behind`, since anonymous callers could then hold connections open
+and drive `authz-head`. `Entry::guest_last_known` survives closures, so `503` and `401` stay
+apart. The document's `guest` is optional until a later release; core sends it only after this
+edge is deployed. `core.api` stays `required` until spec 18's ledger exists, so this branch is
+dormant. Spec 18 implements `guest::GuestLedger` and replaces `guest::NoLedger` in
+`Edge::from_config`; a finite budget answers `503` until then. `RATE_LIMIT_EXCEEDED` and
+`RATE_LIMIT_UNAVAILABLE` are spec 18's codes; kn-protocol `errors.yaml` gains them with 18.
+
 ## P2/11 security audit log
 
-The SDK dependency is one exact merged commit, for `kn-audit` and the verifier's `cip`. The edge's
+The edge's
 part is the `cip` claim and the `access.denied` reporter; core's `POST /internal/audit-events`
 stores what it sends (kn-core vendors this package's `edge.audit.*` settings). kn-audit's builder
 validates each event, and `audit::tests::details_schema_matches_catalog` holds the edge to the

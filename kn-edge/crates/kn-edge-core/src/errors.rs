@@ -92,6 +92,12 @@ pub enum EdgeError {
         /// `Retry-After`, in seconds.
         retry_after: Option<u32>,
     },
+    /// `429 RATE_LIMIT_EXCEEDED` with `Retry-After: 1`: a spent guest budget, or the guest
+    /// concurrency cap (kn-dev spec p2/25, spec 18's answer).
+    RateLimitExceeded,
+    /// `503 RATE_LIMIT_UNAVAILABLE` with `Retry-After: 1`: a guest budget is unknown, or no
+    /// ledger could debit it (kn-dev spec p2/25, spec 18's answer).
+    RateLimitUnavailable,
     /// `504`: an upstream timeout.
     UpstreamTimeout,
 }
@@ -123,7 +129,8 @@ impl EdgeError {
             EdgeError::UriTooLong(_) => StatusCode::URI_TOO_LONG,
             EdgeError::HeadersTooLarge(_) => StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
             EdgeError::UpstreamUnavailable => StatusCode::BAD_GATEWAY,
-            EdgeError::ServiceUnavailable { .. } => StatusCode::SERVICE_UNAVAILABLE,
+            EdgeError::RateLimitExceeded => StatusCode::TOO_MANY_REQUESTS,
+            EdgeError::ServiceUnavailable { .. } | EdgeError::RateLimitUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             EdgeError::UpstreamTimeout => StatusCode::GATEWAY_TIMEOUT,
         }
     }
@@ -152,6 +159,8 @@ impl EdgeError {
             EdgeError::HeadersTooLarge(_) => "REQUEST_HEADERS_TOO_LARGE",
             EdgeError::UpstreamUnavailable => "UPSTREAM_UNAVAILABLE",
             EdgeError::ServiceUnavailable { .. } => "SERVICE_UNAVAILABLE",
+            EdgeError::RateLimitExceeded => "RATE_LIMIT_EXCEEDED",
+            EdgeError::RateLimitUnavailable => "RATE_LIMIT_UNAVAILABLE",
             EdgeError::UpstreamTimeout => "UPSTREAM_TIMEOUT",
         }
     }
@@ -182,9 +191,10 @@ impl EdgeError {
             EdgeError::PayloadTooLarge(limit) => format!("The request body is larger than {limit} bytes"),
             EdgeError::UriTooLong(limit) => format!("The request target is longer than {limit} bytes"),
             EdgeError::HeadersTooLarge(limit) => format!("The request headers are larger than {limit} bytes"),
-            EdgeError::UpstreamUnavailable | EdgeError::ServiceUnavailable { .. } => {
+            EdgeError::UpstreamUnavailable | EdgeError::ServiceUnavailable { .. } | EdgeError::RateLimitUnavailable => {
                 "The service is unavailable".into()
             }
+            EdgeError::RateLimitExceeded => "Too many requests".into(),
             EdgeError::UpstreamTimeout => "The service did not answer in time".into(),
         }
     }
@@ -296,6 +306,9 @@ pub fn render(error: &EdgeError, request_id: &str, path: &str, json_api: bool) -
     } = error
     {
         headers.insert(RETRY_AFTER, HeaderValue::from(*seconds));
+    }
+    if matches!(error, EdgeError::RateLimitExceeded | EdgeError::RateLimitUnavailable) {
+        headers.insert(RETRY_AFTER, HeaderValue::from(1));
     }
     Reply {
         status,
@@ -418,6 +431,8 @@ mod tests {
             EdgeError::UpstreamUnavailable,
             EdgeError::UNAVAILABLE,
             EdgeError::ServiceUnavailable { retry_after: Some(1) },
+            EdgeError::RateLimitExceeded,
+            EdgeError::RateLimitUnavailable,
             EdgeError::UpstreamTimeout,
         ];
         let accepts = [None, Some("application/json"), Some("*/*"), Some(JSON_API)];

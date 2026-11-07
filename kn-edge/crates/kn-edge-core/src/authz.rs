@@ -102,15 +102,29 @@ fn string_set<'a>(items: impl IntoIterator<Item = &'a String>) -> RestrictedExpr
 
 /// The attributes of the `User` entity.
 pub fn user_attributes(principal: &Principal) -> HashMap<String, RestrictedExpression> {
+    subject_attributes(
+        &principal.system_permissions,
+        &principal.user_type,
+        principal.platform_admin,
+    )
+}
+
+/// The attributes of a `User` entity with these facts: a principal's, or a guest's, which has no
+/// principal (kn-dev spec p2/25).
+pub(crate) fn subject_attributes(
+    permissions: &[String],
+    user_type: &str,
+    platform_admin: bool,
+) -> HashMap<String, RestrictedExpression> {
     HashMap::from([
-        ("permissions".to_owned(), string_set(&principal.system_permissions)),
+        ("permissions".to_owned(), string_set(permissions)),
         (
             "userType".to_owned(),
-            RestrictedExpression::new_string(principal.user_type.clone()),
+            RestrictedExpression::new_string(user_type.to_owned()),
         ),
         (
             "platformAdmin".to_owned(),
-            RestrictedExpression::new_bool(principal.platform_admin),
+            RestrictedExpression::new_bool(platform_admin),
         ),
     ])
 }

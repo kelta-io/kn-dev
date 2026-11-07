@@ -17,6 +17,7 @@ use crate::audit;
 use crate::authz::{self, Policies};
 use crate::clients::{CallError, CoreApi};
 use crate::errors::EdgeError;
+use crate::guest;
 use crate::principal::Principal;
 
 /// The durable authorization invalidation resource.
@@ -58,6 +59,33 @@ pub struct TenantPolicyDoc {
     pub policies: String,
     /// Tenant/profile entities, without credentials or record values.
     pub entities: Value,
+    /// The tenant's guest admission fact (kn-dev spec p2/25). Absent means disabled: the edge
+    /// deploys first, so a document without it must load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<GuestDoc>,
+}
+
+/// `guest` of a [`TenantPolicyDoc`]: the grant fact only. No setting reaches this document; the
+/// budgets are read per request ([`crate::guest`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GuestDoc {
+    /// The built-in `Guest` profile holds a positive read or create grant on a data collection.
+    pub enabled: bool,
+    /// The tenant's built-in `Guest` profile.
+    pub profile_id: Uuid,
+}
+
+/// The route check's answer to a request with no credential on a `guest` route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuestGate {
+    /// Both policy sets allow: the budgets come next.
+    Admit,
+    /// `401`, the edge's `Missing Authorization header`: no guests, no last-known guests, or a
+    /// deny.
+    Refuse,
+    /// `503`, `Retry-After: 1`, at once: this tenant had guests and nothing can decide now.
+    Closed,
 }
 
 fn refused(message: impl std::fmt::Display) -> CallError {
@@ -78,6 +106,8 @@ struct Compiled {
     policies: PolicySet,
     tenant_entity: Entity,
     profiles: BTreeMap<Uuid, Profile>,
+    /// The `Guest` profile, when guests are enabled.
+    guest: Option<Uuid>,
 }
 
 impl Compiled {
@@ -173,6 +203,10 @@ impl Compiled {
                 _ => return Err(refused("unexpected or foreign tenant policy entity")),
             }
         }
+        let guest = doc.guest.filter(|guest| guest.enabled).map(|guest| guest.profile_id);
+        if guest.is_some_and(|profile| !profiles.contains_key(&profile)) {
+            return Err(refused("guest profile missing from tenant policy entities"));
+        }
         Ok(Self {
             tenant: expected,
             generation: doc.generation,
@@ -180,6 +214,7 @@ impl Compiled {
             policies,
             tenant_entity: tenant_entity.ok_or_else(|| refused("missing bound tenant entity"))?,
             profiles,
+            guest,
         })
     }
 
@@ -196,7 +231,37 @@ impl Compiled {
         if principal.platform_admin {
             current.system_permissions.push("MANAGE_TENANTS".into());
         }
-        let mut attributes = authz::user_attributes(&current);
+        let attributes = authz::user_attributes(&current);
+        self.bind(
+            &principal.user_id.to_string(),
+            attributes,
+            (profile_id, profile),
+            route,
+            amr,
+        )
+    }
+
+    /// A guest's route request: the fixed `User` entity id, which is never a UUID and so matches
+    /// no user, and the `Guest` profile's permissions (kn-dev spec p2/25 → Edge admission).
+    fn guest_request(&self, profile_id: Uuid, route: &Route) -> Result<(Request, Entities), CallError> {
+        let profile = self
+            .profiles
+            .get(&profile_id)
+            .ok_or_else(|| refused("guest profile missing from current snapshot"))?;
+        let permissions: Vec<String> = profile.permissions.iter().cloned().collect();
+        let attributes = authz::subject_attributes(&permissions, guest::USER_TYPE, false);
+        self.bind(guest::ENTITY_ID, attributes, (profile_id, profile), route, guest::AMR)
+    }
+
+    /// The bound entities and request of one `User` entity on `route`.
+    fn bind(
+        &self,
+        user_id: &str,
+        mut attributes: std::collections::HashMap<String, RestrictedExpression>,
+        (profile_id, profile): (Uuid, &Profile),
+        route: &Route,
+        amr: &str,
+    ) -> Result<(Request, Entities), CallError> {
         attributes.insert(
             "tenant".into(),
             RestrictedExpression::new_entity_uid(authz::uid("Tenant", &self.tenant.to_string()).map_err(refused)?),
@@ -205,7 +270,7 @@ impl Compiled {
             "profile".into(),
             RestrictedExpression::new_entity_uid(authz::uid("Profile", &profile_id.to_string()).map_err(refused)?),
         );
-        let user_uid = authz::uid("User", &principal.user_id.to_string()).map_err(refused)?;
+        let user_uid = authz::uid("User", user_id).map_err(refused)?;
         let route_uid = authz::uid("Route", &route.id).map_err(refused)?;
         let user = Entity::new(user_uid.clone(), attributes, Default::default()).map_err(refused)?;
         let resource =
@@ -233,6 +298,10 @@ struct Entry {
     epoch: u64,
     usable: bool,
     compiled: Option<Compiled>,
+    /// `guest.enabled` of the last published document. It survives every closure, so a closed
+    /// tenant that had guests answers `503` and one that had none keeps its `401` (kn-dev spec
+    /// p2/25).
+    guest_last_known: Option<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -454,6 +523,7 @@ impl TenantPolicies {
         {
             return false;
         }
+        entry.guest_last_known = Some(compiled.guest.is_some());
         entry.compiled = Some(compiled);
         entry.usable = true;
         drop(state);
@@ -794,6 +864,62 @@ impl TenantPolicies {
         )
     }
 
+    /// Guest admission's snapshot steps, for a request with no credential on a `guest` route
+    /// (kn-dev spec p2/25 → Edge admission, steps 1–3). It never waits and never calls core: an
+    /// unauthenticated flood must hold no connection open and drive no `authz-head` call, and a
+    /// grant that has not arrived yet refuses, the safe direction.
+    pub fn guest_gate(&self, platform: &Policies, route: &Route, tenant: Uuid) -> GuestGate {
+        let connected = self.connected();
+        let Ok(state) = self.state.read() else {
+            return GuestGate::Refuse;
+        };
+        let entry = state.tenants.get(&tenant);
+        let closed = if entry.and_then(|entry| entry.guest_last_known) == Some(true) {
+            GuestGate::Closed
+        } else {
+            GuestGate::Refuse
+        };
+        let Some((entry, compiled)) = entry.and_then(|entry| Some((entry, entry.compiled.as_ref()?))) else {
+            return closed;
+        };
+        if !connected
+            || !state.ready
+            || state.platform_reloading
+            || !entry.usable
+            || compiled.generation < entry.minimum
+        {
+            return closed;
+        }
+        let Some(profile) = compiled.guest else {
+            return GuestGate::Refuse;
+        };
+        if !compiled
+            .profiles
+            .get(&profile)
+            .is_some_and(|profile| profile.permissions.contains("API_ACCESS"))
+        {
+            return GuestGate::Refuse;
+        }
+        let Ok((request, entities)) = compiled.guest_request(profile, route) else {
+            audit::authz_error(&route.id, "guest request binding refused");
+            return GuestGate::Refuse;
+        };
+        let Some(platform_verdict) = platform.with_set(|set| authz::evaluate_request(set, &request, &entities)) else {
+            return GuestGate::Closed;
+        };
+        let decided = authz::verdict_result(route, platform_verdict, || platform.fingerprint()).and_then(|()| {
+            authz::verdict_result(
+                route,
+                authz::evaluate_request(&compiled.policies, &request, &entities),
+                || format!("tenant:{}", compiled.input_hash),
+            )
+        });
+        match decided {
+            Ok(()) => GuestGate::Admit,
+            Err(_) => GuestGate::Refuse,
+        }
+    }
+
     /// Diagnostic generation/fingerprint; it cannot authorize or expose a policy handle.
     pub fn version(&self, tenant: Uuid) -> Option<(u64, String)> {
         let state = self.state.read().ok()?;
@@ -871,6 +997,7 @@ pub(crate) fn test_document(
         schema: kn_routes::policies::SCHEMA_TEXT.into(),
         policies,
         entities: Value::Array(entities),
+        guest: None,
     }
 }
 

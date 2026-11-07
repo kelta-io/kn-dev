@@ -222,6 +222,40 @@ count for the current UTC day. A refused request does not count.
   counts its calls in `kn_edge_quota_usage_dropped_total`. The number is advisory: it feeds the
   usage the settings API shows.
 
+## Guest admission
+
+A request with no `Authorization` header on a `guest` route (kn-dev spec p2/25). No route is
+`guest` until spec 18's budgets exist: kn-core's `core.api` row stays `required`, and that row is
+the switch. A request with the header is checked as on a `required` route; a bad credential is
+`401`, never a guest.
+
+In this order, the first that answers ends the request:
+
+| Step | Check | Answer |
+|---|---|---|
+| 1 | The tenant's snapshot or the platform set is closed for any reason, a lost transport included | last known `guest.enabled` true: `503 SERVICE_UNAVAILABLE`, `Retry-After: 1`, at once. Otherwise `401` |
+| 2 | The document's `guest.enabled` is false or absent | `401` |
+| 3 | The route check as `User::"guest"`, `userType` `GUEST`, `amr` `none`, the `Guest` profile's permissions; platform and tenant sets both allow | a deny or a Cedar error is `401` |
+| 4 | `quota.guest-api-calls-per-day`, `quota.guest-records-per-day` | either `null`: `401`. Either unknown (a key not in the registry, a value outside its schema): `503 RATE_LIMIT_UNAVAILABLE`, `Retry-After: 1` |
+| 5 | `quota.guest-max-concurrent` (default 4), in flight per tenant in this process | at the cap: `429 RATE_LIMIT_EXCEEDED`, `Retry-After: 1` |
+| 6 | One ledger debit | spent: `429`; unavailable: `503 RATE_LIMIT_UNAVAILABLE` |
+| 7 | Forward with the `tid`-only assertion. Core decides | |
+
+Every `401` is the edge's `Missing Authorization header`. Steps 1–3 read memory only: no refresh
+wait and no `authz-head` call, so a guest grant can take the settle budget to appear, and `401` is
+the safe direction. A tenant whose settings layer cannot be read answers `503` before any of
+this, as on every route.
+
+**Until spec 18 lands there is no ledger.** `Edge::from_config` wires `guest::NoLedger`, so a
+tenant with a grant and finite budgets answers `503` at step 6: no guest is admitted without a
+debit. The edge reads the `quota.` prefix from core's layers for these keys; kn-core owns the
+definitions, and all three are protected. A guest request does not count toward
+`quota.api-calls-per-day`.
+
+The route policy `guest-not-admin` forbids `admin`-tagged routes to a guest, a second line behind
+the route validator. The refusals count under `kn_edge_auth_refused_total{reason=missing}`, as a
+missing header does on a `required` route.
+
 ## Audit reports
 
 The edge records a signed-in caller its route check denies as `access.denied` in the tenant's

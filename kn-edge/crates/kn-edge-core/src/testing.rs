@@ -29,8 +29,8 @@ use kn_config::Secret;
 use kn_db::TenantId;
 use kn_routes::Route;
 use kn_settings::{
-    LayerSource, Layers, PlatformValue, Registry, Scope, Settings, SettingsError, TenantLayer, TenantSnapshot,
-    TenantValue, View,
+    Definition, LayerSource, Layers, PlatformValue, Registry, Scope, Settings, SettingsError, TenantLayer,
+    TenantSnapshot, TenantValue, View,
 };
 use serde_json::{Value, json};
 use tracing::instrument::WithSubscriber as _;
@@ -40,6 +40,7 @@ use crate::audit::reporter::{AuditReport, ReportError};
 use crate::authz::PolicyDoc;
 use crate::bootstrap::{IssuerBase, ProxyProtocol, PublicScheme, UpstreamUrl, Upstreams};
 use crate::clients::{CallError, CoreApi, KeySource};
+use crate::guest::{self, GuestDebit, GuestLedger, LedgerAnswer};
 use crate::pat::{LastUsed, PatDoc};
 use crate::pipeline::{Edge, EdgeOptions, RequestHead};
 use crate::principal::Principal;
@@ -943,12 +944,36 @@ impl KeySource for FakeKeys {
 /// A settings source of the edge's compiled definitions with values tests set.
 #[derive(Default)]
 pub struct FakeLayers {
+    definitions: Mutex<Vec<Definition>>,
     platform: Mutex<Vec<(String, Value)>>,
     tenants: Mutex<HashMap<Uuid, Vec<(String, Value)>>>,
     fail: AtomicBool,
 }
 
 impl FakeLayers {
+    /// Adds kn-core's three guest budget definitions to the served registry.
+    pub fn define_guest_budgets(&self) {
+        let record = |key: &str, schema: Value, default: Value| {
+            json!({"key": key, "label": key, "category": "quota", "schema": schema, "default": default,
+                "allowedScopes": ["platform", "tenant"], "exposure": "admin", "protected": true,
+                "owner": "core"})
+        };
+        let daily = json!({"type": ["integer", "null"], "minimum": 0});
+        let records = [
+            record(guest::CALLS_PER_DAY, daily.clone(), Value::Null),
+            record(guest::RECORDS_PER_DAY, daily, Value::Null),
+            record(
+                guest::MAX_CONCURRENT,
+                json!({"type": "integer", "minimum": 0}),
+                json!(4),
+            ),
+        ];
+        self.definitions
+            .lock()
+            .unwrap()
+            .extend(records.map(|record| serde_json::from_value::<Definition>(record).unwrap()));
+    }
+
     pub fn set_platform_value(&self, key: &str, value: Value) {
         let mut platform = self.platform.lock().unwrap();
         platform.retain(|(k, _)| k != key);
@@ -978,7 +1003,10 @@ impl FakeLayers {
 impl LayerSource for FakeLayers {
     fn platform(&self) -> BoxFuture<'_, Result<Layers, SettingsError>> {
         let answer = self.down().map(|()| Layers {
-            definitions: settings::definitions(),
+            definitions: settings::definitions()
+                .into_iter()
+                .chain(self.definitions.lock().unwrap().iter().cloned())
+                .collect(),
             tiers: Vec::new(),
             values: self
                 .platform
@@ -1019,6 +1047,40 @@ impl LayerSource for FakeLayers {
     }
 }
 
+/// A guest ledger that answers what it is told (default [`LedgerAnswer::Debited`]) and records
+/// every debit.
+pub struct FakeLedger {
+    answer: Mutex<LedgerAnswer>,
+    debits: Mutex<Vec<GuestDebit>>,
+}
+
+impl Default for FakeLedger {
+    fn default() -> Self {
+        Self {
+            answer: Mutex::new(LedgerAnswer::Debited),
+            debits: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl FakeLedger {
+    pub fn answer(&self, answer: LedgerAnswer) {
+        *self.answer.lock().unwrap() = answer;
+    }
+
+    pub fn debits(&self) -> Vec<GuestDebit> {
+        self.debits.lock().unwrap().clone()
+    }
+}
+
+impl GuestLedger for FakeLedger {
+    fn debit(&self, debit: GuestDebit) -> BoxFuture<'_, LedgerAnswer> {
+        self.debits.lock().unwrap().push(debit);
+        let answer = *self.answer.lock().unwrap();
+        async move { answer }.boxed()
+    }
+}
+
 /// Builds an [`Edge`] over fakes: tenant `acme` (`ACTIVE`), one user with `API_ACCESS`, the
 /// Phase 1 route table, the seeded policies, an issuer at `https://auth.example.test` and every
 /// upstream address.
@@ -1026,6 +1088,7 @@ pub struct EdgeBuilder {
     pub core: Arc<FakeCore>,
     pub keys: Arc<FakeKeys>,
     pub layers: Arc<FakeLayers>,
+    pub ledger: Arc<FakeLedger>,
     pub issuer: TestIssuer,
     pub tenant: Uuid,
     pub user: Uuid,
@@ -1045,6 +1108,7 @@ impl EdgeBuilder {
         Self {
             keys: Arc::new(FakeKeys::new(issuer.jwks())),
             layers: Arc::new(FakeLayers::default()),
+            ledger: Arc::new(FakeLedger::default()),
             core,
             issuer,
             tenant,
@@ -1110,6 +1174,7 @@ impl EdgeBuilder {
             settings: Settings::new(self.layers.clone(), settings::fallback_registry()),
             core: self.core.clone(),
             keys: self.keys.clone(),
+            guest_ledger: self.ledger.clone(),
         }
     }
 
