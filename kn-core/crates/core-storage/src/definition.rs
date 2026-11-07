@@ -9,8 +9,8 @@
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
 use core_model::{
-    Collection, CollectionSpec, FieldSpec, Kind, OwnerScope, OwnerSpec, ReferenceSpec, SystemCollectionRegistry,
-    Tenancy,
+    Collection, CollectionSpec, FieldSpec, Kind, OwnerScope, OwnerSpec, ReferenceSpec, RuleEvent, RuleSeverity,
+    SystemCollectionRegistry, Tenancy, ValidationRule,
 };
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
@@ -157,6 +157,9 @@ pub struct UserCollection {
     pub owner_scope: Option<String>,
     /// `ownerScopeReads`; absent is true.
     pub owner_scope_reads: Option<bool>,
+    /// Its active validation rules, in name order (spec p2/26), read with the definition, so a
+    /// rule write's version bump makes a stale pod retry (spec p1/08 C21).
+    pub rules: Vec<ValidationRule>,
 }
 
 impl UserCollection {
@@ -215,6 +218,8 @@ impl UserCollection {
             .zip(self.unique_constraints.iter().cloned())
             .map(|(columns, fields)| core_model::UniqueKey { fields, columns })
             .collect();
+        collection.rules = self.rules.clone();
+        collection.definition_stamp = Some((self.id, self.version));
         Ok(collection)
     }
 
@@ -318,6 +323,51 @@ const COLLECTION_FIELDS: &str = field_select!(
     "FROM field f WHERE f.tenant_id = $1 AND f.collection_id = $2 ORDER BY f.field_order NULLS LAST, f.name"
 );
 
+/// The columns of a `validation_rule` row, in [`rule`]'s order.
+macro_rules! rule_select {
+    ($from:literal) => {
+        concat!(
+            "SELECT collection_id, name, error_condition_formula, error_message, error_field, evaluate_on, severity, \
+                enforce_on_client ",
+            $from
+        )
+    };
+}
+
+const RULES: &str = rule_select!("FROM validation_rule WHERE tenant_id = $1 AND active ORDER BY collection_id, name");
+
+const COLLECTION_RULES: &str =
+    rule_select!("FROM validation_rule WHERE tenant_id = $1 AND collection_id = $2 AND active ORDER BY name");
+
+/// Every rule of collection `$2`, active or not: what a field change must keep valid.
+const STORED_RULES: &str =
+    rule_select!("FROM validation_rule WHERE tenant_id = $1 AND collection_id = $2 ORDER BY name");
+
+fn rule(row: &PgRow) -> Result<(Uuid, ValidationRule), DbError> {
+    let evaluate_on: String = row.try_get(5)?;
+    let severity: String = row.try_get(6)?;
+    let rule = ValidationRule {
+        name: row.try_get(1)?,
+        expression: row.try_get(2)?,
+        message: row.try_get(3)?,
+        field: row.try_get(4)?,
+        evaluate_on: RuleEvent::parse(&evaluate_on),
+        severity: RuleSeverity::parse(&severity),
+        enforce_on_client: row.try_get(7)?,
+    };
+    Ok((row.try_get(0)?, rule))
+}
+
+/// Every validation rule of collection `id`, active or not, in name order.
+pub async fn stored_rules(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Vec<ValidationRule>, DbError> {
+    let rows = sqlx::query(STORED_RULES)
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await?;
+    rows.iter().map(|r| rule(r).map(|(_, rule)| rule)).collect()
+}
+
 /// A JSON column read as text: `NULL`, or the object it holds.
 fn object(text: Option<String>, name: &str) -> Result<Option<Map<String, Value>>, DbError> {
     match json(text, name)? {
@@ -385,7 +435,12 @@ fn unique_constraints(text: Option<String>) -> Result<Vec<Vec<String>>, DbError>
     }
 }
 
-fn collection(row: CollectionRow, fields: Vec<UserField>, types: &[FieldTypeEntry]) -> Result<UserCollection, DbError> {
+fn collection(
+    row: CollectionRow,
+    fields: Vec<UserField>,
+    types: &[FieldTypeEntry],
+    rules: Vec<ValidationRule>,
+) -> Result<UserCollection, DbError> {
     let (id, name, active, version, display_name, display_field_id, constraints, owner_field, owner_scope, reads) = row;
     let display_field = display_field_id.and_then(|d| fields.iter().find(|f| f.id == d).map(|f| f.name.clone()));
     let field_types = types
@@ -406,6 +461,7 @@ fn collection(row: CollectionRow, fields: Vec<UserField>, types: &[FieldTypeEntr
         owner_field,
         owner_scope,
         owner_scope_reads: reads,
+        rules,
     })
 }
 
@@ -444,10 +500,16 @@ pub async fn load_all(tx: &mut TenantTx<'_>) -> Result<Vec<UserCollection>, DbEr
         by_collection.entry(collection_id).or_default().push(field);
     }
     let types = tenant_field_types(tx).await?;
+    let mut rules_of: std::collections::BTreeMap<Uuid, Vec<ValidationRule>> = Default::default();
+    for row in sqlx::query(RULES).bind(tenant).fetch_all(tx.conn()).await?.iter() {
+        let (collection_id, rule) = rule(row)?;
+        rules_of.entry(collection_id).or_default().push(rule);
+    }
     rows.into_iter()
         .map(|row| {
             let fields = by_collection.remove(&row.0).unwrap_or_default();
-            collection(row, fields, &types)
+            let rules = rules_of.remove(&row.0).unwrap_or_default();
+            collection(row, fields, &types, rules)
         })
         .collect()
 }
@@ -480,7 +542,15 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
     } else {
         Vec::new()
     };
-    collection(row, fields, &types)
+    let rules = sqlx::query(COLLECTION_RULES)
+        .bind(tx.tenant().as_uuid())
+        .bind(row.0)
+        .fetch_all(tx.conn())
+        .await?
+        .iter()
+        .map(|r| rule(r).map(|(_, rule)| rule))
+        .collect::<Result<Vec<_>, _>>()?;
+    collection(row, fields, &types, rules)
 }
 
 /// The user collection named `name`, read in `tx` (spec p1/08 C21: a registry miss and a stale

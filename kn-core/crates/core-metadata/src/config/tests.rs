@@ -35,7 +35,8 @@ fn phase1_types() {
             "ui-routes",
             "ui-setup-categories",
             "ui-slot-assignments",
-            "ui-views"
+            "ui-views",
+            "validation-rules"
         ]
     );
     let fields = types.get("fields").unwrap();

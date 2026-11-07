@@ -95,6 +95,10 @@ fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Result<UserFiel
         },
     })
 }
+fn flag_active(record: &Record) -> bool {
+    record.get("active").and_then(Value::as_bool) != Some(false)
+}
+
 impl NormalizeHook for Rules {
     fn normalize(
         &self,
@@ -141,9 +145,11 @@ impl ValidatorHook for Rules {
             let Some(mut user) = definition::load_one(tenant_tx(tx)?, parent).await? else {
                 return Ok(Vec::new());
             };
+            let stored_rules = definition::stored_rules(tenant_tx(tx)?, parent).await?;
             if parsed.is_none()
                 && !user.fields.iter().any(|field| field.attributes.formula.is_some())
                 && text(after, "fieldType") != Some("FORMULA")
+                && stored_rules.is_empty()
             {
                 return Ok(Vec::new());
             }
@@ -158,19 +164,32 @@ impl ValidatorHook for Rules {
             // Validate the actual prospective active graph first: deactivating a computed
             // source must not leave an active dependant referring to an absent field.
             let checked = CollectionFormulas::compile_user(&user, context.registry, options.limits).and_then(|plan| {
+                // Spec p2/26 C4: the change must leave every rule of the collection valid.
+                let diagnostics = crate::rules::broken(&plan, &stored_rules, options.limits);
+                if !diagnostics.is_empty() {
+                    return Ok(Err(diagnostics));
+                }
                 if check_inactive {
                     // Also validate an inactive formula's submitted source without changing
                     // the persisted active graph or making any other inactive source visible.
                     if let Some(field) = user.fields.iter_mut().find(|field| field.id == edited) {
                         field.active = true;
                     }
-                    CollectionFormulas::compile_user(&user, context.registry, options.limits)
+                    CollectionFormulas::compile_user(&user, context.registry, options.limits).map(Ok)
                 } else {
-                    Ok(plan)
+                    Ok(Ok(plan))
                 }
             });
             match checked {
-                Ok(_) => Ok(Vec::new()),
+                Ok(Ok(_)) => Ok(Vec::new()),
+                Ok(Err(diagnostics)) => {
+                    let attribute = if flag_active(after) { "fieldType" } else { "active" };
+                    Ok(vec![crate::rules::invalid(
+                        attribute,
+                        "The change breaks a validation rule of the collection",
+                        &diagnostics,
+                    )])
+                }
                 Err(problems) => Ok(vec![invalid(
                     problems.into_iter().map(|problem| problem.diagnostic).collect(),
                 )]),
@@ -182,6 +201,8 @@ impl ValidatorHook for Rules {
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         // Every write of a field compiles the collection's prospective definition: its fields and
         // their formulas, whose diagnostics reach the caller. An update does so from the merged row.
+        // Stored rules are checked too, but the answer carries only `rules::broken`'s fixed
+        // diagnostics, no rule text, so a field writer needs no READ on `validation-rules`.
         let mut reads: Vec<StoredRead> = [Trigger::AnyCreate, Trigger::AnyUpdate]
             .iter()
             .flat_map(|trigger| {

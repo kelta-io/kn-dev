@@ -126,10 +126,6 @@ mod tests {
     use super::*;
     use crate::testing::registry_with;
 
-    const RULES: &str = r#"{"name": "validation-rules", "displayName": "Validation Rules", "table": "validation_rule",
-        "naturalKey": ["collectionId", "name"],
-        "fields": [{"name": "collectionId", "type": "MASTER_DETAIL", "reference": {"collection": "collections"}},
-                   {"name": "name", "type": "STRING"}]}"#;
     const VALUES: &str = r#"{"name": "picklist-values", "displayName": "Picklist Values", "table": "picklist_value",
         "naturalKey": ["source", "value"],
         "fields": [{"name": "source", "type": "STRING"}, {"name": "value", "type": "STRING"}]}"#;
@@ -147,7 +143,6 @@ mod tests {
     fn formats_match_reference() {
         let registry = registry_with(
             &[
-                ("collections/validation-rules.json", RULES),
                 ("collections/picklist-values.json", VALUES),
                 ("collections/unique-constraints.json", UNIQUES),
                 ("collections/menu-items.json", MENU_ITEMS),

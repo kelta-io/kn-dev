@@ -10774,6 +10774,117 @@
       ]
     },
     {
+      "description": "Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
+      "displayField": "name",
+      "displayName": "Validation rules",
+      "fields": [
+        {
+          "description": "The user collection the rule belongs to. Immutable.",
+          "name": "collectionId",
+          "reference": {
+            "collection": "collections",
+            "inverseName": "validationRules",
+            "relationshipName": "Validation Rules"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "Unique in the collection.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive rule is skipped everywhere.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "A boolean formula that is true when the record is invalid.",
+          "name": "errorConditionFormula",
+          "required": true,
+          "type": "TEXT",
+          "widget": "formula.boolean"
+        },
+        {
+          "description": "Served as written, with no interpolation.",
+          "name": "errorMessage",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "The active, served field the failure points at. Blank points at the record.",
+          "name": "errorField",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "default": "CREATE_AND_UPDATE",
+          "description": "Which writes run the rule.",
+          "enum": [
+            "CREATE",
+            "UPDATE",
+            "CREATE_AND_UPDATE"
+          ],
+          "name": "evaluateOn",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "default": "ERROR",
+          "description": "ERROR refuses the write. WARNING reports the rule and stores the record.",
+          "enum": [
+            "ERROR",
+            "WARNING"
+          ],
+          "name": "severity",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "default": false,
+          "description": "The rule reaches forms through the collection definition.",
+          "name": "enforceOnClient",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "collectionId"
+      ],
+      "name": "validation-rules",
+      "naturalKey": [
+        "collectionId",
+        "name"
+      ],
+      "naturalKeySeparator": ":",
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "table": "validation_rule",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
       "apply": "seed",
       "records": [
         {
@@ -11547,6 +11658,22 @@
             "minLength": 1,
             "type": "string",
             "x-kn-check": "time-zone"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "metadata",
+          "default": 100,
+          "description": "How many validation rules one collection can hold. Every write runs every active rule of its collection.",
+          "exposure": "admin",
+          "key": "metadata.validation-rules.max-per-collection",
+          "label": "Validation rules per collection",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         {

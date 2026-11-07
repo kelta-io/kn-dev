@@ -971,7 +971,12 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         .pointer("/links/self")
         .and_then(Value::as_str)
         .and_then(|l| HeaderValue::from_str(l).ok());
-    let mut response = ctx.document(status, &json!({ "data": data }));
+    let mut document = json!({ "data": data });
+    // Spec p2/26 C1: the true `WARNING` rules of a stored write.
+    if !written.warnings.is_empty() {
+        document["meta"] = json!({ "validationWarnings": written.warnings });
+    }
+    let mut response = ctx.document(status, &document);
     if let Some(tag) = tag {
         response.headers_mut().insert(header::ETAG, tag);
     }
@@ -1475,7 +1480,12 @@ async fn explain<G: Gate>(
     failure: Failure,
 ) -> Failure {
     match failure {
-        Failure::Api(error) if error.status() == StatusCode::BAD_REQUEST && resolved.definition.is_some() => {
+        Failure::Api(error)
+            if matches!(
+                error.status(),
+                StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY
+            ) && resolved.definition.is_some() =>
+        {
             match state.engine.check_definition(tx, resolved).await {
                 Err(EngineError::StaleDefinition(_)) => Failure::Stale,
                 _ => Failure::Api(error),

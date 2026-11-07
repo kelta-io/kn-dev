@@ -136,6 +136,7 @@ mod tests {
             "ui_setup_category",
             "ui_slot_assignment",
             "ui_view",
+            "validation_rule",
         ]
         .iter()
         .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
@@ -254,6 +255,7 @@ mod tests {
             "ui_setup_category",
             "ui_slot_assignment",
             "ui_view",
+            "validation_rule",
         ];
         let expected: Vec<(String, String)> = tables
             .iter()

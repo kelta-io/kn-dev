@@ -279,8 +279,15 @@ fn dispatcher_on(
         }
     });
     // Spec p1/07 Q17: the user-collection registry follows `collections` and `fields`; spec
-    // p2/05: and `field-types`, whose tenant rows its collections resolve against.
-    for name in [COLLECTIONS, FIELDS, FIELD_TYPES, "global-picklists"] {
+    // p2/05: and `field-types`, whose tenant rows its collections resolve against; spec p2/26:
+    // and `validation-rules`, part of a collection's definition.
+    for name in [
+        COLLECTIONS,
+        FIELDS,
+        FIELD_TYPES,
+        "global-picklists",
+        core_model::VALIDATION_RULES,
+    ] {
         let collections = collections.clone();
         dispatcher = dispatcher.on(name, move |delivery| {
             let collections = collections.clone();

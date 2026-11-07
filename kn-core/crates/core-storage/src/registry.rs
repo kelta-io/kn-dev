@@ -2,13 +2,15 @@
 //! slice p1/08 serves records of. The startup load reads every tenant (one [`TenantTx`] each);
 //! afterwards only a config delivery changes it (rule 3): a `collections` event re-reads that
 //! collection, a `fields` event re-reads its parent collection, a `field-types` event re-reads
-//! the tenant (its collections resolve against its own field types, spec p2/05), `reloaded`
-//! re-reads everything.
+//! the tenant (its collections resolve against its own field types, spec p2/05), a
+//! `validation-rules` event re-reads its parent collection (spec p2/26), `reloaded` re-reads
+//! everything.
 //! A tenant created later has none until its first event.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
+use core_model::VALIDATION_RULES;
 use core_model::kernel::{COLLECTIONS, FIELD_TYPES, FIELDS};
 use futures::future::BoxFuture;
 use kn_db::{Db, DbError, TenantId, TenantScope};
@@ -169,7 +171,8 @@ impl UserCollections {
         };
         let collection = match delivery.collection() {
             Some(COLLECTIONS) => Some(changed.record_id),
-            Some(FIELDS) => changed.parents.get("collectionId").copied(),
+            // Spec p2/26: a rule belongs to its collection's definition.
+            Some(FIELDS) | Some(VALIDATION_RULES) => changed.parents.get("collectionId").copied(),
             Some(FIELD_TYPES) | Some("global-picklists") => None,
             _ => return Ok(()),
         };

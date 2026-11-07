@@ -32,6 +32,7 @@ pub mod pipeline;
 pub mod provenance;
 pub mod quota;
 pub mod resource;
+pub mod rules;
 pub mod schema;
 pub mod store;
 pub mod unique_constraints;

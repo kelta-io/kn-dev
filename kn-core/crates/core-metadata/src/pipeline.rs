@@ -14,6 +14,8 @@
 //!    defaults, R14).
 //! 7. Validate (R8–R16).
 //! 8. Validator hooks (R11, C21).
+//!    8a. Validation rules (spec p2/26): the final merged record against the collection's rules
+//!    ([`crate::rules`]); every actor but `Actor::Platform`, and not a cascade's lookup clear.
 //!    8b. Quota (spec p2/06): a `count` quota on the collection refuses a write that would pass
 //!    the tenant's limit ([`crate::quota`]); every actor but `Actor::Platform`.
 //! 9. Stamp (C25, C27).
@@ -46,7 +48,7 @@ use crate::actor::{Actor, PlatformWriter, UserAuthorization};
 use crate::admission::{self, Admissions, CreateScope, Write};
 use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
-use crate::hooks::{Access, EffectHook, HookContext, Hooks};
+use crate::hooks::{Access, EffectHook, HookContext, Hooks, RuleWarning};
 use crate::messages::render;
 use crate::personal;
 use crate::quota::{self, QuotaRules};
@@ -77,6 +79,8 @@ pub struct Request<'a> {
     /// The request's client, for the audit event of this write (spec p2/11); `None` for work with
     /// no request.
     pub client: Option<&'a kn_audit::Client>,
+    /// Stage 8a does not run: the platform keeping integrity, not an edit (spec p2/26 C6).
+    skips_rules: bool,
 }
 
 impl<'a> Request<'a> {
@@ -102,6 +106,7 @@ impl<'a> Request<'a> {
             admissions: Some(admissions),
             correlation_id,
             client,
+            skips_rules: false,
         }
     }
 
@@ -116,6 +121,7 @@ impl<'a> Request<'a> {
             admissions: None,
             correlation_id,
             client,
+            skips_rules: false,
         }
     }
 
@@ -132,6 +138,7 @@ impl<'a> Request<'a> {
             admissions: None,
             correlation_id,
             client,
+            skips_rules: false,
         }
     }
 
@@ -140,6 +147,16 @@ impl<'a> Request<'a> {
     pub fn under(self, admissions: &'a Admissions) -> Self {
         Self {
             admissions: Some(admissions),
+            ..self
+        }
+    }
+
+    /// The same request for a write that keeps integrity and is no edit: the delete cascade's
+    /// lookup clear, which the reference does in an `ON DELETE SET NULL` (spec p2/26 C6).
+    #[must_use]
+    pub fn keeping_integrity(self) -> Self {
+        Self {
+            skips_rules: true,
             ..self
         }
     }
@@ -158,6 +175,7 @@ impl<'a> Request<'a> {
             admissions: Some(&OPEN),
             correlation_id,
             client,
+            skips_rules: false,
         }
     }
 }
@@ -198,6 +216,8 @@ pub struct Written {
     pub pending: Vec<PendingReceipt>,
     /// Whether a tracked attribute changed (always on create and delete).
     pub changed: bool,
+    /// The `WARNING` rules that were true (spec p2/26 C1).
+    pub warnings: Vec<RuleWarning>,
 }
 
 impl Written {
@@ -411,6 +431,38 @@ impl Pipeline {
         self
     }
 
+    /// Stage 8a (spec p2/26): the rules of `collection` over the final merged record. A warning
+    /// names a field only if the caller may see it.
+    async fn rules(
+        &self,
+        tx: &Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: Option<&Record>,
+        body: &Record,
+    ) -> Result<Vec<RuleWarning>, WriteError> {
+        if collection.rules.is_empty() || request.skips_rules || matches!(request.actor, Actor::Platform(_)) {
+            return Ok(Vec::new());
+        }
+        let mut after = before.cloned().unwrap_or_default();
+        after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let mut warnings = Vec::new();
+        for (_, hook) in self.hooks.every_rules() {
+            let context = self.context(collection, request);
+            warnings.extend(hook.check(context, tx.tenant(), before.is_none(), &after).await?);
+        }
+        for warning in &mut warnings {
+            if warning
+                .field
+                .as_ref()
+                .is_some_and(|f| request.hides(collection.name(), f))
+            {
+                warning.field = None;
+            }
+        }
+        Ok(warnings)
+    }
+
     /// Stage 8b (spec p2/06 → Enforcement: the quota stage): every actor but a platform writer.
     async fn quota(
         &self,
@@ -594,7 +646,7 @@ impl Pipeline {
     /// caller may not write, which would answer from that field, is the uniform `403`.
     fn redacted(&self, request: &Request<'_>, collection: &Collection, write: Write, error: WriteError) -> WriteError {
         let error = Self::without_hidden_dependants(request, error);
-        let WriteError::Validation(errors) = &error else {
+        let (WriteError::Validation(errors) | WriteError::Rule(errors)) = &error else {
             return error;
         };
         let entry = request
@@ -904,6 +956,11 @@ impl Pipeline {
         self.check(tx, request, collection, &body, Mode::Create, None)
             .await
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        // 8a.
+        let warnings = self
+            .rules(tx, request, collection, None, &body)
+            .await
+            .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
         // 8b.
         self.quota(tx, request, collection, None, &body).await?;
         // 9.
@@ -967,6 +1024,7 @@ impl Pipeline {
                 version,
                 pending,
                 changed: true,
+                warnings,
             }
         })
     }
@@ -1018,6 +1076,11 @@ impl Pipeline {
         self.check(tx, request, collection, &body, Mode::Update, Some(&before))
             .await
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 8a.
+        let warnings = self
+            .rules(tx, request, collection, Some(&before), &body)
+            .await
+            .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         // 8b.
         self.quota(tx, request, collection, Some(&before), &body).await?;
         // 9.
@@ -1048,6 +1111,7 @@ impl Pipeline {
                 version: None,
                 pending: effects,
                 changed: false,
+                warnings,
             });
         }
         let written: Vec<String> = body.keys().cloned().collect();
@@ -1072,6 +1136,7 @@ impl Pipeline {
             version,
             pending,
             changed: true,
+            warnings,
         })
     }
 
@@ -1147,6 +1212,7 @@ impl Pipeline {
             version,
             pending: prepared,
             changed: true,
+            warnings: Vec::new(),
         })
     }
 
@@ -1175,6 +1241,7 @@ impl Pipeline {
                 version: None,
                 pending: Vec::new(),
                 changed: false,
+                warnings: Vec::new(),
             });
         }
         self.update(tx, request, collection, id, body).await

@@ -87,7 +87,7 @@ impl AccessHook for DdlLockFirst {
                 return Ok(());
             }
             if matches!(access, Access::Create)
-                && context.collection.name() == FIELDS
+                && matches!(context.collection.name(), FIELDS | core_model::VALIDATION_RULES)
                 && let Some(parent) = body.and_then(|b| uuid(b, "collectionId"))
             {
                 let collections = context
@@ -121,7 +121,9 @@ pub fn bind(builder: HooksBuilder, config: Config) -> HooksBuilder {
     crate::field_types::FieldTypeRules::bind(crate::owner_rules::bind(crate::picklists::bind(builder)))
         .access(COLLECTIONS, DDL_LOCK_FIRST, first.clone())
         .access(FIELDS, DDL_LOCK_FIRST, first.clone())
-        .access("global-picklists", DDL_LOCK_FIRST, first)
+        .access("global-picklists", DDL_LOCK_FIRST, first.clone())
+        // Spec p2/26: a rule's save reads the definition, and the limit counts under this lock.
+        .access(core_model::VALIDATION_RULES, DDL_LOCK_FIRST, first)
         .normalize(COLLECTIONS, NAME, collections.clone())
         .validator(COLLECTIONS, NAME, collections.clone())
         .effect(COLLECTIONS, NAME, collections.clone())

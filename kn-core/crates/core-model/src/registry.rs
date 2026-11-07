@@ -13,6 +13,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, Relationship, StorageConfig, StorageType, ValidationRules};
 use kn_config::Live;
 use serde_json::{Map, Value};
+use uuid::Uuid;
 
 use crate::kernel::{self, FIELD_TYPES};
 use crate::package::{Package, RecordFile};
@@ -255,6 +256,94 @@ pub struct Collection {
     /// collection's from the kernel and the package; the query engine adds a user collection's
     /// from the tenant's user-collection registry when it resolves one.
     pub to_many: Vec<ToMany>,
+    /// A user collection's active validation rules, in name order (spec p2/26).
+    pub rules: Vec<ValidationRule>,
+    /// The `collection` row and the definition version a user collection was resolved from: what
+    /// its compiled rules are held under (spec p2/26). `None` for a system collection.
+    pub definition_stamp: Option<(Uuid, i32)>,
+}
+
+/// The writes a validation rule runs on (spec p2/26).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleEvent {
+    /// Creates only.
+    Create,
+    /// Updates only.
+    Update,
+    /// Both.
+    CreateAndUpdate,
+}
+
+impl RuleEvent {
+    /// The stored `evaluateOn` value; anything else is the default, both.
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "CREATE" => Self::Create,
+            "UPDATE" => Self::Update,
+            _ => Self::CreateAndUpdate,
+        }
+    }
+
+    /// The stored `evaluateOn` value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Create => "CREATE",
+            Self::Update => "UPDATE",
+            Self::CreateAndUpdate => "CREATE_AND_UPDATE",
+        }
+    }
+
+    /// Whether a create (`true`) or an update (`false`) runs the rule.
+    pub fn runs_on(self, create: bool) -> bool {
+        match self {
+            Self::Create => create,
+            Self::Update => !create,
+            Self::CreateAndUpdate => true,
+        }
+    }
+}
+
+/// What a true validation rule does (spec p2/26).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleSeverity {
+    /// Refuses the write.
+    Error,
+    /// Reports and stores.
+    Warning,
+}
+
+impl RuleSeverity {
+    /// The stored `severity` value; anything else is the default, `ERROR`.
+    pub fn parse(value: &str) -> Self {
+        if value == "WARNING" { Self::Warning } else { Self::Error }
+    }
+
+    /// The stored `severity` value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "ERROR",
+            Self::Warning => "WARNING",
+        }
+    }
+}
+
+/// One active `validation-rules` row, as a write runs it (spec p2/26).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValidationRule {
+    /// `name`, unique in the collection.
+    pub name: String,
+    /// `errorConditionFormula`: true when the record is invalid.
+    pub expression: String,
+    /// `errorMessage`, served as written.
+    pub message: String,
+    /// `errorField`: the attribute the failure points at; `None` for the record.
+    pub field: Option<String>,
+    /// `evaluateOn`.
+    pub evaluate_on: RuleEvent,
+    /// `severity`.
+    pub severity: RuleSeverity,
+    /// `enforceOnClient`.
+    pub enforce_on_client: bool,
 }
 
 /// A to-many relationship (spec p2/03 → Terms): the records of `child` whose reference field
@@ -1110,6 +1199,8 @@ fn resolve(
         origin,
         unique_keys: Vec::new(),
         to_many: Vec::new(),
+        rules: Vec::new(),
+        definition_stamp: None,
     };
     // Check 6.
     let field_names: Vec<&str> = collection.fields.iter().map(|f| f.name()).collect();

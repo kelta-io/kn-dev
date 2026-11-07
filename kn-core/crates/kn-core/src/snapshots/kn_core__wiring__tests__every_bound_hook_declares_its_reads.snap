@@ -73,6 +73,7 @@ collections on Delete: profile-field-permissions.fieldId
 collections on Delete: profile-object-permissions.collectionId
 collections on Delete: ui-slot-assignments.collection
 collections on Delete: ui-slot-assignments.name
+collections on Delete: validation-rules.collectionId
 fields on write cascadeDelete: fields.cascadeDelete
 fields on write collectionId: collections.name
 fields on write collectionId: collections.systemCollection
@@ -414,6 +415,39 @@ ui-slot-assignments on AnyUpdate: ui-views.definition
 ui-slot-assignments on AnyUpdate: ui-views.name
 ui-slot-assignments on AnyUpdate: ui-views.published
 ui-slot-assignments on Delete: ui-slot-assignments.name
+validation-rules on write collectionId: collections.name
+validation-rules on write collectionId: validation-rules.collectionId
+validation-rules on write collectionId: validation-rules.name
+validation-rules on write name: collections.name
+validation-rules on write name: validation-rules.collectionId
+validation-rules on write name: validation-rules.name
+validation-rules on AnyCreate: collections.name
+validation-rules on AnyCreate: field-types.companions
+validation-rules on AnyCreate: field-types.computed
+validation-rules on AnyCreate: field-types.key
+validation-rules on AnyCreate: field-types.storageType
+validation-rules on AnyCreate: fields.active
+validation-rules on AnyCreate: fields.columnName
+validation-rules on AnyCreate: fields.fieldType
+validation-rules on AnyCreate: fields.formula
+validation-rules on AnyCreate: fields.name
+validation-rules on AnyCreate: fields.referenceTarget
+validation-rules on AnyCreate: validation-rules.collectionId
+validation-rules on AnyUpdate: collections.name
+validation-rules on AnyUpdate: field-types.companions
+validation-rules on AnyUpdate: field-types.computed
+validation-rules on AnyUpdate: field-types.key
+validation-rules on AnyUpdate: field-types.storageType
+validation-rules on AnyUpdate: fields.active
+validation-rules on AnyUpdate: fields.columnName
+validation-rules on AnyUpdate: fields.fieldType
+validation-rules on AnyUpdate: fields.formula
+validation-rules on AnyUpdate: fields.name
+validation-rules on AnyUpdate: fields.referenceTarget
+validation-rules on AnyUpdate: validation-rules.collectionId
+validation-rules on Delete: collections.name
+validation-rules on Delete: validation-rules.collectionId
+validation-rules on Delete: validation-rules.name
 message-templates on write key: message-templates.key
 message-templates on write key: message-templates.locale
 message-templates on write locale: message-templates.key

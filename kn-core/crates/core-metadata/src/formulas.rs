@@ -134,6 +134,46 @@ impl CollectionFormulas {
         }
     }
 
+    /// `expression` compiled against this collection's schema, as a formula field is.
+    pub fn compile_expression(&self, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
+        Engine::default().compile_shared(expression, Some(self.schema.clone()), limits)
+    }
+
+    /// This plan with `roots` as extra computed names: [`CollectionFormulas::evaluate`] answers
+    /// them with lazy computed sources, each under its own budget. Their expressions were
+    /// compiled first, so no expression can name one.
+    #[must_use]
+    pub fn with_roots(mut self, roots: Vec<(String, CompiledFormula)>) -> Self {
+        let mut schema = (*self.schema).clone();
+        for (name, compiled) in roots {
+            schema.insert(
+                name.clone(),
+                FieldType {
+                    value_type: ValueType::Boolean,
+                    nullable: true,
+                },
+            );
+            self.compiled.insert(name, compiled);
+        }
+        self.schema = Arc::new(schema);
+        self
+    }
+
+    /// Every field `formula` reads, through computed sources, unused lazy branches included.
+    pub fn closure(&self, formula: &CompiledFormula) -> BTreeSet<String> {
+        let mut pending: Vec<&str> = formula.field_refs().iter().map(String::as_str).collect();
+        let mut visited = BTreeSet::new();
+        while let Some(field) = pending.pop() {
+            if !visited.insert(field.to_owned()) {
+                continue;
+            }
+            if let Some(source) = self.compiled.get(field) {
+                pending.extend(source.field_refs().iter().map(String::as_str));
+            }
+        }
+        visited
+    }
+
     /// Active logical types. No physical columns or caller values are exposed.
     pub fn schema(&self) -> &FieldSchema {
         &self.schema
@@ -302,6 +342,7 @@ mod tests {
             owner_field: None,
             owner_scope: None,
             owner_scope_reads: None,
+            rules: Vec::new(),
         };
         let active = CollectionFormulas::compile_user(&prospective, &registry, Limits::default()).unwrap();
         assert!(active.schema().contains_key("Amount"));
@@ -406,40 +447,47 @@ pub fn reference_edges(
     separator: &str,
 ) -> Vec<crate::graph::Edge> {
     use crate::graph::{Edge, NodeId};
-    if from.kind != "fields" {
-        return Vec::new();
-    }
     let Some(owner) = item.get("collectionId").and_then(serde_json::Value::as_str) else {
         return Vec::new();
     };
-    let Some(expression) = item
-        .get("formula")
-        .and_then(|formula| formula.get("expression"))
+    let edge = |field: &str, path: &str| Edge {
+        from: from.clone(),
+        to: NodeId::new("fields", &format!("{owner}{separator}{field}")),
+        platform: false,
+        path: path.to_owned(),
+        on_delete: core_model::OnDelete::Restrict,
+        // Source existence/cycles belong to the formula validator, with FORMULA_INVALID
+        // diagnostics. Generic graph guards still enforce restrict-delete and key references.
+        required: false,
+        missing: false,
+        by_key: true,
+    };
+    let (expression, path) = match from.kind.as_str() {
+        "fields" => (
+            item.get("formula").and_then(|formula| formula.get("expression")),
+            "/formula/expression",
+        ),
+        // Spec p2/26: a rule's reads, and the field it points at.
+        core_model::VALIDATION_RULES => (item.get("errorConditionFormula"), "/errorConditionFormula"),
+        _ => return Vec::new(),
+    };
+    let target = item
+        .get("errorField")
         .and_then(serde_json::Value::as_str)
-    else {
-        return Vec::new();
+        .filter(|_| from.kind == core_model::VALIDATION_RULES);
+    let mut edges: Vec<Edge> = target.iter().map(|field| edge(field, "/errorField")).collect();
+    let Some(expression) = expression.and_then(serde_json::Value::as_str) else {
+        return edges;
     };
     let limits = Limits {
         max_expression_bytes: 1_048_576,
         ..Limits::default()
     };
     let Ok(refs) = Engine::default().extract_field_refs(expression, limits) else {
-        return Vec::new();
+        return edges;
     };
-    refs.into_iter()
-        .map(|field| Edge {
-            from: from.clone(),
-            to: NodeId::new("fields", &format!("{owner}{separator}{field}")),
-            platform: false,
-            path: "/formula/expression".to_owned(),
-            on_delete: core_model::OnDelete::Restrict,
-            // Source existence/cycles belong to the formula validator, with FORMULA_INVALID
-            // diagnostics. Generic graph guards still enforce restrict-delete and key references.
-            required: false,
-            missing: false,
-            by_key: true,
-        })
-        .collect()
+    edges.extend(refs.iter().map(|field| edge(field, path)));
+    edges
 }
 
 mod options;

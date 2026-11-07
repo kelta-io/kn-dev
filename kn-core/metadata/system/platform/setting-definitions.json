@@ -754,6 +754,22 @@
       "exposure": "admin"
     },
     {
+      "key": "metadata.validation-rules.max-per-collection",
+      "label": "Validation rules per collection",
+      "description": "How many validation rules one collection can hold. Every write runs every active rule of its collection.",
+      "category": "metadata",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "metadata.ddl.lock-timeout-ms",
       "label": "DDL lock timeout",
       "description": "How long a collection or field change waits for the tenant's DDL lock and its table locks before it answers 503 SCHEMA_BUSY.",

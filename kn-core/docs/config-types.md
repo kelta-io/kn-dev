@@ -117,6 +117,17 @@ INVALID_QUERY` with `source.parameter`. A caller who is not a platform admin doe
 values of `platform`-exposure settings, nor their nodes and edges. An item's `links.self` is the
 items list filtered to its key (there is no single-item route).
 
+## Validation rules (p2/26)
+
+`validation-rules` is a config type of `MASTER_DETAIL` rows under a user collection, keyed
+`<collection>:<name>`. Its graph edges name the fields `errorConditionFormula` reads and
+`errorField`, so a used field cannot be deleted. A rule write takes the tenant's DDL lock, which
+serializes the limit count, and bumps the collection's definition version: rules change a pod's
+view through `ConfigChanged` only, and a stale write finds the new version after its statement. The
+collection is also an authorization compiler input: a rule that reads a field hidden from a caller
+closes that caller's write by `evaluateOn` (spec p2/24 §1). Stage 8a runs for every caller but a
+platform writer and the delete cascade's lookup clear.
+
 ## Picklists (p2/15)
 
 `fields.picklist` contains ordered local values or a tenant natural-key `global` source.

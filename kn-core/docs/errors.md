@@ -106,6 +106,19 @@ Field errors on `ui-slot-assignments`, status 400: `slotViewMismatch`, `slotScop
 `slotDuplicate`, `slotTargetInactive`. The last also answers a `ui-views` write that would unpublish
 or deactivate an assigned view.
 
+## Validation rule codes (spec p2/26)
+
+| Code | Status | Meaning |
+|---|---|---|
+| `VALIDATION_RULE_FAILED` | 422 | A true `ERROR` rule. One error object per rule, in name order, `meta.rule`, at `errorField` or `/data/attributes/_record`. An error at a field hidden from the caller is the uniform `403` |
+| `VALIDATION_RULE_ERROR` | 422 | An `ERROR` rule failed at run time; `meta.rule`, `meta.diagnostics`. A `WARNING` rule that fails reports in `meta.validationWarnings` and blocks nothing |
+| `VALIDATION_RULE_LIMIT` | 409 | A create past `metadata.validation-rules.max-per-collection`; `meta.limit`. Inactive rules count |
+
+A rule that does not check answers `400 FORMULA_INVALID` at `errorConditionFormula`. A field change
+that would break a rule answers it at `fieldType` or `active`, with fixed diagnostics: a field writer
+may not read rules, so no rule text reaches the answer. A `400` or `422` from a definition that has
+moved since the request read it is retried once from the database (C21).
+
 ## View codes (spec p2/29)
 
 | Code | Status | Meaning |

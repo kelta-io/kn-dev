@@ -13,6 +13,8 @@
 //! - **defaults** (stage 6, create): fill absent values from data, e.g. slice p1/04's
 //!   `tenancy.default-tier` for `tenants.edition` (C32).
 //! - **validator** (stage 8): field errors, or a refusal (`403`, C23).
+//! - **rules** (stage 8a, every collection, spec p2/26): the record against the collection's
+//!   validation rules, after the validators and before quota. Every actor but a platform writer.
 //! - **effect** (stage 10b, spec p1/07 review 2026-11-01): after the store, in the same
 //!   transaction, with the stored and the previous record.
 //! - **delete guard** (before a delete): may refuse, or ask for confirmation with
@@ -179,6 +181,33 @@ pub trait ValidatorHook: Send + Sync {
     fn reads(&self, collection: &Collection) -> Vec<StoredRead>;
 }
 
+/// A `WARNING` rule that was true: the write stored the record, and its answer reports the rule
+/// (spec p2/26 C1).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct RuleWarning {
+    /// The rule's name.
+    pub rule: String,
+    /// Its `errorMessage`.
+    pub message: String,
+    /// Its `errorField`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+}
+
+/// Stage 8a (spec p2/26): the rule's answer about the final merged record. Its declared reads are
+/// the rules themselves, data the bundle compile reads from the definitions (spec p2/24 §1).
+pub trait RuleHook: Send + Sync {
+    /// The warnings for `after` (the record about to be stored), or a refusal. `create` says
+    /// which write it is.
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tenant: Option<kn_db::TenantId>,
+        create: bool,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>>;
+}
+
 /// Stage 10b: runs after the store, in the same transaction. The events it enqueues (through
 /// [`HookContext::emitter`]) commit with the write.
 pub trait EffectHook: Send + Sync {
@@ -271,6 +300,8 @@ pub struct Hooks {
     /// Stage 1a hooks of every collection, system or user, run before the collection's own
     /// (spec p1/08 Q9: the permission hook).
     every: Vec<(String, Arc<dyn AccessHook>)>,
+    /// Stage 8a hooks of every collection (spec p2/26), so a new write path cannot miss them.
+    every_rules: Vec<(String, Arc<dyn RuleHook>)>,
 }
 
 impl std::fmt::Debug for Hooks {
@@ -290,6 +321,11 @@ impl Hooks {
     /// The access hooks bound to every collection, in registration order.
     pub fn every_access(&self) -> &[(String, Arc<dyn AccessHook>)] {
         &self.every
+    }
+
+    /// The stage 8a hooks bound to every collection, in registration order.
+    pub fn every_rules(&self) -> &[(String, Arc<dyn RuleHook>)] {
+        &self.every_rules
     }
 
     /// The hooks bound to `collection`.
@@ -320,6 +356,7 @@ impl Hooks {
     /// startup snapshot of C21).
     pub fn bindings(&self) -> Vec<String> {
         let mut lines: Vec<String> = self.every.iter().map(|(n, _)| format!("* access {n}")).collect();
+        lines.extend(self.every_rules.iter().map(|(n, _)| format!("* rules {n}")));
         for (collection, hooks) in &self.by_collection {
             let mut add = |kind: &str, names: Vec<&String>| {
                 lines.extend(names.into_iter().map(|n| format!("{collection} {kind} {n}")));
@@ -360,6 +397,13 @@ impl HooksBuilder {
     #[must_use]
     pub fn access_every(mut self, name: &str, hook: Arc<dyn AccessHook>) -> Self {
         self.hooks.every.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a stage 8a hook named `name` to every collection.
+    #[must_use]
+    pub fn rules_every(mut self, name: &str, hook: Arc<dyn RuleHook>) -> Self {
+        self.hooks.every_rules.push((name.to_owned(), hook));
         self
     }
 

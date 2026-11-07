@@ -761,6 +761,7 @@ impl TenantAuthorization {
                 view: core_metadata::collection_schema::DefinitionView {
                     hidden: named(crate::access::Visibility::Hidden),
                     read_only: named(crate::access::Visibility::ReadOnly),
+                    unreadable: fields.is_some_and(|fields| !fields.reads(name)),
                 },
                 removed_rows: fields.map(|fields| fields.removed_rows().clone()).unwrap_or_default(),
                 collections: readable(core_model::kernel::COLLECTIONS),

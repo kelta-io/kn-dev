@@ -195,6 +195,19 @@ impl From<WriteError> for ApiError {
                 errors: fields.iter().map(field_error).collect(),
                 retry_after_secs: None,
             },
+            WriteError::Rule(fields) => Self {
+                status,
+                errors: fields
+                    .iter()
+                    .map(|error| {
+                        let mut object = field_error(error);
+                        object["status"] = json!("422");
+                        object["title"] = json!("Unprocessable Content");
+                        object
+                    })
+                    .collect(),
+                retry_after_secs: None,
+            },
             WriteError::Unavailable {
                 code,
                 detail,

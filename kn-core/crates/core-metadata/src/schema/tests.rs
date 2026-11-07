@@ -57,7 +57,8 @@ fn phase1_types_snapshot() {
             "ui-routes",
             "ui-setup-categories",
             "ui-slot-assignments",
-            "ui-views"
+            "ui-views",
+            "validation-rules"
         ]
     );
     for (name, schema) in &types {

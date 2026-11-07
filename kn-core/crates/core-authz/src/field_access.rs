@@ -247,6 +247,9 @@ struct Definitions<'a> {
     to_many: BTreeMap<&'a str, Vec<core_model::ToMany>>,
     /// Compiled formulas of the collections that compute fields.
     formulas: BTreeMap<&'a str, CollectionFormulas>,
+    /// What each collection's validation rules read, by rule name (spec p2/26); absent when one
+    /// does not compile, which closes the rule's writes.
+    rule_reads: BTreeMap<&'a str, BTreeMap<String, BTreeSet<String>>>,
 }
 
 impl<'a> Definitions<'a> {
@@ -286,12 +289,18 @@ impl<'a> Definitions<'a> {
                     .map(|plan| (*name, plan))
             })
             .collect();
+        let rule_reads = collections
+            .iter()
+            .filter(|(_, collection)| !collection.rules.is_empty())
+            .filter_map(|(name, collection)| core_metadata::rules::reads(collection).map(|reads| (*name, reads)))
+            .collect();
         Self {
             collections,
             rows,
             ids,
             to_many,
             formulas,
+            rule_reads,
         }
     }
 }
@@ -415,6 +424,19 @@ fn profile_fields(
                         .tighten(member, Visibility::ReadOnly);
                 }
             }
+        }
+    }
+    // Validation rules (spec p2/26): a rule answers from what it reads, so a write that runs a rule
+    // over a field hidden from this caller is not available to them.
+    for (name, collection) in &definitions.collections {
+        for rule in &collection.rules {
+            let reads = definitions.rule_reads.get(name).and_then(|reads| reads.get(&rule.name));
+            if !reads.is_none_or(|reads| reads.iter().any(|field| hidden(&collections, name, field))) {
+                continue;
+            }
+            let access = collections.entry((*name).to_owned()).or_default();
+            access.create_closed |= rule.evaluate_on.runs_on(true);
+            access.update_closed |= rule.evaluate_on.runs_on(false);
         }
     }
     // An inverse relation's identity is the child's reference field.

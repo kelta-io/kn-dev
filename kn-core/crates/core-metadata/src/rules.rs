@@ -1,0 +1,452 @@
+//! Validation rules (spec p2/26): the `validation-rules` collection's write hooks, and stage 8a of
+//! the write pipeline, which runs a user collection's active rules on the record about to be
+//! stored.
+//!
+//! A rule belongs to its collection's definition. [`core_storage::definition`] reads the active
+//! rules with the definition, so they change with `ConfigChanged` deliveries only, and every rule
+//! write bumps the definition version: a write on a pod that has not caught up retries (spec p1/08
+//! C21). The compiled rules are held by that version, so a write compiles nothing.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use core_formula::{CompiledFormula, Diagnostic, Engine, Environment, Limits, ValueType};
+use core_model::{Collection, RuleSeverity, ValidationRule};
+use core_storage::definition;
+use futures::{FutureExt as _, future::BoxFuture};
+use kn_db::TenantId;
+use kn_settings::Settings;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use crate::definitions::{tenant_tx, text, uuid};
+use crate::error::{FieldError, VALIDATION_FAILED, WriteError};
+use crate::formulas::{CollectionFormulas, FormulaOptions};
+use crate::hooks::{
+    DeleteEffect, EffectHook, HookContext, HooksBuilder, RuleHook, RuleWarning, StoredRead, Trigger, ValidatorHook,
+};
+use crate::store::{Record, Tx};
+
+pub use core_model::VALIDATION_RULES;
+
+/// The hook name in the binding snapshot.
+pub const NAME: &str = "validation-rules";
+/// `422`: a true `ERROR` rule refused the write.
+pub const VALIDATION_RULE_FAILED: &str = "VALIDATION_RULE_FAILED";
+/// `422`: a rule could not be evaluated, so the write is refused (spec p2/26 Q1).
+pub const VALIDATION_RULE_ERROR: &str = "VALIDATION_RULE_ERROR";
+/// `409`: the collection has its limit of rules (spec p2/26 C8).
+pub const VALIDATION_RULE_LIMIT: &str = "VALIDATION_RULE_LIMIT";
+/// The setting of that limit.
+pub const MAX_PER_COLLECTION: &str = "metadata.validation-rules.max-per-collection";
+/// The limit's default.
+const DEFAULT_MAX_PER_COLLECTION: u64 = 100;
+/// The plans a process holds before it starts over: each is one collection version, and an
+/// entry of an old version is only ever a miss.
+const MAX_PLANS: usize = 4096;
+/// `FORMULA_INVALID`, as a formula field's (spec p2/16).
+const FORMULA_INVALID: &str = "FORMULA_INVALID";
+const EXPRESSION: &str = "errorConditionFormula";
+
+/// The limits stored rules compile under: trusted metadata is bounded by the engine's portable
+/// hard caps, as a stored formula is, so lowering a live limit breaks no rule's compile.
+fn stored_limits() -> Limits {
+    Limits {
+        max_expression_bytes: 1_048_576,
+        max_nesting: 512,
+        ..Limits::default()
+    }
+}
+
+fn diagnostic(code: &str, message: &str) -> Diagnostic {
+    Diagnostic {
+        code: code.to_owned(),
+        message: message.to_owned(),
+        position: None,
+    }
+}
+
+/// `expression` compiled against `formulas`'s schema as a boolean, or why it does not check.
+pub fn compile(formulas: &CollectionFormulas, expression: &str, limits: Limits) -> Result<CompiledFormula, Diagnostic> {
+    let program = formulas.compile_expression(expression, limits)?;
+    if matches!(program.inferred_type(), ValueType::Boolean | ValueType::Null) {
+        Ok(program)
+    } else {
+        Err(diagnostic("RETURN_TYPE", "A rule's result must be a boolean"))
+    }
+}
+
+/// The fields `expression` reads directly, from its syntax tree; `None` when it does not parse.
+pub fn field_refs(expression: &str) -> Option<BTreeSet<String>> {
+    Engine::default()
+        .extract_field_refs(expression, stored_limits())
+        .ok()
+        .map(|refs| refs.into_iter().collect())
+}
+
+/// One version of a collection's rules, compiled.
+#[derive(Debug)]
+struct Plan {
+    /// The collection's formulas with each rule as a private root.
+    formulas: CollectionFormulas,
+    /// Each rule and its root, in name order.
+    rules: Vec<(String, ValidationRule)>,
+}
+
+impl Plan {
+    fn compile(collection: &Collection) -> Result<Self, WriteError> {
+        let limits = stored_limits();
+        let defect = |cause: String| {
+            WriteError::Internal(format!(
+                "collection {}: a stored rule does not compile: {cause}",
+                collection.name()
+            ))
+        };
+        let formulas = CollectionFormulas::compile(collection, limits)
+            .map_err(|problems| defect(format!("{} formula problem(s)", problems.len())))?;
+        let mut roots = Vec::new();
+        let mut rules = Vec::new();
+        for (index, rule) in collection.rules.iter().enumerate() {
+            let program = compile(&formulas, &rule.expression, limits).map_err(|e| defect(e.code))?;
+            let mut root = format!("_kn_rule_{index}");
+            while formulas.schema().contains_key(&root) {
+                root.push('_');
+            }
+            roots.push((root.clone(), program));
+            rules.push((root, rule.clone()));
+        }
+        Ok(Self {
+            formulas: formulas.with_roots(roots),
+            rules,
+        })
+    }
+}
+
+/// Stage 8a (spec p2/26 → Where it runs), bound to every collection.
+pub struct Stage {
+    settings: Settings,
+    plans: Mutex<HashMap<(Uuid, i32), Arc<Plan>>>,
+}
+
+impl Stage {
+    fn new(settings: Settings) -> Self {
+        Self {
+            settings,
+            plans: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// The compiled rules of `collection`, compiled once per definition version.
+    fn plan(&self, collection: &Collection) -> Result<Arc<Plan>, WriteError> {
+        let Some(stamp) = collection.definition_stamp else {
+            return Plan::compile(collection).map(Arc::new);
+        };
+        if let Some(plan) = self.plans.lock().unwrap_or_else(PoisonError::into_inner).get(&stamp) {
+            return Ok(plan.clone());
+        }
+        let plan = Arc::new(Plan::compile(collection)?);
+        let mut plans = self.plans.lock().unwrap_or_else(PoisonError::into_inner);
+        if plans.len() >= MAX_PLANS {
+            plans.clear();
+        }
+        plans.insert(stamp, plan.clone());
+        Ok(plan)
+    }
+}
+
+/// A failed rule's error object: at its field, or at the record.
+fn failure(rule: &ValidationRule, code: &str, detail: String, mut meta: Map<String, Value>) -> FieldError {
+    meta.insert("rule".to_owned(), json!(rule.name));
+    FieldError {
+        field: rule.field.clone(),
+        code: Some(code.to_owned()),
+        message: detail,
+        meta,
+    }
+}
+
+fn warning(rule: &ValidationRule, message: String) -> RuleWarning {
+    RuleWarning {
+        rule: rule.name.clone(),
+        message,
+        field: rule.field.clone(),
+    }
+}
+
+/// The answer of the rules that ran: the `ERROR` failures, in name order, or the warnings. `found`
+/// holds each rule's result: its value, or the diagnostic of an evaluation failure.
+fn decide<'r>(
+    found: impl Iterator<Item = (&'r ValidationRule, Result<&'r Value, &'r Diagnostic>)>,
+) -> Result<Vec<RuleWarning>, WriteError> {
+    let mut errors = Vec::new();
+    let mut warnings = Vec::new();
+    for (rule, result) in found {
+        let error = rule.severity == RuleSeverity::Error;
+        match result {
+            // A blank result is not an error condition.
+            Ok(Value::Bool(false) | Value::Null) => {}
+            Ok(Value::Bool(true)) if error => {
+                errors.push(failure(rule, VALIDATION_RULE_FAILED, rule.message.clone(), Map::new()));
+            }
+            Ok(Value::Bool(true)) => warnings.push(warning(rule, rule.message.clone())),
+            Ok(_) => {
+                return Err(WriteError::Internal(format!("rule {} is not boolean", rule.name)));
+            }
+            // R8: a warning never blocks, whatever stopped it.
+            Err(diagnostic) if !error => {
+                warnings.push(warning(rule, format!("The rule could not run: {}", diagnostic.message)));
+            }
+            // Q1: a rule that cannot decide must not let the record through.
+            Err(diagnostic) => {
+                let meta = Map::from_iter([("diagnostics".to_owned(), json!([diagnostic]))]);
+                let detail = format!("Rule '{}' could not be evaluated", rule.name);
+                errors.push(failure(rule, VALIDATION_RULE_ERROR, detail, meta));
+            }
+        }
+    }
+    if errors.is_empty() {
+        Ok(warnings)
+    } else {
+        Err(WriteError::Rule(errors))
+    }
+}
+
+impl RuleHook for Stage {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tenant: Option<TenantId>,
+        create: bool,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>> {
+        async move {
+            let collection = context.collection;
+            if !collection.rules.iter().any(|rule| rule.evaluate_on.runs_on(create)) {
+                return Ok(Vec::new());
+            }
+            let plan = self.plan(collection)?;
+            let options = FormulaOptions::resolve(&self.settings, tenant).await?;
+            let environment = Environment::new(&jiff::Timestamp::now().to_string(), &options.time_zone)
+                .map_err(|_| WriteError::Internal("invalid formula request environment".to_owned()))?;
+            let running: Vec<&(String, ValidationRule)> = plan
+                .rules
+                .iter()
+                .filter(|(_, rule)| rule.evaluate_on.runs_on(create))
+                .collect();
+            let requested: BTreeSet<String> = running.iter().map(|(root, _)| root.clone()).collect();
+            let results = plan
+                .formulas
+                .evaluate(after, Some(&requested), |_| true, &environment, options.limits);
+            let null = Value::Null;
+            decide(running.iter().map(|(root, rule)| {
+                let result = match results.errors.get(root) {
+                    Some(error) => Err(error),
+                    None => Ok(results.values.get(root).unwrap_or(&null)),
+                };
+                (rule, result)
+            }))
+        }
+        .boxed()
+    }
+}
+
+/// The save hooks of `validation-rules`.
+struct Rules {
+    settings: Settings,
+}
+
+/// Binds the save hooks and stage 8a.
+pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
+    let rules = Arc::new(Rules {
+        settings: settings.clone(),
+    });
+    builder
+        .validator(VALIDATION_RULES, NAME, rules.clone())
+        .effect(VALIDATION_RULES, NAME, rules.clone())
+        .delete_effect(VALIDATION_RULES, NAME, rules)
+        .rules_every(NAME, Arc::new(Stage::new(settings.clone())))
+}
+
+/// `FORMULA_INVALID` at `field`, with its diagnostics (spec p2/16).
+pub(crate) fn invalid(field: &str, detail: &str, diagnostics: &[Diagnostic]) -> FieldError {
+    FieldError::new(field, FORMULA_INVALID, detail)
+        .with_meta(Map::from_iter([("diagnostics".to_owned(), json!(diagnostics))]))
+}
+
+/// What a change to `collection`'s fields would break among `rules`: compiled against the
+/// prospective definition, a rule that no longer checks, or an `errorField` that went (spec
+/// p2/26 C4). The field writer may not read rules, so each diagnostic is fixed: its code alone,
+/// with no message or position from the rule's text.
+pub(crate) fn broken(formulas: &CollectionFormulas, rules: &[ValidationRule], limits: Limits) -> Vec<Diagnostic> {
+    rules
+        .iter()
+        .filter_map(|rule| {
+            if let Err(error) = compile(formulas, &rule.expression, limits) {
+                return Some(diagnostic(&error.code, "A validation rule depends on this field"));
+            }
+            let gone = rule
+                .field
+                .as_ref()
+                .is_some_and(|field| !formulas.schema().contains_key(field));
+            gone.then(|| diagnostic("UNKNOWN_FIELD", "A rule points at this field"))
+        })
+        .collect()
+}
+
+async fn check_limit(settings: &Settings, tx: &mut Tx<'_, '_>, parent: Uuid) -> Result<(), WriteError> {
+    let view = settings
+        .tenant(
+            tx.tenant()
+                .ok_or_else(|| WriteError::Internal("a rule needs a tenant".to_owned()))?,
+        )
+        .await
+        .map_err(|_| WriteError::Internal("validation rule settings unavailable".to_owned()))?;
+    let limit = view.u64_or(MAX_PER_COLLECTION, DEFAULT_MAX_PER_COLLECTION);
+    let held = definition::stored_rules(tenant_tx(tx)?, parent).await?.len();
+    if u64::try_from(held).unwrap_or(u64::MAX) < limit {
+        return Ok(());
+    }
+    Err(WriteError::Conflict {
+        code: VALIDATION_RULE_LIMIT,
+        detail: format!("A collection can hold at most {limit} validation rules"),
+        meta: Map::from_iter([("limit".to_owned(), json!(limit))]),
+    })
+}
+
+impl ValidatorHook for Rules {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let Some(parent) = uuid(after, "collectionId").filter(|_| matches!(tx, Tx::Tenant(_))) else {
+                return Ok(Vec::new());
+            };
+            let Some(mut user) = definition::load_one(tenant_tx(tx)?, parent).await? else {
+                // Q2: a system collection has no definition version and guards of its own.
+                return Ok(vec![FieldError::new(
+                    "collectionId",
+                    VALIDATION_FAILED,
+                    "Validation rules apply to user collections only",
+                )]);
+            };
+            if before.is_none() {
+                check_limit(&self.settings, tx, parent).await?;
+            }
+            let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
+            user.field_types = catalog.entries().cloned().collect();
+            let options = FormulaOptions::resolve(&self.settings, tx.tenant()).await?;
+            let formulas = CollectionFormulas::compile_user(&user, context.registry, stored_limits())
+                .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
+            let mut errors = Vec::new();
+            if let Err(error) = compile(&formulas, text(after, EXPRESSION).unwrap_or_default(), options.limits) {
+                errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error]));
+            }
+            let field = text(after, "errorField").filter(|field| !field.is_empty());
+            let served = |name: &str| {
+                user.resolve(context.registry)
+                    .ok()
+                    .is_some_and(|c| c.field(name).is_some_and(|f| !f.spec.server_only))
+            };
+            if let Some(field) = field
+                && !served(field)
+            {
+                errors.push(FieldError::new(
+                    "errorField",
+                    VALIDATION_FAILED,
+                    format!("Field '{field}' is not an active field of the collection"),
+                ));
+            }
+            Ok(errors)
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // A save compiles the rule against its collection's definition, whose diagnostics and
+        // `errorField` check reach the caller, and answers from the count of the collection's rules.
+        [Trigger::AnyCreate, Trigger::AnyUpdate]
+            .iter()
+            .flat_map(|trigger| {
+                let mut reads = StoredRead::each(
+                    trigger,
+                    "fields",
+                    &[
+                        "name",
+                        "columnName",
+                        "fieldType",
+                        "active",
+                        "formula",
+                        "referenceTarget",
+                    ],
+                );
+                reads.extend(StoredRead::each(trigger, VALIDATION_RULES, &["collectionId"]));
+                reads.extend(StoredRead::each(
+                    trigger,
+                    "field-types",
+                    &["key", "computed", "storageType", "companions"],
+                ));
+                reads.push(StoredRead::new(trigger.clone(), "collections", "name"));
+                reads
+            })
+            .collect()
+    }
+}
+
+/// C21: the rule's collection is at a new version, so a stale write finds it after its operation.
+async fn bump(tx: &mut Tx<'_, '_>, record: &Record) -> Result<(), WriteError> {
+    let (Tx::Tenant(tenant), Some(parent)) = (tx, uuid(record, "collectionId")) else {
+        return Ok(());
+    };
+    definition::bump_version(tenant, parent).await?;
+    Ok(())
+}
+
+impl EffectHook for Rules {
+    fn after_write<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<kn_outbox::PendingReceipt>, WriteError>> {
+        async move {
+            bump(tx, stored).await?;
+            Ok(Vec::new())
+        }
+        .boxed()
+    }
+}
+
+impl DeleteEffect for Rules {
+    fn after_delete<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        deleted: &'a Record,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        bump(tx, deleted).boxed()
+    }
+}
+
+/// The fields each of `collection`'s rules reads, through formula sources: what the bundle compile
+/// closes a write on, by the rule's `evaluateOn` (spec p2/24 §1). `None` when a rule does not
+/// compile, which a caller treats as reading everything.
+pub fn reads(collection: &Collection) -> Option<BTreeMap<String, BTreeSet<String>>> {
+    let limits = stored_limits();
+    let formulas = CollectionFormulas::compile(collection, limits).ok()?;
+    collection
+        .rules
+        .iter()
+        .map(|rule| {
+            let program = formulas.compile_expression(&rule.expression, limits).ok()?;
+            Some((rule.name.clone(), formulas.closure(&program)))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

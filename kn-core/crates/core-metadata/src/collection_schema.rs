@@ -178,6 +178,8 @@ pub struct DefinitionView {
     pub hidden: std::collections::BTreeSet<String>,
     /// Field names shown as `readOnly: true`.
     pub read_only: std::collections::BTreeSet<String>,
+    /// The caller has no read on the collection: its client rules are not for them.
+    pub unreadable: bool,
 }
 
 /// `value` without `hidden` names under any `properties` or in any `required` list, and without
@@ -206,10 +208,24 @@ fn without_names(value: &mut Value, hidden: &std::collections::BTreeSet<String>)
     }
 }
 
+/// Whether a client rule reads and points only at what the caller can see (spec p2/26 C7). A field
+/// a computed source reads is covered: that field's own visibility follows its closure.
+fn shows_rule(rule: &Value, hidden: &std::collections::BTreeSet<String>) -> bool {
+    let reads = rule
+        .get("errorConditionFormula")
+        .and_then(Value::as_str)
+        .and_then(crate::rules::field_refs);
+    let points = rule.get("errorField").and_then(Value::as_str);
+    reads.is_some_and(|reads| reads.is_disjoint(hidden)) && points.is_none_or(|field| !hidden.contains(field))
+}
+
 /// The `collection-definitions` attributes as `view` shows them: hidden names leave `fields`,
 /// `schema` and its `required` list, a dependent picklist's mapping leaves with a hidden
 /// controller, and `schemaHash` is computed over that view (p2/10).
 pub fn project(attributes: &mut Value, view: &DefinitionView) {
+    if let Some(Value::Array(rules)) = attributes.get_mut("validationRules") {
+        rules.retain(|rule| !view.unreadable && shows_rule(rule, &view.hidden));
+    }
     if let Some(Value::Array(fields)) = attributes.get_mut("fields") {
         let hidden = |field: &Value| {
             field
@@ -312,6 +328,29 @@ fn json_schema(
         .resolve(registry)
         .map_err(|problems| WriteError::Internal(format!("{name}: {}", problems.join("; "))))?;
     Ok(schema::collection_schema(&collection, None))
+}
+
+/// The active rules `user` sends to forms (spec p2/26 C7), in name order. [`project`] leaves out
+/// what a caller may not read.
+fn client_rules(user: Option<&UserCollection>) -> Vec<Value> {
+    let rules = user.map_or(&[][..], |user| &user.rules);
+    rules
+        .iter()
+        .filter(|rule| rule.enforce_on_client)
+        .map(|rule| {
+            let mut item = json!({
+                "name": rule.name,
+                "errorConditionFormula": rule.expression,
+                "errorMessage": rule.message,
+                "evaluateOn": rule.evaluate_on.as_str(),
+                "severity": rule.severity.as_str(),
+            });
+            if let Some(field) = &rule.field {
+                item["errorField"] = json!(field);
+            }
+            item
+        })
+        .collect()
 }
 
 /// The attributes of the active collection row `collection`, from its field rows `rows` (any
@@ -472,6 +511,7 @@ fn build(
         "fields": out,
         "schema": json_schema,
         "schemaHash": schema_hash,
+        "validationRules": client_rules(user),
     });
     Ok(Definition {
         attributes,

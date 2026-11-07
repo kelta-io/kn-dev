@@ -51,6 +51,7 @@ fn projects() -> UserCollection {
         owner_field: None,
         owner_scope: None,
         owner_scope_reads: None,
+        rules: Vec::new(),
     }
 }
 

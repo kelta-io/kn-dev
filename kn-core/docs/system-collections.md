@@ -29,6 +29,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-views`](#ui-views) | `ui_view` | core package | `config` |
 | [`ui-menus`](#ui-menus) | `ui_menu` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
+| [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
@@ -503,6 +504,31 @@ Immutable: `name`.
 | `title` | `STRING` | `title` | ≤ 100 chars | The tab's label; `detail.tab` needs one. |
 | `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The order within a slot, then name. |
 | `active` | `BOOLEAN` | `active` | required, default `true` | False keeps the row without applying it. |
+
+## `validation-rules`
+
+Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.
+
+Validation rules · table `validation_rule` · core package · kind `config` · tenancy `tenant` · natural key `collectionId`, `name`
+
+Immutable: `collectionId`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The user collection the rule belongs to. Immutable. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars | Unique in the collection. |
+| `description` | `STRING` | `description` | ≤ 500 chars |  |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive rule is skipped everywhere. |
+| `errorConditionFormula` | `TEXT` | `error_condition_formula` | required | A boolean formula that is true when the record is invalid. |
+| `errorMessage` | `STRING` | `error_message` | required, ≤ 1000 chars | Served as written, with no interpolation. |
+| `errorField` | `STRING` | `error_field` | ≤ 100 chars | The active, served field the failure points at. Blank points at the record. |
+| `evaluateOn` | `STRING` | `evaluate_on` | required, default `"CREATE_AND_UPDATE"`, one of CREATE, UPDATE, CREATE_AND_UPDATE | Which writes run the rule. |
+| `severity` | `STRING` | `severity` | required, default `"ERROR"`, one of ERROR, WARNING | ERROR refuses the write. WARNING reports the rule and stores the record. |
+| `enforceOnClient` | `BOOLEAN` | `enforce_on_client` | required, default `false` | The rule reaches forms through the collection definition. |
 
 ## `message-templates`
 

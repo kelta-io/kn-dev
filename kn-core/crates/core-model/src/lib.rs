@@ -31,8 +31,12 @@ mod tests;
 pub use package::{Apply, Manifest, Package, PackageDocument, PlatformFile, RecordFile};
 pub use platform::{PlatformLookup, PlatformResource};
 pub use registry::{
-    AuthorizationVersion, Collection, Field, Origin, Pattern, SystemCollectionRegistry, ToMany, UniqueKey, to_many_of,
+    AuthorizationVersion, Collection, Field, Origin, Pattern, RuleEvent, RuleSeverity, SystemCollectionRegistry,
+    ToMany, UniqueKey, ValidationRule, to_many_of,
 };
+
+/// The name of the `validation-rules` collection (spec p2/26).
+pub const VALIDATION_RULES: &str = "validation-rules";
 pub use spec::{
     CollectionSpec, FieldSpec, FormulaReturnType, FormulaSpec, Kind, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec,
     SchemaFromSpec, SidecarSpec, Tenancy, Within,

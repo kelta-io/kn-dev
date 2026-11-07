@@ -311,6 +311,12 @@ fn row_resource(
     }
 }
 
+/// The tenant's `formula.time-zone`: the zone a form evaluates client rules in (spec p2/26).
+async fn time_zone(state: &AuthzState, caller: &Caller) -> Result<String, ApiError> {
+    let options = core_metadata::formulas::FormulaOptions::resolve(&state.settings, Some(caller.tenant.id)).await?;
+    Ok(options.time_zone)
+}
+
 /// `caller`'s view of `name`'s definition (spec p2/24 D2): `None` when no bundle applies, which
 /// is framework wiring and shows the complete definition.
 fn caller_view(state: &AuthzState, caller: &Caller, name: &str) -> Result<Option<CallerDefinitions>, ApiError> {
@@ -421,6 +427,7 @@ async fn definition_once(
     if let Some(view) = &view {
         core_metadata::collection_schema::project(&mut schema, &view.view);
     }
+    schema["formulaTimeZone"] = json!(time_zone(&state, &caller).await?);
     let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
     let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());
     let collection = collection

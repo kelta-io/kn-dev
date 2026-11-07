@@ -30,6 +30,7 @@ pub fn compiler_input(collection: &str) -> bool {
             | "fields"
             | "field-types"
             | "global-picklists"
+            | "validation-rules"
     )
 }
 

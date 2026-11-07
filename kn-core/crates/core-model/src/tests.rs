@@ -31,6 +31,7 @@ fn every_collection_is_served_at_api_name() {
             "ui-menus",
             "ui-slot-assignments",
             "ui-views",
+            "validation-rules",
             "permissions",
         ]
         .contains(&collection.name())

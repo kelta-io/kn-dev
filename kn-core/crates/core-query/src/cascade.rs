@@ -422,7 +422,8 @@ pub async fn run(
         let raw = record.to_string();
         let exempt: Vec<String> = fields.iter().cloned().collect();
         let admissions = cascaded(request, name, &exempt, &set)?;
-        let child = child_request(request, admissions.as_ref());
+        // Spec p2/26 C6: clearing a reference keeps integrity; it is no edit a rule judges.
+        let child = child_request(request, admissions.as_ref()).keeping_integrity();
         let written = pipeline
             .update(&mut Tx::Tenant(tx), &child, collection, *record, body.clone())
             .await

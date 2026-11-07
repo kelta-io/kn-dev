@@ -153,6 +153,17 @@ fn field_error(error: &FieldError) -> ErrorObject {
         .with_meta_map(error.meta.clone())
 }
 
+/// The title of a rule's refusal.
+const RULE_TITLE: &str = "Unprocessable Content";
+
+/// One failed rule (spec p2/26 R2): `422`, at the rule's field or the record.
+fn rule_error(error: &FieldError) -> ErrorObject {
+    ErrorObject::new(StatusCode::UNPROCESSABLE_ENTITY, error.code(), error.message.clone())
+        .with_title(RULE_TITLE)
+        .with_source(Source::Pointer(error.pointer()))
+        .with_meta_map(error.meta.clone())
+}
+
 impl ApiError {
     /// One error with `detail` as given.
     pub fn new(status: StatusCode, code: &str, detail: impl Into<String>) -> Self {
@@ -398,6 +409,12 @@ impl From<WriteError> for ApiError {
             WriteError::Validation(fields) | WriteError::View { errors: fields, .. } => Self {
                 status,
                 errors: fields.iter().map(field_error).collect(),
+                retry_after: false,
+                retry_after_exact: None,
+            },
+            WriteError::Rule(fields) => Self {
+                status,
+                errors: fields.iter().map(rule_error).collect(),
                 retry_after: false,
                 retry_after_exact: None,
             },

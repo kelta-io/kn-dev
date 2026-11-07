@@ -921,3 +921,79 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
             .is_none()
     );
 }
+
+/// Spec p2/26 → Where it runs: stage 8a sees what the validators passed, and quota sees what the
+/// rules passed.
+#[sqlx::test(migrations = false)]
+async fn rules_run_between_validators_and_quota(pool: PgPoolOptions, connect: PgConnectOptions) {
+    type Log = Arc<Mutex<Vec<&'static str>>>;
+    struct Stages(Log);
+    impl crate::hooks::ValidatorHook for Stages {
+        fn validate<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tx: &'a mut Tx<'_, '_>,
+            _before: Option<&'a Record>,
+            _after: &'a Record,
+        ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+            self.0.lock().unwrap().push("validator");
+            Box::pin(async { Ok(Vec::new()) })
+        }
+        fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+            Vec::new()
+        }
+    }
+    impl crate::hooks::RuleHook for Stages {
+        fn check<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tenant: Option<kn_db::TenantId>,
+            _create: bool,
+            _after: &'a Record,
+        ) -> BoxFuture<'a, Result<Vec<RuleWarning>, WriteError>> {
+            self.0.lock().unwrap().push("rules");
+            Box::pin(async { Ok(Vec::new()) })
+        }
+    }
+    struct Quota(Log);
+    impl crate::quota::QuotaRules for Quota {
+        fn rules(&self, _collection: &str) -> Arc<[crate::quota::QuotaRule]> {
+            self.0.lock().unwrap().push("quota");
+            Arc::from(Vec::new())
+        }
+        fn limit<'a>(
+            &'a self,
+            _tenant: kn_db::TenantId,
+            _key: &'a str,
+        ) -> futures::future::BoxFuture<'a, Result<Option<i64>, WriteError>> {
+            Box::pin(async { Ok(None) })
+        }
+    }
+    let log: Log = Log::default();
+    let stages = Arc::new(Stages(log.clone()));
+    let hooks = crate::guards::SystemDefinitionGuard::bind(Hooks::builder())
+        .validator("tools", "stages", stages.clone())
+        .rules_every("stages", stages);
+    let mut f = Fixture::with_hooks(pool, connect, hooks).await;
+    f.pipeline = f.pipeline.clone().with_quota(Arc::new(Quota(log.clone())));
+    let mut tools = f.collection("tools").clone();
+    tools.rules = vec![core_model::ValidationRule {
+        name: "always".to_owned(),
+        expression: "true".to_owned(),
+        message: "no".to_owned(),
+        field: None,
+        evaluate_on: core_model::RuleEvent::CreateAndUpdate,
+        severity: core_model::RuleSeverity::Error,
+        enforce_on_client: false,
+    }];
+    let user = f.user();
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let request = Request::testing(&user, None, None);
+    let written = f
+        .pipeline
+        .create(&mut Tx::Tenant(&mut tx), &request, &tools, body(json!({"name": "a"})))
+        .await;
+    f.finish(tx, written).await.unwrap();
+    assert_eq!(*log.lock().unwrap(), ["validator", "rules", "quota"]);
+}

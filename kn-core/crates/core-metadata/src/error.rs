@@ -69,6 +69,10 @@ pub enum WriteError {
         /// The diagnostics.
         errors: Vec<FieldError>,
     },
+    /// `422`, one error object per failed rule of stage 8a (spec p2/26): `VALIDATION_RULE_FAILED`
+    /// or `VALIDATION_RULE_ERROR`, in rule name order.
+    #[error("{} validation rule(s) failed", .0.len())]
+    Rule(Vec<FieldError>),
     /// `404` `NOT_FOUND` (R18).
     #[error("not found")]
     NotFound,
@@ -134,6 +138,7 @@ impl WriteError {
             WriteError::ReadOnly(_) | WriteError::Forbidden(_) => 403,
             WriteError::Validation(_) => 400,
             WriteError::View { status, .. } => *status,
+            WriteError::Rule(_) => 422,
             WriteError::NotFound => 404,
             WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
             WriteError::Limited { .. } => 429,
@@ -164,6 +169,7 @@ impl WriteError {
             WriteError::Forbidden(_) => "FORBIDDEN",
             WriteError::Validation(_) => "VALIDATION_FAILED",
             WriteError::View { .. } => "VIEW_INVALID",
+            WriteError::Rule(_) => crate::rules::VALIDATION_RULE_FAILED,
             WriteError::NotFound => "NOT_FOUND",
             WriteError::ConfirmationRequired { .. } => "CONFIRMATION_REQUIRED",
             WriteError::Conflict { code, .. }
