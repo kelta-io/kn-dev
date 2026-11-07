@@ -2,7 +2,7 @@ name: CI template self-test
 
 # Checks the org CI templates (rust-ci.yml, ts-ci.yml) themselves: the gate logic of both, the
 # tenant SQL guard, the Postgres steps, the NATS steps, the route-literal check, rust-ci.yml's
-# Image job, actionlint and the timeout rule.
+# Image job, config.yml (spec p2/37), actionlint and the timeout rule.
 
 on:
   pull_request:
@@ -78,6 +78,16 @@ jobs:
       - name: Image name and tags per event; deploy keys reach the Dockerfile by repo name (rust-ci.yml)
         timeout-minutes: 8
         run: .github/scripts/selftest-image.sh docker run -i --rm "$YQ_IMAGE"
+
+  config:
+    name: Config workflow
+    runs-on: kn-runner
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fork stop, Environment policy, plan, drift, status, destructive gate and apply (config.yml)
+        timeout-minutes: 3
+        run: .github/scripts/selftest-config.sh docker run -i --rm "$YQ_IMAGE"
 
   lint:
     name: Workflow lint

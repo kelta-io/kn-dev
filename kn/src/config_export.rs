@@ -7,9 +7,11 @@
 //!
 //! Exit codes: `0` published, `2` usage, `1` every API, network, validation or write failure.
 
+mod bundle;
 mod client;
 mod plan;
 mod publish;
+mod pull;
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -21,7 +23,9 @@ use core_config_tree::{ItemRef, TreeFile, Verified};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
+pub use bundle::{BundleCommand, PackArgs};
 pub use plan::{ApplyArgs, ApproveArgs, ModeArg, PlanArgs};
+pub use pull::PullArgs;
 
 /// The largest answer the server can be configured to send (`export.max-response-bytes`).
 const MAX_RESPONSE_BYTES: usize = 268_435_456;
@@ -38,6 +42,14 @@ pub enum ConfigCommand {
     Apply(ApplyArgs),
     /// Sign a person in and approve one plan digest, for an apply on a PAT.
     Approve(ApproveArgs),
+    /// Make a git checkout's tree equal the tenant's export (spec p2/37).
+    Pull(PullArgs),
+    /// Bundles (spec p2/36).
+    Bundle {
+        /// The subcommand.
+        #[command(subcommand)]
+        command: BundleCommand,
+    },
 }
 
 /// How an explicit selection grows from its roots.
@@ -141,6 +153,8 @@ impl ConfigCommand {
             Self::Plan(args) => plan::run_plan(&args),
             Self::Apply(args) => plan::run_apply(&args),
             Self::Approve(args) => plan::run_approve(&args),
+            Self::Pull(args) => pull::run(&args),
+            Self::Bundle { command } => command.run(),
         }
     }
 }

@@ -3,77 +3,13 @@ import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { expect, test, type APIRequestContext } from '@playwright/test';
-import { admin, attributesOf, call, emptyTenant, errorWithCode, isRecord, member, show, uniqueName, type ApiResult } from '../support/api';
-import { bundleOf, manifest, planBundle, type SeedRecord } from '../support/bundle';
+import { expect, test } from '@playwright/test';
+import { admin, call, emptyTenant, errorWithCode, member, show, uniqueName } from '../support/api';
+import { bundleOf, install, manifest, planBundle, rows, sealedTree, seed, type SeedRecord } from '../support/bundle';
 import { kn } from '../support/cli';
 import { describeCollection, fieldKey } from '../support/fixtures';
 import { exportTree, MANIFEST, plan, planOf, type TreeFile } from '../support/tree';
 import { forSlice } from '../support/slices';
-
-/**
- * A sealed tree of one new collection. Sealing is p2/20's: a real export of a scratch collection
- * limited to that root, so its manifest and hashes are the server's, not this suite's.
- */
-async function sealedTree(
-  request: APIRequestContext,
-  name: string,
-  fields: readonly string[] = ['title'],
-  selfLookup?: string,
-): Promise<TreeFile[]> {
-  const created = await call(request, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: name } },
-  });
-  expect(created.status, show(created)).toBe(201);
-  const id = String((created.body.data as { id?: unknown }).id);
-  for (const field of fields) {
-    const made = await call(request, 'POST', '/api/fields', {
-      data: {
-        type: 'fields',
-        attributes: { name: field, displayName: field, fieldType: 'STRING' },
-        relationships: { collectionId: { data: { type: 'collections', id } } },
-      },
-    });
-    expect(made.status, show(made)).toBe(201);
-  }
-  if (selfLookup !== undefined) {
-    const reference = { data: { type: 'collections', id } };
-    const made = await call(request, 'POST', '/api/fields', {
-      data: {
-        type: 'fields',
-        attributes: { name: selfLookup, displayName: selfLookup, fieldType: 'LOOKUP' },
-        relationships: { collectionId: reference, referenceCollectionId: reference },
-      },
-    });
-    expect(made.status, show(made)).toBe(201);
-  }
-  const body = { data: { type: 'config-exports', attributes: { roots: [{ type: 'collections', key: name }], closure: 'dependants-with-dependencies' } } };
-  const exported = await call(request, 'POST', '/api/admin/config/exports', body);
-  expect(exported.status, show(exported)).toBe(200);
-  const files = attributesOf(exported).files;
-  if (!Array.isArray(files)) throw new Error('export has no files');
-  await call(request, 'DELETE', `/api/collections/${id}?confirmDestructive=true`);
-  return files.filter(isRecord).map((file) => ({ path: String(file.path), content: String(file.content) }));
-}
-
-async function install(
-  request: APIRequestContext,
-  files: readonly TreeFile[],
-  bundle: Record<string, unknown>,
-  allowDestructive = false,
-): Promise<ApiResult> {
-  const planned = planOf(await planBundle(request, files, bundle));
-  const body = { data: { type: 'config-applies', attributes: { environment: 'default', files, bundle, planDigest: planned.digest, allowDestructive } } };
-  return call(request, 'POST', '/api/admin/config/applies', body);
-}
-
-const seed = (collection: string, key: string, attributes: Record<string, unknown>): SeedRecord => ({ collection, key, attributes });
-
-async function rows(request: APIRequestContext, collection: string): Promise<Record<string, unknown>[]> {
-  const list = await call(request, 'GET', `/api/${collection}?page[size]=200`);
-  expect(list.status, show(list)).toBe(200);
-  return Array.isArray(list.body.data) ? list.body.data.filter(isRecord) : [];
-}
 
 test.describe('bundles', forSlice('p2/36'), () => {
   test('the server takes files, not an archive', async ({ request }) => {

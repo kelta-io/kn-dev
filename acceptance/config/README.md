@@ -25,7 +25,8 @@ specs' §6 name them.
 | `MEMBER_TOKEN` | the permission cases | a Standard User of that tenant; they skip without it |
 | `EMPTY_BASE_URL`, `EMPTY_TOKEN` | the round trip, the sample | a second tenant holding only what provisioning gave it, and its System Administrator |
 | `PLATFORM_TOKEN` | the break-glass cases | a platform admin; without it a `block` case leaves the tenant at `block` |
-| `KN_CONFIG_BIN` | the CLI cases | the candidate `kn` binary, never a command string |
+| `KN_CONFIG_BIN` | the CLI and packages-page cases | the candidate `kn` binary, never a command string |
+| `UI_USERNAME`, `UI_PASSWORD` | the packages-page cases | the System Administrator behind `API_TOKEN`, signed in through the shell and the issuer's form |
 | `KN_SAMPLE_BUNDLE` | the sample | a packed `*.kn-bundle.tgz` from `samples/` |
 | `KN_PHASE`, `KN_SLICES` | every case | what the stack has built |
 
@@ -42,13 +43,14 @@ compares every config item, so no other case may write config while one runs.
 | `tests/round-trip.spec.ts` | export, apply to an empty tenant, export again is byte-identical | p2/31, README → Definition of done |
 | `tests/cli.spec.ts` | `kn config plan` and `apply`: exit codes, the private plan file, symlinks, the token | p2/31 |
 | `tests/bundles.spec.ts` | provenance, upgrades, requirements, seeds, pack, the sample | p2/36 |
-| `tests/packages-page.spec.ts` | required page cases, `test.fixme` until the page exists | p2/36 |
+| `tests/packages-page.spec.ts` | `/setup/packages` in a browser: the plan apart, the destructive tick, stale and blocked applies, the seed checkbox, a seed failure in history, export | p2/36 |
 | `tests/git-workflow.spec.ts` | `kn config pull`, an applied head, drift | p2/37 |
 | `tests/managed-by-git.spec.ts` | the setting's modes, its exemptions, break-glass, the state singleton | p2/37 |
 | `support/api.ts` | environment, the HTTP call and error helpers | — |
 | `support/tree.ts` | export, plan, apply, and edits of a file set | — |
 | `support/fixtures.ts` | collections, fields and records through the tenant API | — |
-| `support/bundle.ts` | a bundle as a client sends it | — |
+| `support/bundle.ts` | a bundle as a client sends it; sealed scratch trees, installs and seed records | — |
+| `support/browser.ts` | the packages page's sign-in through the shell | — |
 | `support/cli.ts` | the `kn` binary, run without a shell | — |
 | `support/slices.ts` | `forSlice`, `sliceBuilt`: acceptance/api's file, unchanged | — |
 
