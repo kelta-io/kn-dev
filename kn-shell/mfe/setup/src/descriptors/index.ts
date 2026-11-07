@@ -14,6 +14,14 @@ import {
 import { collectionDetailDescriptor } from './collection-detail.ts';
 import { collectionWizardDescriptor } from './collection-wizard.ts';
 import { componentDetailDescriptor } from './component-detail.ts';
+import {
+  configAuditDescriptor,
+  configDictionaryDescriptor,
+  configEditorDescriptor,
+  quotasDescriptor,
+  settingsDescriptor,
+  tenantsDescriptor,
+} from './config.ts';
 import { profileEditorDescriptor } from './profile-editor.ts';
 import { resourceBrowserDescriptor } from './resource-browser.ts';
 import { routeFormDescriptor, setupTabsDescriptor } from './routes.ts';
@@ -32,6 +40,12 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   viewNewDescriptor,
   routeFormDescriptor,
   setupTabsDescriptor,
+  configAuditDescriptor,
+  configDictionaryDescriptor,
+  configEditorDescriptor,
+  quotasDescriptor,
+  settingsDescriptor,
+  tenantsDescriptor,
   collectionDetailDescriptor,
   collectionWizardDescriptor,
   componentDetailDescriptor,

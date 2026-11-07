@@ -93,5 +93,35 @@
     "kind": "block",
     "entry": "src/blocks/index.ts",
     "export": "routeFormBlock"
+  },
+  "kn.config-editor": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "configEditorBlock"
+  },
+  "kn.config-audit": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "configAuditBlock"
+  },
+  "kn.config-dictionary": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "configDictionaryBlock"
+  },
+  "kn.settings": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "settingsBlock"
+  },
+  "kn.quotas": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "quotasBlock"
+  },
+  "kn.tenants": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "tenantsBlock"
   }
 }

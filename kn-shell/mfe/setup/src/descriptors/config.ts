@@ -1,0 +1,146 @@
+import type { ComponentDescriptor } from '@kn/sdk';
+
+const COMMON: Pick<
+  ComponentDescriptor,
+  'category' | 'version' | 'placements' | 'codeExport' | 'events' | 'testIds' | 'slots'
+> = {
+  category: 'setup',
+  version: '1.0.0',
+  placements: ['view'],
+  codeExport: null,
+  events: [],
+  testIds: { root: null, parts: [] },
+  slots: [],
+};
+
+const routeRef = { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' } as const;
+
+const TABLE_A11Y: ComponentDescriptor['a11y'] = {
+  pattern: 'table',
+  keyboard: [{ keys: 'Tab', action: 'Moves through the filters, rows and their actions.' }],
+  notes: 'A labelled table; loading, empty and error states are distinct, and an error has Retry.',
+};
+
+/** `kn.config-editor`: the list, form and history of any config type (spec p2/19 R1–R6, R12). */
+export const configEditorDescriptor: ComponentDescriptor = {
+  ...COMMON,
+  key: 'kn.config-editor',
+  icon: 'settings',
+  displayName: 'Config editor',
+  description:
+    "Lists, creates and edits the items of one config type from the type's schema, with each item's history.",
+  propsSchema: {
+    type: 'object',
+    properties: {
+      configType: {
+        type: 'string',
+        title: 'Config type',
+        description: 'The config type; a route binds it to its path parameter.',
+        'x-kn-bindable': true,
+        'x-kn-order': 0,
+      },
+      id: {
+        type: 'string',
+        title: 'Item',
+        description: "The item's id; empty lists the type.",
+        'x-kn-bindable': true,
+        'x-kn-order': 1,
+      },
+      mode: {
+        type: 'string',
+        title: 'Mode',
+        description: '`new` shows the create form.',
+        'x-kn-bindable': true,
+        'x-kn-order': 2,
+      },
+      listRoute: { type: 'string', title: 'List route', 'x-kn-ref': routeRef, 'x-kn-order': 3 },
+      recordRoute: { type: 'string', title: 'Item route', 'x-kn-ref': routeRef, 'x-kn-order': 4 },
+      newRoute: { type: 'string', title: 'New item route', 'x-kn-ref': routeRef, 'x-kn-order': 5 },
+    },
+    required: ['configType', 'listRoute', 'recordRoute'],
+    additionalProperties: false,
+  },
+  a11y: {
+    pattern: 'form',
+    keyboard: [{ keys: 'Tab', action: 'Moves through the list, the fields and the history.' }],
+    notes: 'Generated from the type schema: labelled fields, errors at their fields, a confirmed revert.',
+  },
+};
+
+/** `kn.config-audit`: the setup audit trail (spec p2/19 R7, C1). */
+export const configAuditDescriptor: ComponentDescriptor = {
+  ...COMMON,
+  key: 'kn.config-audit',
+  icon: 'history',
+  displayName: 'Setup audit trail',
+  description: 'Every change to the config this admin may read, newest first, filtered by type, item, actor and time.',
+  propsSchema: {
+    type: 'object',
+    properties: {
+      pageSize: {
+        type: 'integer',
+        title: 'Page size',
+        enum: [1, 10, 25, 50, 100],
+        default: 25,
+        'x-kn-order': 0,
+      },
+    },
+    additionalProperties: false,
+  },
+  a11y: TABLE_A11Y,
+};
+
+/** `kn.config-dictionary`: config types and the dependency graph (spec p2/19 R11). */
+export const configDictionaryDescriptor: ComponentDescriptor = {
+  ...COMMON,
+  key: 'kn.config-dictionary',
+  icon: 'book',
+  displayName: 'Data dictionary',
+  description: 'The config types, and what each item depends on and what depends on it.',
+  propsSchema: { type: 'object', properties: {}, additionalProperties: false },
+  a11y: TABLE_A11Y,
+};
+
+/** `kn.settings`: settings by their definitions (spec p2/19 R9). */
+export const settingsDescriptor: ComponentDescriptor = {
+  ...COMMON,
+  key: 'kn.settings',
+  icon: 'sliders',
+  displayName: 'Settings',
+  description: "Each setting's effective value and source, and this tenant's override, edited by its schema.",
+  propsSchema: {
+    type: 'object',
+    properties: {
+      category: {
+        type: 'string',
+        title: 'Category',
+        description: 'Shows only the settings of this category; empty shows all.',
+        'x-kn-order': 0,
+      },
+    },
+    additionalProperties: false,
+  },
+  a11y: TABLE_A11Y,
+};
+
+/** `kn.quotas`: quota usage and limits (spec p2/19 R10). */
+export const quotasDescriptor: ComponentDescriptor = {
+  ...COMMON,
+  key: 'kn.quotas',
+  icon: 'gauge',
+  displayName: 'Quotas',
+  description: "Each quota's usage, limit, state and source; unknown usage is never shown as zero.",
+  propsSchema: { type: 'object', properties: {}, additionalProperties: false },
+  a11y: TABLE_A11Y,
+};
+
+/** `kn.tenants`: platform tenant management (spec p2/19 R13). */
+export const tenantsDescriptor: ComponentDescriptor = {
+  ...COMMON,
+  key: 'kn.tenants',
+  icon: 'building',
+  displayName: 'Tenants',
+  description: 'Lists, creates and edits tenants and moves their status; a disruptive move is confirmed.',
+  propsSchema: { type: 'object', properties: {}, additionalProperties: false },
+  a11y: TABLE_A11Y,
+};

@@ -45,6 +45,86 @@
   },
   {
     "events": [],
+    "key": "kn.config-audit",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "pageSize": {
+          "default": 25,
+          "enum": [
+            1,
+            10,
+            25,
+            50,
+            100
+          ],
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.config-dictionary",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.config-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "configType": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "listRoute": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "newRoute": {
+          "type": "string"
+        },
+        "recordRoute": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "configType",
+        "listRoute",
+        "recordRoute"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.quotas",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.route-form",
     "props": {
       "additionalProperties": false,
@@ -59,6 +139,21 @@
       "required": [
         "listRoute"
       ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.settings",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "slots": [],
@@ -119,6 +214,17 @@
         "name": "tab4"
       }
     ],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.tenants",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
     "version": "1.0.0"
   },
   {

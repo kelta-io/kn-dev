@@ -22,6 +22,7 @@ function sourceFiles(dir: string): string[] {
 /** Keys built from a template: every value the code can pass. */
 const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'core.wizard.template.': ['custom'],
+  'core.quotas.state.': ['unlimited', 'unknown', 'within', 'at', 'over'],
 };
 
 describe('setup messages', () => {
