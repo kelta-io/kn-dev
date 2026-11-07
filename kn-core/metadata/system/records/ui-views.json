@@ -1,0 +1,148 @@
+{
+  "collection": "ui-views",
+  "records": [
+    {
+      "name": "core.views",
+      "displayName": "Views",
+      "description": "The list of views; opens the builder.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "views",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "ui-views",
+              "routes": {
+                "list": "core.views",
+                "detail": "core.views.edit",
+                "new": "core.views.new",
+                "edit": "core.views.edit"
+              },
+              "rowParams": {
+                "name": "name"
+              },
+              "columns": [
+                "displayName",
+                "name",
+                "published",
+                "active",
+                "updatedAt"
+              ],
+              "rowActions": [
+                "edit",
+                "delete"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.views.new",
+      "displayName": "New view",
+      "description": "Asks a name and creates an unpublished view.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "new",
+            "type": "kn.view-new",
+            "componentVersion": "1.0.0",
+            "props": {
+              "editRoute": "core.views.edit"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.views.edit",
+      "displayName": "View builder",
+      "description": "The builder's blocks. An admin may rearrange them.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "builder",
+            "type": "kn.view-builder",
+            "componentVersion": "1.0.0",
+            "props": {
+              "view": {
+                "$route": "name"
+              },
+              "openRoute": "core.app.views"
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "palette",
+                  "type": "kn.builder-palette",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "canvas",
+                  "type": "kn.builder-canvas",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "inspector",
+                  "type": "kn.builder-inspector",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "diagnostics",
+                  "type": "kn.builder-diagnostics",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1812,6 +1812,122 @@
         },
         {
           "a11y": {
+            "keyboard": [],
+            "notes": "A labelled region; every action has a button and a key (spec p2/35 R20).",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "builder",
+          "codeExport": null,
+          "description": "Shows the view's tree in the runtime's layout, or its preview.",
+          "displayName": "Builder canvas",
+          "events": [],
+          "icon": "layout-grid",
+          "key": "kn.builder-canvas",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": "builder-canvas"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A labelled region; every action has a button and a key (spec p2/35 R20).",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "builder",
+          "codeExport": null,
+          "description": "Lists the server validator's diagnostics; choosing one selects its node.",
+          "displayName": "Builder diagnostics",
+          "events": [],
+          "icon": "layout-grid",
+          "key": "kn.builder-diagnostics",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": "builder-diagnostics"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A labelled region; every action has a button and a key (spec p2/35 R20).",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "builder",
+          "codeExport": null,
+          "description": "Edits the selected node's props, bindings, visibility and events.",
+          "displayName": "Builder inspector",
+          "events": [],
+          "icon": "layout-grid",
+          "key": "kn.builder-inspector",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": "builder-inspector"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A labelled region; every action has a button and a key (spec p2/35 R20).",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "builder",
+          "codeExport": null,
+          "description": "Lists the catalog entries a view may place, by category, with a search.",
+          "displayName": "Builder palette",
+          "events": [],
+          "icon": "layout-grid",
+          "key": "kn.builder-palette",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": "builder-palette"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [
               {
                 "action": "Activates the button.",
@@ -4701,6 +4817,15 @@
                 "uniqueItems": true,
                 "x-kn-order": 4
               },
+              "rowParams": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "More link parameters: a route parameter's name to the field that fills it.",
+                "title": "Row parameters",
+                "type": "object",
+                "x-kn-order": 8
+              },
               "slots": {
                 "description": "A route asks for its area's slot assignments (the shell reads it); default false.",
                 "title": "Slot assignments",
@@ -6193,6 +6318,115 @@
               "name": "children"
             }
           ],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A labelled region; every action has a button and a key (spec p2/35 R20).",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "builder",
+          "codeExport": null,
+          "description": "Edits one view. The palette, canvas, inspector and diagnostics stand in its slot and share its draft.",
+          "displayName": "View builder",
+          "events": [],
+          "icon": "layout-grid",
+          "key": "kn.view-builder",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "addRouteRoute": {
+                "description": "Where \"Add a route\" goes after a publish.",
+                "title": "Add route",
+                "type": "string",
+                "x-kn-order": 2
+              },
+              "openRoute": {
+                "description": "Where \"Open\" goes after a publish.",
+                "title": "Open route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "view": {
+                "description": "The view's name; a route binds it to a path parameter.",
+                "title": "View",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "view"
+            ],
+            "type": "object"
+          },
+          "slots": [
+            {
+              "description": "The builder's blocks.",
+              "multiple": true,
+              "name": "children"
+            }
+          ],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A labelled region; every action has a button and a key (spec p2/35 R20).",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "builder",
+          "codeExport": null,
+          "description": "Asks a display name and a name, creates an unpublished view and opens the builder.",
+          "displayName": "New view",
+          "events": [],
+          "icon": "layout-grid",
+          "key": "kn.view-new",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "editRoute": {
+                "description": "The builder's route.",
+                "title": "Edit route",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "editRoute"
+            ],
+            "type": "object"
+          },
+          "slots": [],
           "testIds": {
             "parts": [],
             "root": null
@@ -9925,6 +10159,57 @@
             "ref": "kn.record-detail"
           },
           "title": "Audit event"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Build and edit views, admin screens included",
+          "enabled": true,
+          "icon": "layout-grid",
+          "name": "core.views",
+          "path": "/views",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 10,
+          "target": {
+            "kind": "view",
+            "ref": "core.views"
+          },
+          "title": "Views"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.views.new",
+          "path": "/views/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.views.new"
+          },
+          "title": "New view"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.views.edit",
+          "path": "/views/:name/edit",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.views.edit"
+          },
+          "title": "View builder"
         }
       ]
     },
@@ -10320,6 +10605,154 @@
       "table": "ui_slot_assignment",
       "writePermission": [
         "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "collection": "ui-views",
+      "records": [
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "views",
+                "kind": "component",
+                "props": {
+                  "collection": "ui-views",
+                  "columns": [
+                    "displayName",
+                    "name",
+                    "published",
+                    "active",
+                    "updatedAt"
+                  ],
+                  "routes": {
+                    "detail": "core.views.edit",
+                    "edit": "core.views.edit",
+                    "list": "core.views",
+                    "new": "core.views.new"
+                  },
+                  "rowActions": [
+                    "edit",
+                    "delete"
+                  ],
+                  "rowParams": {
+                    "name": "name"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The list of views; opens the builder.",
+          "displayName": "Views",
+          "name": "core.views",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "new",
+                "kind": "component",
+                "props": {
+                  "editRoute": "core.views.edit"
+                },
+                "slots": {},
+                "type": "kn.view-new"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Asks a name and creates an unpublished view.",
+          "displayName": "New view",
+          "name": "core.views.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "builder",
+                "kind": "component",
+                "props": {
+                  "openRoute": "core.app.views",
+                  "view": {
+                    "$route": "name"
+                  }
+                },
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "palette",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.builder-palette"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "canvas",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.builder-canvas"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "inspector",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.builder-inspector"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "diagnostics",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.builder-diagnostics"
+                    }
+                  ]
+                },
+                "type": "kn.view-builder"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The builder's blocks. An admin may rearrange them.",
+          "displayName": "View builder",
+          "name": "core.views.edit",
+          "published": true
+        }
       ]
     },
     {

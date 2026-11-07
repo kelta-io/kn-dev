@@ -162,3 +162,10 @@ go only to a caller who opens a setup route. A row is served without its `profil
 `GET /api/collection-definitions/{name}` gains `relatedLists`: active reverse references from
 non-system collections, kept when the caller may read the child and its field. The audit fields
 are not related lists.
+
+## Seeded views
+
+`metadata/system/records/ui-views.json` seeds the setup views that routes target by name:
+`core.views`, `core.views.new` and `core.views.edit` (spec p2/35). A seeded view is an ordinary
+`ui-views` row: the builder edits it as it edits any other. `core-views`
+`seeded_views_are_valid` checks each one against the seeded catalog and routes.

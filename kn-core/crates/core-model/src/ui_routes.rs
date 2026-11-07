@@ -26,11 +26,12 @@ pub const RESERVED_FIRST_SEGMENTS: [&str; 5] = ["api", "auth", "login", "ui", "w
 
 /// Parameterless `setup` routes that are deliberately not setup hub entries: the hub itself and
 /// the create pages, which their lists open.
-pub const NOT_HUB_ENTRIES: [&str; 4] = [
+pub const NOT_HUB_ENTRIES: [&str; 5] = [
     "core.setup",
     "core.collections.new",
     "core.users.new",
     "core.profiles.new",
+    "core.views.new",
 ];
 
 /// At most this many permissions on a route.

@@ -488,3 +488,60 @@ fn record_collections_names_each_literal_once() {
     let names: Vec<String> = record_collections(&definition).into_iter().collect();
     assert_eq!(names, ["replies", "tickets"]);
 }
+
+/// The seeded views pass the validator against the seeded catalog and routes (spec p2/35).
+#[test]
+fn seeded_views_are_valid() {
+    struct Seeded {
+        components: BTreeMap<String, Descriptor>,
+        routes: Vec<String>,
+    }
+    impl Catalog for Seeded {
+        fn component(&self, key: &str) -> Option<&Descriptor> {
+            self.components.get(key)
+        }
+        fn route(&self, name: &str) -> bool {
+            self.routes.iter().any(|route| route == name)
+        }
+        fn adapter(&self, _adapter: &str, _operation: &str) -> bool {
+            false
+        }
+        fn field_type(&self, _collection: &str, _field: &str) -> Option<ValueType> {
+            None
+        }
+        fn collection_fields(&self, _collection: &str) -> Option<&[CollectionField]> {
+            None
+        }
+    }
+    let file = |text: &str| serde_json::from_str::<Value>(text).unwrap()["records"].clone();
+    let components = file(include_str!("../../../metadata/system/records/components.json"));
+    let routes = file(include_str!("../../../metadata/system/records/ui-routes.json"));
+    let views = file(include_str!("../../../metadata/system/records/ui-views.json"));
+    let catalog = Seeded {
+        components: components
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| {
+                let descriptor = Descriptor::from_record(record).unwrap();
+                (descriptor.key.clone(), descriptor)
+            })
+            .collect(),
+        routes: routes
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|route| route["name"].as_str().unwrap().to_owned())
+            .collect(),
+    };
+    for view in views.as_array().unwrap() {
+        let report = validate(&Input {
+            definition: &view["definition"],
+            published: true,
+            area: Area::Setup,
+            catalog: &catalog,
+            limits: Limits::default(),
+        });
+        assert_eq!(report.diagnostics, vec![], "{}", view["name"]);
+    }
+}

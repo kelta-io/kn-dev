@@ -997,6 +997,57 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.views",
+      "path": "/views",
+      "target": {
+        "kind": "view",
+        "ref": "core.views"
+      },
+      "title": "Views",
+      "description": "Build and edit views, admin screens included",
+      "icon": "layout-grid",
+      "setupCategory": "userInterface",
+      "sortOrder": 10,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.views.new",
+      "path": "/views/new",
+      "target": {
+        "kind": "view",
+        "ref": "core.views.new"
+      },
+      "title": "New view",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.views.edit",
+      "path": "/views/:name/edit",
+      "target": {
+        "kind": "view",
+        "ref": "core.views.edit"
+      },
+      "title": "View builder",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
     }
   ]
 }
