@@ -78,6 +78,7 @@ inside the embedded schemas. `validate.mjs` registers them with ajv.
 | `x-kn-access` | property | `true` | a change of this attribute changes access: an access step of a plan (spec p2/31 R21) |
 | `x-kn-grants` | root | `true` | every item of this type is an access grant: an access step of a plan (spec p2/31 R21) |
 | `x-kn-widget` | property | control key | an editor control other than the field type's renderer |
+| `x-kn-contrast-pairs` | root of `ui-theme-tokens.v1` | `[{fg, bg, min}]` | the token pairs a theme must keep at a WCAG 2.x contrast of at least `min` in each mode (kn-dev spec p2/23); kn-core reads it from the schema, @kn/ui's `CONTRAST_PAIRS` equal it |
 | `x-kn-check`, `x-kn-placeholder` | setting definition schemas | — | spec p1/04 (unchanged) |
 
 Not keywords, on purpose:

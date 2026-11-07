@@ -57,6 +57,8 @@ const TYPES = [
   ['IdentityDeliveryRequested', 'schemas/events/identity-delivery-requested.v1.schema.json', ''],
   ['UiRouteTarget', 'schemas/ui/ui-route-target.v1.schema.json', ''],
   ['UiMenuItems', 'schemas/ui/ui-menu-items.v1.schema.json', ''],
+  ['UiThemeTokens', 'schemas/ui/ui-theme-tokens.v1.schema.json', ''],
+  ['UiThemeLogo', 'schemas/ui/ui-theme-logo.v1.schema.json', ''],
   ['ShellConfig', 'schemas/ui/shell-config.v1.schema.json', ''],
   ['UiManifest', 'schemas/ui/ui-manifest.v1.schema.json', ''],
   ['ViewDefinition', 'schemas/ui/view.v1.schema.json', ''],

@@ -85,6 +85,7 @@ const KN_VOCABULARY = [
   'x-kn-filled',
   'x-kn-access',
   'x-kn-grants',
+  'x-kn-contrast-pairs',
 ]
 ajv.addVocabulary(KN_VOCABULARY)
 const formatErrors = (errors) => (errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}: ${e.message}`).join('; ')

@@ -11341,6 +11341,95 @@
       ]
     },
     {
+      "description": "A tenant's colors, logo and density per mode (spec p2/23). The caller's effective ui.theme.active names the row the manifest serves; members get a theme only through the manifest.",
+      "displayField": "displayName",
+      "displayName": "UI themes",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key, and what ui.theme.active names. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "The editor's label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the theme is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "Complete light and dark color maps (kn-protocol ui-theme-tokens.v1). Every contrast pair must reach its minimum in each mode; a hook checks it, one error per pair.",
+          "name": "tokens",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "Optional https:// logo URLs per mode (kn-protocol ui-theme-logo.v1); dark defaults to light. Its origin must be in edge.image-origins, or the shell shows the product mark.",
+          "name": "logo",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-logo.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "default": "compact",
+          "description": "The density when the caller's ui.density is null.",
+          "enum": [
+            "compact",
+            "normal",
+            "comfortable"
+          ],
+          "name": "density",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "default": "system",
+          "description": "The mode when the caller's ui.theme.mode is null.",
+          "enum": [
+            "light",
+            "dark",
+            "system"
+          ],
+          "name": "defaultMode",
+          "required": true,
+          "type": "STRING"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "ui-themes",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "table": "ui_theme",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ]
+    },
+    {
       "description": "Which view or component renders in a slot, per collection and profile (spec p2/34): a record page, a form, a tab, the rail, actions, the list toolbar, a form section, a shell header item or overlay. Members get only the rows that apply to them, through the manifest; this collection is the authors' surface.",
       "displayField": "name",
       "displayName": "UI slot assignments",
@@ -11692,7 +11781,9 @@
           "allowedScopes": [
             "platform",
             "tier",
-            "tenant"
+            "tenant",
+            "profile",
+            "user"
           ],
           "category": "query",
           "default": 20,
@@ -11704,7 +11795,8 @@
             "maximum": 1000,
             "minimum": 1,
             "type": "integer"
-          }
+          },
+          "userEditable": true
         },
         {
           "allowedScopes": [
@@ -12143,6 +12235,74 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "userEditable": true
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "profile"
+          ],
+          "category": "ui.theme",
+          "default": null,
+          "description": "The ui-themes row a tenant or profile uses (spec p2/23). Null is the built-in theme. A theme this names cannot be deleted.",
+          "exposure": "client",
+          "key": "ui.theme.active",
+          "label": "Theme",
+          "schema": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-themes"
+            }
+          }
+        },
+        {
+          "allowedScopes": [
+            "profile",
+            "user"
+          ],
+          "category": "ui.theme",
+          "default": null,
+          "description": "Light, dark or system, which follows the browser's prefers-color-scheme (spec p2/23). Null is the theme's defaultMode.",
+          "exposure": "client",
+          "key": "ui.theme.mode",
+          "label": "Color mode",
+          "schema": {
+            "enum": [
+              "light",
+              "dark",
+              "system",
+              null
+            ]
+          },
+          "userEditable": true
+        },
+        {
+          "allowedScopes": [
+            "profile",
+            "user"
+          ],
+          "category": "ui.theme",
+          "default": null,
+          "description": "Compact, normal or comfortable controls and tables (spec p2/23). Null is the theme's density.",
+          "exposure": "client",
+          "key": "ui.density",
+          "label": "Density",
+          "schema": {
+            "enum": [
+              "compact",
+              "normal",
+              "comfortable",
+              null
             ]
           },
           "userEditable": true
