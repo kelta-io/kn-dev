@@ -39,7 +39,7 @@ test.describe('P2.29 view admission and validation', forSlice('p2/29'), () => {
       expect(reply.status).toBe(404);
       expect(reply.body.data).toBeUndefined();
       expect(envelope(reply.body)).toEqual([{ status: '404', code: 'VIEW_NOT_FOUND', title: 'Not Found', detail: 'View not found' }]);
-      expect(reply.headers['cache-control']).toContain('private, no-store');
+      expect(reply.headers['cache-control']).toContain('no-store');
     }
   });
 

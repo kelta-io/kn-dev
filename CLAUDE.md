@@ -908,7 +908,7 @@ CI and partial milestone integration do not lift this hold.
 ### View-runtime contracts (P2/29)
 
 `acceptance/ui-runtime/` holds the view admission, validation and browser cases. The slice is
-implemented in kn-core, kn-sdk-web and kn-shell, but CI only typechecks and lists these cases:
-no deployed pass is implied. They are not in the closed implemented-platform cohort or its
+implemented in kn-core, kn-sdk-web and kn-shell. CI only typechecks and lists these cases; they
+passed once on a local all-in-one stack, and no gate run is implied. They are not in the closed implemented-platform cohort or its
 frozen identity. `specs/p2/29-view-runtime.md` §8 records the build's departures from the
 annex and what the proof does not yet cover.

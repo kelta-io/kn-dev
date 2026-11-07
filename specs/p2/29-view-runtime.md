@@ -1,6 +1,6 @@
 # P2.29 — Authorized declarative view runtime
 
-> **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed, 2026-11-03; implementation in review (§8). Not Built: no deployed acceptance run, and the G01–G20 proof is partial (§8).
+> **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed, 2026-11-03; implemented; acceptance passes on a local all-in-one stack (§8). Not Built: no gate run, and the G01–G20 proof is partial (§8).
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev.
 > **Security annex:** [current-read, cross-scope inputs, writer order and realtime proof map](29-security-contract.md), independent SPEC review closed; runtime proof pending.
 > **Amended by [p2/41](41-admin-as-views.md) (2026-11-06):** admin screens are views. It adds `area`, setup access in admission, `view` targets in the setup area with literal `params`, the `$message` binding, and blocks with `bundle: setup` in a `view` placement. Views of area `setup` take narrower watch rules (annex §5). Its security review covers these additions; the review closed above predates them.
@@ -167,7 +167,7 @@ per-node rather than loading untrusted code. No third-party code execution befor
 `data-testid` wrapper `view-node-<node-id>` (globally unique in mounted view), root
 `view-runtime`, states `view-loading`, `view-not-found`, `view-error`; node child states
 `view-node-<id>-loading|error|unsupported`. Component's existing IDs remain nested inside wrapper.
-A metadata `testId` cannot impersonate shell/global controls. A text binding failure belongs to its nearest component boundary; it cannot poison siblings.
+A metadata `testId` cannot impersonate shell/global controls. A text binding failure stays on its text node (`view-node-<text-id>-error`), so it cannot poison siblings, even in the same component.
 Error boundaries are operational
 fault protection; components with render/lifecycle faults are tested in a built SDK harness,
 not by enabling a production throw endpoint.
@@ -475,6 +475,9 @@ decided after the SPEC review closed.
   caller's own path in `meta`.
 - Components gain a `bundle` field. The catalog's `setupGrade` flag is left to p2/41; until then
   Core holds the non-grade list as a constant.
+- A failed text binding shows its fault on the text node, not on the nearest component: finer, and
+  its siblings in that component stay. The `404`'s `Cache-Control` through the edge is `no-store`,
+  which covers `private`; Core itself sends `private, no-store`.
 - No source adapter is registered yet, so an adapter source fails `VIEW_ADAPTER_UNAVAILABLE`.
 - The end-user JavaScript budget rises to the measured 756,464 plus 4%, 786,723 (spec p2/09a D9):
   the shell's view watch and the SDK's form controls and block messages. The runtime is a lazy
@@ -486,6 +489,10 @@ The required Core cases pass against real Postgres and NATS: `view_render_denied
 `view_render_admission_snapshot_races`, `view_validate_catalog_revision_race`,
 `view_validate_budgets_and_pointer_corpus`, `view_admission_setup_bit_in_one_statement` and
 `render_reads_the_live_row`. That is not the whole G01–G20 map: the cases prove the fence order,
-the live read and uniform refusal, not mixed-version deployment or full-resync races. The
-`acceptance/ui-runtime/` cases compile and list; they have not run against a stack. Built needs
-both.
+the live read and uniform refusal, not mixed-version deployment or full-resync races.
+
+All 40 `forSlice('p2/29')` cases of `acceptance/ui-runtime/` passed, twice in a row, on 2026-11-06:
+the all-in-one test stack from Core `8c08bed`, kn-sdk-rust `57835d1` and kn-shell `a85535a`, in a
+local build (kn-identity, kn-edge and kn-notify patched onto those sources). That is local
+evidence, not a gate run: the split topology has not run, and no pinned candidate exists. Built
+needs the gate and the rest of G01–G20.

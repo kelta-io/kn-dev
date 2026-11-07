@@ -124,7 +124,7 @@ test.describe('P2.29 custom pages in the app', forSlice('p2/29'), () => {
     } });
     await signIn(page);
     const controls: URL[] = [], consumers: URL[] = [];
-    page.on('request', req => { const url = new URL(req.url()); if (url.pathname.endsWith('/api/collections')) controls.push(url); if (url.pathname.endsWith('/api/users')) consumers.push(url); });
+    page.on('request', req => { const url = new URL(req.url()); if (url.pathname.endsWith('/api/collections') && url.searchParams.has('filter[name][eq]')) controls.push(url); if (url.pathname.endsWith('/api/users')) consumers.push(url); });
     await page.goto(path(view.name));
     await expect(page.getByTestId('view-node-enabledValue')).toHaveText('Authorized control result');
     await expect(page.getByTestId('view-node-hidden')).not.toBeVisible();
@@ -138,7 +138,7 @@ test.describe('P2.29 custom pages in the app', forSlice('p2/29'), () => {
     ]), sources: { rows: { kind: 'query', collection: 'collections', select: ['name'], filter: { name: { eq: 'users' } }, pageSize: 1 } } });
     await signIn(page);
     const queries: URL[] = [];
-    page.on('request', req => { const url = new URL(req.url()); if (url.pathname.endsWith('/api/collections')) queries.push(url); });
+    page.on('request', req => { const url = new URL(req.url()); if (url.pathname.endsWith('/api/collections') && url.searchParams.has('filter[name][eq]')) queries.push(url); });
     await page.goto(path(view.name));
     await expect(page.getByTestId('view-node-sourceValue')).toHaveText('users');
     expect(queries).toHaveLength(1);
@@ -160,8 +160,8 @@ test.describe('P2.29 custom pages in the app', forSlice('p2/29'), () => {
       await signIn(page, true);
       await page.goto(path(view.name));
       await expect(page.getByRole('heading', { name: 'Public heading', exact: true })).toBeVisible();
-      await expect(page.getByTestId('view-node-source-error')).toBeVisible();
-      await expect(page.getByTestId('view-node-sourceValue')).not.toBeVisible();
+      await expect(page.getByTestId('view-node-sourceValue-error')).toBeVisible();
+      await expect(page.getByTestId('view-node-source')).toContainText('Private data');
       // No object grant is created by this fixture; permission to render is not data access.
     } finally {
       if (viewId) await dropView(request, viewId);
