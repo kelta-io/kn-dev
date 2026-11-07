@@ -159,8 +159,8 @@ fn readable(state: &AuthzState, caller: &Caller) -> Result<BTreeMap<String, BTre
     let record_caller = RecordCaller::User(Box::new(caller.principal.clone()));
     let (stamp, hidden) = match &state.authorization {
         Some(authorization) => {
-            let evidence =
-                crate::records::verified_evidence(authorization, &caller.principal).ok_or_else(unavailable)?;
+            let evidence = crate::records::verified_evidence(authorization, &caller.principal, caller.amr)
+                .ok_or_else(unavailable)?;
             let hidden = authorization
                 .hidden_by_collection(&caller.principal)
                 .ok_or_else(unavailable)?;

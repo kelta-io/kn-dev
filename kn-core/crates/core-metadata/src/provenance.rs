@@ -6,8 +6,10 @@ use core_model::Collection;
 use core_model::canonical::content_hash as hash_of;
 use serde::Serialize;
 use serde_json::Value;
+use uuid::Uuid;
 
-use crate::store::Record;
+use crate::error::WriteError;
+use crate::store::{Record, Tx, on_conn};
 
 /// `ownership`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,6 +164,49 @@ pub fn removal(ownership: Ownership, present: bool, recorded: Option<&str>, curr
         Some(recorded) if Some(recorded) != current => Removal::Keep("modified"),
         Some(_) => Removal::Remove,
     }
+}
+
+/// A reset row is the package's again (spec p2/31 R33): its provenance takes `package_version` and
+/// the hash of the row as written. `content_hash` holds ids, so a packaged value would not match,
+/// and the row would stay `modified` and the plan never empty. Writes only `package_resource`.
+pub async fn record_reset(
+    tx: &mut Tx<'_, '_>,
+    package_key: &str,
+    resource_type: &str,
+    resource_id: Uuid,
+    package_version: &str,
+    content_hash: &str,
+) -> Result<(), WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("provenance is written in a tenant transaction".into()))?;
+    let query = sqlx::query(
+        "UPDATE package_resource SET content_hash = $5, package_version = $6, updated_at = now() \
+         WHERE tenant_id = $1 AND package_key = $2 AND resource_type = $3 AND resource_id = $4",
+    )
+    .bind(tenant.as_uuid())
+    .bind(package_key)
+    .bind(resource_type)
+    .bind(resource_id)
+    .bind(content_hash)
+    .bind(package_version);
+    on_conn!(tx, |conn| query.execute(conn).await)?;
+    Ok(())
+}
+
+/// A create over a key the tenant deleted drops its provenance row: the row is the tenant's (spec
+/// p2/31 R42). Also drops a replaced package row's provenance (R16).
+pub async fn drop_provenance(tx: &mut Tx<'_, '_>, resource_type: &str, natural_key: &str) -> Result<(), WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("provenance is written in a tenant transaction".into()))?;
+    let query =
+        sqlx::query("DELETE FROM package_resource WHERE tenant_id = $1 AND resource_type = $2 AND natural_key = $3")
+            .bind(tenant.as_uuid())
+            .bind(resource_type)
+            .bind(natural_key);
+    on_conn!(tx, |conn| query.execute(conn).await)?;
+    Ok(())
 }
 
 // ---- Tree membership (spec p2/08) ------------------------------------------------------------

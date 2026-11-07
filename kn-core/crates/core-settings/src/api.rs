@@ -21,6 +21,7 @@ use kn_jsonapi::{
     Rendered, Resource, Source,
 };
 use kn_service::Routes;
+use kn_service::assertion::Amr;
 use kn_settings::{Definition, SETTING_VALUES, Scope, SourceDoc, View};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -38,6 +39,9 @@ const PROFILES: &str = "profiles";
 
 /// Where a write names a value's profile (spec p2/40 D6).
 const PROFILE_POINTER: &str = "/data/relationships/profileId";
+
+/// The code of a change that needs a signed-in session (spec p2/31 R49).
+pub const DESTRUCTIVE_NEEDS_SESSION: &str = "DESTRUCTIVE_NEEDS_SESSION";
 
 /// The JSON:API media type.
 pub const JSON_API: &str = kn_jsonapi::MEDIA_TYPE;
@@ -58,6 +62,7 @@ pub trait PrincipalSource: Send + Sync + 'static {
             Ok(Authenticated {
                 principal: self.principal(head).await?,
                 authorization: None,
+                amr: None,
             })
         })
     }
@@ -69,6 +74,8 @@ pub struct Authenticated {
     pub principal: Principal,
     /// Immutable authorization evidence for this request's pipeline clone.
     pub authorization: Option<Arc<dyn core_metadata::UserAuthorization>>,
+    /// How the caller signed in, from the verified assertion.
+    pub amr: Option<Amr>,
 }
 
 /// The parts of a request a [`PrincipalSource`] reads: the assertion binds the method and the
@@ -224,11 +231,21 @@ pub(crate) fn unauthorized() -> ErrorObject {
 }
 
 pub(crate) fn forbidden() -> ErrorObject {
-    error(
-        StatusCode::FORBIDDEN,
-        "FORBIDDEN",
-        "You do not have permission for this setting",
-    )
+    error(StatusCode::FORBIDDEN, "FORBIDDEN", authz::FORBIDDEN_DETAIL)
+}
+
+/// A guard setting written by a platform admin on a PAT (spec p2/31 R49): break-glass needs a
+/// signed-in session. The routes that write as `Actor::PlatformAdmin` run this themselves, since
+/// that actor passes the access hook.
+pub(crate) fn guard_refused(call: &Call, definition: &Definition) -> Result<(), Errors> {
+    if definition.guard && call.amr == Some(Amr::Pat) {
+        return Err(call.fail(error(
+            StatusCode::FORBIDDEN,
+            DESTRUCTIVE_NEEDS_SESSION,
+            format!("Setting '{}' needs a signed-in session", definition.key),
+        )));
+    }
+    Ok(())
 }
 
 /// The title of a constraint a value breaks (spec p1/04 → Errors: one renderer with the records').
@@ -318,6 +335,7 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
             .collect(),
         SettingsFailure::Refused(errors) => errors.iter().map(field_error).collect(),
         SettingsFailure::Forbidden(detail) => vec![error(StatusCode::FORBIDDEN, "FORBIDDEN", detail)],
+        SettingsFailure::Denied { code, detail } => vec![error(StatusCode::FORBIDDEN, code, detail)],
         SettingsFailure::Unavailable(message) => {
             tracing::warn!(%message, "settings unavailable");
             vec![unavailable("Settings are not available; try again")]
@@ -390,6 +408,7 @@ pub(crate) struct Call {
     pub(crate) request: Request,
     pub(crate) principal: Principal,
     pub(crate) authorization: Option<Arc<dyn core_metadata::UserAuthorization>>,
+    pub(crate) amr: Option<Amr>,
 }
 
 impl Call {
@@ -421,7 +440,8 @@ impl Call {
     }
 }
 
-pub(crate) fn request_id(headers: &HeaderMap) -> String {
+/// The request's id: the header's, or a new one.
+pub fn request_id(headers: &HeaderMap) -> String {
     headers
         .get(REQUEST_ID_HEADER)
         .and_then(|v| v.to_str().ok())
@@ -437,6 +457,7 @@ pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) 
             request,
             principal: authenticated.principal,
             authorization: authenticated.authorization,
+            amr: authenticated.amr,
         }),
         Err(Refusal::Unauthorized) => Err(request.fail(unauthorized())),
         Err(Refusal::NoCredential) => Err(request.fail(error(
@@ -929,6 +950,10 @@ pub(crate) fn write_checks(
     // 4. The permission.
     if !authz::may_write(&call.principal, definition, level) {
         return Err(call.fail(forbidden()));
+    }
+    // Tier and platform values are `Actor::PlatformAdmin`: the access hook does not run.
+    if level != Level::Tenant {
+        guard_refused(call, definition)?;
     }
     // 5. The scope id exists.
     match (level, tier) {

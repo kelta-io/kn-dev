@@ -419,7 +419,8 @@
         "tenant"
       ],
       "exposure": "admin",
-      "writePermission": "MANAGE_USERS"
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     },
     {
       "key": "identity.session.idle-timeout-seconds",
@@ -439,7 +440,8 @@
         "tenant"
       ],
       "exposure": "admin",
-      "writePermission": "MANAGE_USERS"
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     },
     {
       "key": "identity.refresh.idle-timeout-seconds",
@@ -459,7 +461,8 @@
         "tenant"
       ],
       "exposure": "admin",
-      "writePermission": "MANAGE_USERS"
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     },
     {
       "key": "identity.refresh.max-age-seconds",
@@ -479,7 +482,8 @@
         "tenant"
       ],
       "exposure": "admin",
-      "writePermission": "MANAGE_USERS"
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     },
     {
       "key": "identity.password.lockout-threshold",
@@ -498,7 +502,8 @@
         "tenant"
       ],
       "exposure": "admin",
-      "writePermission": "MANAGE_USERS"
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     },
     {
       "key": "identity.password.lockout-duration-seconds",
@@ -517,7 +522,8 @@
         "tenant"
       ],
       "exposure": "admin",
-      "writePermission": "MANAGE_USERS"
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     },
     {
       "key": "identity.password.min-length",
@@ -536,7 +542,8 @@
         "tenant"
       ],
       "exposure": "admin",
-      "writePermission": "MANAGE_USERS"
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     },
     {
       "key": "identity.password.max-length",
@@ -555,7 +562,8 @@
         "tenant"
       ],
       "exposure": "admin",
-      "writePermission": "MANAGE_USERS"
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     },
     {
       "key": "identity.password.dictionary-check",
@@ -572,7 +580,8 @@
         "tenant"
       ],
       "exposure": "admin",
-      "writePermission": "MANAGE_USERS"
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     },
     {
       "key": "identity.password.personal-data-check",
@@ -589,7 +598,8 @@
         "tenant"
       ],
       "exposure": "admin",
-      "writePermission": "MANAGE_USERS"
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     },
     {
       "key": "identity.password.argon2",

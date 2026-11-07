@@ -115,10 +115,7 @@ impl<'db> Tx<'_, 'db> {
         {
             return Ok(());
         }
-        let administrator_footprint = matches!(
-            collection,
-            "users" | "tenants" | "profiles" | "profile-system-permissions" | "permissions"
-        );
+        let administrator_footprint = administrator_footprint(collection);
         match self {
             Tx::Tenant(tx) => {
                 let t = tx.tenant();
@@ -156,6 +153,15 @@ impl<'db> Tx<'_, 'db> {
             Tx::Platform(tx) => Tx::Platform(tx),
         }
     }
+}
+
+/// Whether a write of `collection` takes the platform-wide administrator lock: the one list of
+/// that footprint, which an apply reads too (spec p2/31 R30).
+pub fn administrator_footprint(collection: &str) -> bool {
+    matches!(
+        collection,
+        "users" | "tenants" | "profiles" | "profile-system-permissions" | "permissions"
+    )
 }
 
 /// `"name"`: identifiers are checked definitions, quoted anyway.

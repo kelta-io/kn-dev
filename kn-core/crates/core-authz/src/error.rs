@@ -129,6 +129,12 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail)
     }
 
+    /// This error with `Retry-After: secs`.
+    pub fn with_retry_after(mut self, secs: u32) -> Self {
+        self.retry_after_secs = Some(secs);
+        self
+    }
+
     /// `503 DATABASE_BUSY` with `Retry-After` (spec p1/08 C23): a pool-acquire timeout, a
     /// deadlock, a serialization failure or a lock timeout may pass on a retry. The cause is
     /// logged, never sent.

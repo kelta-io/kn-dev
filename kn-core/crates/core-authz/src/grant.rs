@@ -35,7 +35,7 @@ pub const GRANT_WRITE_TX: &str = "platform-admin-write";
 
 /// The transaction-scoped advisory lock every `LAST_PLATFORM_ADMIN` writer takes first (the key
 /// spells `kn_admin`).
-const LOCK_KEY: i64 = 0x6b6e_5f61_646d_696e;
+pub const LOCK_KEY: i64 = 0x6b6e_5f61_646d_696e;
 
 /// The grants not revoked whose tenant is `ACTIVE` (a read of the tenant list, X9).
 const GRANTS_OF_ACTIVE_TENANTS: &str = "SELECT pa.id, pa.grantee_tenant_id, pa.grantee_user_id \

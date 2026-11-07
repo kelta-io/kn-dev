@@ -806,6 +806,14 @@ impl ValidatorHook for FieldRules {
     }
 }
 
+/// What of `ops` runs now: under an apply, DDL on a shared `public` target waits for step 7.
+pub(crate) fn public_later(context: &HookContext<'_>, ops: Vec<DdlOp>) -> Vec<DdlOp> {
+    match context.pipeline.apply() {
+        Some(apply) => apply.defer_public(ops),
+        None => ops,
+    }
+}
+
 impl EffectHook for FieldRules {
     fn after_write<'a>(
         &'a self,
@@ -834,6 +842,7 @@ impl EffectHook for FieldRules {
                         .flat_map(|p| plan::add_field(&table, p))
                         .partition(|op| matches!(op, DdlOp::AddColumn { .. }));
                     let ops: Vec<DdlOp> = columns.into_iter().chain(objects).collect();
+                    let ops = public_later(&context, ops);
                     if !ops.is_empty() {
                         engine::apply(tenant, lock_timeout, &ops)
                             .await
@@ -972,13 +981,10 @@ impl DeleteEffect for FieldRules {
             let catalog = tenant_catalog(context.registry, tx).await?;
             let tenant = tenant_tx(tx)?;
             if !field.is_audit() {
-                engine::apply(
-                    tenant,
-                    self.config.lock_timeout.get(),
-                    &plan::drop_field_columns(&table, catalog.get(&field.type_key), &field.column),
-                )
-                .await
-                .map_err(|e| storage_error(e, &table, Some(&field.name)))?;
+                let ops = plan::drop_field_columns(&table, catalog.get(&field.type_key), &field.column);
+                engine::apply(tenant, self.config.lock_timeout.get(), &public_later(&context, ops))
+                    .await
+                    .map_err(|e| storage_error(e, &table, Some(&field.name)))?;
                 // Spec p2/30 → Protected fields: its values go from versions with its column.
                 let suffixes = catalog.get(&field.type_key).map(|entry| entry.companions());
                 let keys: Vec<String> = std::iter::once(field.id.to_string())

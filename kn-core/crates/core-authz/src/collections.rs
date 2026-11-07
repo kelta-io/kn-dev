@@ -185,7 +185,7 @@ async fn define_once(state: AuthzState, head: RequestHead, slug: String, bytes: 
         return Err(ApiError::internal(&"the collections collection is missing"));
     };
     let allowed = if let Some(authorization) = &state.authorization {
-        let evidence = crate::records::verified_evidence(authorization, &caller.principal)
+        let evidence = crate::records::verified_evidence(authorization, &caller.principal, caller.amr)
             .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
         decided(
             authorization,
@@ -217,7 +217,7 @@ async fn define_once(state: AuthzState, head: RequestHead, slug: String, bytes: 
     // it compares under its exclusive lock, before the write.
     let admissions = match &state.authorization {
         Some(authorization) => {
-            let evidence = crate::records::verified_evidence(authorization, &caller.principal)
+            let evidence = crate::records::verified_evidence(authorization, &caller.principal, caller.amr)
                 .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
             let stamp = evidence.authorization_version();
             // The export footprint precedes the metadata lock (p2/20).
@@ -366,7 +366,7 @@ async fn definition_once(
         return Err(ApiError::internal(&"the collections or fields collection is missing"));
     };
     if let Some(authorization) = &state.authorization {
-        let evidence = crate::records::verified_evidence(authorization, &caller.principal)
+        let evidence = crate::records::verified_evidence(authorization, &caller.principal, caller.amr)
             .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
         decided(
             authorization,
@@ -649,7 +649,7 @@ async fn definitions_once(
         return Err(ApiError::internal(&"the collections or fields collection is missing"));
     };
     if let Some(authorization) = &state.authorization {
-        let evidence = crate::records::verified_evidence(authorization, &caller.principal)
+        let evidence = crate::records::verified_evidence(authorization, &caller.principal, caller.amr)
             .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
         decided(
             authorization,

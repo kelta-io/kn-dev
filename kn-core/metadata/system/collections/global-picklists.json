@@ -33,7 +33,8 @@
       "type": "STRING",
       "validation": {
         "maxLength": 255
-      }
+      },
+      "filled": true
     },
     {
       "name": "description",

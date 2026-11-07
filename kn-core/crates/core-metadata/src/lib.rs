@@ -5,6 +5,7 @@
 
 pub mod actor;
 pub mod admission;
+pub mod apply;
 pub mod audit;
 pub mod auto_number;
 pub mod checks;
@@ -45,7 +46,7 @@ pub mod validate;
 #[cfg(test)]
 mod testing;
 
-pub use actor::{Actor, AuthSubject, PlatformWriter, UserAuthorization, ViewCeilings};
+pub use actor::{Actor, Amr, AuthSubject, PlatformWriter, UserAuthorization, ViewCeilings};
 pub use admission::{AdmissionFacts, AdmissionSource, Admissions, CreateScope, OwnerAdmission, WriteAdmission};
 pub use error::{FieldError, WriteError};
 pub use hooks::{HookContext, Hooks, HooksBuilder};

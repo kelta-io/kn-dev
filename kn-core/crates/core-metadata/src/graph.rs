@@ -5,7 +5,8 @@
 //! - [`Graph::order`]: the smallest topological order (dependencies first, ties by `(type, key)`
 //!   in code-point order) over the edges minus the deferred ones, platform targets and missing
 //!   targets; nodes left in a cycle end the list in `(type, key)` order.
-//! - [`Graph::deferred`]: the optional edges inside a strongly connected component (Tarjan).
+//! - [`Graph::deferred`]: the optional edges inside a strongly connected component (Tarjan),
+//!   never one on a replace-on-change attribute (spec p2/31 R16).
 //! - [`Graph::cycles`]: the cycles of required edges (what the deferred edges cannot break).
 //! - [`Graph::impact`]: the nodes within a depth of a node, either direction.
 //! - [`Graph::cascade_set`] and [`Graph::restricting`]: guard G2's sets.
@@ -63,6 +64,8 @@ pub struct Edge {
     pub missing: bool,
     /// The reference holds the target's key (`by: "key"`), not its id (guard G4).
     pub by_key: bool,
+    /// The attribute declares `x-kn-replace-on-change`: never deferred (spec p2/31 R16).
+    pub replace_on_change: bool,
 }
 
 impl Edge {
@@ -98,6 +101,7 @@ pub fn edges_of_item(
                 reference,
                 value,
                 required,
+                replace_on_change,
             } => {
                 let key = if reference.within_self {
                     format!("{}{}{value}", from.key, separator(&reference.target))
@@ -116,6 +120,7 @@ pub fn edges_of_item(
                     required: *required,
                     missing: false,
                     by_key: !reference.by_id,
+                    replace_on_change: *replace_on_change,
                 })
             }
             _ => None,
@@ -228,16 +233,16 @@ impl Graph {
         let components = self.components(&|_| true);
         self.edges
             .iter()
-            .filter(|e| e.between_nodes() && !e.required)
+            .filter(|e| e.between_nodes() && !e.required && !e.replace_on_change)
             .filter(|e| components.iter().any(|c| c.contains(&e.from) && c.contains(&e.to)))
             .collect()
     }
 
     /// The cycles left once the deferred edges are set aside: the components of the required
-    /// edges, each as its nodes in order; sorted.
+    /// and replace-on-change edges, each as its nodes in order; sorted.
     pub fn cycles(&self) -> Vec<Vec<NodeId>> {
         let mut cycles: Vec<Vec<NodeId>> = self
-            .components(&|e| e.required)
+            .components(&|e| e.required || e.replace_on_change)
             .into_iter()
             .map(|c| c.into_iter().collect())
             .collect();

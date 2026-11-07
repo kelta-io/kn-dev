@@ -90,6 +90,22 @@ pub async fn apply(tx: &mut TenantTx<'_>, lock_timeout: Duration, ops: &[DdlOp])
     Ok(())
 }
 
+/// Applies `ops`, the DDL of shared `public` targets (spec p2/31 R30), under the platform lock
+/// for such DDL, each statement bounded by `lock_timeout`. Runs last, just before commit: a
+/// timeout is [`DbError::LockTimeout`] inside [`StorageError::Db`], and the caller rolls back.
+pub async fn apply_public(tx: &mut TenantTx<'_>, lock_timeout: Duration, ops: &[DdlOp]) -> Result<(), StorageError> {
+    if ops.is_empty() {
+        return Ok(());
+    }
+    let mut session = tx.ddl(lock_timeout).await.map_err(open_error)?;
+    session.lock_public_targets(lock_timeout).await?;
+    for op in ops {
+        session.apply(op).await.map_err(|e| map(e, op))?;
+    }
+    session.finish().await?;
+    Ok(())
+}
+
 /// Takes the tenant's DDL lock in `tx` now, for the rest of the transaction (the advisory lock
 /// of spec p1/07 Q4 is transaction-scoped), within `lock_timeout`.
 ///

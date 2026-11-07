@@ -62,11 +62,11 @@ const PLATFORM_EXPOSURE: &str = "platform";
 /// The route takes no query parameter.
 pub(crate) const POLICY: Policy = Policy::NONE;
 
-const MAX_FILES: &str = "export.max-files";
-const MAX_CONTENT_BYTES: &str = "export.max-content-bytes";
+pub(crate) const MAX_FILES: &str = "export.max-files";
+pub(crate) const MAX_CONTENT_BYTES: &str = "export.max-content-bytes";
 const MAX_RESPONSE_BYTES: &str = "export.max-response-bytes";
-const MAX_PLATFORM_DEFINITION_BYTES: &str = "export.max-platform-definition-bytes";
-const LIMIT_NAMES: [&str; 8] = [
+pub(crate) const MAX_PLATFORM_DEFINITION_BYTES: &str = "export.max-platform-definition-bytes";
+pub(crate) const LIMIT_NAMES: [&str; 13] = [
     export::MAX_ITEMS,
     MAX_FILES,
     MAX_CONTENT_BYTES,
@@ -75,20 +75,27 @@ const LIMIT_NAMES: [&str; 8] = [
     export::MAX_SCHEMA_NODES,
     export::MAX_SCHEMA_DEPTH,
     MAX_PLATFORM_DEFINITION_BYTES,
+    crate::config_plan::MAX_STEPS,
+    crate::config_plan::MAX_FILES,
+    crate::config_plan::PUBLIC_DDL_LOCK_TIMEOUT,
+    crate::config_plan::ADMIN_DEADLINE,
+    crate::config_plan::APPROVAL_TTL,
 ];
 
 const TENANT: &str = "SELECT t.data_schema, t.status, \
      to_regclass(quote_ident(t.data_schema) || '._kn_export_snapshot_guard')::oid::bigint, \
      to_regclass('public.kn_export_catalog_guard')::oid::bigint FROM tenant t WHERE t.id = $1";
-const LIMITS: &str = "SELECT d.key, COALESCE(v.value, d.default_value) FROM setting_definition d \
+pub(crate) const LIMITS: &str = "SELECT d.key, COALESCE(v.value, d.default_value) FROM setting_definition d \
      LEFT JOIN setting_platform_value v ON v.key = d.key AND v.scope = 'platform' WHERE d.key = ANY($1)";
-const DEFINITION_BYTES: &str =
+pub(crate) const DEFINITION_BYTES: &str =
     "SELECT COALESCE(sum(octet_length(key) + octet_length(schema::text)), 0)::bigint FROM setting_definition";
-const DEFINITIONS: &str = "SELECT key, schema, exposure, protected FROM setting_definition ORDER BY key";
-const PACKAGE_STATE: &str = "SELECT package_key, version, package_hash FROM package_state ORDER BY package_key";
+pub(crate) const DEFINITIONS: &str =
+    "SELECT key, schema, exposure, protected, guard, write_permission FROM setting_definition ORDER BY key";
+pub(crate) const PACKAGE_STATE: &str =
+    "SELECT package_key, version, package_hash FROM package_state ORDER BY package_key";
 const PACKAGE_INSTALL: &str =
     "SELECT package_key, version, package_hash FROM package_install WHERE tenant_id = $1 ORDER BY package_key";
-const PLATFORM_ADMIN: &str = "SELECT EXISTS (SELECT 1 FROM platform_admin \
+pub(crate) const PLATFORM_ADMIN: &str = "SELECT EXISTS (SELECT 1 FROM platform_admin \
      WHERE grantee_tenant_id = $1 AND grantee_user_id = $2 AND revoked_at IS NULL)";
 
 /// The request's attributes.
@@ -154,19 +161,21 @@ fn parse(bytes: &[u8]) -> Result<Request, ApiError> {
 
 /// One setting definition, as an export needs it.
 #[derive(Debug)]
-struct Definition {
-    schema: Value,
-    exposure: String,
-    protected: bool,
+pub(crate) struct Definition {
+    pub(crate) schema: Value,
+    pub(crate) exposure: String,
+    pub(crate) protected: bool,
+    pub(crate) guard: bool,
+    pub(crate) write_permission: String,
 }
 
 /// The platform facts of one export, frozen in its snapshot: no live registry is read again.
 #[derive(Debug)]
-struct Frozen {
-    definitions: BTreeMap<String, Definition>,
-    limits: BTreeMap<String, usize>,
-    packages: Vec<(String, String, String)>,
-    platform_admin: bool,
+pub(crate) struct Frozen {
+    pub(crate) definitions: BTreeMap<String, Definition>,
+    pub(crate) limits: BTreeMap<String, usize>,
+    pub(crate) packages: Vec<(String, String, String)>,
+    pub(crate) platform_admin: bool,
 }
 
 impl PlatformRows for Frozen {
@@ -185,21 +194,25 @@ impl PlatformRows for Frozen {
                 .definition_of(record)
                 .is_some_and(|d| d.protected || d.exposure == PLATFORM_EXPOSURE)
     }
+
+    fn guard_setting(&self, kind: &str, record: &Record) -> bool {
+        kind == kn_settings::SETTING_VALUES && self.definition_of(record).is_some_and(|d| d.guard)
+    }
 }
 
 impl Frozen {
-    fn definition_of(&self, record: &Record) -> Option<&Definition> {
+    pub(crate) fn definition_of(&self, record: &Record) -> Option<&Definition> {
         self.definitions.get(record.get("key")?.as_str()?)
     }
 
-    fn limit(&self, name: &str) -> Result<usize, ApiError> {
+    pub(crate) fn limit(&self, name: &str) -> Result<usize, ApiError> {
         self.limits
             .get(name)
             .copied()
             .ok_or_else(|| ApiError::busy(&format!("{name} is not defined")))
     }
 
-    fn bounds(&self) -> Result<Bounds, ApiError> {
+    pub(crate) fn bounds(&self) -> Result<Bounds, ApiError> {
         Ok(Bounds {
             items: self.limit(export::MAX_ITEMS)?,
             graph_edges: self.limit(export::MAX_GRAPH_EDGES)?,
@@ -209,7 +222,7 @@ impl Frozen {
     }
 }
 
-fn limit_error(limit: &str) -> ApiError {
+pub(crate) fn limit_error(limit: &str) -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         EXPORT_LIMIT_EXCEEDED,
@@ -252,6 +265,72 @@ impl From<TreeError> for ApiError {
     }
 }
 
+/// Every platform fact on `$prepared`'s privileged connection. A macro: the export's and the
+/// apply's preparations are different types whose `conn()` borrows anew per statement.
+macro_rules! read_facts {
+    ($prepared:expr, $tenant:expr, $user:expr) => {{
+        let prepared = &mut *$prepared;
+        let (tenant, user) = ($tenant, $user);
+        let names: Vec<String> = $crate::config_export::LIMIT_NAMES
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        let values: Vec<(String, Value)> = sqlx::query_as($crate::config_export::LIMITS)
+            .bind(&names)
+            .fetch_all(prepared.conn())
+            .await?;
+        let limits = values
+            .into_iter()
+            .filter_map(|(key, value)| Some((key, usize::try_from(value.as_u64()?).ok()?)))
+            .collect::<BTreeMap<_, _>>();
+        let allowed = limits
+            .get($crate::config_export::MAX_PLATFORM_DEFINITION_BYTES)
+            .copied()
+            .ok_or_else(|| ApiError::busy(&"the export limits are not defined"))?;
+        let bytes: i64 = sqlx::query_scalar($crate::config_export::DEFINITION_BYTES)
+            .fetch_one(prepared.conn())
+            .await?;
+        if usize::try_from(bytes).map_or(true, |bytes| bytes > allowed) {
+            return Err($crate::config_export::limit_error(
+                $crate::config_export::MAX_PLATFORM_DEFINITION_BYTES,
+            ));
+        }
+        let rows: Vec<(String, Value, String, bool, bool, String)> = sqlx::query_as($crate::config_export::DEFINITIONS)
+            .fetch_all(prepared.conn())
+            .await?;
+        let definitions = rows
+            .into_iter()
+            .map(|(key, schema, exposure, protected, guard, write_permission)| {
+                (
+                    key,
+                    $crate::config_export::Definition {
+                        schema,
+                        exposure,
+                        protected,
+                        guard,
+                        write_permission,
+                    },
+                )
+            })
+            .collect();
+        let packages = sqlx::query_as($crate::config_export::PACKAGE_STATE)
+            .fetch_all(prepared.conn())
+            .await?;
+        let platform_admin = sqlx::query_scalar($crate::config_export::PLATFORM_ADMIN)
+            .bind(tenant)
+            .bind(user)
+            .fetch_one(prepared.conn())
+            .await?;
+        Ok($crate::config_export::Frozen {
+            definitions,
+            limits,
+            packages,
+            platform_admin,
+        })
+    }};
+}
+pub(crate) use read_facts;
+
 /// Step 3 of the annex: every platform fact, on the privileged connection, before the narrowing.
 async fn platform_facts(
     prepared: &mut ExportPreparingRead<'_>,
@@ -274,50 +353,11 @@ async fn platform_facts(
     {
         return Err(ApiError::busy(&"the export's tenant does not match its guards"));
     }
-    let names: Vec<String> = LIMIT_NAMES.iter().map(|name| (*name).to_owned()).collect();
-    let values: Vec<(String, Value)> = sqlx::query_as(LIMITS).bind(&names).fetch_all(prepared.conn()).await?;
-    let limits = values
-        .into_iter()
-        .filter_map(|(key, value)| Some((key, usize::try_from(value.as_u64()?).ok()?)))
-        .collect::<BTreeMap<_, _>>();
-    let allowed = limits
-        .get(MAX_PLATFORM_DEFINITION_BYTES)
-        .copied()
-        .ok_or_else(|| ApiError::busy(&"the export limits are not defined"))?;
-    let bytes: i64 = sqlx::query_scalar(DEFINITION_BYTES).fetch_one(prepared.conn()).await?;
-    if usize::try_from(bytes).map_or(true, |bytes| bytes > allowed) {
-        return Err(limit_error(MAX_PLATFORM_DEFINITION_BYTES));
-    }
-    let rows: Vec<(String, Value, String, bool)> = sqlx::query_as(DEFINITIONS).fetch_all(prepared.conn()).await?;
-    let definitions = rows
-        .into_iter()
-        .map(|(key, schema, exposure, protected)| {
-            (
-                key,
-                Definition {
-                    schema,
-                    exposure,
-                    protected,
-                },
-            )
-        })
-        .collect();
-    let packages = sqlx::query_as(PACKAGE_STATE).fetch_all(prepared.conn()).await?;
-    let platform_admin = sqlx::query_scalar(PLATFORM_ADMIN)
-        .bind(tenant)
-        .bind(user)
-        .fetch_one(prepared.conn())
-        .await?;
-    Ok(Frozen {
-        definitions,
-        limits,
-        packages,
-        platform_admin,
-    })
+    read_facts!(prepared, tenant, user)
 }
 
 /// The deployment's packages agree: this binary's, the platform's and the tenant's.
-async fn check_packages(state: &AuthzState, tx: &mut TenantTx<'_>, frozen: &Frozen) -> Result<(), ApiError> {
+pub(crate) async fn check_packages(state: &AuthzState, tx: &mut TenantTx<'_>, frozen: &Frozen) -> Result<(), ApiError> {
     let package = state.pipeline.registry().package();
     let binary = frozen
         .packages
@@ -345,7 +385,7 @@ fn reads_all<'f>(inputs: &Inputs, kind: &str, mut fields: impl Iterator<Item = &
 }
 
 /// Whether the caller reads every field of every row of `kind`.
-fn sees_all(inputs: &Inputs, types: &ConfigTypes, kind: &str) -> bool {
+pub(crate) fn sees_all(inputs: &Inputs, types: &ConfigTypes, kind: &str) -> bool {
     types
         .collection(kind)
         .is_some_and(|collection| reads_all(inputs, kind, collection.fields.iter().map(|f| f.name())))
@@ -359,6 +399,7 @@ async fn build(
     frozen: &Frozen,
     types: &ConfigTypes,
     request: Request,
+    deadline: tokio::time::Instant,
 ) -> Result<Tree, ApiError> {
     let principal = principal::read(tx, caller.principal.user_id, frozen.platform_admin)
         .await?
@@ -380,7 +421,8 @@ async fn build(
     // is whole or refused.
     if let Some(authorization) = &state.authorization {
         let view = authorization
-            .definition_view(&caller.principal, FIELDS)
+            .settled_definition_view(&caller.principal, FIELDS, deadline)
+            .await
             .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
         if !view.complete && !view.removed_rows.is_empty() {
             return Err(incomplete(format!("The caller cannot read all of {FIELDS}")));
@@ -518,7 +560,7 @@ pub(crate) async fn export(
     .await?;
     prepared.security_metadata_shared().await?;
     let mut tx = prepared.narrow().await?;
-    let built = build(&state, &mut tx, &caller, &frozen, &types, request).await;
+    let built = build(&state, &mut tx, &caller, &frozen, &types, request, deadline).await;
     let tree = match built {
         Ok(tree) => tree,
         Err(error) => {

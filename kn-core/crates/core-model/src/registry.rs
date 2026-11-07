@@ -692,6 +692,7 @@ impl SystemCollectionRegistry {
                 read_permission: None,
                 write_permission: None,
                 personal_field: None,
+                grants: false,
                 fields: resource.fields.clone(),
             };
             let collection = resolve(

@@ -47,6 +47,7 @@ use uuid::Uuid;
 
 use crate::actor::{Actor, PlatformWriter, UserAuthorization};
 use crate::admission::{self, Admissions, CreateScope, Write};
+use crate::apply::ApplyContext;
 use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks, RuleWarning};
@@ -255,6 +256,7 @@ pub struct Pipeline {
     user_authorization: Option<Arc<dyn UserAuthorization>>,
     personal_owner: Option<Uuid>,
     field_keys: Option<Arc<FieldKeys>>,
+    apply: Option<Arc<ApplyContext>>,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -404,6 +406,7 @@ impl Pipeline {
             user_authorization: None,
             personal_owner: None,
             field_keys: None,
+            apply: None,
         }
     }
 
@@ -428,6 +431,30 @@ impl Pipeline {
             user_authorization: evidence,
             ..self.clone()
         }
+    }
+
+    /// An apply's clone (spec p2/31 R34): every write it runs, nested ones included, is that
+    /// apply's. Set only by the coordinator, never from a request.
+    #[must_use]
+    pub fn with_apply(&self, apply: Arc<ApplyContext>) -> Self {
+        Self {
+            apply: Some(apply),
+            ..self.clone()
+        }
+    }
+
+    /// The apply this clone runs, if any.
+    pub fn apply(&self) -> Option<&ApplyContext> {
+        self.apply.as_deref()
+    }
+
+    /// The writer's locks, unless an apply holds them: the coordinator took the whole footprint
+    /// in the universal order before its first write (spec p2/31 → Hazards).
+    async fn fence(&self, tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<(), WriteError> {
+        if self.apply.is_some() {
+            return Ok(());
+        }
+        tx.security_fence(collection).await
     }
 
     fn check_security_footprint(&self, collection: &Collection, id: Option<Uuid>) -> Result<(), WriteError> {
@@ -988,7 +1015,7 @@ impl Pipeline {
     ) -> Result<Written, WriteError> {
         refuse_protected(collection, &body)?;
         self.check_security_footprint(collection, None)?;
-        tx.security_fence(collection).await?;
+        self.fence(tx, collection).await?;
         // 1, 1a.
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
@@ -1135,7 +1162,7 @@ impl Pipeline {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
         self.check_security_footprint(collection, Some(id))?;
-        tx.security_fence(collection).await?;
+        self.fence(tx, collection).await?;
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
@@ -1263,7 +1290,7 @@ impl Pipeline {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
         self.check_security_footprint(collection, Some(id))?;
-        tx.security_fence(collection).await?;
+        self.fence(tx, collection).await?;
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
@@ -1287,6 +1314,9 @@ impl Pipeline {
             prepared.extend(guard.prepare(context, tx, &before).await?);
         }
         let deleted = store::delete(tx, collection, id).await?.ok_or(WriteError::NotFound)?;
+        if let Some(apply) = &self.apply {
+            apply.removed(collection.name(), id);
+        }
         for (_, effect) in &hooks.delete_effects {
             let context = self.context(collection, request);
             effect.after_delete(context, tx, &deleted).await?;
@@ -1380,7 +1410,11 @@ impl Pipeline {
                         record,
                         changed_fields: changed_fields.clone(),
                         changed_by: actor_id,
-                        source: request.actor.change_source(),
+                        source: match &self.apply {
+                            Some(_) => history::ChangeSource::Apply,
+                            None => request.actor.change_source(),
+                        },
+                        apply_id: self.apply.as_ref().map(|a| a.id()),
                     },
                 )
                 .await?,

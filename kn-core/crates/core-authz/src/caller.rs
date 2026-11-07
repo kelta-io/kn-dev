@@ -188,7 +188,7 @@ impl PrincipalSource for Authenticator {
         Box::pin(async move {
             let caller = self.signed_in(head).await?;
             let (permissions, authorization) = if let Some(source) = &self.authorization {
-                let evidence = crate::records::verified_evidence(source, &caller.principal)
+                let evidence = crate::records::verified_evidence(source, &caller.principal, caller.amr)
                     .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
                 let permissions = source
                     .with_input(caller.tenant.id, |input| {
@@ -214,6 +214,7 @@ impl PrincipalSource for Authenticator {
                     portal: caller.principal.user_type == "PORTAL",
                 },
                 authorization,
+                amr: caller.amr,
             })
         })
     }

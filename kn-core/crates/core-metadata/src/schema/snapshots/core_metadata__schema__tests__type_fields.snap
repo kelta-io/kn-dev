@@ -397,6 +397,7 @@ expression: to_canonical_pretty(schema)
       "title": "fieldOrder",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
+      "x-kn-filled": true,
       "x-kn-order": 9
     },
     "fieldType": {
@@ -411,7 +412,8 @@ expression: to_canonical_pretty(schema)
         "onDelete": "restrict",
         "scope": "tenant",
         "type": "field-types"
-      }
+      },
+      "x-kn-replace-on-change": true
     },
     "fieldTypeConfig": {
       "description": "JSON type-specific settings (currency code, formula, rollup, masking).",
@@ -477,7 +479,8 @@ expression: to_canonical_pretty(schema)
         "onDelete": "restrict",
         "scope": "tenant",
         "type": "collections"
-      }
+      },
+      "x-kn-replace-on-change": true
     },
     "referenceTarget": {
       "description": "Name of the collection a relationship field points at.",

@@ -62,6 +62,7 @@ uuid.workspace = true
 core-config-tree.workspace = true
 core-metadata = { workspace = true, features = ["testing"] }
 core-authz = { workspace = true, features = ["testing"] }
+core-config.workspace = true
 core-query = { workspace = true, features = ["testing"] }
 insta.workspace = true
 jiff.workspace = true

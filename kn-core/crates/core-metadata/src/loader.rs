@@ -253,6 +253,15 @@ fn desired(collection: &Collection, record: &Map<String, Value>) -> Record {
         .collect()
 }
 
+/// A package record's item form (spec p2/31 R23): what `desired` writes, in the form a config tree
+/// holds, by key, nulls left out.
+pub fn packaged_form(collection: &Collection, record: &Map<String, Value>) -> Map<String, Value> {
+    desired(collection, record)
+        .into_iter()
+        .filter(|(name, value)| !value.is_null() && collection.field(name).is_some_and(crate::config::in_item_form))
+        .collect()
+}
+
 /// The attributes of `desired` that differ from `row`.
 fn differences(collection: &Collection, row: &Record, desired: &Record) -> Record {
     desired
@@ -925,6 +934,7 @@ impl Loader {
                     changed_fields: fields.clone(),
                     changed_by: actor.stamp(tenant),
                     source: actor.change_source(),
+                    apply_id: None,
                 },
             )
             .await?;

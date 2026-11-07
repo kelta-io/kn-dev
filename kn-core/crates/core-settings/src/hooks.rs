@@ -20,7 +20,7 @@ use core_metadata::{FieldError, WriteError};
 use core_model::Collection;
 use futures::future::BoxFuture;
 use kn_db::TenantId;
-use kn_settings::{DEFAULT_TIER_KEY, SETTING_VALUES, Scope, Settings, TENANTS, View};
+use kn_settings::{DEFAULT_TIER_KEY, Registry, SETTING_VALUES, Scope, Settings, TENANTS, View};
 use serde_json::{Map, Value, json};
 
 use crate::service::{self, SettingsFailure};
@@ -78,9 +78,14 @@ fn tenant_of(tx: &Tx<'_, '_>) -> Option<TenantId> {
 
 /// Build the tenant layer on the already-owned transaction. Cold/invalidated settings
 /// must never acquire a second pool connection under a user/metadata lock (including provision).
-pub(crate) async fn view_for_tx(settings: &Settings, tx: &mut Tx<'_, '_>) -> Result<View, WriteError> {
+pub async fn view_for_tx(settings: &Settings, tx: &mut Tx<'_, '_>) -> Result<View, WriteError> {
+    view_on(settings.registry(), tx).await
+}
+
+/// [`view_for_tx`] over `registry`: the live one, or an apply's frozen map (spec p2/31 R30).
+async fn view_on(registry: Arc<Registry>, tx: &mut Tx<'_, '_>) -> Result<View, WriteError> {
     let Some(tenant) = tenant_of(tx) else {
-        return Ok(settings.platform());
+        return Ok(View::new(registry, None));
     };
     let query=sqlx::query_scalar::<_,String>("SELECT jsonb_build_object('tenantId',id,'edition',edition,'values',(SELECT COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('scope',scope,'profileId',profile_id,'key',key))||jsonb_build_object('value',value)),'[]'::jsonb) FROM setting_value WHERE tenant_id=$1 AND user_id IS NULL))::text FROM tenant WHERE id=$1").bind(tenant.as_uuid());
     let text = match tx {
@@ -97,7 +102,7 @@ pub(crate) async fn view_for_tx(settings: &Settings, tx: &mut Tx<'_, '_>) -> Res
         },
     };
     Ok(View::new(
-        settings.registry(),
+        registry,
         Some(Arc::new(kn_settings::TenantSnapshot::new(tenant, layer))),
     ))
 }
@@ -257,6 +262,7 @@ pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
             .collect(),
         SettingsFailure::Refused(errors) => errors.clone(),
         SettingsFailure::Forbidden(detail) => vec![FieldError::new("_record", "forbidden", detail.clone())],
+        SettingsFailure::Denied { code, detail } => vec![FieldError::new("_record", code, detail.clone())],
         SettingsFailure::Unavailable(message) => vec![FieldError::new("_record", "unavailable", message.clone())],
     }
 }
@@ -264,7 +270,7 @@ pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
 impl ValidatorHook for ValueValidator {
     fn validate<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         _before: Option<&'a Record>,
         after: &'a Record,
@@ -295,7 +301,10 @@ impl ValidatorHook for ValueValidator {
                     "A profile value names its profile, and no other value names one",
                 )]);
             }
-            let view = view_for_tx(&self.0, tx).await?;
+            // Under an apply the frozen map decides, never the live registry (spec p2/31 R30).
+            let frozen = context.pipeline.apply().and_then(|apply| apply.definitions());
+            let registry = frozen.map_or_else(|| self.0.registry(), |frozen| frozen.registry());
+            let view = view_on(registry, tx).await?;
             let value = after.get("value").cloned().unwrap_or(Value::Null);
             let checked = service::definition(&view, key)
                 .and_then(|d| service::scope_allowed(d, scope).map(|()| d))

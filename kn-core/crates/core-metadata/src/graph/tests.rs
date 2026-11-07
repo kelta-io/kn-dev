@@ -25,6 +25,7 @@ fn edge(from: &NodeId, to: &NodeId, path: &str, required: bool, on_delete: OnDel
         required,
         missing: false,
         by_key: true,
+        replace_on_change: false,
     }
 }
 
@@ -248,6 +249,7 @@ fn within_self_target_key_is_the_referencing_key_plus_the_value() {
                 reference: reference.clone(),
                 value: "code".into(),
                 required: false,
+                replace_on_change: false,
             },
         },
         Found {
@@ -256,6 +258,7 @@ fn within_self_target_key_is_the_referencing_key_plus_the_value() {
                 reference,
                 value: "name".into(),
                 required: false,
+                replace_on_change: false,
             },
         },
         Found {

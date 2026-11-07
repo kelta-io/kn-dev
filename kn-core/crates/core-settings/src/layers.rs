@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use kn_db::{Db, SchemaName, TableTenancy, TenantId, TenantScope, TenantTx};
+use kn_db::{Db, PlatformTx, SchemaName, TableTenancy, TenantId, TenantScope, TenantTx};
 use kn_service::TenantStatus;
 use kn_settings::{
     Definition, LayerSource, Layers, PlatformValue, Scope, SettingsError, TenantLayer, TenantValue, Tier,
@@ -118,12 +118,20 @@ fn json(text: &str) -> Result<Value, SettingsError> {
 /// The platform layers in one `PlatformTx`: every definition, tier and platform-level value.
 pub async fn load_platform(db: &Db) -> Result<Layers, SettingsError> {
     let mut tx = db.begin_platform(REGISTRY_TX).await.map_err(SettingsError::source)?;
+    let layers = read_platform(&mut tx).await?;
+    tx.commit().await.map_err(SettingsError::source)?;
+    Ok(layers)
+}
+
+/// The platform layers on `tx`: an apply reads them there, frozen under its guards (spec p2/31
+/// R30), since it may take no second connection.
+pub async fn read_platform(tx: &mut PlatformTx<'_>) -> Result<Layers, SettingsError> {
     let definitions: Vec<String> = sqlx::query_scalar(
         "SELECT jsonb_build_object('key', key, 'label', label, 'description', description, \
                 'category', category, 'schema', schema, 'default', default_value, \
                 'allowedScopes', allowed_scopes, 'exposure', exposure, \
                 'writePermission', write_permission, 'userEditable', user_editable, \
-                'protected', protected, 'owner', owner)::text \
+                'protected', protected, 'guard', guard, 'owner', owner)::text \
          FROM setting_definition ORDER BY key",
     )
     .fetch_all(tx.conn())
@@ -138,7 +146,6 @@ pub async fn load_platform(db: &Db) -> Result<Layers, SettingsError> {
             .fetch_all(tx.conn())
             .await
             .map_err(SettingsError::source)?;
-    tx.commit().await.map_err(SettingsError::source)?;
 
     let mut layers = Layers::default();
     for text in definitions {

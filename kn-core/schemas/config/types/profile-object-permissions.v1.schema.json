@@ -71,6 +71,7 @@
   ],
   "title": "Profile object permissions",
   "type": "object",
+  "x-kn-grants": true,
   "x-kn-natural-key": [
     "profileId",
     "collectionId"

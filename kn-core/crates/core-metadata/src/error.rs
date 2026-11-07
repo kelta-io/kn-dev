@@ -57,6 +57,14 @@ pub enum WriteError {
     /// `403` `FORBIDDEN` (C23).
     #[error("{0}")]
     Forbidden(String),
+    /// `403` with its own code (spec p2/31 R49: `DESTRUCTIVE_NEEDS_SESSION`).
+    #[error("{detail}")]
+    Refused {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+    },
     /// `400`, one error object per problem (R10).
     #[error("{} validation error(s)", .0.len())]
     Validation(Vec<FieldError>),
@@ -139,7 +147,7 @@ impl WriteError {
     /// The HTTP status.
     pub fn status(&self) -> u16 {
         match self {
-            WriteError::ReadOnly(_) | WriteError::Forbidden(_) => 403,
+            WriteError::ReadOnly(_) | WriteError::Forbidden(_) | WriteError::Refused { .. } => 403,
             WriteError::Validation(_) => 400,
             WriteError::View { status, .. } => *status,
             WriteError::Rule(_) | WriteError::RollupOverflow(_) => 422,
@@ -178,6 +186,7 @@ impl WriteError {
             WriteError::NotFound => "NOT_FOUND",
             WriteError::ConfirmationRequired { .. } => "CONFIRMATION_REQUIRED",
             WriteError::Conflict { code, .. }
+            | WriteError::Refused { code, .. }
             | WriteError::Unavailable { code, .. }
             | WriteError::Limited { code, .. } => code,
             _ => "INTERNAL_ERROR",

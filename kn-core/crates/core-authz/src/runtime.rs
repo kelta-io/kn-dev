@@ -16,6 +16,9 @@ use crate::field_access::{self, FieldAccess, FieldTable};
 use crate::snapshot::{Generation, MetadataVersion, RecoveryTicket, Snapshots};
 use crate::tenant_edge::PolicyDocument;
 
+/// How often [`TenantAuthorization::settled_definition_view`] looks at the bundle again.
+const SETTLE_POLL: std::time::Duration = std::time::Duration::from_millis(25);
+
 /// The answer of the guest preflight (spec p2/25 → Guest answers, step 3).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GuestPreflight {
@@ -768,6 +771,23 @@ impl TenantAuthorization {
                 fields: readable(core_model::kernel::FIELDS),
             }
         })
+    }
+
+    /// [`Self::definition_view`], waiting until `deadline` for a bundle a config change just
+    /// invalidated: an export begun during an apply waits for it, then answers (spec p2/31 A3).
+    pub async fn settled_definition_view(
+        &self,
+        principal: &Principal,
+        name: &str,
+        deadline: tokio::time::Instant,
+    ) -> Option<CallerDefinitions> {
+        loop {
+            let view = self.definition_view(principal, name);
+            if view.is_some() || tokio::time::Instant::now() >= deadline {
+                return view;
+            }
+            tokio::time::sleep(SETTLE_POLL).await;
+        }
     }
 
     /// The hidden names of every collection for this caller, outside the governance tier.

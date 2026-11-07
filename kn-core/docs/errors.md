@@ -48,6 +48,7 @@ the edge).
 | 403 | `READ_ONLY_COLLECTION` | `Collection '<name>' is read-only` | R25 |
 | 401 | `UNAUTHORIZED` | `Authentication required` | step 2 |
 | 403 | `FORBIDDEN` | `Insufficient permissions for <action> on <collection>` | the access stage (C34) |
+| 403 | `DESTRUCTIVE_NEEDS_SESSION` | A PAT asked for a delete of a config item, a grant write, an access attribute change, or a guard setting: the change needs a signed-in session or an approved plan | spec p2/31 R49 |
 | 404 | `NOT_FOUND` | `Collection '<name>' not found`; `Record '<id>' not found in collection '<name>'`; `Version '<n>' of record '<id>' not found in collection '<name>'`; `No handler for <METHOD> <path>` | R2, R5, spec p1/03 history, R3 |
 | 404 | `TENANT_NOT_FOUND` | `Tenant not found: <slug>` | step 2 |
 | 405 | `METHOD_NOT_ALLOWED` | `Method <METHOD> is not supported for this endpoint` | R3 |
@@ -58,6 +59,19 @@ the edge).
 | 422 | `EXPORT_REFERENCE_UNRESOLVED` | A row has no unique natural key, or a reference no target | spec p2/20 |
 | 422 | `EXPORT_PATH_UNREPRESENTABLE` | A natural key has no portable path | spec p2/20 |
 | 503 | `EXPORT_LIMIT_EXCEEDED` | An `export.*` limit was passed; `meta.limit` names it | spec p2/20 |
+| 422 | `TREE_INVALID` | A file of the tree is not an item, a sidecar, an overlay or the manifest; `meta` lists each problem | spec p2/31 |
+| 422 | `TREE_EMPTY` | A `full` tree holds no item, which would delete everything | spec p2/31 |
+| 422 | `OVERLAY_MISMATCH` | A `$knEnv` placeholder and the overlay disagree; `meta` names type, key and pointer | spec p2/31 |
+| 422 | `ENV_VALUE_IN_BASE` | An authored item holds a literal at an `x-kn-env` position | spec p2/31 |
+| 422 | `ITEM_NOT_WRITABLE` | A tree names an item the caller, or the approver, cannot write; `meta.items` lists them | spec p2/31 |
+| 422 | `REFERENCE_UNRESOLVED`, `REFERENCE_CYCLE` | The tree's references do not resolve, or form a cycle | spec p2/31 |
+| 409 | `IN_USE`, `REPLACE_PUBLIC_REFERENCE` | A delete or replace has dependants the tree keeps | spec p2/31 |
+| 409 | `PLAN_STALE` | The tenant moved, or the request's flags are not the plan's; `meta.currentPlanDigest` | spec p2/31 |
+| 409 | `PLAN_BLOCKED` | A reset in the plan cannot run; `meta.items` | spec p2/31 |
+| 409 | `DESTRUCTIVE_NOT_ALLOWED` | The plan has destructive steps and `allowDestructive` is not set; `meta.steps` | spec p2/31 |
+| 403 | `DESTRUCTIVE_NEEDS_SESSION` | A PAT needs an approval of the digest, or `config.apply.destructive-by-pat`; a guard setting needs a session or an approval | spec p2/31 |
+| 500 | `APPLY_NOT_CONVERGED` | A step's live form is not the desired one; the apply rolled back | spec p2/31 |
+| 422 | `APPLY_LIMIT_EXCEEDED` | A `config.apply.*` limit was passed; `meta.limit` names it | spec p2/31 |
 | 409 | `ID_CONFLICT` | `Resource id '<sent>' does not match '<expected>'` (pointer `/data/id`) | spec p2/40 R11 |
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |

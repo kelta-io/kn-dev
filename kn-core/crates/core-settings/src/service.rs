@@ -151,6 +151,14 @@ pub enum SettingsFailure {
     /// `setting-values` collection's `writePermission`).
     #[error("{0}")]
     Forbidden(String),
+    /// The access stage refused with its own code (`403`; spec p2/31 R49).
+    #[error("{detail}")]
+    Denied {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+    },
     /// The settings are not loaded, or the database failed.
     #[error("{0}")]
     Unavailable(String),
@@ -162,6 +170,7 @@ impl From<WriteError> for SettingsFailure {
             WriteError::Validation(errors) => SettingsFailure::Refused(errors),
             WriteError::Forbidden(detail) => SettingsFailure::Forbidden(detail),
             WriteError::NotFound => SettingsFailure::NotFound(String::new()),
+            WriteError::Refused { code, detail } => SettingsFailure::Denied { code, detail },
             other => SettingsFailure::Unavailable(other.to_string()),
         }
     }

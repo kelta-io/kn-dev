@@ -67,7 +67,16 @@ p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
   `response-header-profiles`).
 - Tenant writes: the pipeline on `setting-values` in the caller's `TenantTx` (row, version and
   `ConfigChanged` commit together, C9). Its `setting-value-checks` validator runs checks 2, 3
-  and 6 for generic CRUD too.
+  and 6 for generic CRUD too. Checks 2 and 4 run at stage 1a in core-authz's `setting-access`
+  hook on every tenant path, from `authz::sees` and `authz::permits`: `Actor::User` only, `key`
+  from the stored row on update and delete, an undefined key left to stage 8, a hidden key
+  answered as an undefined one. Under an apply both hooks read the frozen definitions
+  (`ApplyContext::definitions`, spec p2/31 R30). The settings route keeps its own early call of
+  the same functions, for tier and platform scope and for its check order.
+- A `guard` definition (spec p2/31 R49) refuses a PAT, `403 DESTRUCTIVE_NEEDS_SESSION`: tenant
+  writes in `setting-access`; platform-admin routes (`/tenants/{id}/setting-values`, and the
+  platform and tier scopes of `setting-values`) in `api::guard_refused`, where only a stated
+  `amr` of `pat` refuses.
 - An explicit `null` of `setting-values.value` is a value, not a missing one: the generic validator
   (`core_metadata::validate::null_is_judged_by_schema`) leaves a `JSON` field with `schemaFrom` to
   the schema check above (an absent `value` still fails `required`), and the store keeps it as

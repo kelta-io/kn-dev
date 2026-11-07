@@ -106,6 +106,93 @@
         "admin",
         "credential-issuance"
       ]
+    },
+    {
+      "id": "core.config.plans",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/config/plans",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin"
+      ],
+      "timeouts": {
+        "readMs": 3660000
+      },
+      "maxBodyBytes": 268435456
+    },
+    {
+      "id": "core.config.applies",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/config/applies",
+      "methods": [
+        "GET",
+        "HEAD",
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin"
+      ],
+      "timeouts": {
+        "readMs": 3660000
+      },
+      "maxBodyBytes": 268435456
+    },
+    {
+      "id": "core.config.applies.one",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/config/applies/*",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin"
+      ],
+      "timeouts": {
+        "readMs": 3660000
+      }
+    },
+    {
+      "id": "core.config.approvals",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/config/approvals",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "credential-issuance"
+      ],
+      "timeouts": {
+        "readMs": 3660000
+      },
+      "maxBodyBytes": 268435456
     }
   ]
 }

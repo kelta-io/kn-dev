@@ -141,6 +141,17 @@ impl Harness {
         } else {
             tdb.db()
         };
+        Self::on(tdb, db, private).await
+    }
+
+    /// Every connection through PgBouncer in transaction mode.
+    async fn through_pgbouncer(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db_for(&tdb.database_via_pgbouncer());
+        Self::on(tdb, db, false).await
+    }
+
+    async fn on(tdb: TestDatabase, db: Db, private: bool) -> Self {
         let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
         settings.load().await.unwrap();
         let registry = Arc::new(crate::wiring::registry().unwrap());
@@ -2798,6 +2809,7 @@ mod revisions;
 
 mod tenant_documents;
 
+mod apply_prereqs;
 mod request_evidence;
 
 mod field_security;
@@ -2807,6 +2819,7 @@ mod owner_guest;
 mod runtime_faults;
 
 mod config_export;
+mod config_plan;
 mod lifecycle_builds;
 mod message_templates;
 

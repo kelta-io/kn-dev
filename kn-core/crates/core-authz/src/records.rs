@@ -17,6 +17,7 @@
 //! (today's gateway text). Absent means no permission beyond the edge's `API_ACCESS`. Trusted
 //! actors (`Actor::Platform`, `Actor::PlatformAdmin`) skip it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use core_api::{ApiError, Gate, Operation};
@@ -42,6 +43,13 @@ pub const COLLECTION_PERMISSION: &str = "collection-permission";
 
 /// The status of a user who may call.
 const ACTIVE: &str = "ACTIVE";
+
+/// Usable platform-admin grants outside the tenant.
+const OTHER_USABLE: &str = "SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only) AND NOT EXISTS(SELECT 1 FROM profile_system_permission retained LEFT JOIN permission known ON known.tenant_id=retained.tenant_id AND known.name=retained.permission_name WHERE retained.tenant_id=s.tenant_id AND (known.name IS NULL OR known.platform_only OR retained.permission_name='MANAGE_TENANTS'))) AND g.grantee_tenant_id<>$1";
+
+/// The tenant's platform-admin grantees.
+pub(crate) const GRANTEES: &str =
+    "SELECT grantee_user_id FROM platform_admin WHERE grantee_tenant_id=$1 AND revoked_at IS NULL";
 
 /// Whether the caller's `ACTIVE` row has a profile granting one of `$3`, in the write's tenant.
 const HOLDS_ANY: &str = "SELECT EXISTS (SELECT 1 FROM platform_user u \
@@ -163,6 +171,19 @@ impl RecordGate {
         self
     }
 
+    /// The evidence of `caller` on a session, for tests that have no request.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn authorization_for(
+        &self,
+        caller: &RecordCaller,
+        amr: Option<kn_service::assertion::Amr>,
+    ) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
+        let RecordCaller::User(principal) = caller else {
+            return None;
+        };
+        verified_evidence(self.authorization.as_ref()?, principal, amr)
+    }
+
     /// The view coordinator, when wired.
     pub fn views(&self) -> Option<&Arc<crate::views::Views>> {
         self.views.as_ref()
@@ -226,6 +247,8 @@ impl Gate for RecordGate {
                     user: core_metadata::AuthSubject::User(user.id),
                     platform_admin: granted,
                     version,
+                    amr: identity.amr,
+                    pinned: None,
                     prepared: None,
                     view_ceilings: Some(ceilings),
                 });
@@ -323,14 +346,16 @@ impl Gate for RecordGate {
             } else {
                 (false, 0)
             };
-            let grantees: Vec<Uuid> = sqlx::query_scalar(
-                "SELECT grantee_user_id FROM platform_admin WHERE grantee_tenant_id=$1 AND revoked_at IS NULL",
-            )
-            .bind(scope.id().as_uuid())
-            .fetch_all(preparing.conn())
-            .await
-            .map_err(|e| ApiError::internal(&e))?;
-            let other_usable:i64=sqlx::query_scalar("SELECT count(*) FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN profile p ON p.tenant_id=u.tenant_id AND p.id=u.profile_id WHERE g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile_system_permission s WHERE s.tenant_id=u.tenant_id AND s.profile_id=p.id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only) AND NOT EXISTS(SELECT 1 FROM profile_system_permission retained LEFT JOIN permission known ON known.tenant_id=retained.tenant_id AND known.name=retained.permission_name WHERE retained.tenant_id=s.tenant_id AND (known.name IS NULL OR known.platform_only OR retained.permission_name='MANAGE_TENANTS'))) AND g.grantee_tenant_id<>$1").bind(scope.id().as_uuid()).fetch_one(preparing.conn()).await.map_err(|e|ApiError::internal(&e))?;
+            let grantees: Vec<Uuid> = sqlx::query_scalar(GRANTEES)
+                .bind(scope.id().as_uuid())
+                .fetch_all(preparing.conn())
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+            let other_usable: i64 = sqlx::query_scalar(OTHER_USABLE)
+                .bind(scope.id().as_uuid())
+                .fetch_one(preparing.conn())
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
             let tx_id = preparing.id();
             let completed = CompletedUserWrite {
                 preparing,
@@ -345,6 +370,8 @@ impl Gate for RecordGate {
                 user: core_metadata::AuthSubject::User(user.id),
                 platform_admin,
                 version,
+                amr: identity.amr,
+                pinned: None,
                 prepared: Some(UserWritePlan {
                     tenant: scope.id(),
                     target: completed.target,
@@ -355,6 +382,7 @@ impl Gate for RecordGate {
                     other_usable,
                     profile_write: collection != "users",
                     enforce_minimum: guarded_existing,
+                    footprint: None,
                 }),
                 view_ceilings: None,
             });
@@ -676,10 +704,14 @@ impl Gate for RecordGate {
             && !plan.grantees.contains(&user)
     }
 
-    fn authorization(&self, caller: &RecordCaller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
+    fn authorization(
+        &self,
+        identity: &Identity,
+        caller: &RecordCaller,
+    ) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
         let authorization = self.authorization.as_ref()?;
         match caller {
-            RecordCaller::User(principal) => verified_evidence(authorization, principal),
+            RecordCaller::User(principal) => verified_evidence(authorization, principal, identity.amr),
             RecordCaller::Guest { tenant } => guest_evidence(authorization, *tenant),
             RecordCaller::Anonymous => None,
         }
@@ -718,6 +750,8 @@ fn guest_evidence(
         user: core_metadata::AuthSubject::Guest,
         platform_admin: false,
         version: snapshot.version,
+        amr: None,
+        pinned: None,
         prepared: None,
         view_ceilings: None,
     }))
@@ -728,6 +762,7 @@ fn guest_evidence(
 pub(crate) fn verified_evidence(
     authorization: &crate::runtime::TenantAuthorization,
     principal: &Principal,
+    amr: Option<kn_service::assertion::Amr>,
 ) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
     use core_query::CollectionSnapshotSource as _;
     if principal.status != ACTIVE {
@@ -739,19 +774,75 @@ pub(crate) fn verified_evidence(
         user: core_metadata::AuthSubject::User(principal.user_id),
         platform_admin: principal.platform_admin,
         version: snapshot.version,
+        amr,
+        pinned: Some(Pinned::of(principal)),
         prepared: None,
         view_ceilings: None,
     }))
 }
 
+/// [`UserWritePlan::for_apply`] then [`apply_evidence`], for tests that drive a real preparation.
+#[cfg(any(test, feature = "testing"))]
+pub async fn testing_apply_evidence(
+    preparing: &mut kn_db::SecurityPreparingTx<'_>,
+    principal: &Principal,
+    version: core_model::AuthorizationVersion,
+    amr: Option<kn_service::assertion::Amr>,
+    touched: Vec<String>,
+    touches_administrators: bool,
+) -> Result<Arc<dyn core_metadata::UserAuthorization>, WriteError> {
+    let plan = UserWritePlan::for_apply(preparing, principal.tenant_id, touched, touches_administrators).await?;
+    Ok(apply_evidence(principal, version, amr, plan))
+}
+
+/// The evidence of an apply (spec p2/31 R30): the principal the coordinator read under its locks,
+/// the version it admitted at, and the mixed plan of [`UserWritePlan::for_apply`]. Only the
+/// coordinator calls this. Every hook of the apply decides on this principal, never on a read in
+/// the transaction, so a consented `selfLockout` does not refuse the steps after it (R37).
+pub(crate) fn apply_evidence(
+    principal: &Principal,
+    version: core_model::AuthorizationVersion,
+    amr: Option<kn_service::assertion::Amr>,
+    plan: UserWritePlan,
+) -> Arc<dyn core_metadata::UserAuthorization> {
+    Arc::new(VerifiedUser {
+        tenant: principal.tenant_id,
+        user: core_metadata::AuthSubject::User(principal.user_id),
+        platform_admin: principal.platform_admin,
+        version,
+        amr,
+        pinned: Some(Pinned::of(principal)),
+        prepared: Some(plan),
+        view_ceilings: None,
+    })
+}
+
 #[derive(Debug)]
-struct VerifiedUser {
+pub(crate) struct VerifiedUser {
     tenant: kn_db::TenantId,
     user: core_metadata::AuthSubject,
     platform_admin: bool,
     version: core_model::AuthorizationVersion,
+    amr: Option<kn_service::assertion::Amr>,
+    pinned: Option<Pinned>,
     prepared: Option<UserWritePlan>,
     view_ceilings: Option<core_metadata::ViewCeilings>,
+}
+
+/// The authority a caller was admitted with.
+#[derive(Debug)]
+struct Pinned {
+    principal: Principal,
+    permissions: std::collections::BTreeSet<String>,
+}
+
+impl Pinned {
+    fn of(principal: &Principal) -> Self {
+        Self {
+            principal: principal.clone(),
+            permissions: principal.granted().map(str::to_owned).collect(),
+        }
+    }
 }
 
 /// Closed single-user security write. This private completed owner is the only Core path
@@ -774,13 +865,111 @@ pub(crate) struct UserWritePlan {
     other_usable: i64,
     profile_write: bool,
     enforce_minimum: bool,
+    /// A mixed plan's whole footprint, by type; `None` on the single-user and grant plans.
+    footprint: Option<BTreeSet<String>>,
 }
+
+impl UserWritePlan {
+    /// An apply's mixed plan (spec p2/31 R22, §7): `touched` is every type the plan writes,
+    /// cascade members included. Call it on the coordinator's preparation, before narrowing. With
+    /// `touches_administrators` it takes the administrator lock and reads the administrator facts
+    /// under it: without that lock they could move before the commit, and
+    /// `check_security_commit` then only checks the transaction. A plan that writes `users` must
+    /// set it, since each write decides on who holds the grant.
+    pub(crate) async fn for_apply(
+        preparing: &mut kn_db::SecurityPreparingTx<'_>,
+        tenant: kn_db::TenantId,
+        touched: impl IntoIterator<Item = String>,
+        touches_administrators: bool,
+    ) -> Result<Self, WriteError> {
+        let footprint: BTreeSet<String> = touched.into_iter().collect();
+        if footprint.contains("users") && !touches_administrators {
+            return Err(WriteError::Internal(
+                "an apply that writes users needs the administrator lock".into(),
+            ));
+        }
+        let (grantees, other_usable) = if touches_administrators {
+            crate::grant::lock(preparing.conn()).await?;
+            let grantees = sqlx::query_scalar(GRANTEES)
+                .bind(tenant.as_uuid())
+                .fetch_all(preparing.conn())
+                .await?;
+            let other_usable = sqlx::query_scalar(OTHER_USABLE)
+                .bind(tenant.as_uuid())
+                .fetch_one(preparing.conn())
+                .await?;
+            (grantees, other_usable)
+        } else {
+            (Vec::new(), 0)
+        };
+        Ok(Self {
+            tenant,
+            target: None,
+            protected: false,
+            // Each write of a mixed plan cannot judge the last administrator: the commit check
+            // reads the whole result instead.
+            remaining: i64::MAX,
+            tx_id: preparing.id(),
+            grantees,
+            other_usable,
+            profile_write: true,
+            enforce_minimum: touches_administrators,
+            footprint: Some(footprint),
+        })
+    }
+
+    /// Whether this plan may write `collection`, row `id`.
+    fn permits(&self, collection: &str, id: Option<Uuid>) -> bool {
+        if let Some(footprint) = &self.footprint {
+            return footprint.contains(collection);
+        }
+        if self.profile_write {
+            matches!(
+                collection,
+                "profiles" | "profile-system-permissions" | "profile-object-permissions" | "profile-field-permissions"
+            )
+        } else {
+            collection == "users" && self.target == id
+        }
+    }
+
+    /// Whether `user` holds the grant, if this plan may write that user.
+    pub(crate) fn protects(&self, user: Uuid) -> Option<bool> {
+        match &self.footprint {
+            Some(footprint) => footprint.contains("users").then(|| self.grantees.contains(&user)),
+            None => (self.target == Some(user)).then_some(self.protected),
+        }
+    }
+}
+
 pub(crate) fn user_write_plan(evidence: &dyn core_metadata::UserAuthorization) -> Option<&UserWritePlan> {
     trusted_evidence(evidence)?.prepared.as_ref()
 }
 
-fn trusted_evidence(evidence: &dyn core_metadata::UserAuthorization) -> Option<&VerifiedUser> {
+pub(crate) fn trusted_evidence(evidence: &dyn core_metadata::UserAuthorization) -> Option<&VerifiedUser> {
     (evidence as &dyn std::any::Any).downcast_ref::<VerifiedUser>()
+}
+
+impl VerifiedUser {
+    /// Whether this evidence is `user`'s of `tenant`.
+    pub(crate) fn is_user(&self, tenant: kn_db::TenantId, user: Uuid) -> bool {
+        self.tenant == tenant && self.user == core_metadata::AuthSubject::User(user)
+    }
+
+    /// How the caller signed in; a missing `amr` is a PAT.
+    pub(crate) fn amr_of(&self) -> core_metadata::Amr {
+        core_metadata::UserAuthorization::amr(self)
+    }
+
+    /// The permissions pinned at admission, if any.
+    pub(crate) fn pinned_held(&self) -> Option<BTreeSet<String>> {
+        self.pinned.as_ref().map(|pinned| pinned.permissions.clone())
+    }
+
+    /// The verified platform-admin fact.
+    pub(crate) fn is_platform_admin(&self) -> bool {
+        self.platform_admin
+    }
 }
 
 impl core_metadata::UserAuthorization for VerifiedUser {
@@ -796,23 +985,20 @@ impl core_metadata::UserAuthorization for VerifiedUser {
     fn authorization_version(&self) -> core_model::AuthorizationVersion {
         self.version
     }
+    fn amr(&self) -> core_metadata::Amr {
+        match self.amr {
+            Some(kn_service::assertion::Amr::Oidc) => core_metadata::Amr::Oidc,
+            Some(kn_service::assertion::Amr::Pat) | None => core_metadata::Amr::Pat,
+        }
+    }
+    fn pinned_permissions(&self) -> Option<&BTreeSet<String>> {
+        self.pinned.as_ref().map(|pinned| &pinned.permissions)
+    }
     fn view_ceilings(&self) -> Option<&core_metadata::ViewCeilings> {
         self.view_ceilings.as_ref()
     }
     fn permits_security_write(&self, collection: &str, id: Option<Uuid>) -> bool {
-        self.prepared.as_ref().is_none_or(|plan| {
-            if plan.profile_write {
-                matches!(
-                    collection,
-                    "profiles"
-                        | "profile-system-permissions"
-                        | "profile-object-permissions"
-                        | "profile-field-permissions"
-                )
-            } else {
-                collection == "users" && plan.target == id
-            }
-        })
+        self.prepared.as_ref().is_none_or(|plan| plan.permits(collection, id))
     }
     fn check_security_commit<'a, 'db>(
         &'a self,
@@ -884,6 +1070,13 @@ impl AccessHook for CollectionPermission {
             };
             if tx.tenant() != Some(*tenant_id) {
                 return Err(refused());
+            }
+            if context.pipeline.apply().is_some() {
+                let pinned = context.user_authorization.and_then(|e| e.pinned_permissions());
+                return match pinned {
+                    Some(held) if admits(Some(names), |name| held.contains(name)) => Ok(()),
+                    _ => Err(refused()),
+                };
             }
             let query = sqlx::query_scalar::<_, bool>(HOLDS_ANY)
                 .bind(tenant_id.as_uuid())
@@ -994,6 +1187,18 @@ fn missing_target(field: &str, target: &str, value: &str) -> WriteError {
         core_metadata::guards::references::REFERENCE,
         message,
     )])
+}
+
+/// The collection and the caller's authorization were resolved at different generations: a
+/// replica still converging after a change. Retry, never a denial. An apply's evidence is pinned
+/// at admission, under the locks, and its own writes move the revision: its stamp is the
+/// authority, so a write after the apply's own bump is not converging (spec p2/31 → Hazards).
+fn reads_as_converging(
+    apply: bool,
+    resolved: Option<core_model::AuthorizationVersion>,
+    stamp: core_model::AuthorizationVersion,
+) -> bool {
+    !apply && resolved.is_some_and(|resolved| resolved != stamp)
 }
 
 /// Production write hook, bound explicitly after service authorization wiring. Every user
@@ -1113,35 +1318,40 @@ impl AccessHook for CedarPermission {
                 return Err(deny("evidence-mismatch"));
             }
             let stamp = evidence.version;
-            // The collection and the caller's authorization were resolved at different
-            // generations: a replica still converging after a change. Retry, never a denial.
-            if context
-                .collection
-                .authorization_version
-                .is_some_and(|resolved| resolved != stamp)
-            {
+            let apply = context.pipeline.apply().is_some();
+            if reads_as_converging(apply, context.collection.authorization_version, stamp) {
                 return Err(converging());
             }
             let Tx::Tenant(tenant_tx) = &mut *tx else {
                 return Err(deny("not-tenant-tx"));
             };
-            let principal = match user {
-                Some(user) => Some(
-                    principal::read(tenant_tx, user, evidence.platform_admin)
-                        .await
-                        .map_err(WriteError::Database)?
-                        .ok_or_else(|| deny("principal-missing"))?,
-                ),
-                None => None,
+            let read;
+            let principal = if apply {
+                Some(
+                    &evidence
+                        .pinned
+                        .as_ref()
+                        .ok_or_else(|| deny("no-pinned-principal"))?
+                        .principal,
+                )
+            } else {
+                read = match user {
+                    Some(user) => Some(
+                        principal::read(tenant_tx, user, evidence.platform_admin)
+                            .await
+                            .map_err(WriteError::Database)?
+                            .ok_or_else(|| deny("principal-missing"))?,
+                    ),
+                    None => None,
+                };
+                read.as_ref()
             };
             let action = match access {
                 Access::Create => crate::access::Action::Create,
                 Access::Update => crate::access::Action::Edit,
                 Access::Delete => crate::access::Action::Delete,
             };
-            let subject = principal
-                .as_ref()
-                .map_or(crate::compiler::Subject::Guest, crate::compiler::Subject::User);
+            let subject = principal.map_or(crate::compiler::Subject::Guest, crate::compiler::Subject::User);
             match self
                 .0
                 .row_decision(*tenant_id, subject, stamp, context.collection, action)
@@ -1200,6 +1410,25 @@ mod tests {
             ApiError::forbidden(Operation::Update.action(), "fields").errors()[0]["detail"],
             "Insufficient permissions for edit on fields"
         );
+    }
+
+    fn version(generation: u64) -> core_model::AuthorizationVersion {
+        core_model::AuthorizationVersion {
+            follower_epoch: 1,
+            generation,
+            input_hash: [0; 32],
+        }
+    }
+
+    /// Spec p2/31 → Hazards: a write after an apply's own revision bump resolves at a newer
+    /// version than the pinned stamp, and that is not a replica converging.
+    #[test]
+    fn an_apply_does_not_read_its_own_bump_as_converging() {
+        let (stamp, bumped) = (version(7), version(8));
+        assert!(reads_as_converging(false, Some(bumped), stamp));
+        assert!(!reads_as_converging(true, Some(bumped), stamp));
+        assert!(!reads_as_converging(false, Some(stamp), stamp));
+        assert!(!reads_as_converging(false, None, stamp));
     }
 
     /// Q9: the permission hook reads the definition: `readPermission` for reads,

@@ -52,6 +52,9 @@ trait Build: Sized {
     fn by_key(self, collection: &str) -> Self;
     fn derived(self) -> Self;
     fn schema(self, id: &str) -> Self;
+    fn replace_on_change(self) -> Self;
+    fn filled(self) -> Self;
+    fn access(self) -> Self;
 }
 
 impl Build for FieldSpec {
@@ -113,6 +116,18 @@ impl Build for FieldSpec {
         self.schema = Some(id.to_owned());
         self
     }
+    fn replace_on_change(mut self) -> Self {
+        self.replace_on_change = true;
+        self
+    }
+    fn filled(mut self) -> Self {
+        self.filled = true;
+        self
+    }
+    fn access(mut self) -> Self {
+        self.access = true;
+        self
+    }
 }
 
 fn field(name: &str, type_key: &str) -> FieldSpec {
@@ -137,6 +152,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         read_permission: None,
         write_permission: None,
         personal_field: None,
+        grants: false,
         fields,
     }
 }
@@ -369,18 +385,19 @@ fn collections_collection() -> CollectionSpec {
                     .describe(
                         "Composite unique keys: a list of {\"fields\": [names]} whose values together must be unique.",
                     ),
-                field("ownerField", "STRING").max(100).describe(
+                field("ownerField", "STRING").max(100).access().describe(
                     "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
                      not owned.",
                 ),
                 field("ownerScope", "STRING")
                     .max(10)
                     .default_value(json!("NONE"))
+                    .access()
                     .describe(
                         "Who sees and changes only their own records: NONE, PORTAL (portal members) or ALL \
                          (everyone without View/Modify All Data).",
                     ),
-                field("ownerScopeReads", "BOOLEAN").default_value(json!(true)).describe(
+                field("ownerScopeReads", "BOOLEAN").default_value(json!(true)).access().describe(
                     "Whether owner scoping also hides other people's records from reads; false keeps reads open and \
                      limits only writes.",
                 ),
@@ -424,6 +441,7 @@ fn fields() -> CollectionSpec {
                 .required()
                 .max(50)
                 .by_key(FIELD_TYPES)
+                .replace_on_change()
                 .describe("Field type, e.g. STRING, INTEGER, DATETIME, LOOKUP, FORMULA."),
                 field("required", "BOOLEAN")
                     .default_value(json!(false))
@@ -441,7 +459,9 @@ fn fields() -> CollectionSpec {
                     .max(100)
                     .derived()
                     .describe("Name of the collection a relationship field points at."),
-                field("fieldOrder", "INTEGER").describe("Ordinal position of the field within the collection."),
+                field("fieldOrder", "INTEGER")
+                    .filled()
+                    .describe("Ordinal position of the field within the collection."),
                 field("active", "BOOLEAN").default_value(json!(true)).describe(ACTIVE),
                 FieldSpec {
                     schema: Some(
@@ -490,6 +510,7 @@ fn fields() -> CollectionSpec {
                     .describe("Whether deleting the parent deletes referencing records."),
                 field("referenceCollectionId", "LOOKUP")
                     .references(COLLECTIONS, "Reference Collection")
+                    .replace_on_change()
                     .describe("Id of the collection a relationship field points at."),
                 field("trackHistory", "BOOLEAN")
                     .default_value(json!(false))
@@ -567,8 +588,10 @@ fn field_types() -> CollectionSpec {
                     .describe("The platform derives the value: it stays out of record history (spec p2/30)."),
                 field("storageType", "STRING")
                     .one_of(&storage_types)
+                    .replace_on_change()
                     .describe("The storage type the field type is built on."),
                 field("storageConfig", "JSON")
+                    .replace_on_change()
                     .describe("Storage parameters: maxLength, bits, precision, scale, dimension, many."),
                 field("validation", "JSON").describe(
                     "Type rules every value meets, under the field's own: pattern, minLength, maxLength, minValue, \

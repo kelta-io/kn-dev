@@ -59,6 +59,11 @@ GET /{slug}/api/admin/config/types/{type}/items/{key}/dependencies
 GET /{slug}/api/admin/config/graph
 GET /{slug}/api/admin/config/audit
 POST /{slug}/api/admin/config/exports
+POST /{slug}/api/admin/config/plans
+POST /{slug}/api/admin/config/applies
+GET /{slug}/api/admin/config/applies
+GET /{slug}/api/admin/config/applies/{id}
+POST /{slug}/api/admin/config/approvals
 GET /{slug}/api/tenants
 POST /{slug}/api/tenants
 GET /{slug}/api/tenants/{id}

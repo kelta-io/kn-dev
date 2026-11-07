@@ -95,6 +95,58 @@ pub struct Parts<G> {
     pub routable: Arc<dyn Fn(TenantId) -> bool + Send + Sync>,
 }
 
+/// The recomputes queued by config deliveries, and whether a runner serves them.
+#[derive(Debug, Default)]
+struct Dirty {
+    every: bool,
+    tenants: BTreeSet<TenantId>,
+    running: bool,
+}
+
+/// One pass of the runner.
+#[derive(Debug, PartialEq, Eq)]
+enum Work {
+    Every,
+    Tenants(BTreeSet<TenantId>),
+}
+
+impl Dirty {
+    /// Queues `tenant`, or every socket on `None`. True when the caller must start the runner.
+    fn mark(&mut self, tenant: Option<TenantId>) -> bool {
+        match tenant {
+            Some(tenant) => {
+                self.tenants.insert(tenant);
+            }
+            None => self.every = true,
+        }
+        !std::mem::replace(&mut self.running, true)
+    }
+
+    /// The next pass, all that is queued; `None` ends the runner.
+    fn take(&mut self) -> Option<Work> {
+        if std::mem::take(&mut self.every) {
+            self.tenants.clear();
+            return Some(Work::Every);
+        }
+        if self.tenants.is_empty() {
+            self.running = false;
+            return None;
+        }
+        Some(Work::Tenants(std::mem::take(&mut self.tenants)))
+    }
+}
+
+/// Lets the next delivery start a runner if this one panics.
+struct Runner<'a>(&'a Mutex<Dirty>);
+
+impl Drop for Runner<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).running = false;
+        }
+    }
+}
+
 struct Inner<G: Gate> {
     gate: G,
     engine: Engine,
@@ -114,6 +166,7 @@ struct Inner<G: Gate> {
     recomputing: tokio::sync::Mutex<()>,
     /// The tenants with a `manifest.changed` waiting out [`MANIFEST_COALESCE`].
     manifest_pending: Mutex<HashSet<TenantId>>,
+    dirty: Mutex<Dirty>,
 }
 
 #[derive(Default)]
@@ -268,6 +321,7 @@ where
                 slots: Mutex::new(Slots::default()),
                 recomputing: tokio::sync::Mutex::new(()),
                 manifest_pending: Mutex::default(),
+                dirty: Mutex::default(),
             }),
         }
     }
@@ -775,14 +829,14 @@ where
         self.on_view_input(&delivery);
         self.close_unroutable();
         if delivery.is_reloaded() {
-            self.recompute(|_| true).await;
+            self.schedule(None);
         } else if let Some(tenant) = delivery.tenant() {
-            self.recompute(|socket| socket.tenant == tenant).await;
+            self.schedule(Some(tenant));
             if delivery.collection().is_some_and(manifest_input) {
                 self.manifest_changed(tenant);
             }
         } else {
-            self.recompute(|_| true).await;
+            self.schedule(None);
             keys::warn_on_ping_interval(&self.inner.settings.platform());
         }
         Ok(())
@@ -808,6 +862,33 @@ where
                 }
             }
         });
+    }
+
+    /// Queues a recompute of `tenant`, or of every socket (spec p2/31 R35). Deliveries run one at
+    /// a time, so one recompute per delivery would cost a burst's length: the handler returns
+    /// here, and a single runner serves what arrived meanwhile in one pass. Reached sockets stay
+    /// suspended until that pass, so a queued recompute never serves an old scope.
+    fn schedule(&self, tenant: Option<TenantId>) {
+        if self.dirty().mark(tenant) {
+            let hub = self.clone();
+            tokio::spawn(async move { hub.drain().await });
+        }
+    }
+
+    fn dirty(&self) -> std::sync::MutexGuard<'_, Dirty> {
+        self.inner.dirty.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn drain(&self) {
+        let _runner = Runner(&self.inner.dirty);
+        loop {
+            let work = self.dirty().take();
+            match work {
+                Some(Work::Every) => self.recompute(|_| true).await,
+                Some(Work::Tenants(tenants)) => self.recompute(|socket| tenants.contains(&socket.tenant)).await,
+                None => return,
+            }
+        }
     }
 
     /// Ends the view watches `delivery` reaches, before any recompute.
@@ -1160,7 +1241,13 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::manifest_input;
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    fn tenant() -> TenantId {
+        TenantId::from_uuid(Uuid::now_v7()).unwrap()
+    }
 
     /// Spec p2/33 R26: what the manifest reads sends the frame; a data collection does not.
     #[test]
@@ -1175,5 +1262,36 @@ mod tests {
             assert!(manifest_input(input), "{input}");
         }
         assert!(!manifest_input("accounts"));
+    }
+
+    #[test]
+    fn a_burst_of_one_tenant_is_one_pass() {
+        let (mut dirty, a) = (Dirty::default(), tenant());
+        assert!(dirty.mark(Some(a)), "the first delivery starts the runner");
+        for _ in 0..100 {
+            assert!(!dirty.mark(Some(a)), "a runner already serves the rest");
+        }
+        assert_eq!(dirty.take(), Some(Work::Tenants(BTreeSet::from([a]))));
+        assert_eq!(dirty.take(), None);
+        assert!(dirty.mark(Some(a)), "the runner ended, so the next delivery starts one");
+    }
+
+    #[test]
+    fn a_delivery_during_a_pass_gets_its_own_pass() {
+        let (mut dirty, a, b) = (Dirty::default(), tenant(), tenant());
+        dirty.mark(Some(a));
+        assert_eq!(dirty.take(), Some(Work::Tenants(BTreeSet::from([a]))));
+        assert!(!dirty.mark(Some(b)), "the runner is mid-pass");
+        assert_eq!(dirty.take(), Some(Work::Tenants(BTreeSet::from([b]))));
+        assert_eq!(dirty.take(), None);
+    }
+
+    #[test]
+    fn every_socket_covers_the_tenants() {
+        let (mut dirty, a) = (Dirty::default(), tenant());
+        dirty.mark(Some(a));
+        dirty.mark(None);
+        assert_eq!(dirty.take(), Some(Work::Every));
+        assert_eq!(dirty.take(), None);
     }
 }

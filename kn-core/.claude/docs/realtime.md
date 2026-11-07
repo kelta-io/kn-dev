@@ -58,7 +58,9 @@ the messages. This page is how kn-core builds it.
 on each config name (the package's config-kind collections, `tenants`, and the dispatcher's own
 names), so it runs once the replica applied the change. A tenant delivery recomputes that
 tenant's sockets, `reloaded` all of them; every delivery closes the sockets of tenants no longer
-routable. A `kn.inval.principal.<user>` recomputes that user's sockets. The recompute is one
+routable. Deliveries queue their recompute and return (spec p2/31 R35): one runner serves what
+arrived meanwhile in one pass, so a burst does not recompute once per row. Reached sockets stay
+suspended until that pass. A `kn.inval.principal.<user>` recomputes that user's sockets. The recompute is one
 `read_decisions` per user: `FORBIDDEN` / `NOT_FOUND` for a collection sends that `error` and
 ends the subscription.
 

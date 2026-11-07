@@ -301,7 +301,11 @@ pub trait Gate: Send + Sync + 'static {
     }
 
     /// Verified request-local user authorization; framework gates may return none.
-    fn authorization(&self, _caller: &Self::Caller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
+    fn authorization(
+        &self,
+        _identity: &Self::Identity,
+        _caller: &Self::Caller,
+    ) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
         None
     }
 
@@ -840,7 +844,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     // inherit it; the global state and other concurrent callers never retain it.
     let source_evidence = prepared_evidence.clone();
     let mut request_state = state.clone();
-    let evidence = prepared_evidence.or_else(|| state.gate.authorization(&caller));
+    let evidence = prepared_evidence.or_else(|| state.gate.authorization(identity, &caller));
     if evidence.is_none() && state.gate.authorization_converging(&caller) {
         // The snapshot the collection was resolved against closed before the evidence could be
         // taken. The write has not run: the whole attempt runs again within the refresh wait.

@@ -17,6 +17,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`field-types`](#field-types) | `field_type` | kernel | `config` |
 | [`components`](#components) | `component` | core package | `config` |
 | [`audit-events`](#audit-events) | `audit_event` | core package | `log` |
+| [`config-applies`](#config-applies) | `config_apply` | core package | `log` |
 | [`event-types`](#event-types) | `event_type` | core package | `config` |
 | [`global-picklists`](#global-picklists) | `global_picklist` | core package | `config` |
 | [`setting-values`](#setting-values) | `setting_value` | core package | `config` |
@@ -249,6 +250,34 @@ Audit events · table `audit_event` · core package · kind `log` · tenancy `te
 | `userAgent` | `TEXT` | `user_agent` |  |  |
 | `correlationId` | `STRING` | `correlation_id` | ≤ 200 chars |  |
 | `details` | `JSON` | `details` | required | Valid against the entry's detailsSchema. |
+
+## `config-applies`
+
+The tenant's configuration applies (spec p2/31 R39). Written by the apply coordinator, never updated.
+
+Config applies · table `config_apply` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `environment` | `STRING` | `environment` | required, ≤ 100 chars | The overlay the tree was planned for. |
+| `mode` | `STRING` | `mode` | required, ≤ 10 chars | full or merge. |
+| `treeDigest` | `STRING` | `tree_digest` | required, ≤ 100 chars | The tree's digest. |
+| `planDigest` | `STRING` | `plan_digest` | required, ≤ 100 chars | The plan's digest. |
+| `baseDigest` | `STRING` | `base_digest` | required, ≤ 100 chars | The digest of the live configuration the plan compared. |
+| `outcome` | `STRING` | `outcome` | required, ≤ 10 chars | applied or failed. |
+| `errorCode` | `STRING` | `error_code` | ≤ 100 chars | The refusal's code, on a failed apply. |
+| `counts` | `JSON` | `counts` | required | Steps per action. |
+| `destructiveCount` | `INTEGER` | `destructive_count` | required | Steps the plan flagged destructive. |
+| `selfLockout` | `BOOLEAN` | `self_lockout` |  | The apply removed the caller's own access. |
+| `actor` | `LOOKUP` → `users` | `actor_id` |  | The user who applied. |
+| `approver` | `LOOKUP` → `users` | `approver_id` |  | The user whose approval the apply consumed. |
+| `requestId` | `STRING` | `request_id` | ≤ 200 chars | The request's id. |
+| `startedAt` | `DATETIME` | `started_at` | required | When the apply began. |
+| `finishedAt` | `DATETIME` | `finished_at` | required | When it ended. |
 
 ## `event-types`
 
@@ -623,6 +652,7 @@ setting-definitions · table `setting_definition` · platform resource · kind `
 | `writePermission` | `STRING` | `write_permission` | default `"CUSTOMIZE_APPLICATION"` |  |
 | `userEditable` | `BOOLEAN` | `user_editable` | default `false` |  |
 | `protected` | `BOOLEAN` | `protected` | default `false` |  |
+| `guard` | `BOOLEAN` | `guard` | default `false` |  |
 | `secret` | `BOOLEAN` | `secret` | default `false` |  |
 | `restartRequired` | `BOOLEAN` | `restart_required` | default `false` |  |
 | `quota` | `JSON` | `quota` |  |  |

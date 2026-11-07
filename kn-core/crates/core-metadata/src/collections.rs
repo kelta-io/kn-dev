@@ -417,7 +417,7 @@ impl DeleteGuard for CollectionRules {
 impl DeleteEffect for CollectionRules {
     fn after_delete<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         deleted: &'a Record,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
@@ -428,7 +428,8 @@ impl DeleteEffect for CollectionRules {
             let name = text(deleted, "name").unwrap_or_default().to_owned();
             let id = uuid(deleted, "id").ok_or_else(|| WriteError::Internal("a collection without an id".into()))?;
             let tenant = tenant_tx(tx)?;
-            engine::apply(tenant, self.config.lock_timeout.get(), &[plan::drop_table(&name)])
+            let ops = crate::fields::public_later(&context, vec![plan::drop_table(&name)]);
+            engine::apply(tenant, self.config.lock_timeout.get(), &ops)
                 .await
                 .map_err(|e| storage_error(e, &name, None))?;
             // Spec p2/30 R8: no foreign key does this, and the drop's lock waited for writers.

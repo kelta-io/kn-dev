@@ -1,0 +1,548 @@
+//! The stage 1a and delete hooks of plan and apply (spec p2/31 R33, R49). Bound in production
+//! wiring, beside [`crate::records::CedarPermission`], because they read the gate's evidence.
+//!
+//! - [`SettingAccess`] is settings write checks 2 and 4 as an access hook of `setting-values`, so
+//!   every path answers alike: the settings route, the record route, an apply and a bundle. It
+//!   reads `key` from the stored row on update and delete, leaves an undefined key to stage 8,
+//!   applies to `Actor::User` only, and decides on the authority pinned at admission. A caller
+//!   not on a session is then refused a guard setting.
+//! - [`PatConsent`] holds a PAT away from access and removal on the resource routes: every delete
+//!   of a config item (a [`DeleteGuard`], confirmed or not), a write of a type that grants, and a
+//!   change against the stored row of an attribute that changes access need the tenant setting
+//!   [`DESTRUCTIVE_BY_PAT`]. A create at the attribute's default is no change. A cascade's members
+//!   are judged by the same rule, on the same setting, so they pass only from a root that passed.
+//!
+//! `amr` fails closed: only verified evidence naming a session counts as one. Under an apply the
+//! consent checks pass, since the coordinator decided consent for the whole plan (R32).
+//!
+//! This limits config; it does not contain a stolen PAT (R49, spec p2/31 §5).
+
+use std::sync::Arc;
+
+use core_metadata::hooks::{Access, AccessHook, DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger};
+use core_metadata::store::{Record, Tx};
+use core_metadata::{Actor, Amr, WriteError};
+use core_model::{Collection, Field, SystemCollectionRegistry};
+use core_settings::authz::{self, Level};
+use core_settings::service::SettingsFailure;
+use futures::future::BoxFuture;
+use kn_settings::{Definition, Registry, SETTING_VALUES, Settings};
+use serde_json::Value;
+
+use crate::principal;
+use crate::records::trusted_evidence;
+
+/// The access hook of `setting-values`.
+pub const SETTING_ACCESS: &str = "setting-access";
+/// The consent hook of every collection, and the delete guard of every config type.
+pub const PAT_CONSENT: &str = "pat-consent";
+/// The tenant setting that lets a PAT make destructive changes.
+pub const DESTRUCTIVE_BY_PAT: &str = "config.apply.destructive-by-pat";
+/// The code of a change that needs a signed-in session.
+pub const DESTRUCTIVE_NEEDS_SESSION: &str = "DESTRUCTIVE_NEEDS_SESSION";
+
+/// Binds [`SettingAccess`] and [`PatConsent`]: bind after the permission hook, and before any
+/// delete guard, so a refusal here never reads as `409 CONFIRMATION_REQUIRED`.
+pub fn bind(builder: HooksBuilder, registry: &SystemCollectionRegistry, settings: &Settings) -> HooksBuilder {
+    let consent = Arc::new(PatConsent(settings.clone()));
+    let builder = builder.access_every(PAT_CONSENT, consent.clone()).access(
+        SETTING_VALUES,
+        SETTING_ACCESS,
+        Arc::new(SettingAccess(settings.clone())),
+    );
+    registry
+        .collections()
+        .iter()
+        .filter(|collection| core_metadata::schema::is_config_type(collection))
+        .fold(builder, |builder, collection| {
+            builder.delete_guard(collection.name(), PAT_CONSENT, consent.clone())
+        })
+}
+
+fn needs_session(detail: &str) -> WriteError {
+    WriteError::Refused {
+        code: DESTRUCTIVE_NEEDS_SESSION,
+        detail: detail.to_owned(),
+    }
+}
+
+/// The definitions this write reads: the apply's frozen map, else the live registry.
+fn registry_of(settings: &Settings, context: &HookContext<'_>) -> Arc<Registry> {
+    match context.pipeline.apply().and_then(|apply| apply.definitions()) {
+        Some(frozen) => frozen.registry(),
+        None => settings.registry(),
+    }
+}
+
+/// Whether the write's caller is on a signed-in session, by the gate's own evidence for this
+/// actor. Anything else, a missing `amr` included, is a PAT.
+fn on_session(context: &HookContext<'_>) -> bool {
+    let Actor::User { tenant_id, user_id } = context.actor else {
+        return false;
+    };
+    context
+        .user_authorization
+        .and_then(trusted_evidence)
+        .is_some_and(|evidence| evidence.is_user(*tenant_id, *user_id) && evidence.amr_of() == Amr::Oidc)
+}
+
+/// What a write asks of [`PatConsent`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Consent {
+    /// Nothing.
+    Pass,
+    /// [`DESTRUCTIVE_BY_PAT`].
+    Setting,
+}
+
+/// The decision of a create or update (a delete is the [`DeleteGuard`]'s), before the setting.
+fn consent(
+    actor: &Actor,
+    apply: bool,
+    session: bool,
+    collection: &Collection,
+    stored: Option<&Record>,
+    body: Option<&Record>,
+) -> Consent {
+    if !exposed(actor, apply, session) {
+        return Consent::Pass;
+    }
+    if collection.spec.grants || changes_access(collection, stored, body) {
+        Consent::Setting
+    } else {
+        Consent::Pass
+    }
+}
+
+/// Whether the consent rules reach this write: an `Actor::User` not on a session, outside an
+/// apply.
+fn exposed(actor: &Actor, apply: bool, session: bool) -> bool {
+    matches!(actor, Actor::User { .. }) && !apply && !session
+}
+
+/// Whether this is a write of one user's personal row (spec p2/22 P3): that row is outside every
+/// config surface, so it is no config item and the consent rules do not reach it.
+fn personal(context: &HookContext<'_>) -> bool {
+    context.pipeline.personal_owner().is_some()
+}
+
+/// Whether `body` changes an access attribute: against the stored row on update, against the
+/// attribute's default on create.
+fn changes_access(collection: &Collection, stored: Option<&Record>, body: Option<&Record>) -> bool {
+    let Some(body) = body else {
+        return false;
+    };
+    collection.fields.iter().filter(|field| field.spec.access).any(|field| {
+        let Some(sent) = body.get(field.name()) else {
+            return false;
+        };
+        let was = match stored {
+            Some(stored) => stored.get(field.name()).cloned().unwrap_or(Value::Null),
+            None => field
+                .spec
+                .default
+                .as_ref()
+                .map_or(Value::Null, |default| stored_form(field, default)),
+        };
+        stored_form(field, sent) != was
+    })
+}
+
+/// `value` as stage 6 stores it.
+fn stored_form(field: &Field, value: &Value) -> Value {
+    let coerced = field.storage().coerce(&field.config(), value.clone());
+    field.storage().normalize(&field.config(), &coerced)
+}
+
+/// Spec p2/31 R49: see the module docs.
+pub struct PatConsent(Settings);
+
+impl std::fmt::Debug for PatConsent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PatConsent").finish_non_exhaustive()
+    }
+}
+
+impl PatConsent {
+    /// Refuses unless the tenant allows it, read in the write's transaction: a value the same
+    /// transaction wrote counts, and an unreadable value is off.
+    async fn require(&self, context: &HookContext<'_>, tx: &mut Tx<'_, '_>) -> Result<(), WriteError> {
+        let view = core_settings::hooks::view_for_tx(&self.0, tx).await?;
+        if view.get::<bool>(DESTRUCTIVE_BY_PAT).unwrap_or(false) {
+            return Ok(());
+        }
+        Err(needs_session(&format!(
+            "A change to {} needs a signed-in session or an approved plan",
+            context.collection.name()
+        )))
+    }
+}
+
+impl AccessHook for PatConsent {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        access: Access,
+        stored: Option<&'a Record>,
+        body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            if access == Access::Delete || personal(&context) {
+                return Ok(());
+            }
+            let apply = context.pipeline.apply().is_some();
+            let session = on_session(&context);
+            match consent(context.actor, apply, session, context.collection, stored, body) {
+                Consent::Pass => Ok(()),
+                Consent::Setting => self.require(&context, tx).await,
+            }
+        })
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        // An update compares each `x-kn-access` attribute it sends with the stored row.
+        let access = collection.fields.iter().filter(|field| field.spec.access);
+        access
+            .map(|field| {
+                let trigger = Trigger::Field(field.name().to_owned());
+                StoredRead::new(trigger, collection.name(), field.name())
+            })
+            .collect()
+    }
+}
+
+impl DeleteGuard for PatConsent {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _record: &'a Record,
+        _confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            let apply = context.pipeline.apply().is_some();
+            if !personal(&context) && exposed(context.actor, apply, on_session(&context)) {
+                self.require(&context, tx).await?;
+            }
+            Ok(())
+        })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Decides on the credential and the tenant's setting, never on a stored value.
+        Vec::new()
+    }
+}
+
+/// What [`SettingAccess`] decides, from the facts it read.
+#[derive(Debug, PartialEq, Eq)]
+enum SettingVerdict {
+    /// Go on.
+    Pass,
+    /// Check 2: the caller may not see the key, so it answers as an undefined one.
+    Hidden,
+    /// Check 4.
+    Forbidden,
+    /// A guard setting, off a session.
+    NeedsSession,
+}
+
+fn setting_verdict(
+    definition: &Definition,
+    holds: impl Fn(&str) -> bool,
+    platform_admin: bool,
+    apply: bool,
+    session: bool,
+) -> SettingVerdict {
+    if !authz::sees(platform_admin, definition) {
+        SettingVerdict::Hidden
+    } else if !authz::permits(holds, platform_admin, definition, Level::Tenant) {
+        SettingVerdict::Forbidden
+    } else if definition.guard && !apply && !session {
+        SettingVerdict::NeedsSession
+    } else {
+        SettingVerdict::Pass
+    }
+}
+
+/// Settings write checks 2 and 4 on every path (spec p2/31 R49): see the module docs.
+pub struct SettingAccess(Settings);
+
+impl std::fmt::Debug for SettingAccess {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SettingAccess").finish_non_exhaustive()
+    }
+}
+
+impl AccessHook for SettingAccess {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        access: Access,
+        stored: Option<&'a Record>,
+        body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            let Actor::User { tenant_id, user_id } = context.actor else {
+                return Ok(());
+            };
+            let row = if access == Access::Create { body } else { stored };
+            let Some(key) = row.and_then(|row| row.get("key")).and_then(Value::as_str) else {
+                return Ok(());
+            };
+            let registry = registry_of(&self.0, &context);
+            let Some(definition) = registry.definition(key) else {
+                return Ok(());
+            };
+            let forbidden = || WriteError::Forbidden(authz::FORBIDDEN_DETAIL.to_owned());
+            let evidence = context
+                .user_authorization
+                .and_then(trusted_evidence)
+                .filter(|evidence| evidence.is_user(*tenant_id, *user_id))
+                .ok_or_else(forbidden)?;
+            let apply = context.pipeline.apply().is_some();
+            let read;
+            let holds: Box<dyn Fn(&str) -> bool + Send> = match evidence.pinned_held() {
+                Some(pinned) => Box::new(move |name| pinned.contains(name)),
+                None if apply => return Err(forbidden()),
+                None => {
+                    let Tx::Tenant(tenant) = &mut *tx else {
+                        return Err(forbidden());
+                    };
+                    read = principal::read(tenant, *user_id, evidence.is_platform_admin())
+                        .await?
+                        .ok_or_else(forbidden)?;
+                    Box::new(|name| read.has(name))
+                }
+            };
+            let session = on_session(&context);
+            match setting_verdict(definition, holds, evidence.is_platform_admin(), apply, session) {
+                SettingVerdict::Pass => Ok(()),
+                SettingVerdict::Hidden => Err(WriteError::Validation(core_settings::hooks::field_errors(
+                    &SettingsFailure::NotFound(key.to_owned()),
+                ))),
+                SettingVerdict::Forbidden => Err(forbidden()),
+                SettingVerdict::NeedsSession => Err(needs_session(&format!(
+                    "Setting '{key}' needs a signed-in session or an approved plan"
+                ))),
+            }
+        })
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        // The definition is the stored row's `key`, on an update and a delete.
+        [Trigger::AnyUpdate, Trigger::Delete]
+            .iter()
+            .flat_map(|trigger| StoredRead::each(trigger, collection.name(), &["key"]))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use core_metadata::store::Record;
+    use kn_db::TenantId;
+    use kn_settings::{DEFAULT_WRITE_PERMISSION, Exposure, Scope};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn record(value: Value) -> Record {
+        match value {
+            Value::Object(map) => map.into_iter().collect(),
+            _ => unreachable!(),
+        }
+    }
+
+    fn registry() -> SystemCollectionRegistry {
+        let files: Vec<(&str, &str)> = core_model::package::CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(
+            &files,
+            &core_model::kernel::collections(),
+            core_model::package::CORE_VERSION,
+        )
+        .unwrap();
+        SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap()
+    }
+
+    fn user() -> Actor {
+        Actor::User {
+            tenant_id: TenantId::generate(),
+            user_id: Uuid::now_v7(),
+        }
+    }
+
+    fn definition(guard: bool) -> Definition {
+        Definition {
+            key: "config.managed-by-git".into(),
+            label: "x".into(),
+            description: String::new(),
+            category: "config".into(),
+            schema: json!({"type": "string"}),
+            default: json!("off"),
+            allowed_scopes: vec![Scope::Tenant],
+            exposure: Exposure::Admin,
+            write_permission: DEFAULT_WRITE_PERMISSION.into(),
+            user_editable: false,
+            protected: false,
+            guard,
+            owner: "core".into(),
+        }
+    }
+
+    /// R49: a step the plan left non-destructive, or that holds the apply's consent, passes: the
+    /// coordinator decided. The same write off an apply needs the setting.
+    #[test]
+    fn non_destructive_apply_step_passes_pat_consent() {
+        let registry = registry();
+        let grants = registry.get("profile-object-permissions").unwrap();
+        assert!(grants.spec.grants);
+        let body = record(json!({"canRead": true}));
+        let actor = user();
+        assert_eq!(
+            consent(&actor, true, false, grants, None, Some(&body)),
+            Consent::Pass,
+            "an apply's PAT"
+        );
+        assert_eq!(
+            consent(&actor, false, false, grants, None, Some(&body)),
+            Consent::Setting,
+            "the same PAT on the resource route"
+        );
+        assert_eq!(
+            consent(&actor, false, true, grants, None, Some(&body)),
+            Consent::Pass,
+            "a session"
+        );
+        let admin = Actor::PlatformAdmin {
+            user_id: Uuid::now_v7(),
+            home_tenant_id: TenantId::generate(),
+        };
+        assert_eq!(
+            consent(&admin, false, false, grants, None, Some(&body)),
+            Consent::Pass,
+            "only Actor::User"
+        );
+        assert!(!exposed(&actor, true, false), "the delete guard passes under an apply");
+    }
+
+    /// R21: a new collection at the attribute's default exposes nothing; another value, or a
+    /// change against the stored row, is an access step.
+    #[test]
+    fn create_at_default_is_no_access_change() {
+        let registry = registry();
+        let collections = registry.get(core_model::kernel::COLLECTIONS).unwrap();
+        let access = collections
+            .fields
+            .iter()
+            .find(|field| field.spec.access && field.spec.default.is_some())
+            .expect("an access attribute with a default");
+        let name = access.name();
+        let default = access.spec.default.clone().unwrap();
+        let actor = user();
+        let at_default = record(json!({ name: default }));
+        let omitted = record(json!({"name": "orders"}));
+        for body in [&at_default, &omitted] {
+            assert_eq!(
+                consent(&actor, false, false, collections, None, Some(body)),
+                Consent::Pass,
+                "{body:?}"
+            );
+        }
+        let other = other_value(access);
+        let changed = record(json!({ name: other }));
+        assert_eq!(
+            consent(&actor, false, false, collections, None, Some(&changed)),
+            Consent::Setting,
+            "a create off the default"
+        );
+        let stored = record(json!({ name: other }));
+        assert_eq!(
+            consent(&actor, false, false, collections, Some(&stored), Some(&changed)),
+            Consent::Pass,
+            "the stored value resent"
+        );
+        assert_eq!(
+            consent(&actor, false, false, collections, Some(&stored), Some(&at_default)),
+            Consent::Setting,
+            "an update back to the default still changes the stored row"
+        );
+        assert_eq!(
+            consent(&actor, false, false, collections, Some(&stored), Some(&omitted)),
+            Consent::Pass,
+            "an update that does not name it"
+        );
+    }
+
+    fn other_value(field: &Field) -> Value {
+        match &field.spec.default {
+            Some(Value::Bool(value)) => json!(!value),
+            _ => field
+                .spec
+                .enum_values
+                .iter()
+                .flatten()
+                .find(|value| Some(&json!(value)) != field.spec.default.as_ref())
+                .map_or(json!("x"), |value| json!(value)),
+        }
+    }
+
+    /// Checks 2 and 4, then the guard. A hidden key stays hidden from a caller who could not
+    /// write it anyway; a guard key is refused off a session, whatever the tenant setting says.
+    #[test]
+    fn setting_checks_run_in_order() {
+        let has = |name: &str| name == DEFAULT_WRITE_PERMISSION;
+        let none = |_: &str| false;
+        let plain = definition(false);
+        let guard = definition(true);
+        let mut hidden = definition(true);
+        hidden.exposure = Exposure::Platform;
+        let mut protected = definition(false);
+        protected.protected = true;
+        assert_eq!(setting_verdict(&plain, has, false, false, false), SettingVerdict::Pass);
+        assert_eq!(
+            setting_verdict(&plain, none, false, false, true),
+            SettingVerdict::Forbidden
+        );
+        assert_eq!(
+            setting_verdict(&hidden, has, false, false, true),
+            SettingVerdict::Hidden
+        );
+        assert_eq!(setting_verdict(&hidden, has, true, false, true), SettingVerdict::Pass);
+        assert_eq!(
+            setting_verdict(&protected, has, false, true, true),
+            SettingVerdict::Forbidden,
+            "a tenant admin cannot apply a raised limit"
+        );
+        assert_eq!(
+            setting_verdict(&guard, has, false, false, false),
+            SettingVerdict::NeedsSession
+        );
+        assert_eq!(setting_verdict(&guard, has, false, false, true), SettingVerdict::Pass);
+        assert_eq!(
+            setting_verdict(&guard, has, false, true, false),
+            SettingVerdict::Pass,
+            "R32 decided"
+        );
+        assert_eq!(
+            setting_verdict(&guard, none, false, true, false),
+            SettingVerdict::Forbidden,
+            "an apply keeps check 4"
+        );
+    }
+}

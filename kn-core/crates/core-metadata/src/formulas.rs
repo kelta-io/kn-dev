@@ -538,6 +538,7 @@ pub fn reference_edges(
         required: false,
         missing: false,
         by_key: true,
+        replace_on_change: false,
     };
     let (expression, path) = match from.kind.as_str() {
         "fields" => (

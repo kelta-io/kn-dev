@@ -294,6 +294,7 @@ impl UserCollection {
             read_permission: None,
             write_permission: None,
             personal_field: None,
+            grants: false,
             fields,
         })
     }

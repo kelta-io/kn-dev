@@ -8,7 +8,8 @@
 //! A tenant created later has none until its first event.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use core_model::VALIDATION_RULES;
 use core_model::kernel::{COLLECTIONS, FIELD_TYPES, FIELDS};
@@ -82,6 +83,9 @@ impl Snapshot {
     }
 }
 
+/// The tenant's authorization head.
+const HEAD: &str = "SELECT revision FROM authz_revision WHERE tenant_id = $1";
+
 /// The registry of one process. Clones share it.
 #[derive(Clone)]
 pub struct UserCollections {
@@ -93,6 +97,10 @@ struct Inner {
     tenants: Arc<dyn TenantSource>,
     registry: OnceLock<ConfigRegistry<Snapshot>>,
     init: tokio::sync::Mutex<()>,
+    /// Per tenant, the `authz_revision` head read before its last whole-tenant read.
+    heads: Mutex<BTreeMap<TenantId, i64>>,
+    /// Whole-tenant reads since the process started.
+    tenant_reads: AtomicU64,
 }
 
 impl std::fmt::Debug for UserCollections {
@@ -112,6 +120,8 @@ impl UserCollections {
                 tenants,
                 registry: OnceLock::new(),
                 init: tokio::sync::Mutex::new(()),
+                heads: Mutex::new(BTreeMap::new()),
+                tenant_reads: AtomicU64::new(0),
             }),
         }
     }
@@ -187,8 +197,9 @@ impl UserCollections {
                         next.set_one(tenant, id, found);
                     }
                     None => {
-                        let all = self.read_tenant(tenant).await?;
-                        next.set_tenant(tenant, all);
+                        if let Some(all) = self.reload_tenant(tenant).await? {
+                            next.set_tenant(tenant, all);
+                        }
                     }
                 }
                 Ok::<_, RegistryError>(next)
@@ -213,14 +224,42 @@ impl UserCollections {
         self.inner.tenants.scope(tenant).await.map_err(RegistryError::Tenants)
     }
 
-    async fn read_tenant(&self, tenant: TenantId) -> Result<Vec<UserCollection>, RegistryError> {
+    /// The tenant's collections, or `None` when the last read already holds this event (spec
+    /// p2/31 R35: a burst of events reloads a tenant once; the event stays per row).
+    ///
+    /// Every input of this reload bumps `authz_revision` in the writing transaction, and an event
+    /// is delivered after its commit. So a head equal to the one read before the last reload means
+    /// that reload saw this event's write. A tenant with no head always reads.
+    async fn reload_tenant(&self, tenant: TenantId) -> Result<Option<Vec<UserCollection>>, RegistryError> {
         let Some(scope) = self.scope(tenant).await? else {
-            return Ok(Vec::new());
+            return Ok(Some(Vec::new()));
         };
         let mut tx = self.inner.db.begin_tenant(&scope).await?;
+        let head: Option<i64> = sqlx::query_scalar(HEAD)
+            .bind(tenant.as_uuid())
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(DbError::from)?;
+        if head.is_some() && self.heads().get(&tenant).copied() == head {
+            tx.commit().await?;
+            return Ok(None);
+        }
         let collections = definition::load_all(&mut tx).await?;
         tx.commit().await?;
-        Ok(collections)
+        self.inner.tenant_reads.fetch_add(1, Ordering::Relaxed);
+        if let Some(head) = head {
+            self.heads().insert(tenant, head);
+        }
+        Ok(Some(collections))
+    }
+
+    fn heads(&self) -> std::sync::MutexGuard<'_, BTreeMap<TenantId, i64>> {
+        self.inner.heads.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whole-tenant reads of this registry since the process started.
+    pub fn tenant_reads(&self) -> u64 {
+        self.inner.tenant_reads.load(Ordering::Relaxed)
     }
 
     async fn read_one(&self, tenant: TenantId, id: Uuid) -> Result<Option<UserCollection>, RegistryError> {

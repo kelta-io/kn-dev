@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::api::{
     ApiState, Call, Errors, LIST, NONE, Read, RequestHead, admin_items, attributes, error, errors_of, filters,
-    invalid_payload, keys_of, not_found, platform_admin, self_link, unavailable, value_not_found,
+    guard_refused, invalid_payload, keys_of, not_found, platform_admin, self_link, unavailable, value_not_found,
 };
 use crate::service::{StoredValue, Target};
 
@@ -234,7 +234,8 @@ fn checks(state: &ApiState, call: &Call, key: &str) -> Result<(), Errors> {
     let Some(definition) = view.definition(key) else {
         return Err(call.fail(not_found(key)));
     };
-    crate::service::scope_allowed(definition, Scope::Tenant).map_err(|f| call.fail_all(errors_of(f)))
+    crate::service::scope_allowed(definition, Scope::Tenant).map_err(|f| call.fail_all(errors_of(f)))?;
+    guard_refused(call, definition)
 }
 
 fn actor(call: &Call) -> Actor {
@@ -389,6 +390,9 @@ async fn delete_value(
     let call = platform_admin(&state, &head, &slug).await?;
     let scope = target(&state, &call, &id, true).await?;
     let found = stored(&state, &call, &scope, &value_id).await?;
+    if let Some(definition) = state.service.settings().platform().definition(&found.key) {
+        guard_refused(&call, definition)?;
+    }
     state
         .service
         .delete(

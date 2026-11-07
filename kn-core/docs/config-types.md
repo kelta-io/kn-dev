@@ -107,6 +107,33 @@ fact), the shared metadata fence, the narrowing, then admission (`API_ACCESS`, `
 - A field's `sidecar: {extension}` publishes `x-kn-sidecar`: the string leaves the item file for
   an exact-bytes sidecar. The manifest records it; hydrate puts it back.
 
+## Plan and apply (`core_authz::config_plan`, `core_config`)
+
+Spec p2/31. `core_config` is the pure half: `tree` reads a request's files into items, overlays
+and sidecars (`Received`, checked against `TreeLimits` while reading), and `plan` compares them
+with the tenant's rows and orders the steps. It has no database. `core_authz::config_plan` is the
+coordinator of `POST /api/admin/config/plans`, `…/applies` and `…/approvals`:
+
+- A plan holds no write lock, reads under the export guards, and leaves no row, history, event or
+  cache change. It is not stored: its id is its digest, and the client sends the tree back.
+- An apply is one connection, one physical transaction, one deadline. It takes the universal lock
+  order of p2/20 (catalog guard `SHARE`, tenant guard, the UI fence, the metadata fence, then
+  `core_authz::grant::LOCK_KEY` when the plan's `touchesAdministrators` says so), admits the caller
+  under those locks with `authz_revision` equal to the stamp, narrows with `narrow_for_apply`,
+  takes the tenant's DDL lock, recomputes the plan and compares digests (`PLAN_STALE`).
+- Writes run through `Pipeline` as `Actor::User` with the apply's `ApplyContext`: every hook runs,
+  on the principal pinned at admission, so a consented lockout commits with its later steps.
+- Before commit `run::converge` reads every affected item back; a difference rolls back with
+  `APPLY_NOT_CONVERGED`. `check_security_commit` then judges the last administrator on the whole
+  result, and public DDL runs last, under `config.apply.public-ddl-lock-timeout-ms`.
+- A lock wait that ends is `503 SCHEMA_BUSY`, at the administrator lock too. Lock waits have their
+  own budget, `config.apply.lock-timeout-ms`, apart from the deadline.
+- Which caller may write a setting is outside the digest (`unwritable` on the plan; `422
+  ITEM_NOT_WRITABLE` at apply). A protected setting is refused for every caller, at the plan.
+- `core.config.approvals` carries the `credential-issuance` tag, so the edge refuses a PAT, and
+  core refuses it again by `amr`. The apply on a PAT consumes the approval in its own transaction,
+  after rechecking that the approver is active, admitted, sees the tree and can write each step.
+
 ## The read API (`core_authz::config_api`)
 
 `/{slug}/api/admin/config/types`, `…/types/{type}` (with `schema`), `…/types/{type}/items`

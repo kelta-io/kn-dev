@@ -23,6 +23,7 @@ fn every_collection_is_served_at_api_name() {
         if ![
             "activity-sources",
             "audit-events",
+            "config-applies",
             "components",
             "event-types",
             "field-types",

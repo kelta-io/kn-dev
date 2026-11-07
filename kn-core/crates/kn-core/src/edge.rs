@@ -559,7 +559,11 @@ mod tests {
                 "core.api.tenants.one",
                 "realtime.socket",
                 "core.api.me.tokens.mint",
-                "core.api.admin.users.tokens.mint"
+                "core.api.admin.users.tokens.mint",
+                "core.config.plans",
+                "core.config.applies",
+                "core.config.applies.one",
+                "core.config.approvals"
             ]
         );
         for route in core {

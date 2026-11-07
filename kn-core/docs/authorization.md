@@ -196,6 +196,9 @@ unchanged ticket/build epoch/watermark/served metadata, can be atomically reopen
 the identical immutable bundle, including full served user definitions; this is not a compiler
 input-hash memo or a request-side fill. Missing/invalid head, SQL errors and unroutable status
 leave admission closed. Different head performs the full SQL load and strict compilation.
+`UserCollections` follows the same head for its whole-tenant reload of `field-types` and
+`global-picklists` events (spec p2/31 R35): it reloads only when the head moved since its last
+reload. The event stays per row. Registries still change only in these handlers.
 Startup, explicit full rebuild, full reload and loss recovery always load/compile all inputs;
 a pre-loss installed bundle cannot be reused in a new follower epoch.
 

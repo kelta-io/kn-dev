@@ -195,7 +195,7 @@ macro_rules! rows {
         concat!(
             "SELECT id, collection_id, record_id, version_number::bigint, change_type, change_source, \
              changed_by, changed_fields::text, snapshot::text, \
-             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), NULL::text \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), NULL::text, NULL::uuid \
              FROM data_record_version ",
             $rest
         )

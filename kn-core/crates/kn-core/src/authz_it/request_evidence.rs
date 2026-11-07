@@ -1,7 +1,6 @@
 //! Request-local evidence is gate-created, identity-bound, and never a trusted Actor.
 
 use super::*;
-use core_api::Gate as _;
 use core_authz::records::{RecordCaller, RecordGate};
 use core_metadata::UserAuthorization;
 use core_query::CollectionSnapshotSource as _;
@@ -37,7 +36,11 @@ async fn evidence(h: &Harness, gate: &RecordGate, tenant: &T, user: Uuid) -> Arc
         .unwrap()
         .unwrap();
     tx.rollback().await.unwrap();
-    gate.authorization(&RecordCaller::User(Box::new(principal))).unwrap()
+    gate.authorization_for(
+        &RecordCaller::User(Box::new(principal)),
+        Some(kn_service::assertion::Amr::Oidc),
+    )
+    .unwrap()
 }
 
 async fn create_user(h: &Harness, pipeline: &Pipeline, actor: &Actor, email: &str) -> Result<(), WriteError> {

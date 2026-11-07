@@ -52,6 +52,7 @@
   ],
   "title": "Profile field permissions",
   "type": "object",
+  "x-kn-grants": true,
   "x-kn-natural-key": [
     "profileId",
     "fieldId"

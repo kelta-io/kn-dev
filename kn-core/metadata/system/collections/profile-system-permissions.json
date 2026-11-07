@@ -2,6 +2,7 @@
   "name": "profile-system-permissions",
   "displayName": "Profile system permissions",
   "description": "A system permission a profile holds (spec p2/04 → Grants): the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.",
+  "grants": true,
   "table": "profile_system_permission",
   "fieldGrants": false,
   "naturalKey": [

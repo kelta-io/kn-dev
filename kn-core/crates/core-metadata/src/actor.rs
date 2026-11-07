@@ -20,6 +20,15 @@ pub enum AuthSubject {
     Guest,
 }
 
+/// How the caller signed in, from the assertion's `amr` (spec p2/31 R32, R49).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Amr {
+    /// A signed-in session.
+    Oidc,
+    /// A personal access token, or a caller whose assertion named no method: `amr` fails closed.
+    Pat,
+}
+
 /// Immutable evidence bound by the verified HTTP caller to its request's pipeline clone.
 /// Not serialized, persisted, parsed from caller JSON or used to choose a trusted actor.
 /// Implementations belong to the authentication gate; hooks must verify tenant/user binding.
@@ -32,6 +41,15 @@ pub trait UserAuthorization: std::any::Any + std::fmt::Debug + Send + Sync {
     fn platform_admin(&self) -> bool;
     /// Complete authorization/served-metadata version current when the gate bound this evidence.
     fn authorization_version(&self) -> core_model::AuthorizationVersion;
+    /// How the caller signed in. Fails closed: evidence that does not know is a PAT.
+    fn amr(&self) -> Amr {
+        Amr::Pat
+    }
+    /// The system permissions pinned when the caller was admitted; `None` when the evidence
+    /// pinned none. Under an apply these decide, not a read in the transaction (spec p2/31 R37).
+    fn pinned_permissions(&self) -> Option<&std::collections::BTreeSet<String>> {
+        None
+    }
     /// The ceilings of a view write's preparation; `None` on every other write.
     fn view_ceilings(&self) -> Option<&ViewCeilings> {
         None

@@ -1,0 +1,130 @@
+{
+  "name": "config-applies",
+  "displayName": "Config applies",
+  "description": "The tenant's configuration applies (spec p2/31 R39). Written by the apply coordinator, never updated.",
+  "table": "config_apply",
+  "readOnly": true,
+  "kind": "log",
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "fields": [
+    {
+      "name": "environment",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The overlay the tree was planned for."
+    },
+    {
+      "name": "mode",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "full or merge."
+    },
+    {
+      "name": "treeDigest",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The tree's digest."
+    },
+    {
+      "name": "planDigest",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The plan's digest."
+    },
+    {
+      "name": "baseDigest",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The digest of the live configuration the plan compared."
+    },
+    {
+      "name": "outcome",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "applied or failed."
+    },
+    {
+      "name": "errorCode",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The refusal's code, on a failed apply."
+    },
+    {
+      "name": "counts",
+      "type": "JSON",
+      "required": true,
+      "description": "Steps per action."
+    },
+    {
+      "name": "destructiveCount",
+      "type": "INTEGER",
+      "required": true,
+      "description": "Steps the plan flagged destructive."
+    },
+    {
+      "name": "selfLockout",
+      "type": "BOOLEAN",
+      "description": "The apply removed the caller's own access."
+    },
+    {
+      "name": "actor",
+      "type": "LOOKUP",
+      "column": "actor_id",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The user who applied."
+    },
+    {
+      "name": "approver",
+      "type": "LOOKUP",
+      "column": "approver_id",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The user whose approval the apply consumed."
+    },
+    {
+      "name": "requestId",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "The request's id."
+    },
+    {
+      "name": "startedAt",
+      "type": "DATETIME",
+      "required": true,
+      "description": "When the apply began."
+    },
+    {
+      "name": "finishedAt",
+      "type": "DATETIME",
+      "required": true,
+      "description": "When it ended."
+    }
+  ]
+}

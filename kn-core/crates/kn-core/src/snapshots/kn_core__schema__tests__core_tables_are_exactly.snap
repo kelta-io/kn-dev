@@ -13,6 +13,8 @@ authz_revision
 auto_number_counter
 collection
 component
+config_apply
+config_plan_approval
 data_record_version
 edge_route
 edge_route_policy

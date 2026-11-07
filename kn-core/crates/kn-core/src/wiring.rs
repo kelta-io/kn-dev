@@ -141,6 +141,11 @@ fn bind_authorization(
             None => Arc::new(core_authz::CollectionPermission),
         },
     );
+    // Spec p2/31 R49: these read the gate's evidence, as the Cedar hook does.
+    let builder = match authorization {
+        Some(_) => core_authz::hooks::bind(builder, registry, settings),
+        None => builder,
+    };
     let builder = references.bind_delete_guards(SystemDefinitionGuard::bind(builder), registry);
     let builder = core_settings::hooks::bind(builder, settings);
     let builder = core_authz::views::hooks(builder);

@@ -2162,3 +2162,57 @@ async fn precedence_walks_user_profile_tenant(pool: PgPoolOptions, connect: PgCo
     assert_eq!(left, 0);
     api.stop().await;
 }
+
+/// Spec p2/31 R44: a route's own cap is read before the body; every other route keeps the
+/// edge setting.
+#[sqlx::test(migrations = false)]
+async fn a_route_carries_its_own_body_limit(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const CAP: &str = "config.apply.max-request-bytes";
+    const CAPS: &[super::RouteBodyCap] = &[super::RouteBodyCap {
+        path: "/api/admin/widgets/{id}/run",
+        setting: CAP,
+    }];
+    let f = Fixture::new(pool, connect).await;
+    let tenants = core_tenancy::TenantRegistry::new(f.db.clone());
+    tenants.load().await.unwrap();
+    let limit = super::body_limit_with(&f.settings, &tenants, CAPS);
+    let of = |path: &'static str| {
+        let limit = limit.clone();
+        async move {
+            let (parts, ()) = axum::http::Request::post(path).body(()).unwrap().into_parts();
+            limit.of(&parts).await
+        }
+    };
+    let capped = "/alpha/api/admin/widgets/1/run";
+    assert_eq!(of(capped).await, 32 * 1024 * 1024, "the setting's seeded value");
+    assert_eq!(of("/alpha/api/admin/widgets/1").await, 10 * 1024 * 1024);
+
+    f.put(&operator(&f.a), CAP, Target::Platform, json!(2048)).await;
+    assert_eq!(of(capped).await, 2048, "the live setting");
+    assert_eq!(
+        of("/unknown/api/admin/widgets/1/run").await,
+        2048,
+        "no tenant: the platform's"
+    );
+    assert_eq!(of("/alpha/api/gadgets").await, 10 * 1024 * 1024);
+}
+
+#[test]
+fn a_cap_matches_its_route_only() {
+    let caps = [super::RouteBodyCap {
+        path: "/api/admin/widgets/{id}/run",
+        setting: "cap",
+    }];
+    let key = |path| super::limit_key(&caps, path);
+    assert_eq!(key("/alpha/api/admin/widgets/1/run"), "cap");
+    for path in [
+        "/alpha/api/admin/widgets//run",
+        "/alpha/api/admin/widgets/1/run/more",
+        "/alpha/api/admin/widgets/1",
+        "/api/admin/widgets/1/run",
+        "/alpha",
+        "/",
+    ] {
+        assert_eq!(key(path), super::MAX_BODY_BYTES, "{path}");
+    }
+}

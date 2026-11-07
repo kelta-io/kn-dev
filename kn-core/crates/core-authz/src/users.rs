@@ -107,15 +107,18 @@ impl AccessHook for GrantHolders {
                     let plan = crate::records::user_write_plan(evidence)
                         .ok_or_else(|| WriteError::Internal("user security plan unavailable".into()))?;
                     let actor_matches = matches!(context.actor,Actor::User{tenant_id,user_id} if *tenant_id==evidence.tenant()&&core_metadata::AuthSubject::User(*user_id)==evidence.user());
-                    if !actor_matches || plan.tenant != tenant || plan.target != Some(user) || plan.tx_id != t.id() {
+                    let protected = plan
+                        .protects(user)
+                        .filter(|_| actor_matches && plan.tenant == tenant && plan.tx_id == t.id());
+                    let Some(protected) = protected else {
                         return Err(WriteError::Internal(
                             "security write expanded its prepared footprint".into(),
                         ));
-                    }
-                    if plan.protected && !evidence.platform_admin() {
+                    };
+                    if protected && !evidence.platform_admin() {
                         return Err(forbidden(GRANT_HOLDER_DETAIL));
                     }
-                    if plan.protected && leaves_active(stored, body) && plan.remaining == 0 {
+                    if protected && leaves_active(stored, body) && plan.remaining == 0 {
                         return Err(WriteError::Conflict {
                             code: grant::LAST_PLATFORM_ADMIN,
                             detail: grant::LAST_PLATFORM_ADMIN_DETAIL.into(),

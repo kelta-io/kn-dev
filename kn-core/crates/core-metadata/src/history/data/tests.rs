@@ -75,6 +75,7 @@ fn version(change_type: &str, snapshot: Map<String, Value>, changed: Vec<String>
         created_at: "2026-11-06T00:00:00.000000Z".to_owned(),
         field_ids: None,
         changed_by_hidden: false,
+        apply_id: None,
     }
 }
 

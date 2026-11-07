@@ -44,6 +44,7 @@ pub fn platform_resources() -> Vec<PlatformResource> {
                 defaulted("writePermission", "STRING", json!(DEFAULT_WRITE_PERMISSION)),
                 defaulted("userEditable", "BOOLEAN", json!(false)),
                 defaulted("protected", "BOOLEAN", json!(false)),
+                defaulted("guard", "BOOLEAN", json!(false)),
                 defaulted("secret", "BOOLEAN", json!(false)),
                 defaulted("restartRequired", "BOOLEAN", json!(false)),
                 // Spec p2/06: how a quota's usage is counted; absent on every other setting.

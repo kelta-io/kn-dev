@@ -464,6 +464,17 @@ pub struct FieldSpec {
     /// The value is authored text the config tree holds as a sidecar file (spec p2/20).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidecar: Option<SidecarSpec>,
+    /// A change of this attribute cannot be an update: a plan replaces the item (spec p2/31 R16).
+    /// Read only by the plan; stage 5 and the hooks do not see it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub replace_on_change: bool,
+    /// A defaults hook sets it: a tree that omits it keeps the stored value (spec p2/31 R12).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub filled: bool,
+    /// A change of this attribute changes access: a plan lists it and needs consent (spec p2/31
+    /// R21).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub access: bool,
 }
 
 // Keep package JSON values on the same published strict options contract as field rows.
@@ -506,6 +517,9 @@ impl FieldSpec {
             widget: None,
             media_type: None,
             sidecar: None,
+            replace_on_change: false,
+            filled: false,
+            access: false,
         }
     }
 
@@ -586,6 +600,9 @@ pub struct CollectionSpec {
     /// (spec p2/08).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal_field: Option<String>,
+    /// Every item of the type grants access: a plan lists it and needs consent (spec p2/31 R21).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub grants: bool,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,

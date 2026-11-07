@@ -821,3 +821,56 @@ async fn a_tenant_closed_after_its_rebuild_is_swept_before_the_resynchronization
         );
     }
 }
+
+/// Spec p2/31 R35: the events of one transaction stay per row, and reload the tenant once. A later
+/// commit reloads it again, and a tenant's burst leaves the other tenant alone.
+#[sqlx::test(migrations = false)]
+async fn a_burst_of_events_reloads_a_tenant_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let tenants = TenantRegistry::new(h.db.clone());
+    let collections = core_storage::UserCollections::new(h.db.clone(), Arc::new(crate::collections::Scopes(tenants)));
+    collections.load().await.unwrap();
+    let burst = async |rows: usize| {
+        let scope = h.scope(&h.b).await;
+        let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+        let context = kn_nats::EventContext::default();
+        core_events::authz::changed(&h.emitter, &mut tx, &context, "field-types")
+            .await
+            .unwrap();
+        let mut pending = Vec::new();
+        for _ in 0..rows {
+            let changed = ConfigChanged {
+                collection: "field-types".into(),
+                record_id: Uuid::now_v7(),
+                change: ConfigChange::Updated,
+                version: None,
+                changed_fields: Vec::new(),
+                parents: Default::default(),
+            };
+            pending.push(
+                core_events::emit_config_changed(&h.emitter, &mut tx, &context, changed)
+                    .await
+                    .unwrap(),
+            );
+        }
+        h.emitter.outbox().commit(tx, pending).await.unwrap()
+    };
+
+    let receipts = burst(5).await;
+    assert_eq!(receipts.len(), 5, "the event stays per row");
+    for receipt in &receipts {
+        collections
+            .apply(&core_events::local_echo(receipt).unwrap())
+            .await
+            .unwrap();
+    }
+    assert_eq!(collections.tenant_reads(), 1);
+
+    for receipt in &burst(2).await {
+        collections
+            .apply(&core_events::local_echo(receipt).unwrap())
+            .await
+            .unwrap();
+    }
+    assert_eq!(collections.tenant_reads(), 2, "a later commit is not the same burst");
+}

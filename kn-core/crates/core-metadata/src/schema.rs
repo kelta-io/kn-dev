@@ -100,6 +100,9 @@ pub fn collection_schema(collection: &Collection, published: Option<(&str, &str)
     if let Some(personal) = &spec.personal_field {
         root.insert("x-kn-personal".into(), json!(personal));
     }
+    if spec.grants {
+        root.insert("x-kn-grants".into(), json!(true));
+    }
     Value::Object(root)
 }
 
@@ -314,6 +317,15 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     if let Some(sidecar) = &spec.sidecar {
         p.insert("x-kn-sidecar".into(), json!({"extension": sidecar.extension}));
     }
+    if spec.replace_on_change {
+        p.insert("x-kn-replace-on-change".into(), json!(true));
+    }
+    if spec.filled {
+        p.insert("x-kn-filled".into(), json!(true));
+    }
+    if spec.access {
+        p.insert("x-kn-access".into(), json!(true));
+    }
     Value::Object(p)
 }
 
@@ -478,6 +490,8 @@ pub enum Annotation {
         /// Whether the reference is required: its property is required at every level from
         /// the item's root, and it is under no optional branch.
         required: bool,
+        /// The property declares `x-kn-replace-on-change` (spec p2/31 R16).
+        replace_on_change: bool,
     },
     /// The value is environment-specific.
     Env,
@@ -600,6 +614,7 @@ impl Walker<'_> {
                     reference: r,
                     value: text.clone(),
                     required,
+                    replace_on_change: map.get("x-kn-replace-on-change") == Some(&Value::Bool(true)),
                 },
             });
         }
@@ -609,12 +624,17 @@ impl Walker<'_> {
                 annotation: Annotation::Env,
             });
         }
-        // Only a string: an actual null stays in the item.
-        if let (Some(extension), Value::String(_)) = (
+        // A string, or an authored tree's placeholder for one (spec p2/31 R5): an actual null
+        // stays in the item.
+        let sidecar_value = value.is_string()
+            || value
+                .as_object()
+                .is_some_and(|o| o.len() == 1 && o.get("$knFile").is_some_and(Value::is_string));
+        if let (Some(extension), true) = (
             map.get("x-kn-sidecar")
                 .and_then(|s| s.get("extension"))
                 .and_then(Value::as_str),
-            value,
+            sidecar_value,
         ) {
             self.found.push(Found {
                 path: path.to_owned(),

@@ -94,6 +94,10 @@
           "minItems": 1,
           "type": "array"
         },
+        "grants": {
+          "description": "Every item of the type grants access: a plan lists it and needs consent (spec p2/31 R21).",
+          "type": "boolean"
+        },
         "immutableFields": {
           "description": "Collection-level immutable fields (R7).",
           "items": {
@@ -198,6 +202,10 @@
       "additionalProperties": false,
       "description": "One field of a collection document.",
       "properties": {
+        "access": {
+          "description": "A change of this attribute changes access: a plan lists it and needs consent (spec p2/31\nR21).",
+          "type": "boolean"
+        },
         "autoNumber": {
           "anyOf": [
             {
@@ -268,6 +276,10 @@
           "description": "The value is environment-specific (spec p2/08: a config tree's overlay).",
           "type": "boolean"
         },
+        "filled": {
+          "description": "A defaults hook sets it: a tree that omits it keeps the stored value (spec p2/31 R12).",
+          "type": "boolean"
+        },
         "formula": {
           "anyOf": [
             {
@@ -318,6 +330,10 @@
             }
           ],
           "description": "The target of a `LOOKUP` or `MASTER_DETAIL` (by id), or of a `STRING` field (by natural\nkey; spec p2/08); refused on any other type."
+        },
+        "replaceOnChange": {
+          "description": "A change of this attribute cannot be an update: a plan replaces the item (spec p2/31 R16).\nRead only by the plan; stage 5 and the hooks do not see it.",
+          "type": "boolean"
         },
         "required": {
           "description": "A value must be supplied; default `false`, `true` for a `MASTER_DETAIL` relationship.",
@@ -7741,6 +7757,136 @@
       "table": "audit_event"
     },
     {
+      "description": "The tenant's configuration applies (spec p2/31 R39). Written by the apply coordinator, never updated.",
+      "displayName": "Config applies",
+      "fields": [
+        {
+          "description": "The overlay the tree was planned for.",
+          "name": "environment",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "full or merge.",
+          "name": "mode",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "The tree's digest.",
+          "name": "treeDigest",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The plan's digest.",
+          "name": "planDigest",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The digest of the live configuration the plan compared.",
+          "name": "baseDigest",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "applied or failed.",
+          "name": "outcome",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "The refusal's code, on a failed apply.",
+          "name": "errorCode",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "Steps per action.",
+          "name": "counts",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "Steps the plan flagged destructive.",
+          "name": "destructiveCount",
+          "required": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "The apply removed the caller's own access.",
+          "name": "selfLockout",
+          "type": "BOOLEAN"
+        },
+        {
+          "column": "actor_id",
+          "description": "The user who applied.",
+          "name": "actor",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "approver_id",
+          "description": "The user whose approval the apply consumed.",
+          "name": "approver",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The request's id.",
+          "name": "requestId",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "When the apply began.",
+          "name": "startedAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When it ended.",
+          "name": "finishedAt",
+          "required": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "log",
+      "name": "config-applies",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "config_apply"
+    },
+    {
       "description": "Every event the platform publishes, with its stream, producers and, for audit entries, severity, lane and details schema (spec p2/11). Only packages write it.",
       "displayField": "displayName",
       "displayName": "Event types",
@@ -8842,6 +8988,7 @@
           }
         },
         {
+          "filled": true,
           "name": "displayName",
           "type": "STRING",
           "validation": {
@@ -8887,6 +9034,7 @@
         "api",
         "audit",
         "cache",
+        "config",
         "credentials",
         "db",
         "events",
@@ -9702,6 +9850,7 @@
           }
         }
       ],
+      "grants": true,
       "immutableFields": [
         "profileId",
         "permissionName"
@@ -9906,6 +10055,7 @@
           "type": "BOOLEAN"
         }
       ],
+      "grants": true,
       "immutableFields": [
         "profileId",
         "collectionId"
@@ -9965,6 +10115,7 @@
           "type": "STRING"
         }
       ],
+      "grants": true,
       "immutableFields": [
         "profileId",
         "fieldId"
@@ -14065,6 +14216,7 @@
           "default": 10,
           "description": "The most live (not revoked, not expired) personal access tokens one user may hold; a mint over it answers 409 TOO_MANY_TOKENS (spec p2/01).",
           "exposure": "client",
+          "guard": true,
           "key": "pat.max-live-per-user",
           "label": "Personal access tokens per user",
           "schema": {
@@ -14083,6 +14235,7 @@
           "default": 365,
           "description": "The longest a personal access token may live, in days: a mint's expiresAt is at most this many days from now (spec p2/01).",
           "exposure": "client",
+          "guard": true,
           "key": "pat.max-lifetime-days",
           "label": "Personal access token lifetime",
           "schema": {
@@ -14102,6 +14255,7 @@
           "default": true,
           "description": "Whether users may mint their own personal access tokens. Off, only an admin with MANAGE_USERS mints them; listing and revoking always work (spec p2/01 D5).",
           "exposure": "client",
+          "guard": true,
           "key": "pat.self-service-enabled",
           "label": "Self-service personal access tokens",
           "schema": {
@@ -15088,6 +15242,169 @@
             "type": "integer"
           },
           "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 33554432,
+          "description": "P2/31 body cap of plan, apply and approval requests; over it answers 413.",
+          "exposure": "platform",
+          "key": "config.apply.max-request-bytes",
+          "label": "Apply request bytes",
+          "schema": {
+            "maximum": 268435456,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 10000,
+          "description": "P2/31 wait for the apply's guards, apart from its deadline; past it answers 503 SCHEMA_BUSY.",
+          "exposure": "platform",
+          "key": "config.apply.lock-timeout-ms",
+          "label": "Apply lock budget",
+          "schema": {
+            "maximum": 600000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 120,
+          "description": "P2/31 deadline of a plan or an apply.",
+          "exposure": "platform",
+          "key": "config.apply.deadline-seconds",
+          "label": "Apply deadline",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 30,
+          "description": "P2/31 deadline of an apply that holds the platform-wide administrator lock.",
+          "exposure": "platform",
+          "key": "config.apply.admin-deadline-seconds",
+          "label": "Apply deadline on the administrator lock",
+          "schema": {
+            "maximum": 600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 2000,
+          "description": "P2/31 wait for DDL that touches a shared public table; past it the apply rolls back with 503 SCHEMA_BUSY.",
+          "exposure": "platform",
+          "key": "config.apply.public-ddl-lock-timeout-ms",
+          "label": "Apply public DDL lock timeout",
+          "schema": {
+            "maximum": 60000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 40000,
+          "description": "P2/31 file count of a tree; over it answers 422 APPLY_LIMIT_EXCEEDED.",
+          "exposure": "platform",
+          "key": "config.apply.max-files",
+          "label": "Apply max files",
+          "schema": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 10000,
+          "description": "P2/31 step count of a plan; over it answers 422 APPLY_LIMIT_EXCEEDED.",
+          "exposure": "platform",
+          "key": "config.apply.max-steps",
+          "label": "Apply max steps",
+          "schema": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 3600,
+          "description": "P2/31 how long a person's approval of one plan digest lasts.",
+          "exposure": "platform",
+          "key": "config.apply.approval-ttl-seconds",
+          "label": "Approval lifetime",
+          "schema": {
+            "maximum": 604800,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "config",
+          "default": false,
+          "description": "P2/31 R32: whether a personal access token may run a destructive config change. A step on a guard setting still needs a session or an approval.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "config.apply.destructive-by-pat",
+          "label": "Destructive apply by PAT",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "config",
+          "default": "off",
+          "description": "P2/37: off, warn or block direct configuration writes.",
+          "exposure": "client",
+          "guard": true,
+          "key": "config.managed-by-git",
+          "label": "Configuration managed by git",
+          "schema": {
+            "enum": [
+              "off",
+              "warn",
+              "block"
+            ],
+            "type": "string"
+          }
         }
       ],
       "resource": "setting-definitions"

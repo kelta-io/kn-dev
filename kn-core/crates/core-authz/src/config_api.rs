@@ -359,7 +359,7 @@ pub(crate) async fn get_type(
     Ok(document(StatusCode::OK, json!({ "data": data })))
 }
 
-fn page_number(query: &QueryParams) -> Result<u64, ApiError> {
+pub(crate) fn page_number(query: &QueryParams) -> Result<u64, ApiError> {
     match query.page_number() {
         None => Ok(1),
         Some(v) => v
@@ -372,7 +372,7 @@ fn page_number(query: &QueryParams) -> Result<u64, ApiError> {
 
 /// The page size: the default, or the one asked for clamped to 1–1000 (with the asked size when
 /// it was clamped down).
-fn page_size(query: &QueryParams) -> Result<(u64, Option<u64>), ApiError> {
+pub(crate) fn page_size(query: &QueryParams) -> Result<(u64, Option<u64>), ApiError> {
     match query.page_size() {
         None => Ok((PAGE_DEFAULT, None)),
         Some(v) => {

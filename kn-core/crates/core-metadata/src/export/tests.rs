@@ -27,6 +27,7 @@ fn edge(from: &str, to: &str) -> Edge {
         on_delete: OnDelete::Restrict,
         required: false,
         by_key: false,
+        replace_on_change: false,
         missing: false,
     }
 }
@@ -44,6 +45,7 @@ fn snapshot(items: &[(&str, bool)], edges: Vec<Edge>) -> Snapshot {
                 record: Default::default(),
                 content: Map::new(),
                 provenance: "tenant".to_owned(),
+                ownership: None,
                 modified: false,
                 personal: false,
                 in_tree: *in_tree,

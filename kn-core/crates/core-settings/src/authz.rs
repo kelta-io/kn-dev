@@ -49,22 +49,36 @@ pub enum Level {
     Platform,
 }
 
-/// Whether `principal` may write `definition` at `level` (write check 4). Tenant and profile
-/// values need the definition's `writePermission`, plus the platform-admin grant when it is `protected`; tier and
-/// platform values need the grant.
+/// The detail of a refused write check 4.
+pub const FORBIDDEN_DETAIL: &str = "You do not have permission for this setting";
+
+/// Whether `principal` may write `definition` at `level` (write check 4).
 pub fn may_write(principal: &Principal, definition: &Definition, level: Level) -> bool {
+    permits(|name| principal.has(name), principal.platform_admin, definition, level)
+}
+
+/// Write check 4 from its facts: `holds` answers for the caller's permissions (core-authz's
+/// `setting-access` hook runs it on every path, spec p2/31 R49). Tenant and profile values need the
+/// definition's `writePermission`, plus the platform-admin grant when it is `protected`; tier and
+/// platform values need the grant.
+pub fn permits(holds: impl Fn(&str) -> bool, platform_admin: bool, definition: &Definition, level: Level) -> bool {
     match level {
         Level::Tenant | Level::Profile => {
-            principal.has(&definition.write_permission) && (!definition.protected || principal.platform_admin)
+            holds(&definition.write_permission) && (!definition.protected || platform_admin)
         }
-        Level::Tier | Level::Platform => principal.platform_admin,
+        Level::Tier | Level::Platform => platform_admin,
     }
 }
 
 /// Whether `/api/admin/settings` shows `definition` to `principal` (it already holds
 /// `VIEW_SETUP`): `platform` exposure only to platform admins; anyone else gets `404`.
 pub fn admin_sees(principal: &Principal, definition: &Definition) -> bool {
-    definition.exposure != Exposure::Platform || principal.platform_admin
+    sees(principal.platform_admin, definition)
+}
+
+/// Write check 2 from its fact: `platform` exposure only to platform admins.
+pub fn sees(platform_admin: bool, definition: &Definition) -> bool {
+    definition.exposure != Exposure::Platform || platform_admin
 }
 
 /// Whether `/api/me/settings` shows `definition`: `client` exposure only.

@@ -28,7 +28,21 @@ use crate::natural_key::natural_key;
 use crate::schema::{self, Found, Ref, SchemaSource};
 use crate::store::{self, Record, Tx, on_conn};
 
-pub use crate::provenance::{CORE_PACKAGE, PLATFORM, TENANT, in_tree, modified, package_provenance};
+pub use crate::provenance::{CORE_PACKAGE, Ownership, PLATFORM, TENANT, in_tree, modified, package_provenance};
+
+/// One tenant's `package_resource` rows: `(type, resource id)` to the row.
+pub type ProvenanceMap = HashMap<(String, Uuid), ProvenanceRow>;
+
+/// What the item needs of one `package_resource` row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProvenanceRow {
+    /// `package_key`.
+    pub package: String,
+    /// `content_hash`.
+    pub hash: Option<String>,
+    /// `ownership`.
+    pub ownership: Option<Ownership>,
+}
 
 /// The platform rows a config item may reference (`x-kn-ref` with `scope: "platform"`), read
 /// where they live (e.g. setting definitions in the settings registry), as JSON objects.
@@ -39,6 +53,11 @@ pub trait PlatformRows: Send + Sync {
     /// Whether `record` of config type `kind` is platform-managed, so in no tree for any caller
     /// (spec p2/31 C14: `protected` and platform-exposure setting values).
     fn platform_managed(&self, _kind: &str, _record: &Record) -> bool {
+        false
+    }
+
+    /// Whether `record` of config type `kind` is a value of a `guard` setting (spec p2/31 R49).
+    fn guard_setting(&self, _kind: &str, _record: &Record) -> bool {
         false
     }
 }
@@ -107,6 +126,11 @@ impl ConfigTypes {
             types,
             cyclic,
         }
+    }
+
+    /// Every type's name.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.types.keys().map(String::as_str)
     }
 
     /// Whether an item of `name` may close a cycle of required references: the type is on a
@@ -251,6 +275,8 @@ pub struct Item {
     pub content: Map<String, Value>,
     /// `core`, `module:<id>`, `bundle:<name>`, `platform` or `tenant`.
     pub provenance: String,
+    /// A package row's ownership (spec p2/31 R23).
+    pub ownership: Option<Ownership>,
     /// A package row the tenant changed.
     pub modified: bool,
     /// The item belongs to one user.
@@ -316,6 +342,13 @@ pub fn walk(types: &ConfigTypes, kind: &str, content: &Map<String, Value>, sourc
     }
 }
 
+/// Whether item form `content` of `kind` is valid against the type's schema.
+pub fn valid_item(types: &ConfigTypes, kind: &str, content: &Map<String, Value>) -> bool {
+    types
+        .get(kind)
+        .is_some_and(|t| schema::json::is_valid(&t.resources, &t.schema_id, &t.schema, &Value::Object(content.clone())))
+}
+
 /// The natural keys of `rows` (`(type, id)` → key), resolving by-id parts through each other.
 fn keys_of(types: &ConfigTypes, rows: &BTreeMap<String, Vec<Record>>) -> HashMap<(String, String), String> {
     let mut keys: HashMap<(String, String), String> = HashMap::new();
@@ -349,32 +382,28 @@ fn keys_of(types: &ConfigTypes, rows: &BTreeMap<String, Vec<Record>>) -> HashMap
     keys
 }
 
-/// The `package_resource` rows of the transaction's tenant: `(type, resource id)` → (package
-/// key, recorded hash).
-async fn provenance_rows(tx: &mut Tx<'_, '_>) -> Result<HashMap<(String, Uuid), (String, Option<String>)>, WriteError> {
+/// The `package_resource` rows of the transaction's tenant.
+async fn provenance_rows(tx: &mut Tx<'_, '_>) -> Result<ProvenanceMap, WriteError> {
     let rows = provenance_read(tx, i64::MAX).await?;
     Ok(provenance_map(rows))
 }
 
 /// The provenance rows, or `None` past `limit` (a configuration export's bounded read).
-pub(crate) async fn provenance_at_most(
-    tx: &mut Tx<'_, '_>,
-    limit: usize,
-) -> Result<Option<HashMap<(String, Uuid), (String, Option<String>)>>, WriteError> {
+pub(crate) async fn provenance_at_most(tx: &mut Tx<'_, '_>, limit: usize) -> Result<Option<ProvenanceMap>, WriteError> {
     let bound = i64::try_from(limit).unwrap_or(i64::MAX - 1);
     let rows = provenance_read(tx, bound + 1).await?;
     Ok((rows.len() <= limit).then(|| provenance_map(rows)))
 }
 
-async fn provenance_read(
-    tx: &mut Tx<'_, '_>,
-    limit: i64,
-) -> Result<Vec<(String, String, Uuid, Option<String>)>, WriteError> {
+type ProvenanceRead = (String, String, Uuid, Option<String>, String);
+
+async fn provenance_read(tx: &mut Tx<'_, '_>, limit: i64) -> Result<Vec<ProvenanceRead>, WriteError> {
     let tenant = tx
         .tenant()
         .ok_or_else(|| WriteError::Internal("config items are read in a tenant transaction".into()))?;
-    let query = sqlx::query_as::<_, (String, String, Uuid, Option<String>)>(
-        "SELECT package_key, resource_type, resource_id, content_hash FROM package_resource WHERE tenant_id = $1 \
+    let query = sqlx::query_as::<_, ProvenanceRead>(
+        "SELECT package_key, resource_type, resource_id, content_hash, ownership FROM package_resource \
+         WHERE tenant_id = $1 \
          ORDER BY package_key, resource_type, natural_key LIMIT $2",
     )
     .bind(tenant.as_uuid())
@@ -382,12 +411,14 @@ async fn provenance_read(
     Ok(on_conn!(tx, |conn| query.fetch_all(conn).await)?)
 }
 
-fn provenance_map(
-    rows: Vec<(String, String, Uuid, Option<String>)>,
-) -> HashMap<(String, Uuid), (String, Option<String>)> {
+fn provenance_map(rows: Vec<ProvenanceRead>) -> ProvenanceMap {
     let mut map = HashMap::new();
-    for (package, kind, id, hash) in rows {
-        map.entry((kind, id)).or_insert((package, hash));
+    for (package, kind, id, hash, ownership) in rows {
+        map.entry((kind, id)).or_insert(ProvenanceRow {
+            package,
+            hash,
+            ownership: Ownership::parse(&ownership),
+        });
     }
     map
 }
@@ -416,7 +447,7 @@ pub fn build(
     hooks: &Hooks,
     platform: &dyn PlatformRows,
     rows: BTreeMap<String, Vec<Record>>,
-    provenance: &HashMap<(String, Uuid), (String, Option<String>)>,
+    provenance: &ProvenanceMap,
 ) -> Snapshot {
     let keys = keys_of(types, &rows);
     let by_id: HashMap<(String, String), Record> = rows
@@ -476,12 +507,16 @@ pub fn build(
             &types.separator("fields"),
         ));
         let collection = types.collection(&node.kind);
-        let (provenance, modified) = match provenance.get(&(node.kind.clone(), *id)) {
-            Some((package, recorded)) => {
+        let (provenance, ownership, modified) = match provenance.get(&(node.kind.clone(), *id)) {
+            Some(row) => {
                 let current = collection
                     .map(|c| crate::provenance::content_hash(c, record))
                     .unwrap_or_default();
-                (package_provenance(package), modified(recorded.as_deref(), &current))
+                (
+                    package_provenance(&row.package),
+                    row.ownership,
+                    modified(row.hash.as_deref(), &current),
+                )
             }
             None => {
                 let owned = hooks
@@ -489,7 +524,7 @@ pub fn build(
                     .ownership
                     .iter()
                     .any(|(_, check)| check.platform_owned(record, &loaded));
-                ((if owned { PLATFORM } else { TENANT }).to_owned(), false)
+                ((if owned { PLATFORM } else { TENANT }).to_owned(), None, false)
             }
         };
         let personal = collection
@@ -504,6 +539,7 @@ pub fn build(
                 content: content.clone(),
                 in_tree: in_tree(&provenance, modified, personal) && !platform.platform_managed(&node.kind, record),
                 provenance,
+                ownership,
                 modified,
                 personal,
                 found,

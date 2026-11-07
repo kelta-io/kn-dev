@@ -123,13 +123,22 @@ impl ReferenceGuard {
             .clone()
     }
 
+    /// The platform rows this write reads: the apply's frozen map, else the live ones (spec
+    /// p2/31 R30).
+    fn rows<'a>(&'a self, context: &HookContext<'a>) -> &'a dyn PlatformRows {
+        match context.pipeline.apply().and_then(|apply| apply.definitions()) {
+            Some(frozen) => frozen,
+            None => self.platform.as_ref(),
+        }
+    }
+
     async fn snapshot(
         &self,
         context: &HookContext<'_>,
         tx: &mut Tx<'_, '_>,
         types: &ConfigTypes,
     ) -> Result<Snapshot, WriteError> {
-        config::load(tx, types, context.pipeline.hooks(), self.platform.as_ref()).await
+        config::load(tx, types, context.pipeline.hooks(), self.rows(context)).await
     }
 
     /// The annotations of `record` (stored form) of `collection`, by-id references as ids:
@@ -137,6 +146,7 @@ impl ReferenceGuard {
     /// that leads to another).
     async fn found(
         &self,
+        platform: &dyn PlatformRows,
         tx: &mut Tx<'_, '_>,
         types: &ConfigTypes,
         cache: &mut KeyCache,
@@ -150,7 +160,7 @@ impl ReferenceGuard {
                 let item = |kind: &str, value: &str, _: bool| {
                     items.get(&(kind.to_owned(), value.to_owned())).cloned().flatten()
                 };
-                let source = config::source(self.platform.as_ref(), &item);
+                let source = config::source(platform, &item);
                 config::walk(types, collection.name(), &form, &source)
             };
             let wanted: Vec<(String, String, bool)> = schema_from_targets(&found)
@@ -180,7 +190,7 @@ impl ReferenceGuard {
         }
         let item =
             |kind: &str, value: &str, _: bool| items.get(&(kind.to_owned(), value.to_owned())).cloned().flatten();
-        let source = config::source(self.platform.as_ref(), &item);
+        let source = config::source(platform, &item);
         Ok(config::walk(types, collection.name(), &form, &source))
     }
 }
@@ -480,7 +490,9 @@ impl ReferenceGuard {
         let kind = collection.name();
         let registry = types.registry();
         let mut cache = KeyCache::default();
-        let found = self.found(tx, &types, &mut cache, collection, after).await?;
+        let found = self
+            .found(self.rows(&context), tx, &types, &mut cache, collection, after)
+            .await?;
         let parts = cache.parts(tx, registry, collection, after).await?;
         let separator = collection.spec.natural_key_separator();
         let key = parts.as_ref().map(|p| p.join(separator));
@@ -518,7 +530,11 @@ impl ReferenceGuard {
                 value.clone()
             };
             let exists = if reference.platform {
-                self.platform.row(&reference.target, &target_key).is_some()
+                self.rows(&context).row(&reference.target, &target_key).is_some()
+            } else if let Some(apply) = context.pipeline.apply() {
+                // The apply's key map: no read per reference (spec p2/31 R33).
+                (reference.target == kind && key.as_deref() == Some(target_key.as_str()))
+                    || apply.id_of(&NodeId::new(&reference.target, &target_key)).is_some()
             } else if reference.target == kind && key.as_deref() == Some(target_key.as_str()) {
                 true
             } else {
@@ -569,7 +585,8 @@ impl ReferenceGuard {
             && found.iter().any(
                 |f| matches!(&f.annotation, Annotation::Ref { reference, required: true, .. } if !reference.platform),
             );
-        if !(renamed || cycles_possible) || key.is_none() {
+        // An apply's plan judged G4 and G5 against the desired graph (spec p2/31 R16, R33).
+        if !(renamed || cycles_possible) || key.is_none() || context.pipeline.apply().is_some() {
             return Ok(errors);
         }
         let snapshot = self.snapshot(&context, tx, &types).await?;
@@ -691,8 +708,12 @@ impl DeleteGuard for ReferenceGuard {
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         async move {
             // A cascade's own deletes: the root checked the whole set. A personal row is no
-            // config item, and nothing restricts its delete (spec p2/22 P5).
-            if *context.actor == DEFINITIONS || crate::personal::is_personal(context.collection, record) {
+            // config item, and nothing restricts its delete (spec p2/22 P5). An apply's plan
+            // judged it against the desired graph (spec p2/31 R19, R33).
+            if *context.actor == DEFINITIONS
+                || crate::personal::is_personal(context.collection, record)
+                || context.pipeline.apply().is_some()
+            {
                 return Ok(());
             }
             let Some((snapshot, node, set)) = self.cascade(&context, tx, record).await? else {
@@ -722,11 +743,29 @@ impl DeleteGuard for ReferenceGuard {
             if *context.actor == DEFINITIONS || crate::personal::is_personal(context.collection, record) {
                 return Ok(Vec::new());
             }
+            let request = Request::platform(PlatformWriter::DEFINITIONS, context.correlation_id, None);
+            let mut pending = Vec::new();
+            // The members the plan listed, from the apply's map: no load per delete.
+            if let Some(apply) = context.pipeline.apply() {
+                let id = record
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|s| Uuid::parse_str(s).ok());
+                let Some(root) = id.and_then(|id| apply.node_of(context.collection.name(), id)) else {
+                    return Ok(pending);
+                };
+                for (member, id) in apply.cascade_of(&root) {
+                    let Some(collection) = context.registry.get(&member.kind) else {
+                        continue;
+                    };
+                    let written = context.pipeline.delete(tx, &request, collection, id, true).await?;
+                    pending.extend(written.pending);
+                }
+                return Ok(pending);
+            }
             let Some((snapshot, node, set)) = self.cascade(&context, tx, record).await? else {
                 return Ok(Vec::new());
             };
-            let request = Request::platform(PlatformWriter::DEFINITIONS, context.correlation_id, None);
-            let mut pending = Vec::new();
             // Dependants first: the reverse of the graph's order.
             let order: Vec<NodeId> = snapshot.graph.order();
             for other in order.iter().rev().filter(|n| set.contains(n) && **n != node) {

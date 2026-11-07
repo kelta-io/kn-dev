@@ -48,6 +48,7 @@ pub fn version(
         .attribute("versionNumber", version.version_number)
         .attribute("changeType", version.change_type.clone())
         .attribute("changeSource", version.change_source.clone())
+        .attribute("applyId", version.apply_id.map(|id| id.to_string()))
         .attribute("changedFields", json!(version.changed_fields))
         .attribute("snapshot", Value::Object(version.snapshot.clone()))
         .relationship(

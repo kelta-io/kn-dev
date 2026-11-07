@@ -177,7 +177,7 @@ pub async fn serve<G: Gate>(
     if !gate.permission_result(&caller, "CUSTOMIZE_APPLICATION")? {
         return Err(ApiError::forbidden("CUSTOMIZE_APPLICATION", "formula checks"));
     }
-    let evidence = gate.authorization(&caller);
+    let evidence = gate.authorization(&identity, &caller);
     engine.verify_setup_snapshot(&mut tx, evidence.as_deref()).await?;
     let input = parse(bytes)?;
     let id = Uuid::try_parse(&input.relationships.collection_id.data.id)
@@ -306,7 +306,7 @@ pub async fn serve<G: Gate>(
     if !gate.permission_result(&caller, "CUSTOMIZE_APPLICATION")? {
         return Err(ApiError::forbidden("CUSTOMIZE_APPLICATION", "formula checks"));
     }
-    let current = gate.authorization(&caller);
+    let current = gate.authorization(&identity, &caller);
     if evidence.as_ref().map(|value| value.authorization_version())
         != current.as_ref().map(|value| value.authorization_version())
     {

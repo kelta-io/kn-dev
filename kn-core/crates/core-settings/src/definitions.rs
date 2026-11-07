@@ -515,4 +515,14 @@ impl core_metadata::config::PlatformRows for DefinitionRows {
                 .and_then(|key| registry.definition(key))
                 .is_some_and(|d| d.protected || d.exposure == kn_settings::Exposure::Platform)
     }
+
+    fn guard_setting(&self, kind: &str, record: &core_metadata::store::Record) -> bool {
+        let registry = self.settings.registry();
+        kind == kn_settings::SETTING_VALUES
+            && record
+                .get("key")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|key| registry.definition(key))
+                .is_some_and(|d| d.guard)
+    }
 }

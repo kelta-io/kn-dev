@@ -54,7 +54,7 @@ use uuid::Uuid;
 use crate::caller::{Authenticator, Caller};
 use crate::error::{ApiError, created, document, enveloped};
 use crate::grant::{self, Grants};
-use crate::{collections, config_api, config_audit, config_export};
+use crate::{collections, config_api, config_audit, config_export, config_plan};
 
 /// The detail of the platform tenant API's `403`.
 pub const PLATFORM_ADMIN_REQUIRED: &str = "Platform admin required";
@@ -89,7 +89,7 @@ type TenantRow = (Uuid, String, String, String, String, Option<Uuid>, i64, i64);
 /// The state of these routes.
 #[derive(Clone)]
 pub struct AuthzState {
-    preparation: Option<Arc<kn_db::SecurityPreparationAuthority>>,
+    pub(crate) preparation: Option<Arc<kn_db::SecurityPreparationAuthority>>,
     pub(crate) export: Option<(
         Arc<kn_db::ExportSnapshotAuthority>,
         kn_config::Live<std::time::Duration>,
@@ -173,15 +173,16 @@ impl AuthzState {
     pub(crate) fn for_caller(&self, caller: &Caller) -> Result<Self, ApiError> {
         let mut state = self.clone();
         if let Some(authorization) = &self.authorization {
-            let evidence = crate::records::verified_evidence(authorization, &caller.principal).ok_or_else(|| {
-                // An active caller with no snapshot yet is a replica still converging; any
-                // other status stays a denial.
-                if caller.principal.status == "ACTIVE" {
-                    ApiError::busy(&"authorization snapshot unavailable")
-                } else {
-                    ApiError::forbidden("Authorization unavailable")
-                }
-            })?;
+            let evidence =
+                crate::records::verified_evidence(authorization, &caller.principal, caller.amr).ok_or_else(|| {
+                    // An active caller with no snapshot yet is a replica still converging; any
+                    // other status stays a denial.
+                    if caller.principal.status == "ACTIVE" {
+                        ApiError::busy(&"authorization snapshot unavailable")
+                    } else {
+                        ApiError::forbidden("Authorization unavailable")
+                    }
+                })?;
             state.pipeline = self.pipeline.with_user_authorization(Some(evidence));
         }
         Ok(state)
@@ -368,6 +369,31 @@ where
             "/{slug}/api/admin/config/exports",
             &config_export::POLICY,
             enveloped(config_export::export),
+        )
+        .post_api(
+            "/{slug}/api/admin/config/plans",
+            &config_plan::POLICY,
+            enveloped(config_plan::plan),
+        )
+        .post_api(
+            "/{slug}/api/admin/config/applies",
+            &config_plan::POLICY,
+            enveloped(config_plan::apply),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/applies",
+            &config_plan::LOG_POLICY,
+            enveloped(config_plan::list_applies),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/applies/{id}",
+            &config_plan::POLICY,
+            enveloped(config_plan::one_apply),
+        )
+        .post_api(
+            "/{slug}/api/admin/config/approvals",
+            &config_plan::POLICY,
+            enveloped(config_plan::approve),
         )
         .get_api("/{slug}/api/tenants", &TENANT_VIEW_LIST, enveloped(tenant_list))
         .post_api("/{slug}/api/tenants", &NONE, enveloped(tenant_write))

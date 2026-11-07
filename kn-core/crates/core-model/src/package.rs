@@ -250,6 +250,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/audit-events.json"),
     ),
     (
+        "collections/config-applies.json",
+        include_str!("../../../metadata/system/collections/config-applies.json"),
+    ),
+    (
         "collections/event-types.json",
         include_str!("../../../metadata/system/collections/event-types.json"),
     ),

@@ -126,7 +126,8 @@ expression: to_canonical_pretty(schema)
       "description": "Storage parameters: maxLength, bits, precision, scale, dimension, many.",
       "title": "storageConfig",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 6
+      "x-kn-order": 6,
+      "x-kn-replace-on-change": true
     },
     "storageType": {
       "description": "The storage type the field type is built on.",
@@ -148,7 +149,8 @@ expression: to_canonical_pretty(schema)
       "title": "storageType",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 5
+      "x-kn-order": 5,
+      "x-kn-replace-on-change": true
     },
     "unique": {
       "default": false,

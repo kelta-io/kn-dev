@@ -5,6 +5,7 @@
     "api",
     "audit",
     "cache",
+    "config",
     "credentials",
     "db",
     "events",

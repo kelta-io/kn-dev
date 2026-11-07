@@ -136,26 +136,89 @@ pub const MAX_BODY_BYTES: &str = "edge.request.max-body-bytes";
 /// body the edge accepted and there is no second knob. A `/{slug}/…` request of a known
 /// tenant reads that tenant's effective value (its tenant and tier values, as the edge does);
 /// any other request, or a tenant whose settings cannot be read, the platform's. The compiled
-/// default is the setting's seeded one.
+/// default is the setting's seeded one. A route in [`ROUTE_BODY_CAPS`] reads its own setting.
 pub fn body_limit(settings: &Settings, tenants: &TenantRegistry) -> BodyLimit {
+    body_limit_with(settings, tenants, ROUTE_BODY_CAPS)
+}
+
+/// [`body_limit`] over `caps`. The cap is read before the body, from memory, like the limit.
+fn body_limit_with(settings: &Settings, tenants: &TenantRegistry, caps: &'static [RouteBodyCap]) -> BodyLimit {
     let settings = settings.clone();
     let tenants = tenants.clone();
     BodyLimit::per_request(move |parts: &Parts| {
-        let tenant = tenant_slug(parts.uri.path())
+        let path = parts.uri.path();
+        let tenant = tenant_slug(path)
             .and_then(|slug| tenants.by_slug(slug))
             .map(|tenant| tenant.id);
+        let key = limit_key(caps, path);
         let settings = settings.clone();
         async move {
             let fallback = kn_service::body_limit::MAX_BODY_BYTES;
             if let Some(tenant) = tenant {
                 match settings.tenant(tenant).await {
-                    Ok(view) => return view.u64_or(MAX_BODY_BYTES, fallback),
+                    Ok(view) => return view.u64_or(key, fallback),
                     Err(e) => tracing::warn!(error = %e, "tenant settings unreadable; the platform body limit applies"),
                 }
             }
-            settings.platform().u64_or(MAX_BODY_BYTES, fallback)
+            settings.platform().u64_or(key, fallback)
         }
     })
+}
+
+/// A route whose body limit is its own setting, not [`MAX_BODY_BYTES`] (spec p2/31 R44).
+#[derive(Clone, Copy, Debug)]
+pub struct RouteBodyCap {
+    /// The route after the tenant slug, as the router names it: `/api/admin/things/{id}/run`.
+    /// A `{…}` segment matches any one segment.
+    pub path: &'static str,
+    /// The setting that holds the cap.
+    pub setting: &'static str,
+}
+
+/// The routes with their own body limit. A route declares its cap here, in the same PR, and its
+/// edge route declares the same `maxBodyBytes`, or the edge refuses first.
+pub const ROUTE_BODY_CAPS: &[RouteBodyCap] = &[
+    RouteBodyCap {
+        path: "/api/admin/config/plans",
+        setting: CONFIG_MAX_REQUEST_BYTES,
+    },
+    RouteBodyCap {
+        path: "/api/admin/config/applies",
+        setting: CONFIG_MAX_REQUEST_BYTES,
+    },
+    RouteBodyCap {
+        path: "/api/admin/config/approvals",
+        setting: CONFIG_MAX_REQUEST_BYTES,
+    },
+];
+
+/// `config.apply.max-request-bytes`, a tree's body limit (spec p2/31 R44, R45).
+const CONFIG_MAX_REQUEST_BYTES: &str = "config.apply.max-request-bytes";
+
+/// The setting that limits a request to `path`.
+fn limit_key(caps: &[RouteBodyCap], path: &str) -> &'static str {
+    let route = path.strip_prefix('/').and_then(|rest| rest.split_once('/'));
+    route
+        .and_then(|(_, route)| caps.iter().find(|cap| matches_route(cap.path, route)))
+        .map_or(MAX_BODY_BYTES, |cap| cap.setting)
+}
+
+/// Whether `route`, without its leading `/`, is a request to `pattern`.
+fn matches_route(pattern: &str, route: &str) -> bool {
+    let mut wanted = pattern.trim_start_matches('/').split('/');
+    let mut got = route.split('/');
+    loop {
+        match (wanted.next(), got.next()) {
+            (None, None) => return true,
+            (Some(wanted), Some(got)) => {
+                let any = wanted.starts_with('{') && wanted.ends_with('}') && !got.is_empty();
+                if !any && wanted != got {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
 }
 
 /// A leading tenant slug, including identity routes in the all-in-one process.
