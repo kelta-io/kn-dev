@@ -2,6 +2,8 @@
 use super::*;
 use crate::delivery::store as delivery;
 
+mod faults;
+
 #[sqlx::test(migrations = false)]
 async fn credential_epoch_is_once_per_committed_transaction_and_rolls_back(
     pool: PgPoolOptions,

@@ -472,6 +472,31 @@ async fn a_rerun_changes_nothing_and_grants_again_without_an_effective_admin(
     assert_eq!(grants_in_effect(&tdb).await, 1);
 }
 
+/// Spec p2/17 F07: bootstrap is offline. A first run and a rerun leave no creation receipt, no
+/// invitation event and no delivery work, in password and claim-file modes alike.
+#[sqlx::test(migrations = false)]
+async fn bootstrap_starts_no_runtime_delivery(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let dir = scratch_dir();
+    let password = config(&tdb, SLUG, EMAIL, Some(PASSWORD));
+    let link = config(&tdb, "second", "second@example.test", None);
+    for _ in 0..2 {
+        bootstrap(&password, &BootstrapArgs::default()).await.unwrap();
+    }
+    bootstrap(&link, &link_to(&dir.join("link"))).await.unwrap();
+    let mut admin = tdb.admin().await;
+    for count in [
+        "SELECT count(*) FROM identity_creation_receipt",
+        "SELECT count(*) FROM identity.delivery_work",
+        "SELECT count(*) FROM identity.delivery_intent",
+        "SELECT count(*) FROM public.outbox WHERE kind LIKE 'kn.identity.invitation-requested.%'",
+        "SELECT count(*) FROM identity.outbox WHERE kind LIKE 'kn.identity.delivery-requested.%'",
+    ] {
+        let rows: i64 = sqlx::query_scalar(count).fetch_one(&mut admin).await.unwrap();
+        assert_eq!(rows, 0, "{count}");
+    }
+}
+
 /// The audit events of `name`, from their pending records.
 async fn audit_events(tdb: &TestDatabase, name: &str) -> Vec<serde_json::Value> {
     let mut admin = tdb.admin().await;
