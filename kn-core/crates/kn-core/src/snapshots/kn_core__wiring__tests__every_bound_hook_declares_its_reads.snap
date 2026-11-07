@@ -382,7 +382,12 @@ ui-routes on write target: ui-routes.name
 ui-routes on write target: ui-routes.target
 ui-routes on write target: ui-views.name
 ui-routes on AnyUpdate: components.key
+ui-routes on AnyUpdate: ui-routes.area
+ui-routes on AnyUpdate: ui-routes.chrome
+ui-routes on AnyUpdate: ui-routes.enabled
 ui-routes on AnyUpdate: ui-routes.name
+ui-routes on AnyUpdate: ui-routes.path
+ui-routes on AnyUpdate: ui-routes.permissions
 ui-routes on AnyUpdate: ui-routes.setupCategory
 ui-routes on AnyUpdate: ui-routes.target
 ui-routes on AnyUpdate: ui-setup-categories.name

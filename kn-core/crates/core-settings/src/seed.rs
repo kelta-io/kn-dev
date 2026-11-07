@@ -152,6 +152,7 @@ mod tests {
         ("platform.public-base-url", r#""""#, "P", "platform", false),
         // Spec p1/11 → Settings this slice reads or adds (X18).
         ("ui.http.timeout-ms", r#"30000"#, "P T", "client", false),
+        ("ui.manifest.recheck-seconds", r#"60"#, "P T N", "client", false),
         // Spec p2/05 → Map settings: no provider until an operator picks one.
         ("ui.map.image-url", r#"null"#, "P N", "client", false),
         ("ui.map.style", r#"null"#, "P N", "client", false),
@@ -196,6 +197,7 @@ mod tests {
         ("quota.max-fields-per-collection", r#"500"#, "P T N", "admin", true),
         ("quota.api-calls-per-day", r#"null"#, "P T N", "admin", true),
         // Spec p2/34 R24.
+        ("quota.ui-routes", r#"500"#, "P T N", "admin", true),
         ("quota.ui-slot-assignments", r#"1000"#, "P T N", "admin", true),
         // Spec p2/25 → Budget.
         ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),

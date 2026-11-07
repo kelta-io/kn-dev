@@ -145,6 +145,7 @@ fn bind_authorization(
     let builder = core_settings::hooks::bind(builder, settings);
     let builder = core_authz::views::hooks(builder);
     let builder = core_authz::slots::hooks(builder);
+    let builder = core_authz::routes::hooks(builder);
     let builder = core_authz::users::bind(builder, grants);
     let builder = core_identity_data::users::bind(builder);
     let builder = core_authz::profiles::bind(builder);

@@ -1050,6 +1050,73 @@
       "enabled": true
     },
     {
+      "name": "core.routes",
+      "path": "/routes",
+      "target": {
+        "kind": "view",
+        "ref": "core.routes"
+      },
+      "title": "Routes & Navigation",
+      "sortOrder": 20,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "description": "Add, change and disable routes, and edit the menus",
+      "icon": "route",
+      "setupCategory": "userInterface"
+    },
+    {
+      "name": "core.routes.new",
+      "path": "/routes/new",
+      "target": {
+        "kind": "view",
+        "ref": "core.routes.new"
+      },
+      "title": "New route",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.routes.edit",
+      "path": "/routes/:id/edit",
+      "target": {
+        "kind": "view",
+        "ref": "core.routes.edit"
+      },
+      "title": "Edit route",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.menus.edit",
+      "path": "/menus/:id/edit",
+      "target": {
+        "kind": "view",
+        "ref": "core.menus.edit"
+      },
+      "title": "Edit menu",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
       "name": "core.config",
       "path": "/config/:collection",
       "target": {

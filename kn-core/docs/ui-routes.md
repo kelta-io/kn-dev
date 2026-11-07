@@ -2,18 +2,18 @@
 
 The shell's pages are data (spec p1/11 → ui-routes): every page a tenant's shell can open is a
 row of `ui-routes`, and every group on the setup hub is a row of `ui-setup-categories`. Both are
-core-package collections (kind `config`, tenancy `tenant`, read-only in Phase 1; natural key
-`name`), seeded into every tenant by the package loader. The shell reads them through the
-manifest (below); the generic record API (`GET /{slug}/api/ui-routes`,
-`GET /{slug}/api/ui-setup-categories`) still serves them unchanged. Their
+core-package collections (kind `config`, tenancy `tenant`; natural key `name`), seeded into every
+tenant by the package loader. The shell reads them through the manifest (below); an admin edits
+`ui-routes` through the generic record API (spec p2/33). `ui-setup-categories` stays read-only. Their
 fields are in [`system-collections.md`](system-collections.md) (generated); their tables in
 [`schema.md`](schema.md) → Tables (`0008`).
 
-- Read: any authenticated user of the tenant (no `readPermission`): the shell needs the route
-  table before it knows what the user may open.
-- Write: `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA` (`writePermission`). Both collections are
-  `readOnly` in Phase 1, so the record API refuses every write; Phase 2's routes slice lifts that
-  and runs the package checks below as a validator hook.
+- Read: `ui-routes` needs `VIEW_SETUP` (`readPermission`, spec p2/33 R24): a row can carry a private
+  view's name or an external URL, so a member reads routes only through the manifest, which holds
+  just what the caller may open. A member cannot subscribe to `ui-routes` either; the frame below
+  replaces that.
+- Write: `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA` (`writePermission`). Every write runs the
+  rules below as hooks, under the tenant's security fence.
 - The row shape is kn-protocol's `schemas/ui/ui-route.v1.schema.json` (target:
   `ui-route-target.v1`) and `ui-setup-category.v1`. kn-protocol validates the seeded rows as
   those schemas' `examples`; `core_model::ui_routes::RouteRow` and `CategoryRow` mirror them in
@@ -25,7 +25,7 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 |---|---|
 | `name` | Natural key, `<package>.<…>` (`core.users.detail`). Redirects and page params name routes by it. |
 | `path` | Relative to `/{slug}`: `/`, or segments that are each a literal `[a-z0-9][a-z0-9._-]*` or a parameter `:[a-z][a-zA-Z0-9]*`. No trailing slash, no `*`, no parameter twice. The first segment is never `api`, `auth`, `login`, `ui` or `ws` (the edge and the shell own those). At most 200 characters. |
-| `area` | `setup` or `app`: who the route is for. Every `setup` route carries a permission. |
+| `area` | `setup`, `app` or `portal`: who the route is for. `INTERNAL` callers get `setup` and `app`, `PORTAL` callers `portal` only, a `SERVICE` caller none. Every `setup` route carries a permission. |
 | `chrome` | `setup`, `app` or `none`: the frame around the page. |
 | `target` | `{"kind": "component", "ref": "<page key>", "params": {…}}` renders a page component of the shell's registry with those props; `{"kind": "redirect", "ref": "<route name>"}` replaces the URL with another route's. In `params`, `{"$route": "<parameter>"}` (an object with that one key) binds a path parameter, at any depth. |
 | `title`, `description`, `icon` | The page title; the setup hub's text and icon. |
@@ -36,7 +36,7 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 
 ## Seeded rows
 
-`metadata/system/records/ui-routes.json` (22 rows) and `records/ui-setup-categories.json`
+`metadata/system/records/ui-routes.json` and `records/ui-setup-categories.json`
 (`dataModel`, `administration`, group `core`):
 
 | Route | Path | Target |
@@ -200,3 +200,40 @@ navigate with `{collection, id}`. A new config type gets its editor with no new 
 dictionary (`/config-dictionary`) links every type to `core.config`. The other screens are
 `/setup-audit`, `/settings`, `/quotas` (`VIEW_SETUP`) and `/tenants` (`MANAGE_TENANTS`; the
 tenant API itself needs a platform admin).
+
+## Route writes (spec p2/33)
+
+`core_authz::routes::RouteRules` holds the rules of an API write: a normalize hook refuses an
+unknown `area` (`routeAreaUnknown`; at stage 6, so the field's `enum` stays for forms and it is
+that write's only error), and a validator hook reports every other failure at once. Package rows
+skip them: `ui_routes::check` covers those at load.
+
+| Code | Pointer | Refused |
+|---|---|---|
+| `routeNameReserved` | `name` | A new row's name does not start `tenant.`. |
+| `routePathReserved` | `path` | The first segment is reserved (`RESERVED_FIRST_SEGMENTS`). |
+| `routePathCollision` | `path` | An enabled row matches the same URLs. The fence makes concurrent writes judge each other's commits. |
+| `routeTargetUnavailable` | `target` | The view, component or route does not exist, or is inactive, unpublished or disabled; a redirect names itself. |
+| `routeTargetInvalid` | `target` | The shape is wrong for the kind, literal params fail the component's `propsSchema`, or a view param shadows a path parameter. |
+| `routeParamUnbound` | `target`, `path` | A redirect needs a parameter this row lacks; a path change takes away a parameter an enabled redirect needs. |
+| `routePermissionUnknown` | `permissions` | A name is not a permission. |
+| `routeExternalInvalid` | `target` | An `external` URL is unsafe, or the row has path parameters or is of area `setup`. |
+| `routeSetupCode` | the attribute | A row outside the setup area names setup-bundle code. |
+| `routeSetupPermission` | `permissions` | A `setup` row has no permission. |
+
+`propsSchema` runs only when the target changes, on literal top-level params: a stored row never
+blocks a title edit. Disabling a route an enabled redirect names answers `409 IN_USE` with the
+redirect in `meta.dependants`. A package row that would take an enabled row's URLs installs
+disabled and keeps the package's hash, so it reads as modified and an upgrade keeps it (R23).
+
+## The manifest's stamp and frame (spec p2/33 R25, R26)
+
+`data.attributes.version` is the SHA-256 of the caller's canonical document without `links`
+(`ui_manifest::stamp`): per caller, so it discloses nothing. `core-realtime`'s `manifest_input`
+lists the collections the document reads; a change of one, or of a principal's scope, sends
+`{"type":"manifest.changed"}` to every socket of the tenant, once per 250 ms. The shell compares
+stamps, so a frame for a change the caller does not see costs one read and nothing else.
+`ui.manifest.recheck-seconds` paces the shell's re-read while its socket is down.
+
+`ui_manifest::visible_routes` drops a row of a type's closed area and any row outside the setup area
+that names setup code, even one that reached the table without the validator (R20).

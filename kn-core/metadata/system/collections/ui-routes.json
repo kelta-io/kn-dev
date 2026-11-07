@@ -1,11 +1,13 @@
 {
   "name": "ui-routes",
   "displayName": "UI routes",
-  "description": "The shell's routes (spec p1/11 → ui-routes): each row is a path under the workspace, the chrome around it and what it renders. Read-only in Phase 1: the core package seeds them; Phase 2's routes slice adds editing.",
+  "description": "The shell's routes (spec p1/11 → ui-routes, p2/33): each row is a path under the workspace, the chrome around it and what it renders. The core package seeds them and a tenant edits them; a member reads its own through the manifest.",
   "table": "ui_route",
   "fieldGrants": false,
-  "readOnly": true,
   "displayField": "name",
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
   "writePermission": [
     "CUSTOMIZE_APPLICATION",
     "MODIFY_ALL_DATA"
@@ -20,7 +22,7 @@
         "maxLength": 100,
         "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
       },
-      "description": "The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.)."
+      "description": "The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.), or tenant. for a tenant's own row."
     },
     {
       "name": "path",
@@ -30,7 +32,7 @@
         "maxLength": 200,
         "pattern": "^(/|(/([a-z0-9][a-z0-9._-]*|:[a-z][a-zA-Z0-9]*))+)$"
       },
-      "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui or ws."
+      "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui, ws, internal or actuator."
     },
     {
       "name": "area",
@@ -38,9 +40,10 @@
       "required": true,
       "enum": [
         "setup",
-        "app"
+        "app",
+        "portal"
       ],
-      "description": "Who the route is for."
+      "description": "Who the route is for: INTERNAL callers get setup and app, PORTAL callers get portal."
     },
     {
       "name": "chrome",
@@ -57,7 +60,7 @@
       "name": "target",
       "type": "JSON",
       "required": true,
-      "description": "What the route renders: {kind: component | redirect, ref, params?} (kn-protocol ui-route-target.v1).",
+      "description": "What the route renders: {kind: component | redirect | view, ref, params?} or {kind: external, url, newTab?} (kn-protocol ui-route-target.v1).",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-route-target.v1.schema.json"
     },
     {

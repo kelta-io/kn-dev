@@ -1269,3 +1269,42 @@ fn guest_budgets_seed_null_on_tenant_scope_only() {
             .all(|record| !record["key"].as_str().unwrap().starts_with("quota.guest-"))
     );
 }
+
+/// Spec p2/33 R23: a package row that would take an enabled tenant row's URLs installs disabled,
+/// the tenant's URL keeps working, and the next upgrade keeps it so.
+#[sqlx::test(migrations = false)]
+async fn package_route_collision_installs_disabled(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = database(pool, connect).await;
+    let a = tenant(&tdb, "acme").await;
+    install(&tdb.db(), test_registry(), a).await;
+    let mut admin = tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO ui_route (id, tenant_id, name, path, area, chrome, target, enabled, updated_at) \
+         VALUES (gen_random_uuid(), $1, 'tenant.reports', '/reports/:one', 'app', 'app', \
+                 '{\"kind\":\"component\",\"ref\":\"shell.app-home\"}', true, now())",
+    )
+    .bind(a.as_uuid())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let routes = json!({"collection": "ui-routes", "records": [{
+        "name": "tools.reports", "path": "/reports/:other", "area": "app", "chrome": "app",
+        "target": {"kind": "component", "ref": "shell.app-home"}, "enabled": true,
+    }]})
+    .to_string();
+    let mut files = TEST_FILES.to_vec();
+    files.push(("records/ui-routes.json", &routes));
+
+    for _ in 0..2 {
+        install(&tdb.db(), registry_of(&files, Vec::new()), a).await;
+        let enabled: Vec<(String, bool)> =
+            sqlx::query_as("SELECT name, enabled FROM ui_route WHERE path LIKE '/reports/%' ORDER BY name")
+                .fetch_all(&mut admin)
+                .await
+                .unwrap();
+        assert_eq!(
+            enabled,
+            [("tenant.reports".to_owned(), true), ("tools.reports".to_owned(), false)]
+        );
+    }
+}

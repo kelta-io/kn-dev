@@ -1,7 +1,7 @@
 //! The realtime service of one core replica: the handshake, each socket's task, the delivery of
 //! record events, the scope recompute, expiry and revocation, and shutdown.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -57,6 +57,30 @@ const SHUTDOWN_WAIT: Duration = Duration::from_secs(5);
 /// own check with `1009` and a clean close.
 const LIBRARY_MAX_MESSAGE: usize = 65_536;
 
+/// How long a burst of manifest inputs of one tenant waits for one frame (spec p2/33 R26).
+const MANIFEST_COALESCE: Duration = Duration::from_millis(250);
+
+/// Whether a tenant's `collection` feeds `GET /api/ui/manifest` (spec p2/33 R26): its rows, the
+/// views its routes target, the catalog, the collections a menu lists, and every authorization
+/// input a caller's route table depends on.
+pub fn manifest_input(collection: &str) -> bool {
+    matches!(
+        collection,
+        "ui-routes"
+            | "ui-setup-categories"
+            | "ui-menus"
+            | "ui-themes"
+            | "ui-slot-assignments"
+            | "ui-views"
+            | "components"
+            | "collections"
+            | "profiles"
+            | "profile-system-permissions"
+            | "profile-object-permissions"
+            | "permissions"
+    )
+}
+
 /// What [`Realtime`] is built from.
 pub struct Parts<G> {
     /// The record routes' gate: the same identity, caller and access stage.
@@ -88,6 +112,8 @@ struct Inner<G: Gate> {
     /// tasks, and a recompute that read before a commit must not apply its scopes after one that
     /// read after it.
     recomputing: tokio::sync::Mutex<()>,
+    /// The tenants with a `manifest.changed` waiting out [`MANIFEST_COALESCE`].
+    manifest_pending: Mutex<HashSet<TenantId>>,
 }
 
 #[derive(Default)]
@@ -241,6 +267,7 @@ where
                 shutdown: CancellationToken::new(),
                 slots: Mutex::new(Slots::default()),
                 recomputing: tokio::sync::Mutex::new(()),
+                manifest_pending: Mutex::default(),
             }),
         }
     }
@@ -751,11 +778,36 @@ where
             self.recompute(|_| true).await;
         } else if let Some(tenant) = delivery.tenant() {
             self.recompute(|socket| socket.tenant == tenant).await;
+            if delivery.collection().is_some_and(manifest_input) {
+                self.manifest_changed(tenant);
+            }
         } else {
             self.recompute(|_| true).await;
             keys::warn_on_ping_interval(&self.inner.settings.platform());
         }
         Ok(())
+    }
+
+    /// Tells every socket of `tenant`, once per burst, to re-read the manifest (spec p2/33 R26).
+    /// The frame says nothing about what changed, so it needs no per-caller check.
+    fn manifest_changed(&self, tenant: TenantId) {
+        let first = self.manifest_pending().insert(tenant);
+        if !first {
+            return;
+        }
+        let this = self.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                () = tokio::time::sleep(MANIFEST_COALESCE) => {}
+                () = this.inner.shutdown.cancelled() => {}
+            }
+            this.manifest_pending().remove(&tenant);
+            for socket in this.inner.registry.held(|socket| socket.tenant == tenant) {
+                if let Pushed::Overflowed(dropped) = socket.queue.push_control(protocol::manifest_changed()) {
+                    this.inner.metrics.dropped(dropped);
+                }
+            }
+        });
     }
 
     /// Ends the view watches `delivery` reaches, before any recompute.
@@ -805,6 +857,14 @@ where
         self.inner.registry.suspend_input(|socket| socket.user == user);
         self.inner.watches.on_principal(user);
         self.recompute(|socket| socket.user == user).await;
+        let tenants: HashSet<TenantId> = self
+            .inner
+            .registry
+            .held(|socket| socket.user == user)
+            .iter()
+            .map(|socket| socket.tenant)
+            .collect();
+        tenants.into_iter().for_each(|tenant| self.manifest_changed(tenant));
     }
 
     /// Recomputes the scope of every subscription of the sockets `filter` selects: per user, one
@@ -998,6 +1058,13 @@ where
         (vec![consumers, view], vec![events, follower])
     }
 
+    fn manifest_pending(&self) -> std::sync::MutexGuard<'_, HashSet<TenantId>> {
+        self.inner
+            .manifest_pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn slots(&self) -> std::sync::MutexGuard<'_, Slots> {
         self.inner.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -1089,4 +1156,24 @@ where
         .max_message_size(max)
         .max_frame_size(max)
         .on_upgrade(move |socket| rt.serve(socket, admission))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::manifest_input;
+
+    /// Spec p2/33 R26: what the manifest reads sends the frame; a data collection does not.
+    #[test]
+    fn manifest_inputs_are_the_rows_the_document_reads() {
+        for input in [
+            "ui-routes",
+            "ui-setup-categories",
+            "ui-menus",
+            "ui-slot-assignments",
+            "ui-views",
+        ] {
+            assert!(manifest_input(input), "{input}");
+        }
+        assert!(!manifest_input("accounts"));
+    }
 }

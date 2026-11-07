@@ -13,6 +13,7 @@ use std::sync::Arc;
 use core_events::{ConfigChange, ConfigChanged, emit_platform_config_changed};
 use core_model::kernel::{COLLECTIONS, FIELDS};
 use core_model::registry::record_key;
+use core_model::ui_routes::{UI_ROUTES, pattern_of};
 use core_model::{Collection, Field, Package, PlatformResource, SystemCollectionRegistry};
 use core_outbox::Emitter;
 use kn_db::migrate::{Failures, Step};
@@ -386,6 +387,13 @@ fn id_of(record: &Record) -> Result<Uuid, WriteError> {
 
 fn text<'r>(record: &'r Record, name: &str) -> Option<&'r str> {
     record.get(name).and_then(Value::as_str)
+}
+
+/// Spec p2/33 R23: `wanted`, enabled, matches the same URLs as an enabled row already stored.
+fn collides_with_tenant_route<'a>(wanted: &Record, rows: impl IntoIterator<Item = &'a Record>) -> bool {
+    let on = |row: &Record| row.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+    let pattern = |row: &Record| text(row, "path").map(pattern_of);
+    on(wanted) && pattern(wanted).is_some() && rows.into_iter().any(|row| on(row) && pattern(row) == pattern(wanted))
 }
 
 /// Creates a row of a tenant collection as a platform write: `values`, then the field defaults,
@@ -787,8 +795,24 @@ impl Loader {
                     );
                     match (action, row) {
                         (Action::Create, _) => {
-                            let created = create(tx, collection, &wanted).await?;
-                            let hash = content_hash(collection, &created);
+                            let collides = name == UI_ROUTES && collides_with_tenant_route(&wanted, rows.values());
+                            let mut values = wanted.clone();
+                            if collides {
+                                values.insert("enabled".into(), Value::Bool(false));
+                                tracing::warn!(
+                                    %tenant,
+                                    route = %key,
+                                    "a package route matches an enabled tenant route's URLs: installed disabled"
+                                );
+                            }
+                            let created = create(tx, collection, &values).await?;
+                            // A disabled row keeps the package's hash, so it reads as modified and
+                            // an upgrade keeps it rather than enabling it over the tenant's URL.
+                            let hash = if collides {
+                                wanted_hash.clone()
+                            } else {
+                                content_hash(collection, &created)
+                            };
                             let id = id_of(&created)?;
                             record_provenance(tx, tenant, package, name, &key, id, Ownership::Created, Some(&hash))
                                 .await?;

@@ -145,6 +145,224 @@
       }
     },
     {
+      "name": "core.routes",
+      "displayName": "Routes & Navigation",
+      "description": "The tenant's routes and menus.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.setup-tabs",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Routes & Navigation",
+              "tabs": [
+                {
+                  "label": "Routes",
+                  "value": "routes"
+                },
+                {
+                  "label": "Menus",
+                  "value": "menus"
+                }
+              ]
+            },
+            "slots": {
+              "tab1": [
+                {
+                  "kind": "component",
+                  "id": "routes",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "ui-routes",
+                    "routes": {
+                      "list": "core.routes",
+                      "detail": "core.routes.edit",
+                      "new": "core.routes.new",
+                      "edit": "core.routes.edit"
+                    },
+                    "columns": [
+                      "path",
+                      "title",
+                      "area",
+                      "target",
+                      "enabled",
+                      "updatedAt"
+                    ],
+                    "defaultSort": "-updatedAt",
+                    "filters": [
+                      {
+                        "field": "path",
+                        "control": "text",
+                        "op": "icontains",
+                        "label": "Path"
+                      },
+                      {
+                        "field": "area",
+                        "control": "select",
+                        "op": "eq",
+                        "label": "Area",
+                        "options": [
+                          {
+                            "value": "all",
+                            "label": "All"
+                          },
+                          {
+                            "value": "app",
+                            "label": "App",
+                            "filterValue": "app"
+                          },
+                          {
+                            "value": "portal",
+                            "label": "Portal",
+                            "filterValue": "portal"
+                          },
+                          {
+                            "value": "setup",
+                            "label": "Setup",
+                            "filterValue": "setup"
+                          }
+                        ]
+                      }
+                    ],
+                    "rowActions": [
+                      "edit",
+                      "delete"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab2": [
+                {
+                  "kind": "component",
+                  "id": "menus",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "ui-menus",
+                    "routes": {
+                      "list": "core.routes",
+                      "detail": "core.menus.edit",
+                      "edit": "core.menus.edit"
+                    },
+                    "columns": [
+                      "displayName",
+                      "name",
+                      "region",
+                      "enabled"
+                    ],
+                    "rowActions": [
+                      "edit"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.routes.new",
+      "displayName": "New route",
+      "description": "Adds a route.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.route-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "listRoute": "core.routes"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.routes.edit",
+      "displayName": "Edit route",
+      "description": "Edits one route.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.route-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.routes"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.menus.edit",
+      "displayName": "Edit menu",
+      "description": "Edits one menu's items.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tree",
+            "type": "kn.menu-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.config-editor",
       "displayName": "Config editor",
       "description": "One config type's items, form and history. Every config route shows it.",

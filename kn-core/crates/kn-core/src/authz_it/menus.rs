@@ -48,7 +48,7 @@ impl Harness {
         self.call(method, &path, tenant, Some(user), body).await
     }
 
-    async fn manifest(&self, tenant: &T, user: Uuid) -> Value {
+    pub(super) async fn manifest(&self, tenant: &T, user: Uuid) -> Value {
         let (status, body) = self
             .get(&format!("/{}/api/ui/manifest", tenant.slug), tenant, user)
             .await;

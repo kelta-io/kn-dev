@@ -170,6 +170,11 @@ pub fn unsubscribed(collection: &str) -> String {
     json!({"type": "unsubscribed", "collection": collection}).to_string()
 }
 
+/// `{"type":"manifest.changed"}` (spec p2/33 R26): re-read the manifest. It carries nothing else.
+pub fn manifest_changed() -> String {
+    json!({ "type": "manifest.changed" }).to_string()
+}
+
 /// `{"type":"resync"}`.
 pub fn resync() -> String {
     json!({"type": "resync"}).to_string()

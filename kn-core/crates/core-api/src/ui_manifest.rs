@@ -5,7 +5,9 @@
 //! always included:
 //!
 //! - `routes`: the tenant's enabled `ui-routes` rows the caller may open ([`may_open`]: an empty
-//!   `permissions`, or any one of them held), by `sortOrder`, then `name`;
+//!   `permissions`, or any one of them held), by `sortOrder`, then `name`. [`visible_routes`] has
+//!   already left out rows of an area closed to the caller's type and rows that break the
+//!   setup-code boundary (spec p2/33 R17, R19, R20);
 //! - `setupCategories`: only the `ui-setup-categories` some returned route names, in the same
 //!   order.
 //!
@@ -18,13 +20,15 @@
 //!
 //! Each included resource carries the fields of its kn-protocol schema, without `id` and
 //! `enabled`, and `links.self` its record URL. A member never learns that a setup route exists.
+//! `attributes.version` is the document's stamp ([`stamp`], spec p2/33 R25).
 //! This module builds the document; core-authz verifies the caller and reads the rows.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use core_metadata::menus::UI_MENUS;
-use core_model::ui_routes::{UI_ROUTES, UI_SETUP_CATEGORIES};
+use core_model::canonical;
+use core_model::ui_routes::{UI_ROUTES, UI_SETUP_CATEGORIES, strings_in};
 use kn_jsonapi::{Document, DocumentError, Identifier, LinkBuilder, Relationship, Resource};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -132,6 +136,68 @@ pub fn resolve(rows: Vec<Map<String, Value>>) -> Vec<Map<String, Value>> {
     let winners: BTreeSet<String> = winners.into_iter().map(str::to_owned).collect();
     rows.into_iter()
         .filter(|row| !single_slot(text(row, "slot")) || winners.contains(text(row, "name")))
+        .collect()
+}
+
+/// The keys of the setup bundle's code: the catalog says so (spec p2/33 C7).
+pub fn setup_keys(components: &[Map<String, Value>]) -> BTreeSet<&str> {
+    components
+        .iter()
+        .filter(|row| text(row, "bundle") == "setup")
+        .map(|row| text(row, "key"))
+        .collect()
+}
+
+/// Spec p2/33 R20: the attribute by which `row`, of an area other than `setup`, names setup code:
+/// `chrome`, or `target` for a key the setup bundle owns (as `ref`, or a string of `params`) or a
+/// view among `setup_views`. `None` for a setup row and a clean one.
+pub fn setup_code_at(
+    row: &Map<String, Value>,
+    keys: &BTreeSet<&str>,
+    setup_views: &BTreeSet<&str>,
+) -> Option<&'static str> {
+    if text(row, "area") == "setup" {
+        return None;
+    }
+    if text(row, "chrome") == "setup" {
+        return Some("chrome");
+    }
+    let target = row.get("target")?;
+    let reference = target.get("ref").and_then(Value::as_str).unwrap_or_default();
+    let names_code = match target.get("kind").and_then(Value::as_str) {
+        Some("view") => setup_views.contains(reference),
+        Some("component") => keys.contains(reference),
+        _ => false,
+    };
+    let mut strings = Vec::new();
+    if let Some(params) = target.get("params") {
+        strings_in(params, &mut strings);
+    }
+    (names_code || strings.into_iter().any(|text| keys.contains(text))).then_some("target")
+}
+
+/// Spec p2/33 R19: `INTERNAL` callers get `setup` and `app`, `PORTAL` callers `portal`, and any
+/// other type no route.
+fn area_open(row: &Map<String, Value>, user_type: &str) -> bool {
+    matches!(
+        (user_type, text(row, "area")),
+        ("INTERNAL", "setup" | "app") | ("PORTAL", "portal")
+    )
+}
+
+/// The rows a caller of `user_type` may receive at all (spec p2/33 R17, R19, R20): the area is
+/// open to the type, and the boundary holds. Rows can change outside the validator, so a row of
+/// another area naming setup code, and a setup row without a permission, are dropped here too.
+pub fn visible_routes(
+    rows: Vec<Map<String, Value>>,
+    user_type: &str,
+    keys: &BTreeSet<&str>,
+    setup_views: &BTreeSet<&str>,
+) -> Vec<Map<String, Value>> {
+    rows.into_iter()
+        .filter(|row| area_open(row, user_type))
+        .filter(|row| setup_code_at(row, keys, setup_views).is_none())
+        .filter(|row| text(row, "area") != "setup" || !permissions(row).is_empty())
         .collect()
 }
 
@@ -503,7 +569,28 @@ pub fn document(
         .chain(theme)
         .map(Resource::build)
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Document::resource(manifest).include(included).to_value())
+    let mut body = Document::resource(manifest).include(included).to_value();
+    let version = stamp(&body);
+    body["data"]["attributes"] = json!({ "version": version });
+    Ok(body)
+}
+
+/// The stamp of a document (spec p2/33 R25): the lowercase hex SHA-256 of its canonical form
+/// without `links`, which hold the URL and no row. It depends on nothing but the document, so a
+/// caller's stamp discloses nothing and equal documents get equal stamps.
+pub fn stamp(document: &Value) -> String {
+    let mut body = document.clone();
+    let unlink = |resource: &mut Value| {
+        if let Some(resource) = resource.as_object_mut() {
+            resource.remove("links");
+        }
+    };
+    unlink(&mut body);
+    unlink(&mut body["data"]);
+    if let Some(included) = body.get_mut("included").and_then(Value::as_array_mut) {
+        included.iter_mut().for_each(unlink);
+    }
+    canonical::sha256_hex(canonical::to_canonical_string(&body).as_bytes())
 }
 
 #[cfg(test)]

@@ -124,15 +124,16 @@ async fn setup_audit_projects_metadata_history(pool: PgPoolOptions, connect: PgC
     let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
     let (status, body) = h.get(&audit_path(&h.b, ""), &h.b, member).await;
     assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
-    let routes = api_path(&h.b, "ui-routes?page[size]=1");
-    let (status, body) = h.get(&routes, &h.b, member).await;
-    assert_eq!(status, StatusCode::OK, "the member reads routes: {body}");
-    let route = body["data"][0]["id"].as_str().unwrap().to_owned();
+    // `ui-setup-categories` has no read permission; `ui-routes` needs `VIEW_SETUP` (spec p2/33).
+    let categories = api_path(&h.b, "ui-setup-categories?page[size]=1");
+    let (status, body) = h.get(&categories, &h.b, member).await;
+    assert_eq!(status, StatusCode::OK, "the member reads setup categories: {body}");
+    let category = body["data"][0]["id"].as_str().unwrap().to_owned();
     for rest in [
-        format!("ui-routes/{route}/_history"),
-        format!("ui-routes/{route}/_history/1"),
-        format!("ui-routes/{route}/_diff?fromVersion=1"),
-        "ui-routes/_history".to_owned(),
+        format!("ui-setup-categories/{category}/_history"),
+        format!("ui-setup-categories/{category}/_history/1"),
+        format!("ui-setup-categories/{category}/_diff?fromVersion=1"),
+        "ui-setup-categories/_history".to_owned(),
     ] {
         let (status, body) = h.get(&api_path(&h.b, &rest), &h.b, member).await;
         assert_eq!(

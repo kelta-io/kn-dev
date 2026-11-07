@@ -127,6 +127,14 @@ that would break a rule answers it at `fieldType` or `active`, with fixed diagno
 may not read rules, so no rule text reaches the answer. A `400` or `422` from a definition that has
 moved since the request read it is retried once from the database (C21).
 
+## Route codes (spec p2/33)
+
+`routePathReserved`, `routePathCollision`, `routeNameReserved`, `routeTargetUnavailable`,
+`routeTargetInvalid`, `routeParamUnbound`, `routePermissionUnknown`, `routeExternalInvalid`,
+`routeAreaUnknown`, `routeSetupCode` and `routeSetupPermission` are field codes of a
+`ui-routes` write, under `400 VALIDATION_FAILED`. Each row's meaning is in
+[`ui-routes.md`](ui-routes.md).
+
 ## View codes (spec p2/29)
 
 | Code | Status | Meaning |

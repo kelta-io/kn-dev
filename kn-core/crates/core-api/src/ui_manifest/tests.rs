@@ -509,3 +509,82 @@ fn the_theme_is_a_to_one_relationship_with_its_presentation_only() {
     let none = document("acme", user, &[], &[], &menus, &[], None, |_| false).unwrap();
     assert_eq!(none["data"]["relationships"]["theme"], json!({ "data": null }));
 }
+
+/// Spec p2/33 R25: a hex SHA-256 of the document without `links`: equal documents, equal stamps.
+#[test]
+fn the_stamp_ignores_links_and_follows_the_rows() {
+    let document = manifest(&["VIEW_SETUP"]);
+    let version = document["data"]["attributes"]["version"].as_str().unwrap().to_owned();
+    assert_eq!(version.len(), 64);
+    assert!(version.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+
+    let mut relinked = document.clone();
+    relinked["data"].as_object_mut().unwrap().remove("attributes");
+    assert_eq!(stamp(&relinked), version);
+    relinked["links"]["self"] = json!("/other/api/ui/manifest");
+    relinked["data"]["links"] = json!({"self": "/other"});
+    assert_eq!(stamp(&relinked), version);
+
+    assert_ne!(
+        manifest(&[]).pointer("/data/attributes/version").unwrap(),
+        &json!(version)
+    );
+}
+
+fn route_of(area: &str, chrome: &str, target: Value) -> Row {
+    route(
+        90,
+        "x.row",
+        &[],
+        json!({"area": area, "chrome": chrome, "target": target}),
+    )
+}
+
+/// Spec p2/33 R20: setup code reaches only setup routes, by each way a row can name it.
+#[test]
+fn setup_code_is_found_at_each_attribute() {
+    let components = [
+        row(json!({"key": "core.setup-hub", "bundle": "setup"})),
+        row(json!({"key": "shell.app-home"})),
+    ];
+    let keys = setup_keys(&components);
+    let views: BTreeSet<&str> = ["core.views"].into();
+    let at = |row: &Row| setup_code_at(row, &keys, &views);
+    let home = json!({"kind": "component", "ref": "shell.app-home"});
+    assert_eq!(at(&route_of("app", "app", home.clone())), None);
+    assert_eq!(at(&route_of("app", "setup", home.clone())), Some("chrome"));
+    let hub = json!({"kind": "component", "ref": "core.setup-hub"});
+    assert_eq!(at(&route_of("app", "app", hub.clone())), Some("target"));
+    let params = json!({"kind": "component", "ref": "shell.app-home", "params": {"deep": ["core.setup-hub"]}});
+    assert_eq!(at(&route_of("portal", "app", params)), Some("target"));
+    assert_eq!(
+        at(&route_of("app", "app", json!({"kind": "view", "ref": "core.views"}))),
+        Some("target")
+    );
+    assert_eq!(at(&route_of("setup", "setup", hub)), None);
+}
+
+/// Spec p2/33 R19: `INTERNAL` gets setup and app, `PORTAL` portal only, `SERVICE` nothing.
+#[test]
+fn each_user_type_gets_its_areas() {
+    let home = json!({"kind": "component", "ref": "shell.app-home"});
+    let rows = || {
+        ["setup", "app", "portal"]
+            .map(|area| {
+                let mut row = route_of(area, "app", home.clone());
+                row.insert("permissions".into(), json!(["VIEW_SETUP"]));
+                row
+            })
+            .to_vec()
+    };
+    let areas = |user_type: &str| -> Vec<String> {
+        let (keys, views) = (BTreeSet::new(), BTreeSet::new());
+        visible_routes(rows(), user_type, &keys, &views)
+            .iter()
+            .map(|row| text(row, "area").to_owned())
+            .collect()
+    };
+    assert_eq!(areas("INTERNAL"), ["setup", "app"]);
+    assert_eq!(areas("PORTAL"), ["portal"]);
+    assert!(areas("SERVICE").is_empty());
+}

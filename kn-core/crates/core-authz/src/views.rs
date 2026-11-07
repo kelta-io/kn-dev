@@ -945,6 +945,16 @@ fn subject(caller: &crate::caller::Caller, slug: String) -> Subject {
     }
 }
 
+/// The names of the tenant's views of area `setup`: any stored value but exactly `app` reads as
+/// setup, so a bad SQL value fails closed (spec p2/41). Names only: definitions stay out of a
+/// manifest read.
+pub(crate) async fn setup_views(tx: &mut TenantTx<'_>) -> Result<Vec<String>, core_metadata::WriteError> {
+    sqlx::query_scalar("SELECT name FROM ui_view WHERE area IS DISTINCT FROM 'app'")
+        .fetch_all(tx.conn())
+        .await
+        .map_err(core_metadata::WriteError::Database)
+}
+
 /// Drops every route whose static `view` target the caller is not admitted to, by the render's
 /// own admission (annex §2): a denied target must not leak its ref or title.
 pub(crate) async fn filter_manifest_targets(

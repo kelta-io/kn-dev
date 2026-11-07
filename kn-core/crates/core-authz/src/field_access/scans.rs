@@ -146,6 +146,7 @@ fn direct_store_reads_are_the_checked_list() {
             "core-authz/src/collections.rs",
             "core-authz/src/profiles.rs",
             "core-authz/src/records.rs",
+            "core-authz/src/routes.rs",
             "core-authz/src/slots.rs",
             "core-metadata/src/collection_schema.rs",
             "core-metadata/src/collections.rs",

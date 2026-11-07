@@ -6,12 +6,14 @@
 //! validates the same seeded rows as that schema's `examples`. [`check`] runs every package check
 //! over a package's `records/ui-routes.json`; each check is its own function and its own named
 //! test, so the reference's "8 setup routes have no hub entry" finding cannot recur unnoticed.
-//! Phase 2's route editing runs the same checks as a validator hook.
+//! A tenant's route write runs the same rules as core-authz's `routes` hook (spec p2/33), through
+//! the functions here that take one row.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use url::Url;
 
 use crate::package::Package;
 use crate::registry::known_permissions;
@@ -22,16 +24,17 @@ pub const UI_ROUTES: &str = "ui-routes";
 pub const UI_SETUP_CATEGORIES: &str = "ui-setup-categories";
 
 /// First path segments a route may not use: the edge and the shell own them under the slug.
-pub const RESERVED_FIRST_SEGMENTS: [&str; 5] = ["api", "auth", "login", "ui", "ws"];
+pub const RESERVED_FIRST_SEGMENTS: [&str; 7] = ["api", "auth", "login", "ui", "ws", "internal", "actuator"];
 
 /// Parameterless `setup` routes that are deliberately not setup hub entries: the hub itself and
 /// the create pages, which their lists open.
-pub const NOT_HUB_ENTRIES: [&str; 5] = [
+pub const NOT_HUB_ENTRIES: [&str; 6] = [
     "core.setup",
     "core.collections.new",
     "core.users.new",
     "core.profiles.new",
     "core.views.new",
+    "core.routes.new",
 ];
 
 /// At most this many permissions on a route.
@@ -45,6 +48,8 @@ pub enum Area {
     Setup,
     /// The end-user app.
     App,
+    /// The portal: `PORTAL` callers get these rows and no others (spec p2/33 R19).
+    Portal,
 }
 
 /// The frame around a page.
@@ -69,20 +74,28 @@ pub enum TargetKind {
     Redirect,
     /// A declarative view, by name (spec p2/29): the shell's `shell.view` with `name` set.
     View,
+    /// An absolute URL outside the app (spec p2/33 R13).
+    External,
 }
 
 /// `ui-route-target.v1`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
-    /// `component` or `redirect`.
+    /// `component`, `redirect`, `view` or `external`.
     pub kind: TargetKind,
-    /// A page-component key or a route name.
-    #[serde(rename = "ref")]
+    /// A page-component key, a route name or a view name; empty for `external`.
+    #[serde(rename = "ref", default)]
     pub reference: String,
     /// The component's props; `{"$route": "<parameter>"}` binds a path parameter.
     #[serde(default)]
     pub params: Option<Map<String, Value>>,
+    /// `external`: the absolute URL.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// `external`: open in a new tab.
+    #[serde(default, rename = "newTab")]
+    pub new_tab: Option<bool>,
 }
 
 /// One `ui-routes` record (`ui-route.v1`).
@@ -280,8 +293,12 @@ pub fn rows_pass_the_schema(routes: &[RouteRow], categories: &[CategoryRow]) -> 
             ));
         }
         let reference = &row.target.reference;
-        if reference.is_empty() || reference.chars().count() > 100 {
+        let external = row.target.kind == TargetKind::External;
+        if !external && (reference.is_empty() || reference.chars().count() > 100) {
             problems.push(format!("{at}: target.ref must be 1 to 100 characters"));
+        }
+        if external && check_external(&row.target, &row.path, row.area).is_err() {
+            problems.push(format!("{at}: not a safe external target"));
         }
         for (field, value, max) in [
             ("title", row.title.as_deref(), 100),
@@ -385,34 +402,58 @@ pub fn paths_follow_grammar(routes: &[RouteRow]) -> Vec<String> {
     problems
 }
 
-fn check_path(path: &str) -> Result<(), &'static str> {
+/// Why a path fails the grammar or takes a reserved first segment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathProblem {
+    /// The grammar.
+    Grammar(&'static str),
+    /// The first segment belongs to the edge or the shell.
+    Reserved,
+}
+
+impl std::fmt::Display for PathProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Grammar(why) => f.write_str(why),
+            Self::Reserved => write!(
+                f,
+                "the first segment is reserved ({})",
+                RESERVED_FIRST_SEGMENTS.join(", ")
+            ),
+        }
+    }
+}
+
+/// Checks one path: the route grammar and the reserved first segments.
+pub fn check_path(path: &str) -> Result<(), PathProblem> {
+    let grammar = PathProblem::Grammar;
     if path.len() > 200 {
-        return Err("longer than 200");
+        return Err(grammar("longer than 200"));
     }
     if path == "/" {
         return Ok(());
     }
     let Some(rest) = path.strip_prefix('/') else {
-        return Err("does not start with /");
+        return Err(grammar("does not start with /"));
     };
     let segments: Vec<&str> = rest.split('/').collect();
     let mut parameters = BTreeSet::new();
     for segment in &segments {
         if let Some(parameter) = segment.strip_prefix(':') {
             if !is_parameter_name(parameter) {
-                return Err("a parameter must match :[a-z][a-zA-Z0-9]*");
+                return Err(grammar("a parameter must match :[a-z][a-zA-Z0-9]*"));
             }
             if !parameters.insert(parameter) {
-                return Err("a parameter appears twice");
+                return Err(grammar("a parameter appears twice"));
             }
         } else {
             let mut chars = segment.chars();
             let first = matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit());
             let others = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'));
             if !(first && others) {
-                return Err(
+                return Err(grammar(
                     "a segment must be a literal [a-z0-9][a-z0-9._-]* or a :parameter (no empty segment, no *)",
-                );
+                ));
             }
         }
     }
@@ -420,9 +461,72 @@ fn check_path(path: &str) -> Result<(), &'static str> {
         .first()
         .is_some_and(|first| RESERVED_FIRST_SEGMENTS.contains(first))
     {
-        return Err("the first segment is reserved (api, auth, login, ui, ws)");
+        return Err(PathProblem::Reserved);
     }
     Ok(())
+}
+
+/// The most characters of an `external` target's URL (spec p2/33 R13).
+pub const MAX_EXTERNAL_URL: usize = 2048;
+
+/// The schemes an `external` target may use (spec p2/33 R4).
+pub const EXTERNAL_SCHEMES: [&str; 4] = ["http", "https", "mailto", "tel"];
+
+/// Spec p2/33 R13: why an `external` target is not safe, or `Ok` for a safe one. Parsing follows
+/// the WHATWG URL standard, as a browser does, so `//host` and a relative path have no scheme.
+pub fn check_external(target: &Target, path: &str, area: Area) -> Result<(), &'static str> {
+    if area == Area::Setup {
+        return Err("an external target is for area app or portal");
+    }
+    if path.split('/').any(|segment| segment.starts_with(':')) {
+        return Err("an external route's path has no parameters");
+    }
+    let url = target.url.as_deref().unwrap_or_default();
+    if url.chars().count() > MAX_EXTERNAL_URL {
+        return Err("a URL has at most 2048 characters");
+    }
+    if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("a URL has no spaces or control characters");
+    }
+    let parsed = Url::parse(url).map_err(|_| "the URL is not absolute")?;
+    if !EXTERNAL_SCHEMES.contains(&parsed.scheme()) {
+        return Err("the scheme is not http, https, mailto or tel");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("a URL has no userinfo");
+    }
+    // A scheme that names a host must be followed by `//`: `https:example.com` reads as relative
+    // in some clients.
+    if matches!(parsed.scheme(), "http" | "https") && !url[parsed.scheme().len()..].starts_with("://") {
+        return Err("the URL is not absolute");
+    }
+    Ok(())
+}
+
+/// The pattern of a path: its literals, with parameters in the same places, whatever their names.
+pub fn pattern_of(path: &str) -> String {
+    path.split('/')
+        .map(|segment| if segment.starts_with(':') { ":" } else { segment })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// The `{"$route": p}` bindings of a target's params, at any depth.
+pub fn bound_parameters(params: &Map<String, Value>) -> Vec<&str> {
+    let mut bound = Vec::new();
+    params.values().for_each(|value| bindings_in(value, &mut bound));
+    bound
+}
+
+/// Every string at any depth of `value`, a binding's parameter included: a `params` string may be
+/// a bundle key the router loads (spec p2/33 R20).
+pub fn strings_in<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+    match value {
+        Value::String(text) => out.push(text),
+        Value::Array(items) => items.iter().for_each(|item| strings_in(item, out)),
+        Value::Object(object) => object.values().for_each(|item| strings_in(item, out)),
+        _ => {}
+    }
 }
 
 /// Every `{"$route": p}` binding in a target's params names a parameter of the row's path.
@@ -452,13 +556,7 @@ pub fn no_two_enabled_rows_share_a_pattern(routes: &[RouteRow]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut seen: BTreeMap<String, &str> = BTreeMap::new();
     for row in routes.iter().filter(|row| row.enabled) {
-        let pattern: Vec<&str> = row
-            .path
-            .split('/')
-            .map(|segment| if segment.starts_with(':') { ":" } else { segment })
-            .collect();
-        let pattern = pattern.join("/");
-        if let Some(other) = seen.insert(pattern, &row.name) {
+        if let Some(other) = seen.insert(pattern_of(&row.path), &row.name) {
             problems.push(format!(
                 "route {}: its path matches the same URLs as route {other}",
                 row.name

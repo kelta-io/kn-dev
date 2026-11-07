@@ -2552,7 +2552,7 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
             "fields": {"picklist": "READ_ONLY"},
             "permissions": {"name": "READ_ONLY"},
             "profiles": {"name": "READ_ONLY"},
-            "ui-routes": {"name": "READ_ONLY", "target": "READ_ONLY"},
+            "ui-setup-categories": {"name": "READ_ONLY"},
         })
     );
 
@@ -2813,6 +2813,7 @@ mod message_templates;
 mod identity_security;
 
 mod menus;
+mod routes;
 mod setup_audit;
 mod slots;
 mod themes;

@@ -9913,13 +9913,13 @@
       ]
     },
     {
-      "description": "The shell's routes (spec p1/11 → ui-routes): each row is a path under the workspace, the chrome around it and what it renders. Read-only in Phase 1: the core package seeds them; Phase 2's routes slice adds editing.",
+      "description": "The shell's routes (spec p1/11 → ui-routes, p2/33): each row is a path under the workspace, the chrome around it and what it renders. The core package seeds them and a tenant edits them; a member reads its own through the manifest.",
       "displayField": "name",
       "displayName": "UI routes",
       "fieldGrants": false,
       "fields": [
         {
-          "description": "The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.).",
+          "description": "The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.), or tenant. for a tenant's own row.",
           "name": "name",
           "required": true,
           "type": "STRING",
@@ -9930,7 +9930,7 @@
           }
         },
         {
-          "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui or ws.",
+          "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui, ws, internal or actuator.",
           "name": "path",
           "required": true,
           "type": "STRING",
@@ -9940,10 +9940,11 @@
           }
         },
         {
-          "description": "Who the route is for.",
+          "description": "Who the route is for: INTERNAL callers get setup and app, PORTAL callers get portal.",
           "enum": [
             "setup",
-            "app"
+            "app",
+            "portal"
           ],
           "name": "area",
           "required": true,
@@ -9961,7 +9962,7 @@
           "type": "STRING"
         },
         {
-          "description": "What the route renders: {kind: component | redirect, ref, params?} (kn-protocol ui-route-target.v1).",
+          "description": "What the route renders: {kind: component | redirect | view, ref, params?} or {kind: external, url, newTab?} (kn-protocol ui-route-target.v1).",
           "name": "target",
           "required": true,
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-route-target.v1.schema.json",
@@ -10021,7 +10022,9 @@
         }
       ],
       "name": "ui-routes",
-      "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
       "table": "ui_route",
       "writePermission": [
         "CUSTOMIZE_APPLICATION",
@@ -11082,6 +11085,73 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "Add, change and disable routes, and edit the menus",
+          "enabled": true,
+          "icon": "route",
+          "name": "core.routes",
+          "path": "/routes",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 20,
+          "target": {
+            "kind": "view",
+            "ref": "core.routes"
+          },
+          "title": "Routes & Navigation"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.routes.new",
+          "path": "/routes/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.routes.new"
+          },
+          "title": "New route"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.routes.edit",
+          "path": "/routes/:id/edit",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.routes.edit"
+          },
+          "title": "Edit route"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.menus.edit",
+          "path": "/menus/:id/edit",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.menus.edit"
+          },
+          "title": "Edit menu"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "enabled": true,
           "name": "core.config",
           "path": "/config/:collection",
@@ -11855,6 +11925,224 @@
           "description": "The builder's blocks. An admin may rearrange them.",
           "displayName": "View builder",
           "name": "core.views.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tabs",
+                "kind": "component",
+                "props": {
+                  "label": "Routes & Navigation",
+                  "tabs": [
+                    {
+                      "label": "Routes",
+                      "value": "routes"
+                    },
+                    {
+                      "label": "Menus",
+                      "value": "menus"
+                    }
+                  ]
+                },
+                "slots": {
+                  "tab1": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "routes",
+                      "kind": "component",
+                      "props": {
+                        "collection": "ui-routes",
+                        "columns": [
+                          "path",
+                          "title",
+                          "area",
+                          "target",
+                          "enabled",
+                          "updatedAt"
+                        ],
+                        "defaultSort": "-updatedAt",
+                        "filters": [
+                          {
+                            "control": "text",
+                            "field": "path",
+                            "label": "Path",
+                            "op": "icontains"
+                          },
+                          {
+                            "control": "select",
+                            "field": "area",
+                            "label": "Area",
+                            "op": "eq",
+                            "options": [
+                              {
+                                "label": "All",
+                                "value": "all"
+                              },
+                              {
+                                "filterValue": "app",
+                                "label": "App",
+                                "value": "app"
+                              },
+                              {
+                                "filterValue": "portal",
+                                "label": "Portal",
+                                "value": "portal"
+                              },
+                              {
+                                "filterValue": "setup",
+                                "label": "Setup",
+                                "value": "setup"
+                              }
+                            ]
+                          }
+                        ],
+                        "routes": {
+                          "detail": "core.routes.edit",
+                          "edit": "core.routes.edit",
+                          "list": "core.routes",
+                          "new": "core.routes.new"
+                        },
+                        "rowActions": [
+                          "edit",
+                          "delete"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab2": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "menus",
+                      "kind": "component",
+                      "props": {
+                        "collection": "ui-menus",
+                        "columns": [
+                          "displayName",
+                          "name",
+                          "region",
+                          "enabled"
+                        ],
+                        "routes": {
+                          "detail": "core.menus.edit",
+                          "edit": "core.menus.edit",
+                          "list": "core.routes"
+                        },
+                        "rowActions": [
+                          "edit"
+                        ]
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ]
+                },
+                "type": "kn.setup-tabs"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The tenant's routes and menus.",
+          "displayName": "Routes & Navigation",
+          "name": "core.routes",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "form",
+                "kind": "component",
+                "props": {
+                  "listRoute": "core.routes"
+                },
+                "slots": {},
+                "type": "kn.route-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Adds a route.",
+          "displayName": "New route",
+          "name": "core.routes.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "form",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.routes"
+                },
+                "slots": {},
+                "type": "kn.route-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Edits one route.",
+          "displayName": "Edit route",
+          "name": "core.routes.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tree",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.menu-tree"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Edits one menu's items.",
+          "displayName": "Edit menu",
+          "name": "core.menus.edit",
           "published": true
         },
         {
@@ -12786,6 +13074,24 @@
             "tenant"
           ],
           "category": "ui",
+          "default": 60,
+          "description": "How often, in seconds, an open shell re-reads its manifest while the socket is down or the setup host is mounted (spec p2/33 R27).",
+          "exposure": "client",
+          "key": "ui.manifest.recheck-seconds",
+          "label": "Manifest recheck interval",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 5,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "ui",
           "default": 100,
           "description": "Links and groups one shared menu may hold (spec p2/22).",
           "exposure": "admin",
@@ -13659,6 +13965,31 @@
           "protected": true,
           "quota": {
             "collection": "ui-slot-assignments",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 500,
+          "description": "Route rows the tenant keeps, seeded rows included (spec p2/33 R22): the manifest is not paged. Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.ui-routes",
+          "label": "UI routes",
+          "protected": true,
+          "quota": {
+            "collection": "ui-routes",
             "counter": "count"
           },
           "schema": {

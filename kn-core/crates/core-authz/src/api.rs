@@ -594,6 +594,7 @@ async fn manifest(
                 .next(),
             None => None,
         };
+        let setup_views = crate::views::setup_views(&mut tx).await?;
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
             .await
             .map_err(core_metadata::WriteError::Database)?;
@@ -606,19 +607,36 @@ async fn manifest(
             component_rows,
             slot_rows,
             theme_row,
+            setup_views,
             inputs,
         ))
     }
     .await;
-    let (route_rows, category_rows, menu_rows, own_rows, collection_rows, component_rows, slot_rows, theme_row, inputs) =
-        match read {
-            Ok(rows) => rows,
-            Err(error) => {
-                tx.rollback().await?;
-                return Err(error.into());
-            }
-        };
+    let (
+        route_rows,
+        category_rows,
+        menu_rows,
+        own_rows,
+        collection_rows,
+        component_rows,
+        slot_rows,
+        theme_row,
+        setup_views,
+        inputs,
+    ) = match read {
+        Ok(rows) => rows,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error.into());
+        }
+    };
     tx.commit().await?;
+    let route_rows = ui_manifest::visible_routes(
+        route_rows,
+        &caller.principal.user_type,
+        &ui_manifest::setup_keys(&component_rows),
+        &setup_views.iter().map(String::as_str).collect(),
+    );
     let route_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, route_rows).await?;
     let held = |name: &str| caller.principal.has(name);
     let slot_rows = ui_manifest::applicable(

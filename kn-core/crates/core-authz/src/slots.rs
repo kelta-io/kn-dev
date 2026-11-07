@@ -171,7 +171,7 @@ fn fits(row: &Record, view: &Record) -> bool {
 }
 
 /// The row of `collection` whose natural key is `key`.
-async fn by_key(
+pub(crate) async fn by_key(
     context: &HookContext<'_>,
     tx: &mut Tx<'_, '_>,
     collection: &str,

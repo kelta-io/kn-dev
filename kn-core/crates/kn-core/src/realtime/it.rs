@@ -499,7 +499,13 @@ async fn next_within(ws: &mut Ws, within: Duration) -> Option<Value> {
 }
 
 async fn next(ws: &mut Ws) -> Value {
-    next_within(ws, WAIT).await.expect("a message")
+    loop {
+        let message = next_within(ws, WAIT).await.expect("a message");
+        // The fixtures' config events: the frame has its own test.
+        if message["type"] != "manifest.changed" {
+            return message;
+        }
+    }
 }
 
 /// Waits for the close frame; its code. Text before it is skipped.
@@ -958,6 +964,46 @@ async fn lost_api_access_closes_4001(pool: PgPoolOptions, connect: PgConnectOpti
     subscribed(&mut ws, "gadgets").await;
     h.reassign(&h.a, member, "Read Only").await;
     assert_eq!(close_code(&mut ws).await, 4001);
+}
+
+/// Spec p2/33 R26: committed route writes reach a socket that subscribes to nothing as a
+/// payload-free frame, a burst coalesces, and another tenant's socket hears nothing.
+#[sqlx::test(migrations = false)]
+async fn a_saved_route_sends_the_manifest_frame(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let member = h.reader_user(&h.a, "member@acme.example.test").await;
+    let mut ws = h.socket(&h.running, &h.a, member).await;
+    let mut foreign = h.socket(&h.running, &h.b, h.b.admin).await;
+    // The fixtures' own config events reach the sockets first.
+    let quiet = Duration::from_millis(800);
+    while next_within(&mut ws, quiet).await.is_some() {}
+    while next_within(&mut foreign, quiet).await.is_some() {}
+
+    let scope = h.scope(&h.a).await;
+    let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+    let request = Request::testing(&PLATFORM, None, None);
+    let routes = h.registry.get("ui-routes").unwrap();
+    let mut pending = Vec::new();
+    for index in 0..3 {
+        let attributes = json!({
+            "name": format!("tenant.page-{index}"), "path": format!("/page-{index}"), "area": "app", "chrome": "app",
+            "target": {"kind": "component", "ref": "shell.app-home"},
+        });
+        let written = h
+            .pipeline
+            .create(&mut Tx::Tenant(&mut tx), &request, routes, record(attributes))
+            .await
+            .unwrap();
+        pending.extend(written.pending);
+    }
+    h.emitter.outbox().commit(tx, pending).await.unwrap();
+
+    assert_eq!(
+        next_within(&mut ws, WAIT).await,
+        Some(json!({"type": "manifest.changed"}))
+    );
+    assert_eq!(next_within(&mut ws, quiet).await, None, "a burst is one frame");
+    assert_eq!(next_within(&mut foreign, Duration::from_millis(100)).await, None);
 }
 
 /// C9: a suspended tenant's sockets close with `4001`; another tenant's stay open.

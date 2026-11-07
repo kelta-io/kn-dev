@@ -1812,7 +1812,7 @@ async fn schema_carries_the_catalog_flags_and_checks(pool: PgPoolOptions, connec
             &routes["readOnly"],
             &routes["displayField"]
         ),
-        (&json!(true), &json!(true), &json!("name"))
+        (&json!(true), &json!(false), &json!("name"))
     );
     let name = field(&routes, "name");
     assert_eq!((&name["unique"], &name["maxLength"]), (&json!(true), &json!(100)));

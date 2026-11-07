@@ -458,6 +458,13 @@ A record page is a view of `kn.record-detail` or `kn.record-form`; `ui-slot-assi
 `core_api::ui_manifest` resolves them for the caller (`docs/ui-routes.md`). A write of the type takes
 the tenant fence, like `ui-views`.
 
+## Routes (spec p2/33)
+
+`ui-routes` rows are writable through the record API and take the tenant fence. `core_authz::routes`
+holds the API write's rules, `ui_routes::check` the package's. `core_api::ui_manifest` stamps the
+caller's document and drops rows `visible_routes` refuses; `core-realtime`'s `manifest_input` names
+what sends `manifest.changed`, so a new manifest input joins that list. See `docs/ui-routes.md`.
+
 ## Views (spec p2/29, p2/41)
 
 `ui-views` is a config collection (table `ui_view`). Render and validation run the annex's read

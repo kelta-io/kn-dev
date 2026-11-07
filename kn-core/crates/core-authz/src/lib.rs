@@ -47,6 +47,7 @@ pub mod principal;
 pub mod profiles;
 pub mod read_scope;
 pub mod records;
+pub mod routes;
 pub mod runtime;
 pub mod slots;
 pub mod snapshot;
