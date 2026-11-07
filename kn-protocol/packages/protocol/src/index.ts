@@ -443,6 +443,42 @@ export type FormulaDefinition = {
 };
 
 /**
+ * Rollup field definition v1
+ *
+ * An aggregate of a parent's MASTER_DETAIL children, stored on the parent and exact when the child's write commits (kn-dev spec p2/27).
+ *
+ * Source: `schemas/metadata/rollup.v1.schema.json`.
+ */
+export type RollupDefinition = {
+  /** An active user collection of the tenant. Immutable after create. */
+  childCollection: string;
+  /** The child's MASTER_DETAIL field targeting this collection. Immutable after create. */
+  relationshipField: string;
+  /** ROLLUP_SUMMARY takes all five; ROLLUP_SUMMARY_DATE and ROLLUP_SUMMARY_DATETIME take MIN and MAX. */
+  function: "COUNT" | "SUM" | "AVG" | "MIN" | "MAX";
+  /** The aggregated child field: active, stored and single-valued, never a rollup. Required unless function is COUNT. */
+  field?: string;
+  /** Conditions on the child, ANDed. */
+  filter?: RollupDefinitionCondition[];
+};
+
+/**
+ * Auto-number field definition v1
+ *
+ * The format of a per-tenant, per-field counter (kn-dev spec p2/27). prefix and padding apply to later numbers only.
+ *
+ * Source: `schemas/metadata/auto-number.v1.schema.json`.
+ */
+export type AutoNumberDefinition = {
+  /** Text before the number. */
+  prefix?: string;
+  /** The number's zero-padded width; a wider number keeps all its digits. */
+  padding?: number;
+  /** The first number. Immutable after create. */
+  startValue?: number;
+};
+
+/**
  * Formula diagnostic v1
  *
  * Source: `schemas/metadata/formula-diagnostic.v1.schema.json`.
@@ -2230,6 +2266,16 @@ export type PicklistOptionsOption = {
  * Source: `schemas/metadata/picklist-options.v1.schema.json#/$defs/values`.
  */
 export type PicklistOptionsValues = PicklistOptionsOption[];
+
+/** Source: `schemas/metadata/rollup.v1.schema.json#/$defs/condition`. */
+export type RollupDefinitionCondition = {
+  /** A stored child field, not a rollup or a formula. */
+  field: string;
+  /** An operator of the record list grammar that applies to the field. */
+  op: "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "isnull" | "contains" | "starts" | "ends" | "icontains" | "istarts" | "iends" | "ieq" | "in";
+  /** Coerced to the field's type on save. A list for in, a boolean for isnull. */
+  value: unknown;
+};
 
 /**
  * Resource meta.formulaErrors, keyed by computed field name. Runtime failure gives typed null; a dependant reports DEPENDENCY_ERROR. Suppress both a formula and its diagnostic when any transitive source is unreadable.

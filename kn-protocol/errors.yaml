@@ -577,6 +577,26 @@ codes:
     detail: "A collection can hold at most <n> validation rules"
     since: p2/26
     description: "A create in `validation-rules` over `metadata.validation-rules.max-per-collection` (kn-dev spec p2/26 C8). `meta.limit` is the limit; inactive rules count."
+  - code: ROLLUP_INVALID
+    status: 400
+    title: Validation Error
+    detail: "Invalid rollup definition"
+    source: pointer
+    since: p2/27
+    description: "A rollup field's definition does not fit its collection or the child (kn-dev spec p2/27), at `/data/attributes/rollup`. `meta.reason` says what is wrong."
+  - code: AUTO_NUMBER_INVALID
+    status: 400
+    title: Validation Error
+    detail: "Invalid auto-number definition"
+    source: pointer
+    since: p2/27
+    description: "An auto-number field's `prefix`, `padding` or `startValue` is out of range, or `startValue` changed after create (kn-dev spec p2/27), at `/data/attributes/autoNumber`."
+  - code: ROLLUP_OVERFLOW
+    status: 422
+    title: Unprocessable Content
+    detail: "The rollup value does not fit its field"
+    since: p2/27
+    description: "A child write would take a parent's `SUM` past `numeric(28,10)` (kn-dev spec p2/27). `meta.field` names the rollup; nothing is stored."
   - code: FORMULA_RETURN_TYPE_IMMUTABLE
     status: 400
     title: Validation Error

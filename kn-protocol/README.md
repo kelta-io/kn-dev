@@ -170,6 +170,12 @@ The [CSP3 rule](https://www.w3.org/TR/2026/WD-CSP3-20261027/) distinguishes WebA
 compilation from JavaScript eval. Header contract checks do not replace exact packaged-WASM
 browser validation.
 
+## Rollup and auto-number contracts (P2.27)
+
+`schemas/metadata/rollup.v1.schema.json` and `auto-number.v1.schema.json` are the closed `rollup`
+and `autoNumber` attributes of a field; both field kinds are always system-maintained. A rollup
+is stored on the parent and served, filtered and sorted as an ordinary field.
+
 ## Formula contracts (P2.16)
 
 `schemas/metadata/formula.v1.schema.json` is the closed expression/immutable result-type

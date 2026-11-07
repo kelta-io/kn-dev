@@ -69,6 +69,8 @@ const TYPES = [
   ['CollectionSchema', 'schemas/metadata/collection-schema.v1.schema.json', ''],
   ['PicklistOptions', 'schemas/metadata/picklist-options.v1.schema.json', ''],
   ['FormulaDefinition', 'schemas/metadata/formula.v1.schema.json', ''],
+  ['RollupDefinition', 'schemas/metadata/rollup.v1.schema.json', ''],
+  ['AutoNumberDefinition', 'schemas/metadata/auto-number.v1.schema.json', ''],
   ['FormulaDiagnostic', 'schemas/metadata/formula-diagnostic.v1.schema.json', ''],
   ['FormulaEnvironment', 'schemas/metadata/formula-environment.v1.schema.json', ''],
   ['FormulaCheckRequest', 'schemas/core/formula-check.v1.schema.json', ''],
