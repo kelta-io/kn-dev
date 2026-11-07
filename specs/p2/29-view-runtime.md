@@ -451,6 +451,12 @@ decided after the SPEC review closed.
   the fence and the trigger moves L, but only the record route refuses a value above the ceiling.
   A value that arrives another way is clamped at read: the effective limit is always
   `min(tenant request, platform ceiling)`.
+- **The UI-input fence is not first.** The annex puts it before every other lock, but p2/20's
+  export guards landed since, and kn-db takes them first. Every writer's order is export, UI input,
+  metadata: a second order could deadlock through the export lock's waiter queue. A view write is
+  a config write, so it declares its export footprint in its preparation
+  (`ViewWriteAuthority::begin_with_export_guards`). Tenant provisioning takes no export guard,
+  because no export sees a tenant before its commit.
 - **The server does not re-admit a view watch.** Any relevant event retires the watch with
   `view.invalidated`; the client subscribes again under a new subscription id, and that
   subscription is admitted as new. The watch is registered before its admission, so an event that
