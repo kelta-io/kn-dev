@@ -1,10 +1,12 @@
 // Titles and focus (spec p1/11 → Router → Titles and focus; Accessibility): on every navigation
 // the shell sets `document.title` to `<route title> · <workspace name>`, moves focus to the
 // page's `h1` and announces the title in a polite live region. The first page of a load keeps
-// the browser's focus, so the skip link stays the first Tab stop.
+// the browser's focus, so the skip link stays the first Tab stop. A replace that changes only the
+// query of the same path (a list's sort, filter, page or mode, kn-dev spec p2/28) is the same page
+// in a new state, not a navigation: focus stays where the user is. The shell never resets scroll.
 import { type Translate, useT } from '@kn/ui';
 import { useEffect, useRef, useState } from 'react';
-import { type UIMatch, useLocation, useMatches } from 'react-router';
+import { type UIMatch, useLocation, useMatches, useNavigationType } from 'react-router';
 import { useShell } from '../shell/context.tsx';
 import type { RouteHandle } from './navigation.ts';
 import { isRebuilt } from './rebuild.ts';
@@ -69,17 +71,23 @@ export function useRouteEffects(): string {
   // A page is its path and query: a change of the hash alone (a skip link) moves nothing.
   const page = `${location.pathname}${location.search}`;
   const lastPage = useRef<string | null>(null);
+  const lastPath = useRef<string | null>(null);
+  const navigationType = useNavigationType();
   // A rebuild that moved the URL is not a navigation: the mounted page keeps focus (spec p2/33 R29).
   const rebuilt = isRebuilt(location.state);
   useEffect(() => {
     document.title = t('shell.documentTitle', { page: title, workspace: workspace.name });
     const previous = lastPage.current;
+    const previousPath = lastPath.current;
     lastPage.current = page;
-    if (previous === null || previous === page || rebuilt) {
+    lastPath.current = location.pathname;
+    // Same route, same params (one path), only the query changed, in place: the page's own state.
+    const queryOnly = navigationType === 'REPLACE' && previousPath === location.pathname;
+    if (previous === null || previous === page || rebuilt || queryOnly) {
       return undefined;
     }
     setAnnouncement(title);
     return focusHeadingWhenReady(document);
-  }, [page, title, t, workspace.name, rebuilt]);
+  }, [page, location.pathname, navigationType, title, t, workspace.name, rebuilt]);
   return announcement;
 }

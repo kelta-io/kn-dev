@@ -82,6 +82,36 @@ describe('router/effects', () => {
     expect(screen.getByTestId('route-announcer')).toHaveTextContent('');
   });
 
+  it('a query-only replace keeps focus', async () => {
+    const { router } = renderShell('/a', { rows: ROWS, registry: REGISTRY });
+    await screen.findByRole('heading', { name: 'Heading A' });
+    const before = screen.getByRole('button', { name: 'Before' });
+    before.focus();
+    await act(() => router.navigate('/a?sort=name', { replace: true }));
+    await act(() => router.navigate('/a?sort=-name&page=2', { replace: true }));
+    expect(router.state.location.search).toBe('?sort=-name&page=2');
+    expect(document.activeElement).toBe(before);
+    expect(screen.getByTestId('route-announcer')).toHaveTextContent('');
+  });
+
+  it('a replace to another path still moves focus to the h1', async () => {
+    const { router } = renderShell('/a', { rows: ROWS, registry: REGISTRY });
+    await screen.findByRole('heading', { name: 'Heading A' });
+    screen.getByRole('button', { name: 'Before' }).focus();
+    await act(() => router.navigate('/b?sort=name', { replace: true }));
+    const heading = await screen.findByRole('heading', { name: 'Heading B' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(screen.getByTestId('route-announcer')).toHaveTextContent('Page B');
+  });
+
+  it('a pushed query change still moves focus to the h1', async () => {
+    const { router } = renderShell('/a', { rows: ROWS, registry: REGISTRY });
+    const heading = await screen.findByRole('heading', { name: 'Heading A' });
+    screen.getByRole('button', { name: 'Before' }).focus();
+    await act(() => router.navigate('/a?sort=name'));
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+  });
+
   it('focusHeadingWhenReady waits for a heading rendered later, then stops', async () => {
     const main = document.createElement('main');
     document.body.append(main);

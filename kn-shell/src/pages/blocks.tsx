@@ -46,6 +46,8 @@ export function RecordListPage(props: PageProps): ReactNode {
         rowActions={rowActions(props.rowActions)}
         defaultSort={text(props.defaultSort) ?? undefined}
         fixedFilters={fixed}
+        views={props.views === true}
+        view={text(props.view) ?? undefined}
       />
     </RecordPageProvider>
   );

@@ -23,9 +23,12 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
  * bundle splits it from `ViewPage`, which moves code between chunks; the builder itself is setup code.
  * Spec p2/23 raised it to 819,343 plus 4%: the theme provider (the manifest's theme, the user's
  * mode and density from `/api/me/settings`, and their writes), the first-paint cache read in
- * `main.tsx`, and the user menu's mode and density choices and the brand logo.
+ * `main.tsx`, and the user menu's mode and density choices and the brand logo. Spec p2/28 raised it
+ * to 866,693 plus 4%: `kn.record-list` 1.4.0's saved views and list modes from `@kn/blocks` (the
+ * view selector, the filter builder, the column chooser, the mode picker and the board, calendar
+ * and gallery renderers), which the `kn.record-list` page's chunk carries.
  */
-export const END_USER_JS_BUDGET = 852_117;
+export const END_USER_JS_BUDGET = 901_361;
 
 /**
  * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a

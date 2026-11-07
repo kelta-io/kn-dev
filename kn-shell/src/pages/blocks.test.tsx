@@ -84,6 +84,38 @@ describe('RecordListPage', () => {
     expect(screen.queryByTestId('filter-category')).not.toBeInTheDocument();
   });
 
+  it("hands the row's views and view to the list (spec p2/28)", async () => {
+    const definition = () =>
+      jsonApi(200, {
+        data: {
+          type: 'collection-definitions',
+          id: 'events',
+          attributes: SCHEMA,
+          relationships: { collection: { data: { type: 'collections', id: 'c-events' } } },
+          links: { self: `/${SLUG}/api/collection-definitions/events` },
+        },
+      });
+    const { requests } = renderShell('/x', {
+      api: {
+        ...API,
+        'GET /api/collection-definitions/events': definition,
+        'GET /api/list-views': () => list([], '/api/list-views'),
+        'GET /api/me/list-views': () => list([], '/api/me/list-views'),
+      },
+      rows: [row('x.all', '/x', { views: true, view: 'Mine' })],
+    });
+    await waitFor(() => expect(requests.some((request) => request.path === '/api/me/list-views')).toBe(true));
+    expect(requests.some((request) => request.path === '/api/list-views')).toBe(true);
+    // The pinned view is not among the (empty) lists: the list says so instead of guessing.
+    expect(await screen.findByTestId('view-unavailable')).toBeVisible();
+  });
+
+  it('keeps the plain list without views: no saved view is read', async () => {
+    const { requests } = renderShell('/x', { api: API, rows: [row('x.all', '/x', { views: 'yes' })] });
+    await screen.findByTestId('data-table');
+    expect(requests.some((request) => request.path.endsWith('/list-views'))).toBe(false);
+  });
+
   it('keeps the h1 of a row without a title param: the collection, not the row', async () => {
     renderShell('/x', { api: API, rows: [row('x.all', '/x', {})] });
     expect(await screen.findByRole('heading', { level: 1, name: 'Events' })).toBeVisible();
