@@ -1,12 +1,15 @@
-// The binding editor (spec p2/35 R6): `$route`, `$state`, `$source` with its path, `$formula` with
-// named inputs. A literal is the form's own control. The draft holds whatever is typed, and the
+// The binding editor (spec p2/35 R6, amended by p2/41 X16): `$route`, `$state`, `$source` with its
+// path, `$message` with its key and values, `$formula` with named inputs. A literal is the form's own control. The draft holds whatever is typed, and the
 // server's diagnostics say what is wrong with it: this editor checks nothing.
-import { Field, Input, NativeSelect, Textarea, useT } from '@kn/ui';
-import { type ReactNode, useId } from 'react';
+import { Button, Field, Input, NativeSelect, Textarea, useT } from '@kn/ui';
+import { type ReactNode, useId, useState } from 'react';
 import { useBuilder } from './context.tsx';
 
-export const BINDING_KINDS = ['$route', '$state', '$source', '$formula'] as const;
+export const BINDING_KINDS = ['$route', '$state', '$source', '$message', '$formula'] as const;
 export type BindingKind = (typeof BINDING_KINDS)[number];
+
+/** What a `$message` value may be: a binding, never a formula (spec p2/41 → Copy). */
+const VALUE_KINDS: readonly BindingKind[] = ['$route', '$state', '$source'];
 
 type Binding = Readonly<Record<string, unknown>>;
 
@@ -15,6 +18,10 @@ export const isBinding = (value: unknown): value is Binding =>
   value !== null &&
   !Array.isArray(value) &&
   BINDING_KINDS.some((kind) => Object.hasOwn(value, kind));
+
+/** A `$message` binding: its text is a `ui-messages` row, edited in place by the inspector. */
+export const isMessage = (value: unknown): value is Binding & { readonly $message: string } =>
+  isBinding(value) && typeof value.$message === 'string';
 
 const kindOf = (binding: Binding): BindingKind =>
   BINDING_KINDS.find((kind) => Object.hasOwn(binding, kind)) ?? '$route';
@@ -31,12 +38,90 @@ export function emptyBinding(kind: BindingKind): Binding {
 const parsePath = (text: string): readonly (string | number)[] =>
   text === '' ? [] : text.split('.').map((part) => (/^[0-9]+$/.test(part) ? Number(part) : part));
 
+/** A `$message` binding's key, picked from the author's catalog or typed, and its named values. */
+function MessageBinding({ value, onChange }: { readonly value: Binding; readonly onChange: (value: Binding) => void }) {
+  const t = useT();
+  const id = useId();
+  const keys = useBuilder((current) => current.messages?.messages);
+  const [name, setName] = useState('');
+  const values: Readonly<Record<string, Binding>> =
+    typeof value.values === 'object' && value.values !== null && !Array.isArray(value.values)
+      ? (value.values as Readonly<Record<string, Binding>>)
+      : {};
+  const entries = Object.entries(values);
+  const setValues = (next: Readonly<Record<string, Binding>>) => {
+    const { values: _old, ...rest } = value;
+    onChange(Object.keys(next).length === 0 ? rest : { ...rest, values: next });
+  };
+  return (
+    <>
+      <Field id={`${id}-key`} label={t('core.builder.messageKey')}>
+        {(aria) => (
+          <Input
+            {...aria}
+            list={`${id}-keys`}
+            value={String(value.$message ?? '')}
+            onChange={(event) => onChange({ ...value, $message: event.target.value })}
+          />
+        )}
+      </Field>
+      <datalist id={`${id}-keys`}>
+        {Object.keys(keys ?? {}).map((key) => (
+          <option key={key} value={key} />
+        ))}
+      </datalist>
+      <fieldset className="grid gap-2">
+        <legend className="text-xs text-muted-foreground">{t('core.builder.messageValues')}</legend>
+        {entries.map(([entry, binding]) => (
+          <div key={entry} className="grid gap-1">
+            <span className="text-sm">{entry}</span>
+            <BindingEditor
+              kinds={VALUE_KINDS}
+              value={binding}
+              onChange={(next) => setValues({ ...values, [entry]: next })}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                const { [entry]: _removed, ...rest } = values;
+                setValues(rest);
+              }}
+            >
+              {t('core.builder.valueRemove', { name: entry })}
+            </Button>
+          </div>
+        ))}
+        <div className="flex items-end gap-1">
+          <Field id={`${id}-value`} label={t('core.builder.valueName')} className="flex-1">
+            {(aria) => <Input {...aria} value={name} onChange={(event) => setName(event.target.value)} />}
+          </Field>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={name === '' || Object.hasOwn(values, name)}
+            onClick={() => {
+              setValues({ ...values, [name]: emptyBinding('$state') });
+              setName('');
+            }}
+          >
+            {t('core.builder.valueAdd')}
+          </Button>
+        </div>
+      </fieldset>
+    </>
+  );
+}
+
 export function BindingEditor({
   value,
   onChange,
+  kinds = BINDING_KINDS,
 }: {
   readonly value: Binding;
   readonly onChange: (value: Binding) => void;
+  /** The kinds offered; a `$message` value offers no formula. */
+  readonly kinds?: readonly BindingKind[];
 }): ReactNode {
   const t = useT();
   const id = useId();
@@ -52,7 +137,7 @@ export function BindingEditor({
             value={kind}
             onChange={(event) => onChange(emptyBinding(event.target.value as BindingKind))}
           >
-            {BINDING_KINDS.map((option) => (
+            {kinds.map((option) => (
               <option key={option} value={option}>
                 {option}
               </option>
@@ -118,6 +203,7 @@ export function BindingEditor({
           </Field>
         </>
       ) : null}
+      {kind === '$message' ? <MessageBinding value={value} onChange={onChange} /> : null}
       {kind === '$formula' ? (
         <Field id={`${id}-formula`} label={t('core.builder.formula')}>
           {(aria) => (

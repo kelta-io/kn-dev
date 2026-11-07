@@ -1,12 +1,13 @@
 // The inspector (spec p2/35 R5–R7): a form generated from the node's `propsSchema` by the shared
 // `JsonSchemaForm`, a binding toggle on `x-kn-bindable` props, `visible`, the descriptor's events
-// and the keyboard's moves.
+// and the keyboard's moves. A `$message` prop's text is edited in place (spec p2/41 → Copy): the
+// field changes the copy, never the binding, and the builder's save writes it.
 import { type FormField, type FormSchema, JsonSchemaForm } from '@kn/blocks';
 import type { ViewDefinition } from '@kn/sdk';
 import { Button, Field, Input, NativeSelect, useT } from '@kn/ui';
 import { type ReactNode, useId } from 'react';
 import { ActionEditor } from './Actions.tsx';
-import { BindingEditor, emptyBinding, isBinding } from './Binding.tsx';
+import { BindingEditor, emptyBinding, isBinding, isMessage } from './Binding.tsx';
 import { intoPlace } from './Canvas.tsx';
 import { useBuilder, useBuilderStore } from './context.tsx';
 import { descriptorOf } from './edits.ts';
@@ -60,6 +61,37 @@ function Moves({ id }: { readonly id: string }): ReactNode {
   );
 }
 
+/** The text of a `$message` binding, in the author's locale, under the prop's own label. */
+function MessageCopy({ messageKey, label }: { readonly messageKey: string; readonly label: string }): ReactNode {
+  const t = useT();
+  const id = useId();
+  const store = useBuilderStore();
+  const locale = useBuilder((state) => state.messages?.locale);
+  const text = useBuilder((state) => store.copyText(messageKey, state));
+  const refused = useBuilder((state) => Object.hasOwn(state.copyErrors, messageKey));
+  const detail = useBuilder((state) => state.copyErrors[messageKey] ?? null);
+  if (locale === undefined || messageKey === '') {
+    return null;
+  }
+  return (
+    <Field
+      id={id}
+      label={label}
+      description={t('core.builder.copyNote', { key: messageKey, locale })}
+      error={refused ? (detail ?? t('core.builder.copyRefused')) : undefined}
+    >
+      {(aria) => (
+        <Input
+          {...aria}
+          data-testid={`builder-copy-${messageKey}`}
+          value={text ?? ''}
+          onChange={(event) => store.setCopy(messageKey, event.target.value)}
+        />
+      )}
+    </Field>
+  );
+}
+
 function BindableField({ field }: { readonly field: FormField }): ReactNode {
   const t = useT();
   const bound = isBinding(field.value);
@@ -68,6 +100,7 @@ function BindableField({ field }: { readonly field: FormField }): ReactNode {
   }
   return (
     <div className="grid gap-1">
+      {isMessage(field.value) ? <MessageCopy messageKey={field.value.$message} label={field.label} /> : null}
       {bound ? (
         <BindingEditor value={field.value as Readonly<Record<string, unknown>>} onChange={field.onChange} />
       ) : (
@@ -241,6 +274,7 @@ function TextValue({ node }: { readonly node: Extract<BuilderNode, { kind: 'text
   const bound = isBinding(node.value);
   return (
     <div className="grid gap-1">
+      {isMessage(node.value) ? <MessageCopy messageKey={node.value.$message} label={t('core.builder.text')} /> : null}
       {bound ? (
         <BindingEditor value={node.value as Readonly<Record<string, unknown>>} onChange={set} />
       ) : (

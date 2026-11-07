@@ -4,10 +4,32 @@
 import { type AdmittedView, readView, type ViewPreview, ViewRuntime } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import { useRouteTable, useWorkspace } from '@kn/shell-api';
-import { cn, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
+import { cn, createTranslate, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { useBuilder } from './context.tsx';
+import type { MessageCatalog } from './store.ts';
+
+type MessageOf = (key: string, values: Readonly<Record<string, unknown>>) => string | undefined;
+
+/** `$message` text for the runtime: the catalog with the author's unsaved copy over it. */
+function messageOf(catalog: MessageCatalog | null, copy: Readonly<Record<string, string>>): MessageOf {
+  const messages = { ...catalog?.messages };
+  for (const [key, text] of Object.entries(copy)) {
+    const old = messages[key];
+    messages[key] = typeof old === 'object' ? { ...old, other: text } : text;
+  }
+  const translate = createTranslate(messages, catalog?.locale ?? 'en');
+  return (key, values) =>
+    Object.hasOwn(messages, key)
+      ? translate(
+          key,
+          Object.fromEntries(
+            Object.entries(values).map(([name, value]) => [name, typeof value === 'number' ? value : String(value)]),
+          ),
+        )
+      : undefined;
+}
 
 const WIDTHS = { phone: 'max-w-sm', tablet: 'max-w-3xl', desktop: 'max-w-none' } as const;
 type Width = keyof typeof WIDTHS;
@@ -26,6 +48,9 @@ export function Preview(): ReactNode {
   const [width, setWidth] = useState<Width>('desktop');
   const definition = useBuilder((state) => state.history.present);
   const row = useBuilder((state) => state.row);
+  const catalog = useBuilder((state) => state.messages);
+  const copy = useBuilder((state) => state.copy);
+  const message = useMemo(() => messageOf(catalog, copy), [catalog, copy]);
   // The tenant's effective limits come with a render; the builder's own view has one.
   const own = (table.current?.target as { readonly ref?: string } | null)?.ref ?? '';
   const limits = useQuery({
@@ -77,6 +102,7 @@ export function Preview(): ReactNode {
           principalKey={`preview:${workspace.slug}`}
           setupRoute={row.area === 'setup'}
           preview={preview}
+          message={message}
         />
       </div>
     </section>

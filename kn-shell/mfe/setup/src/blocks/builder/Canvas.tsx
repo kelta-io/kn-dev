@@ -20,7 +20,7 @@ import {
   walk,
 } from './model.ts';
 import { Preview } from './Preview.tsx';
-import type { BuilderStore, Descriptor } from './store.ts';
+import { type BuilderStore, copyText, type Descriptor } from './store.ts';
 import { UpgradeButton } from './Upgrade.tsx';
 
 const REGISTRY = createViewRegistry();
@@ -31,13 +31,29 @@ const NO_FORM = {} as ViewComponentProps['form'];
 const isBinding = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && Object.keys(value).some((key) => key.startsWith('$'));
 
-/** A binding as the author sees it, since the canvas has no values. */
-function shown(value: unknown): unknown {
+type CopyOf = (key: string) => string | undefined;
+
+/**
+ * A binding as the author sees it, since the canvas has no values. A `$message` shows its copy,
+ * the author's unsaved edit included, with its placeholders as written; a missing key shows the
+ * key, visibly, as the runtime does (spec p2/41 → Copy).
+ */
+function shown(value: unknown, copyOf: CopyOf): unknown {
   if (!isBinding(value)) {
     return value;
   }
+  if (typeof value.$message === 'string') {
+    return copyOf(value.$message) ?? value.$message;
+  }
   const [kind] = Object.keys(value);
   return `{${kind}: ${String(value[kind ?? ''])}}`;
+}
+
+/** The copy the canvas shows; it repaints only when the catalog or an edit changes. */
+function useCopyOf(): CopyOf {
+  const messages = useBuilder((state) => state.messages);
+  const copy = useBuilder((state) => state.copy);
+  return useCallback((key: string) => copyText({ messages, copy }, key), [messages, copy]);
 }
 
 /** Whether a node renders as the runtime does: layout only, no table part, no read. */
@@ -123,6 +139,7 @@ class Boundary extends Component<{ readonly fallback: ReactNode; readonly childr
 
 function NodeBody({ node, descriptor }: { readonly node: ComponentNode; readonly descriptor: Descriptor }): ReactNode {
   const entry = REGISTRY.get(node.type);
+  const copyOf = useCopyOf();
   const slots = Slots({ node, descriptor });
   const named = (
     <div className="grid gap-1">
@@ -133,7 +150,7 @@ function NodeBody({ node, descriptor }: { readonly node: ComponentNode; readonly
   if (!live(entry, descriptor)) {
     return named;
   }
-  const props = Object.fromEntries(Object.entries(node.props).map(([name, value]) => [name, shown(value)]));
+  const props = Object.fromEntries(Object.entries(node.props).map(([name, value]) => [name, shown(value, copyOf)]));
   return (
     <Boundary fallback={named}>
       <entry.Component
@@ -225,6 +242,7 @@ const CanvasNode = memo(function CanvasNode({ node }: { readonly node: BuilderNo
     },
     [store, node.id, t],
   );
+  const copyOf = useCopyOf();
   const hidden = node.visible === false;
   const major = node.kind === 'component' ? node.componentVersion.split('.')[0] : undefined;
   const known = descriptor !== undefined && descriptor.version.split('.')[0] === major;
@@ -256,7 +274,7 @@ const CanvasNode = memo(function CanvasNode({ node }: { readonly node: BuilderNo
     >
       {invalid ? <Badge tone="danger">{t('core.builder.hasError')}</Badge> : null}
       {node.kind === 'text' ? (
-        <span>{String(shown(node.value))}</span>
+        <span>{String(shown(node.value, copyOf))}</span>
       ) : known ? (
         <NodeBody node={node} descriptor={descriptor} />
       ) : (

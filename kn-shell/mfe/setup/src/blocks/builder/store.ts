@@ -2,7 +2,7 @@
 // what a selection changes: each node subscribes to its own slice. The server is the only
 // validator (R9): every edit asks it, and only the newest answer counts.
 import type { ViewUpgradePreview } from '@kn/blocks/view-runtime';
-import { type ApiClient, classifyError, type ViewDefinition } from '@kn/sdk';
+import { type ApiClient, classifyError, isApiError, records, type ViewDefinition } from '@kn/sdk';
 import { commit, type EditHistory, redo, startHistory, undo } from './model.ts';
 
 /** A catalog entry, as `GET /api/components` serves it (spec p2/35 C2). */
@@ -41,6 +41,25 @@ export interface ViewRow extends PageFields {
   readonly etag: string | null;
 }
 
+/** A message's text: a string, or a plural map with `other` (spec p2/41 → Copy). */
+export type MessageText = string | (Readonly<Record<string, string>> & { readonly other: string });
+
+/** `GET /api/ui/messages`: the author's catalog, in the locale core chose. */
+export interface MessageCatalog {
+  readonly locale: string;
+  readonly messages: Readonly<Record<string, MessageText>>;
+}
+
+/** The text an author edits: a plural map's `other` form. */
+export const plainText = (text: MessageText | undefined): string | undefined =>
+  text === undefined ? undefined : typeof text === 'string' ? text : text.other;
+
+/** The text a `$message` key shows now: the author's unsaved edit, else the catalog's. */
+export const copyText = (
+  state: { readonly messages: MessageCatalog | null; readonly copy: Readonly<Record<string, string>> },
+  key: string,
+): string | undefined => state.copy[key] ?? plainText(state.messages?.messages[key]);
+
 export type Check = 'checking' | 'checked' | 'failed';
 export type Panel = 'page' | 'history' | null;
 
@@ -64,6 +83,12 @@ export interface BuilderState {
   readonly announcement: string;
   /** The message key of the last refused write, for a toast. */
   readonly refusal: string | null;
+  /** The author's message catalog; null when it could not be read, and copy is then not editable. */
+  readonly messages: MessageCatalog | null;
+  /** Copy edited in place, by message key, written on the next save. */
+  readonly copy: Readonly<Record<string, string>>;
+  /** A refused copy write, by message key: the server's detail, or null for the generic text. */
+  readonly copyErrors: Readonly<Record<string, string | null>>;
 }
 
 export const VALIDATION_DEBOUNCE_MS = 400;
@@ -102,6 +127,15 @@ function rowOf(resource: Resource, etag: string | null): ViewRow {
   };
 }
 
+/** A refusal's text for the copy field: the error pointing at `text`, else the first one. */
+function refusalDetail(error: unknown): string | null {
+  if (!isApiError(error)) {
+    return null;
+  }
+  const item = error.errors.find((entry) => entry.source?.pointer === '/data/attributes/text') ?? error.errors[0];
+  return item?.detail ?? item?.title ?? null;
+}
+
 const samePage = (a: PageFields, b: PageFields): boolean =>
   a.displayName === b.displayName && a.description === b.description && a.requiredPermission === b.requiredPermission;
 
@@ -123,6 +157,9 @@ export class BuilderStore {
     upgrade: null,
     announcement: '',
     refusal: null,
+    messages: null,
+    copy: {},
+    copyErrors: {},
   };
   private readonly listeners = new Set<() => void>();
   private timer: unknown;
@@ -158,7 +195,8 @@ export class BuilderStore {
     const { row } = state;
     return (
       row !== null &&
-      (!samePage(state.page, row) ||
+      (Object.keys(state.copy).length > 0 ||
+        !samePage(state.page, row) ||
         (state.history.present !== row.definition &&
           JSON.stringify(state.history.present) !== JSON.stringify(row.definition)))
     );
@@ -171,12 +209,18 @@ export class BuilderStore {
 
   async load(): Promise<void> {
     try {
-      const [row, catalog] = await Promise.all([this.readRow(), this.readCatalog()]);
+      // The message catalog is not needed to edit structure: without it, a `$message` prop shows
+      // its key and its copy is not editable.
+      const [row, catalog, messages] = await Promise.all([
+        this.readRow(),
+        this.readCatalog(),
+        this.readMessages().catch(() => null),
+      ]);
       if (row === null) {
         this.set({ phase: 'missing' });
         return;
       }
-      this.set({ phase: 'ready', catalog });
+      this.set({ phase: 'ready', catalog, messages });
       this.open(row);
     } catch {
       this.set({ phase: 'failed' });
@@ -190,8 +234,22 @@ export class BuilderStore {
       history: startHistory(row.definition),
       selected: null,
       conflict: false,
+      copy: {},
+      copyErrors: {},
     });
     this.validate();
+  }
+
+  private async readMessages(): Promise<MessageCatalog> {
+    const reply = await this.api.get<{
+      readonly data: { readonly id: string; readonly attributes: { readonly messages?: unknown } };
+    }>('/api/ui/messages');
+    const { id, attributes } = reply.data.data;
+    const messages = attributes.messages;
+    return {
+      locale: id,
+      messages: typeof messages === 'object' && messages !== null ? (messages as MessageCatalog['messages']) : {},
+    };
   }
 
   private async readRow(): Promise<ViewRow | null> {
@@ -274,6 +332,16 @@ export class BuilderStore {
     this.set({ previewing });
   }
 
+  copyText(key: string, state: BuilderState = this.value): string | undefined {
+    return copyText(state, key);
+  }
+
+  /** Edits a message's text in place; the binding is untouched, and the next save writes it. */
+  setCopy(key: string, text: string): void {
+    const { [key]: _old, ...errors } = this.value.copyErrors;
+    this.set({ copy: { ...this.value.copy, [key]: text }, copyErrors: errors, published: false });
+  }
+
   clearRefusal(): void {
     this.set({ refusal: null });
   }
@@ -315,6 +383,13 @@ export class BuilderStore {
     }
     const definition = this.definition;
     this.set({ saving: true, refusal: null });
+    // Copy first, then the view. A view never goes live naming copy that is not written yet, and a
+    // refused copy write stops the save before the view's PATCH, so the author fixes one field and
+    // saves again. A copy write that succeeded stays written: each message is its own row.
+    if (!(await this.saveCopy(row.area))) {
+      this.set({ saving: false });
+      return;
+    }
     try {
       const reply = await this.api.patch<{ readonly data: Resource }>(
         `/api/ui-views/${row.id}`,
@@ -336,6 +411,46 @@ export class BuilderStore {
       const stale = classifyError(error) === 'stale-write';
       this.set({ saving: false, conflict: stale, refusal: stale ? null : 'core.builder.saveRefused' });
     }
+  }
+
+  /**
+   * Writes each edited message as the `ui-messages` row of the author's locale: a `PATCH` of the
+   * row when the key has one in that locale, else a new locale variant in the view's area.
+   * Answers whether every write succeeded.
+   */
+  private async saveCopy(area: ViewRow['area']): Promise<boolean> {
+    const { messages, copy } = this.value;
+    const edits = Object.entries(copy);
+    if (edits.length === 0) {
+      return true;
+    }
+    if (messages === null) {
+      return false;
+    }
+    const rows = records(this.api, 'ui-messages');
+    let ok = true;
+    for (const [key, text] of edits) {
+      try {
+        const found = await rows.list({ filter: { key: { eq: key }, locale: { eq: messages.locale } } });
+        const [existing] = found.data;
+        const base = (existing?.attributes.text as MessageText | undefined) ?? messages.messages[key];
+        const value = typeof base === 'object' && base !== null ? { ...base, other: text } : text;
+        if (existing === undefined) {
+          await rows.create({ attributes: { key, locale: messages.locale, area, text: value } });
+        } else {
+          await rows.update(existing.id, { attributes: { text: value } });
+        }
+        const { [key]: _written, ...rest } = this.value.copy;
+        this.set({
+          copy: rest,
+          messages: { ...messages, messages: { ...this.value.messages?.messages, [key]: value } },
+        });
+      } catch (error) {
+        ok = false;
+        this.set({ copyErrors: { ...this.value.copyErrors, [key]: refusalDetail(error) } });
+      }
+    }
+    return ok;
   }
 
   /** Drops the draft for the stored view (R12, R17). */
