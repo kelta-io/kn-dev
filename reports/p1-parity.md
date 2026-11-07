@@ -137,10 +137,8 @@ A row is green when gate cases map to it and every one passed in each run, red w
 - `edge.jwt-auth`:
   - personal access tokens (this slice specifies the edge's PAT path; core's store, minting and internal routes come with the PAT slice) — Phase 2 (spec p1/10 Q1)
 - `shell.setup-hub`:
-  - menus and menu groups — Phase 2 (spec p1/11 §4)
   - the filter tab's case (it needs a second setup group; Phase 1 seeds only `core`) — Phase 2 (spec p1/12 Q1)
 - `shell.end-user-shell`:
-  - favorites on the home page (they need a per-user collection) — Phase 2 (spec p1/11 §4)
   - tenant branding, per-tenant colors and logo (`ui-themes`) — Phase 2 (spec p1/11 Q3)
 
 ## 4. Deliberate changes a client sees
