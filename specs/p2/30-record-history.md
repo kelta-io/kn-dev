@@ -426,14 +426,14 @@ Black-box cases are drafts, tagged by `forSlice('p2/30')`; no run is claimed.
 | C4 | `history_it::failed_version_rolls_back_the_record`; `::rollback_leaves_no_version_and_no_event` | kn-core integration |
 | C14 | `::record_write_touches_no_control_table`, joining p8/01's `record_write_changes_no_control_row`; `::no_statement_joins_public` | kn-core integration |
 | R9 | `::cascade_versions_each_record` | kn-core integration |
-| R8 | `::collection_delete_removes_its_versions` | kn-core integration |
+| R8 | `::collection_delete_removes_its_versions`; `::a_write_racing_a_collection_delete_leaves_no_version` | kn-core integration |
 | C8 | `::encrypted_value_is_never_stored`, sentinel search of the row; `::an_encrypted_field_is_listed_only_when_supplied`; `::delete_snapshot_has_no_plaintext` | kn-core integration |
 | Write | `::a_stale_definition_writes_after_retry`; `::cascade_rows_have_distinct_times`; `::a_rollup_stays_out_of_snapshots_and_diff`; `::a_field_delete_removes_its_keys_and_companions`, with tracking off too; `::a_write_racing_a_field_delete_leaves_no_key` | kn-core integration |
 | C10, C15 | `::hidden_time_orders_by_record`; `::hidden_created_at_drops_updated_at_from_version_1` | kn-core integration |
 | Read | `::unknown_inactive_or_ambiguous_keys_are_dropped`; `::companion_follows_its_parent`; `::diff_is_computed_after_projection`; `::narrowed_miss_queries_no_versions` | unit, kn-core integration |
 | C11 | `activity-sources` row validation: absolute path, `..`, `%`, `?`, other placeholder, non-`/api/` refused | unit |
 | C11, C7, C12 | block tests: merge order, low-water mark across pages, an entry with no time, "Not recorded" for an absent key (R19), `versions` skipped with tracking off, mail fetched only after the record read and shown when allowed (R24), `403` silent, `500` notice, refetch on invalidation | kn-sdk-web |
-| Phase 7 | converter: names to keys, protected values dropped, unknown names dropped, a field deleted and recreated, a rename onto a freed name, a swap, a lost audit row, a currency code | kn-migrate-from-kelta, Phase 7 |
+| Phase 7 | converter: names to keys, protected values dropped, unknown names dropped, a field deleted and recreated, a rename onto a freed name, a swap, a name two fields hold at one time (overlapping intervals), a lost audit row, a currency code | kn-migrate-from-kelta, Phase 7 |
 
 ## 7. Contracts touched
 
@@ -444,8 +444,8 @@ kn-protocol first:
   `_history/{version}`, `_diff` gain paging and data-collection answers, and
   `GET /api/{collection}/_history` joins them, each with `x-kn-caller: member`.
 - `schemas/config/types/activity-sources.v1`: the new type (read-only, package-written).
-- `field-types` catalog schema and rows: `platformDerived`, true on computed types and on 27's `ROLLUP`
-  entry when it lands.
+- `field-types` catalog schema and rows: `platformDerived`, true on computed types and on 27's `ROLLUP_SUMMARY`,
+  `ROLLUP_SUMMARY_DATE` and `ROLLUP_SUMMARY_DATETIME` entries when they land.
 - `collection-schema.v1`: `trackHistory`. `collections.v1`: its description names the behavior.
 
 No new event: a history row needs none, and record events are unchanged. No new setting.
@@ -460,7 +460,8 @@ sources. Staging needs no new check.
 
 Build order: 30 after 21 and 24, which C8's tests and A1 need. A field delete's version `UPDATE` runs
 under the tenant transaction's 30 s `statement_timeout`, holding the table lock, so on a very large
-collection it fails closed; retention (Phase 3) bounds that. Follow-ups for other specs: 21 C7's
+collection it fails closed; retention (Phase 3) bounds that. Follow-ups for other specs: 27's three `ROLLUP_SUMMARY*` catalog entries set `platformDerived`
+true (§ 7); 21 C7's
 list of where old plaintext stays gains that history is cleared by the field delete; 24 owns the
 live `GET` ETag, base64 of `updatedAt` (`records.rs:923`), which shows that value when `updatedAt` is
 hidden. Snapshots have no growth bound until Phase 3's retention; at production's 1.5 KB average that
