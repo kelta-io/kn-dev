@@ -62,6 +62,13 @@ describe('catalog', () => {
     ]);
   });
 
+  it('a block expose needs the view placement and marks its entry as setup code', () => {
+    const exposes = { 'core.block': { kind: 'block' } };
+    const catalog = merge([{ name: 'test', descriptors: [descriptor('core.block', ['route'])] }], [], exposes);
+    assert.equal(catalog.records[0].bundle, 'setup');
+    assert.deepEqual(placementProblems(catalog, [], exposes), ["S1: core.block's descriptor lacks the placement view"]);
+  });
+
   it('S1: a key in two sources fails', () => {
     const problems = [];
     merge(

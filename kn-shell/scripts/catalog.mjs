@@ -21,7 +21,7 @@ const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
 export const CATALOG_FILE = join(root, 'catalog', 'components.json');
 /** The placement a bundle's expose kind needs (S1). */
-export const PLACEMENT_OF_KIND = { page: 'route', action: 'record-action' };
+export const PLACEMENT_OF_KIND = { page: 'route', action: 'record-action', block: 'view' };
 
 const KEY = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
@@ -75,7 +75,7 @@ export function sources() {
 }
 
 /** Merges `sources` into the record file; `problems` gets a key in two sources. */
-export function merge(list, problems = []) {
+export function merge(list, problems = [], exposes = readJson(join(root, 'mfe/setup/exposes.json'))) {
   const seen = new Map();
   for (const source of list) {
     for (const descriptor of source.descriptors) {
@@ -89,7 +89,14 @@ export function merge(list, problems = []) {
   }
   const records = list
     .flatMap((source) => source.descriptors)
-    .map((descriptor) => ({ codeExport: null, description: null, icon: null, ...descriptor }))
+    .map((descriptor) => ({
+      codeExport: null,
+      description: null,
+      icon: null,
+      ...descriptor,
+      // `bundle` is generated, never written in a descriptor (component.v1).
+      ...(exposes[descriptor.key]?.kind === 'block' ? { bundle: 'setup' } : {}),
+    }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return { collection: 'components', records };
 }

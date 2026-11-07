@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { type Plugin, parseAst } from 'vite';
 import { caretRange, installedVersion, packageOf, SHARED_SPECIFIERS, sri } from './shared.ts';
 
-export type ExposeKind = 'page' | 'chrome' | 'action';
+export type ExposeKind = 'page' | 'chrome' | 'action' | 'block';
 
 export interface ExposeSpec {
   readonly kind: ExposeKind;
