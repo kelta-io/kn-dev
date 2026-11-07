@@ -1,5 +1,6 @@
 ---
 source: crates/core-metadata/src/schema/tests.rs
+assertion_line: 63
 expression: to_canonical_pretty(schema)
 ---
 {

@@ -2,6 +2,7 @@
 //! sets the owner, which is never in a request or a response. Another user's id answers
 //! `404 NOT_FOUND`. A signed-in caller needs no other permission: portal users and PATs count, as
 //! on `/api/me/tokens`. A later personal type adds its routes here, over the same handlers.
+//! `setting-values` is the exception: `core_settings::own` adds the definition's checks.
 
 use axum::body::Bytes;
 use axum::extract::{FromRef, Path, State};

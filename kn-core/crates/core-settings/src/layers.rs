@@ -1,6 +1,7 @@
 //! Core's layer source (spec p1/04 → Cache and invalidation contract): the registry from the
-//! platform tables in one `PlatformTx("settings.registry")`, a tenant's layer from
-//! `setting_value` and its `tenant` row in that tenant's own `TenantTx`. Nothing else reads the
+//! platform tables in one `PlatformTx("settings.registry")`, a tenant's layer (its tenant and
+//! profile values; never a user value) from `setting_value` and its `tenant` row in that tenant's
+//! own `TenantTx`. Nothing else reads the
 //! settings tables.
 
 use std::sync::Arc;
@@ -184,21 +185,22 @@ pub async fn read_tenant(mut tx: TenantTx<'_>) -> Result<TenantLayer, SettingsEr
         .map_err(SettingsError::source)?;
     // No ORDER BY: the snapshot is a map, and sorting 1,000 keys by the database collation costs
     // most of the cold-load budget (spec p1/04 → Latency budget).
-    let rows: Vec<(String, String, String)> =
-        sqlx::query_as("SELECT scope, key, value::text FROM setting_value WHERE tenant_id = $1")
-            .bind(tx.tenant_predicate(TableTenancy::Tenant).value())
-            .fetch_all(tx.conn())
-            .await
-            .map_err(SettingsError::source)?;
+    let rows: Vec<(String, Option<Uuid>, String, String)> = sqlx::query_as(
+        "SELECT scope, profile_id, key, value::text FROM setting_value WHERE tenant_id = $1 AND user_id IS NULL",
+    )
+    .bind(tx.tenant_predicate(TableTenancy::Tenant).value())
+    .fetch_all(tx.conn())
+    .await
+    .map_err(SettingsError::source)?;
     tx.commit().await.map_err(SettingsError::source)?;
     let mut values = Vec::with_capacity(rows.len());
-    for (scope, key, value) in rows {
+    for (scope, profile_id, key, value) in rows {
         let Some(scope) = Scope::parse(&scope) else {
             continue;
         };
         values.push(TenantValue {
             scope,
-            profile_id: None,
+            profile_id,
             key,
             value: json(&value)?,
         });

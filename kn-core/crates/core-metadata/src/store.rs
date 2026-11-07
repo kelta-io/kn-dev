@@ -707,6 +707,10 @@ pub async fn key_taken(
     ));
     push_where(&mut qb, tx, collection)?;
     for (field, value) in key {
+        if value.is_null() {
+            qb.push(format!(" AND t.{} IS NULL", quote(&field.column)));
+            continue;
+        }
         qb.push(format!(" AND t.{} = ", quote(&field.column)));
         push_value(&mut qb, field, value)?;
     }

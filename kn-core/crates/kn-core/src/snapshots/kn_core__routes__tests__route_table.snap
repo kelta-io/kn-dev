@@ -89,6 +89,11 @@ POST /{slug}/api/admin/tiers
 GET /{slug}/api/admin/tiers/{code}
 PATCH /{slug}/api/admin/tiers/{code}
 DELETE /{slug}/api/admin/tiers/{code}
+GET /{slug}/api/me/setting-values
+POST /{slug}/api/me/setting-values
+GET /{slug}/api/me/setting-values/{id}
+PATCH /{slug}/api/me/setting-values/{id}
+DELETE /{slug}/api/me/setting-values/{id}
 GET /{slug}/api/admin/tenants/{id}/settings
 GET /{slug}/api/admin/tenants/{id}/settings/{key}
 GET /{slug}/api/admin/tenants/{id}/setting-values

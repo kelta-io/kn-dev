@@ -8204,18 +8204,37 @@
       ]
     },
     {
-      "description": "A tenant's value of one setting (spec p1/04). Phase 1 holds tenant values only.",
+      "description": "A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.",
       "displayName": "Setting values",
       "fieldGrants": false,
       "fields": [
         {
-          "description": "Where the value applies. Phase 1: tenant.",
+          "description": "Where the value applies. `user` values are written only through `/api/me/setting-values`.",
           "enum": [
-            "tenant"
+            "tenant",
+            "profile",
+            "user"
           ],
           "name": "scope",
           "required": true,
           "type": "STRING"
+        },
+        {
+          "description": "The profile of a `profile` value; empty otherwise.",
+          "name": "profileId",
+          "reference": {
+            "collection": "profiles",
+            "onDelete": "cascade"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The user of a `user` value; empty otherwise. The server sets it.",
+          "name": "userId",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
         },
         {
           "description": "The setting key: a defined key whose allowedScopes holds scope.",
@@ -8242,13 +8261,17 @@
       ],
       "immutableFields": [
         "scope",
+        "profileId",
+        "userId",
         "key"
       ],
       "name": "setting-values",
       "naturalKey": [
         "scope",
+        "profileId",
         "key"
       ],
+      "personalField": "userId",
       "readPermission": [
         "VIEW_SETUP"
       ],
@@ -11445,7 +11468,9 @@
           "allowedScopes": [
             "platform",
             "tier",
-            "tenant"
+            "tenant",
+            "profile",
+            "user"
           ],
           "category": "query",
           "default": 20,
@@ -11457,7 +11482,8 @@
             "maximum": 1000,
             "minimum": 1,
             "type": "integer"
-          }
+          },
+          "userEditable": true
         },
         {
           "allowedScopes": [

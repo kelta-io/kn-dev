@@ -208,6 +208,7 @@ impl PrincipalSource for Authenticator {
                 principal: authz::Principal {
                     tenant: caller.tenant.scope(),
                     user_id: caller.principal.user_id,
+                    profile_id: caller.principal.profile_id,
                     permissions,
                     platform_admin: caller.principal.platform_admin,
                     portal: caller.principal.user_type == "PORTAL",
@@ -224,6 +225,7 @@ impl PrincipalSource for Authenticator {
             Ok(authz::Principal {
                 tenant: caller.tenant.scope(),
                 user_id: caller.principal.user_id,
+                profile_id: caller.principal.profile_id,
                 permissions,
                 platform_admin: caller.principal.platform_admin,
                 portal: caller.principal.user_type == "PORTAL",

@@ -1,17 +1,21 @@
 {
   "name": "setting-values",
   "displayName": "Setting values",
-  "description": "A tenant's value of one setting (spec p1/04). Phase 1 holds tenant values only.",
+  "description": "A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.",
   "table": "setting_value",
   "fieldGrants": false,
   "naturalKey": [
     "scope",
+    "profileId",
     "key"
   ],
   "immutableFields": [
     "scope",
+    "profileId",
+    "userId",
     "key"
   ],
+  "personalField": "userId",
   "readPermission": [
     "VIEW_SETUP"
   ],
@@ -24,9 +28,28 @@
       "type": "STRING",
       "required": true,
       "enum": [
-        "tenant"
+        "tenant",
+        "profile",
+        "user"
       ],
-      "description": "Where the value applies. Phase 1: tenant."
+      "description": "Where the value applies. `user` values are written only through `/api/me/setting-values`."
+    },
+    {
+      "name": "profileId",
+      "type": "LOOKUP",
+      "reference": {
+        "collection": "profiles",
+        "onDelete": "cascade"
+      },
+      "description": "The profile of a `profile` value; empty otherwise."
+    },
+    {
+      "name": "userId",
+      "type": "LOOKUP",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The user of a `user` value; empty otherwise. The server sets it."
     },
     {
       "name": "key",

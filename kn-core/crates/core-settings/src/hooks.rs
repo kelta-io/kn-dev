@@ -7,7 +7,8 @@
 //! - `users` defaults: a new user's `locale` and `timezone` come from `users.locale.default` and
 //!   `users.timezone.default`, effective for the user's tenant.
 //! - `setting-values` validator: the key exists, the scope is allowed, the value passes its
-//!   checks (write checks 2, 3 and 6; the route and slice p1/08 run check 4).
+//!   checks (write checks 2, 3 and 6; the route and slice p1/08 run check 4), and the row names
+//!   the owner its scope needs (spec p2/23).
 
 use std::sync::Arc;
 
@@ -24,6 +25,10 @@ use serde_json::{Map, Value, json};
 
 use crate::service::{self, SettingsFailure};
 
+/// The field of a value's profile.
+pub const PROFILE_FIELD: &str = "profileId";
+/// The field of a value's user: the collection's `personalField`.
+pub const USER_FIELD: &str = "userId";
 /// The `users` collection.
 pub const USERS: &str = "users";
 /// A new user's locale.
@@ -77,7 +82,7 @@ pub(crate) async fn view_for_tx(settings: &Settings, tx: &mut Tx<'_, '_>) -> Res
     let Some(tenant) = tenant_of(tx) else {
         return Ok(settings.platform());
     };
-    let query=sqlx::query_scalar::<_,String>("SELECT jsonb_build_object('tenantId',id,'edition',edition,'values',(SELECT COALESCE(jsonb_agg(jsonb_build_object('scope',scope,'key',key,'value',value)),'[]'::jsonb) FROM setting_value WHERE tenant_id=$1))::text FROM tenant WHERE id=$1").bind(tenant.as_uuid());
+    let query=sqlx::query_scalar::<_,String>("SELECT jsonb_build_object('tenantId',id,'edition',edition,'values',(SELECT COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('scope',scope,'profileId',profile_id,'key',key))||jsonb_build_object('value',value)),'[]'::jsonb) FROM setting_value WHERE tenant_id=$1 AND user_id IS NULL))::text FROM tenant WHERE id=$1").bind(tenant.as_uuid());
     let text = match tx {
         Tx::Tenant(t) => query.fetch_optional(t.conn()).await?,
         Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_optional(t.conn()).await?,
@@ -240,6 +245,12 @@ pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
         SettingsFailure::UnknownTier { key, code } => {
             vec![FieldError::new("tier", "enum", format!("{code} names no tier")).with_meta(meta(key))]
         }
+        SettingsFailure::UnknownProfile { key, id } => {
+            vec![FieldError::new(PROFILE_FIELD, "enum", format!("{id} names no profile")).with_meta(meta(key))]
+        }
+        SettingsFailure::Stored { key, .. } => {
+            vec![FieldError::new("key", "unique", format!("{key} already has a value")).with_meta(meta(key))]
+        }
         SettingsFailure::Invalid { key, violations } => violations
             .iter()
             .map(|v| FieldError::new(&format!("value{}", v.path), v.code, v.message.clone()).with_meta(meta(key)))
@@ -269,6 +280,21 @@ impl ValidatorHook for ValueValidator {
             let Some(scope) = Scope::parse(scope) else {
                 return Ok(Vec::new());
             };
+            let names = |field: &str| after.get(field).is_some_and(|v| !v.is_null());
+            if scope == Scope::User && !names(USER_FIELD) {
+                return Ok(vec![FieldError::new(
+                    "scope",
+                    "enum",
+                    "A user value is written through /api/me/setting-values",
+                )]);
+            }
+            if (scope == Scope::Profile) != names(PROFILE_FIELD) {
+                return Ok(vec![FieldError::new(
+                    PROFILE_FIELD,
+                    "required",
+                    "A profile value names its profile, and no other value names one",
+                )]);
+            }
             let view = view_for_tx(&self.0, tx).await?;
             let value = after.get("value").cloned().unwrap_or(Value::Null);
             let checked = service::definition(&view, key)
@@ -283,7 +309,11 @@ impl ValidatorHook for ValueValidator {
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         // An update checks the merged row; a check can read inherited and sibling values.
-        let mut reads = StoredRead::each(&Trigger::AnyUpdate, SETTING_VALUES, &["key", "scope", "value"]);
+        let mut reads = StoredRead::each(
+            &Trigger::AnyUpdate,
+            SETTING_VALUES,
+            &["key", "scope", "value", "profileId", "userId"],
+        );
         reads.push(StoredRead::new(Trigger::Field("value".into()), SETTING_VALUES, "value"));
         reads.push(StoredRead::new(Trigger::Field("value".into()), TENANTS, "edition"));
         reads.push(StoredRead::new(Trigger::AnyUpdate, TENANTS, "edition"));

@@ -1,7 +1,9 @@
 //! The settings write paths (spec p1/04 → Value contract, write check 7; C9):
 //!
-//! - **Tenant values** go through slice 03's write pipeline on `setting-values` in the caller's
-//!   `TenantTx`: the row, its version and its `ConfigChanged` commit together.
+//! - **Tenant and profile values** go through slice 03's write pipeline on `setting-values` in the
+//!   caller's `TenantTx`: the row, its version and its `ConfigChanged` commit together.
+//! - **User values** are personal rows (spec p2/22 P1–P8, p2/23 C4): the owner's pipeline, no
+//!   version and no event, and nothing caches them.
 //! - **Platform and tier values** are `setting_platform_value` rows written in one `PlatformTx`
 //!   with one platform `ConfigChanged` on `kn.config.setting-platform-values.changed` and no
 //!   version (Q24, Q25).
@@ -15,15 +17,19 @@ use std::sync::Arc;
 use core_events::{ConfigChange, ConfigChanged, ConfigDispatcher, emit_platform_config_changed};
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{Actor, Admissions, FieldError, Pipeline, Request, WriteError};
-use kn_db::{Db, ExportGuardMode, TenantScope};
+use kn_db::{Db, ExportGuardMode, TenantScope, TenantTx};
 use kn_nats::EventContext;
-use kn_outbox::{EventScope, OutboxReceipt};
+use kn_outbox::{EventScope, OutboxReceipt, PendingReceipt};
 use kn_settings::{Definition, SETTING_PLATFORM_VALUES, SETTING_VALUES, Scope, Settings, Tier, View};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::hooks::PROFILE_FIELD;
 use crate::schema::Violation;
 use crate::value::{self, Limits};
+
+/// The `profiles` collection.
+const PROFILES: &str = "profiles";
 
 /// The label of the platform/tier write transaction.
 pub const WRITE_TX: &str = "settings.write";
@@ -33,7 +39,7 @@ pub const WRITE_TX: &str = "settings.write";
 pub const READ_TX: &str = "settings.read-values";
 
 /// One stored value, as the `setting-values` resource API serves it (spec p2/40 → Settings):
-/// a tenant value is a `setting-values` record, a platform or tier value a
+/// a tenant or profile value is a `setting-values` record, a platform or tier value a
 /// `setting_platform_value` row; both ids are UUIDv7, so one id names one value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredValue {
@@ -41,10 +47,12 @@ pub struct StoredValue {
     pub id: Uuid,
     /// The setting key.
     pub key: String,
-    /// `tenant`, `tier` or `platform`.
+    /// `tenant`, `profile`, `tier`, `platform`, or `user` on the caller's own value.
     pub scope: Scope,
     /// The tier's code, exactly when `scope` is `tier`.
     pub tier: Option<String>,
+    /// The profile, exactly when `scope` is `profile`.
+    pub profile: Option<Uuid>,
     /// The stored value; JSON `null` is a value.
     pub value: Value,
     /// When it was first stored (RFC 3339).
@@ -56,9 +64,10 @@ pub struct StoredValue {
 impl StoredValue {
     /// Where a write of this value goes, for the caller's `tenant`.
     pub fn target(&self, tenant: &TenantScope) -> Target {
-        match (self.scope, &self.tier) {
-            (Scope::Tier, Some(code)) => Target::Tier(code.clone()),
-            (Scope::Platform, _) => Target::Platform,
+        match (self.scope, &self.tier, self.profile) {
+            (Scope::Tier, Some(code), _) => Target::Tier(code.clone()),
+            (Scope::Platform, _, _) => Target::Platform,
+            (Scope::Profile, _, Some(profile)) => Target::Profile(tenant.clone(), profile),
             _ => Target::Tenant(tenant.clone()),
         }
     }
@@ -69,6 +78,8 @@ impl StoredValue {
 pub enum Target {
     /// The tenant of the scope.
     Tenant(TenantScope),
+    /// A profile of the tenant of the scope.
+    Profile(TenantScope, Uuid),
     /// The tier with this code (any case; upper-cased before the lookup).
     Tier(String),
     /// The platform.
@@ -80,6 +91,7 @@ impl Target {
     pub fn scope(&self) -> Scope {
         match self {
             Target::Tenant(_) => Scope::Tenant,
+            Target::Profile(..) => Scope::Profile,
             Target::Tier(_) => Scope::Tier,
             Target::Platform => Scope::Platform,
         }
@@ -108,6 +120,22 @@ pub enum SettingsFailure {
         /// The code as given.
         code: String,
     },
+    /// The id names no profile of the tenant (write check 5).
+    #[error("{id} names no profile")]
+    UnknownProfile {
+        /// The key.
+        key: String,
+        /// The id as given.
+        id: Uuid,
+    },
+    /// The caller already holds a value of the key: `PATCH` it.
+    #[error("{key} already has a value")]
+    Stored {
+        /// The key.
+        key: String,
+        /// The stored value.
+        id: Uuid,
+    },
     /// The value fails its checks: every failing keyword.
     #[error("the value of {key} is invalid")]
     Invalid {
@@ -133,6 +161,7 @@ impl From<WriteError> for SettingsFailure {
         match error {
             WriteError::Validation(errors) => SettingsFailure::Refused(errors),
             WriteError::Forbidden(detail) => SettingsFailure::Forbidden(detail),
+            WriteError::NotFound => SettingsFailure::NotFound(String::new()),
             other => SettingsFailure::Unavailable(other.to_string()),
         }
     }
@@ -259,8 +288,19 @@ impl SettingsService {
             })
     }
 
-    /// Every value stored for `tenant`, its tiers and the platform, ordered by key, then scope
-    /// (tenant, tier, platform), then tier code.
+    /// Whether `id` names a profile of `tenant` (write check 5).
+    pub async fn profile_exists(&self, tenant: &TenantScope, id: Uuid) -> Result<bool, SettingsFailure> {
+        let profiles = self.inner.pipeline.registry().get(PROFILES);
+        let profiles =
+            profiles.ok_or_else(|| SettingsFailure::Unavailable(format!("{PROFILES} is not a collection")))?;
+        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let found = store::exists(&mut Tx::Tenant(&mut tx), profiles, id).await;
+        tx.rollback().await?;
+        Ok(found?)
+    }
+
+    /// Every value stored for `tenant`, its profiles, its tiers and the platform, ordered by key,
+    /// then scope (profile, tenant, tier, platform), then profile and tier code. No user value.
     pub async fn values(&self, tenant: &TenantScope) -> Result<Vec<StoredValue>, SettingsFailure> {
         let mut values = self.platform_values(None).await?;
         let collection = self.collection()?;
@@ -269,7 +309,12 @@ impl SettingsService {
         tx.rollback().await?;
         values.extend(records?.iter().filter_map(tenant_value));
         values.sort_by(|a, b| {
-            (a.key.as_str(), rank(a.scope), a.tier.as_deref()).cmp(&(b.key.as_str(), rank(b.scope), b.tier.as_deref()))
+            (a.key.as_str(), rank(a.scope), a.profile, a.tier.as_deref()).cmp(&(
+                b.key.as_str(),
+                rank(b.scope),
+                b.profile,
+                b.tier.as_deref(),
+            ))
         });
         Ok(values)
     }
@@ -292,7 +337,15 @@ impl SettingsService {
         match target {
             Target::Tenant(scope) => {
                 let mut tx = self.inner.db.begin_tenant(scope).await?;
-                let found = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key).await;
+                let found = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key, None).await;
+                tx.rollback().await?;
+                Ok(found?.as_ref().and_then(record_id))
+            }
+            Target::Profile(scope, profile) => {
+                let mut tx = self.inner.db.begin_tenant(scope).await?;
+                let found = self
+                    .find_tenant_value(&mut Tx::Tenant(&mut tx), key, Some(*profile))
+                    .await;
                 tx.rollback().await?;
                 Ok(found?.as_ref().and_then(record_id))
             }
@@ -346,6 +399,7 @@ impl SettingsService {
                     key,
                     scope,
                     tier,
+                    profile: None,
                     value: serde_json::from_str(&value).ok()?,
                     created_at,
                     updated_at,
@@ -364,7 +418,7 @@ impl SettingsService {
         value: Value,
     ) -> Result<(), SettingsFailure> {
         let view = match target {
-            Target::Tenant(scope) => self
+            Target::Tenant(scope) | Target::Profile(scope, _) => self
                 .inner
                 .settings
                 .tenant(scope.id())
@@ -380,7 +434,11 @@ impl SettingsService {
         };
         value_ok(&definition, &value, target.scope(), &view)?;
         let receipts = match target {
-            Target::Tenant(scope) => self.put_tenant(actor, request_id, scope, key, value).await?,
+            Target::Tenant(scope) => self.put_tenant(actor, request_id, scope, None, key, value).await?,
+            Target::Profile(scope, profile) => {
+                self.put_tenant(actor, request_id, scope, Some(*profile), key, value)
+                    .await?
+            }
             _ => {
                 self.put_platform(actor, request_id, target.scope(), tier.map(|t| t.id), key, Some(value))
                     .await?
@@ -402,7 +460,11 @@ impl SettingsService {
         let definition = definition(&view, key)?.clone();
         scope_allowed(&definition, target.scope())?;
         let receipts = match target {
-            Target::Tenant(scope) => self.delete_tenant(actor, request_id, scope, key).await?,
+            Target::Tenant(scope) => self.delete_tenant(actor, request_id, scope, None, key).await?,
+            Target::Profile(scope, profile) => {
+                self.delete_tenant(actor, request_id, scope, Some(*profile), key)
+                    .await?
+            }
             Target::Tier(code) => {
                 let tier = self.tier(key, code)?;
                 self.put_platform(actor, request_id, Scope::Tier, Some(tier.id), key, None)
@@ -426,12 +488,163 @@ impl SettingsService {
         }
     }
 
-    async fn find_tenant_value(&self, tx: &mut Tx<'_, '_>, key: &str) -> Result<Option<Record>, SettingsFailure> {
+    /// The tenant's value of `key`, or `profile`'s when given.
+    async fn find_tenant_value(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        key: &str,
+        profile: Option<Uuid>,
+    ) -> Result<Option<Record>, SettingsFailure> {
         let collection = self.collection()?;
         let rows = store::find_by(tx, collection, "key", &json!(key)).await?;
+        let scope = if profile.is_some() {
+            Scope::Profile
+        } else {
+            Scope::Tenant
+        };
         Ok(rows
             .into_iter()
-            .find(|r| r.get("scope").and_then(Value::as_str) == Some(Scope::Tenant.as_str())))
+            .find(|r| r.get("scope").and_then(Value::as_str) == Some(scope.as_str()) && profile_of(r) == profile))
+    }
+
+    /// `user`'s own values, by key (spec p2/23), read in one `TenantTx`.
+    pub async fn own_values(&self, tenant: &TenantScope, user: Uuid) -> Result<Vec<StoredValue>, SettingsFailure> {
+        let collection = self.collection()?;
+        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let records = store::list_owned(&mut Tx::Tenant(&mut tx), collection, user).await;
+        tx.rollback().await?;
+        let mut values: Vec<StoredValue> = records?.iter().filter_map(own_value).collect();
+        values.sort_by(|a, b| a.key.cmp(&b.key));
+        Ok(values)
+    }
+
+    /// Stores `user`'s first value of `key`; a value already stored is [`SettingsFailure::Stored`].
+    /// The caller ran write check 2, and the pipeline's validator runs check 6.
+    pub async fn create_own(
+        &self,
+        actor: &Actor,
+        request_id: Option<&str>,
+        tenant: &TenantScope,
+        user: Uuid,
+        key: &str,
+        value: Value,
+    ) -> Result<StoredValue, SettingsFailure> {
+        if let Some(stored) = self.own_id(tenant, user, key).await? {
+            return Err(SettingsFailure::Stored {
+                key: key.to_owned(),
+                id: stored,
+            });
+        }
+        let mut body = Map::new();
+        body.insert("scope".into(), json!(Scope::User.as_str()));
+        body.insert("key".into(), json!(key));
+        body.insert("value".into(), value);
+        let collection = self.collection()?;
+        let admissions = Admissions::closed_route(collection)?;
+        let request = Request::caller(actor, &admissions, request_id, None);
+        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let written = self
+            .inner
+            .pipeline
+            .for_owner(user)
+            .create(&mut Tx::Tenant(&mut tx), &request, collection, body)
+            .await;
+        let written = match written {
+            Ok(written) => written,
+            Err(error) => {
+                tx.rollback().await?;
+                // Two first writes of one key: the loser finds the winner's row.
+                if let Some(stored) = self.own_id(tenant, user, key).await? {
+                    return Err(SettingsFailure::Stored {
+                        key: key.to_owned(),
+                        id: stored,
+                    });
+                }
+                return Err(error.into());
+            }
+        };
+        let record = written.record;
+        self.commit_own(tx, written.pending).await?;
+        own_value(&record).ok_or_else(|| SettingsFailure::Unavailable("the value could not be read".into()))
+    }
+
+    /// Changes `user`'s value `id`: the last write wins (spec p2/23 R6).
+    pub async fn update_own(
+        &self,
+        actor: &Actor,
+        request_id: Option<&str>,
+        tenant: &TenantScope,
+        user: Uuid,
+        id: Uuid,
+        value: Value,
+    ) -> Result<StoredValue, SettingsFailure> {
+        let mut body = Map::new();
+        body.insert("value".into(), value);
+        let collection = self.collection()?;
+        let admissions = Admissions::closed_route(collection)?;
+        let request = Request::caller(actor, &admissions, request_id, None);
+        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let written = self
+            .inner
+            .pipeline
+            .for_owner(user)
+            .update(&mut Tx::Tenant(&mut tx), &request, collection, id, body)
+            .await;
+        let written = match written {
+            Ok(written) => written,
+            Err(error) => {
+                tx.rollback().await?;
+                return Err(error.into());
+            }
+        };
+        let record = written.record;
+        self.commit_own(tx, written.pending).await?;
+        own_value(&record).ok_or_else(|| SettingsFailure::Unavailable("the value could not be read".into()))
+    }
+
+    /// Removes `user`'s value `id`.
+    pub async fn delete_own(
+        &self,
+        actor: &Actor,
+        request_id: Option<&str>,
+        tenant: &TenantScope,
+        user: Uuid,
+        id: Uuid,
+    ) -> Result<(), SettingsFailure> {
+        let collection = self.collection()?;
+        let admissions = Admissions::closed_route(collection)?;
+        let request = Request::caller(actor, &admissions, request_id, None);
+        let mut tx = self.inner.db.begin_tenant(tenant).await?;
+        let written = self
+            .inner
+            .pipeline
+            .for_owner(user)
+            .delete(&mut Tx::Tenant(&mut tx), &request, collection, id, false)
+            .await;
+        match written {
+            Ok(written) => self.commit_own(tx, written.pending).await,
+            Err(error) => {
+                tx.rollback().await?;
+                Err(error.into())
+            }
+        }
+    }
+
+    /// Commits an own write. It carries no `ConfigChanged` (spec p2/23 C4), so nothing is echoed.
+    async fn commit_own(&self, tx: TenantTx<'_>, pending: Vec<PendingReceipt>) -> Result<(), SettingsFailure> {
+        self.inner
+            .pipeline
+            .emitter()
+            .outbox()
+            .commit(tx, pending)
+            .await
+            .map(drop)
+            .map_err(|e| SettingsFailure::Unavailable(e.to_string()))
+    }
+
+    async fn own_id(&self, tenant: &TenantScope, user: Uuid, key: &str) -> Result<Option<Uuid>, SettingsFailure> {
+        let values = self.own_values(tenant, user).await?;
+        Ok(values.into_iter().find(|v| v.key == key).map(|v| v.id))
     }
 
     fn collection(&self) -> Result<&core_model::Collection, SettingsFailure> {
@@ -447,6 +660,7 @@ impl SettingsService {
         actor: &Actor,
         request_id: Option<&str>,
         scope: &TenantScope,
+        profile: Option<Uuid>,
         key: &str,
         value: Value,
     ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
@@ -454,7 +668,7 @@ impl SettingsService {
         let admissions = Admissions::closed_route(collection)?;
         let request = Request::caller(actor, &admissions, request_id, None);
         let mut tx = self.inner.db.begin_tenant(scope).await?;
-        let existing = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key).await?;
+        let existing = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key, profile).await?;
         let written = match existing.and_then(|r| record_id(&r)) {
             Some(id) => {
                 let mut body = Map::new();
@@ -466,7 +680,15 @@ impl SettingsService {
             }
             None => {
                 let mut body = Map::new();
-                body.insert("scope".into(), json!(Scope::Tenant.as_str()));
+                let level = if profile.is_some() {
+                    Scope::Profile
+                } else {
+                    Scope::Tenant
+                };
+                body.insert("scope".into(), json!(level.as_str()));
+                if let Some(profile) = profile {
+                    body.insert(PROFILE_FIELD.into(), json!(profile.to_string()));
+                }
                 body.insert("key".into(), json!(key));
                 body.insert("value".into(), value);
                 self.inner
@@ -496,6 +718,7 @@ impl SettingsService {
         actor: &Actor,
         request_id: Option<&str>,
         scope: &TenantScope,
+        profile: Option<Uuid>,
         key: &str,
     ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
         let collection = self.collection()?;
@@ -503,7 +726,7 @@ impl SettingsService {
         let request = Request::caller(actor, &admissions, request_id, None);
         let mut tx = self.inner.db.begin_tenant(scope).await?;
         let Some(id) = self
-            .find_tenant_value(&mut Tx::Tenant(&mut tx), key)
+            .find_tenant_value(&mut Tx::Tenant(&mut tx), key, profile)
             .await?
             .and_then(|r| record_id(&r))
         else {
@@ -627,15 +850,22 @@ impl SettingsService {
     }
 }
 
+/// A tenant or profile value; a user value is its owner's alone.
 fn tenant_value(record: &Record) -> Option<StoredValue> {
-    if record.get("scope").and_then(Value::as_str) != Some(Scope::Tenant.as_str()) {
-        return None;
-    }
+    stored_value(record).filter(|v| matches!(v.scope, Scope::Tenant | Scope::Profile))
+}
+
+fn own_value(record: &Record) -> Option<StoredValue> {
+    stored_value(record).filter(|v| v.scope == Scope::User)
+}
+
+fn stored_value(record: &Record) -> Option<StoredValue> {
     Some(StoredValue {
         id: record_id(record)?,
         key: record.get("key")?.as_str()?.to_owned(),
-        scope: Scope::Tenant,
+        scope: Scope::parse(record.get("scope")?.as_str()?)?,
         tier: None,
+        profile: profile_of(record),
         value: record.get("value").cloned().unwrap_or(Value::Null),
         created_at: record.get("createdAt").and_then(Value::as_str).map(str::to_owned),
         updated_at: record.get("updatedAt").and_then(Value::as_str).map(str::to_owned),
@@ -644,10 +874,15 @@ fn tenant_value(record: &Record) -> Option<StoredValue> {
 
 fn rank(scope: Scope) -> u8 {
     match scope {
-        Scope::Tenant => 0,
-        Scope::Tier => 1,
-        _ => 2,
+        Scope::Profile => 0,
+        Scope::Tenant => 1,
+        Scope::Tier => 2,
+        _ => 3,
     }
+}
+
+fn profile_of(record: &Record) -> Option<Uuid> {
+    record.get(PROFILE_FIELD)?.as_str()?.parse().ok()
 }
 
 fn record_id(record: &Record) -> Option<Uuid> {

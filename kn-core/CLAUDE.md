@@ -264,8 +264,9 @@ Deep dive: [`.claude/docs/settings.md`](.claude/docs/settings.md). Spec p1/04.
   (`response-header-profiles` for kn-edge, `oidc-clients` for kn-identity, in
   `core_settings::oidc_clients`); `at-most-inherited` reads the write's scope, so every caller
   of `value::check` passes it.
-- **Writes**: tenant values go through `SettingsService::put` (the pipeline on `setting-values`:
-  a version and a `ConfigChanged`); platform and tier values are one `PlatformTx` with a
+- **Writes**: tenant and profile values go through `SettingsService::put` (the pipeline on
+  `setting-values`: a version and a `ConfigChanged`); a user's own value is a personal row
+  (`create_own`, `update_own`, `delete_own`; `/api/me/setting-values`, spec p2/23); platform and tier values are one `PlatformTx` with a
   platform `ConfigChanged`. The writer echoes its receipts; other processes apply the event.
 - Pitfalls: a transaction reads only a *cached* tenant snapshot for its timeouts, so read
   `settings.tenant(id)` before `begin_tenant` on a request path; `serve` never writes a setting.

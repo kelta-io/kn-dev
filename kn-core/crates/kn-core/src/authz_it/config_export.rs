@@ -227,6 +227,43 @@ async fn platform_managed_values_leave_the_tree(pool: PgPoolOptions, connect: Pg
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
 
+/// Spec p2/23 C10, p2/22 P5: a profile value exports under its profile's name; a user value is
+/// personal and never leaves through the tree.
+#[sqlx::test(migrations = false)]
+async fn a_profile_value_exports_and_a_user_value_does_not(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.package_installed(&h.a).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO setting_value (id, tenant_id, scope, profile_id, key, value, updated_at) \
+         SELECT gen_random_uuid(), $1, 'profile', p.id, 'query.page-size.default', '5', now() \
+         FROM profile p WHERE p.tenant_id = $1 AND p.name = 'System Administrator'",
+    )
+    .bind(h.a.uuid())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO setting_value (id, tenant_id, scope, user_id, key, value, updated_at) \
+         VALUES (gen_random_uuid(), $1, 'user', $2, 'query.page-size.default', '6', now())",
+    )
+    .bind(h.a.uuid())
+    .bind(h.a.admin)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let (_, items) = h
+        .get(&config_path(&h.a, "types/setting-values/items"), &h.a, h.a.admin)
+        .await;
+    let keys: Vec<&str> = items["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["attributes"]["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["profile:System Administrator:query.page-size.default"]);
+}
+
 /// R11: a limit refuses the export and names itself; nothing is truncated.
 #[sqlx::test(migrations = false)]
 async fn a_limit_refuses_and_names_itself(pool: PgPoolOptions, connect: PgConnectOptions) {

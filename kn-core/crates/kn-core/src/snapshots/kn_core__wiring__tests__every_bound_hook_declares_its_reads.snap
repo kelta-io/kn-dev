@@ -27,6 +27,7 @@ profiles on Delete: profile-object-permissions.profileId
 profiles on Delete: profile-system-permissions.profileId
 profiles on Delete: profiles.isSystem
 profiles on Delete: profiles.name
+profiles on Delete: setting-values.profileId
 profiles on Delete: ui-slot-assignments.name
 profiles on Delete: ui-slot-assignments.profile
 profiles on Delete: users.profileId
@@ -272,17 +273,29 @@ global-picklists on Delete: fields.collectionId
 global-picklists on Delete: fields.name
 global-picklists on Delete: fields.picklist
 global-picklists on Delete: global-picklists.name
+setting-values on write key: profiles.name
 setting-values on write key: setting-values.key
+setting-values on write key: setting-values.profileId
 setting-values on write key: setting-values.scope
+setting-values on write profileId: profiles.name
+setting-values on write profileId: setting-values.key
+setting-values on write profileId: setting-values.profileId
+setting-values on write profileId: setting-values.scope
+setting-values on write scope: profiles.name
 setting-values on write scope: setting-values.key
+setting-values on write scope: setting-values.profileId
 setting-values on write scope: setting-values.scope
 setting-values on write value: setting-values.value
 setting-values on write value: tenants.edition
 setting-values on AnyUpdate: setting-values.key
+setting-values on AnyUpdate: setting-values.profileId
 setting-values on AnyUpdate: setting-values.scope
+setting-values on AnyUpdate: setting-values.userId
 setting-values on AnyUpdate: setting-values.value
 setting-values on AnyUpdate: tenants.edition
+setting-values on Delete: profiles.name
 setting-values on Delete: setting-values.key
+setting-values on Delete: setting-values.profileId
 setting-values on Delete: setting-values.scope
 permissions on write name: permissions.name
 permissions on write name: profile-system-permissions.permissionName

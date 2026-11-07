@@ -150,7 +150,7 @@ impl Fixture {
         sqlx::query(
             "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
              VALUES ($1, $2, 'tenant', $3, $4, now()) \
-             ON CONFLICT (tenant_id, scope, key) DO UPDATE SET value = EXCLUDED.value",
+             ON CONFLICT (tenant_id, scope, profile_id, user_id, key) DO UPDATE SET value = EXCLUDED.value",
         )
         .bind(Uuid::now_v7())
         .bind(tenant)

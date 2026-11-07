@@ -299,11 +299,11 @@ Immutable: `name`.
 
 ## `setting-values`
 
-A tenant's value of one setting (spec p1/04). Phase 1 holds tenant values only.
+A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.
 
-Setting values · table `setting_value` · core package · kind `config` · tenancy `tenant` · natural key `scope`, `key`
+Setting values · table `setting_value` · core package · kind `config` · tenancy `tenant` · natural key `scope`, `profileId`, `key`
 
-Immutable: `scope`, `key`.
+Immutable: `scope`, `profileId`, `userId`, `key`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -311,7 +311,9 @@ Immutable: `scope`, `key`.
 | `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
-| `scope` | `STRING` | `scope` | required, one of tenant | Where the value applies. Phase 1: tenant. |
+| `scope` | `STRING` | `scope` | required, one of tenant, profile, user | Where the value applies. `user` values are written only through `/api/me/setting-values`. |
+| `profileId` | `LOOKUP` → `profiles` | `profile_id` |  | The profile of a `profile` value; empty otherwise. |
+| `userId` | `LOOKUP` → `users` | `user_id` |  | The user of a `user` value; empty otherwise. The server sets it. |
 | `key` | `STRING` | `key` | required, ≤ 128 chars | The setting key: a defined key whose allowedScopes holds scope. |
 | `value` | `JSON` | `value` | required | The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON. |
 

@@ -10,6 +10,7 @@ pub mod hooks;
 pub mod internal;
 pub mod layers;
 pub mod oidc_clients;
+mod own;
 pub mod quota;
 pub mod resources;
 /// The JSON Schema subset (spec p1/04), shared with the field-type catalog (spec p2/05 D16).
@@ -29,3 +30,14 @@ pub use authz::Principal;
 pub use layers::{DbLayers, TenantScopes, TenantTable};
 pub use service::{SettingsFailure, SettingsService, Target};
 pub use timeouts::SettingsTimeouts;
+
+#[cfg(test)]
+mod tests {
+    /// Spec p2/23 C3: nothing configures a user cache; each `/api/me` read loads its own values.
+    /// The route-table snapshot shows no `/internal/settings/users/{userId}`.
+    #[test]
+    fn no_user_cache() {
+        let seeded = include_str!("../../../metadata/system/platform/setting-definitions.json");
+        assert!(!seeded.contains("settings.cache.max-users"));
+    }
+}

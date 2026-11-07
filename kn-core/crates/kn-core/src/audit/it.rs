@@ -506,6 +506,7 @@ async fn a_tenant_admin_cannot_write_the_capacity_settings(pool: PgPoolOptions, 
         let principal = |platform_admin| Principal {
             tenant: f.a.scope.clone(),
             user_id: f.a.admin,
+            profile_id: None,
             permissions: [definition.write_permission.clone()].into(),
             platform_admin,
             portal: false,

@@ -1290,6 +1290,7 @@ fn principal(
     Principal {
         tenant: tenant.clone(),
         user_id,
+        profile_id: None,
         permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
         platform_admin,
         portal,
@@ -1306,15 +1307,21 @@ struct Api {
 
 impl Api {
     async fn serve(f: &Fixture) -> Self {
+        Self::serve_with(f, Vec::new()).await
+    }
+
+    /// The usual callers and `more`.
+    async fn serve_with(f: &Fixture, more: Vec<(&'static str, Principal)>) -> Self {
         let editor = [VIEW_SETUP, DEFAULT_WRITE_PERMISSION];
-        let callers = Callers(vec![
+        let mut callers = vec![
             ("member", principal(&f.a, f.admin_a, &[VIEW_SETUP], false, false)),
             ("admin", principal(&f.a, f.admin_a, &editor, false, false)),
             ("operator", principal(&f.a, f.admin_a, &editor, true, false)),
             ("portal", principal(&f.a, f.admin_a, &editor, false, true)),
             ("other", principal(&f.b, f.admin_b, &editor, false, false)),
-        ]);
-        let state = ApiState::new(f.service.clone(), Arc::new(callers));
+        ];
+        callers.extend(more);
+        let state = ApiState::new(f.service.clone(), Arc::new(Callers(callers)));
         let timings = Timings {
             drain_delay: Duration::ZERO,
             ..Timings::default()
@@ -1872,4 +1879,286 @@ async fn body_limit_follows_the_edge_setting(pool: PgPoolOptions, connect: PgCon
     for path in ["/beta/api/gadgets", "/gamma/api/gadgets", "/internal/users/lookup", "/"] {
         assert_eq!(of(path).await, 2048, "{path}");
     }
+}
+
+/// The caller's own values (spec p2/23).
+const OWN: &str = "/api/me/setting-values";
+
+/// A second user of tenant `a`, with no profile yet.
+async fn add_mate(f: &Fixture) -> Uuid {
+    let id = Uuid::now_v7();
+    let db = f.tdb.db();
+    let mut tx = crate::testing::security_fixture_tx(&db, &[f.a.id()]).await;
+    sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES ($1,$2,'mate@example.test','INTERNAL','ACTIVE',now())")
+        .bind(id)
+        .bind(f.a.id().as_uuid())
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// A new profile of tenant `a`, by `name`.
+async fn add_profile(f: &Fixture, name: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    let db = f.tdb.db();
+    let mut tx = crate::testing::security_fixture_tx(&db, &[f.a.id()]).await;
+    sqlx::query("INSERT INTO profile(id,tenant_id,name,updated_at) VALUES ($1,$2,$3,now())")
+        .bind(id)
+        .bind(f.a.id().as_uuid())
+        .bind(name)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+fn own_body(key: &str, value: Value) -> Option<String> {
+    Some(json!({"data": {"type": "setting-values", "attributes": {"key": key, "value": value}}}).to_string())
+}
+
+fn profile_body(key: &str, profile: Uuid, value: Value) -> Option<String> {
+    let linkage = json!({"data": {"type": "profiles", "id": profile}});
+    Some(
+        json!({"data": {
+            "type": "setting-values",
+            "attributes": {"key": key, "scope": "profile", "value": value},
+            "relationships": {"profileId": linkage},
+        }})
+        .to_string(),
+    )
+}
+
+/// R4, R6, R9, R10, C1, C2, P1–P3: a user value is its owner's alone.
+#[sqlx::test(migrations = false)]
+async fn a_user_value_is_private_to_its_owner(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let mate = add_mate(&f).await;
+    let api = Api::serve_with(&f, vec![("mate", principal(&f.a, mate, &[], false, false))]).await;
+
+    let (status, body, location) = api
+        .send(Method::POST, OWN, Some("mate"), own_body(PAGE, json!(50)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(location.as_deref(), body["data"]["links"]["self"].as_str());
+    let attributes = body["data"]["attributes"].as_object().unwrap();
+    assert_eq!(attributes["key"], json!(PAGE));
+    assert_eq!(attributes["value"], json!(50));
+    assert!(!attributes.contains_key("scope") && !attributes.contains_key("userId"));
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    let path = format!("{OWN}/{id}");
+
+    let (status, body) = api
+        .call(Method::POST, OWN, Some("mate"), own_body(PAGE, json!(60)))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("CONFLICT"));
+    assert_eq!(body["errors"][0]["meta"]["id"], json!(id));
+
+    let (status, body) = api.get(&format!("/api/me/settings/{PAGE}"), "mate").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["value"], json!(50));
+    assert_eq!(body["data"]["attributes"]["source"]["scope"], json!("user"));
+    assert_eq!(api.get(&path, "mate").await.0, StatusCode::OK);
+    let (_, list) = api.get(&format!("{OWN}?filter[key]={PAGE}"), "mate").await;
+    assert_eq!(list["data"].as_array().unwrap().len(), 1, "{list}");
+
+    // Another user, and an admin, reach none of it.
+    let patch = json!({"data": {"type": "setting-values", "id": id, "attributes": {"value": 70}}}).to_string();
+    assert_eq!(api.get(&path, "admin").await.0, StatusCode::NOT_FOUND);
+    let (status, _) = api.call(Method::PATCH, &path, Some("admin"), Some(patch.clone())).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        api.call(Method::DELETE, &path, Some("admin"), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, list) = api.get(OWN, "admin").await;
+    assert_eq!(list["data"], json!([]), "{list}");
+    let (_, read) = api.get(&format!("/api/me/settings/{PAGE}"), "admin").await;
+    assert_eq!(read["data"]["attributes"]["value"], json!(20), "{read}");
+    assert_eq!(
+        api.get(&format!("{VALUES}/{id}"), "operator").await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, list) = api.get(VALUES, "operator").await;
+    let keyed = list["data"].as_array().unwrap().iter();
+    assert!(keyed.into_iter().all(|v| v["id"] != json!(id)), "{list}");
+    assert_eq!(
+        api.update("operator", &id, json!(70)).await.0,
+        StatusCode::NOT_FOUND,
+        "the admin route"
+    );
+    let (status, body) = api.create("admin", PAGE, "user", None, json!(70)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["errors"][0]["source"]["pointer"], json!("/data/attributes/scope"));
+
+    let (status, body) = api.call(Method::PATCH, &path, Some("mate"), Some(patch)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["value"], json!(70));
+    assert_eq!(
+        api.call(Method::DELETE, &path, Some("mate"), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, read) = api.get(&format!("/api/me/settings/{PAGE}"), "mate").await;
+    assert_eq!(read["data"]["attributes"]["value"], json!(20), "{read}");
+    api.stop().await;
+}
+
+/// R9, R10: only a `client`, `userEditable` key, with a value its schema takes.
+#[sqlx::test(migrations = false)]
+async fn own_writes_refuse_what_a_user_cannot_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let api = Api::serve(&f).await;
+    for key in [ZONE, VALUE_MAX, "no.such-key"] {
+        let (status, body) = api
+            .call(Method::POST, OWN, Some("member"), own_body(key, json!(1)))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{key}: {body}");
+        assert_eq!(body["errors"][0]["source"]["pointer"], json!("/data/attributes/key"));
+    }
+    let (status, body) = api
+        .call(Method::POST, OWN, Some("member"), own_body(PAGE, json!(0)))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let scoped =
+        json!({"data": {"type": "setting-values", "attributes": {"key": PAGE, "value": 5, "scope": "tenant"}}});
+    let (status, body) = api
+        .call(Method::POST, OWN, Some("member"), Some(scoped.to_string()))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["errors"][0]["source"]["pointer"], json!("/data/attributes/scope"));
+    assert_eq!(api.call(Method::GET, OWN, None, None).await.0, StatusCode::UNAUTHORIZED);
+    api.stop().await;
+}
+
+/// C4, P4: no version row, no event, and the layers never carry a user value (C3).
+#[sqlx::test(migrations = false)]
+async fn user_values_write_no_history_and_no_event(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let actor = f.user_of(&f.a);
+    let events = "SELECT count(*) FROM outbox WHERE kind LIKE 'kn.config.%'";
+    let versions = "SELECT count(*) FROM record_version";
+    let (before_events, before_versions) = (f.count(events).await, f.count(versions).await);
+
+    let stored = f
+        .service
+        .create_own(&actor, None, &f.a, f.admin_a, PAGE, json!(40))
+        .await
+        .unwrap();
+    f.service
+        .update_own(&actor, None, &f.a, f.admin_a, stored.id, json!(41))
+        .await
+        .unwrap();
+    assert_eq!(f.count(events).await, before_events);
+    assert_eq!(f.count(versions).await, before_versions);
+    assert_eq!(source(&f.view(&f.a).await, PAGE), "default", "no cached view holds it");
+
+    f.service
+        .delete_own(&actor, None, &f.a, f.admin_a, stored.id)
+        .await
+        .unwrap();
+    assert_eq!(f.count(events).await, before_events);
+    assert_eq!(f.count(versions).await, before_versions);
+}
+
+/// R8, C10: user over profile over tenant; two profiles hold one key; a profile's delete takes
+/// its values with it, and a profile value keeps its history and event.
+#[sqlx::test(migrations = false)]
+async fn precedence_walks_user_profile_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let mate = add_mate(&f).await;
+    let (sales, support) = (add_profile(&f, "Sales").await, add_profile(&f, "Support").await);
+    let mut seller = principal(&f.a, mate, &[], false, false);
+    seller.profile_id = Some(sales);
+    let api = Api::serve_with(&f, vec![("seller", seller)]).await;
+    let me = format!("/api/me/settings/{PAGE}");
+    let read = async |caller: &str| {
+        let (status, body) = api.get(&me, caller).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let attributes = &body["data"]["attributes"];
+        (attributes["value"].clone(), attributes["source"]["scope"].clone())
+    };
+
+    assert_eq!(
+        api.create("admin", PAGE, "tenant", None, json!(30)).await.0,
+        StatusCode::CREATED
+    );
+    let versions = f.count("SELECT count(*) FROM record_version").await;
+    for (profile, value) in [(sales, 31), (support, 32)] {
+        let (status, body) = api
+            .call(
+                Method::POST,
+                VALUES,
+                Some("admin"),
+                profile_body(PAGE, profile, json!(value)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["data"]["attributes"]["scope"], json!("profile"));
+        assert_eq!(body["data"]["relationships"]["profileId"]["data"]["id"], json!(profile));
+    }
+    assert_eq!(f.count("SELECT count(*) FROM record_version").await, versions + 2);
+    assert_eq!(read("seller").await, (json!(31), json!("profile")));
+    assert_eq!(read("member").await, (json!(30), json!("tenant")));
+
+    let (status, body) = api
+        .call(
+            Method::POST,
+            VALUES,
+            Some("admin"),
+            profile_body(PAGE, sales, json!(33)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    let (_, preview) = api
+        .get(&format!("/api/admin/settings/{PAGE}?profileId={support}"), "admin")
+        .await;
+    assert_eq!(preview["data"]["attributes"]["value"], json!(32), "{preview}");
+    let (_, plain) = api.get(&format!("/api/admin/settings/{PAGE}"), "admin").await;
+    assert_eq!(plain["data"]["attributes"]["value"], json!(30), "{plain}");
+    let unknown = Uuid::now_v7();
+    let (status, body) = api
+        .get(&format!("/api/admin/settings/{PAGE}?profileId={unknown}"), "admin")
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["errors"][0]["source"]["parameter"], json!("profileId"));
+    let (status, body) = api
+        .call(
+            Method::POST,
+            VALUES,
+            Some("admin"),
+            profile_body(PAGE, unknown, json!(33)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/relationships/profileId")
+    );
+
+    let (status, _, _) = api
+        .send(Method::POST, OWN, Some("seller"), own_body(PAGE, json!(34)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(read("seller").await, (json!(34), json!("user")));
+
+    // The tenant's layer (what every other service reads) holds no user value.
+    let rows = "SELECT count(*) FROM setting_value WHERE scope = 'user'";
+    assert_eq!(f.count(rows).await, 1);
+    let mut admin = f.tdb.admin().await;
+    sqlx::query("DELETE FROM profile WHERE id = $1")
+        .bind(sales)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM setting_value WHERE profile_id = $1")
+        .bind(sales)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    api.stop().await;
 }

@@ -394,7 +394,6 @@ mod tests {
 
     fn definition(key: &str, schema: Value, default: Value) -> Definition {
         Definition {
-            guard: false,
             key: key.into(),
             label: key.into(),
             description: String::new(),
@@ -405,6 +404,7 @@ mod tests {
             exposure: Exposure::Platform,
             write_permission: kn_settings::DEFAULT_WRITE_PERMISSION.into(),
             user_editable: false,
+            guard: false,
             protected: false,
             owner: "core".into(),
         }

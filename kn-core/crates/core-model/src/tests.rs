@@ -75,3 +75,10 @@ fn formula_source_configuration_is_closed_and_return_type_is_logical() {
         assert!(serde_json::from_value::<crate::FormulaSpec>(invalid).is_err());
     }
 }
+
+/// Spec p2/23 C5: each preference is a seeded setting; no free-form preference collection exists.
+#[test]
+fn no_user_preference_collection() {
+    let package = crate::package::core().unwrap();
+    assert!(package.collections.iter().all(|c| c.name != "user-ui-preferences"));
+}

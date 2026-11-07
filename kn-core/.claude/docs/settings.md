@@ -14,7 +14,13 @@ The contract is kn-dev `specs/p1/04-settings.md`. This page maps it onto the cod
 | Period quota usage | `quota_usage` (tenant) | `QuotaMeter` (spec p2/06) |
 
 Resolution is `user → profile → tenant → tier → platform → default` (kn-sdk-rust
-`kn_settings::resolve`). Phase 1 stores tenant values only (Q29).
+`kn_settings::resolve`). `setting_value` holds tenant, profile and user values (spec p2/23). The
+layers and every cached view carry tenant and profile values; a user value is read in the request
+that needs it (`SettingsService::own_values`) and nothing caches it (C3). `/api/me/settings` is the
+only read that resolves one, through `View::with_profile` and `View::with_user`;
+`/api/admin/settings/{key}?profileId=` previews a profile. Own writes are
+`core_settings::own` (`/api/me/setting-values`): personal rows through `Pipeline::for_owner`, no
+version and no event (C4), and no admin route reaches one (C2).
 
 ## Reading
 

@@ -35,14 +35,21 @@ impl ValidatorHook for NaturalKeyUnique {
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
             let collection = context.collection;
+            // A personal row is unique among its owner's rows: the table's constraint.
+            if crate::personal::is_personal(collection, after) {
+                return Ok(Vec::new());
+            }
             let names = collection.natural_key();
             let mut key = Vec::with_capacity(names.len());
             for name in &names {
-                let (Some(field), Some(value)) = (collection.field(name), after.get(name).filter(|v| !v.is_null()))
-                else {
+                let Some(field) = collection.field(name) else {
                     return Ok(Vec::new());
                 };
-                key.push((field, value));
+                match after.get(name) {
+                    Some(value) if !value.is_null() => key.push((field, value)),
+                    _ if field.spec.required == Some(true) => return Ok(Vec::new()),
+                    _ => key.push((field, &Value::Null)),
+                }
             }
             let Some(last) = names.last() else {
                 return Ok(Vec::new());
@@ -81,7 +88,8 @@ pub fn natural_key(
 }
 
 /// The parts of [`natural_key`], in key order. A key is compared as a whole and never split
-/// back into parts (spec p2/08 K2): a part may hold the separator.
+/// back into parts (spec p2/08 K2): a part may hold the separator. An optional field with no
+/// value adds no part (spec p2/23 C10: `tenant:<key>` beside `profile:<name>:<key>`).
 pub fn parts(
     collection: &Collection,
     record: &Map<String, Value>,
@@ -93,8 +101,13 @@ pub fn parts(
     }
     let mut parts = Vec::with_capacity(key.len());
     for name in &key {
-        let value = record.get(name).filter(|v| !v.is_null())?;
         let field = collection.field(name)?;
+        let Some(value) = record.get(name).filter(|v| !v.is_null()) else {
+            if field.spec.required == Some(true) {
+                return None;
+            }
+            continue;
+        };
         parts.push(match field.target() {
             Some(target) => target_key(target, value)?,
             None => scalar(value)?,
@@ -222,6 +235,31 @@ mod tests {
             Some("acme")
         );
         assert_eq!(key("profiles", json!({}), &mut collection_name), None, "a missing part");
+    }
+
+    /// Spec p2/23 C10: an optional part with no value adds nothing, so a tenant value keeps
+    /// `tenant:<key>` beside a profile's `profile:<name>:<key>`.
+    #[test]
+    fn an_optional_part_with_no_value_adds_nothing() {
+        let registry = registry_with(&[], Vec::new());
+        let collection = registry.get("setting-values").unwrap();
+        let mut name_of = |_: &str, _: &Value| Some("Sales".to_owned());
+        let profile = json!({"scope": "profile", "profileId": "p1", "key": "ui.nav.menu"});
+        let tenant = json!({"scope": "tenant", "profileId": null, "key": "ui.nav.menu"});
+        assert_eq!(
+            natural_key(collection, profile.as_object().unwrap(), &mut name_of).as_deref(),
+            Some("profile:Sales:ui.nav.menu")
+        );
+        assert_eq!(
+            natural_key(collection, tenant.as_object().unwrap(), &mut name_of).as_deref(),
+            Some("tenant:ui.nav.menu")
+        );
+        let missing = json!({"scope": "tenant", "profileId": null});
+        assert_eq!(
+            natural_key(collection, missing.as_object().unwrap(), &mut name_of),
+            None,
+            "a required part stays required"
+        );
     }
 
     /// Spec p2/08 K2: parts may hold the separator; keys are computed from rows and compared

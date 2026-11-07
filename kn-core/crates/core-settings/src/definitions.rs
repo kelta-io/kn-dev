@@ -6,7 +6,7 @@ use core_model::Package;
 use core_model::package::CORE;
 use core_model::platform::owner_of;
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
-use kn_settings::{Definition, Registry, Scope};
+use kn_settings::{Definition, Exposure, Registry, Scope};
 use serde_json::{Map, Value};
 
 use crate::schema::{self, CHECK_ANNOTATION};
@@ -118,6 +118,9 @@ pub fn check_definition(definition: &Definition, namespaces: &[String]) -> Vec<S
             problems.push(format!("{field} must be 1 to {max} characters"));
         }
     }
+    if definition.user_editable && !(definition.exposure == Exposure::Client && definition.allows(Scope::User)) {
+        problems.push("userEditable needs exposure client and the scope user".to_owned());
+    }
     let schema_problems = schema::check_schema(&definition.schema, DEFAULT_REGEX_BACKTRACK_LIMIT);
     let schema_ok = schema_problems.is_empty();
     problems.extend(schema_problems);
@@ -226,6 +229,27 @@ mod tests {
     #[test]
     fn a_good_definition_passes() {
         assert_eq!(problems(|_| {}), Vec::<String>::new());
+    }
+
+    /// Spec p2/23: a user value needs a definition a user can read and a scope that takes it.
+    #[test]
+    fn user_editable_needs_client_and_user() {
+        let refused = "userEditable needs exposure client and the scope user";
+        let editable = |exposure: &str, scopes: Value| {
+            let exposure = exposure.to_owned();
+            problems(move |r| {
+                r.insert("userEditable".into(), json!(true));
+                r.insert("exposure".into(), json!(exposure));
+                r.insert("allowedScopes".into(), scopes);
+            })
+        };
+        assert!(
+            editable("client", json!(["tenant"]))
+                .iter()
+                .any(|p| p.contains(refused))
+        );
+        assert!(editable("admin", json!(["user"])).iter().any(|p| p.contains(refused)));
+        assert!(!editable("client", json!(["user"])).iter().any(|p| p.contains(refused)));
     }
 
     /// C8.

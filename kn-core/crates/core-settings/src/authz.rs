@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use kn_db::TenantScope;
-use kn_settings::{Definition, Exposure};
+use kn_settings::{Definition, Exposure, Scope};
 use uuid::Uuid;
 
 /// The permission `/api/admin/settings` reads need.
@@ -19,6 +19,8 @@ pub struct Principal {
     pub tenant: TenantScope,
     /// The caller.
     pub user_id: Uuid,
+    /// The caller's profile: its setting values apply to the caller's `/api/me` reads.
+    pub profile_id: Option<Uuid>,
     /// The caller's system permissions in that tenant.
     pub permissions: BTreeSet<String>,
     /// The platform-admin grant (slice p1/06 decides who holds it).
@@ -39,18 +41,20 @@ impl Principal {
 pub enum Level {
     /// The caller's tenant.
     Tenant,
+    /// A profile of the caller's tenant.
+    Profile,
     /// A tier.
     Tier,
     /// The platform.
     Platform,
 }
 
-/// Whether `principal` may write `definition` at `level` (write check 4). Tenant values need the
-/// definition's `writePermission`, plus the platform-admin grant when it is `protected`; tier and
+/// Whether `principal` may write `definition` at `level` (write check 4). Tenant and profile
+/// values need the definition's `writePermission`, plus the platform-admin grant when it is `protected`; tier and
 /// platform values need the grant.
 pub fn may_write(principal: &Principal, definition: &Definition, level: Level) -> bool {
     match level {
-        Level::Tenant => {
+        Level::Tenant | Level::Profile => {
             principal.has(&definition.write_permission) && (!definition.protected || principal.platform_admin)
         }
         Level::Tier | Level::Platform => principal.platform_admin,
@@ -68,12 +72,17 @@ pub fn me_sees(definition: &Definition) -> bool {
     definition.exposure == Exposure::Client
 }
 
+/// Whether a user may store their own value of `definition` (spec p1/04 write check 2).
+pub fn me_writes(definition: &Definition) -> bool {
+    me_sees(definition) && definition.user_editable && definition.allows(Scope::User)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
 
     use kn_db::{SchemaName, TenantId};
-    use kn_settings::{DEFAULT_WRITE_PERMISSION, Scope};
+    use kn_settings::DEFAULT_WRITE_PERMISSION;
     use serde_json::json;
 
     use super::*;
@@ -82,6 +91,7 @@ mod tests {
         Principal {
             tenant: TenantScope::new(TenantId::generate(), SchemaName::parse("t_test").unwrap()),
             user_id: Uuid::now_v7(),
+            profile_id: None,
             permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
             platform_admin,
             portal: false,
@@ -90,7 +100,6 @@ mod tests {
 
     fn definition(protected: bool, write_permission: &str) -> Definition {
         Definition {
-            guard: false,
             key: "query.page-size.default".into(),
             label: "x".into(),
             description: String::new(),
@@ -101,6 +110,7 @@ mod tests {
             exposure: Exposure::Client,
             write_permission: write_permission.into(),
             user_editable: false,
+            guard: false,
             protected,
             owner: "core".into(),
         }

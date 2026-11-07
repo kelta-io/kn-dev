@@ -1,6 +1,7 @@
 //! The settings read and write API (spec p1/04 → Read and write API contract; spec p2/40 →
 //! Settings; kn-protocol `openapi/core/settings.yaml`). Reads serve `effective-settings`; writes
-//! are the `setting-values` resource API under `/api/admin/setting-values`. Every route is
+//! are the `setting-values` resource API under `/api/admin/setting-values`, and a caller's own
+//! values under `/api/me/setting-values` ([`crate::own`]). Every route is
 //! negotiated by kn-jsonapi (`406`, `415`, query admission) before its handler runs. The caller
 //! comes from a [`PrincipalSource`] (core-authz's, spec p1/06). The routes sit under the edge's
 //! `/{slug}` prefix, which the assertion binds.
@@ -16,8 +17,8 @@ use axum::response::{IntoResponse, Response};
 use core_metadata::{Actor, FieldError};
 use futures::future::BoxFuture;
 use kn_jsonapi::{
-    Document, ErrorMeta, ErrorObject, INVALID_QUERY, LinkBuilder, Policy, QueryParams, Relationship, Rendered,
-    Resource, Source,
+    Document, ErrorMeta, ErrorObject, INVALID_QUERY, Identifier, LinkBuilder, Policy, QueryParams, Relationship,
+    Rendered, Resource, Source,
 };
 use kn_service::Routes;
 use kn_settings::{Definition, SETTING_VALUES, Scope, SourceDoc, View};
@@ -27,9 +28,16 @@ use uuid::Uuid;
 use kn_db::TenantScope;
 
 use crate::authz::{self, Level, Principal, VIEW_SETUP};
+use crate::hooks::PROFILE_FIELD;
 use crate::layers::TenantScopes;
 use crate::quota::Quotas;
 use crate::service::{SettingsFailure, SettingsService, StoredValue, Target};
+
+/// The resource type of a value's profile.
+const PROFILES: &str = "profiles";
+
+/// Where a write names a value's profile (spec p2/40 D6).
+const PROFILE_POINTER: &str = "/data/relationships/profileId";
 
 /// The JSON:API media type.
 pub const JSON_API: &str = kn_jsonapi::MEDIA_TYPE;
@@ -179,6 +187,8 @@ impl ApiState {
 pub(crate) const LIST: Policy = Policy::new().filter();
 /// One resource, and every write: no query parameter.
 pub(crate) const NONE: Policy = Policy::NONE;
+/// `/api/admin/settings/{key}`: `profileId` previews a profile (spec p2/23).
+const PREVIEW: Policy = Policy::new().params(&[PROFILE_FIELD]);
 
 /// The settings routes on `routes` (core's router state gives an [`ApiState`]).
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
@@ -190,13 +200,13 @@ where
         .get_api("/{slug}/api/me/settings", &LIST, list_me)
         .get_api("/{slug}/api/me/settings/{key}", &NONE, get_me)
         .get_api("/{slug}/api/admin/settings", &LIST, list_admin)
-        .get_api("/{slug}/api/admin/settings/{key}", &NONE, get_admin)
+        .get_api("/{slug}/api/admin/settings/{key}", &PREVIEW, get_admin)
         .get_api("/{slug}/api/admin/setting-values", &LIST, list_values)
         .post_api("/{slug}/api/admin/setting-values", &NONE, create_value)
         .get_api("/{slug}/api/admin/setting-values/{id}", &NONE, get_value)
         .patch_api("/{slug}/api/admin/setting-values/{id}", &NONE, update_value)
         .delete_api("/{slug}/api/admin/setting-values/{id}", &NONE, delete_value);
-    let routes = crate::tiers::add(routes);
+    let routes = crate::own::add(crate::tiers::add(routes));
     crate::tenant_settings::add(routes)
 }
 
@@ -278,6 +288,21 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
             error(StatusCode::BAD_REQUEST, "enum", format!("{code} names no tier"))
                 .with_title(VALIDATION_ERROR)
                 .with_source(Source::Pointer("/data/attributes/tier".into())),
+            &key,
+        )],
+        SettingsFailure::UnknownProfile { key, id } => vec![setting(
+            error(StatusCode::BAD_REQUEST, "enum", format!("{id} names no profile"))
+                .with_title(VALIDATION_ERROR)
+                .with_source(Source::Pointer(PROFILE_POINTER.into())),
+            &key,
+        )],
+        SettingsFailure::Stored { key, id } => vec![setting(
+            error(
+                StatusCode::CONFLICT,
+                "CONFLICT",
+                format!("Setting '{key}' already has a value; update it instead"),
+            )
+            .with_meta("id", json!(id.to_string())),
             &key,
         )],
         SettingsFailure::Invalid { key, violations } => violations
@@ -469,13 +494,29 @@ pub(crate) async fn admin_reader(state: &ApiState, head: &RequestHead, slug: &st
     Ok(call)
 }
 
-async fn tenant_view(state: &ApiState, call: &Call) -> Result<View, Errors> {
+pub(crate) async fn tenant_view(state: &ApiState, call: &Call) -> Result<View, Errors> {
     state
         .service
         .settings()
         .tenant(call.principal.tenant.id())
         .await
         .map_err(|e| call.fail(unavailable(format!("settings: {e}"))))
+}
+
+/// The caller's own view (spec p2/23): the tenant's, their profile's values, and their user values
+/// read now. An effective read of `/api/me/settings` is the only place a user value is resolved.
+async fn me_view(state: &ApiState, call: &Call) -> Result<View, Errors> {
+    let principal = &call.principal;
+    let own = state
+        .service
+        .own_values(&principal.tenant, principal.user_id)
+        .await
+        .map_err(|f| call.fail_all(errors_of(f)))?;
+    let values = own.into_iter().map(|v| (v.key, v.value)).collect();
+    Ok(tenant_view(state, call)
+        .await?
+        .with_profile(principal.profile_id)
+        .with_user(principal.user_id, values))
 }
 
 /// The filters a list reads: `filter[<field>][<op>]` for each `(field, op)` of `allowed`
@@ -615,7 +656,7 @@ async fn list_me(
 ) -> Result<Response, Errors> {
     let call = signed_in(&state, &head, &slug).await?;
     let keys = keys_of(&filters(&call, &query, &[("key", "in")])?);
-    let view = tenant_view(&state, &call).await?;
+    let view = me_view(&state, &call).await?;
     let items = view
         .registry()
         .definitions()
@@ -636,7 +677,7 @@ async fn get_me(
     Path((slug, key)): Path<(String, String)>,
 ) -> Result<Response, Errors> {
     let call = signed_in(&state, &head, &slug).await?;
-    let view = tenant_view(&state, &call).await?;
+    let view = me_view(&state, &call).await?;
     match view.definition(&key).filter(|d| authz::me_sees(d)) {
         Some(definition) => {
             let data = call.rendered(effective(&view, definition, Read::Me, call.links(), None))?;
@@ -688,9 +729,11 @@ async fn get_admin(
     State(state): State<ApiState>,
     head: RequestHead,
     Path((slug, key)): Path<(String, String)>,
+    query: QueryParams,
 ) -> Result<Response, Errors> {
     let call = admin_reader(&state, &head, &slug).await?;
-    let view = tenant_view(&state, &call).await?;
+    let profile = previewed(&state, &call, &query).await?;
+    let view = tenant_view(&state, &call).await?.with_profile(profile);
     match view.definition(&key).filter(|d| authz::admin_sees(&call.principal, d)) {
         Some(definition) => {
             let mut items = admin_items(
@@ -707,6 +750,30 @@ async fn get_admin(
         }
         None => Err(call.fail(not_found(&key))),
     }
+}
+
+/// The profile `?profileId=` previews: `400` when it names no profile of the tenant.
+async fn previewed(state: &ApiState, call: &Call, query: &QueryParams) -> Result<Option<Uuid>, Errors> {
+    let Some((_, sent)) = query.pairs().iter().find(|(name, _)| name == PROFILE_FIELD) else {
+        return Ok(None);
+    };
+    let refused = || {
+        call.fail(
+            error(
+                StatusCode::BAD_REQUEST,
+                INVALID_QUERY,
+                format!("'{sent}' names no profile of this tenant"),
+            )
+            .with_source(Source::Parameter(PROFILE_FIELD.into())),
+        )
+    };
+    let id = sent.parse::<Uuid>().map_err(|_| refused())?;
+    let found = state
+        .service
+        .profile_exists(&call.principal.tenant, id)
+        .await
+        .map_err(|f| call.fail_all(errors_of(f)))?;
+    if found { Ok(Some(id)) } else { Err(refused()) }
 }
 
 /// The `effective-settings` resources of `definitions` for `tenant` (an admin read): a quota
@@ -740,8 +807,8 @@ pub(crate) fn self_link(path: &str, query: &QueryParams) -> Map<String, Value> {
     links
 }
 
-/// A stored value as a `setting-values` resource (kn-protocol `setting-value.v1`): `tier` only
-/// on a tier value.
+/// A stored value as a `setting-values` resource (kn-protocol `admin-setting-value.v1`): `tier`
+/// only on a tier value, the relationship `profileId` only on a profile value.
 pub(crate) fn value_resource(value: &StoredValue, links: &LinkBuilder) -> Result<Value, kn_jsonapi::DocumentError> {
     let id = value.id.to_string();
     let mut resource = Resource::new(SETTING_VALUES, id.as_str())
@@ -755,6 +822,12 @@ pub(crate) fn value_resource(value: &StoredValue, links: &LinkBuilder) -> Result
         if let Some(at) = at {
             resource = resource.attribute(name, json!(at));
         }
+    }
+    if let Some(profile) = value.profile {
+        resource = resource.relationship(
+            PROFILE_FIELD,
+            Relationship::to_one(Some(Identifier::new(PROFILES, profile.to_string()))),
+        );
     }
     resource
         .self_link(links.path(&["admin", SETTING_VALUES, id.as_str()]))
@@ -836,6 +909,7 @@ pub(crate) fn write_checks(
     key: &str,
     level: Level,
     tier: Option<&str>,
+    profile: Option<Uuid>,
 ) -> Result<Target, Errors> {
     let view = state.service.settings().platform();
     // 2. The key exists (and the caller may see it).
@@ -845,6 +919,7 @@ pub(crate) fn write_checks(
     // 3. The scope is allowed.
     let scope = match level {
         Level::Tenant => Scope::Tenant,
+        Level::Profile => Scope::Profile,
         Level::Tier => Scope::Tier,
         Level::Platform => Scope::Platform,
     };
@@ -862,6 +937,10 @@ pub(crate) fn write_checks(
             Err(failure) => Err(call.fail_all(errors_of(failure))),
         },
         (Level::Tier, None) => Err(call.fail(invalid_payload("A tier value names its tier", "/data/attributes/tier"))),
+        (Level::Profile, _) => match profile {
+            Some(profile) => Ok(Target::Profile(call.principal.tenant.clone(), profile)),
+            None => Err(call.fail(invalid_payload("A profile value names its profile", PROFILE_POINTER))),
+        },
         (Level::Tenant, _) => Ok(Target::Tenant(call.principal.tenant.clone())),
         (Level::Platform, _) => Ok(Target::Platform),
     }
@@ -871,13 +950,14 @@ pub(crate) fn level_of(scope: Scope) -> Level {
     match scope {
         Scope::Tier => Level::Tier,
         Scope::Platform => Level::Platform,
+        Scope::Profile => Level::Profile,
         _ => Level::Tenant,
     }
 }
 
 pub(crate) fn actor(principal: &Principal, target: &Target) -> Actor {
     match target {
-        Target::Tenant(_) => Actor::User {
+        Target::Tenant(_) | Target::Profile(..) => Actor::User {
             tenant_id: principal.tenant.id(),
             user_id: principal.user_id,
         },
@@ -954,6 +1034,38 @@ pub(crate) fn attributes(call: &Call, body: &Bytes, id: Option<&str>) -> Result<
     }
 }
 
+/// The profile a write's relationship `profileId` names (spec p2/40 D6), if it sends one.
+fn profile_named(call: &Call, body: &Bytes) -> Result<Option<Uuid>, Errors> {
+    let document: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let Some(related) = document.pointer("/data/relationships") else {
+        return Ok(None);
+    };
+    let unknown = related
+        .as_object()
+        .and_then(|names| names.keys().find(|name| *name != PROFILE_FIELD));
+    if let Some(name) = unknown {
+        return Err(call.fail(invalid_payload(
+            format!("'{name}' is not a relationship of a setting value"),
+            &format!("/data/relationships/{name}"),
+        )));
+    }
+    let Some(linkage) = related.get(PROFILE_FIELD) else {
+        return Ok(None);
+    };
+    let id = linkage
+        .pointer("/data/id")
+        .and_then(Value::as_str)
+        .filter(|_| linkage.pointer("/data/type").and_then(Value::as_str) == Some(PROFILES))
+        .and_then(|id| id.parse::<Uuid>().ok());
+    match id {
+        Some(id) => Ok(Some(id)),
+        None => Err(call.fail(invalid_payload(
+            "profileId must be a profiles resource identifier",
+            PROFILE_POINTER,
+        ))),
+    }
+}
+
 /// The value written, then read back as a `setting-values` resource.
 pub(crate) async fn written(state: &ApiState, call: &Call, key: &str, target: &Target) -> Result<Value, Errors> {
     let id = state
@@ -993,14 +1105,15 @@ async fn create_value(
     let scope_name =
         text("scope")?.ok_or_else(|| call.fail(invalid_payload("scope is required", "/data/attributes/scope")))?;
     let tier = text("tier")?;
+    let profile = profile_named(&call, &body)?;
     let scope = Scope::parse(&scope_name)
-        .filter(|s| matches!(s, Scope::Tenant | Scope::Tier | Scope::Platform))
+        .filter(|s| matches!(s, Scope::Tenant | Scope::Profile | Scope::Tier | Scope::Platform))
         .ok_or_else(|| {
             call.fail(
                 error(
                     StatusCode::BAD_REQUEST,
                     "enum",
-                    "scope must be one of tenant, tier, platform",
+                    "scope must be one of tenant, profile, tier, platform",
                 )
                 .with_source(Source::Pointer("/data/attributes/scope".into())),
             )
@@ -1011,10 +1124,23 @@ async fn create_value(
             "/data/attributes/tier",
         )));
     }
+    if scope != Scope::Profile && profile.is_some() {
+        return Err(call.fail(invalid_payload("Only a profile value names a profile", PROFILE_POINTER)));
+    }
     let Some(value) = attributes.remove("value") else {
         return Err(call.fail(invalid_payload("value is required", "/data/attributes/value")));
     };
-    let target = write_checks(&state, &call, &key, level_of(scope), tier.as_deref())?;
+    let target = write_checks(&state, &call, &key, level_of(scope), tier.as_deref(), profile)?;
+    if let Target::Profile(tenant, id) = &target {
+        let found = state.service.profile_exists(tenant, *id).await;
+        if !found.map_err(|f| call.fail_all(errors_of(f)))? {
+            let failure = SettingsFailure::UnknownProfile {
+                key: key.clone(),
+                id: *id,
+            };
+            return Err(call.fail_all(errors_of(failure)));
+        }
+    }
     let existing = state
         .service
         .stored_id(&key, &target)
@@ -1071,6 +1197,7 @@ async fn update_value(
         &stored.key,
         level_of(stored.scope),
         stored.tier.as_deref(),
+        stored.profile,
     )?;
     let actor = actor(&call.principal, &target);
     state
@@ -1096,6 +1223,7 @@ async fn delete_value(
         &stored.key,
         level_of(stored.scope),
         stored.tier.as_deref(),
+        stored.profile,
     )?;
     let actor = actor(&call.principal, &target);
     state
