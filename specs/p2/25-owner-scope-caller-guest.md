@@ -1,7 +1,7 @@
 # P2.25 — Owner scope, caller context, guest access
 
-> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Do not implement
-> from it before that merge. Independent adversarial spec review: see § 9. Nothing here is runtime evidence.
+> **Status:** 🔵 Approved (Craig's merge of kelta-io/kn-dev#335, 2026-11-06); building. Independent
+> adversarial spec review: see § 9. Nothing here is runtime evidence.
 > **Security slice:** kn-core `crates/core-authz/**`, kn-edge admission, kn-protocol authorization
 > contracts, kn-sdk-rust `kn-routes`. The Phase 2 merge exception does not waive spec review.
 > **Repos:** kn-core, kn-edge, kn-sdk-rust, kn-protocol, kn-dev · **Extractor:** spec session
@@ -138,7 +138,7 @@ ordinary record session, every supplied system-maintained value is refused. 24 i
 | C9 | **A guest is never scoped-in.** On a collection with `ownerScopeReads` true a guest reads nothing, under `PORTAL` as under `ALL`; on `ownerScopeReads` false reads follow the grant. The reference gives all guests one nil id under `ALL`, so they read each other's submissions, and leaves them unscoped under `PORTAL`. | yes | A guest owns nothing. No production grant relies on either behavior (§ 1). |
 | C10 | **Guest grants reach data collections only.** Step 3 of p2/14's decision (an absent permission list allows) does not apply to a guest. The grant validator refuses a `Guest` object grant on a system collection, and the compiler ignores one. | yes | Without this, anonymous callers would read every system collection with no list. |
 | C11 | **A guest gets `401` for everything outside its grants**, including an unknown collection, a read-only one and every signed-in route, with the edge's exact `Missing Authorization header` body. Design → Guest answers has the full order. The reference answers `403` naming the collection. | yes | `401` means "sign in"; `403` versus `404` would let anyone enumerate collection names on a guest-enabled tenant. |
-| C12 | **`Guest` is a built-in profile, on in no tenant by default.** It has fixed `API_ACCESS` and no object grants. A tenant turns guest access on by granting an object action. It cannot hold another system permission (p2/04's built-in guard: API writes of a built-in's system grants are `403`). The reference looks up a tenant-made profile by name and grants it anything. | yes | No enable flag; no anonymous `CUSTOMIZE_APPLICATION`; `API_ACCESS` off is replaced by "no grants". |
+| C12 | **`Guest` is a built-in profile, on in no tenant by default.** It has fixed `API_ACCESS` and no object grants. A tenant opens to guests only with both an object grant, which a tenant admin may make, and the two daily budgets, which take a platform admin (Budget). It cannot hold another system permission (p2/04's built-in guard: API writes of a built-in's system grants are `403`). The reference looks up a tenant-made profile by name and grants it anything. | yes | No enable flag; no anonymous `CUSTOMIZE_APPLICATION`; `API_ACCESS` off is replaced by "no grants". |
 | C13 | A realtime change on a scoped row sends nothing to a subscriber out of scope. The reference drops `data` but leaks collection and id. | yes | R28. |
 | C14 | Guest grants travel with the tenant bundle: no separate 10-minute caches, no `/internal/.../guest-profile` call. | yes (faster) | Rule 3. |
 | C15 | Guest cannot hold `canEdit` or `canDelete`. Refused by the grant validator, ignored by the compiler. | yes | Q1. A guest has no identity to own a row with, and production has 0 such grants. |
@@ -357,10 +357,13 @@ and drops the entries that no longer point into the set (`sql::lock` returns ids
 `cascade.rs:170-177` writes `null` blindly). The hook gets the deleted set from `with_cascade`. The object `edit` grant stays (24 N9, p2/14: a granted parent does not
 authorize a child write).
 
-The authority is asked about the cleared set too, before any write. Without `edit` on a survivor's
-collection, the delete is refused whole, with the same root-only `403`, naming no child. A narrowed
-caller clearing a `required` `LOOKUP` gets that same refusal. A caller whose decision is `All` on every
-collection in the plan keeps today's answer for that case, the validator's field error (C26). C24 stops the required case being planted on an owner-scoped row. An optional
+The authority is asked about the cleared set too, before any write, and after the re-read above, so
+it judges only the entries still pointing into the set: a value re-pointed before the lock asks for
+nothing. Without `edit` on a survivor's collection, the delete is refused whole, with the same
+root-only `403`, naming no child. A narrowed caller clearing a `required` `LOOKUP` gets that same
+refusal. A caller whose decision is `All` on every collection in the plan keeps today's answer for
+that case, the validator's field error (C26), unless that field is restricted for the caller: then
+24's backstop turns the error into its uniform `403` with no pointer, and this spec does not override it. C24 stops the required case being planted on an owner-scoped row. An optional
 `LOOKUP` planted in a collection the owner cannot edit still blocks the delete until an unscoped caller
 clears it: accepted, as today.
 
@@ -492,7 +495,13 @@ Inside a grant, any name the guest may not read or write answers as an unknown f
 body, for hidden, computed and system-maintained names alike. Audit names keep 24's silent drop in a write
 body. For a guest, step 3 reports every sent name outside the writable set, unknown ones included, in one
 sorted `unknownAttribute` list, as 24 does for a caller without READ, so a second, unknown name beside a
-candidate cannot split hidden from absent. So an anonymous caller cannot learn field names. Router fallbacks (`404`, `405`) have no gate and
+candidate cannot split hidden from absent. Reads get the same single pass: for a guest, 24 §7's read
+step 3 tests every name sent in `filter`, `sort`, `fields[...]`, `include`, `groupBy` and metrics against
+the guest's readable set, so hidden and absent are one class, and it answers `400 INVALID_QUERY`, one
+error per offending parameter, `source.parameter`, sorted, with one detail that does not depend on why
+the name failed. A guest never meets 24's read `403`, and `fields[...]` does not intersect for it. Step 4,
+the grammar, runs only when every sent name is readable, so a value's typing cannot show a hidden field's
+type. So an anonymous caller cannot learn field names. Router fallbacks (`404`, `405`) have no gate and
 answer as for anyone: they show the route table, which is public.
 
 The post-write read accepts only `403` as "no read" (`records.rs:694`), and a guest's denial is `401`,
@@ -601,8 +610,9 @@ admin-minted PAT (design call 8).
 | R23, C10, C11 | `› every refusal is the same 401`; `› Guest cannot be granted a system collection` | acceptance/authz |
 | R24, C15 | `› a guest creates through a create-only grant and sees only type and id`; `› a public form with a computed field commits`; `› Guest cannot be granted edit or delete` | acceptance/authz |
 | C22 | `› a guest cannot name an owner`; `› a guest cannot reference a collection it cannot read` | acceptance/authz |
-| C22 | `guest::a_hidden_required_field_is_400_with_no_pointer` | kn-core integration |
-| C11 | `› a read-only collection answers the same 401`; `› a hidden field looks like an unknown one`; `› an unwritable name in a guest write looks unknown`, also beside a second, unknown name | acceptance/authz |
+| C22 | `guest::a_hidden_required_field_is_400_with_no_pointer`; `::a_hidden_required_field_with_a_default_takes_the_create` | kn-core integration |
+| C11 | `› a read-only collection answers the same 401`; `› a hidden field looks like an unknown one`, also beside a second, unknown name; `› an unwritable name in a guest write looks unknown`, also beside a second, unknown name | acceptance/authz |
+| C11 | `guest::read_names_are_one_pass`: `filter`, `sort`, `fields`, `include`, `groupBy`, a metric; a hidden and an absent name alone and together give one body; a mistyped value on a hidden name gives that same body | kn-core integration |
 | C25 | `› a guest sees no audit user id`; `› a guest cannot group by or filter a user reference` | acceptance/authz |
 | R22 | `› a guest include stops at what Guest may read` | acceptance/authz |
 | C11 | `guest::refusal_opens_no_transaction`: a guest and an `Anonymous` POST to every `compiler_input` collection take no lock and answer the edge's body, also with Core's bundle closed; `::preflight_keys_on_op` | kn-core integration |
@@ -627,7 +637,7 @@ admin-minted PAT (design call 8).
 | C12 | `compiler::user_on_guest_profile_is_refused`, the row written directly | kn-core integration |
 | C4 | `pipeline::scope_runs_before_if_match`; `engine::foreign_delete_is_404_before_if_match_and_cascade`, with a subtree over `cascade_max`; two-transaction race: an owner change commits while an update waits on the row lock, and the waiter re-checks | kn-core integration |
 | C8 | `principal::unknown_user_type_refuses`, with the CHECK dropped as `authz_it/pats.rs` does; same for `SERVICE` (R18) | kn-core integration |
-| C16 | `cascade::narrowed_delete_with_a_foreign_child_is_refused_whole`; `::a_child_without_a_delete_grant_is_refused_whole`; `::a_foreign_survivor_has_its_lookup_cleared`, also with that field `READ_ONLY` and `HIDDEN`; `::only_references_still_pointing_at_the_set_are_cleared`; `::a_survivor_without_edit_refuses_root_only`; `::a_narrowed_required_lookup_refuses_root_only`; `::an_all_all_caller_keeps_the_field_error`; `::an_own_row_over_the_cap_has_no_counts_when_narrowed` | kn-core integration |
+| C16 | `cascade::narrowed_delete_with_a_foreign_child_is_refused_whole`; `::a_child_without_a_delete_grant_is_refused_whole`; `::a_foreign_survivor_has_its_lookup_cleared`, also with that field `READ_ONLY` and `HIDDEN`; `::only_references_still_pointing_at_the_set_are_cleared`; `::a_survivor_without_edit_refuses_root_only`; `::a_narrowed_required_lookup_refuses_root_only`; `::an_all_all_caller_keeps_the_field_error`, and with the field restricted, 24's backstop `403`; `::a_repointed_reference_asks_the_authority_nothing`; `::an_own_row_over_the_cap_has_no_counts_when_narrowed` | kn-core integration |
 | R11, R9 | `› updatedBy cannot be an owner field`, in `an owner field must be…` | acceptance/authz |
 | C17 | `compiler::invalid_owner_config_closes_only_that_collection`, through `spec`, `resolve` and the loader; apply refuses it | unit, kn-core integration |
 | R12 | owner-column-only write bumps revision and outbox atomically; rollback changes neither | kn-core integration |
@@ -789,3 +799,16 @@ closed here.
 | Core's route check and the second tenant route | Budget |
 | A two-name probe split hidden from absent | Guest answers: one sorted list; the test sends both |
 | Create's replacement of 24's step 4 dropped "without default" | Create |
+
+**Final confirmation.** A fresh reviewer read head `3eaa4c5` of kelta-io/kn-dev#335, this spec with p2/30,
+and looked for regressions. It read the code and specs and did not run the SQL. Verdict: **no blockers**.
+Its five gaps were left open so the verdict applied to that exact text; the implementer closed them
+before building.
+
+| Finding | Closed by |
+|---|---|
+| Reads had no single pass: `filter[unknown]` with `filter[candidate]` could split hidden from absent | Guest answers; `guest::read_names_are_one_pass` |
+| C12 said a grant alone turns guests on | C12 |
+| Cascades did not order the re-read and the cleared-set check, or say what happens to a hidden field's error | Cascades |
+| p2/30 § 7 named no `ROLLUP` key, and § 8 had no follow-up to 27 | p2/30 § 7, § 8 |
+| No test for a collection-delete race, overlapping names in Phase 7, or a hidden required field with a default | p2/30 § 6; § 6 here |
