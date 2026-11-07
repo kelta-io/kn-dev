@@ -30,7 +30,6 @@ use futures::future::BoxFuture;
 use futures::{SinkExt as _, StreamExt as _};
 use kn_db::testing::TestDatabase;
 use kn_db::{Db, TenantId, TenantScope, TenantTx};
-use kn_nats::testing::NatsServer;
 use kn_nats::{Nats, NatsOptions};
 use kn_service::assertion::testing::TestSigner;
 use kn_service::assertion::{Credential, Verifier};
@@ -48,7 +47,7 @@ use uuid::Uuid;
 
 use crate::collections::Scopes;
 use crate::tenancy::CoreSegments;
-use crate::testing::{Running, migrated, nats};
+use crate::testing::{NatsHost, Running, migrated, nats, private_nats};
 
 const PLATFORM: Actor = Actor::Platform("test");
 const JSON_API: &str = "application/vnd.api+json";
@@ -126,7 +125,7 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
     }
 }
 
-async fn connect_nats(server: &NatsServer) -> Nats {
+async fn connect_nats(server: &NatsHost) -> Nats {
     let nats = Nats::connect(&server.config(), crate::BUILD.name, NatsOptions::default()).unwrap();
     nats.wait_connected(Duration::from_secs(10)).await.unwrap();
     nats
@@ -144,7 +143,7 @@ struct Harness {
     b: T,
     running: Running,
     http: reqwest::Client,
-    server: Arc<NatsServer>,
+    server: Arc<NatsHost>,
 }
 
 impl Harness {
@@ -152,8 +151,17 @@ impl Harness {
         Self::with(pool, connect, &[]).await
     }
 
+    /// On a NATS server of its own, for a test that restarts it.
+    async fn private(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        Self::build(pool, connect, &[], true).await
+    }
+
     /// With platform settings `(key, value)` written before the process starts.
     async fn with(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
+        Self::build(pool, connect, settings, false).await
+    }
+
+    async fn build(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)], private: bool) -> Self {
         let tdb = migrated(pool, connect).await;
         for (key, value) in settings {
             tdb.run_as_platform(&platform_setting(key, value)).await;
@@ -175,7 +183,7 @@ impl Harness {
             .await
             .unwrap();
         emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
-        let (server, nats) = nats().await;
+        let (server, nats) = if private { private_nats().await } else { nats().await };
         let running = Running::start(db.clone(), nats).await;
         running.wait_ready().await;
         let h = Self {
@@ -953,11 +961,13 @@ async fn invalid_messages_answer_errors(pool: PgPoolOptions, connect: PgConnectO
 /// sends `resync` to every socket; deliveries continue after it.
 #[sqlx::test(migrations = false)]
 async fn reloaded_sends_resync(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let h = Harness::new(pool, connect).await;
+    let h = Harness::private(pool, connect).await;
     let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
     subscribed(&mut ws, "gadgets").await;
     let server = h.server.clone();
-    tokio::task::spawn_blocking(move || server.restart()).await.unwrap();
+    tokio::task::spawn_blocking(move || server.private().restart())
+        .await
+        .unwrap();
     let mut resynced = false;
     let deadline = Instant::now() + Duration::from_secs(30);
     while !resynced && Instant::now() < deadline {

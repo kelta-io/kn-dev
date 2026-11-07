@@ -469,8 +469,20 @@ the same `404 VIEW_NOT_FOUND`. `area` other than exactly `app` reads as setup.
 `/verify` runs everything. Database tests need Postgres and PgBouncer:
 `eval "$(~/GitHub/kn-dev/scripts/test-db.sh up)"` first (CI's `postgres: true` does the same).
 Each is a `#[sqlx::test(migrations = false)]` test on its own database, provisioned with the role
-contract by `kn_db::testing::TestDatabase`; `testing::migrated` runs core's migrate job on it.
-Always pass `migrations = false`: without it sqlx applies `migrations/` itself, as the superuser.
+contract by `kn_db::testing::TestDatabase`; `testing::migrated` copies a template database that
+core's migrate job migrated once per Postgres server (`provision_from_template`, named from
+`migrations_fingerprint` and the crate version; copies share the template's app role, so a test
+must not alter it). Always pass `migrations = false`: without it sqlx applies `migrations/`
+itself, as the superuser.
+
+`testing::nats()` and `bare_nats()` lease one JetStream account of a per-host shared NATS
+container (`kn_nats::testing::SharedNats`), emptied at the lease, and return a `NatsHost`. A test
+that stops, kills or restarts NATS, or reads its server-wide monitor, uses `private_nats()` /
+`private_bare_nats()` (a container of its own; `NatsHost::private()` reaches `restart`/`stop`):
+today `lifecycle::shutdown_drains_nats_before_db`, the authz harness's `Harness::private` tests
+(`runtime_faults`, `lifecycle_builds`' transport recovery), the realtime `reloaded_sends_resync`,
+`tests/process.rs` and core-events' integration tests. Nextest's `docker-fixtures` group bounds
+the Docker-backed `kn-core` tests (`max-threads = 8`).
 
 `kn-core`'s `settings::it` tests use their own `Fixture` (two tenants with the core package, settings
 loaded, a `SettingsService`); the API tests serve `core_settings::api::routes` on a loopback
@@ -511,11 +523,12 @@ routes do; pass `echo: false` to leave the registry behind (the C21 tests). Engi
 `crates/kn-core/tests/process.rs` runs the real binary: exit codes, `migrate` (exit `0`, a second
 run changes nothing, no listener), and SIGTERM → readiness `503` during the 5 s drain → exit `0`.
 
-NATS tests start `nats-server -js` in Docker with `kn_nats::testing::NatsServer` (the node's
-Docker in CI): `testing::nats()` gives a server with the core streams, `bare_nats()` one without.
-Nextest bounds the Docker-backed `kn-core` fixtures to four simultaneous tests; the pure
-concurrency router tests keep normal scheduling. This bounds fixture startup pressure, without
-changing assertions, readiness deadlines or concurrency exercised inside a test.
+NATS tests run `nats-server -js` in Docker (the node's Docker in CI): `testing::nats()` gives an
+account with the core streams, `bare_nats()` one without (shared server, see above);
+`private_nats()` starts a container of its own. Nextest bounds the Docker-backed `kn-core` tests
+to eight simultaneous ones; the pure concurrency router tests keep normal scheduling. This bounds
+fixture startup pressure, without changing assertions, readiness deadlines or concurrency
+exercised inside a test.
 `core-events`' `config_propagation_p99_under_one_second` writes 1000 config changes per second for
 60 s and asserts commit-to-handler p99 under 1 s on a second connection (spec p1/05 Q26).
 It runs alone: `.config/nextest.toml` gives it every test thread; a new timing test joins that

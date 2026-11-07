@@ -11,10 +11,11 @@ use kn_service::assertion::Verifier;
 use kn_service::assertion::testing::TestSigner;
 use uuid::Uuid;
 
+use kn_config::Nats as NatsConfig;
 use kn_db::testing::TestDatabase;
 use kn_db::{Db, DbOptions};
 use kn_nats::streams::CORE_STREAMS;
-use kn_nats::testing::NatsServer;
+use kn_nats::testing::{NatsServer, SharedNats};
 use kn_nats::{Nats, NatsOptions, StreamDecl};
 use kn_service::{Exit, Process, Readiness, SignalSender, Signals, Timings};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -31,27 +32,72 @@ pub(crate) async fn migrate(tdb: &TestDatabase) {
     }
 }
 
-/// A `sqlx::test` database with the role contract, migrated to head.
+/// A `sqlx::test` database with the role contract, migrated to head: a copy of one template
+/// per Postgres server, migrated once by the first test (kn-sdk-rust `kn_db::testing`).
 pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
-    let tdb = TestDatabase::provision(pool, connect).await;
-    migrate(&tdb).await;
-    tdb
+    let sets = [crate::schema::migrations()];
+    let fingerprint = kn_db::testing::migrations_fingerprint(&sets, env!("CARGO_PKG_VERSION"));
+    TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| migrate(tdb).await).await
 }
 
-/// A NATS server with the core streams and buckets provisioned (as `migrate` leaves it), and a
-/// connection.
-pub(crate) async fn nats() -> (NatsServer, Nats) {
+/// The NATS server behind a test: a leased account of the per-host shared server, or a container
+/// of the test's own. Only a private one can be stopped, killed or restarted, and only a private
+/// one's monitor answers for this test alone.
+pub(crate) enum NatsHost {
+    Shared(SharedNats),
+    Private(NatsServer),
+}
+
+impl NatsHost {
+    pub(crate) fn config(&self) -> NatsConfig {
+        match self {
+            Self::Shared(shared) => shared.config(),
+            Self::Private(server) => server.config(),
+        }
+    }
+
+    pub(crate) fn url(&self) -> String {
+        match self {
+            Self::Shared(shared) => shared.url(),
+            Self::Private(server) => server.url(),
+        }
+    }
+
+    /// The private server, for a test that stops, kills or restarts it, or reads its monitor.
+    pub(crate) fn private(&self) -> &NatsServer {
+        match self {
+            Self::Private(server) => server,
+            Self::Shared(_) => panic!("this test needs a private NATS server (`private_nats`)"),
+        }
+    }
+}
+
+/// A NATS account with the core streams and buckets provisioned (as `migrate` leaves it), and a
+/// connection. The account is emptied at the lease, so nothing leaks between tests.
+pub(crate) async fn nats() -> (NatsHost, Nats) {
     let (server, nats) = bare_nats().await;
-    if let Err(e) = kn_nats::streams::provision(&nats, &CORE_STREAMS, StreamDecl::defaults).await {
+    provision_core(&nats).await;
+    (server, nats)
+}
+
+/// Like [`nats`], on a server of the test's own, for a test that stops, kills or restarts it, or
+/// that reads the server-wide monitor.
+pub(crate) async fn private_nats() -> (NatsHost, Nats) {
+    let (server, nats) = private_bare_nats().await;
+    provision_core(&nats).await;
+    (server, nats)
+}
+
+async fn provision_core(nats: &Nats) {
+    if let Err(e) = kn_nats::streams::provision(nats, &CORE_STREAMS, StreamDecl::defaults).await {
         panic!("provision the core streams: {e}");
     }
-    if let Err(e) = kn_nats::buckets::provision(&nats, &kn_nats::buckets::CORE_BUCKETS).await {
+    if let Err(e) = kn_nats::buckets::provision(nats, &kn_nats::buckets::CORE_BUCKETS).await {
         panic!("provision the core buckets: {e}");
     }
-    if let Err(e) = kn_nats::streams::audit::provision(&nats, 64 << 20, Duration::from_secs(120)).await {
+    if let Err(e) = kn_nats::streams::audit::provision(nats, 64 << 20, Duration::from_secs(120)).await {
         panic!("provision KN_AUDIT: {e}");
     }
-    (server, nats)
 }
 
 /// An emitter on `db` whose audit queue's partitions are loaded, as `service()` builds one.
@@ -68,21 +114,29 @@ pub(crate) async fn audit_queue_on(db: &Db) -> kn_audit::AuditQueue {
     crate::audit::queue(outbox)
 }
 
-/// A NATS server without streams, and a connection named after the binary.
-pub(crate) async fn bare_nats() -> (NatsServer, Nats) {
+/// A NATS account without streams, and a connection named after the binary.
+pub(crate) async fn bare_nats() -> (NatsHost, Nats) {
+    let shared = SharedNats::acquire().await;
+    let nats = connect(&shared.config()).await;
+    (NatsHost::Shared(shared), nats)
+}
+
+/// Like [`bare_nats`], on a server of the test's own.
+pub(crate) async fn private_bare_nats() -> (NatsHost, Nats) {
     let server = NatsServer::start();
-    let nats = match Nats::connect(&server.config(), crate::BUILD.name, NatsOptions::default()) {
+    let nats = connect(&server.config()).await;
+    (NatsHost::Private(server), nats)
+}
+
+async fn connect(config: &NatsConfig) -> Nats {
+    let nats = match Nats::connect(config, crate::BUILD.name, NatsOptions::default()) {
         Ok(nats) => nats,
         Err(e) => panic!("connect to NATS: {e}"),
     };
     if let Err(e) = nats.wait_connected(Duration::from_secs(10)).await {
-        panic!(
-            "connect to NATS: {e}; server={server:?}; health={:?}; connections={:?}",
-            server.monitor_get("/healthz?js-enabled-only=true"),
-            server.monitor_get("/connz")
-        );
+        panic!("connect to NATS: {e}");
     }
-    (server, nats)
+    nats
 }
 
 /// The checked compiled package graph's readiness hash, including module tenant content.

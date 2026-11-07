@@ -52,7 +52,7 @@ mod tests {
     use tracing_subscriber::Layer;
     use tracing_subscriber::layer::{Context, SubscriberExt as _};
 
-    use crate::testing::{Running, migrated, nats};
+    use crate::testing::{Running, migrated, private_nats};
 
     /// Records the `step` field of every event: the shutdown steps, in the order they ran.
     #[derive(Clone, Default)]
@@ -86,7 +86,7 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn shutdown_drains_nats_before_db(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = migrated(pool, connect).await;
-        let (server, nats) = nats().await;
+        let (server, nats) = private_nats().await;
         let steps = Steps::default();
         // `sqlx::test` runs on a current-thread runtime, so the process's tasks run on this
         // thread and see this subscriber.
@@ -97,11 +97,16 @@ mod tests {
         assert_eq!(*steps.0.lock().unwrap(), ["nats", "database pool"]);
         // The drained connection closes: the server stops listing it.
         let closed = tokio::time::timeout(Duration::from_secs(5), async {
-            while !server.monitor_get("/connz").unwrap().contains("\"num_connections\": 0") {
+            while !server
+                .private()
+                .monitor_get("/connz")
+                .unwrap()
+                .contains("\"num_connections\": 0")
+            {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
         })
         .await;
-        assert!(closed.is_ok(), "{}", server.monitor_get("/connz").unwrap());
+        assert!(closed.is_ok(), "{}", server.private().monitor_get("/connz").unwrap());
     }
 }

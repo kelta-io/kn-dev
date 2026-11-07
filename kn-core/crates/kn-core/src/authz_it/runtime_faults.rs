@@ -22,7 +22,7 @@ async fn two_core_replicas_close_on_observed_loss_and_recover_to_committed_revok
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
-    let h = Harness::new(pool, connect).await;
+    let h = Harness::private(pool, connect).await;
     let second_nats = Nats::connect(&h._server.config(), "authz-second-core", NatsOptions::default()).unwrap();
     second_nats.wait_connected(Duration::from_secs(10)).await.unwrap();
     let second = Running::start(h.db.clone(), second_nats.clone()).await;
@@ -33,7 +33,9 @@ async fn two_core_replicas_close_on_observed_loss_and_recover_to_committed_revok
     }
 
     let server = h._server.clone();
-    tokio::task::spawn_blocking(move || server.stop()).await.unwrap();
+    tokio::task::spawn_blocking(move || server.private().stop())
+        .await
+        .unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         while h.nats.is_connected() || second_nats.is_connected() {
             tokio::task::yield_now().await;
@@ -72,7 +74,9 @@ async fn two_core_replicas_close_on_observed_loss_and_recover_to_committed_revok
     }
 
     let server = h._server.clone();
-    tokio::task::spawn_blocking(move || server.start_again()).await.unwrap();
+    tokio::task::spawn_blocking(move || server.private().start_again())
+        .await
+        .unwrap();
     h.nats.wait_connected(Duration::from_secs(10)).await.unwrap();
     second_nats.wait_connected(Duration::from_secs(10)).await.unwrap();
     for running in [&h.running, &second] {

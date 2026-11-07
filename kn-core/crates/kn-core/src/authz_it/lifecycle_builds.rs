@@ -88,7 +88,7 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
-    let h = Harness::new(pool, connect).await;
+    let h = Harness::private(pool, connect).await;
     let replicas: Vec<_> = (0..2)
         .map(|_| {
             Arc::new(TenantAuthorization::new(
@@ -302,7 +302,9 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
     // A genuine transport recovery is allowed to signal readiness, and must retain the
     // same revoked generation/hash after rebuilding. This exercises the actual callback.
     let server = h._server.clone();
-    tokio::task::spawn_blocking(move || server.restart()).await.unwrap();
+    tokio::task::spawn_blocking(move || server.private().restart())
+        .await
+        .unwrap();
     h.nats.wait_connected(Duration::from_secs(10)).await.unwrap();
     tokio::time::timeout(Duration::from_secs(10), async {
         while readiness.iter().any(|ready| ready.load(Ordering::SeqCst) == 0) {

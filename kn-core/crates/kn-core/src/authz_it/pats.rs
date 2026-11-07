@@ -4,6 +4,7 @@
 
 use core_identity_data::pats::{self, Limits, MarkerTx, PatError, RevokeReason};
 use futures::StreamExt as _;
+use kn_nats::{Nats, NatsOptions};
 use sha2::{Digest as _, Sha256};
 
 use super::*;
@@ -45,11 +46,9 @@ impl Harness {
 
     /// The marker key `pat.<sha256>` of `token` in `KN_REVOCATIONS`, waited for up to 10 s.
     async fn marker(&self, token: &str) -> Option<Value> {
-        let client = async_nats::connect(self._server.url()).await.unwrap();
-        let kv = async_nats::jetstream::new(client)
-            .get_key_value("KN_REVOCATIONS")
-            .await
-            .unwrap();
+        let client = Nats::connect(&self._server.config(), "pat-marker", NatsOptions::default()).unwrap();
+        client.wait_connected(Duration::from_secs(10)).await.unwrap();
+        let kv = client.jetstream().get_key_value("KN_REVOCATIONS").await.unwrap();
         let key = format!("pat.{}", sha256_hex(token));
         for _ in 0..100 {
             if let Some(value) = kv.get(&key).await.unwrap() {
@@ -457,11 +456,9 @@ async fn revoke_enqueues_the_marker_in_its_transaction(pool: PgPoolOptions, conn
     let (_, list) = h.get(&own_tokens(&h.a), &h.a, h.a.admin).await;
     assert_eq!(list["data"].as_array().unwrap().len(), 1);
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let client = async_nats::connect(h._server.url()).await.unwrap();
-    let kv = async_nats::jetstream::new(client)
-        .get_key_value("KN_REVOCATIONS")
-        .await
-        .unwrap();
+    let client = Nats::connect(&h._server.config(), "pat-marker", NatsOptions::default()).unwrap();
+    client.wait_connected(Duration::from_secs(10)).await.unwrap();
+    let kv = client.jetstream().get_key_value("KN_REVOCATIONS").await.unwrap();
     assert!(kv.get(format!("pat.{}", sha256_hex(&token))).await.unwrap().is_none());
 }
 

@@ -17,7 +17,7 @@ use crate::audit::it::{Fixture, pat_created};
 
 struct Pass {
     pass: PendingPass<Source>,
-    _server: kn_nats::testing::NatsServer,
+    _server: crate::testing::NatsHost,
 }
 
 async fn pass(f: &Fixture) -> Pass {

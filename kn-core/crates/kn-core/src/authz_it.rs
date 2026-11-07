@@ -24,7 +24,6 @@ use core_tenancy::provision::PROVISION_TX;
 use core_tenancy::{NewTenant, Provisioner, TenantRegistry};
 use kn_db::testing::TestDatabase;
 use kn_db::{Db, DbOptions, TenantId, TenantScope};
-use kn_nats::testing::NatsServer;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -35,7 +34,7 @@ use uuid::Uuid;
 
 use crate::tenancy::CoreSegments;
 use crate::testing::INTERNAL_TOKEN as TOKEN;
-use crate::testing::{Running, migrated, nats};
+use crate::testing::{NatsHost, Running, migrated, nats, private_nats};
 
 const PLATFORM: Actor = Actor::Platform("test");
 
@@ -66,7 +65,7 @@ struct Harness {
     running: Running,
     http: reqwest::Client,
     nats: kn_nats::Nats,
-    _server: Arc<NatsServer>,
+    _server: Arc<NatsHost>,
 }
 
 fn record(value: Value) -> Record {
@@ -105,7 +104,16 @@ impl Harness {
         Self::with_pool_limit(pool, connect, None).await
     }
 
+    /// On a NATS server of its own, for a test that stops or restarts it.
+    async fn private(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+        Self::build(pool, connect, None, true).await
+    }
+
     async fn with_pool_limit(pool: PgPoolOptions, connect: PgConnectOptions, max: Option<u32>) -> Self {
+        Self::build(pool, connect, max, false).await
+    }
+
+    async fn build(pool: PgPoolOptions, connect: PgConnectOptions, max: Option<u32>, private: bool) -> Self {
         let tdb = migrated(pool, connect).await;
         let db = if let Some(max) = max {
             let mut configuration = tdb.database();
@@ -128,7 +136,7 @@ impl Harness {
         let mut tx = db.begin_platform("test-bootstrap").await.unwrap();
         let granted = grant_platform_admin(&emitter, &mut tx, a.id, a.admin).await.unwrap();
         emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
-        let (server, nats) = nats().await;
+        let (server, nats) = if private { private_nats().await } else { nats().await };
         let running = Running::start(db.clone(), nats.clone()).await;
         running.wait_ready().await;
         Self {

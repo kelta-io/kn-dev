@@ -222,8 +222,6 @@ mod tests {
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
     use super::*;
-    use kn_nats::testing::NatsServer;
-
     use crate::schema::MIGRATE_COMMAND;
     use crate::testing::{bare_nats, migrated};
 
@@ -405,7 +403,7 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn needs_only_database_and_nats_values(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = TestDatabase::provision(pool, connect).await;
-        let server = NatsServer::start();
+        let (server, _nats) = bare_nats().await;
         let url = tdb.database().connect_url().expose().to_string();
         let vars = [("DATABASE_URL", url), ("NATS_URL", server.url())];
         assert!(
