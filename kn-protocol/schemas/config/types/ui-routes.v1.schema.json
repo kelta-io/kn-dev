@@ -75,7 +75,10 @@
                   "type": "ui-routes"
                 }
               }
-            }
+            },
+            "required": [
+              "ref"
+            ]
           }
         },
         {
@@ -100,7 +103,10 @@
                   "type": "components"
                 }
               }
-            }
+            },
+            "required": [
+              "ref"
+            ]
           }
         },
         {
@@ -137,7 +143,10 @@
                   "type": "ui-views"
                 }
               }
-            }
+            },
+            "required": [
+              "ref"
+            ]
           }
         },
         {
