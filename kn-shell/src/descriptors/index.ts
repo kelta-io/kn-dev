@@ -7,10 +7,12 @@ import { accessDeniedDescriptor } from './access-denied.ts';
 import { apiTokensDescriptor } from './api-tokens.ts';
 import { appHomeDescriptor } from './app-home.ts';
 import { changePasswordDescriptor } from './change-password.ts';
+import { viewDescriptor } from './view.ts';
 
 export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   accessDeniedDescriptor,
   apiTokensDescriptor,
   appHomeDescriptor,
   changePasswordDescriptor,
+  viewDescriptor,
 ];

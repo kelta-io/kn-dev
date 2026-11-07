@@ -27,7 +27,7 @@ const KEY = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const PROP_NAME = /^[a-z][a-zA-Z0-9]*$/;
 const RESERVED = new Set(['links', 'relationships']);
-const PLACEMENTS = new Set(['route', 'record-action']);
+const PLACEMENTS = new Set(['route', 'record-action', 'view']);
 const DESCRIPTOR_KEYS = new Set([
   'a11y',
   'category',
@@ -128,7 +128,7 @@ export function entryProblems(entry) {
     fail('placements are not a list of distinct values');
   }
   for (const placement of placements) {
-    if (!PLACEMENTS.has(placement)) fail(`placement ${placement} is not route or record-action`);
+    if (!PLACEMENTS.has(placement)) fail(`placement ${placement} is not route, record-action or view`);
   }
   const schema = entry.propsSchema;
   if (schema?.type !== 'object' || schema.additionalProperties !== false || typeof schema.properties !== 'object') {

@@ -142,6 +142,8 @@ export interface ShellOptions {
   readonly issuer?: Partial<IssuerClient>;
   readonly localStorage?: MemoryStorage;
   readonly email?: string | null;
+  /** Around the router, where `Workspace` puts the realtime provider. */
+  readonly wrap?: (children: ReactNode) => ReactNode;
 }
 
 /** A `ShellValue` with recorded moves, the fake API's client and a QueryClient. */
@@ -238,13 +240,17 @@ export function renderShell(
     { initialEntries: [`/${SLUG}${path}`], basename: `/${SLUG}` },
   );
   const user = userEvent.setup();
-  const view = render(
-    <Providers harness={harness}>
-      <RouterProvider router={router} />
-    </Providers>,
+  // A new `shell` object, as a new principal gives `Workspace`: rerender with `tree()`.
+  const tree = (): ReactNode => (
+    <Providers harness={{ ...harness, shell: { ...harness.shell } }}>
+      {(options.wrap ?? same)(<RouterProvider router={router} />)}
+    </Providers>
   );
-  return { ...harness, ...view, router, user };
+  const view = render(tree());
+  return { ...harness, ...view, router, user, tree };
 }
+
+const same = (children: ReactNode): ReactNode => children;
 
 const NO_NAVIGATION = {
   href: () => '#',

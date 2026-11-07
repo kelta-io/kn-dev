@@ -1,0 +1,394 @@
+import type { AdmittedView, ViewRead } from '@kn/blocks/view-runtime';
+import { describe, expect, it, vi } from 'vitest';
+import { type FakeSocket, fakeSockets, ManualClock } from '../testing/realtime.ts';
+import { RealtimeClient, type RealtimeSink } from './client.ts';
+import { ACK_TIMEOUT_MS, recheckMs, ViewGate, type ViewGateDeps } from './viewGate.ts';
+
+const LEASE = '00000000-0000-7000-8000-00000000000a';
+const OTHER_LEASE = '00000000-0000-7000-8000-00000000000b';
+const RECHECK = 60_000;
+
+function admitted(area: 'app' | 'setup', contentHash = 'a'.repeat(64)): ViewRead {
+  const view = { name: 'core.sample', area, contentHash } as AdmittedView;
+  return { kind: 'view', view };
+}
+
+interface Read {
+  readonly signal: AbortSignal;
+  answer(read: ViewRead): Promise<void>;
+  fail(): Promise<void>;
+}
+
+const flushed = () => Promise.resolve().then(() => Promise.resolve());
+
+function stack(over: Partial<ViewGateDeps> = {}) {
+  const clock = new ManualClock();
+  const { sockets, create } = fakeSockets();
+  const sink: RealtimeSink = { recordChanged: vi.fn(), collectionStale: vi.fn(), collectionDropped: vi.fn() };
+  let next = 0;
+  const client = new RealtimeClient({
+    url: 'wss://example.test/example/ws/realtime',
+    createSocket: create,
+    token: { accessToken: () => 'token', refresh: () => Promise.resolve(true) },
+    sink,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    random: () => 0,
+    uuid: () => {
+      next += 1;
+      return `00000000-0000-4000-8000-${String(next).padStart(12, '0')}`;
+    },
+  });
+  const reads: Read[] = [];
+  const onDenied = vi.fn();
+  const gate = new ViewGate({
+    view: 'core.sample',
+    read: (signal) =>
+      new Promise<ViewRead>((resolve, reject) => {
+        reads.push({
+          signal,
+          answer: (read) => {
+            resolve(read);
+            return flushed();
+          },
+          fail: () => {
+            reject(new Error('network'));
+            return flushed();
+          },
+        });
+      }),
+    watch: client,
+    setupRoute: false,
+    refuseSetup: false,
+    recheckMs: RECHECK,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    flush: (update) => update(),
+    onDenied,
+    ...over,
+  });
+  return { gate, client, clock, sockets, reads, onDenied };
+}
+
+/** The ids `socket` subscribed, in order. */
+function subscriptions(socket: FakeSocket): string[] {
+  return socket.sent
+    .map((frame) => frame as { type: string; subscriptionId: string })
+    .filter((frame) => frame.type === 'view.subscribe')
+    .map((frame) => frame.subscriptionId);
+}
+
+const frame = (type: string, subscriptionId: string | undefined, sequence: string, extra: object = {}) => ({
+  type,
+  subscriptionId,
+  watchGeneration: LEASE,
+  sequence,
+  ...extra,
+});
+
+/** Started, the socket open, and the last watch acknowledged and painted. */
+async function painted(over: Partial<ViewGateDeps> = {}) {
+  const parts = stack(over);
+  parts.gate.start();
+  const socket = parts.sockets[0] as FakeSocket;
+  socket.serverOpen();
+  const id = subscriptions(socket)[0];
+  socket.serverSend(frame('view.subscribed', id, '1'));
+  await parts.reads[0]?.answer(admitted('app'));
+  expect(parts.gate.snapshot().kind).toBe('open');
+  return { ...parts, socket, id };
+}
+
+describe('app views', () => {
+  it('view_realtime_gap_revocation', async () => {
+    // No definition is asked for before the ack.
+    const fresh = stack();
+    fresh.gate.start();
+    (fresh.sockets[0] as FakeSocket).serverOpen();
+    expect(fresh.reads).toHaveLength(0);
+    expect(fresh.gate.snapshot().kind).toBe('loading');
+
+    // Older frames and a duplicate ack change nothing.
+    const { gate, socket, id, reads } = await painted();
+    socket.serverSend(frame('view.invalidated', id, '1', { reason: 'access' }));
+    socket.serverSend(frame('view.subscribed', id, '2'));
+    expect(gate.snapshot().kind).toBe('open');
+    expect(reads).toHaveLength(1);
+
+    // A gap closes at once, and the fresh admission uses a new id.
+    socket.serverSend(frame('view.invalidated', id, '3', { reason: 'refresh' }));
+    expect(gate.snapshot().kind).toBe('loading');
+    const ids = subscriptions(socket);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).not.toBe(id);
+    expect(socket.sent).toContainEqual({ type: 'view.unsubscribe', subscriptionId: id });
+
+    // A retired id cannot reopen, even with a larger sequence.
+    socket.serverSend(frame('view.subscribed', id, '99'));
+    expect(reads).toHaveLength(1);
+    expect(gate.snapshot().kind).toBe('loading');
+
+    // Only the new ack reads, and a response of the closed generation lands nowhere.
+    socket.serverSend(frame('view.subscribed', ids[1], '1'));
+    expect(reads).toHaveLength(2);
+    socket.serverSend(frame('view.unavailable', ids[1], '2'));
+    expect(reads[1]?.signal.aborted).toBe(true);
+    await reads[1]?.answer(admitted('app'));
+    expect(gate.snapshot().kind).toBe('loading');
+  });
+
+  it.each([
+    ['refresh', (id?: string) => frame('view.invalidated', id, '2', { reason: 'refresh' })],
+    ['access', (id?: string) => frame('view.invalidated', id, '2', { reason: 'access' })],
+    ['resync', (id?: string) => frame('view.invalidated', id, '2', { reason: 'resync' })],
+    ['unavailable', (id?: string) => frame('view.unavailable', id, '2')],
+    ['a malformed frame', (id?: string) => frame('view.invalidated', id, '2', { reason: 'other' })],
+    ['an unknown family member', (id?: string) => frame('view.renamed', id, '2')],
+    ['a sequence that is not decimal', (id?: string) => frame('view.unavailable', id, '02')],
+    ['a sequence past i64', (id?: string) => frame('view.unavailable', id, '9223372036854775808')],
+    ['a changed lease', (id?: string) => ({ ...frame('view.unavailable', id, '2'), watchGeneration: OTHER_LEASE })],
+    ['a socket resync', () => ({ type: 'resync' })],
+  ])('%s closes the gate and subscribes a new id', async (_, closing) => {
+    const { gate, socket, id } = await painted();
+    socket.serverSend(closing(id));
+    expect(gate.snapshot().kind).toBe('loading');
+    expect(subscriptions(socket)).toHaveLength(2);
+  });
+
+  it('a denial is final: not-found, the drafts end, and nothing subscribes again', async () => {
+    const { gate, socket, id, onDenied, reads } = await painted();
+    socket.serverSend(frame('view.denied', id, '2', { code: 'VIEW_NOT_FOUND' }));
+    expect(gate.snapshot().kind).toBe('not-found');
+    expect(onDenied).toHaveBeenCalled();
+    expect(subscriptions(socket)).toHaveLength(1);
+    expect(reads).toHaveLength(1);
+  });
+
+  it('a disconnect closes; the reconnect admits under a new id, after the backoff', async () => {
+    const { gate, socket, sockets, clock, reads } = await painted();
+    socket.serverClose(1006);
+    expect(gate.snapshot().kind).toBe('loading');
+    expect(sockets).toHaveLength(1);
+    clock.advance(1_000);
+    expect(sockets).toHaveLength(2);
+    const next = sockets[1] as FakeSocket;
+    next.serverOpen();
+    const [id] = subscriptions(next);
+    next.serverSend(frame('view.subscribed', id, '1'));
+    await reads[1]?.answer(admitted('app'));
+    expect(gate.snapshot().kind).toBe('open');
+  });
+
+  it('a token change closes, and the old socket cannot ack the new watch', async () => {
+    const { gate, client, socket, sockets, reads } = await painted();
+    client.tokenChanged();
+    expect(gate.snapshot().kind).toBe('loading');
+    expect(subscriptions(socket)).toHaveLength(1);
+    const next = sockets[1] as FakeSocket;
+    next.serverOpen();
+    const [id] = subscriptions(next);
+    socket.serverSend(frame('view.subscribed', id, '1'));
+    expect(reads).toHaveLength(1);
+    next.serverSend(frame('view.subscribed', id, '1'));
+    expect(reads).toHaveLength(2);
+  });
+
+  it('a server without the family stays unavailable: no poll, no read, no downgrade', () => {
+    const { gate, sockets, clock, reads } = stack();
+    gate.start();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend({ type: 'error', code: 'UNKNOWN_TYPE', detail: 'Unknown message type: view.subscribe' });
+    expect(gate.snapshot().kind).toBe('error');
+    clock.advance(10 * RECHECK);
+    expect(subscriptions(socket)).toHaveLength(1);
+    expect(reads).toHaveLength(0);
+  });
+
+  it('no ack shows view-error at the bound, and a late ack still admits', async () => {
+    const { gate, sockets, clock, reads } = stack();
+    gate.start();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    clock.advance(ACK_TIMEOUT_MS);
+    expect(gate.snapshot().kind).toBe('error');
+    expect(reads).toHaveLength(0);
+    socket.serverSend(frame('view.subscribed', subscriptions(socket)[0], '1'));
+    await reads[0]?.answer(admitted('app'));
+    expect(gate.snapshot().kind).toBe('open');
+  });
+
+  it('a tab without a socket shows view-error and reads nothing', () => {
+    const { gate, reads } = stack({ watch: null });
+    gate.start();
+    expect(gate.snapshot().kind).toBe('error');
+    expect(reads).toHaveLength(0);
+  });
+
+  it('the generic route refuses a setup view, the same as a missing one', async () => {
+    const { gate, sockets, reads } = stack({ refuseSetup: true });
+    gate.start();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.subscribed', subscriptions(socket)[0], '1'));
+    await reads[0]?.answer(admitted('setup'));
+    expect(gate.snapshot().kind).toBe('not-found');
+  });
+
+  it('stopping retires the watch, aborts the read and lets the socket go', async () => {
+    const { gate, sockets, reads } = stack();
+    gate.start();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.subscribed', subscriptions(socket)[0], '1'));
+    gate.stop();
+    expect(reads[0]?.signal.aborted).toBe(true);
+    expect(socket.closedWith).toBe(1000);
+    await reads[0]?.answer(admitted('app'));
+    expect(gate.snapshot().kind).toBe('loading');
+  });
+});
+
+describe('setup views', () => {
+  const setup = async (over: Partial<ViewGateDeps> = {}) => {
+    const parts = stack({ setupRoute: true, ...over });
+    parts.gate.start();
+    await parts.reads[0]?.answer(admitted('setup'));
+    return parts;
+  };
+
+  it('setup_view_paints_without_a_watch', async () => {
+    // No socket at all, and a socket that never acks: both paint on the fresh read.
+    const unwatched = await setup({ watch: null });
+    expect(unwatched.gate.snapshot().kind).toBe('open');
+
+    const { gate, sockets, clock, reads } = await setup();
+    expect(gate.snapshot().kind).toBe('open');
+    (sockets[0] as FakeSocket).serverSend({ type: 'error', code: 'UNKNOWN_TYPE', detail: 'x' });
+    clock.advance(ACK_TIMEOUT_MS);
+    expect(gate.snapshot().kind).toBe('open');
+
+    // Re-admission runs at each tick, socket up or down.
+    clock.advance(RECHECK);
+    expect(reads).toHaveLength(2);
+    await reads[1]?.answer(admitted('setup'));
+    clock.advance(RECHECK);
+    expect(reads).toHaveLength(3);
+  });
+
+  it('failed_tick_closes_the_gate', async () => {
+    const notFound = await setup();
+    notFound.clock.advance(RECHECK);
+    await notFound.reads[1]?.answer({ kind: 'not-found' });
+    expect(notFound.gate.snapshot().kind).toBe('not-found');
+
+    const unavailable = await setup();
+    unavailable.clock.advance(RECHECK);
+    await unavailable.reads[1]?.answer({ kind: 'unavailable' } as ViewRead);
+    expect(unavailable.gate.snapshot().kind).toBe('error');
+
+    const network = await setup();
+    network.clock.advance(RECHECK);
+    await network.reads[1]?.fail();
+    expect(network.gate.snapshot().kind).toBe('error');
+
+    // No tick runs behind a closed gate; Retry is what admits again.
+    network.clock.advance(10 * RECHECK);
+    expect(network.reads).toHaveLength(2);
+    network.gate.retry();
+    expect(network.reads).toHaveLength(3);
+    await network.reads[2]?.answer(admitted('setup'));
+    expect(network.gate.snapshot().kind).toBe('open');
+  });
+
+  it('setup_watch_ignores_an_unrelated_event', async () => {
+    const { gate, sockets, reads } = await setup();
+    const before = gate.snapshot();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    const [id] = subscriptions(socket);
+    socket.serverSend(frame('view.subscribed', id, '1'));
+    socket.serverSend({ type: 'record.changed', collection: 'tasks', recordId: 'r', op: 'updated' });
+    socket.serverSend(frame('view.invalidated', '00000000-0000-4000-8000-0000000000ff', '2', { reason: 'access' }));
+    expect(gate.snapshot()).toBe(before);
+    expect(reads).toHaveLength(1);
+    expect(subscriptions(socket)).toHaveLength(1);
+  });
+
+  it('refresh_keeps_the_tree', async () => {
+    const { gate, sockets, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    const before = gate.snapshot();
+    const refresh = (id: string | undefined, sequence: string) =>
+      socket.serverSend(frame('view.invalidated', id, sequence, { reason: 'refresh' }));
+    const [first] = subscriptions(socket);
+    socket.serverSend(frame('view.subscribed', first, '1'));
+    refresh(first, '2');
+
+    // The tree stays while the read runs, and an equal hash changes nothing.
+    expect(gate.snapshot()).toBe(before);
+    expect(subscriptions(socket)).toHaveLength(2);
+    await reads[1]?.answer(admitted('setup'));
+    expect(gate.snapshot()).toBe(before);
+
+    // A new definition replaces it in place, with no loading state between.
+    const second = subscriptions(socket)[1];
+    socket.serverSend(frame('view.subscribed', second, '1'));
+    refresh(second, '2');
+    expect(gate.snapshot()).toBe(before);
+    await reads[2]?.answer(admitted('setup', 'b'.repeat(64)));
+    expect(gate.snapshot()).toMatchObject({ kind: 'open', view: { contentHash: 'b'.repeat(64) } });
+  });
+
+  it.each([
+    ['access', { reason: 'access' }, 'view.invalidated'],
+    ['resync', { reason: 'resync' }, 'view.invalidated'],
+    ['unavailable', {}, 'view.unavailable'],
+  ])('%s unmounts at once, then a fresh read paints', async (_, extra, type) => {
+    const { gate, sockets, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame(type, subscriptions(socket)[0], '1', extra));
+    expect(gate.snapshot().kind).toBe('loading');
+    await reads[1]?.answer(admitted('setup'));
+    expect(gate.snapshot().kind).toBe('open');
+  });
+
+  it('denied unmounts at once, and a lost socket costs nothing', async () => {
+    const { gate, sockets, clock, onDenied } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverClose(1006);
+    expect(gate.snapshot().kind).toBe('open');
+    clock.advance(1_000);
+    const next = sockets[1] as FakeSocket;
+    next.serverOpen();
+    next.serverSend(frame('view.denied', subscriptions(next)[0], '1', { code: 'VIEW_NOT_FOUND' }));
+    expect(gate.snapshot().kind).toBe('not-found');
+    expect(onDenied).toHaveBeenCalled();
+  });
+
+  it('a setup hint never widens an app view: it waits for the ack and a read after it', async () => {
+    const { gate, sockets, reads } = stack({ setupRoute: true });
+    gate.start();
+    await reads[0]?.answer(admitted('app'));
+    expect(gate.snapshot().kind).toBe('loading');
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.subscribed', subscriptions(socket)[0], '1'));
+    expect(reads).toHaveLength(2);
+    await reads[1]?.answer(admitted('app'));
+    expect(gate.snapshot().kind).toBe('open');
+  });
+});
+
+describe('recheckMs', () => {
+  it('reads the setting, defaults to 60 seconds and stops at the ceiling', () => {
+    expect(recheckMs(30)).toBe(30_000);
+    expect(recheckMs(undefined)).toBe(60_000);
+    expect(recheckMs('30')).toBe(60_000);
+    expect(recheckMs(0)).toBe(60_000);
+    expect(recheckMs(9_000)).toBe(300_000);
+  });
+});

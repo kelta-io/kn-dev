@@ -12,6 +12,7 @@ export const PAGE_REGISTRY: PageRegistry = {
   'kn.record-list': page(async () => (await import('../pages/blocks.tsx')).RecordListPage),
   'kn.record-detail': page(async () => (await import('../pages/blocks.tsx')).RecordDetailPage),
   'kn.record-form': page(async () => (await import('../pages/blocks.tsx')).RecordFormPage),
+  'shell.view': page(async () => (await import('../pages/ViewPage.tsx')).ViewPage),
   'shell.app-home': page(async () => (await import('../pages/AppHome.tsx')).AppHome),
   // Already in the main chunk: the `/unauthorized` route and the blocks' Forbidden fallback.
   'shell.access-denied': () => Promise.resolve(AccessDeniedRoute),

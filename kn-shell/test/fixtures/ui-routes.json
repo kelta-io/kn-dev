@@ -6,7 +6,10 @@
       "path": "/",
       "area": "app",
       "chrome": "none",
-      "target": { "kind": "redirect", "ref": "core.app.home" },
+      "target": {
+        "kind": "redirect",
+        "ref": "core.app.home"
+      },
       "title": "Home",
       "enabled": true,
       "sortOrder": 0
@@ -16,7 +19,10 @@
       "path": "/app",
       "area": "app",
       "chrome": "none",
-      "target": { "kind": "redirect", "ref": "core.app.home" },
+      "target": {
+        "kind": "redirect",
+        "ref": "core.app.home"
+      },
       "title": "Home",
       "enabled": true,
       "sortOrder": 0
@@ -26,9 +32,30 @@
       "path": "/app/home",
       "area": "app",
       "chrome": "app",
-      "target": { "kind": "component", "ref": "shell.app-home" },
+      "target": {
+        "kind": "component",
+        "ref": "shell.app-home"
+      },
       "title": "Home",
       "icon": "home",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.views",
+      "path": "/app/views/:view",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "shell.view",
+        "params": {
+          "name": {
+            "$route": "view"
+          }
+        }
+      },
+      "title": "View",
       "enabled": true,
       "sortOrder": 0
     },
@@ -41,7 +68,9 @@
         "kind": "component",
         "ref": "kn.record-list",
         "params": {
-          "collection": { "$route": "collection" },
+          "collection": {
+            "$route": "collection"
+          },
           "routes": {
             "list": "core.app.records",
             "detail": "core.app.record",
@@ -64,7 +93,9 @@
         "kind": "component",
         "ref": "kn.record-form",
         "params": {
-          "collection": { "$route": "collection" },
+          "collection": {
+            "$route": "collection"
+          },
           "routes": {
             "list": "core.app.records",
             "detail": "core.app.record",
@@ -86,8 +117,12 @@
         "kind": "component",
         "ref": "kn.record-detail",
         "params": {
-          "collection": { "$route": "collection" },
-          "id": { "$route": "id" },
+          "collection": {
+            "$route": "collection"
+          },
+          "id": {
+            "$route": "id"
+          },
           "routes": {
             "list": "core.app.records",
             "detail": "core.app.record",
@@ -109,8 +144,12 @@
         "kind": "component",
         "ref": "kn.record-form",
         "params": {
-          "collection": { "$route": "collection" },
-          "id": { "$route": "id" },
+          "collection": {
+            "$route": "collection"
+          },
+          "id": {
+            "$route": "id"
+          },
           "routes": {
             "list": "core.app.records",
             "detail": "core.app.record",
@@ -128,7 +167,10 @@
       "path": "/unauthorized",
       "area": "app",
       "chrome": "none",
-      "target": { "kind": "component", "ref": "shell.access-denied" },
+      "target": {
+        "kind": "component",
+        "ref": "shell.access-denied"
+      },
       "title": "Access denied",
       "enabled": true,
       "sortOrder": 0
@@ -138,7 +180,10 @@
       "path": "/account/password",
       "area": "app",
       "chrome": "app",
-      "target": { "kind": "component", "ref": "shell.change-password" },
+      "target": {
+        "kind": "component",
+        "ref": "shell.change-password"
+      },
       "title": "Change password",
       "icon": "key",
       "enabled": true,
@@ -149,7 +194,10 @@
       "path": "/account/tokens",
       "area": "app",
       "chrome": "app",
-      "target": { "kind": "component", "ref": "shell.api-tokens" },
+      "target": {
+        "kind": "component",
+        "ref": "shell.api-tokens"
+      },
       "title": "API tokens",
       "icon": "key",
       "enabled": true,
@@ -165,8 +213,14 @@
         "ref": "core.setup-hub",
         "params": {
           "stats": [
-            { "label": "Collections", "collection": "collections" },
-            { "label": "Users", "collection": "users" }
+            {
+              "label": "Collections",
+              "collection": "collections"
+            },
+            {
+              "label": "Users",
+              "collection": "users"
+            }
           ]
         }
       },
@@ -194,16 +248,32 @@
           },
           "columns": ["name", "displayName", "active", "createdAt", "updatedAt"],
           "filters": [
-            { "field": "name", "control": "text", "op": "icontains", "label": "Name" },
+            {
+              "field": "name",
+              "control": "text",
+              "op": "icontains",
+              "label": "Name"
+            },
             {
               "field": "active",
               "control": "select",
               "op": "eq",
               "label": "Status",
               "options": [
-                { "value": "all", "label": "All" },
-                { "value": "active", "label": "Active", "filterValue": true },
-                { "value": "inactive", "label": "Inactive", "filterValue": false }
+                {
+                  "value": "all",
+                  "label": "All"
+                },
+                {
+                  "value": "active",
+                  "label": "Active",
+                  "filterValue": true
+                },
+                {
+                  "value": "inactive",
+                  "label": "Inactive",
+                  "filterValue": false
+                }
               ]
             },
             {
@@ -230,7 +300,10 @@
       "path": "/collections/new",
       "area": "setup",
       "chrome": "setup",
-      "target": { "kind": "component", "ref": "core.collection-wizard" },
+      "target": {
+        "kind": "component",
+        "ref": "core.collection-wizard"
+      },
       "title": "New collection",
       "permissions": ["CUSTOMIZE_APPLICATION"],
       "enabled": true,
@@ -241,7 +314,15 @@
       "path": "/collections/:id",
       "area": "setup",
       "chrome": "setup",
-      "target": { "kind": "component", "ref": "core.collection-detail", "params": { "id": { "$route": "id" } } },
+      "target": {
+        "kind": "component",
+        "ref": "core.collection-detail",
+        "params": {
+          "id": {
+            "$route": "id"
+          }
+        }
+      },
       "title": "Collection",
       "permissions": ["CUSTOMIZE_APPLICATION"],
       "enabled": true,
@@ -257,9 +338,22 @@
         "ref": "kn.record-form",
         "params": {
           "collection": "collections",
-          "id": { "$route": "id" },
-          "routes": { "list": "core.collections", "detail": "core.collections.detail" },
-          "fieldControls": { "displayFieldId": { "filter": { "collectionId": { "$route": "id" } } } }
+          "id": {
+            "$route": "id"
+          },
+          "routes": {
+            "list": "core.collections",
+            "detail": "core.collections.detail"
+          },
+          "fieldControls": {
+            "displayFieldId": {
+              "filter": {
+                "collectionId": {
+                  "$route": "id"
+                }
+              }
+            }
+          }
         }
       },
       "title": "Edit collection",
@@ -272,7 +366,10 @@
       "path": "/resources",
       "area": "setup",
       "chrome": "setup",
-      "target": { "kind": "component", "ref": "core.resource-browser" },
+      "target": {
+        "kind": "component",
+        "ref": "core.resource-browser"
+      },
       "title": "Resource browser",
       "description": "Browse and edit the records of every collection, system ones included",
       "icon": "folder-open",
@@ -290,7 +387,9 @@
         "kind": "component",
         "ref": "kn.record-list",
         "params": {
-          "collection": { "$route": "collection" },
+          "collection": {
+            "$route": "collection"
+          },
           "routes": {
             "list": "core.resources.records",
             "detail": "core.resources.record",
@@ -314,7 +413,9 @@
         "kind": "component",
         "ref": "kn.record-form",
         "params": {
-          "collection": { "$route": "collection" },
+          "collection": {
+            "$route": "collection"
+          },
           "routes": {
             "list": "core.resources.records",
             "detail": "core.resources.record",
@@ -337,8 +438,12 @@
         "kind": "component",
         "ref": "kn.record-detail",
         "params": {
-          "collection": { "$route": "collection" },
-          "id": { "$route": "id" },
+          "collection": {
+            "$route": "collection"
+          },
+          "id": {
+            "$route": "id"
+          },
           "routes": {
             "list": "core.resources.records",
             "detail": "core.resources.record",
@@ -361,8 +466,12 @@
         "kind": "component",
         "ref": "kn.record-form",
         "params": {
-          "collection": { "$route": "collection" },
-          "id": { "$route": "id" },
+          "collection": {
+            "$route": "collection"
+          },
+          "id": {
+            "$route": "id"
+          },
           "routes": {
             "list": "core.resources.records",
             "detail": "core.resources.record",
@@ -386,7 +495,11 @@
         "ref": "kn.record-list",
         "params": {
           "collection": "users",
-          "routes": { "list": "core.users", "detail": "core.users.detail", "new": "core.users.new" }
+          "routes": {
+            "list": "core.users",
+            "detail": "core.users.detail",
+            "new": "core.users.new"
+          }
         }
       },
       "title": "Users",
@@ -405,7 +518,13 @@
       "target": {
         "kind": "component",
         "ref": "kn.record-form",
-        "params": { "collection": "users", "routes": { "list": "core.users", "detail": "core.users.detail" } }
+        "params": {
+          "collection": "users",
+          "routes": {
+            "list": "core.users",
+            "detail": "core.users.detail"
+          }
+        }
       },
       "title": "New user",
       "permissions": ["MANAGE_USERS", "MODIFY_ALL_DATA"],
@@ -422,8 +541,13 @@
         "ref": "kn.record-detail",
         "params": {
           "collection": "users",
-          "id": { "$route": "id" },
-          "routes": { "list": "core.users", "detail": "core.users.detail" },
+          "id": {
+            "$route": "id"
+          },
+          "routes": {
+            "list": "core.users",
+            "detail": "core.users.detail"
+          },
           "actions": [
             "core.users.sign-in-link",
             "core.users.invite",
@@ -447,7 +571,11 @@
         "ref": "kn.record-list",
         "params": {
           "collection": "profiles",
-          "routes": { "list": "core.profiles", "detail": "core.profiles.detail", "new": "core.profiles.new" },
+          "routes": {
+            "list": "core.profiles",
+            "detail": "core.profiles.detail",
+            "new": "core.profiles.new"
+          },
           "columns": ["name", "description", "isSystem"]
         }
       },
@@ -467,7 +595,13 @@
       "target": {
         "kind": "component",
         "ref": "kn.record-form",
-        "params": { "collection": "profiles", "routes": { "list": "core.profiles", "detail": "core.profiles.detail" } }
+        "params": {
+          "collection": "profiles",
+          "routes": {
+            "list": "core.profiles",
+            "detail": "core.profiles.detail"
+          }
+        }
       },
       "title": "New profile",
       "permissions": ["MANAGE_USERS", "MODIFY_ALL_DATA"],
@@ -479,7 +613,15 @@
       "path": "/profiles/:id",
       "area": "setup",
       "chrome": "setup",
-      "target": { "kind": "component", "ref": "core.profile-editor", "params": { "id": { "$route": "id" } } },
+      "target": {
+        "kind": "component",
+        "ref": "core.profile-editor",
+        "params": {
+          "id": {
+            "$route": "id"
+          }
+        }
+      },
       "title": "Profile",
       "permissions": ["MANAGE_USERS", "VIEW_ALL_DATA", "MODIFY_ALL_DATA"],
       "enabled": true,
@@ -495,9 +637,19 @@
         "ref": "kn.record-list",
         "params": {
           "collection": "components",
-          "routes": { "list": "core.components", "detail": "core.components.detail" },
+          "routes": {
+            "list": "core.components",
+            "detail": "core.components.detail"
+          },
           "columns": ["displayName", "key", "category", "version"],
-          "filters": [{ "field": "category", "control": "text", "op": "eq", "label": "Category" }]
+          "filters": [
+            {
+              "field": "category",
+              "control": "text",
+              "op": "eq",
+              "label": "Category"
+            }
+          ]
         }
       },
       "title": "Components",
@@ -513,7 +665,15 @@
       "path": "/components/:id",
       "area": "setup",
       "chrome": "setup",
-      "target": { "kind": "component", "ref": "core.component-detail", "params": { "id": { "$route": "id" } } },
+      "target": {
+        "kind": "component",
+        "ref": "core.component-detail",
+        "params": {
+          "id": {
+            "$route": "id"
+          }
+        }
+      },
       "title": "Component",
       "permissions": ["VIEW_SETUP"],
       "enabled": true,

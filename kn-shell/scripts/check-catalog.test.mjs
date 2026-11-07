@@ -83,7 +83,7 @@ describe('catalog', () => {
     const bad = {
       ...descriptor('Bad.Key'),
       version: '1.0',
-      placements: ['view', 'view'],
+      placements: ['nowhere', 'nowhere'],
       extra: true,
       propsSchema: {
         type: 'object',
@@ -100,8 +100,8 @@ describe('catalog', () => {
       'S2: Bad.Key: the key breaks the key grammar',
       'S2: Bad.Key: version 1.0 is not MAJOR.MINOR.PATCH',
       'S2: Bad.Key: placements are not a list of distinct values',
-      'S2: Bad.Key: placement view is not route or record-action',
-      'S2: Bad.Key: placement view is not route or record-action',
+      'S2: Bad.Key: placement nowhere is not route, record-action or view',
+      'S2: Bad.Key: placement nowhere is not route, record-action or view',
       'S2: Bad.Key: prop links is not a camelCase name outside links and relationships',
       'S2: Bad.Key: prop ok.Bad is not a camelCase name outside links and relationships',
       'S2: Bad.Key: events are not ordered by name',

@@ -5,7 +5,19 @@
 // collections the tab subscribes to, reconnects with backoff, resubscribes and resyncs after a
 // gap, re-authenticates after 4001 and swaps sockets make-before-break when the token is
 // refreshed. It knows nothing of React Query: it reports what to refetch through `RealtimeSink`.
+//
+// View watches (spec p2/29 annex §5) ride the same socket and are single-use: every outcome but
+// the ack retires the watch, so a later frame with its id reaches nobody. A watch belongs to the
+// one socket it subscribed on; a token change retires every watch, and the old socket takes no
+// new one, so an old-socket ack cannot open a gate.
 import type { RealtimeClientMessage, RealtimeServerMessage } from '@kn/sdk';
+import {
+  readViewFrame,
+  sequenceStep,
+  type ViewFrame,
+  type ViewWatchEvent,
+  type ViewWatchListener,
+} from './viewFrames.ts';
 
 export const REALTIME_PROTOCOL = 'kn.realtime.v1';
 export const BEARER_PROTOCOL_PREFIX = 'kn.bearer.';
@@ -21,6 +33,9 @@ export const RESTART_JITTER_MS = 5_000;
 
 /** Error codes that drop the collection without a retry (S5); the page shows what its reads answer. */
 const DROPPING_ERRORS: ReadonlySet<string> = new Set(['FORBIDDEN', 'NOT_FOUND', 'SUBSCRIPTION_LIMIT']);
+
+/** An `error` with no collection answers a watch still waiting for its ack: the server cannot serve it. */
+const WATCH_REFUSALS: ReadonlySet<string> = new Set(['UNKNOWN_TYPE', 'INVALID_MESSAGE', 'SUBSCRIPTION_LIMIT']);
 
 /**
  * The wait before reconnect attempt `attempt` (0 for the first): full jitter over a ceiling that
@@ -88,6 +103,8 @@ export interface RealtimeClientDeps {
   readonly setTimeout: (callback: () => void, ms: number) => unknown;
   readonly clearTimeout: (handle: unknown) => void;
   readonly random: () => number;
+  /** A fresh watch id (default `crypto.randomUUID`). */
+  readonly uuid?: () => string;
 }
 
 interface Connection {
@@ -98,12 +115,26 @@ interface Connection {
   resync: boolean;
   /** `open` arrived and every held collection was asked for. */
   opened: boolean;
+  /** A token change passed this socket: it takes no new view watch (annex §5). */
+  viewsClosed?: boolean;
+}
+
+interface ViewWatch {
+  readonly id: string;
+  readonly view: string;
+  readonly listener: ViewWatchListener;
+  /** The socket it subscribed on; `null` until one can take it. */
+  connection: Connection | null;
+  /** The ack's lease and the last frame's sequence. */
+  generation: string | null;
+  sequence: string | null;
 }
 
 export class RealtimeClient {
   private readonly held = new Set<string>();
   /** Refused by the server (S5): never subscribed again while this client lives. */
   private readonly dropped = new Set<string>();
+  private readonly watches = new Map<string, ViewWatch>();
   private current: Connection | null = null;
   /** The make-before-break candidate opened with a refreshed token (S4). */
   private next: Connection | null = null;
@@ -143,11 +174,37 @@ export class RealtimeClient {
       connection.pending.delete(collection);
       this.send(connection, { type: 'unsubscribe', collection });
     }
-    if (this.held.size === 0) {
+    if (this.idle()) {
       this.closeAll();
       return;
     }
     this.promoteIfReady();
+  }
+
+  /**
+   * Starts one view watch under a fresh id. The listener hears the ack, then at most one closing
+   * event; a new watch is a new call. The returned function retires it.
+   */
+  watchView(view: string, listener: ViewWatchListener): () => void {
+    if (this.stopped) {
+      listener({ kind: 'lost', cause: 'disconnect' });
+      return () => {};
+    }
+    const id = (this.deps.uuid ?? (() => crypto.randomUUID()))();
+    const watch: ViewWatch = { id, view, listener, connection: null, generation: null, sequence: null };
+    this.watches.set(id, watch);
+    const connection = this.viewConnection();
+    if (connection?.opened === true) {
+      this.sendWatch(connection, watch);
+    }
+    if (this.current === null && this.timer === null && !this.reauthenticating) {
+      this.connect();
+    }
+    return () => {
+      if (this.retire(watch) && this.idle()) {
+        this.closeAll();
+      }
+    };
   }
 
   /**
@@ -156,18 +213,21 @@ export class RealtimeClient {
    * open socket there is nothing to swap: the next connect reads the new token anyway.
    */
   tokenChanged(): void {
-    if (this.stopped || this.current === null || this.current.socket.readyState !== OPEN) {
+    if (this.stopped) {
       return;
     }
-    if (this.next !== null) {
-      this.discard(this.next);
-      this.next = null;
+    if (this.current !== null && this.current.socket.readyState === OPEN) {
+      this.current.viewsClosed = true;
+      if (this.next !== null) {
+        this.discard(this.next);
+        this.next = null;
+      }
+      const socket = this.open();
+      if (socket !== null) {
+        this.next = { socket, pending: new Set(), resync: false, opened: false };
+      }
     }
-    const socket = this.open();
-    if (socket === null) {
-      return;
-    }
-    this.next = { socket, pending: new Set(), resync: false, opened: false };
+    this.closeWatches(() => true, { kind: 'lost', cause: 'token' });
   }
 
   /** Sign-out or unmount: closes every socket with 1000 and never reconnects. */
@@ -175,6 +235,67 @@ export class RealtimeClient {
     this.stopped = true;
     this.held.clear();
     this.closeAll();
+    this.closeWatches(() => true, { kind: 'lost', cause: 'disconnect' });
+  }
+
+  /** Nothing holds the socket open: no collection and no view watch. */
+  private idle(): boolean {
+    return this.held.size === 0 && this.watches.size === 0;
+  }
+
+  /** The socket a new watch may use: the swap candidate first, never one a token change passed. */
+  private viewConnection(): Connection | null {
+    if (this.next !== null) {
+      return this.next;
+    }
+    return this.current?.viewsClosed === true ? null : this.current;
+  }
+
+  private sendWatch(connection: Connection, watch: ViewWatch): void {
+    watch.connection = connection;
+    this.send(connection, { type: 'view.subscribe', subscriptionId: watch.id, view: watch.view });
+  }
+
+  /** Subscribes the watches no socket took yet. */
+  private bindWatches(connection: Connection): void {
+    if (connection !== this.viewConnection()) {
+      return;
+    }
+    for (const watch of this.watches.values()) {
+      if (watch.connection === null) {
+        this.sendWatch(connection, watch);
+      }
+    }
+  }
+
+  /** `true` when the watch was live. */
+  private retire(watch: ViewWatch): boolean {
+    if (!this.watches.delete(watch.id)) {
+      return false;
+    }
+    if (watch.connection !== null) {
+      this.send(watch.connection, { type: 'view.unsubscribe', subscriptionId: watch.id });
+    }
+    return true;
+  }
+
+  /** Retires the matching watches, then tells each. A listener may start a new watch at once. */
+  private closeWatches(matches: (watch: ViewWatch) => boolean, event: ViewWatchEvent): void {
+    const closing = [...this.watches.values()].filter(matches);
+    for (const watch of closing) {
+      this.retire(watch);
+    }
+    for (const watch of closing) {
+      watch.listener(event);
+    }
+  }
+
+  /** One watch's closing event; a host that starts no new watch lets the socket go. */
+  private closeWatch(watch: ViewWatch, event: ViewWatchEvent): void {
+    this.closeWatches((other) => other === watch, event);
+    if (this.idle()) {
+      this.closeAll();
+    }
   }
 
   private connections(): Connection[] {
@@ -198,7 +319,7 @@ export class RealtimeClient {
 
   private connect(): void {
     this.timer = null;
-    if (this.stopped || this.held.size === 0 || this.current !== null) {
+    if (this.stopped || this.idle() || this.current !== null) {
       return;
     }
     const socket = this.open();
@@ -222,6 +343,7 @@ export class RealtimeClient {
     for (const collection of this.held) {
       this.subscribe(connection, collection);
     }
+    this.bindWatches(connection);
     this.promoteIfReady();
   }
 
@@ -244,7 +366,12 @@ export class RealtimeClient {
     if (connection === null || typeof event.data !== 'string') {
       return;
     }
-    const message = parse(event.data);
+    const value = parseObject(event.data);
+    if (value !== null && typeof value.type === 'string' && value.type.startsWith('view.')) {
+      this.receivedView(connection, value);
+      return;
+    }
+    const message = value === null ? null : typed(value);
     if (message === null) {
       return;
     }
@@ -266,6 +393,11 @@ export class RealtimeClient {
         if (collection !== undefined && DROPPING_ERRORS.has(message.code) && this.held.has(collection)) {
           this.drop(collection);
         }
+        if (collection === undefined && WATCH_REFUSALS.has(message.code)) {
+          this.closeWatches((watch) => watch.connection === connection && watch.generation === null, {
+            kind: 'unsupported',
+          });
+        }
         return;
       }
       case 'record.changed': {
@@ -279,11 +411,57 @@ export class RealtimeClient {
         for (const collection of this.held) {
           this.deps.sink.collectionStale(collection);
         }
+        this.closeWatches((watch) => watch.connection === connection, { kind: 'lost', cause: 'gap' });
         return;
       }
       default:
         return;
     }
+  }
+
+  /** A view-family frame: only the watch's own socket speaks for it, and a malformed one closes. */
+  private receivedView(connection: Connection, value: Readonly<Record<string, unknown>>): void {
+    const frame = readViewFrame(value);
+    if (frame === null) {
+      const id = value.subscriptionId;
+      const known = typeof id === 'string' ? this.watches.get(id) : undefined;
+      const onSocket = (watch: ViewWatch) =>
+        watch.connection === connection && (known === undefined || watch === known);
+      this.closeWatches(onSocket, { kind: 'lost', cause: 'malformed' });
+      return;
+    }
+    const watch = this.watches.get(frame.subscriptionId);
+    if (watch === undefined || watch.connection !== connection) {
+      return;
+    }
+    this.watchFrame(watch, frame);
+  }
+
+  private watchFrame(watch: ViewWatch, frame: ViewFrame): void {
+    if (frame.kind === 'acked' && watch.generation !== null) {
+      return;
+    }
+    if (watch.generation !== null && watch.sequence !== null) {
+      const step = sequenceStep(watch.sequence, frame.sequence);
+      if (step === 'older') {
+        return;
+      }
+      if (step === 'gap') {
+        this.closeWatch(watch, { kind: 'lost', cause: 'gap' });
+        return;
+      }
+      if (frame.watchGeneration !== watch.generation) {
+        this.closeWatch(watch, { kind: 'lost', cause: 'malformed' });
+        return;
+      }
+    }
+    if (frame.kind === 'acked') {
+      watch.generation = frame.watchGeneration;
+      watch.sequence = frame.sequence;
+      watch.listener({ kind: 'acked' });
+      return;
+    }
+    this.closeWatch(watch, frame.event);
   }
 
   private drop(collection: string): void {
@@ -293,7 +471,7 @@ export class RealtimeClient {
       connection.pending.delete(collection);
     }
     this.deps.sink.collectionDropped(collection);
-    if (this.held.size === 0) {
+    if (this.idle()) {
       this.closeAll();
       return;
     }
@@ -315,6 +493,15 @@ export class RealtimeClient {
   }
 
   private closed(socket: SocketLike, event: CloseEvent): void {
+    const connection = this.find(socket);
+    this.settleClose(socket, event);
+    // After the reconnect is scheduled: a watch started from here waits for it, not ahead of the backoff.
+    if (connection !== null) {
+      this.closeWatches((watch) => watch.connection === connection, { kind: 'lost', cause: 'disconnect' });
+    }
+  }
+
+  private settleClose(socket: SocketLike, event: CloseEvent): void {
     if (this.next !== null && this.next.socket === socket) {
       // The swap failed: keep the old socket; its own close (4001 at expiry) re-authenticates.
       this.next = null;
@@ -336,10 +523,11 @@ export class RealtimeClient {
             this.deps.sink.collectionStale(collection);
           }
         }
+        this.bindWatches(candidate);
       }
       return;
     }
-    if (this.stopped || this.held.size === 0 || event.code === CLOSE_NORMAL) {
+    if (this.stopped || this.idle() || event.code === CLOSE_NORMAL) {
       return;
     }
     if (event.code === CLOSE_REAUTHENTICATE) {
@@ -365,7 +553,7 @@ export class RealtimeClient {
     } finally {
       this.reauthenticating = false;
     }
-    if (this.stopped || this.held.size === 0 || this.current !== null) {
+    if (this.stopped || this.idle() || this.current !== null) {
       return;
     }
     if (!refreshed) {
@@ -407,18 +595,21 @@ export class RealtimeClient {
   }
 }
 
-/** A server message, or `null` for anything that is not a JSON object with a string `type`. */
-function parse(data: string): RealtimeServerMessage | null {
+/** The JSON object of a frame, or `null`. */
+function parseObject(data: string): Readonly<Record<string, unknown>> | null {
   let value: unknown;
   try {
     value = JSON.parse(data);
   } catch {
     return null;
   }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return null;
-  }
-  const record = value as Record<string, unknown>;
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)
+    : null;
+}
+
+/** A server message, or `null` for anything that is not an object with a string `type`. */
+function typed(record: Readonly<Record<string, unknown>>): RealtimeServerMessage | null {
   if (typeof record.type !== 'string') {
     return null;
   }
@@ -431,5 +622,5 @@ function parse(data: string): RealtimeServerMessage | null {
   if (record.type === 'error' && typeof record.code !== 'string') {
     return null;
   }
-  return value as RealtimeServerMessage;
+  return record as unknown as RealtimeServerMessage;
 }

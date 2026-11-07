@@ -101,7 +101,7 @@ The shared UI defaults to a compact enterprise workbench: 13px working text, 32p
 ## Phase 2 SDK entries
 
 All four shared SDK subdirectory packages (ui, blocks, sdk and formula) use exact source
-`a69fa3e2d871aea1a32b1a9ed276cc1ae3e03509`, including the formula peer, shared FormulaEditor and
+`7877227bfffaa854acd2ccfad285842ad05deb5e`, including the formula peer, shared FormulaEditor and
 computed-value display/readonly/diagnostics. Its shipped WASM is verified against Core
 `36e6a72b2c2933542c0752cceaf589193c197de2`. Each candidate needs a new clean installed Node
 archive for this exact SDK source; an older archive cannot qualify the current cohort.
@@ -151,3 +151,27 @@ session revocation and unchanged personal access tokens. Only a valid202 pending
 shown as queued; it never proves delivery. Arbitrary service error details and attributes are
 not displayed. The original manual sign-in-link action remains separate. Core's catalog/routes
 and Identity runtime must be integrated before deployed acceptance can establish this slice.
+
+## Declarative views (Phase 2 slice 29)
+
+`shell.view` (`src/pages/ViewPage.tsx`, a lazy chunk) renders a view through `@kn/blocks/view-runtime`
+behind its gate. A row reaches it two ways: `/app/views/:view` (`component` target, `name` bound to
+the path) or a `view` target, which `pageTarget` in `src/router/build.tsx` turns into the same page
+with `name` from `ref` and its literal `params`. Route permissions are checked first (`RowPage`);
+the render read is the view's own check, so the two intersect.
+
+- `src/realtime/viewFrames.ts` checks the view-watch frames. `RealtimeClient.watchView` runs each
+  watch on one socket, under a fresh id; every outcome but the ack retires it. A token change
+  retires every watch, and the old socket takes no new one.
+- `src/realtime/viewGate.ts` alone decides what may paint. App view: ack, then a fresh render read
+  in the same generation; any closing event unmounts first and re-admits under a new id. Setup
+  route: may paint on the read alone, re-admits every `ui.manifest.recheck-seconds` (default 60,
+  ceiling 300), and any tick that does not answer 200 closes. `refresh` re-reads with the tree in
+  place. A setup route whose render says `app` waits for an ack like any app view.
+- `/app/views/:view` refuses a render of area `setup` and shows not-found.
+- `ViewHost`'s key is the tenant, principal, route, its parameters and the view, so any change of
+  those is a new host: drafts (setup views only) live in it, survive a close, and end with it. A
+  denial clears them. One workspace mount is one sign-in session: a new sign-in loads the page.
+- `invoke` has no adapter yet: the shell passes none, so it fails closed. `bundle: setup` blocks
+  need the registry extended with the bundle's components; nothing registers them yet.
+

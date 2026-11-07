@@ -1,15 +1,38 @@
 // A route row's `target` (JSON Schema `ui-route-target.v1`, spec p1/11 → Router → Targets) and
-// its `{"$route": "<param>"}` bindings. Phase 2 adds the `view` and `external` kinds; until then
-// they render the placeholder like an unknown key.
+// its `{"$route": "<param>"}` bindings. A `view` target (spec p2/29) renders the page `shell.view`
+// with `name` from `ref` and its literal `params`. `external` still renders the placeholder.
 
 export type RouteTarget =
   | { readonly kind: 'component'; readonly ref: string; readonly params: Readonly<Record<string, unknown>> }
   | { readonly kind: 'redirect'; readonly ref: string }
+  | { readonly kind: 'view'; readonly ref: string; readonly params: Readonly<Record<string, string | boolean>> }
   /** Anything else: the placeholder names `ref` (or the kind) and the route. */
   | { readonly kind: 'unsupported'; readonly ref: string };
 
+/** The page key every view target renders. */
+export const VIEW_PAGE = 'shell.view';
+
+/** What a `view` target adds to `shell.view`'s `name`. */
+export interface ViewTargetProps {
+  readonly params: Readonly<Record<string, string | boolean>>;
+  /** The row's area is `setup`: a hint the render's own `area` must confirm. */
+  readonly setup: boolean;
+}
+
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A `view` target's params: literals only, so a binding never reaches `$route`. */
+function literals(value: unknown): Readonly<Record<string, string | boolean>> {
+  if (!isObject(value)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, string | boolean] => typeof entry[1] === 'string' || typeof entry[1] === 'boolean',
+    ),
+  );
+}
 
 export function parseTarget(value: unknown): RouteTarget {
   if (!isObject(value)) {
@@ -21,6 +44,9 @@ export function parseTarget(value: unknown): RouteTarget {
   }
   if (value.kind === 'redirect' && ref !== '') {
     return { kind: 'redirect', ref };
+  }
+  if (value.kind === 'view' && ref !== '') {
+    return { kind: 'view', ref, params: literals(value.params) };
   }
   return { kind: 'unsupported', ref: ref !== '' ? ref : typeof value.kind === 'string' ? value.kind : '' };
 }

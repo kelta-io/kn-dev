@@ -12,6 +12,7 @@ import {
   type SocketFactory,
   type TokenSource,
 } from './client.ts';
+import type { ViewWatchListener } from './viewFrames.ts';
 
 /** Events of one collection within this window refetch once (S2). */
 export const COALESCE_MS = 100;
@@ -21,7 +22,13 @@ export interface RealtimeRegistry {
   hold(collection: string): () => void;
 }
 
+/** Starts a view watch (spec p2/29 annex §5); the returned function retires it. */
+export interface ViewWatchPort {
+  watchView(view: string, listener: ViewWatchListener): () => void;
+}
+
 const RealtimeContext = createContext<RealtimeRegistry | null>(null);
+const ViewWatchContext = createContext<ViewWatchPort | null>(null);
 
 export interface InvalidatorDeps {
   readonly queryClient: QueryClient;
@@ -105,24 +112,61 @@ export class Invalidator implements RealtimeSink {
 }
 
 /** The part of `RealtimeClient` the registry drives. */
-export type RegistryTarget = Pick<RealtimeClient, 'add' | 'remove'>;
+export type RegistryTarget = Pick<RealtimeClient, 'add' | 'remove' | 'watchView'>;
+
+interface HeldWatch {
+  readonly view: string;
+  readonly listener: ViewWatchListener;
+  retire: (() => void) | null;
+}
 
 /**
  * Reference counts over the tab's client: the first holder of a collection subscribes it, the
  * last one unsubscribes it (S1). The counts outlive a client: `attach` hands every held
  * collection to a new one (children's effects run before the provider's).
  */
-export class Registry implements RealtimeRegistry {
+export class Registry implements RealtimeRegistry, ViewWatchPort {
   private readonly counts = new Map<string, number>();
+  private readonly watches = new Set<HeldWatch>();
   private target: RegistryTarget | null = null;
 
   attach(target: RegistryTarget | null): void {
     this.target = target;
-    if (target !== null) {
-      for (const collection of this.counts.keys()) {
-        target.add(collection);
+    if (target === null) {
+      for (const watch of this.watches) {
+        watch.retire = null;
       }
+      return;
     }
+    for (const collection of this.counts.keys()) {
+      target.add(collection);
+    }
+    for (const watch of this.watches) {
+      this.startWatch(watch);
+    }
+  }
+
+  /** A watch asked for before the client exists starts with it (children's effects run first). */
+  watchView(view: string, listener: ViewWatchListener): () => void {
+    const watch: HeldWatch = { view, listener, retire: null };
+    this.watches.add(watch);
+    this.startWatch(watch);
+    return () => {
+      this.watches.delete(watch);
+      watch.retire?.();
+    };
+  }
+
+  private startWatch(watch: HeldWatch): void {
+    if (this.target === null || watch.retire !== null) {
+      return;
+    }
+    watch.retire = this.target.watchView(watch.view, (event) => {
+      if (event.kind !== 'acked') {
+        this.watches.delete(watch);
+      }
+      watch.listener(event);
+    });
   }
 
   hold(collection: string): () => void {
@@ -202,8 +246,18 @@ export function RealtimeProvider({
     };
   }, [enabled, registry, queryClient, slug, url, createSocket, token, tokenChanges, timers, random]);
 
-  return <RealtimeContext.Provider value={registry}>{children}</RealtimeContext.Provider>;
+  return (
+    <RealtimeContext.Provider value={registry}>
+      <ViewWatchContext.Provider value={enabled ? registry : null}>{children}</ViewWatchContext.Provider>
+    </RealtimeContext.Provider>
+  );
 }
+
+/** The view watch of this tab; `null` when it opens no socket, so no view can be watched (S6). */
+export function useViewWatch(): ViewWatchPort | null {
+  return useContext(ViewWatchContext);
+}
+
 /**
  * Keeps `collection` subscribed while the calling component is mounted (S1). `null` holds
  * nothing. Outside a provider (tests, the anonymous pages) it does nothing.

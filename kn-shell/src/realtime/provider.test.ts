@@ -83,7 +83,7 @@ describe('Invalidator', () => {
 
 describe('Registry', () => {
   it('subscriptions are reference-counted', () => {
-    const target = { add: vi.fn(), remove: vi.fn() };
+    const target = { add: vi.fn(), remove: vi.fn(), watchView: vi.fn() };
     const registry = new Registry();
     const early = registry.hold('ui-routes');
     registry.attach(target);
