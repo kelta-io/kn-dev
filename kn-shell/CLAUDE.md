@@ -105,7 +105,7 @@ The shared UI defaults to a compact enterprise workbench: 13px working text, 32p
 ## Phase 2 SDK entries
 
 All four shared SDK subdirectory packages (ui, blocks, sdk and formula) use exact source
-`e4e1db04e4fa01649b7a04144f04348bb6895b4f` (kn-sdk-web PR #60: `kn.record-list` 1.4.0 with saved
+`d41eed883ebea317333a3eeecaffe8790f96f6dc` (kn-sdk-web PR #60 and #61: `kn.record-list` 1.4.0 with saved
 views and list modes, and its parts `kn.filter-builder`, `kn.column-chooser` and
 `kn.list-mode-picker`, kn-dev spec p2/28), including the formula peer, shared FormulaEditor and
 computed-value display/readonly/diagnostics. Its shipped WASM is verified against Core
