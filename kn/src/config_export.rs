@@ -8,6 +8,7 @@
 //! Exit codes: `0` published, `2` usage, `1` every API, network, validation or write failure.
 
 mod client;
+mod plan;
 mod publish;
 
 use std::io::Write as _;
@@ -20,14 +21,23 @@ use core_config_tree::{ItemRef, TreeFile, Verified};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
+pub use plan::{ApplyArgs, ApproveArgs, ModeArg, PlanArgs};
+
 /// The largest answer the server can be configured to send (`export.max-response-bytes`).
 const MAX_RESPONSE_BYTES: usize = 268_435_456;
+const EXPORTS_PATH: &str = "/api/admin/config/exports";
 
 /// `kn config …`.
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum ConfigCommand {
     /// Write the tenant's configuration tree to a new directory.
     Export(ExportArgs),
+    /// Compare a directory's tree with the tenant, without writing.
+    Plan(PlanArgs),
+    /// Apply a plan made with `kn config plan`.
+    Apply(ApplyArgs),
+    /// Sign a person in and approve one plan digest, for an apply on a PAT.
+    Approve(ApproveArgs),
 }
 
 /// How an explicit selection grows from its roots.
@@ -103,9 +113,9 @@ fn parse_root(value: &str) -> Result<Root, String> {
     }
 }
 
-/// Why an export failed; never a token or a configuration value.
+/// Why a `kn config` command failed; never a token or a configuration value.
 #[derive(Debug, thiserror::Error)]
-pub enum ExportFailure {
+pub enum ConfigFailure {
     /// No usable token.
     #[error("{0}")]
     Token(&'static str),
@@ -118,29 +128,40 @@ pub enum ExportFailure {
     /// The destination could not be written.
     #[error(transparent)]
     Publish(#[from] publish::PublishError),
+    /// The directory's tree or a plan file cannot be used.
+    #[error("{0}")]
+    Local(String),
 }
 
 impl ConfigCommand {
     /// Runs the command.
     pub fn run(self) -> ExitCode {
-        let Self::Export(args) = self;
-        match export(&args) {
-            Ok(done) => {
-                // The tree is published: a closed stdout changes nothing about it.
-                let _ = writeln!(
-                    std::io::stdout(),
-                    "exported {} files, {} items to {}, digest {}",
-                    done.files,
-                    done.items,
-                    args.output.display(),
-                    done.digest
-                );
-                ExitCode::SUCCESS
-            }
-            Err(failure) => {
-                eprintln!("kn config export: {failure}");
-                ExitCode::FAILURE
-            }
+        match self {
+            Self::Export(args) => run_export(&args),
+            Self::Plan(args) => plan::run_plan(&args),
+            Self::Apply(args) => plan::run_apply(&args),
+            Self::Approve(args) => plan::run_approve(&args),
+        }
+    }
+}
+
+fn run_export(args: &ExportArgs) -> ExitCode {
+    match export(args) {
+        Ok(done) => {
+            // The tree is published: a closed stdout changes nothing about it.
+            let _ = writeln!(
+                std::io::stdout(),
+                "exported {} files, {} items to {}, digest {}",
+                done.files,
+                done.items,
+                args.output.display(),
+                done.digest
+            );
+            ExitCode::SUCCESS
+        }
+        Err(failure) => {
+            eprintln!("kn config export: {failure}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -151,16 +172,17 @@ struct Done {
     digest: String,
 }
 
-fn export(args: &ExportArgs) -> Result<Done, ExportFailure> {
+fn export(args: &ExportArgs) -> Result<Done, ConfigFailure> {
     let destination = publish::Destination::open(&args.output)?;
     let token = client::token(args.token_file.as_deref())?;
-    let answer = client::post(
-        &args.base_url,
-        &token,
-        &request(args),
-        Duration::from_secs(args.timeout_seconds),
-        MAX_RESPONSE_BYTES,
-    )?;
+    let call = client::Call {
+        base: &args.base_url,
+        path: EXPORTS_PATH,
+        accepted: &[200],
+        deadline: Duration::from_secs(args.timeout_seconds),
+        limit: MAX_RESPONSE_BYTES,
+    };
+    let answer = client::post(call, &token, &request(args))?;
     let (files, digest, verified) = checked(&answer)?;
     destination.publish(&files)?;
     Ok(Done {
@@ -199,8 +221,8 @@ fn request(args: &ExportArgs) -> Value {
 }
 
 /// The answer's file set, once every byte of it is accounted for.
-fn checked(answer: &[u8]) -> Result<(Vec<TreeFile>, String, Verified), ExportFailure> {
-    let invalid = |detail: &str| ExportFailure::Invalid(detail.to_owned());
+fn checked(answer: &[u8]) -> Result<(Vec<TreeFile>, String, Verified), ConfigFailure> {
+    let invalid = |detail: &str| ConfigFailure::Invalid(detail.to_owned());
     let document: Value = serde_json::from_slice(answer).map_err(|_| invalid("not JSON"))?;
     let data = &document["data"];
     let attributes = &data["attributes"];
@@ -231,7 +253,7 @@ fn checked(answer: &[u8]) -> Result<(Vec<TreeFile>, String, Verified), ExportFai
             content: content.to_owned(),
         });
     }
-    let verified = core_config_tree::verify(&files, digest).map_err(|e| ExportFailure::Invalid(e.to_string()))?;
+    let verified = core_config_tree::verify(&files, digest).map_err(|e| ConfigFailure::Invalid(e.to_string()))?;
     Ok((files, digest.to_owned(), verified))
 }
 

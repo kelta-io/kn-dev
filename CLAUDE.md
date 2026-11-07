@@ -391,6 +391,15 @@ private sibling stage and one `renameat_with(NOREPLACE)` publish it: an existing
 never replaced, and every step is relative to a held directory handle. Windows refuses: no safe
 handle-relative exclusive move exists yet (annex → Windows). Exit `0`, `2` usage, `1` the rest.
 
+`kn config plan`, `apply` and `approve` (spec p2/31 R46, R47, `kn/src/config_export/plan.rs`) are
+API clients too: no database or NATS value, a finite deadline and a response cap. `plan` sends the
+directory's base files and the selected overlay, refuses a symlink or a path outside the directory,
+and with `--out` writes a private plan file; `apply` repeats its digest and consent, and its optional
+`--environment` must match the plan. `approve` signs a person in with the browser code flow
+(`--issuer`, `--client-id`, default `kelta-cli`) and approves one digest, so a PAT can apply it
+once. Output is counts, actions and keys; `--show-values` adds the changes. Exit `0`, `2` usage,
+`1` the rest, and `plan --detailed-exitcode` exits `3` on a non-empty plan.
+
 ## Dev stack (`compose.yaml`)
 
 `docker compose up --build --wait` (with `GH_TOKEN=$(gh auth token)` for the build, which reads
