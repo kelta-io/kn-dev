@@ -6333,7 +6333,7 @@
           },
           {
             "description": "A hit's link to its record.",
-            "id": "search-hit-{collection}-{id}"
+            "id": "search-hit-{id}"
           },
           {
             "description": "Shown when the search found nothing.",

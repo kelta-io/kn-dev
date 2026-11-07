@@ -61,7 +61,7 @@ export function SearchResults(): ReactNode {
                       <RouteLink
                         route={target.route}
                         params={target.params}
-                        testId={`search-hit-${hit.type}-${hit.id}`}
+                        testId={`search-hit-${hit.id}`}
                         className="text-primary text-sm hover:underline"
                       >
                         {hit.meta.label}

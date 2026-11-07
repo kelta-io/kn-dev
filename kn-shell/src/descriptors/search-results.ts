@@ -34,7 +34,7 @@ export const searchResultsDescriptor: ComponentDescriptor = {
         description: "One collection's hits, labelled by its display name.",
       },
       {
-        id: 'search-hit-{collection}-{id}',
+        id: 'search-hit-{id}',
         description: "A hit's link to its record.",
       },
       {

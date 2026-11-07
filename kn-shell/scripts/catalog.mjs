@@ -186,10 +186,20 @@ export function entryProblems(entry) {
     const names = (Array.isArray(entry[list]) ? entry[list] : []).map((item) => item.name);
     if (JSON.stringify(names) !== JSON.stringify([...names].sort())) fail(`${list} are not ordered by name`);
   }
-  if (typeof entry.testIds !== 'object' || !Array.isArray(entry.testIds?.parts)) fail('testIds has no parts');
+  if (typeof entry.testIds !== 'object' || !Array.isArray(entry.testIds?.parts)) {
+    fail('testIds has no parts');
+  } else {
+    for (const id of [entry.testIds.root, ...entry.testIds.parts.map((part) => part.id)]) {
+      if (id !== null && !TEST_ID.test(id))
+        fail(`test id ${id} is not kn-protocol's shape: at most one {placeholder}, last`);
+    }
+  }
   if (typeof entry.a11y?.pattern !== 'string' || !Array.isArray(entry.a11y?.keyboard)) fail('a11y is incomplete');
   return problems;
 }
+
+/** kn-protocol `components.v1` test id: kebab case, at most one trailing `-{placeholder}`. */
+const TEST_ID = /^[a-z][a-z0-9-]*(-\{[a-z][a-zA-Z]*\})?$/;
 
 /** The page keys of the shell's component registry (`src/router/registry.ts`). */
 export function registryKeys(source = readFileSync(join(root, 'src/router/registry.ts'), 'utf8')) {

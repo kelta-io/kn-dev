@@ -53,6 +53,21 @@ describe('catalog', () => {
     ]);
   });
 
+  it("test ids follow kn-protocol's shape", () => {
+    const entry = descriptor('shell.list', ['route']);
+    entry.testIds = {
+      root: 'list',
+      parts: [
+        { id: 'row-{id}', description: '' },
+        { id: 'hit-{a}-{b}', description: '' },
+      ],
+    };
+    assert.deepEqual(
+      entryProblems(entry).filter((p) => p.includes('test id')),
+      ["S2: shell.list: test id hit-{a}-{b} is not kn-protocol's shape: at most one {placeholder}, last"],
+    );
+  });
+
   it('S1: no orphan page or action descriptor', () => {
     const catalog = catalogOf(
       descriptor('core.gone', ['route']),
