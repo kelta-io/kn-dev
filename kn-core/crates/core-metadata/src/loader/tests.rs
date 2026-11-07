@@ -1228,3 +1228,44 @@ fn api_calls_seed_has_a_null_default_and_no_tier_values() {
             .all(|record| record["key"] != key)
     );
 }
+
+/// Spec p2/18 → Guest budget: both daily guest budgets seed `null`, which closes guests, and only a
+/// tenant holds one; the in-flight cap seeds 4 and has no `null`.
+#[test]
+fn guest_budgets_seed_null_on_tenant_scope_only() {
+    let definitions: Value = serde_json::from_str(include_str!(
+        "../../../../metadata/system/platform/setting-definitions.json"
+    ))
+    .unwrap();
+    let find = |key: &str| {
+        definitions["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|record| record["key"] == key)
+            .unwrap()
+            .clone()
+    };
+    for key in ["quota.guest-api-calls-per-day", "quota.guest-records-per-day"] {
+        let definition = find(key);
+        assert_eq!(definition["default"], Value::Null, "{key}");
+        assert_eq!(definition["allowedScopes"], json!(["tenant"]), "{key}");
+        assert_eq!(definition["protected"], json!(true), "{key}");
+        assert_eq!(definition["schema"]["type"], json!(["integer", "null"]), "{key}");
+    }
+    let cap = find("quota.guest-max-concurrent");
+    assert_eq!(cap["default"], json!(4));
+    assert_eq!(cap["allowedScopes"], json!(["tenant"]));
+    assert_eq!(cap["schema"]["type"], json!("integer"), "no null");
+    let values: Value = serde_json::from_str(include_str!(
+        "../../../../metadata/system/platform/setting-platform-values.json"
+    ))
+    .unwrap();
+    assert!(
+        values["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|record| !record["key"].as_str().unwrap().starts_with("quota.guest-"))
+    );
+}

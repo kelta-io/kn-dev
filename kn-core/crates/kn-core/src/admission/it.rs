@@ -1018,3 +1018,549 @@ async fn known_clock_restarts_do_not_take_exception(pool: PgPoolOptions, connect
     recovery::pass(&f.db).await.unwrap();
     assert_eq!(state(&f).await, "ACTIVE");
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_budget_of_zero_answers_429_with_no_retry(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let revision = open_guests(&f, 100, 0).await;
+    let context = f.context().await;
+    let read = f.admit(&guest(&context, 1, f.tenant, "GET", &revision)).await.unwrap();
+    assert_eq!(read.decision, Verdict::Allow, "a zero record budget still serves reads");
+    for sequence in 2..4 {
+        let create = f
+            .admit(&guest(&context, sequence, f.tenant, "POST", &revision))
+            .await
+            .unwrap();
+        assert_eq!(create.decision, Verdict::Deny);
+        assert_eq!(create.limiting_key, LimitingKey::GuestRecords);
+        assert_eq!(
+            (create.burst, create.retry_after_ms),
+            (Some(0), None),
+            "nothing refills"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_failed_create_spends_the_record_budget(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let revision = open_guests(&f, 100_000, 1).await;
+    let context = f.context().await;
+    let first = guest(&context, 1, f.tenant, "POST", &revision);
+    assert_eq!(f.admit(&first).await.unwrap().decision, Verdict::Allow);
+    // The create fails upstream; the edge only closes the sequence, and nothing is refunded.
+    let close = CloseThrough {
+        kind: CloseThroughKind::Kind,
+        context_id: context.context_id,
+        realm: first.realm(),
+        closed_through: 1,
+    };
+    ledger::close_through(&f.db, &f.tenants, &close).await.unwrap();
+    let second = f.admit(&guest(&context, 2, f.tenant, "POST", &revision)).await.unwrap();
+    assert_eq!(
+        (second.decision, second.limiting_key),
+        (Verdict::Deny, LimitingKey::GuestRecords)
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn core_derives_guest_keys_from_the_method_and_refuses_a_user(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let revision = open_guests(&f, 100_000, 100_000).await;
+    let context = f.context().await;
+    let kinds = || f.scalar_i64("SELECT count(DISTINCT key_kind) FROM rate_tenant_head");
+    for (sequence, method) in (1..).zip(["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+        f.admit(&guest(&context, sequence, f.tenant, method, &revision))
+            .await
+            .unwrap();
+        assert_eq!(kinds().await, 1, "{method} spends guest-calls only");
+    }
+    f.admit(&guest(&context, 7, f.tenant, "POST", &revision)).await.unwrap();
+    assert_eq!(kinds().await, 2, "a POST is a create attempt");
+    // The body names no key and no user: a guest request with one is not a guest request.
+    let mut body = serde_json::to_value(guest(&context, 8, f.tenant, "GET", &revision)).unwrap();
+    body["userId"] = json!(Uuid::now_v7());
+    assert!(serde_json::from_value::<Admission>(body).is_err());
+}
+
+fn ip_revision(rules: Value, exempt: Value, login: Value, pat: Value) -> String {
+    IpPolicy::read(&rules, &exempt, &login, &pat, &json!(10))
+        .unwrap()
+        .revision()
+}
+
+fn preauth_from(context: &Context, sequence: u64, revision: &str, path: &str, client: &str) -> Admission {
+    Admission::Preauth(Preauth {
+        context_id: context.context_id,
+        sequence,
+        closed_through: 0,
+        policy_revision: revision.to_owned(),
+        timeout_ms: 5000,
+        method: "GET".to_owned(),
+        surface: Surface::App,
+        path: path.to_owned(),
+        origin_path: format!("/acme{path}"),
+        client_ip: client.to_owned(),
+        login_get: false,
+        pat_lookup: false,
+    })
+}
+
+fn with_pat(mut body: Admission) -> Admission {
+    if let Admission::Preauth(preauth) = &mut body {
+        preauth.pat_lookup = true;
+    }
+    body
+}
+
+/// A change that turns one admission body into another request shape.
+type Shape = fn(Admission) -> Admission;
+
+fn login_page(mut body: Admission) -> Admission {
+    if let Admission::Preauth(preauth) = &mut body {
+        preauth.surface = Surface::Issuer;
+        preauth.path = "/login".to_owned();
+        preauth.origin_path = "/acme/login".to_owned();
+        preauth.login_get = true;
+    }
+    body
+}
+
+async fn ip_kinds(f: &Fixture) -> Vec<String> {
+    let mut admin = f.tdb.admin().await;
+    sqlx::query_scalar("SELECT key_kind FROM rate_ip_head ORDER BY key_kind")
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn core_recomputes_exemption_from_the_trusted_address(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let rules = json!([{"surface": "app", "pathPrefix": "/api", "requestsPerMinute": 60, "burst": 10}]);
+    let exempt = json!(["203.0.113.0/24"]);
+    f.platform_value("edge.rate-limit.ip-path-budgets", &rules).await;
+    f.platform_value("edge.rate-limit.exempt-cidrs", &exempt).await;
+    f.platform_value("edge.rate-limit.pat-lookup-per-minute", &json!(5))
+        .await;
+    let revision = ip_revision(rules, exempt, Value::Null, json!(5));
+    let context = f.context().await;
+    // An exempt address with nothing but the generic key has no key here: a bundle the edge
+    // should have omitted is stale, never a debit.
+    is_unavailable(
+        f.admit(&preauth_from(&context, 1, &revision, "/api/orders", "203.0.113.9"))
+            .await,
+        Unavailable::Stale,
+    );
+    assert!(ip_kinds(&f).await.is_empty());
+    let pat = with_pat(preauth_from(&context, 2, &revision, "/api/orders", "203.0.113.9"));
+    assert_eq!(f.admit(&pat).await.unwrap().decision, Verdict::Allow);
+    assert_eq!(ip_kinds(&f).await, ["pat-ip"], "the PAT key is never exempt");
+    let other = preauth_from(&context, 3, &revision, "/api/orders", "198.51.100.1");
+    assert_eq!(f.admit(&other).await.unwrap().decision, Verdict::Allow);
+    assert_eq!(ip_kinds(&f).await, ["generic-ip", "pat-ip"]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn ip_other_prefix_and_other_ip(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let rules = json!([
+        {"surface": "app", "pathPrefix": "/a", "requestsPerMinute": 1, "burst": 1},
+        {"surface": "app", "pathPrefix": "/b", "requestsPerMinute": 1, "burst": 1},
+    ]);
+    f.platform_value("edge.rate-limit.ip-path-budgets", &rules).await;
+    let revision = ip_revision(rules, json!([]), Value::Null, Value::Null);
+    let context = f.context().await;
+    for (sequence, path, client, expected, why) in [
+        (1, "/a/x", "192.0.2.1", Verdict::Allow, "the first"),
+        (2, "/a/y", "192.0.2.1", Verdict::Deny, "one key per prefix"),
+        (3, "/b", "192.0.2.1", Verdict::Allow, "another prefix"),
+        (4, "/a", "192.0.2.2", Verdict::Allow, "another address"),
+        (5, "/ab", "192.0.2.1", Verdict::Allow, "a sibling is no match"),
+    ] {
+        let decision = f
+            .admit(&preauth_from(&context, sequence, &revision, path, client))
+            .await;
+        match decision {
+            Ok(decision) => assert_eq!(decision.decision, expected, "{why}"),
+            // `/ab` matches no rule: the bundle has no key, which Core reads as stale.
+            Err(Refusal::Unavailable(Unavailable::Stale)) if path == "/ab" => {}
+            other => panic!("{why}: {other:?}"),
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn ipv6_counts_by_its_64_on_every_ip_key(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let rules = json!([{"surface": "app", "pathPrefix": "/api", "requestsPerMinute": 1, "burst": 1}]);
+    f.platform_value("edge.rate-limit.ip-path-budgets", &rules).await;
+    f.platform_value("identity.rate-limit.login-page-per-minute", &json!(1))
+        .await;
+    f.platform_value("edge.rate-limit.pat-lookup-per-minute", &json!(1))
+        .await;
+    let revision = ip_revision(rules, json!([]), json!(1), json!(1));
+    let context = f.context().await;
+    let mut sequence = 0;
+    let plain: Shape = |body| body;
+    let shapes: [(Shape, &str, LimitingKey); 3] = [
+        (plain, "/api/orders", LimitingKey::GenericIp),
+        (login_page, "/login", LimitingKey::LoginIp),
+        (with_pat, "/other", LimitingKey::PatIp),
+    ];
+    for (shape, path, key) in shapes {
+        for (client, expected) in [
+            ("2001:db8:0:1::1", (Verdict::Allow, LimitingKey::None)),
+            ("2001:db8:0:1:ffff::2", (Verdict::Deny, key)),
+            ("2001:db8:0:2::1", (Verdict::Allow, LimitingKey::None)),
+        ] {
+            sequence += 1;
+            let decision = f
+                .admit(&shape(preauth_from(&context, sequence, &revision, path, client)))
+                .await
+                .unwrap();
+            assert_eq!(
+                (decision.decision, decision.limiting_key),
+                expected,
+                "{key:?} from {client}"
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn guest_burst_follows_its_own_setting_and_keeps_debt(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let revision = open_guests(&f, 864, 864).await;
+    let context = f.context().await;
+    let mut sequence = 0;
+    let mut admitted = 0;
+    let denied = loop {
+        sequence += 1;
+        let decision = f
+            .admit(&guest(&context, sequence, f.tenant, "GET", &revision))
+            .await
+            .unwrap();
+        if decision.decision == Verdict::Deny {
+            break decision;
+        }
+        admitted += 1;
+    };
+    assert_eq!(admitted, 36, "864 a day at 3600 s is a burst of 36");
+    assert_eq!(denied.burst, Some(36));
+    // The members' burst is another setting: the guest revision does not move.
+    f.tenant_value(f.tenant, "edge.rate-limit.burst-seconds", &json!(300))
+        .await;
+    sequence += 1;
+    let still = f
+        .admit(&guest(&context, sequence, f.tenant, "GET", &revision))
+        .await
+        .unwrap();
+    assert_eq!(still.decision, Verdict::Deny);
+    // A new guest burst is a new revision, and the debt it inherits stays.
+    f.tenant_value(f.tenant, "edge.rate-limit.guest-burst-seconds", &json!(100))
+        .await;
+    let narrower = GuestPolicy::read(f.tenant, &json!(864), &json!(864), &json!(100))
+        .unwrap()
+        .revision();
+    sequence += 1;
+    is_unavailable(
+        f.admit(&guest(&context, sequence, f.tenant, "GET", &revision)).await,
+        Unavailable::Stale,
+    );
+    sequence += 1;
+    let kept = f
+        .admit(&guest(&context, sequence, f.tenant, "GET", &narrower))
+        .await
+        .unwrap();
+    assert_eq!((kept.decision, kept.burst), (Verdict::Deny, Some(1)));
+}
+
+#[sqlx::test(migrations = false)]
+async fn lost_ledger_tables_leave_the_marker_and_refuse_install(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(100)).await;
+    let revision = tenant_revision(f.tenant, json!(100), Value::Null);
+    let context = f.context().await;
+    f.admit(&postauth(&context, 1, f.tenant, Uuid::now_v7(), &revision))
+        .await
+        .unwrap();
+    f.sql(
+        "TRUNCATE rate_authority, rate_context, rate_ip_realm, rate_ip_head, rate_ip_receipt, \
+         rate_tenant_realm, rate_tenant_head, rate_tenant_receipt",
+    )
+    .await;
+    assert_eq!(f.scalar_i64("SELECT count(*) FROM rate_install_marker").await, 1);
+    let (exit, out) = f.install().await;
+    assert_eq!(exit, Exit::Failed);
+    assert!(out.contains("lost history"), "{out}");
+    assert_eq!(f.scalar_i64("SELECT count(*) FROM rate_authority").await, 0);
+    assert_eq!(f.check().await.0, Exit::Failed);
+}
+
+#[sqlx::test(migrations = false)]
+async fn member_exit_marker_never_discharges_a_guest_head(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let revision = open_guests(&f, 864, 864).await;
+    let context = f.context().await;
+    for sequence in 1..=3 {
+        f.admit(&guest(&context, sequence, f.tenant, "GET", &revision))
+            .await
+            .unwrap();
+    }
+    let head = "SELECT tat_ns FROM rate_tenant_head WHERE key_kind = 'guest-calls'";
+    let epoch = "SELECT count(*) FROM rate_tenant_head h JOIN rate_authority a ON a.clock_epoch = h.clock_epoch";
+    let tat = f.scalar_i64(head).await;
+    f.sql("UPDATE kn_infra.test_clock SET boot_id = 'boot-2', tick = 0")
+        .await;
+    recovery::pass(&f.db).await.unwrap();
+    recovery::pass(&f.db).await.unwrap();
+    f.advance(6 * SEC).await;
+    recovery::pass(&f.db).await.unwrap();
+    assert_eq!(state(&f).await, "ACTIVE", "members exit on a new epoch");
+    for _ in 0..3 {
+        f.advance(SEC).await;
+        recovery::pass(&f.db).await.unwrap();
+        assert!(!guest_open(&f).await);
+        assert_eq!(f.scalar_i64(head).await, tat, "the guest head keeps its debt");
+        assert_eq!(f.scalar_i64(epoch).await, 0, "and its old epoch");
+        assert_eq!(
+            f.scalar_i64("SELECT guest_horizon_ns FROM rate_authority").await,
+            300 * SEC
+        );
+    }
+    let fresh = f.context().await;
+    is_unavailable(
+        f.admit(&guest(&fresh, 1, f.tenant, "GET", &revision)).await,
+        Unavailable::Recovering,
+    );
+    assert_eq!(f.scalar_i64(head).await, tat);
+    f.advance(300 * SEC).await;
+    recovery::pass(&f.db).await.unwrap();
+    assert!(guest_open(&f).await, "only the guest drain discharges it");
+}
+
+async fn tier_value(f: &Fixture, code: &str, key: &str, value: &Value) {
+    let mut admin = f.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO setting_platform_value (id, scope, tier_id, key, value, updated_at) \
+         SELECT $1, 'tier', t.id, $3, $4, now() FROM tier t WHERE t.code = $2 \
+         ON CONFLICT (scope, tier_id, key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(Uuid::now_v7())
+    .bind(code)
+    .bind(key)
+    .bind(value)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn clear_tier_covers_a_tier_in_one_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let key = "quota.api-calls-per-day";
+    tier_value(&f, "FREE", key, &json!(100)).await;
+    let context = f.context().await;
+    let user = Uuid::now_v7();
+    for tenant in [f.tenant, f.other] {
+        let revision = tenant_revision(tenant, json!(100), Value::Null);
+        let decision = f.admit(&postauth(&context, 1, tenant, user, &revision)).await.unwrap();
+        assert_eq!(decision.decision, Verdict::Allow, "both tenants are on the tier");
+    }
+    let (exit, out) = f.clear(key, ClearScope::Tier("FREE".to_owned())).await;
+    assert_eq!(exit, Exit::Ok, "{out}");
+    for tenant in [f.tenant, f.other] {
+        let revision = tenant_revision(tenant, json!(100), Value::Null);
+        is_unavailable(
+            f.admit(&postauth(&context, 2, tenant, user, &revision)).await,
+            Unavailable::Stale,
+        );
+    }
+    // A tenant's own value is narrower than the tier: the clear names it and exits 1.
+    tier_value(&f, "FREE", key, &json!(100)).await;
+    f.tenant_value(f.other, key, &json!(5)).await;
+    let (exit, out) = f.clear(key, ClearScope::Tier("FREE".to_owned())).await;
+    assert_eq!(exit, Exit::Failed);
+    assert!(out.contains(&format!("tenant {}", f.other)), "{out}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn edge_and_core_resolve_one_effective_limit(pool: PgPoolOptions, connect: PgConnectOptions) {
+    // The edge's half is kn-edge `admission::it::edge_and_core_resolve_one_effective_limit`: the
+    // same chain, read through its settings view.
+    let f = Fixture::new(pool, connect).await;
+    let key = "quota.api-calls-per-day";
+    f.sql("UPDATE tenant SET edition = '' WHERE slug = 'alpha'").await;
+    f.platform_value(key, &Value::Null).await;
+    tier_value(&f, "PROFESSIONAL", key, &json!(86_400)).await;
+    let context = f.context().await;
+    let revision = tenant_revision(f.tenant, json!(86_400), Value::Null);
+    let decision = f
+        .admit(&postauth(&context, 1, f.tenant, Uuid::now_v7(), &revision))
+        .await
+        .unwrap();
+    assert_eq!(
+        decision.decision,
+        Verdict::Allow,
+        "a blank edition takes the default tier's value"
+    );
+    is_unavailable(
+        f.admit(&postauth(
+            &context,
+            2,
+            f.tenant,
+            Uuid::now_v7(),
+            &tenant_revision(f.tenant, Value::Null, Value::Null),
+        ))
+        .await,
+        Unavailable::Stale,
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn all_replicas_apply_new_policy_epoch_without_fresh_burst(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let key = "quota.api-calls-per-day";
+    f.tenant_value(f.tenant, key, &json!(1)).await;
+    let old = tenant_revision(f.tenant, json!(1), Value::Null);
+    let (one, two) = (f.context().await, f.context().await);
+    let user = Uuid::now_v7();
+    assert_eq!(
+        f.admit(&postauth(&one, 1, f.tenant, user, &old))
+            .await
+            .unwrap()
+            .decision,
+        Verdict::Allow
+    );
+    f.tenant_value(f.tenant, key, &json!(2)).await;
+    let new = tenant_revision(f.tenant, json!(2), Value::Null);
+    for (context, sequence) in [(&one, 2), (&two, 1)] {
+        is_unavailable(
+            f.admit(&postauth(context, sequence, f.tenant, user, &old)).await,
+            Unavailable::Stale,
+        );
+        let decision = f
+            .admit(&postauth(context, sequence + 1, f.tenant, user, &new))
+            .await
+            .unwrap();
+        assert_eq!(decision.decision, Verdict::Deny, "a new policy brings no fresh burst");
+    }
+    assert_eq!(f.scalar_i64("SELECT count(*) FROM rate_tenant_head").await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn first_limit_on_a_cold_key_starts_full(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let key = "quota.api-calls-per-day";
+    let context = f.context().await;
+    let user = Uuid::now_v7();
+    is_unavailable(
+        f.admit(&postauth(
+            &context,
+            1,
+            f.tenant,
+            user,
+            &tenant_revision(f.tenant, Value::Null, Value::Null),
+        ))
+        .await,
+        Unavailable::Stale,
+    );
+    assert_eq!(
+        f.scalar_i64("SELECT count(*) FROM rate_tenant_head").await,
+        0,
+        "no shadow debt"
+    );
+    f.tenant_value(f.tenant, key, &json!(86_400)).await;
+    let revision = tenant_revision(f.tenant, json!(86_400), Value::Null);
+    for (sequence, remaining) in (2..).zip((0..10).rev()) {
+        let decision = f
+            .admit(&postauth(&context, sequence, f.tenant, user, &revision))
+            .await
+            .unwrap();
+        assert_eq!(
+            (decision.decision, decision.remaining),
+            (Verdict::Allow, Some(remaining))
+        );
+    }
+    let next = f
+        .admit(&postauth(&context, 12, f.tenant, user, &revision))
+        .await
+        .unwrap();
+    assert_eq!(next.decision, Verdict::Deny, "a full burst of 10, then a wait");
+}
+
+#[sqlx::test(migrations = false)]
+async fn policy_revision_race_preserves_debt(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let key = "quota.api-calls-per-day";
+    f.tenant_value(f.tenant, key, &json!(1)).await;
+    let old = tenant_revision(f.tenant, json!(1), Value::Null);
+    let context = f.context().await;
+    let user = Uuid::now_v7();
+    f.admit(&postauth(&context, 1, f.tenant, user, &old)).await.unwrap();
+    let tat = f
+        .scalar_i64("SELECT tat_ns FROM rate_tenant_head WHERE key_kind = 'tenant'")
+        .await;
+    // A settings write holds the tenant's policy guard while an admission on the old revision
+    // arrives: the admission waits for the write and is judged on what committed.
+    let mut writer = f.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut writer).await.unwrap();
+    sqlx::query("UPDATE setting_value SET value = '2'::jsonb WHERE tenant_id = $1 AND key = $2")
+        .bind(f.tenant)
+        .bind(key)
+        .execute(&mut writer)
+        .await
+        .unwrap();
+    let racing = postauth(&context, 2, f.tenant, user, &old);
+    let ((answer, answered), committed) =
+        tokio::join!(async { (f.admit(&racing).await, std::time::Instant::now()) }, async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            let committed = std::time::Instant::now();
+            sqlx::query("COMMIT").execute(&mut writer).await.unwrap();
+            committed
+        });
+    assert!(answered >= committed, "the admission waited for the write");
+    is_unavailable(answer, Unavailable::Stale);
+    assert_eq!(
+        f.scalar_i64("SELECT tat_ns FROM rate_tenant_head WHERE key_kind = 'tenant'")
+            .await,
+        tat,
+        "a stale admission debits nothing"
+    );
+    let new = tenant_revision(f.tenant, json!(2), Value::Null);
+    let decision = f.admit(&postauth(&context, 3, f.tenant, user, &new)).await.unwrap();
+    assert_eq!(decision.decision, Verdict::Deny, "the debt crossed the change");
+}
+
+#[sqlx::test(migrations = false)]
+async fn ledger_capacity_never_evicts_debt(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(1)).await;
+    let revision = tenant_revision(f.tenant, json!(1), Value::Null);
+    let context = f.context().await;
+    let user = Uuid::now_v7();
+    f.admit(&postauth(&context, 1, f.tenant, user, &revision))
+        .await
+        .unwrap();
+    let head = "SELECT tat_ns FROM rate_tenant_head WHERE key_kind = 'tenant'";
+    let tat = f.scalar_i64(head).await;
+    f.sql(
+        "INSERT INTO rate_context (id, incarnation_id, clock_epoch, state, expires_tick) \
+         SELECT gen_random_uuid(), gen_random_uuid(), a.clock_epoch, 'LIVE', 9000000000000000000 \
+         FROM rate_authority a, generate_series(1, 4095)",
+    )
+    .await;
+    match ledger::create_context(&f.db, Uuid::now_v7()).await {
+        Err(Refusal::Unavailable(Unavailable::Capacity)) => {}
+        other => panic!("{other:?}"),
+    }
+    f.advance(SEC).await;
+    recovery::pass(&f.db).await.unwrap();
+    assert_eq!(f.scalar_i64(head).await, tat, "a full ledger keeps every debt");
+    let decision = f
+        .admit(&postauth(&context, 2, f.tenant, user, &revision))
+        .await
+        .unwrap();
+    assert_eq!(decision.decision, Verdict::Deny);
+}

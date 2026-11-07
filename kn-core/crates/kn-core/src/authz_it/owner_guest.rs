@@ -1095,6 +1095,55 @@ async fn a_tenant_admin_cannot_write_a_guest_budget(pool: PgPoolOptions, connect
     );
 }
 
+/// Spec p2/18 C14: a tenant admin can neither raise guests' in-flight cap nor reshape their burst;
+/// both keys are `protected`.
+#[sqlx::test(migrations = false)]
+async fn a_tenant_admin_cannot_write_the_cap_or_guest_burst(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    refuses_tenant_admin_writes(
+        &h,
+        &[
+            ("quota.guest-max-concurrent", json!(1024)),
+            ("edge.rate-limit.guest-burst-seconds", json!(86_400)),
+        ],
+    )
+    .await;
+}
+
+/// Spec p2/18 R7, C3: a member share and the burst are operator levers; a tenant admin cannot
+/// write either, so it can neither clear an operator's cap nor mint a larger burst.
+#[sqlx::test(migrations = false)]
+async fn tenant_admin_cannot_write_share_or_burst(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    refuses_tenant_admin_writes(
+        &h,
+        &[
+            ("edge.rate-limit.user-share", json!(0.001)),
+            ("edge.rate-limit.user-share", Value::Null),
+            ("edge.rate-limit.burst-seconds", json!(300)),
+        ],
+    )
+    .await;
+}
+
+async fn refuses_tenant_admin_writes(h: &Harness, writes: &[(&str, Value)]) {
+    let path = format!("/{}/api/admin/setting-values", h.b.slug);
+    for (key, value) in writes {
+        let body = json!({"data": {"type": "setting-values", "attributes": {
+            "scope": "tenant", "key": key, "value": value}}});
+        let (status, answer) = h.call(Method::POST, &path, &h.b, Some(h.b.admin), Some(body)).await;
+        assert!(status.is_client_error(), "{key}: {status} {answer}");
+    }
+    let stored = h
+        .count(
+            "SELECT count(*) FROM setting_value WHERE tenant_id = $1 \
+             AND (key LIKE 'edge.rate-limit.%' OR key LIKE 'quota.guest-%')",
+            &h.b,
+        )
+        .await;
+    assert_eq!(stored, 0);
+}
+
 /// A4: the order of a write: the name pass, the scope, `If-Match`, then the owner rules.
 #[sqlx::test(migrations = false)]
 async fn name_pass_then_scope_then_if_match_then_owner(pool: PgPoolOptions, connect: PgConnectOptions) {
