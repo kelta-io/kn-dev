@@ -52,7 +52,10 @@ pub(super) fn read(dir: &Path, environment: &str) -> Result<Vec<TreeFile>, Confi
                 if total > MAX_RESPONSE_BYTES {
                     return Err(refused("the tree is too large"));
                 }
-                files.push(TreeFile { path: relative, content });
+                files.push(TreeFile {
+                    path: relative,
+                    content,
+                });
             }
         }
     }

@@ -108,14 +108,16 @@ pub(super) fn issuer(
                 .body(form),
             None => client.get(url.clone()),
         };
-        answer(request.header(reqwest::header::ACCEPT, "application/json"), &[200], limit).await
+        answer(
+            request.header(reqwest::header::ACCEPT, "application/json"),
+            &[200],
+            limit,
+        )
+        .await
     })
 }
 
-fn within<T>(
-    deadline: Duration,
-    work: impl Future<Output = Result<T, ConfigFailure>>,
-) -> Result<T, ConfigFailure> {
+fn within<T>(deadline: Duration, work: impl Future<Output = Result<T, ConfigFailure>>) -> Result<T, ConfigFailure> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -136,11 +138,7 @@ fn client(deadline: Duration) -> Result<reqwest::Client, ConfigFailure> {
         .map_err(|_| ConfigFailure::Api("the client could not start".to_owned()))
 }
 
-async fn answer(
-    request: reqwest::RequestBuilder,
-    accepted: &[u16],
-    limit: usize,
-) -> Result<Vec<u8>, ConfigFailure> {
+async fn answer(request: reqwest::RequestBuilder, accepted: &[u16], limit: usize) -> Result<Vec<u8>, ConfigFailure> {
     let unreachable = |_| ConfigFailure::Api("the API cannot be reached".to_owned());
     let mut response = request.send().await.map_err(unreachable)?;
     let status = response.status();

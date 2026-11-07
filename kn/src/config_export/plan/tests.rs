@@ -27,18 +27,38 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn the_three_commands_parse() {
     let common = ["--base-url", "http://h/t", "--dir", "d"];
-    let plan = [&["plan"], &common[..], &["--environment", "e", "--mode", "merge", "--detailed-exitcode"]].concat();
-    let ConfigCommand::Plan(plan) = command(&plan).unwrap() else { panic!() };
+    let plan = [
+        &["plan"],
+        &common[..],
+        &["--environment", "e", "--mode", "merge", "--detailed-exitcode"],
+    ]
+    .concat();
+    let ConfigCommand::Plan(plan) = command(&plan).unwrap() else {
+        panic!()
+    };
     assert_eq!(plan.mode, Some(ModeArg::Merge));
     assert!(plan.detailed_exitcode);
 
     let apply = [&["apply"], &common[..], &["--plan", "p", "--allow-destructive"]].concat();
-    let ConfigCommand::Apply(apply) = command(&apply).unwrap() else { panic!() };
+    let ConfigCommand::Apply(apply) = command(&apply).unwrap() else {
+        panic!()
+    };
     assert!(apply.allow_destructive);
 
-    let approve = ["--issuer", "http://h/auth/t", "--environment", "e", "--mode", "full", "--digest", "x"];
+    let approve = [
+        "--issuer",
+        "http://h/auth/t",
+        "--environment",
+        "e",
+        "--mode",
+        "full",
+        "--digest",
+        "x",
+    ];
     let approve = [&["approve"], &common[..], &approve[..]].concat();
-    let ConfigCommand::Approve(approve) = command(&approve).unwrap() else { panic!() };
+    let ConfigCommand::Approve(approve) = command(&approve).unwrap() else {
+        panic!()
+    };
     assert_eq!(approve.client_id, "kelta-cli");
 
     assert!(command(&["plan", "--no-such-flag"]).is_err());

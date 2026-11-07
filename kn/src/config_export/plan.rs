@@ -213,7 +213,11 @@ fn summary(plan: &Map<String, Value>, show_values: bool) -> String {
     let digest = plan.get("digest").map_or_else(String::new, text);
     let mut lines = vec![format!("plan {digest}: {} steps", list("steps").len())];
     for step in list("steps") {
-        let destructive = if step["destructive"] == true { " (destructive)" } else { "" };
+        let destructive = if step["destructive"] == true {
+            " (destructive)"
+        } else {
+            ""
+        };
         lines.push(format!(
             "  {} {} {}{destructive}",
             text(&step["action"]),
@@ -252,7 +256,11 @@ fn read_plan(file: &Path) -> Result<Map<String, Value>, ConfigFailure> {
 }
 
 /// The apply's attributes: what the plan file binds, around the directory's tree.
-fn apply_attributes(args: &ApplyArgs, plan: &Map<String, Value>, files: &[TreeFile]) -> Result<Map<String, Value>, ConfigFailure> {
+fn apply_attributes(
+    args: &ApplyArgs,
+    plan: &Map<String, Value>,
+    files: &[TreeFile],
+) -> Result<Map<String, Value>, ConfigFailure> {
     let named = |name: &str| {
         plan.get(name)
             .and_then(Value::as_str)
@@ -302,7 +310,12 @@ fn apply(args: &ApplyArgs) -> Result<(), ConfigFailure> {
 fn approve(args: &ApproveArgs) -> Result<(), ConfigFailure> {
     let files = source::read(&args.dir, &args.environment)?;
     let deadline = Duration::from_secs(args.timeout_seconds);
-    let slug = args.base_url.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+    let slug = args
+        .base_url
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default();
     let sign_in = sign_in::SignIn {
         issuer: &args.issuer,
         client_id: &args.client_id,

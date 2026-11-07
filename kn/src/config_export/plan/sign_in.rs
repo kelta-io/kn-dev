@@ -139,7 +139,12 @@ fn target(line: &str) -> Option<Url> {
 
 /// The redirect's answer, when its `state` is this sign-in's.
 fn code_of(target: &Url, state: &str) -> Option<Result<String, ConfigFailure>> {
-    let value = |name: &str| target.query_pairs().find(|(key, _)| key == name).map(|(_, v)| v.into_owned());
+    let value = |name: &str| {
+        target
+            .query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, v)| v.into_owned())
+    };
     if value("state")?.as_str() != state {
         return None;
     }
@@ -165,7 +170,13 @@ mod tests {
 
     #[test]
     fn the_authorize_url_asks_for_pkce() {
-        let url = authorize_url(Url::parse("https://i.example.com/a").unwrap(), "c", "http://r/", "ch", "st");
+        let url = authorize_url(
+            Url::parse("https://i.example.com/a").unwrap(),
+            "c",
+            "http://r/",
+            "ch",
+            "st",
+        );
         let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
         assert!(pairs.contains(&("code_challenge_method".to_owned(), "S256".to_owned())));
         assert!(pairs.contains(&("code_challenge".to_owned(), "ch".to_owned())));
