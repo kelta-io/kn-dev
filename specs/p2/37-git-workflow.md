@@ -116,17 +116,17 @@ tagged `forSlice('p2/37')`.
 | Rule | Test | Where |
 |---|---|---|
 | R1, R2, R4 | `tests/git-workflow.spec.ts › pull makes a checkout equal the export and keeps other overlays`, `› a new overlay value is refused elsewhere` | black-box |
-| R3 | `tests/git-workflow.spec.ts › pull refuses a dirty checkout`, `› pull refuses a symlink` | black-box |
+| R3 | `tests/git-workflow.spec.ts › pull refuses a dirty checkout`, `› pull refuses a symlink`; `kn config_export::pull::tests::pull_owns_items_sidecars_and_one_overlay`, `::writes_and_removes_below_the_handle` | black-box, unit |
 | R5, R6, R7, R8, R9, R10, R11, C1, C5 | `.github/scripts/selftest-config.sh` (stubbed `kn`, every branch of `config.yml`) | kn-dev CI |
 | R6, R8 | `tests/git-workflow.spec.ts › an applied head plans empty`, `› a UI edit is drift` | black-box |
 | R12, R13 | `tests/managed-by-git.spec.ts › block refuses a config write`, `› block refuses a delete and a revert`, `› off and warn allow it` | black-box |
 | R13 | `tests/managed-by-git.spec.ts › apply still works under block` | black-box |
-| R14 | `tests/managed-by-git.spec.ts › a personal item is exempt`; `core-config::managed::platform_actors_are_exempt` | black-box, unit |
+| R14 | `tests/managed-by-git.spec.ts › a personal item is exempt`; `core-authz hooks::tests::managed_by_git_platform_actors_are_exempt` | black-box, unit |
 | R15 | `tests/managed-by-git.spec.ts › a bundle is refused under block` | black-box |
 | R16, R17 | `tests/managed-by-git.spec.ts › a tenant admin cannot leave block`, `› a platform admin can` | black-box |
 | R18 | `kn-shell` unit tests for the banner and read-only state; UI case when the setup pages land | unit |
 | R19, R20 | `tests/managed-by-git.spec.ts › state counts changes since the last apply` | black-box |
-| R21 | `specs/ops/homelab-staging.md` §6 check | ops |
+| R21 | `specs/ops/homelab-staging.md` §6 V11 (`.github/workflows/config-staging.yml`) | ops |
 
 ## 7. Contracts touched
 

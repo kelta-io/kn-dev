@@ -106,18 +106,18 @@ the page exists. `unit` names are required tests.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1, R2, R4 | `@kn/sdk bundle::rejects_links_and_traversal`, `::stops_a_gzip_bomb_early`, `::manifest_is_closed` | unit (kn-sdk-web) |
+| R1, R2, R4 | `@kn/sdk bundle::rejects_links_and_traversal`, `::stops_a_gzip_bomb_early`, `::manifest_is_closed` (the browser's reader); `kn config_export::bundle::tests::rejects_links_and_traversal`, `::stops_a_gzip_bomb_early`, `::manifest_is_closed`, `::a_bundle_tree_must_be_sealed` (the CLI's) | unit (kn-sdk-web, kn-dev) |
 | R3, C2 | `tests/bundles.spec.ts › the server takes files, not an archive` | black-box |
 | R5, R12 | `tests/bundles.spec.ts › a bundle tree must be sealed`, `› a bundle never deletes on first install` | black-box |
 | R6, R9, R11 | `tests/bundles.spec.ts › installed rows carry provenance`, `› an unedited row is not in the tree`, `› an existing row is adopted and listed` | black-box |
 | R6, R7, C4 | `tests/bundles.spec.ts › an upgrade keeps a tenant edit`, `› an upgrade removes what the version dropped` | black-box |
-| R8 | `core-config::bundle::reinstall_and_downgrade` | unit |
+| R8 | `core-config plan::tests::bundles::reinstall_and_downgrade` | unit |
 | R10 | `tests/bundles.spec.ts › an unmet requirement is refused` | black-box |
 | R13, R14, R17 | `tests/bundles.spec.ts › seed records are created once`, `› a deleted seed record is not recreated`, `› seed references resolve by seed key` | black-box |
-| R15, R16 | `tests/bundles.spec.ts › seeds reach a collection the bundle created`; `core-config::bundle::seed_failure_is_partial_and_resumable` | black-box, unit |
+| R15, R16 | `tests/bundles.spec.ts › seeds reach a collection the bundle created`; `core-config plan::tests::bundles::seed_failure_is_partial_and_resumable` | black-box, unit |
 | R18, R19 | `tests/bundles.spec.ts › a bundle installs without its seeds` | black-box |
 | R20 | `tests/bundles.spec.ts › bundles need setup permissions` | black-box |
-| R21, R22 | `tests/bundles.spec.ts › pack is deterministic`, `› the CLI imports a bundle` | black-box |
+| R21, R22 | `tests/bundles.spec.ts › pack is deterministic`, `› the CLI imports a bundle`; `kn config_export::bundle::tests::tars_match_the_vectors`, `::a_pack_is_deterministic_and_reads_back` | black-box, unit |
 | R23, R24, C6 | `tests/packages-page.spec.ts` | black-box (browser) |
 | R25, R26, R27 | `tests/bundles.spec.ts › a sample installs into a new tenant and round-trips` | black-box |
 
