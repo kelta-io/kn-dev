@@ -750,13 +750,13 @@ export type EffectiveSettingList = JsonApiDocumentCollectionDocument & {
 /**
  * Admin setting value v1
  *
- * The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `tier` with its `tier` code, `platform`); tenant values live in the tenant table `setting_value`, tier and platform values in platform tables. The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.
+ * The attributes of a `setting-values` resource (spec p1/04 → Value contract; spec p2/40 → Settings): one stored value of one setting at one scope. `/api/admin/setting-values` serves and writes every scope the caller may see (`tenant`, `profile` with its `profileId` relationship, `tier` with its `tier` code, `platform`); tenant and profile values live in the tenant table `setting_value`, tier and platform values in platform tables. A `user` value is never here: it is owner only, on `/api/me/setting-values` (`own-setting-value.v1`; spec p2/23 C2). The `setting-values` collection's generic record routes (spec p1/03) keep serving the tenant and profile values alone, with `createdBy` and `updatedBy` as relationships (spec p2/40 D6). Writes check, in order: the key exists, the scope is in the definition's `allowedScopes`, the caller's permission (platform admin for `tier` and `platform`), the tier exists, the size (`settings.value-max-bytes`), then the schema. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.
  *
  * Source: `schemas/settings/admin-setting-value.v1.schema.json`.
  */
 export type AdminSettingValue = {
-  /** Immutable. `profile` and `user` join with their values (spec p1/04 Q29). */
-  scope: "tenant" | "tier" | "platform";
+  /** Immutable. A `user` value answers `400` at `/data/attributes/scope` (spec p2/23). */
+  scope: "tenant" | "profile" | "tier" | "platform";
   /** Immutable. A defined key whose `allowedScopes` holds `scope`. */
   key: string;
   /** Immutable. The tier code; present exactly when `scope` is `tier`. Trimmed and upper-cased on write; an unknown code answers `400` `enum` at `/data/attributes/tier`. */
@@ -766,6 +766,22 @@ export type AdminSettingValue = {
   createdAt?: string;
   updatedAt?: string;
 } & unknown;
+
+/**
+ * Own setting value v1
+ *
+ * The attributes of a `setting-values` resource on `/api/me/setting-values` (spec p2/23): the caller's own value of one setting that is `client`, `userEditable` and allows `user`. A personal row (spec p2/22 P1–P8): the server sets the owner and the scope, which are in neither a request nor a response; another user's id answers `404` `NOT_FOUND`. It writes no history and no `ConfigChanged`. `$defs`: `resource`, `create` (the `POST` body), `update` (the `PATCH` body), `document`, `list`.
+ *
+ * Source: `schemas/settings/own-setting-value.v1.schema.json`.
+ */
+export type OwnSettingValue = {
+  /** Immutable. A key that is anything else than `client`, `userEditable` and allowing `user` answers `404` `NOT_FOUND`, so admin keys cannot be probed. */
+  key: string;
+  /** Any JSON value that passes the definition's schema; JSON `null` only when the schema allows it. At most `settings.value-max-bytes` bytes as compact JSON. */
+  value: unknown;
+  createdAt?: string;
+  updatedAt?: string;
+};
 
 /**
  * One record (spec p1/08 R7; spec p2/40 → Resources). `type` is the collection's name.
@@ -2579,6 +2595,10 @@ export type AdminSettingValueResource = {
   type: "setting-values";
   id: string;
   attributes: AdminSettingValue;
+  /** `profileId`, exactly on a `profile` value (spec p2/40 D6). */
+  relationships?: {
+    profileId?: AdminSettingValueProfileRelationship;
+  };
   links: {
     self: string;
     [key: string]: unknown;
@@ -2586,7 +2606,20 @@ export type AdminSettingValueResource = {
 };
 
 /**
- * `POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier) is `409` `CONFLICT` with `meta.id`.
+ * The profile of a `profile` value. Immutable.
+ *
+ * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/profileRelationship`.
+ */
+export type AdminSettingValueProfileRelationship = {
+  data: {
+    type: "profiles";
+    id: string;
+  };
+  [key: string]: unknown;
+};
+
+/**
+ * `POST /api/admin/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key and scope (and tier or profile) is `409` `CONFLICT` with `meta.id`. A `profile` value names its profile with the relationship `profileId`; any other scope sends none.
  *
  * Source: `schemas/settings/admin-setting-value.v1.schema.json#/$defs/create`.
  */
@@ -2595,9 +2628,12 @@ export type AdminSettingValueCreate = {
     type: "setting-values";
     attributes: {
       key: string;
-      scope: "tenant" | "tier" | "platform";
+      scope: "tenant" | "profile" | "tier" | "platform";
       tier?: string;
       value: unknown;
+    };
+    relationships?: {
+      profileId?: AdminSettingValueProfileRelationship;
     };
     [key: string]: unknown;
   };
@@ -2634,6 +2670,67 @@ export type AdminSettingValueDocument = JsonApiDocumentResourceDocument & {
  */
 export type AdminSettingValueList = JsonApiDocumentCollectionDocument & {
   data?: AdminSettingValueResource[];
+  [key: string]: unknown;
+};
+
+/** Source: `schemas/settings/own-setting-value.v1.schema.json#/$defs/resource`. */
+export type OwnSettingValueResource = {
+  type: "setting-values";
+  id: string;
+  attributes: OwnSettingValue;
+  links: {
+    self: string;
+    [key: string]: unknown;
+  };
+};
+
+/**
+ * `POST /api/me/setting-values`. `data.type` must be `setting-values` (`409` `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`; a value already stored for the key is `409` `CONFLICT` with `meta.id`.
+ *
+ * Source: `schemas/settings/own-setting-value.v1.schema.json#/$defs/create`.
+ */
+export type OwnSettingValueCreate = {
+  data: {
+    type: "setting-values";
+    attributes: {
+      key: string;
+      value: unknown;
+    };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+/**
+ * `PATCH /api/me/setting-values/{id}`: `value` only. `data.type` and `data.id` must equal the URL's (`409` `TYPE_CONFLICT` / `ID_CONFLICT`).
+ *
+ * Source: `schemas/settings/own-setting-value.v1.schema.json#/$defs/update`.
+ */
+export type OwnSettingValueUpdate = {
+  data: {
+    type: "setting-values";
+    id: string;
+    attributes: {
+      value: unknown;
+    };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+/** Source: `schemas/settings/own-setting-value.v1.schema.json#/$defs/document`. */
+export type OwnSettingValueDocument = JsonApiDocumentResourceDocument & {
+  data?: OwnSettingValueResource;
+  [key: string]: unknown;
+};
+
+/**
+ * Not paged: one value per key at most.
+ *
+ * Source: `schemas/settings/own-setting-value.v1.schema.json#/$defs/list`.
+ */
+export type OwnSettingValueList = JsonApiDocumentCollectionDocument & {
+  data?: OwnSettingValueResource[];
   [key: string]: unknown;
 };
 

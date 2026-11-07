@@ -102,7 +102,7 @@
         },
         "values": {
           "type": "array",
-          "description": "The tenant's values (Phase 1: scope `tenant` only; profile values join when they land, Q29).",
+          "description": "The tenant's values, scope `tenant` only: the edge and kn-identity read no profile or user value (spec p2/23).",
           "items": {
             "type": "object",
             "required": [

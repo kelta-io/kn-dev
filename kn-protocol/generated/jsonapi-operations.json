@@ -462,7 +462,12 @@
       "familyParameters": [
         "include"
       ],
-      "parameters": [],
+      "parameters": [
+        {
+          "name": "profileId",
+          "required": false
+        }
+      ],
       "success": 200,
       "file": "openapi/core/settings.yaml"
     },
@@ -842,6 +847,75 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/me.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/me/setting-values",
+      "operationId": "listOwnSettingValues",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[key]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/settings.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/me/setting-values",
+      "operationId": "createOwnSettingValue",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/settings.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/me/setting-values/{id}",
+      "operationId": "getOwnSettingValue",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/settings.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/me/setting-values/{id}",
+      "operationId": "updateOwnSettingValue",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/settings.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/me/setting-values/{id}",
+      "operationId": "deleteOwnSettingValue",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/settings.yaml"
     },
     {
       "server": "/{tenantSlug}",

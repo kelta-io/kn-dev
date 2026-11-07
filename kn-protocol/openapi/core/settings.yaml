@@ -22,9 +22,14 @@ info:
 
     Permissions: reads of `/api/admin/settings` and `/api/admin/setting-values` need
     `VIEW_SETUP`, and a `platform`-exposure key is `404` for anyone but a platform admin. A
-    tenant value needs the definition's `writePermission` (default `CUSTOMIZE_APPLICATION`), plus
-    the platform-admin grant when the definition is `protected`. Tier and platform values need
-    the platform-admin grant. Portal users never reach `/api/admin/**`.
+    tenant or profile value needs the definition's `writePermission` (default
+    `CUSTOMIZE_APPLICATION`), plus the platform-admin grant when the definition is `protected`.
+    Tier and platform values need the platform-admin grant. Portal users never reach
+    `/api/admin/**`.
+
+    User values (spec p2/23) are owner only: `/api/me/setting-values` is the one way to them, and
+    no admin route reads or writes one. `/api/me/settings` is the only read that resolves one.
+    A key that is not `client`, `userEditable` and allowing `user` answers `404` there.
 servers:
   - url: /{tenantSlug}
     variables:
@@ -37,7 +42,7 @@ paths:
     get:
       operationId: listMySettings
       x-kn-caller: member
-      summary: The effective value of every `client` setting for the caller.
+      summary: The effective value of every `client` setting for the caller, user and profile values included.
       parameters:
         - $ref: '#/components/parameters/filterKeyIn'
       responses:
@@ -66,6 +71,107 @@ paths:
           content:
             application/vnd.api+json:
               schema: { $ref: '#/components/schemas/EffectiveSettingDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/me/setting-values:
+    get:
+      operationId: listOwnSettingValues
+      x-kn-caller: member
+      summary: The caller's own values.
+      parameters:
+        - name: filter[key]
+          in: query
+          required: false
+          description: One key.
+          schema: { type: string }
+      responses:
+        '200':
+          description: The values, ordered by key.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: createOwnSettingValue
+      x-kn-caller: member
+      summary: Stores the caller's own value of one setting.
+      description: |
+        A value already stored for that key answers `409` `CONFLICT` with `meta.id`, the stored
+        value's id: `PATCH` it instead.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/create' }
+      responses:
+        '201':
+          description: The stored value.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/me/setting-values/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getOwnSettingValue
+      x-kn-caller: member
+      summary: One of the caller's values. Another user's id answers 404.
+      responses:
+        '200':
+          description: The value.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    patch:
+      operationId: updateOwnSettingValue
+      x-kn-caller: member
+      summary: Changes the caller's value. The last write wins.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/update' }
+      responses:
+        '200':
+          description: The value as stored.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+    delete:
+      operationId: deleteOwnSettingValue
+      x-kn-caller: member
+      summary: Removes the caller's value (the setting inherits again).
+      responses:
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
         '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
@@ -102,8 +208,13 @@ paths:
       operationId: getAdminSetting
       x-kn-caller: admin
       summary: One setting with its definition, its chain and the relationship `values`.
+      description: '`profileId` previews the setting for that profile: an id that is no profile of the tenant answers `400`.'
       parameters:
         - $ref: '../common/jsonapi.yaml#/components/parameters/include'
+        - name: profileId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: The setting with `chain` and `definition`.
@@ -121,7 +232,7 @@ paths:
     get:
       operationId: listSettingValues
       x-kn-caller: admin
-      summary: The stored values the caller may see (tenant values; tier and platform values for a platform admin).
+      summary: The stored values the caller may see (tenant and profile values; tier and platform values for a platform admin).
       parameters:
         - name: filter[key]
           in: query
@@ -131,10 +242,10 @@ paths:
         - name: filter[scope]
           in: query
           required: false
-          schema: { enum: [tenant, tier, platform] }
+          schema: { enum: [tenant, profile, tier, platform] }
       responses:
         '200':
-          description: The values, ordered by key, then scope (`tenant`, `tier`, `platform`), then tier.
+          description: The values, ordered by key, then scope (`profile`, `tenant`, `tier`, `platform`), then profile and tier.
           headers:
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
@@ -147,9 +258,9 @@ paths:
     post:
       operationId: createSettingValue
       x-kn-caller: admin
-      summary: Stores a value at one scope (tenant; tier and platform in a `PlatformTx`, platform admin only).
+      summary: Stores a value at one scope (tenant or profile; tier and platform in a `PlatformTx`, platform admin only).
       description: |
-        A value already stored for that key and scope (and tier) answers `409` `CONFLICT` with
+        A value already stored for that key and scope (and tier or profile) answers `409` `CONFLICT` with
         `meta.id`, the stored value's id: `PATCH` it instead.
       requestBody:
         required: true
@@ -195,7 +306,7 @@ paths:
     patch:
       operationId: updateSettingValue
       x-kn-caller: admin
-      summary: Changes a stored value's `value`; `key`, `scope` and `tier` are immutable.
+      summary: Changes a stored value's `value`; `key`, `scope`, `tier` and the profile are immutable.
       requestBody:
         required: true
         content:

@@ -87,6 +87,7 @@ const TYPES = [
   ['Tier', 'schemas/settings/tier.v1.schema.json', ''],
   ['EffectiveSettingList', 'openapi/core/settings.yaml', '/components/schemas/EffectiveSettingList'],
   ['AdminSettingValue', 'schemas/settings/admin-setting-value.v1.schema.json', ''],
+  ['OwnSettingValue', 'schemas/settings/own-setting-value.v1.schema.json', ''],
   ['RecordResource', 'openapi/core/records.yaml', '/components/schemas/resource'],
   ['RecordRelationship', 'openapi/core/records.yaml', '/components/schemas/relationship'],
   ['RecordIdentifier', 'openapi/core/records.yaml', '/components/schemas/resource-identifier'],
