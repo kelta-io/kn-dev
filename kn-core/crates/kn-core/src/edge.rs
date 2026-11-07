@@ -568,7 +568,15 @@ mod tests {
             assert_eq!(route.target, Target::Service(Service::Core));
             assert_eq!(route.permission.as_deref(), Some("API_ACCESS"));
             let anonymous = route.id.starts_with("core.api.tenants");
-            assert_eq!(route.auth, if anonymous { Auth::Optional } else { Auth::Required });
+            let expected = if anonymous {
+                Auth::Optional
+            } else if route.id == "core.api" {
+                // Spec p2/18: guests reach the API under their own budgets.
+                Auth::Guest
+            } else {
+                Auth::Required
+            };
+            assert_eq!(route.auth, expected);
         }
         let owners: BTreeSet<&str> = routes.iter().map(|r| r.owner.as_str()).collect();
         assert_eq!(

@@ -10,7 +10,7 @@
       "target": {
         "service": "kn-core"
       },
-      "auth": "required",
+      "auth": "guest",
       "permission": "API_ACCESS"
     },
     {

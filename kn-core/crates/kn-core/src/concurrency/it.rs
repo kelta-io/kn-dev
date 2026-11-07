@@ -184,11 +184,10 @@ async fn both_tenant_routes_keep_their_counter() {
     drop(member);
 }
 
-/// The package's own table: until spec 18 lands `core.api` is `required`, so no route is a guest's.
+/// The package's own table: spec 18's guest budgets made `core.api` a `guest` route, the only one.
 #[test]
-fn core_api_is_not_a_guest_route_until_budgets_exist() {
-    assert!(!package_routes().is_empty());
-    assert!(!package_routes().iter().any(|(_, guest)| *guest));
+fn core_api_is_the_one_guest_route() {
+    assert_eq!(package_routes().iter().filter(|(_, guest)| *guest).count(), 1);
 }
 
 #[tokio::test]
