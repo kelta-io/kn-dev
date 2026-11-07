@@ -347,11 +347,13 @@ mod tests {
                 values: vec![
                     TenantValue {
                         scope: Scope::Tenant,
+                        profile_id: None,
                         key: "notify.api.max-sends-per-hour".to_owned(),
                         value: tenant.into(),
                     },
                     TenantValue {
                         scope: Scope::Tenant,
+                        profile_id: None,
                         key: "notify.from.name".to_owned(),
                         value: name,
                     },
