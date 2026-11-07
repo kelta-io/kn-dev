@@ -1,12 +1,10 @@
 # P2/17 security review contract and fault map
 
-**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Implementation is not Built; runtime/phase-gate validation remains pending.
+**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Built; the slice's §6 records the evidence and the phase gate is pending.
 
-Draft technical recommendation, complementary to [the slice](17-invites-admin-reset.md).
-Product approval is recorded above; no implementation or passing runtime evidence is recorded here. Review this
-contract and its [reviewed technical annex](17-technical-contracts.md) before publishing
-protocol schemas or starting the separate implementation session. The annex records the
-independent technical recommendation; product choices are approved; runtime remains pending.
+Built contract, complementary to [the slice](17-invites-admin-reset.md), whose §6 maps each
+fault row below to its test or its open cause. The [technical annex](17-technical-contracts.md)
+holds the concrete contracts.
 The selected Q1/Q2/Q3 behaviors above are binding; alternatives are historical context only.
 
 ## Wire and persistence boundary
@@ -156,6 +154,5 @@ control poll the exact creation work reference; neither infers success from elap
 The [concrete technical contract](17-technical-contracts.md) now resolves strict admission,
 monotonic subject generations with the real writer matrix, and purpose/optional-link binary
 encodings with public synthetic crypto vectors. Its review recommendation supports product
-review without claiming runtime proof. Product choices are approved2026-11-03; runtime remains unimplemented.
-SDK F14/Core F15 and the complete fault map remain implementation pre-merge and phase-gate
-obligations, using actual production paths and single-connection pools.
+review without claiming runtime proof. Product choices are approved 2026-11-03; the build is merged.
+The slice's §6 maps the fault rows to their proofs and open causes.

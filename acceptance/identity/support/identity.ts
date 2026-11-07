@@ -461,12 +461,19 @@ export class Browser {
   }
 
   async postForm(url: string, form: Record<string, string>, headers: Record<string, string> = {}): Promise<Page> {
-    const response = await credentialRequest(reach(url, this.issuer), () => this.request.post(reach(url, this.issuer), {
+    const send = () => credentialRequest(reach(url, this.issuer), () => this.request.post(reach(url, this.issuer), {
       form,
       headers: { Accept: 'text/html', ...headers },
       maxRedirects: 0,
       failOnStatusCode: false,
     }), "POST");
+    let response = await send();
+    // p2/11: an attempt holds its address permit through the failure floor, so a fast run meets
+    // admission's 503. A client waits Retry-After and asks again; admission decided nothing.
+    for (let waits = 0; waits < 5 && response.status() === 503 && response.headers()['retry-after']; waits += 1) {
+      await new Promise((resolve) => setTimeout(resolve, Number(response.headers()['retry-after']) * 1000));
+      response = await send();
+    }
     return this.page(url, response);
   }
 

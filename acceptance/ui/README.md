@@ -42,6 +42,7 @@ lists the excluded cases with their reasons. The dated notes below record the ru
 | `tests/admin/security-audit.spec.ts` | Kelta Next suite (spec p2/11; tagged `@p2-11`, `forSlice('p2/11')`: skips until p2/11 lands). All pass on a local all-in-one gate stack, 2026-11-06 | p2/11 R1, R2, C5 |
 | `tests/shell/routes.spec.ts` | Kelta Next suite | R1–R3, C1, C19 |
 | `tests/shell/users.spec.ts` | inventory row suite (`core.identity-data.users`) | C19 |
+| `tests/admin/user-delivery-actions.spec.ts` | Kelta Next suite (spec p2/17; tagged `@p2-17`, `forSlice('p2/17')`). All pass on a local all-in-one stack with a real Mailpit, 2026-11-06 | p2/17 R1, R16, C6 |
 | `tests/shell/setup-hub.spec.ts` | inventory row suite | R26, C7 |
 | `tests/shell/resource-browser.spec.ts` | inventory row suite | R27 |
 | `tests/shell/security.spec.ts` | Kelta Next suite | C2, C3, C16, C25; p2/09a C4 (`script-src` and the inline import map, once p2/09a is built) |

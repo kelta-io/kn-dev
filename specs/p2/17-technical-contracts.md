@@ -1,8 +1,8 @@
 # P2/17 concrete Next security contracts
 
-**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Implementation is not Built; runtime/phase-gate validation remains pending.
+**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Built; the slice's §6 records the evidence and the phase gate is pending.
 
-Approved design, not implementation or runtime proof. This closes the three technical
+Built design; [the slice's §6](17-invites-admin-reset.md#6-test-map) records the evidence. This closes the three technical
 contracts identified by the independent Next-only review. Baseline: SDK486678f,
 Cored2ebd74, Identityc322372 and Notify22582bd. Q1/Q2/Q3 selected recommendations are approved2026-11-03.
 The implementer must not copy the old raw principal RPC into these boundaries.

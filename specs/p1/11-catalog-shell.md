@@ -736,7 +736,8 @@ Ready.
 **Users** (`core.users*`; X8, C19, (review 2026-11-01, finding 19)). `core.users` lists users,
 New opens `core.users.new` (a `RecordForm` over `users`: email, first and last name, username,
 profile, user type; spec 06 checks every rule). Deactivation is the inline edit of `status` on
-the detail. The detail's "Create sign-in link" action (`core.users.sign-in-link`, shown with
+the detail. (Superseded by spec p2/17 C6: the seeded page now offers invite and reset, and
+`POST I/claim-links` stays as the API.) The detail's "Create sign-in link" action (`core.users.sign-in-link`, shown with
 `MANAGE_USERS`) gives a user without a credential a way to sign in:
 - It calls `POST {issuerBase}/{slug}/claim-links` with `{userId}` through the issuer client
   (spec 09a Claim links; the edge authenticates the bearer token there).

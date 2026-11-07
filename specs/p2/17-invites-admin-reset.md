@@ -1,8 +1,8 @@
 # P2.17 — Invitations and administrator password reset
 
-**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Implementation is not Built; runtime/phase-gate validation remains pending.
+**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Built; the slice's §6 records the evidence and the phase gate is pending.
 
-> **Status:** Approved design and product choices2026-11-03; implementation not Built. Runtime and phase-gate evidence pending.
+> **Status:** Built. Identity [#38](https://github.com/kelta-io/kn-identity/pull/38) and [#52](https://github.com/kelta-io/kn-identity/pull/52), Core [#97](https://github.com/kelta-io/kn-core/pull/97) and [#126](https://github.com/kelta-io/kn-core/pull/126), and Shell [#39](https://github.com/kelta-io/kn-shell/pull/39) are merged. The acceptance cases passed on local all-in-one and split stacks with a real Mailpit, 2026-11-06. §6 lists the fault rows still open. No gate run is claimed.
 > **Repos:** kn-core, kn-identity, kn-notify, kn-protocol, kn-shell, kn-dev.
 > **Extractor session:** root orchestration, 2026-11-03. This session read the Java reference and must not implement this slice's Rust.
 > **Implementer session:** required, distinct from extractor.
@@ -46,6 +46,7 @@ Dependencies: approved 07 notification templates/idempotent internal delivery; i
 | C3 | Keep a sealed delivery intent, ID-only outbox and stable Notify idempotency key; do not place a plaintext actionUrl in an event or rely on fire-and-forget mail. | operational | Reliable delivery after commit without credential leakage. |
 | C4 | Use a runtime boolean setting for auto-invite; config/read errors retain work and fail closed rather than the reference catch-all default true. | yes | Config changes broadcast, predictable tenant control and no accidental mail on read failures. |
 | C5 | Do not revoke a Next permanent platform-admin grant merely because a first-admin email was claimed. Reference temporary bootstrap tokens have no proven equivalent in Next. | yes | Preserve break-glass access; any future temporary credential must have explicit ownership/revocation semantics. |
+| C6 | The seeded users detail page offers invite, reset and API tokens; the manual "Create sign-in link" record action of p1/11 C19 leaves it. `POST I/claim-links` stays as the API for an operator who hands a link over. | yes | Mail replaces the hand-over, one page action per job, and no link is shown in a browser that does not need it. |
 
 ## 4. Not ported
 
@@ -67,11 +68,47 @@ credential issuance, and offline bootstrap remains excluded. No implementation i
 
 Technical recommendations (independent security review required): derive a purpose-separated AEAD key from the existing 32-byte KELTA_ENCRYPTION_KEY using the existing crypto stack; do not add a redundant bootstrap secret or invent a hand-rolled cipher. Retain the immutable packaged secret-variable floor from07. A single-master key rotation must first quiesce producers and drain/cancel sealed intents while the old key remains available; never silently discard undecryptable intents. General vault/keyring rotation belongs to its own reviewed slice.
 
-## 6. Test map — extraction still in progress
+## 6. Test map
+
+**Local evidence, 2026-11-06.** Images built from the exact pins of `kn/Cargo.toml` and Shell main `547ae211`, real Mailpit, `KN_PHASE=2 KN_SLICES=p2/17`. Local runs are evidence, never a gate pass.
+
+| Run | Identity | UI `@p2-17` | Secret scan |
+|---|---|---|---|
+| Split | whole suite: 146 passed, 2 skipped | 6 passed | clean |
+| All-in-one | `@p2-17` plus the notices: 25 passed | 6 passed | clean |
+
+The all-in-one whole-suite runs had failures, none in a `@p2-17` case. Back-to-back posts met p2/11's seeded `address-in-flight` of 4, so `Browser.postForm` now waits `Retry-After`. Two forced-change cases failed only on a second run against one stack, since their fixture password is single use. `a tenant that leaves ACTIVE loses every grant` once saw 503 from `/api/me` on a new tenant while the edge waited for its policy generation; it passed alone and on split.
+
+**Fault map** ([contract](17-security-review-contract.md)). Tests are kn-identity `it/delivery/faults.rs` unless named.
+
+| Row | Proof | Open |
+|---|---|---|
+| F01 | `a_caller_revoked_after_admission_finishes_that_command_and_no_other` | — |
+| F02 | `a_target_edit_after_the_observation_replans_to_the_current_recipient` | — |
+| F03 | `a_new_incarnation_invalidates_an_outstanding_link` | The readiness gate on a restore: needs a restored-backup harness. |
+| F04 | `a_sql_fault_after_any_command_insert_rolls_the_whole_command_back` | — |
+| F05 | Native creation-receipt cases | Concurrent and broker-delivered replay: needs a broker-driven worker harness. |
+| F06 | kn-core `a_failed_provision_leaves_no_trigger_or_receipt` | — |
+| F07 | kn-identity-admin `bootstrap_starts_no_runtime_delivery` | — |
+| F08 | Pending on an unavailable policy read | Stale cache, a pause around P, and an expired admission reread: no pause seam around P yet. |
+| F09 | `a_tampered_stored_envelope_never_reaches_notify` | — |
+| F10 | `concurrent_workers_send_one_identical_request` | True process death with a real Notify: needs a kill harness. |
+| F11 | `a_superseded_or_revoked_link_never_redeems` | — |
+| F12 | `a_link_expiring_during_the_lock_wait_is_refused_on_the_fresh_clock`, `a_paused_forced_ticket_loses_to_the_reset_link`, `a_paused_reset_link_loses_to_the_forced_change` | — |
+| F13 | `a_reset_whose_session_purge_fails_leaves_the_old_credential` | — |
+| F14, F15, F18 | Native SDK and Core cases, acceptance capture | — |
+| F16 | `only_the_exact_creation_decision_satisfies_a_work_poll` | Broker-level duplicates and gaps through the real worker. |
+| F17 | `work_reads_refuse_protected_and_unavailable_targets_and_never_change_scope`, kn-core `work_admission_binds_the_exact_id_and_refuses_foreign_tenants` | A plain member's work read refused by Core's 403 is not confirmed at Identity. |
+
+Quarantine paths still open: a malformed existing receipt, broker unavailable, a crash around create, a forged envelope identity, rollup and retention drift, and `UNKNOWN_CREATION_RECEIPT` and `CREATION_BINDING_MISMATCH` through the worker.
+
+**Accepted risk.** `audit::outcome::at_floor` answers 503 when the audit write outlasts the failure floor, so a slow refusal can read "temporarily unavailable" once. It is a refusal either way, and a retry gets the exact answer.
+
+The rest of this section is the extractor's map of the black-box cases.
 
 Initial command-boundary cases are in `acceptance/identity/tests/invitation-commands.spec.ts`: both proposed commands reject anonymous callers before target lookup and return 404 for authorized missing targets without exposing a link (R1). These four cases typecheck and are discoverable with the p2/17 tag; they have not run against a deployed implementation. Two proposed Mailpit cases in `invitation-delivery.spec.ts` cover automatic first access, actual issuer-bound emailed fragments, single use/sign-in and resend supersession (R2–R4,R7,R9,R16,C1). The pure Node Mailpit reader avoids recording credential-bearing mail bodies in Playwright network traces and never includes links in assertion messages. A seventh case in `admin-reset-delivery.spec.ts` specifies the recommended mailed reset: both existing sessions and refresh grants end, the old password reaches only forced change, the mailed link sets a new password once, and the stale forced-change ticket cannot overwrite it (R5,R6,R14,C2). Two more delivery cases require automatic-invite off to suppress create mail while explicit invitation still succeeds, and prove an actual emailed token cannot redeem under another tenant issuer (R1,R7,R13,C4). Three additional cases in `invitation-permissions.spec.ts` enforce both cross-tenant command boundaries and verify an actual signed-in member without MANAGE_USERS cannot invite or reset even their own account (R1). A PAT case first proves ordinary API access and actual MANAGE_USERS authority, then refuses both credential-issuance commands before target lookup, preserving approved01 (R1). Six additional cases in `invitation-eligibility.spec.ts` cover both commands against inactive/PORTAL targets, reset without a credential and invitation with an existing credential (R2,R5). They create actual API users; PORTAL type is set at creation because userType is immutable. SERVICE cannot be created through the ordinary API under p1/06, so its internal eligibility refusal needs a trusted internal unit/integration case rather than a database fixture bypass. A twentieth case races two independent redemption requests for the same real emailed credential, requires one success/one consumed-token refusal and signs in from a fresh jar with the winning password (R14); a loser cannot overwrite or reopen it. A twenty-first case grants a fresh owned target platform-admin protection and refuses both credential commands from a verified nonplatform tenant manager before missing-credential handling, then revokes the owned grant (R1,R13). These twenty-one cases typecheck and are discoverable, but none is deployed evidence. Remaining acceptance cases must be written before this draft is submitted for approval. Required black-box groups: invite/resend/real Mailpit redemption (R2–R4,R9,R16,C1); tenant/grant-holder/current permission boundaries (R1,R13); forced change, reset purpose, session/refresh revocation and concurrent redemption (R5,R6,R14,C2); automatic create/first-admin/bootstrap rerun and off setting (R7,R8,C4,C5); setup actions (R15). Internal fault tests must cover atomic intent rollback, AEAD/AAD tampering/cross-tenant substitution, unknown-key retention, intent cancellation, duplicate worker/Notify retry and process death after remote acceptance (R10–R14,C3). These are requirements, not existing passing evidence.
 
-## 7. Approved contracts — runtime implementation pending
+## 7. Approved contracts
 
 Keep existing `POST I/claim-links` and its explicit secret handoff unchanged. Propose authenticated JSON:API commands at `POST I/user-invitations` and `POST I/admin-password-resets`, using the existing userId/optional target tenant model and current principal lookup. Responses contain an opaque intent id, state and expiry only; no URL/token/recipient override. Proposed request resource `data.type` equals the command name; `data.attributes.userId` is required UUID and optional `tenantId` follows existing claim-link targeting. Recipients/URLs/template variables and client ids are not accepted. Authorized absent users return 404 `NOT_FOUND`; absent authentication returns 401 `UNAUTHORIZED`; permission failures return 403 `FORBIDDEN` before target lookup. Incorrect resource type follows JSON:API40's 409 `TYPE_CONFLICT`; invalid/missing attributes return 400 `INVALID_PAYLOAD` with pointers. Ineligible users return 400 at `/data/attributes/userId`; an invite targeting an existing credential returns 409 `CREDENTIAL_EXISTS`, and reset without a credential returns 409 `CREDENTIAL_MISSING`. A successful command commits an opaque durable intent and answers 202 with the command resource type/id, `state: PENDING` and `expiresAt`; this is not a delivery confirmation. Apply `Cache-Control: no-store` and never echo input secrets. Recommended redemption reuses the existing issuer `/claim#token` page and token POST; the server determines FIRST_PASSWORD versus ADMIN_RESET from the hash-matched row, never a client-supplied purpose. ADMIN_RESET permits an existing credential only while its captured credential generation remains current and forced-change is required; FIRST_PASSWORD still refuses one. Both purposes share the per-user lock and at-most-one-open-link constraint. New password commit invalidates all other links and pending intents. Both new issuer routes must carry `credential-issuance` and preserve approved01's PAT prohibition; no new PAT scopes are introduced. Reset revokes OIDC sessions and refresh grants, not existing PATs (approved01 unaffected-token rule). A properly authorized OIDC manager may reset their own credential; return the committed202 even if that revokes the request's own session. No automatic sign-in is created by redeeming an emailed link. The strict internal DTO/event/generation contracts are pinned in the reviewed annexes; publishing protocol schemas and runtime setting definitions is separate implementation work after product choices. Core creation hooks and Identity's durable consumer must handle provisioning/bootstrap order without exposing identity schema writes to Core.
 
@@ -85,7 +122,7 @@ The Next-only review also requires an explicit credential/reset epoch: current f
 
 The stale-ticket test preserves existing forced-form presentation (200 error rerender or400 expired). It proves no authorization redirect/session, and that the post-reset password still signs in after the stale submission. A status code alone is not evidence that the credential/grant was protected. Any cross-service coordination design must include lock-order and pool-capacity tests; holding a scarce Identity DB transaction while awaiting a Core HTTP request can deadlock a shared pool in all-in-one and must not be assumed safe.
 
-### Recommended commit fence — reviewed contract, product choices approved2026-11-03; runtime pending
+### Commit fence — reviewed contract, product choices approved 2026-11-03
 
 Use a typed, transaction-scoped shared/exclusive tenant security-metadata fence in `kn-db`.
 Every Core security-input writer declares its footprint and acquires exclusive guards before
@@ -303,7 +340,7 @@ The [security review contract and internal fault map](17-security-review-contrac
 
 ## 8. Docs to update
 
-Complete the traceable acceptance/test map and contract proposals; obtain independent security review and Craig's spec decisions; then link this spec in p2/README. Implementation must update all owning guides, inventory Next-test mappings and actual merged/deployed evidence. Do not change the inventory's reference `status` to represent Next completion.
+Done with the build: the owning guides and inventory Next-test mappings are updated, and §6 records the evidence. Do not change the inventory's reference `status` to represent Next completion.
 
 
 ### Additional draft UI/provisioning acceptance
@@ -333,8 +370,7 @@ its canonical receipt and no link, intent or Notify call, regardless of auto-inv
 The proposed public PAT-create case verifies this exact terminal work; the OIDC delivery
 control verifies INTENT_COMMITTED and accepted message identity before redeeming mail.
 Notify request fields/version selection and outstanding strict admission/generation/crypto
-contracts are recorded in the security review annex. The design is approved and runtime remains
-unimplemented; executable new SDK/Core fault proofs are implementation merge/gate duties.
+contracts are recorded in the security review annex. The design is approved and built; §6 records the fault proofs.
 
 The [concrete technical contracts](17-technical-contracts.md) pin the versioned current-bundle
 caller admission and separate target observation, persistent generation tuple/writer matrix,

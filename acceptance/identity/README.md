@@ -69,6 +69,13 @@ the sign-in cases of `identity/`) are ported into `oidc.spec.ts`, `refresh.spec.
 | `tests/sign-in.spec.ts` | `identity.password-login`, `identity.oidc-provider` |
 | `tests/direct-login.spec.ts` | `identity.direct-login` |
 | `tests/claim-links.spec.ts` | `core.identity-data.invites-resets` |
+| `tests/admin-reset-delivery.spec.ts` | `core.identity-data.invites-resets` |
+| `tests/delivery-notices.spec.ts` | `core.identity-data.invites-resets` |
+| `tests/invitation-commands.spec.ts` | `core.identity-data.invites-resets` |
+| `tests/invitation-delivery.spec.ts` | `core.identity-data.invites-resets` |
+| `tests/invitation-eligibility.spec.ts` | `core.identity-data.invites-resets` |
+| `tests/invitation-permissions.spec.ts` | `core.identity-data.invites-resets` |
+| `tests/runtime-first-admin-delivery.spec.ts` | `core.identity-data.invites-resets` |
 | `tests/refresh.spec.ts` | `identity.refresh-rotation` |
 | `tests/sign-out.spec.ts` | `identity.sessions-signout` |
 | `tests/revocation.spec.ts` | `identity.sessions-signout`, `identity.refresh-rotation` |
@@ -411,14 +418,15 @@ Run each once per topology: split and all-in-one (`kn`).
   answers 404 for that key (spec 09a §9, item 2). Every refused attempt takes at least
   `MIN_FAILURE_MS`.
 
-## Draft P2.17 invitations and administrator reset
+## P2.17 invitations and administrator reset
 
-`tests/invitation-commands.spec.ts`, `tests/invitation-delivery.spec.ts` and
-`tests/admin-reset-delivery.spec.ts`, `tests/invitation-eligibility.spec.ts` and
-`tests/invitation-permissions.spec.ts` are extractor cases
-for `specs/p2/17-invites-admin-reset.md`, approved by Craig2026-11-03 (Q1 mailed ADMIN_RESET, Q2 ordinary default true, Q3 independent first-admin; PAT-origin issuance prohibited). Runtime remains not Built. They are tagged p2/17; typecheck
-and discovery pass, but no deployed run or implementation is claimed. Do not treat this
-partial suite as complete slice acceptance or run it against an ordinary deployment.
+`tests/invitation-commands.spec.ts`, `tests/invitation-delivery.spec.ts`,
+`tests/admin-reset-delivery.spec.ts`, `tests/invitation-eligibility.spec.ts`,
+`tests/invitation-permissions.spec.ts`, `tests/runtime-first-admin-delivery.spec.ts` and
+`tests/delivery-notices.spec.ts` are the black-box cases of `specs/p2/17-invites-admin-reset.md`
+(Q1 mailed ADMIN_RESET, Q2 ordinary default true, Q3 independent first-admin; PAT-origin issuance
+prohibited). They are tagged p2/17. The spec's §6 records the local run and what stays open; none
+of this is gate evidence, and the suite must not run against an ordinary deployment.
 
 The delivery cases require the disposable `MAILPIT_URL`, current tenant administrator/user
 creation credentials and `ALLOW_MUTATION=1`. They temporarily set the tenant's
@@ -429,14 +437,14 @@ with Node fetch rather than retaining credential-bearing mail bodies in Playwrig
 Never attach the returned links or message bodies to logs, traces or test reports. The full
 retained-evidence secret scan remains required, including browser/redemption artifacts.
 
-Twenty-one draft cases cover anonymous/missing-target boundaries, automatic first-password email
-and single-use sign-in, explicit resend invalidation, and recommended mailed reset with two-session/refresh revocation, forced change and stale-ticket refusal. Automatic-invite off and cross-tenant emailed-token redemption are also covered. Cross-tenant commands and actual low-permission member refusals are covered. Remaining
-current-permission-change cases, provisioning/bootstrap, fault delivery
-and setup actions remain to be extracted and reviewed. Eligibility cases cover inactive/PORTAL
+The cases cover anonymous/missing-target boundaries, automatic first-password email
+and single-use sign-in, explicit resend invalidation, and recommended mailed reset with two-session/refresh revocation, forced change and stale-ticket refusal. Automatic-invite off and cross-tenant emailed-token redemption are also covered. Cross-tenant commands and actual low-permission member refusals are covered, and
+`delivery-notices.spec.ts` reads the password-changed and account-locked notices from the sink.
+Fault delivery is proven natively in kn-identity and kn-core (spec §6). Eligibility cases cover inactive/PORTAL
 targets, missing reset credentials and existing invitation credentials. Concurrent emailed-link
 redemption requires exactly one winner and verifies the stored winning password from a fresh jar.
 The auto-off case requires a causal committed suppression receipt bound to the actual creation
-generation and false-setting revision; its proposed production status resource does not exist yet.
+generation and false-setting revision.
 
 The PAT regression first proves an owned administrator PAT works for ordinary API access
 and retains MANAGE_USERS, then requires403 on both credential-issuance commands. This
