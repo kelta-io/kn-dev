@@ -588,3 +588,54 @@ fn each_user_type_gets_its_areas() {
     assert_eq!(areas("PORTAL"), ["portal"]);
     assert!(areas("SERVICE").is_empty());
 }
+
+/// Spec p2/41 → Liveness: `messagesVersion` is served and the stamp moves with it alone.
+#[test]
+fn the_stamp_moves_with_the_messages_version() {
+    let mut one = manifest(&[]);
+    let plain = one["data"]["attributes"]["version"].clone();
+    assert_eq!(plain, json!(stamp(&one)), "the stamp leaves its own attribute out");
+    with_messages_version(&mut one, &"a".repeat(64));
+    let mut two = manifest(&[]);
+    with_messages_version(&mut two, &"b".repeat(64));
+    assert_eq!(one["data"]["attributes"]["messagesVersion"], json!("a".repeat(64)));
+    assert_ne!(one["data"]["attributes"]["version"], plain);
+    assert_ne!(
+        one["data"]["attributes"]["version"],
+        two["data"]["attributes"]["version"]
+    );
+    assert_eq!(one["data"]["attributes"]["version"], json!(stamp(&one)));
+    assert_eq!(kn_jsonapi::check::document(&one), Vec::new());
+}
+
+/// Spec p2/41 → In rows (design call 9): a `label.<type>.<natural key>.<field>` message replaces
+/// a route's title and description, a category's display name and description, and a menu item's
+/// label at any depth; a key for another row or field changes nothing.
+#[test]
+fn label_messages_overlay_the_served_rows() {
+    let (mut routes, mut categories) = rows();
+    let mut menus = vec![menu(json!([
+        {"key": "home", "route": "core.app.home"},
+        {"key": "reports", "label": "Reports", "children": [{"key": "pipeline", "label": "Pipeline", "route": "core.app.home"}]},
+    ]))];
+    let messages = row(json!({
+        "label.ui-routes.core.users.title": "People",
+        "label.ui-routes.core.users.description": {"one": "x", "other": "Everyone"},
+        "label.ui-routes.core.users.path": "/hacked",
+        "label.ui-setup-categories.dataModel.displayName": "Schema",
+        "label.ui-menus.sales.home.label": "Start",
+        "label.ui-menus.sales.pipeline.label": "Funnel",
+        "label.ui-menus.other.reports.label": "Nope",
+    }));
+    overlay_labels(&mut routes, &mut categories, &mut menus, &messages);
+    let users = routes.iter().find(|r| r["name"] == "core.users").unwrap();
+    assert_eq!(users["title"], json!("People"));
+    assert_eq!(users["description"], json!("Everyone"));
+    assert_eq!(users["path"], json!("/core-users"));
+    assert_eq!(categories[0]["displayName"], json!("Schema"));
+    assert_eq!(categories[1]["displayName"], json!("administration"));
+    let items = &menus[0]["items"];
+    assert_eq!(items[0]["label"], json!("Start"));
+    assert_eq!(items[1]["label"], json!("Reports"));
+    assert_eq!(items[1]["children"][0]["label"], json!("Funnel"));
+}

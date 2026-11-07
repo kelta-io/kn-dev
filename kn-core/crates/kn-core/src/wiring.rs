@@ -169,6 +169,7 @@ fn bind_authorization(
     let builder = core_metadata::menus::Rules::bind(builder, settings);
     let builder = core_metadata::theme::Rules::bind(builder);
     let builder = core_authz::list_views::Rules::bind(builder, settings);
+    let builder = core_metadata::ui_messages::Rules::bind(builder);
     references.bind_validators(builder, registry)
 }
 

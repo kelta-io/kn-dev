@@ -288,6 +288,11 @@ where
         .get_api("/{slug}/api/me/permissions", &NONE, enveloped(me_permissions))
         .get_api("/{slug}/api/ui/manifest", &NONE, enveloped(manifest))
         .get_api(
+            "/{slug}/api/ui/messages",
+            &crate::ui_messages::NONE,
+            enveloped(crate::ui_messages::catalog),
+        )
+        .get_api(
             "/{slug}/api/ui-views/{name}/render",
             &crate::views::NONE,
             enveloped(crate::views::render),
@@ -621,6 +626,10 @@ async fn manifest(
             None => None,
         };
         let setup_views = crate::views::setup_views(&mut tx).await?;
+        // Spec p2/41: the caller's catalog, for `messagesVersion` and the label overlay.
+        let messages = crate::ui_messages::read(&mut tx, &caller)
+            .await
+            .map_err(core_metadata::WriteError::Database)?;
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
             .await
             .map_err(core_metadata::WriteError::Database)?;
@@ -634,6 +643,7 @@ async fn manifest(
             slot_rows,
             theme_row,
             setup_views,
+            messages,
             inputs,
         ))
     }
@@ -648,6 +658,7 @@ async fn manifest(
         slot_rows,
         theme_row,
         setup_views,
+        messages,
         inputs,
     ) = match read {
         Ok(rows) => rows,
@@ -678,6 +689,8 @@ async fn manifest(
         .filter(|c| crate::access::crud(&inputs.grants, &inputs.catalog, c).read)
         .map(|c| c.name.as_str())
         .collect();
+    let (mut route_rows, mut category_rows, mut menu_rows) = (route_rows, category_rows, menu_rows);
+    ui_manifest::overlay_labels(&mut route_rows, &mut category_rows, &mut menu_rows, &messages.messages);
     let menu_input = ui_manifest::MenuRows {
         shared: &menu_rows,
         favorites: own_rows.first(),
@@ -685,7 +698,7 @@ async fn manifest(
         components: &component_rows,
         readable: &|name| readable.contains(name),
     };
-    let body = ui_manifest::document(
+    let mut body = ui_manifest::document(
         &slug,
         caller.principal.user_id,
         &route_rows,
@@ -696,6 +709,7 @@ async fn manifest(
         held,
     )
     .map_err(|e| ApiError::internal(&e))?;
+    ui_manifest::with_messages_version(&mut body, &core_metadata::ui_messages::version(&messages));
     let mut response = document(StatusCode::OK, body);
     response
         .headers_mut()

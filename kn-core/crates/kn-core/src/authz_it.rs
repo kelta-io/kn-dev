@@ -2827,6 +2827,7 @@ mod identity_security;
 
 mod list_views;
 mod menus;
+mod messages;
 mod routes;
 mod setup_audit;
 mod slots;

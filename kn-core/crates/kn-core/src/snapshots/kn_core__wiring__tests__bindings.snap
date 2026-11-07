@@ -102,6 +102,9 @@ ui-menus validator ui-menu-rules
 ui-menus validator reference-guard
 ui-menus delete-guard reference-guard
 ui-menus delete-guard ui-menu-rules
+ui-messages validator ui-message-rules
+ui-messages validator reference-guard
+ui-messages delete-guard reference-guard
 ui-routes normalize route-rules
 ui-routes validator route-rules
 ui-routes validator reference-guard

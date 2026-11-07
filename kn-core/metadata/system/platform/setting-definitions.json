@@ -1599,6 +1599,31 @@
       }
     },
     {
+      "key": "quota.ui-messages",
+      "label": "UI messages",
+      "description": "Message rows the tenant keeps, seeded copy included (spec p2/41 → Copy). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "ui-messages"
+      }
+    },
+    {
       "key": "quota.ui-routes",
       "label": "UI routes",
       "description": "Route rows the tenant keeps, seeded rows included (spec p2/33 R22): the manifest is not paged. Empty (null) is no limit.",

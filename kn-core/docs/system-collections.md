@@ -32,6 +32,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-menus`](#ui-menus) | `ui_menu` | core package | `config` |
 | [`list-views`](#list-views) | `list_view` | core package | `config` |
 | [`ui-themes`](#ui-themes) | `ui_theme` | core package | `config` |
+| [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
@@ -590,6 +591,25 @@ Immutable: `name`.
 | `logo` | `JSON` | `logo` |  | Optional https:// logo URLs per mode (kn-protocol ui-theme-logo.v1); dark defaults to light. Its origin must be in edge.image-origins, or the shell shows the product mark. |
 | `density` | `STRING` | `density` | required, default `"compact"`, one of compact, normal, comfortable | The density when the caller's ui.density is null. |
 | `defaultMode` | `STRING` | `default_mode` | required, default `"system"`, one of light, dark, system | The mode when the caller's ui.theme.mode is null. |
+
+## `ui-messages`
+
+Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy from kn-shell's mfe/setup/messages/en.json; a tenant edits a packaged row, adds a locale variant of a packaged key, or adds keys under tenant. and label. (label.<type>.<natural key>.<field> retitles a ui-* row in the manifest). GET /api/ui/messages serves the caller's catalog: area app for everyone, area setup only with setup access.
+
+UI messages · table `ui_message` · core package · kind `config` · tenancy `tenant` · natural key `key`, `locale`
+
+Immutable: `key`, `locale`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `key` | `STRING` | `key` | required, ≤ 120 chars, pattern `^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9-]+)+$` | The message key block code passes to t(). A key the package does not ship starts tenant. or label. (messageKeyReserved). Immutable. |
+| `locale` | `STRING` | `locale` | required, ≤ 20 chars, pattern `^[a-z]{2,3}([_-][A-Za-z0-9]{2,8})*$` | The locale. Authored spelling is kept; the variants of a key are unique ignoring case. Immutable. |
+| `area` | `STRING` | `area` | required, default `"setup"`, one of setup, app | setup copy reaches only callers with setup access; app copy reaches every member. |
+| `text` | `JSON` | `text` | required | Plain text, never HTML: a string, or a plural map (zero, one, two, few, many, other) that holds other; each text at most 2000 characters. A key with a packaged row keeps exactly the packaged text's {placeholders} (messagePlaceholders). |
 
 ## `ui-slot-assignments`
 

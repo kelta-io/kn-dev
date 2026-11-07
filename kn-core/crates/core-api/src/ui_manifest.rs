@@ -575,8 +575,84 @@ pub fn document(
     Ok(body)
 }
 
+/// Sets `attributes.messagesVersion` (spec p2/41 → Liveness: the hash of the caller's message
+/// catalog) and stamps the document again, so the stamp moves with any copy change.
+pub fn with_messages_version(body: &mut Value, messages_version: &str) {
+    body["data"]["attributes"]["messagesVersion"] = json!(messages_version);
+    let version = stamp(body);
+    body["data"]["attributes"]["version"] = json!(version);
+}
+
+/// The text of a `ui-messages` overlay row: a string, or a plural map's `other`.
+fn overlay_text<'a>(messages: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+    core_metadata::ui_messages::label_text(messages.get(key)?)
+}
+
+fn overlay(
+    row: &mut Map<String, Value>,
+    config_type: &str,
+    natural_key: &str,
+    fields: &[&str],
+    messages: &Map<String, Value>,
+) {
+    for field in fields {
+        let key = core_metadata::ui_messages::label_key(config_type, natural_key, field);
+        if let Some(text) = overlay_text(messages, &key) {
+            row.insert((*field).to_owned(), json!(text));
+        }
+    }
+}
+
+fn overlay_items(items: &mut [Value], menu: &str, messages: &Map<String, Value>) {
+    for item in items.iter_mut().filter_map(Value::as_object_mut) {
+        if let Some(key) = item.get("key").and_then(Value::as_str).map(str::to_owned) {
+            overlay(item, UI_MENUS, &format!("{menu}.{key}"), &["label"], messages);
+        }
+        if let Some(children) = item.get_mut("children").and_then(Value::as_array_mut) {
+            overlay_items(children, menu, messages);
+        }
+    }
+}
+
+/// Design call 9's label overlay (spec p2/41 → In rows): a `ui-messages` row
+/// `label.<type>.<natural key>.<field>` of the caller's catalog replaces a route's `title` and
+/// `description` (`label.ui-routes.<route name>.title`), a setup category's `displayName` and
+/// `description` (`label.ui-setup-categories.<name>.displayName`) and a shared menu item's
+/// `label` (`label.ui-menus.<menu name>.<item key>.label`, at any depth). The rows themselves are
+/// unchanged; only the served copy is.
+pub fn overlay_labels(
+    routes: &mut [Map<String, Value>],
+    categories: &mut [Map<String, Value>],
+    menus: &mut [Map<String, Value>],
+    messages: &Map<String, Value>,
+) {
+    if !messages.keys().any(|key| key.starts_with("label.")) {
+        return;
+    }
+    for row in routes.iter_mut() {
+        let name = text(row, "name").to_owned();
+        overlay(row, UI_ROUTES, &name, &["title", "description"], messages);
+    }
+    for row in categories.iter_mut() {
+        let name = text(row, "name").to_owned();
+        overlay(
+            row,
+            UI_SETUP_CATEGORIES,
+            &name,
+            &["displayName", "description"],
+            messages,
+        );
+    }
+    for row in menus.iter_mut() {
+        let name = text(row, "name").to_owned();
+        if let Some(items) = row.get_mut("items").and_then(Value::as_array_mut) {
+            overlay_items(items, &name, messages);
+        }
+    }
+}
+
 /// The stamp of a document (spec p2/33 R25): the lowercase hex SHA-256 of its canonical form
-/// without `links`, which hold the URL and no row. It depends on nothing but the document, so a
+/// without `links`, which hold the URL and no row, and without `attributes.version` itself. It depends on nothing but the document, so a
 /// caller's stamp discloses nothing and equal documents get equal stamps.
 pub fn stamp(document: &Value) -> String {
     let mut body = document.clone();
@@ -587,6 +663,15 @@ pub fn stamp(document: &Value) -> String {
     };
     unlink(&mut body);
     unlink(&mut body["data"]);
+    if let Some(data) = body["data"].as_object_mut() {
+        let attributes = data.get_mut("attributes").and_then(Value::as_object_mut);
+        if attributes.is_some_and(|attributes| {
+            attributes.remove("version");
+            attributes.is_empty()
+        }) {
+            data.remove("attributes");
+        }
+    }
     if let Some(included) = body.get_mut("included").and_then(Value::as_array_mut) {
         included.iter_mut().for_each(unlink);
     }

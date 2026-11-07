@@ -97,10 +97,35 @@ const OBSERVE: &str = "SELECT h.incarnation, h.revision, h.schema_epoch, \
        WHERE g.grantee_tenant_id = $2 AND g.grantee_user_id = $3 AND g.revoked_at IS NULL) AS granted \
      FROM ui_input_head h";
 
+/// The setup bit (spec p2/41 → Setup access) as one SQL expression over `t` (the tenant) and `u`
+/// (the caller's `platform_user` row): an enabled setup route opens on a setup-grade permission
+/// the caller holds, `MANAGE_TENANTS` only from the observed grant. `$grade` and `$granted` name
+/// the statement's parameters for the setup-grade names and the grant. Admission's [`PROOF`] and
+/// the message catalog's [`CALLER_FACTS`] share it, so the bit has one definition.
+macro_rules! setup_access {
+    ($grade:literal, $granted:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM ui_route r \
+       CROSS JOIN LATERAL jsonb_array_elements_text( \
+         CASE WHEN jsonb_typeof(r.permissions) = 'array' THEN r.permissions ELSE '[]'::jsonb END) AS p(name) \
+       WHERE r.tenant_id = t.id AND r.area = 'setup' AND r.enabled IS NOT FALSE AND p.name = ANY(",
+            $grade,
+            ") \
+         AND ((p.name = 'MANAGE_TENANTS' AND ",
+            $granted,
+            ") OR (p.name <> 'MANAGE_TENANTS' AND EXISTS ( \
+           SELECT 1 FROM profile_system_permission s \
+           JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
+           WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = p.name))))"
+        )
+    };
+}
+
 /// Every fact an admission decides on, in one statement of the narrowed transaction: `$1` tenant,
 /// `$2` subject, `$3` view name, `$4` setup-grade names, `$5` the observed grant, `$6` the fixed
 /// keys, `$7` an extra permission the caller needs.
-const PROOF: &str = "SELECT t.status AS tenant_status, a.revision, u.status AS user_status, u.user_type, u.profile_id, \
+const PROOF: &str = concat!(
+    "SELECT t.status AS tenant_status, a.revision, u.status AS user_status, u.user_type, u.profile_id, \
      h.incarnation, h.catalog_generation, h.limit_generation, \
      EXISTS (SELECT 1 FROM profile_system_permission s \
        JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
@@ -114,14 +139,9 @@ const PROOF: &str = "SELECT t.status AS tenant_status, a.revision, u.status AS u
        JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
        WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = v.required_permission) \
        AS permission_held, \
-     EXISTS (SELECT 1 FROM ui_route r \
-       CROSS JOIN LATERAL jsonb_array_elements_text( \
-         CASE WHEN jsonb_typeof(r.permissions) = 'array' THEN r.permissions ELSE '[]'::jsonb END) AS p(name) \
-       WHERE r.tenant_id = t.id AND r.area = 'setup' AND r.enabled IS NOT FALSE AND p.name = ANY($4) \
-         AND ((p.name = 'MANAGE_TENANTS' AND $5) OR (p.name <> 'MANAGE_TENANTS' AND EXISTS ( \
-           SELECT 1 FROM profile_system_permission s \
-           JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
-           WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = p.name)))) AS setup_access, \
+     ",
+    setup_access!("$4", "$5"),
+    " AS setup_access, \
      COALESCE((SELECT jsonb_object_agg(sv.key, sv.value) FROM setting_value sv \
        WHERE sv.tenant_id = t.id AND sv.scope = 'tenant' AND sv.key = ANY($6)), '{}'::jsonb) AS requests \
      FROM tenant t \
@@ -129,7 +149,37 @@ const PROOF: &str = "SELECT t.status AS tenant_status, a.revision, u.status AS u
      JOIN ui_input_tenant_head h ON h.tenant_id = t.id \
      LEFT JOIN platform_user u ON u.tenant_id = t.id AND u.id = $2 \
      LEFT JOIN ui_view v ON v.tenant_id = t.id AND v.name = $3 \
-     WHERE t.id = $1";
+     WHERE t.id = $1"
+);
+
+/// The caller facts the message catalog needs (spec p2/41 → Copy), in the caller's `TenantTx`:
+/// `$1` tenant, `$2` subject, `$3` setup-grade names, `$4` the caller's platform-admin grant.
+/// `setup` is admission's setup bit: an `INTERNAL` user and [`setup_access!`].
+const CALLER_FACTS: &str = concat!(
+    "SELECT u.locale, (u.user_type = 'INTERNAL' AND ",
+    setup_access!("$3", "$4"),
+    ") AS setup \
+     FROM tenant t JOIN platform_user u ON u.tenant_id = t.id AND u.id = $2 WHERE t.id = $1"
+);
+
+/// The caller's `users.locale` and setup bit (see [`CALLER_FACTS`]); `granted` is the caller's
+/// current platform-admin grant, which opens a `MANAGE_TENANTS` setup route. A caller with no
+/// user row has no locale and no setup access.
+pub(crate) async fn caller_facts(
+    tx: &mut TenantTx<'_>,
+    tenant: Uuid,
+    user: Uuid,
+    granted: bool,
+) -> Result<(Option<String>, bool), sqlx::Error> {
+    let row: Option<(Option<String>, Option<bool>)> = sqlx::query_as(CALLER_FACTS)
+        .bind(tenant)
+        .bind(user)
+        .bind(setup_grade())
+        .bind(granted)
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(row.map_or((None, false), |(locale, setup)| (locale, setup.unwrap_or(false))))
+}
 
 /// The admitted row, from the live table (spec p2/41 → `render_reads_the_live_row`): `$3` is the
 /// byte limit, so a definition over it never reaches this process.

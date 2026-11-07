@@ -55,6 +55,7 @@ pub mod runtime;
 pub mod slots;
 pub mod snapshot;
 pub mod tenant_edge;
+pub mod ui_messages;
 pub mod users;
 pub mod views;
 

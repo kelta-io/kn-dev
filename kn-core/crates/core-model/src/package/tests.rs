@@ -632,3 +632,44 @@ fn inverse_names_unique_per_target() {
         "fields"
     );
 }
+
+/// The `ui-messages` records `scripts/vendor-ui-messages.sh` writes from `copy`: one row per key,
+/// in key order, locale `en`, area `setup`, each on its own line (spec p2/41 → Copy).
+fn vendored_ui_messages(copy: &str) -> String {
+    let messages: Map<String, Value> = serde_json::from_str(copy).unwrap();
+    let rows: Vec<String> = messages
+        .iter()
+        .map(|(key, text)| {
+            format!(
+                "    {{\"key\":{},\"locale\":\"en\",\"area\":\"setup\",\"text\":{}}}",
+                serde_json::to_string(key).unwrap(),
+                serde_json::to_string(text).unwrap()
+            )
+        })
+        .collect();
+    format!(
+        "{{\n  \"collection\": \"ui-messages\",\n  \"records\": [\n{}\n  ]\n}}\n",
+        rows.join(",\n")
+    )
+}
+
+/// Spec p2/41 → Source of the seed: the seed is exactly what the vendor script makes from the
+/// committed copy of kn-shell's `en.json`, and that copy is in the canonical form (sorted keys,
+/// two-space indent, final newline) kn-dev's byte-for-byte comparison relies on.
+#[test]
+fn ui_messages_seed_is_the_vendored_copy() {
+    let copy = include_str!("../../../../metadata/ui-messages.en.json");
+    let records = include_str!("../../../../metadata/system/records/ui-messages.json");
+    assert_eq!(records, vendored_ui_messages(copy), "run scripts/vendor-ui-messages.sh");
+    let parsed: Value = serde_json::from_str(copy).unwrap();
+    assert_eq!(
+        format!("{}\n", serde_json::to_string_pretty(&parsed).unwrap()),
+        copy,
+        "metadata/ui-messages.en.json is not in canonical form"
+    );
+    let in_package = CORE_FILES
+        .iter()
+        .find(|(path, _)| *path == "records/ui-messages.json")
+        .map(|(_, text)| *text);
+    assert_eq!(in_package, Some(records));
+}

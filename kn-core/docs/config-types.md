@@ -197,6 +197,27 @@ and owner (`409 DEFAULT_VIEW_EXISTS`, `meta.existing`), and `ui.list-views.max-p
 (`400` at `/data/attributes/_record`). `readThrough: "collectionId"` narrows every read to views of
 collections the caller may read (C13).
 
+## Messages (p2/41)
+
+`ui-messages` is a config type keyed by `key` and `locale` (both immutable), with history,
+provenance and `ConfigChanged`; reads need `VIEW_SETUP`, writes `CUSTOMIZE_APPLICATION` or
+`MODIFY_ALL_DATA`, and `quota.ui-messages` (default 5000) counts the rows, seeded ones included.
+The hook `ui-message-rules` (`core_metadata::ui_messages`) answers `400` field errors:
+
+- `text` is a string, or a plural map (`zero`, `one`, `two`, `few`, `many`, `other`) that holds
+  `other`; each text at most 2000 characters. It is plain text: markup is stored as written and
+  the shell renders it as text.
+- `messageKeyReserved` (at `key`): a create whose key the core package does not ship must start
+  `tenant.` or `label.`. A locale variant of a packaged key is allowed.
+- `messagePlaceholders` (at `text`): a write to a packaged key keeps exactly the `{name}`
+  placeholders of the packaged text, the union over its packaged forms and locales: every form
+  uses only those, and the row uses all of them. The packaged text is read from the embedded
+  package, so the rule binds at the write and an upgrade never rewrites an edited row.
+
+Every write takes the tenant fence (UI input shared, then the tenant's metadata exclusive) before
+its row locks (`Tx::security_fence`, R27). The catalog's delivery and the label overlay are in
+`docs/ui-routes.md` → Messages.
+
 ## Picklists (p2/15)
 
 `fields.picklist` contains ordered local values or a tenant natural-key `global` source.

@@ -104,7 +104,13 @@ impl<'db> Tx<'_, 'db> {
         let collection = collection.name();
         let ui_input = matches!(
             collection,
-            "ui-views" | "ui-slot-assignments" | "components" | "ui-routes" | "setting-values"
+            "ui-views"
+                | "ui-slot-assignments"
+                | "components"
+                | "ui-routes"
+                | "setting-values"
+                // Spec p2/41 R27: a message write takes the tenant fence before its row locks.
+                | "ui-messages"
         );
         if ui_input {
             self.ui_input_shared().await?;

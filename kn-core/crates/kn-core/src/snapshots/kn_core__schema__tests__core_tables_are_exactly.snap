@@ -76,6 +76,7 @@ tier
 ui_input_head
 ui_input_tenant_head
 ui_menu
+ui_message
 ui_route
 ui_setup_category
 ui_slot_assignment

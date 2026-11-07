@@ -34,6 +34,7 @@ fn phase1_types() {
             "profiles",
             "setting-values",
             "ui-menus",
+            "ui-messages",
             "ui-routes",
             "ui-setup-categories",
             "ui-slot-assignments",

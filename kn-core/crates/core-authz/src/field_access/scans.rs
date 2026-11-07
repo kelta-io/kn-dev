@@ -199,6 +199,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/profiles.rs",
             "core-authz/src/records.rs",
             "core-authz/src/runtime.rs",
+            // Spec p2/41: the message catalog, served whole to the caller its area admits.
+            "core-authz/src/ui_messages.rs",
             "core-authz/src/users.rs",
             "core-authz/src/views.rs",
             "core-events/src/authz.rs",

@@ -235,6 +235,8 @@ mod tests {
         // Spec p2/34 R24.
         ("quota.ui-routes", r#"500"#, "P T N", "admin", true),
         ("quota.ui-slot-assignments", r#"1000"#, "P T N", "admin", true),
+        // Spec p2/41 → Copy.
+        ("quota.ui-messages", r#"5000"#, "P T N", "admin", true),
         // Spec p2/25 → Budget.
         ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),
         ("quota.guest-records-per-day", r#"null"#, "N", "admin", true),

@@ -12749,6 +12749,3463 @@
       ]
     },
     {
+      "description": "Admin and app copy, per locale (spec p2/41 → Copy). The core package seeds the setup copy from kn-shell's mfe/setup/messages/en.json; a tenant edits a packaged row, adds a locale variant of a packaged key, or adds keys under tenant. and label. (label.<type>.<natural key>.<field> retitles a ui-* row in the manifest). GET /api/ui/messages serves the caller's catalog: area app for everyone, area setup only with setup access.",
+      "displayField": "key",
+      "displayName": "UI messages",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The message key block code passes to t(). A key the package does not ship starts tenant. or label. (messageKeyReserved). Immutable.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 120,
+            "pattern": "^[a-z][a-zA-Z0-9]*(\\.[a-zA-Z0-9-]+)+$"
+          }
+        },
+        {
+          "description": "The locale. Authored spelling is kept; the variants of a key are unique ignoring case. Immutable.",
+          "name": "locale",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20,
+            "pattern": "^[a-z]{2,3}([_-][A-Za-z0-9]{2,8})*$"
+          }
+        },
+        {
+          "default": "setup",
+          "description": "setup copy reaches only callers with setup access; app copy reaches every member.",
+          "enum": [
+            "setup",
+            "app"
+          ],
+          "name": "area",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Plain text, never HTML: a string, or a plural map (zero, one, two, few, many, other) that holds other; each text at most 2000 characters. A key with a packaged row keeps exactly the packaged text's {placeholders} (messagePlaceholders).",
+          "name": "text",
+          "required": true,
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "key",
+        "locale"
+      ],
+      "name": "ui-messages",
+      "naturalKey": [
+        "key",
+        "locale"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "ui_message",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ]
+    },
+    {
+      "collection": "ui-messages",
+      "records": [
+        {
+          "area": "setup",
+          "key": "core.apiTokens.action",
+          "locale": "en",
+          "text": "API tokens"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.confirmRevoke",
+          "locale": "en",
+          "text": "Confirm revoke"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.copied",
+          "locale": "en",
+          "text": "Token copied"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.copy",
+          "locale": "en",
+          "text": "Copy"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.copyFailed",
+          "locale": "en",
+          "text": "The token could not be copied"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.copyNow",
+          "locale": "en",
+          "text": "Copy this token now. It will not be shown again."
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.create",
+          "locale": "en",
+          "text": "Create token"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.createFailed",
+          "locale": "en",
+          "text": "The token was not created"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.createSubmit",
+          "locale": "en",
+          "text": "Create"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.created",
+          "locale": "en",
+          "text": "Created"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.days",
+          "locale": "en",
+          "text": {
+            "one": "{count} day",
+            "other": "{count} days"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.description",
+          "locale": "en",
+          "text": "This user's personal access tokens. A new token is shown only once."
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.done",
+          "locale": "en",
+          "text": "Done"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.empty",
+          "locale": "en",
+          "text": "No API tokens yet."
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.expired",
+          "locale": "en",
+          "text": "Expired"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.expires",
+          "locale": "en",
+          "text": "Expires"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.expiresIn",
+          "locale": "en",
+          "text": "Expires in"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.failed",
+          "locale": "en",
+          "text": "The change was not made"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.grantHolder",
+          "locale": "en",
+          "text": "Only a platform admin can manage this user's tokens."
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.lastUsed",
+          "locale": "en",
+          "text": "Last used"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.loadFailed",
+          "locale": "en",
+          "text": "The tokens could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.nameRequired",
+          "locale": "en",
+          "text": "Enter a name."
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.never",
+          "locale": "en",
+          "text": "Never"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.prefix",
+          "locale": "en",
+          "text": "Prefix"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.revoke",
+          "locale": "en",
+          "text": "Revoke"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.revokeFailed",
+          "locale": "en",
+          "text": "The token was not revoked"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.title",
+          "locale": "en",
+          "text": "API tokens"
+        },
+        {
+          "area": "setup",
+          "key": "core.apiTokens.token",
+          "locale": "en",
+          "text": "Token"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.actor",
+          "locale": "en",
+          "text": "Changed by (user id)"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.allTypes",
+          "locale": "en",
+          "text": "All types"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.apply",
+          "locale": "en",
+          "text": "Apply"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.changedAt",
+          "locale": "en",
+          "text": "At"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.description",
+          "locale": "en",
+          "text": "Every change to the configuration you can read, newest first."
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.empty",
+          "locale": "en",
+          "text": "No changes in this range."
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.error",
+          "locale": "en",
+          "text": "The audit trail could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.fields",
+          "locale": "en",
+          "text": "Fields"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.filters",
+          "locale": "en",
+          "text": "Filters"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.first",
+          "locale": "en",
+          "text": "Newest"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.next",
+          "locale": "en",
+          "text": "Next page"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.operation",
+          "locale": "en",
+          "text": "Change"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.pageSize",
+          "locale": "en",
+          "text": "Per page"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.record",
+          "locale": "en",
+          "text": "Item id"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.refresh",
+          "locale": "en",
+          "text": "Refresh"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.since",
+          "locale": "en",
+          "text": "From"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.sinceExample",
+          "locale": "en",
+          "text": "2026-01-01T00:00:00Z"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.title",
+          "locale": "en",
+          "text": "Setup audit trail"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.type",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.until",
+          "locale": "en",
+          "text": "To"
+        },
+        {
+          "area": "setup",
+          "key": "core.audit.untilExample",
+          "locale": "en",
+          "text": "2026-01-02T00:00:00Z"
+        },
+        {
+          "area": "setup",
+          "key": "core.autoNumber.padding",
+          "locale": "en",
+          "text": "Padding"
+        },
+        {
+          "area": "setup",
+          "key": "core.autoNumber.prefix",
+          "locale": "en",
+          "text": "Prefix"
+        },
+        {
+          "area": "setup",
+          "key": "core.autoNumber.startValue",
+          "locale": "en",
+          "text": "First number"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.action.message",
+          "locale": "en",
+          "text": "Message"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.action.name",
+          "locale": "en",
+          "text": "State entry"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.action.nodeId",
+          "locale": "en",
+          "text": "Node"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.action.routeId",
+          "locale": "en",
+          "text": "Route"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.actionAdd",
+          "locale": "en",
+          "text": "Add action"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.actionDelete",
+          "locale": "en",
+          "text": "Delete {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.actionEarlier",
+          "locale": "en",
+          "text": "Run {name} earlier"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.actionKind",
+          "locale": "en",
+          "text": "Action kind"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.actionName",
+          "locale": "en",
+          "text": "New action name"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.actionRemove",
+          "locale": "en",
+          "text": "Remove {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.activation",
+          "locale": "en",
+          "text": "Activation"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.addAction",
+          "locale": "en",
+          "text": "Add an action to {event}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.addActionHint",
+          "locale": "en",
+          "text": "Add an action"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.addRoute",
+          "locale": "en",
+          "text": "Add a route"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.added",
+          "locale": "en",
+          "text": "Added {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.bind",
+          "locale": "en",
+          "text": "Bind {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.bindingKind",
+          "locale": "en",
+          "text": "Binding kind"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.canvas",
+          "locale": "en",
+          "text": "Canvas"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.check.checked",
+          "locale": "en",
+          "text": "Checked"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.check.checking",
+          "locale": "en",
+          "text": "Checking…"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.check.failed",
+          "locale": "en",
+          "text": "Not checked"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.collection",
+          "locale": "en",
+          "text": "Collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.compare",
+          "locale": "en",
+          "text": "Compare"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.copyNote",
+          "locale": "en",
+          "text": "Edits the text of {key} in {locale}, wherever it is used"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.copyRefused",
+          "locale": "en",
+          "text": "This text was not saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.create",
+          "locale": "en",
+          "text": "Create"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.createFailed",
+          "locale": "en",
+          "text": "The view could not be created"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.delete",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.deviceWidth",
+          "locale": "en",
+          "text": "Device width"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.diagnostics",
+          "locale": "en",
+          "text": "Diagnostics"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.displayName",
+          "locale": "en",
+          "text": "Display name"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.earlier",
+          "locale": "en",
+          "text": "Earlier"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.entryDefault",
+          "locale": "en",
+          "text": "Default"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.entryName",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.entryType",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.error",
+          "locale": "en",
+          "text": "Error"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.events",
+          "locale": "en",
+          "text": "Events"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.failed",
+          "locale": "en",
+          "text": "The builder could not load this view"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.fields",
+          "locale": "en",
+          "text": "Fields"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.filter",
+          "locale": "en",
+          "text": "Filter"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.formula",
+          "locale": "en",
+          "text": "Formula"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.hasError",
+          "locale": "en",
+          "text": "Error"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.history",
+          "locale": "en",
+          "text": "History"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.historyError",
+          "locale": "en",
+          "text": "History could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.inspector",
+          "locale": "en",
+          "text": "Inspector"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.leave",
+          "locale": "en",
+          "text": "Leave"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.messageKey",
+          "locale": "en",
+          "text": "Message key"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.messageValues",
+          "locale": "en",
+          "text": "Values"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.missing",
+          "locale": "en",
+          "text": "This view does not exist"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.moveCycle",
+          "locale": "en",
+          "text": "A component cannot move into itself"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.moveDown",
+          "locale": "en",
+          "text": "Move down"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.moveIn",
+          "locale": "en",
+          "text": "Move in"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.moveOut",
+          "locale": "en",
+          "text": "Move out"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.moveUp",
+          "locale": "en",
+          "text": "Move up"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.moved",
+          "locale": "en",
+          "text": "Moved {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.noChange",
+          "locale": "en",
+          "text": "No change"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.nothingSelected",
+          "locale": "en",
+          "text": "Select a component to edit it"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.open",
+          "locale": "en",
+          "text": "Open"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.pageSettings",
+          "locale": "en",
+          "text": "Page settings"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.pageSize",
+          "locale": "en",
+          "text": "Page size"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.palette",
+          "locale": "en",
+          "text": "Palette"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.paletteSearch",
+          "locale": "en",
+          "text": "Search components"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.preview",
+          "locale": "en",
+          "text": "Preview"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.previewNote",
+          "locale": "en",
+          "text": "Preview shows your own data and permissions, not what another user sees"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.previewRegion",
+          "locale": "en",
+          "text": "Preview"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.publish",
+          "locale": "en",
+          "text": "Publish"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.recordId",
+          "locale": "en",
+          "text": "Record id"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.redo",
+          "locale": "en",
+          "text": "Redo"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.remove",
+          "locale": "en",
+          "text": "Remove"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.removed",
+          "locale": "en",
+          "text": "Removed {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.requiredPermission",
+          "locale": "en",
+          "text": "Required permission"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.revert",
+          "locale": "en",
+          "text": "Revert"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.revertClean",
+          "locale": "en",
+          "text": "This writes the old version as a new one."
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.revertDirty",
+          "locale": "en",
+          "text": "This writes the old version as a new one and drops your unsaved changes."
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.revertTitle",
+          "locale": "en",
+          "text": "Revert this view?"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.routeParameter",
+          "locale": "en",
+          "text": "Route parameter"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.saveRefused",
+          "locale": "en",
+          "text": "The view was not saved. Your draft is kept."
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.setupBlock",
+          "locale": "en",
+          "text": "Setup"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.slotFull",
+          "locale": "en",
+          "text": "That slot holds one component"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.sort",
+          "locale": "en",
+          "text": "Sort"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.source",
+          "locale": "en",
+          "text": "Source"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.sourceKind",
+          "locale": "en",
+          "text": "Kind"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.sourcePath",
+          "locale": "en",
+          "text": "Path"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.sources",
+          "locale": "en",
+          "text": "Data sources"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.state",
+          "locale": "en",
+          "text": "State"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.stateEntry",
+          "locale": "en",
+          "text": "State entry"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.stay",
+          "locale": "en",
+          "text": "Stay"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.text",
+          "locale": "en",
+          "text": "Text"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.unbind",
+          "locale": "en",
+          "text": "Use a literal for {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.undo",
+          "locale": "en",
+          "text": "Undo"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.unknown",
+          "locale": "en",
+          "text": "{type} {version} is not available in this version"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.unpublish",
+          "locale": "en",
+          "text": "Unpublish"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.unsavedDescription",
+          "locale": "en",
+          "text": "Your changes to this view are not saved."
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.unsavedTitle",
+          "locale": "en",
+          "text": "Leave without saving?"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.upgrade",
+          "locale": "en",
+          "text": "Upgrade"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.upgradeApply",
+          "locale": "en",
+          "text": "Apply"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.upgradeTitle",
+          "locale": "en",
+          "text": "Review this upgrade"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.upgraded",
+          "locale": "en",
+          "text": "Upgraded {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.valueAdd",
+          "locale": "en",
+          "text": "Add value"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.valueName",
+          "locale": "en",
+          "text": "New value name"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.valueRemove",
+          "locale": "en",
+          "text": "Remove {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.version",
+          "locale": "en",
+          "text": "Version {number}: {change} at {at}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.visible",
+          "locale": "en",
+          "text": "Visible"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.visibleAlways",
+          "locale": "en",
+          "text": "Always"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.visibleBound",
+          "locale": "en",
+          "text": "From a binding"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.visibleNever",
+          "locale": "en",
+          "text": "Hidden"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.warning",
+          "locale": "en",
+          "text": "Warning"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.width.desktop",
+          "locale": "en",
+          "text": "Desktop"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.width.phone",
+          "locale": "en",
+          "text": "Phone"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.width.tablet",
+          "locale": "en",
+          "text": "Tablet"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.apiName",
+          "locale": "en",
+          "text": "API name"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.delete",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.deleteDescription",
+          "locale": "en",
+          "text": "Delete the collection {name}, its fields and its records?"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.deleteTitle",
+          "locale": "en",
+          "text": "Delete collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.edit",
+          "locale": "en",
+          "text": "Edit"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.fields",
+          "locale": "en",
+          "text": "Fields"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.sections",
+          "locale": "en",
+          "text": "Collection sections"
+        },
+        {
+          "area": "setup",
+          "key": "core.collection.status",
+          "locale": "en",
+          "text": "Status"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.a11y",
+          "locale": "en",
+          "text": "Accessibility"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.action",
+          "locale": "en",
+          "text": "Action"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.bindable",
+          "locale": "en",
+          "text": "Bindable"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.callback",
+          "locale": "en",
+          "text": "Callback prop"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.category",
+          "locale": "en",
+          "text": "Category"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.codeOnly",
+          "locale": "en",
+          "text": "Code only"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.default",
+          "locale": "en",
+          "text": "Default"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.events",
+          "locale": "en",
+          "text": "Events"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.import",
+          "locale": "en",
+          "text": "Import"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.key",
+          "locale": "en",
+          "text": "Key"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.keyboard",
+          "locale": "en",
+          "text": "Keyboard"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.keys",
+          "locale": "en",
+          "text": "Keys"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.multiple",
+          "locale": "en",
+          "text": "Multiple"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.no",
+          "locale": "en",
+          "text": "No"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.none",
+          "locale": "en",
+          "text": "None"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.notes",
+          "locale": "en",
+          "text": "Notes"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.pattern",
+          "locale": "en",
+          "text": "Pattern"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.payload",
+          "locale": "en",
+          "text": "Payload"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.placement.recordAction",
+          "locale": "en",
+          "text": "Record action"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.placement.route",
+          "locale": "en",
+          "text": "Page (route)"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.placements",
+          "locale": "en",
+          "text": "Placements"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.props",
+          "locale": "en",
+          "text": "Props"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.required",
+          "locale": "en",
+          "text": "Required"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.root",
+          "locale": "en",
+          "text": "The root element, when no testId is given"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.slots",
+          "locale": "en",
+          "text": "Slots"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.summary",
+          "locale": "en",
+          "text": "Summary"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.testId",
+          "locale": "en",
+          "text": "Test id"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.testIds",
+          "locale": "en",
+          "text": "Test ids"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.type",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.unused",
+          "locale": "en",
+          "text": "Nothing uses this component."
+        },
+        {
+          "area": "setup",
+          "key": "core.components.usedBy",
+          "locale": "en",
+          "text": "Used by"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.version",
+          "locale": "en",
+          "text": "Version"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.yes",
+          "locale": "en",
+          "text": "Yes"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.actor",
+          "locale": "en",
+          "text": "By"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.change",
+          "locale": "en",
+          "text": "{field}: {from} → {to}"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.changedAt",
+          "locale": "en",
+          "text": "At"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.compare",
+          "locale": "en",
+          "text": "Compare with current"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.fields",
+          "locale": "en",
+          "text": "Fields"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.history",
+          "locale": "en",
+          "text": "History"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.historyError",
+          "locale": "en",
+          "text": "History could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.noChange",
+          "locale": "en",
+          "text": "No difference from the current version."
+        },
+        {
+          "area": "setup",
+          "key": "core.config.noType",
+          "locale": "en",
+          "text": "This screen names no config type"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.operation",
+          "locale": "en",
+          "text": "Change"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.revert",
+          "locale": "en",
+          "text": "Revert"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.revertBody",
+          "locale": "en",
+          "text": "Version {version} becomes a new version. Later versions stay in the history."
+        },
+        {
+          "area": "setup",
+          "key": "core.config.revertTitle",
+          "locale": "en",
+          "text": "Revert to this version?"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.typeError",
+          "locale": "en",
+          "text": "This config type could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.config.version",
+          "locale": "en",
+          "text": "Version"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.access",
+          "locale": "en",
+          "text": "Access"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.dependants",
+          "locale": "en",
+          "text": "Used by"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.dependencies",
+          "locale": "en",
+          "text": "Depends on"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.description",
+          "locale": "en",
+          "text": "Config types, and what each item depends on and what depends on it."
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.distance",
+          "locale": "en",
+          "text": {
+            "one": "direct",
+            "other": "{distance} steps"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.error",
+          "locale": "en",
+          "text": "The data dictionary could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.item",
+          "locale": "en",
+          "text": "Item"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.missing",
+          "locale": "en",
+          "text": "Missing"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.naturalKey",
+          "locale": "en",
+          "text": "Natural key"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.none",
+          "locale": "en",
+          "text": "None."
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.pickItem",
+          "locale": "en",
+          "text": "Choose an item…"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.pickType",
+          "locale": "en",
+          "text": "Choose a type…"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.readOnly",
+          "locale": "en",
+          "text": "Read only"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.title",
+          "locale": "en",
+          "text": "Data dictionary"
+        },
+        {
+          "area": "setup",
+          "key": "core.dictionary.type",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.add",
+          "locale": "en",
+          "text": "Add field"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.addTitle",
+          "locale": "en",
+          "text": "Add field"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.chooseTarget",
+          "locale": "en",
+          "text": "Choose a collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.chooseType",
+          "locale": "en",
+          "text": "Choose a type"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.delete",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.deleteDescription",
+          "locale": "en",
+          "text": "Delete the field {name} and its values from every record?"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.deleteNamed",
+          "locale": "en",
+          "text": "Delete {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.deleteTitle",
+          "locale": "en",
+          "text": "Delete field"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.displayName",
+          "locale": "en",
+          "text": "Display name"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.edit",
+          "locale": "en",
+          "text": "Edit"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.editNamed",
+          "locale": "en",
+          "text": "Edit {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.editTitle",
+          "locale": "en",
+          "text": "Edit field"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.error.autoNumber",
+          "locale": "en",
+          "text": "Padding is 1 to 10, and the first number is 0 or more."
+        },
+        {
+          "area": "setup",
+          "key": "core.field.error.duplicate",
+          "locale": "en",
+          "text": "Another field already has this name."
+        },
+        {
+          "area": "setup",
+          "key": "core.field.error.namePattern",
+          "locale": "en",
+          "text": "Use letters, digits and _, starting with a letter."
+        },
+        {
+          "area": "setup",
+          "key": "core.field.error.required",
+          "locale": "en",
+          "text": "This is required."
+        },
+        {
+          "area": "setup",
+          "key": "core.field.failed",
+          "locale": "en",
+          "text": "The field was not saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.locked",
+          "locale": "en",
+          "text": "Cannot change after creation"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.no",
+          "locale": "en",
+          "text": "No"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.remove",
+          "locale": "en",
+          "text": "Remove"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.removeNamed",
+          "locale": "en",
+          "text": "Remove {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.required",
+          "locale": "en",
+          "text": "Required"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.system",
+          "locale": "en",
+          "text": "System"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.target",
+          "locale": "en",
+          "text": "Target collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.type",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "core.field.yes",
+          "locale": "en",
+          "text": "Yes"
+        },
+        {
+          "area": "setup",
+          "key": "core.formula.samples",
+          "locale": "en",
+          "text": "Preview sample values (JSON)"
+        },
+        {
+          "area": "setup",
+          "key": "core.formula.samplesHint",
+          "locale": "en",
+          "text": "Optional field values for preview only. Use quoted decimal strings for numbers. Computed values come from the server; no record is fetched."
+        },
+        {
+          "area": "setup",
+          "key": "core.formula.samplesInvalid",
+          "locale": "en",
+          "text": "Enter a JSON object using current source field names and quoted decimal strings for numeric fields. Numbers inside JSON must not lose precision."
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.active",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.add",
+          "locale": "en",
+          "text": "Add option"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.color",
+          "locale": "en",
+          "text": "Color"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.global",
+          "locale": "en",
+          "text": "Shared list"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.globalName",
+          "locale": "en",
+          "text": "Shared list name"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.invalid",
+          "locale": "en",
+          "text": "Enter a shared list name or unique nonempty values, labels of 1–255 characters, and optional six-digit hex colors."
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.label",
+          "locale": "en",
+          "text": "Label"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.local",
+          "locale": "en",
+          "text": "This field"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.remove",
+          "locale": "en",
+          "text": "Remove {value}"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.removeButton",
+          "locale": "en",
+          "text": "Remove"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.restricted",
+          "locale": "en",
+          "text": "Accept only listed values"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.source",
+          "locale": "en",
+          "text": "Options source"
+        },
+        {
+          "area": "setup",
+          "key": "core.picklist.value",
+          "locale": "en",
+          "text": "Stored value"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.builtIn",
+          "locale": "en",
+          "text": "Built in"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.builtInSystem",
+          "locale": "en",
+          "text": "A built-in profile’s system permissions are fixed. Copy the profile to change them."
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.chooseCollection",
+          "locale": "en",
+          "text": "Choose a collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.collection",
+          "locale": "en",
+          "text": "Collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.copy",
+          "locale": "en",
+          "text": "Copy"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.copyDescription",
+          "locale": "en",
+          "text": "A new profile with the permissions of {name}."
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.copyFailed",
+          "locale": "en",
+          "text": "The profile was not copied completely"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.copyOf",
+          "locale": "en",
+          "text": "Copy of {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.copyTitle",
+          "locale": "en",
+          "text": "Copy profile"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.create",
+          "locale": "en",
+          "text": "Create"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.delete",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.deleteAction",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.deleteDescription",
+          "locale": "en",
+          "text": "Delete the profile {name} and its permissions?"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.deleteTitle",
+          "locale": "en",
+          "text": "Delete profile"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.edit",
+          "locale": "en",
+          "text": "Edit"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.editAction",
+          "locale": "en",
+          "text": "Edit"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.editTitle",
+          "locale": "en",
+          "text": "Edit profile"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.field",
+          "locale": "en",
+          "text": "Field"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.fieldTab",
+          "locale": "en",
+          "text": "Field permissions"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.flagLabel",
+          "locale": "en",
+          "text": "{name}: {action}"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.from",
+          "locale": "en",
+          "text": "from {permission}"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.held",
+          "locale": "en",
+          "text": "Users hold this profile: move them to another profile first."
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.hidden",
+          "locale": "en",
+          "text": "Hidden"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.loadFailed",
+          "locale": "en",
+          "text": "The permissions could not be loaded."
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.notFound",
+          "locale": "en",
+          "text": "This profile does not exist."
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.objectTab",
+          "locale": "en",
+          "text": "Object permissions"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.read",
+          "locale": "en",
+          "text": "Read"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.readOnly",
+          "locale": "en",
+          "text": "Read only"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.saveFailed",
+          "locale": "en",
+          "text": "Not every change was saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.showSystem",
+          "locale": "en",
+          "text": "Show system collections"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.systemTab",
+          "locale": "en",
+          "text": "System permissions"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.tabs",
+          "locale": "en",
+          "text": "Permissions"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.visibility",
+          "locale": "en",
+          "text": "Visibility"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.visibilityOf",
+          "locale": "en",
+          "text": "{field} visibility"
+        },
+        {
+          "area": "setup",
+          "key": "core.profiles.visible",
+          "locale": "en",
+          "text": "Visible"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.description",
+          "locale": "en",
+          "text": "Usage against each limit in effect here."
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.edit",
+          "locale": "en",
+          "text": "Edit"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.empty",
+          "locale": "en",
+          "text": "There are no quotas to show."
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.error",
+          "locale": "en",
+          "text": "Quotas could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.limit",
+          "locale": "en",
+          "text": "Limit"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.newLimit",
+          "locale": "en",
+          "text": "New limit (empty for unlimited)"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.percent",
+          "locale": "en",
+          "text": "{state} ({percent}%)"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.quota",
+          "locale": "en",
+          "text": "Quota"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.reset",
+          "locale": "en",
+          "text": "Use inherited"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.saveError",
+          "locale": "en",
+          "text": "The limit was not saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.source",
+          "locale": "en",
+          "text": "From"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.state.at",
+          "locale": "en",
+          "text": "At limit"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.state.over",
+          "locale": "en",
+          "text": "Over limit"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.state.unknown",
+          "locale": "en",
+          "text": "Usage unknown"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.state.unlimited",
+          "locale": "en",
+          "text": "Unlimited"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.state.within",
+          "locale": "en",
+          "text": "Within limit"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.status",
+          "locale": "en",
+          "text": "State"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.title",
+          "locale": "en",
+          "text": "Quotas"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.unknownUsage",
+          "locale": "en",
+          "text": "Unknown"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.unlimited",
+          "locale": "en",
+          "text": "Unlimited"
+        },
+        {
+          "area": "setup",
+          "key": "core.quotas.used",
+          "locale": "en",
+          "text": "Used"
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.changes",
+          "locale": "en",
+          "text": "Changed setup items"
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.deleted",
+          "locale": "en",
+          "text": "Deleted"
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.done",
+          "locale": "en",
+          "text": "Reset done."
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.empty",
+          "locale": "en",
+          "text": "No setup item differs from its package."
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.modified",
+          "locale": "en",
+          "text": "Modified"
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.reset",
+          "locale": "en",
+          "text": "Reset"
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.resetAll",
+          "locale": "en",
+          "text": "Reset all"
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.resetAllDescription",
+          "locale": "en",
+          "text": "Every changed setup item goes back to its packaged content. Your changes to them are lost."
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.resetAllTitle",
+          "locale": "en",
+          "text": "Reset every setup item?"
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.resetDescription",
+          "locale": "en",
+          "text": "The item goes back to its packaged content. Your change to it is lost."
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.resetTitle",
+          "locale": "en",
+          "text": "Reset this item?"
+        },
+        {
+          "area": "setup",
+          "key": "core.recovery.update",
+          "locale": "en",
+          "text": "Package update"
+        },
+        {
+          "area": "setup",
+          "key": "core.resources.clear",
+          "locale": "en",
+          "text": "Clear"
+        },
+        {
+          "area": "setup",
+          "key": "core.resources.count",
+          "locale": "en",
+          "text": {
+            "one": "{count} collection",
+            "other": "{count} collections"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "core.resources.description",
+          "locale": "en",
+          "text": "Every collection, system ones included."
+        },
+        {
+          "area": "setup",
+          "key": "core.resources.empty",
+          "locale": "en",
+          "text": "There are no collections you can read."
+        },
+        {
+          "area": "setup",
+          "key": "core.resources.inactive",
+          "locale": "en",
+          "text": "Inactive"
+        },
+        {
+          "area": "setup",
+          "key": "core.resources.search",
+          "locale": "en",
+          "text": "Search collections"
+        },
+        {
+          "area": "setup",
+          "key": "core.resources.system",
+          "locale": "en",
+          "text": "System"
+        },
+        {
+          "area": "setup",
+          "key": "core.resources.title",
+          "locale": "en",
+          "text": "Resource browser"
+        },
+        {
+          "area": "setup",
+          "key": "core.rollup.child",
+          "locale": "en",
+          "text": "Child collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.rollup.choose",
+          "locale": "en",
+          "text": "Choose one"
+        },
+        {
+          "area": "setup",
+          "key": "core.rollup.field",
+          "locale": "en",
+          "text": "Child field"
+        },
+        {
+          "area": "setup",
+          "key": "core.rollup.function",
+          "locale": "en",
+          "text": "Function"
+        },
+        {
+          "area": "setup",
+          "key": "core.rollup.help",
+          "locale": "en",
+          "text": "Stored on the record and updated when a child changes."
+        },
+        {
+          "area": "setup",
+          "key": "core.rollup.relationship",
+          "locale": "en",
+          "text": "Relationship"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.area",
+          "locale": "en",
+          "text": "Area"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.choose",
+          "locale": "en",
+          "text": "Choose…"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.chrome",
+          "locale": "en",
+          "text": "Chrome"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.component",
+          "locale": "en",
+          "text": "Component"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.enabled",
+          "locale": "en",
+          "text": "Enabled"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.kind",
+          "locale": "en",
+          "text": "Target kind"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.newTab",
+          "locale": "en",
+          "text": "Open in a new tab"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.path",
+          "locale": "en",
+          "text": "Path"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.permissions",
+          "locale": "en",
+          "text": "Permissions"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.permissionsHint",
+          "locale": "en",
+          "text": "Any one of these opens the route. Separate names with commas."
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.route",
+          "locale": "en",
+          "text": "Route"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.saveFailed",
+          "locale": "en",
+          "text": "The route was not saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.title",
+          "locale": "en",
+          "text": "Title"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.url",
+          "locale": "en",
+          "text": "URL"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.view",
+          "locale": "en",
+          "text": "View"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.active",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.add",
+          "locale": "en",
+          "text": "Add rule"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.addTitle",
+          "locale": "en",
+          "text": "Add validation rule"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.condition",
+          "locale": "en",
+          "text": "Error condition"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.conditionHelp",
+          "locale": "en",
+          "text": "The record is refused when this is true."
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.deleteDescription",
+          "locale": "en",
+          "text": "Delete the validation rule {name}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.deleteTitle",
+          "locale": "en",
+          "text": "Delete rule"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.editTitle",
+          "locale": "en",
+          "text": "Edit validation rule"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.enforceOnClient",
+          "locale": "en",
+          "text": "Check in forms"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.errorField",
+          "locale": "en",
+          "text": "Error field"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.evaluateOn",
+          "locale": "en",
+          "text": "Evaluate on"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.failed",
+          "locale": "en",
+          "text": "The rule was not saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.message",
+          "locale": "en",
+          "text": "Error message"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.none",
+          "locale": "en",
+          "text": "No validation rules yet."
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.severity",
+          "locale": "en",
+          "text": "Severity"
+        },
+        {
+          "area": "setup",
+          "key": "core.rule.title",
+          "locale": "en",
+          "text": "Validation rules"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.allJob",
+          "locale": "en",
+          "text": "Reindex of every collection:"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.checkedAt",
+          "locale": "en",
+          "text": "Last checked"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.collection",
+          "locale": "en",
+          "text": "Collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.description",
+          "locale": "en",
+          "text": "What the search index holds for each collection, and reindexing."
+        },
+        {
+          "area": "setup",
+          "key": "core.search.empty",
+          "locale": "en",
+          "text": "There are no collections to index."
+        },
+        {
+          "area": "setup",
+          "key": "core.search.failed",
+          "locale": "en",
+          "text": "Failed"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.indexable",
+          "locale": "en",
+          "text": "Indexable"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.indexed",
+          "locale": "en",
+          "text": "Indexed"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.job",
+          "locale": "en",
+          "text": "Reindex"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.jobUnknown",
+          "locale": "en",
+          "text": "Unknown"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.missing",
+          "locale": "en",
+          "text": "Missing"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.never",
+          "locale": "en",
+          "text": "Not yet"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.orphan",
+          "locale": "en",
+          "text": "Orphan"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.reindex",
+          "locale": "en",
+          "text": "Reindex"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.reindexAll",
+          "locale": "en",
+          "text": "Reindex all"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.reindexOne",
+          "locale": "en",
+          "text": "Reindex {collection}"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.stale",
+          "locale": "en",
+          "text": "Stale"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.startFailed",
+          "locale": "en",
+          "text": "The reindex could not be started"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.started",
+          "locale": "en",
+          "text": "Reindex started"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.stateDone",
+          "locale": "en",
+          "text": "Done"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.stateFailed",
+          "locale": "en",
+          "text": "Failed"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.statePending",
+          "locale": "en",
+          "text": "Pending"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.stateRunning",
+          "locale": "en",
+          "text": "Running"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.summary",
+          "locale": "en",
+          "text": "Index"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.table",
+          "locale": "en",
+          "text": "Search index by collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.title",
+          "locale": "en",
+          "text": "Search"
+        },
+        {
+          "area": "setup",
+          "key": "core.search.total",
+          "locale": "en",
+          "text": {
+            "one": "{count} record indexed",
+            "other": "{count} records indexed"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.description",
+          "locale": "en",
+          "text": "Each setting in effect here, where its value comes from, and this workspace’s own value."
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.edit",
+          "locale": "en",
+          "text": "Edit"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.effective",
+          "locale": "en",
+          "text": "In effect"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.empty",
+          "locale": "en",
+          "text": "There are no settings to show."
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.error",
+          "locale": "en",
+          "text": "Settings could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.inherited",
+          "locale": "en",
+          "text": "Inherited"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.override",
+          "locale": "en",
+          "text": "This workspace"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.reset",
+          "locale": "en",
+          "text": "Use inherited"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.saveError",
+          "locale": "en",
+          "text": "The setting was not saved. Your value is kept."
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.setting",
+          "locale": "en",
+          "text": "Setting"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.source",
+          "locale": "en",
+          "text": "From"
+        },
+        {
+          "area": "setup",
+          "key": "core.settings.title",
+          "locale": "en",
+          "text": "Settings"
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.action",
+          "locale": "en",
+          "text": "Create sign-in link"
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.copied",
+          "locale": "en",
+          "text": "Link copied"
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.copy",
+          "locale": "en",
+          "text": "Copy link"
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.copyFailed",
+          "locale": "en",
+          "text": "The link could not be copied"
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.create",
+          "locale": "en",
+          "text": "Create link"
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.description",
+          "locale": "en",
+          "text": "Send this one-time link to the user. It is shown only once."
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.done",
+          "locale": "en",
+          "text": "Done"
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.expires",
+          "locale": "en",
+          "text": "Expires {when}"
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.failed",
+          "locale": "en",
+          "text": "The sign-in link was not created"
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.hasPassword",
+          "locale": "en",
+          "text": "This user already has a password."
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.title",
+          "locale": "en",
+          "text": "Sign-in link"
+        },
+        {
+          "area": "setup",
+          "key": "core.signInLink.unavailable",
+          "locale": "en",
+          "text": "The sign-in service could not be reached. Try again."
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.adminEmail",
+          "locale": "en",
+          "text": "Admin email"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.changeStatus",
+          "locale": "en",
+          "text": "Change status"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.confirmBody",
+          "locale": "en",
+          "text": "Its users lose access while it is not active."
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.confirmTitle",
+          "locale": "en",
+          "text": "Move {slug} to {status}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.create",
+          "locale": "en",
+          "text": "New tenant"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.createButton",
+          "locale": "en",
+          "text": "Create"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.description",
+          "locale": "en",
+          "text": "Every tenant of the platform."
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.edit",
+          "locale": "en",
+          "text": "Edit"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.edition",
+          "locale": "en",
+          "text": "Edition"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.empty",
+          "locale": "en",
+          "text": "There are no tenants."
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.error",
+          "locale": "en",
+          "text": "Tenants could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.next",
+          "locale": "en",
+          "text": "Next"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.previous",
+          "locale": "en",
+          "text": "Previous"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.saveError",
+          "locale": "en",
+          "text": "The tenant was not saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.slug",
+          "locale": "en",
+          "text": "Slug"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.status",
+          "locale": "en",
+          "text": "Status"
+        },
+        {
+          "area": "setup",
+          "key": "core.tenants.title",
+          "locale": "en",
+          "text": "Tenants"
+        },
+        {
+          "area": "setup",
+          "key": "core.themes.activate",
+          "locale": "en",
+          "text": "Activate"
+        },
+        {
+          "area": "setup",
+          "key": "core.themes.activated",
+          "locale": "en",
+          "text": "{name} is now the active theme."
+        },
+        {
+          "area": "setup",
+          "key": "core.themes.displayName",
+          "locale": "en",
+          "text": "Display name"
+        },
+        {
+          "area": "setup",
+          "key": "core.themes.failed",
+          "locale": "en",
+          "text": "The theme could not be saved."
+        },
+        {
+          "area": "setup",
+          "key": "core.themes.name",
+          "locale": "en",
+          "text": "API name"
+        },
+        {
+          "area": "setup",
+          "key": "core.themes.nameHint",
+          "locale": "en",
+          "text": "What ui.theme.active names; it cannot change later."
+        },
+        {
+          "area": "setup",
+          "key": "core.themes.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.themes.saved",
+          "locale": "en",
+          "text": "Theme saved."
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.close",
+          "locale": "en",
+          "text": "Close"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.denied",
+          "locale": "en",
+          "text": "Your current account cannot perform this action."
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.explanation",
+          "locale": "en",
+          "text": "The recipient is determined from the current user record. No sign-in link is displayed here."
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.failed",
+          "locale": "en",
+          "text": "Request not confirmed"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.hasPassword",
+          "locale": "en",
+          "text": "This user already has a password. Use Reset password instead."
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.inviteAction",
+          "locale": "en",
+          "text": "Invite user"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.inviteConfirm",
+          "locale": "en",
+          "text": "Send invitation"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.inviteEffect",
+          "locale": "en",
+          "text": "Queues a one-time first-password email for this user. A new invitation replaces their previous open invitation."
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.inviteTitle",
+          "locale": "en",
+          "text": "Send an invitation"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.noPassword",
+          "locale": "en",
+          "text": "This user has no password yet. Send an invitation instead."
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.pending",
+          "locale": "en",
+          "text": "Submitting request…"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.queued",
+          "locale": "en",
+          "text": "Request queued. Email delivery is not yet confirmed."
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.resetAction",
+          "locale": "en",
+          "text": "Reset password"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.resetConfirm",
+          "locale": "en",
+          "text": "Confirm reset"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.resetEffect",
+          "locale": "en",
+          "text": "Signs this user out of all sessions and requires a new password. Personal access tokens remain active."
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.resetTitle",
+          "locale": "en",
+          "text": "Reset password?"
+        },
+        {
+          "area": "setup",
+          "key": "core.userDelivery.unconfirmed",
+          "locale": "en",
+          "text": "The request could not be confirmed. Check the delivery log before submitting another request."
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.active",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.activeNo",
+          "locale": "en",
+          "text": "Inactive"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.activeYes",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.addField",
+          "locale": "en",
+          "text": "Add field"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.authorization",
+          "locale": "en",
+          "text": "Authorization"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.authorization.description",
+          "locale": "en",
+          "text": "Choose what each profile may do with the new collection. You can change it later in each profile."
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.authorization.failed",
+          "locale": "en",
+          "text": "The collection was created, but these profiles did not get their access:"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.authorization.none",
+          "locale": "en",
+          "text": "No profile gets access yet."
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.authorization.open",
+          "locale": "en",
+          "text": "Open the collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.authorization.profile",
+          "locale": "en",
+          "text": "Profile"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.authorization.review",
+          "locale": "en",
+          "text": "Access"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.authorization.reviewRow",
+          "locale": "en",
+          "text": "{profile}: {actions}"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.back",
+          "locale": "en",
+          "text": "Back"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.basics",
+          "locale": "en",
+          "text": "Basics"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.create",
+          "locale": "en",
+          "text": "Create collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.displayField",
+          "locale": "en",
+          "text": "Display field"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.displayFieldHint",
+          "locale": "en",
+          "text": "Shown as the record’s title. Without one, the record id is shown."
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.displayFieldNone",
+          "locale": "en",
+          "text": "None"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.displayName",
+          "locale": "en",
+          "text": "Display name"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.error.namePattern",
+          "locale": "en",
+          "text": "Use at most 63 lower-case letters, digits, _ and -, starting with a letter."
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.error.required",
+          "locale": "en",
+          "text": "This is required."
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.failed",
+          "locale": "en",
+          "text": "The collection was not created"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.fieldErrors",
+          "locale": "en",
+          "text": "Some fields need changes: see the Fields step."
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.fields",
+          "locale": "en",
+          "text": "Fields"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.name",
+          "locale": "en",
+          "text": "API name"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.nameHint",
+          "locale": "en",
+          "text": "Lower-case letters, digits, _ and -, starting with a letter. It cannot change later."
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.next",
+          "locale": "en",
+          "text": "Next"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.noFields",
+          "locale": "en",
+          "text": "No fields yet."
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.review",
+          "locale": "en",
+          "text": "Review"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.reviewField",
+          "locale": "en",
+          "text": "{displayName} ({type})"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.status",
+          "locale": "en",
+          "text": "Status"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.template",
+          "locale": "en",
+          "text": "Start from"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.template.custom",
+          "locale": "en",
+          "text": "Custom"
+        },
+        {
+          "area": "setup",
+          "key": "core.wizard.title",
+          "locale": "en",
+          "text": "New collection"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.all",
+          "locale": "en",
+          "text": "All"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.clear",
+          "locale": "en",
+          "text": "Clear"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.count",
+          "locale": "en",
+          "text": "{count}"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.description",
+          "locale": "en",
+          "text": "Configure this workspace."
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.groups",
+          "locale": "en",
+          "text": "Setup groups"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.noMatches",
+          "locale": "en",
+          "text": "No setup item matches your search."
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.pin",
+          "locale": "en",
+          "text": "Pin {title}"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.pinned",
+          "locale": "en",
+          "text": "Pinned"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.recent",
+          "locale": "en",
+          "text": "Recently visited"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.search",
+          "locale": "en",
+          "text": "Search setup"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.stats",
+          "locale": "en",
+          "text": "At a glance"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.stats.collections",
+          "locale": "en",
+          "text": "Collections"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.stats.users",
+          "locale": "en",
+          "text": "Users"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.title",
+          "locale": "en",
+          "text": "Setup"
+        },
+        {
+          "area": "setup",
+          "key": "shell.setup.unpin",
+          "locale": "en",
+          "text": "Unpin {title}"
+        }
+      ]
+    },
+    {
       "description": "Which view or component renders in a slot, per collection and profile (spec p2/34): a record page, a form, a tab, the rail, actions, the list toolbar, a form section, a shell header item or overlay. Members get only the rows that apply to them, through the manifest; this collection is the authors' surface.",
       "displayField": "name",
       "displayName": "UI slot assignments",
@@ -15115,6 +18572,31 @@
           "protected": true,
           "quota": {
             "collection": "ui-slot-assignments",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 5000,
+          "description": "Message rows the tenant keeps, seeded copy included (spec p2/41 → Copy). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.ui-messages",
+          "label": "UI messages",
+          "protected": true,
+          "quota": {
+            "collection": "ui-messages",
             "counter": "count"
           },
           "schema": {

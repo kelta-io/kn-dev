@@ -212,3 +212,20 @@ contract checks and reconcile keep the expression index. Core's internal authent
 `GET /internal/message-templates/{tenantId}/{key}?locales=<1–3 candidates>` reads only matching
 variants and committed metadata versions in the tenant transaction; missing/wrong tokens, malformed input and missing templates
 have the contract's empty error responses. The edge never proxies `/internal`.
+
+## UI messages
+
+The core package's `records/ui-messages.json` (spec p2/41 → Source of the seed) is generated, never
+edited by hand. kn-shell owns the setup copy in `mfe/setup/messages/en.json`, next to the blocks
+that call `t(key)`. To take a new copy:
+
+```bash
+scripts/vendor-ui-messages.sh ../kn-shell     # default ../kn-shell
+```
+
+It copies `en.json` byte for byte to `metadata/ui-messages.en.json` (outside `metadata/system/`,
+so the package never reads it; kn-dev's `distribution.py check` compares the two files byte for
+byte against the pinned kn-shell) and writes the record file from it: one row per key in key
+order, locale `en`, area `setup`, one row per line. `core_model::package`'s
+`ui_messages_seed_is_the_vendored_copy` fails when the record file is not what the script makes
+from the copy, or when the copy is not canonical (sorted keys, two-space indent, final newline).

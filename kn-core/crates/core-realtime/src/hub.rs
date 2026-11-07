@@ -62,7 +62,8 @@ const MANIFEST_COALESCE: Duration = Duration::from_millis(250);
 
 /// Whether a tenant's `collection` feeds `GET /api/ui/manifest` (spec p2/33 R26): its rows, the
 /// views its routes target, the catalog, the collections a menu lists, and every authorization
-/// input a caller's route table depends on.
+/// input a caller's route table depends on, and `ui-messages`, whose catalog the manifest's
+/// `messagesVersion` hashes (spec p2/41, X14).
 pub fn manifest_input(collection: &str) -> bool {
     matches!(
         collection,
@@ -70,6 +71,7 @@ pub fn manifest_input(collection: &str) -> bool {
             | "ui-setup-categories"
             | "ui-menus"
             | "ui-themes"
+            | "ui-messages"
             | "ui-slot-assignments"
             | "ui-views"
             | "components"
@@ -1258,6 +1260,7 @@ mod tests {
             "ui-menus",
             "ui-slot-assignments",
             "ui-views",
+            "ui-messages",
         ] {
             assert!(manifest_input(input), "{input}");
         }

@@ -41,6 +41,7 @@ pub mod schema;
 pub(crate) mod search_index;
 pub mod store;
 pub mod theme;
+pub mod ui_messages;
 pub mod unique_constraints;
 pub mod validate;
 
