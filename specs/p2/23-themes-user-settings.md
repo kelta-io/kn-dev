@@ -1,12 +1,13 @@
 # P2.23 — Themes and user settings
 
-> **Status:** 🟡 Settings half built (2026-11-06): **Profile and user values** below, in
-> kelta-io/kn-protocol#108, kelta-io/kn-sdk-rust#56 (v0.20.0) and kelta-io/kn-core#121: `setting_value`,
-> `/api/me/setting-values` and resolver wiring, with its tests in kn-core. Slice 23's implementer
-> builds only the rest: themes, `ui.theme.*`, `ui.density`, and the shell's mode, density and writes
-> of user values, `ui.nav.menu` included. `themes.spec.ts`'s private-value cases name `ui.theme.mode`,
-> so they wait for that seed. The `@p2-23` cases in `acceptance/platform/tests/settings-api.spec.ts` and
-> `acceptance/ui-runtime/tests/themes.spec.ts` have not run on a stack.
+> **Status:** ✅ Built (2026-11-07). Settings half: kelta-io/kn-protocol#108, kelta-io/kn-sdk-rust#56
+> (v0.20.0), kelta-io/kn-core#121. Themes half: kelta-io/kn-protocol#130 and #131 (the catalog),
+> kelta-io/kn-core#142, kelta-io/kn-sdk-web#59, kelta-io/kn-shell#62 and #65 (the kn-sdk-web pin and
+> catalog). On a local all-in-one stack (2026-11-07) the 14 `@p2-23` cases of
+> `acceptance/ui-runtime/tests/themes.spec.ts` and the `@p2-23` cases of
+> `acceptance/platform/tests/settings-api.spec.ts` pass, and `metadata-contract/` round-trips a
+> `ui-themes` item. The editor case (C11) waits for p2/41, which seeds the view that hosts
+> `kn.theme-tokens`. Design calls made while building are in **Implementation notes** (§9).
 > **Repos:** kn-protocol, kn-sdk-rust, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
@@ -204,7 +205,7 @@ editor, how an admin block stays out of a non-admin browser, and recovery of a b
 |---|---|---|
 | R1, R2, C6 | `themes.spec.ts › the mode applies at once and follows the user to another browser` | black-box, browser |
 | R3, C9 | `themes.spec.ts › a pair below its contrast is refused with a pointer` | black-box |
-| R3 | `core_metadata::theme::contrast_matches_the_catalog_defaults`; kn-sdk-web `tokens.test.ts › pairs equal the schema annotation` | unit |
+| R3 | `core_metadata::theme::tests::contrast_matches_the_catalog_defaults`, `› a_pair_below_its_minimum_names_the_foreground_and_the_ratio`, `› the_ratio_is_wcag_two`; kn-sdk-web `tokens.test.ts › pairs equal the schema annotation` | unit |
 | R4, P1, P2, P3 | `themes.spec.ts › a user value is private to its owner`; `kn_core::settings::it::a_user_value_is_private_to_its_owner`; `kn_core::authz_it::config_export::a_profile_value_exports_and_a_user_value_does_not` | black-box; kn-core |
 | R5, R7 | `themes.spec.ts › density follows the user` | black-box, browser |
 | R6 | `settings-api.spec.ts › concurrent writes to different rows both stick`; `kn_core::settings::it::a_user_value_is_private_to_its_owner` (the `PATCH`) | black-box; kn-core |
@@ -216,7 +217,7 @@ editor, how an admin block stays out of a non-admin browser, and recovery of a b
 | C3 | `kn_core::routes` route-table snapshot; `core_settings::tests::no_user_cache` | kn-core unit |
 | C4, P4 | `kn_core::settings::it::user_values_write_no_history_and_no_event` | kn-core |
 | C5 | `core_model::tests::no_user_preference_collection` | kn-core unit |
-| C7 | `themes.spec.ts › a theme round-trips and the manifest serves the active one` | black-box |
+| C7 | `themes.spec.ts › a theme round-trips and the manifest serves the active one`; `kn_core::authz_it::themes::the_active_theme_is_served_and_kept`, `› a_pair_below_its_contrast_is_refused`; `core_api::ui_manifest::tests::the_theme_is_a_to_one_relationship_with_its_presentation_only` | black-box; kn-core |
 | C7 | `themes.spec.ts › the shell applies tokens through CSSOM with no style element` | black-box, browser |
 | C7 | `themes.spec.ts › malformed tokens are refused` ; `› a member cannot read or write themes` ; `› another tenant's theme is not found` ; `› the active theme cannot be deleted` | black-box |
 | C8 | `themes.spec.ts › a profile value picks that profile's theme` | black-box |
@@ -224,7 +225,7 @@ editor, how an admin block stays out of a non-admin browser, and recovery of a b
 | Definitions check | `core_settings::definitions::user_editable_needs_client_and_user` | kn-core unit |
 | C11 | `themes.spec.ts › the editor saves a theme and activates it` | black-box, browser |
 
-`metadata-contract/` needs a `ui-themes` builder and the round trip when the type lands.
+`metadata-contract/support/builders.ts` has the `ui-themes` builder; `validator.spec.ts` round-trips it and checks its schema constraints.
 
 ## 7. Contracts touched
 
@@ -247,3 +248,35 @@ kn-core `docs/config-types.md`, `docs/schema.md`, `docs/ui-routes.md`; kn-shell 
 `specs/p2/40-jsonapi-conformance.md` (`/api/me/setting-values`), `acceptance/platform/README.md`,
 `acceptance/ui-runtime/README.md`, this status line, the `shell.end-user-shell` deferred line and
 the `core.ui-meta.saved-views-favorites` row.
+
+## 9. Implementation notes (2026-11-07)
+
+Design calls made while building, for review:
+
+- **Errors.** A failing pair is one `400` per pair and mode: code `contrast`, `source.pointer` at
+  `/data/attributes/tokens/<mode>/<fg>`, `meta` `{mode, foreground, background, ratio, minimum}`,
+  the ratio floored to two decimals so a reported ratio never reads as passing. A shape error's
+  code is the JSON Schema keyword; a missing token is reported at the map that lacks it
+  (`…/tokens/light`, "muted-fg is required"). Contrast runs only on a well-formed map.
+- **Validation in the hook.** A `JSON` field's `schema` documents the value but the pipeline does
+  not check it, so `ui-theme-rules` validates `tokens` against `ui-theme-tokens.v1` and `logo`
+  against `ui-theme-logo.v1` (a separate schema: https only, 2048 characters). Without it a
+  `#111111;background:url(x)` value was stored. The pairs come from the schema's
+  `x-kn-contrast-pairs` annotation (17 pairs), so kn-core holds no copy.
+- **Delete guard.** `ui.theme.active` holds an `x-kn-ref` (`by: key`, `onDelete: restrict`), so a
+  missing theme name is refused on write and deleting the active theme answers `409 IN_USE`, with
+  no theme-specific code.
+- **Manifest.** `theme` is a required to-one relationship (null when none is active); `included`
+  carries only `name, tokens, logo, density, defaultMode`: no audit fields or `displayName`.
+- **Shell.** Tokens are applied through CSSOM on `<html>`; the first-paint cache
+  (`kelta_theme:<slug>`) applies tokens only, not density. A mode or density chosen in another
+  tab is read again only on reload. A failed own-value write is silent; on a `409` the shell
+  `PATCH`es the `meta.id` row. The logo has `referrerPolicy="no-referrer"` and falls back to the
+  mark on a load error. The end-user JavaScript budget (B5) rose to 819,343 + 4% (852,117).
+- **Block.** `kn.theme-tokens` has `placements: []`: the view runtime's events carry no payload,
+  so wiring it to a save action is p2/41's. The descriptor does not list token names, the block
+  shows no logo image, and `imageOrigins` is a bindable prop.
+- **Catalog.** kn-shell#65 renamed `shell.search-results`' hit test id to `search-hit-{id}`
+  (p2/32): `component.v1` allows one placeholder, which kept the catalog from kn-protocol.
+- **Accepted risks.** The logo's origin is not checked on write (spec: CSP decides what loads).
+  `acceptance/platform › seeded defaults` no longer expects `settings.cache.max-users` (C3).

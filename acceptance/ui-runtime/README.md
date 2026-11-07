@@ -53,8 +53,11 @@ claim; the initial cases do not stand in for them.
 `tests/menus.spec.ts`, `tests/themes.spec.ts` and `tests/list-views.spec.ts` are the draft cases of
 [menus](../../specs/p2/22-menus.md), [themes and user settings](../../specs/p2/23-themes-user-settings.md)
 and [list views](../../specs/p2/28-list-views.md), decisions recorded on 2026-11-06. P2/22's cases are built
-except the ones its spec lists as open; none of the three files has run on a stack, and they are outside the
-closed cohort like the rest of this suite. `support/config.ts` holds their helpers.
+except the ones its spec lists as open. P2/23's 14 cases passed on a local all-in-one stack (2026-11-07);
+the editor case waits for p2/41 (`forSlice('p2/41')`), which seeds the view that hosts `kn.theme-tokens`.
+`themes.spec.ts` runs in one worker, in order: its cases share the tenant's `ui.theme.active` and the
+member's own values. They are outside the closed cohort like the rest of this suite. `support/config.ts`
+holds their helpers.
 
 They read the environment above. `UI_NO_LISTVIEWS_TOKEN` is optional: a member without
 `MANAGE_LISTVIEWS`, when `MEMBER_TOKEN` holds it. The fixture collections need the record-access
