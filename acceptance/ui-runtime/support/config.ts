@@ -64,20 +64,20 @@ export async function dropRow(request: APIRequestContext, route: string, token?:
 
 /** The caller's own value of `key` through `/api/me/setting-values`. */
 export async function writeOwnSetting(request: APIRequestContext, key: string, value: unknown, token?: string): Promise<Reply> {
-  const found = await api(request, 'GET', `/api/me/setting-values?filter[key][eq]=${encodeURIComponent(key)}`, undefined, { token });
+  const found = await api(request, 'GET', `/api/me/setting-values?filter[key]=${encodeURIComponent(key)}`, undefined, { token });
   const id = found.status === 200 ? rows(found.body)[0]?.id : undefined;
   return id === undefined
     ? api(request, 'POST', '/api/me/setting-values', jsonapi('setting-values', { key, value }), { token })
     : api(request, 'PATCH', `/api/me/setting-values/${String(id)}`, jsonapi('setting-values', { value }, undefined, String(id)), { token });
 }
 export async function removeOwnSetting(request: APIRequestContext, key: string, token?: string): Promise<void> {
-  const found = await api(request, 'GET', `/api/me/setting-values?filter[key][eq]=${encodeURIComponent(key)}`, undefined, { token });
+  const found = await api(request, 'GET', `/api/me/setting-values?filter[key]=${encodeURIComponent(key)}`, undefined, { token });
   for (const row of found.status === 200 ? rows(found.body) : []) await dropRow(request, `/api/me/setting-values/${String(row.id)}`, token);
 }
 
 /** The tenant's value of `key`, written by the admin token. Returns a restore step for the case's cleanup. */
 export async function writeTenantSetting(request: APIRequestContext, key: string, value: unknown): Promise<() => Promise<void>> {
-  const list = `/api/admin/setting-values?filter[key][eq]=${encodeURIComponent(key)}&filter[scope][eq]=tenant`;
+  const list = `/api/admin/setting-values?filter[key]=${encodeURIComponent(key)}&filter[scope]=tenant`;
   const before = rows((await api(request, 'GET', list)).body)[0];
   const route = (id: unknown) => `/api/admin/setting-values/${String(id)}`;
   if (before === undefined) {

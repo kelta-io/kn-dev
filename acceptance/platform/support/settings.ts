@@ -631,7 +631,8 @@ export const PAGE_SIZE_SCOPES: readonly Scope[] = PROFILE_USER_VALUES ? [...PTN,
 /**
  * Every core definition slice 04 seeds: key, default, allowed scopes, exposure. Keys that later
  * slices seed (`edge.*`, `history.retention.*`, `events.consumer.*`, `ui.map.*`, `quota.*`) are
- * tested with them; `ui.map.*` has its own case here.
+ * tested with them; `ui.map.*` has its own case here. There is no `settings.cache.max-users`: no
+ * cache holds user values (spec p2/23 C3).
  */
 export const SEEDED: readonly SeededSetting[] = [
   { key: 'db.tenant-tx.statement-timeout-ms', value: 30000, scopes: PTN, exposure: 'admin', protected: true },
@@ -652,9 +653,6 @@ export const SEEDED: readonly SeededSetting[] = [
   { key: 'query.page-size.max-internal', value: 1000, scopes: P, exposure: 'platform' },
   { key: 'settings.value-max-bytes', value: 65536, scopes: P, exposure: 'platform' },
   { key: 'settings.cache.max-tenants', value: 10000, scopes: P, exposure: 'platform' },
-  ...(PROFILE_USER_VALUES
-    ? [{ key: 'settings.cache.max-users', value: 100000, scopes: P, exposure: 'platform' as const }]
-    : []),
   { key: 'tenancy.default-tier', value: 'PROFESSIONAL', scopes: P, exposure: 'platform' },
   { key: 'users.locale.default', value: 'en_US', scopes: PN, exposure: 'admin' },
   { key: 'users.timezone.default', value: 'UTC', scopes: PN, exposure: 'admin' },

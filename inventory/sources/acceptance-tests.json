@@ -1193,7 +1193,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/admin-as-views.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 101,
+    "line": 104,
     "suite": "acceptance/ui-runtime",
     "rows": [],
     "tags": [
@@ -1203,7 +1203,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/builder.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 100,
+    "line": 103,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-builder"
@@ -1215,7 +1215,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 93,
+    "line": 96,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-render"
@@ -1227,7 +1227,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 97,
+    "line": 100,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.list-views",
@@ -1241,7 +1241,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/menus.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 95,
+    "line": 98,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.menus",
@@ -1254,7 +1254,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/record-pages.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 99,
+    "line": 102,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.layout-assignments",
@@ -1268,7 +1268,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/routes.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 98,
+    "line": 101,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "shell.routing"
@@ -1280,7 +1280,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 94,
+    "line": 97,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.custom-pages-app",
@@ -1293,7 +1293,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/themes.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 96,
+    "line": 99,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.saved-views-favorites"

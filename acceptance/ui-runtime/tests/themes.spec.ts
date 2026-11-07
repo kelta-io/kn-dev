@@ -1,4 +1,4 @@
-/** Draft P2/23 cases (specs/p2/23-themes-user-settings.md): themes and user settings. None has run. */
+/** P2/23 cases (specs/p2/23-themes-user-settings.md): themes and user settings. */
 import { forSlice } from '../support/slices';
 import { api, expect, signIn, test, type Json } from '../support/runtime';
 import {
@@ -18,6 +18,9 @@ const dark: Record<string, string> = {
   'danger-fg': '#111111', success: '#9bdcaa', warning: '#f2c777', ring: '#9cc3f5',
 };
 const theme = (extra: Json = {}) => ({ name: unique('theme'), displayName: 'Acceptance theme', tokens: { light, dark }, ...extra });
+
+// One worker, in order: the cases share the tenant's `ui.theme.active` and the member's own values.
+test.describe.configure({ mode: 'default' });
 
 test.describe('P2.23 themes', forSlice('p2/23'), () => {
   const owned = new Map<string, Array<() => Promise<void>>>();
@@ -93,9 +96,9 @@ test.describe('P2.23 themes', forSlice('p2/23'), () => {
     await make(request, info.testId, profileTheme);
     later(info.testId, await writeTenantSetting(request, 'ui.theme.active', tenantTheme.name));
     const me = await api(request, 'GET', '/api/me', undefined, { token: memberToken() });
-    const profile = (me.body.data as Json).relationships as Json;
+    const profile = ((me.body.data as Json).relationships as Json).profile as Json;
     const id = await createRow(request, '/api/admin/setting-values', 'setting-values', { key: 'ui.theme.active', scope: 'profile', value: profileTheme.name },
-      { profileId: profile.profileId as Json });
+      { profileId: { data: { type: 'profiles', id: (profile.data as Json).id } } });
     later(info.testId, () => dropRow(request, `/api/admin/setting-values/${id}`));
     expect(included(await manifest(request, memberToken()), 'ui-themes').map(row => attrs(row).name)).toEqual([profileTheme.name]);
     expect(included(await manifest(request), 'ui-themes').map(row => attrs(row).name), 'another profile keeps the tenant theme').toEqual([tenantTheme.name]);
@@ -196,7 +199,8 @@ test.describe('P2.23 theme in the shell', forSlice('p2/23'), () => {
     } finally { await cleanup(); }
   });
 
-  test('the editor saves a theme and activates it', async ({ page, request }) => {
+  // p2/41 seeds the admin view and route that host the kn.theme-tokens block (spec p2/23 → Editor).
+  test('the editor saves a theme and activates it', forSlice('p2/41'), async ({ page, request }) => {
     const body = theme();
     const id = await createRow(request, '/api/ui-themes', 'ui-themes', body);
     const restore = await writeTenantSetting(request, 'ui.theme.active', null);
