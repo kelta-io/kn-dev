@@ -12,9 +12,10 @@
 //! on the [`Decision`], calls [`Edge::on_upstream_response`] when the upstream answers and
 //! [`Edge::failure_reply`] when the transport fails.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -431,6 +432,8 @@ struct Inner {
     revocations: Revocations,
     guest_ledger: Arc<dyn GuestLedger>,
     guest_slots: GuestSlots,
+    /// Tenants whose settings view an anonymous guest request is loading in the background.
+    cold_loads: Arc<Mutex<HashSet<Uuid>>>,
     admission: Arc<RateAdmission>,
 }
 
@@ -449,6 +452,21 @@ fn is_exempt(platform: &Values, client: IpAddr) -> Result<bool, EdgeError> {
         exempt |= cidr.contains(client);
     }
     Ok(exempt)
+}
+
+/// Ends a background view load's claim, however the load ended.
+struct ColdLoad {
+    loads: Arc<Mutex<HashSet<Uuid>>>,
+    tenant: Uuid,
+}
+
+impl Drop for ColdLoad {
+    fn drop(&mut self) {
+        self.loads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.tenant);
+    }
 }
 
 /// A path relative to its surface, as the rate policies match it.
@@ -541,6 +559,7 @@ impl Edge {
                 revocations: Revocations::new(),
                 guest_ledger,
                 guest_slots: GuestSlots::default(),
+                cold_loads: Arc::default(),
                 admission,
                 issuer: options.issuer,
                 public_scheme: options.public_scheme,
@@ -1096,11 +1115,21 @@ impl Edge {
             let version = refusal == UpgradeRefusal::WebSocketVersion;
             return self.refuse(&answer, &EdgeError::UpgradeRequired { version });
         }
+        // An anonymous request on a `guest` route never waits on a cold tenant view (kn-dev spec
+        // p2/18 → Guest budget, step 2): a miss is unknown and loads in the background. A tenant
+        // that would not admit a guest keeps the ordinary load, so its `401` stays a `401`.
+        let anonymous_guest = route.auth == Auth::Guest
+            && !headers.contains_key(AUTHORIZATION)
+            && !cors::is_preflight(&head.method, &headers);
         let values = match &tenant {
             None => platform.clone(),
-            Some((_, doc)) => match self.tenant_values(doc.id).await {
-                Some(values) => values,
-                None => return self.refuse(&answer, &EdgeError::UNAVAILABLE),
+            Some((_, doc)) => match self.cold_guest(route, doc.id, anonymous_guest) {
+                Some(Ok(values)) => values,
+                Some(Err(error)) => return self.refuse(&answer, &error),
+                None => match self.tenant_values(doc.id).await {
+                    Some(values) => values,
+                    None => return self.refuse(&answer, &EdgeError::UNAVAILABLE),
+                },
             },
         };
 
@@ -1499,6 +1528,45 @@ impl Edge {
             RateAnswer::Deny(denial) => Err(EdgeError::RateLimited(denial)),
             RateAnswer::Unavailable => Err(EdgeError::RateLimitUnavailable),
         }
+    }
+
+    /// An anonymous guest request's tenant view from memory: `None` when the ordinary load applies
+    /// (not such a request, or a tenant that would not admit it), the cached values, or on a miss
+    /// the refusal it answers at once while one background load warms the view.
+    fn cold_guest(&self, route: &Route, tenant: Uuid, anonymous_guest: bool) -> Option<Result<Values, EdgeError>> {
+        if !anonymous_guest {
+            return None;
+        }
+        let id = TenantId::from_uuid(tenant).ok()?;
+        if let Some(values) = self.inner.settings.cached_tenant(id) {
+            return Some(Ok(values));
+        }
+        let refusal = match self
+            .inner
+            .tenant_policies
+            .guest_gate(&self.inner.policies, route, tenant)
+        {
+            GuestGate::Refuse => return None,
+            GuestGate::Admit => EdgeError::RateLimitUnavailable,
+            GuestGate::Closed => EdgeError::ServiceUnavailable { retry_after: Some(1) },
+        };
+        let claimed = self
+            .inner
+            .cold_loads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(tenant);
+        if claimed {
+            let edge = self.clone();
+            tokio::spawn(async move {
+                let _loading = ColdLoad {
+                    loads: edge.inner.cold_loads.clone(),
+                    tenant,
+                };
+                edge.tenant_values(tenant).await;
+            });
+        }
+        Some(Err(refusal))
     }
 
     /// The tenant's values; `None` when its settings layer cannot be read (`503`).

@@ -328,6 +328,14 @@ impl EdgeSettings {
         })
     }
 
+    /// `tenant`'s effective values if its view is cached and current; memory only, never a load.
+    pub fn cached_tenant(&self, tenant: TenantId) -> Option<Values> {
+        Some(Values {
+            view: self.settings.cached_tenant(tenant)?,
+            compiled: self.compiled.clone(),
+        })
+    }
+
     /// The parsed platform values of the current registry.
     pub fn parsed(&self) -> Arc<Parsed> {
         let registry = self.settings.registry();

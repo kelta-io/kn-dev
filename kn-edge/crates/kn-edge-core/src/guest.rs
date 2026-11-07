@@ -198,7 +198,10 @@ mod tests {
     use crate::clients::CoreApi as _;
     use crate::pipeline::{Decision, Edge, ForwardPlan, Phase, Reply};
     use crate::tenant_policies::{GuestDoc, GuestGate, TenantPolicyDoc, test_document};
-    use crate::testing::{self, EdgeBuilder};
+    use crate::testing::{self, EdgeBuilder, RateReply};
+    use kn_nats::config::ConfigChange;
+    use kn_nats::testing::config_delivery;
+    use kn_rate::wire::Admission;
 
     const TARGET: &str = "/acme/api/orders";
     const MISSING: &str = "Missing Authorization header";
@@ -223,7 +226,23 @@ mod tests {
     impl Fixture {
         /// `acme` with this `guest` fact, finite budgets unless a test changes them.
         async fn new(enabled: bool) -> Self {
-            let builder = EdgeBuilder::new();
+            Self::with(EdgeBuilder::new(), enabled).await
+        }
+
+        /// Guests open, debiting through spec 18's real admission client over the fake ledger,
+        /// with an installed authority and a context.
+        async fn through_admission() -> Self {
+            let builder = EdgeBuilder::new().guest_through_admission();
+            builder
+                .layers
+                .set_platform_value(kn_rate::policy::AUTHORITY_INSTALLED, json!(true));
+            let fixture = Self::with(builder, true).await;
+            fixture.edge.admission().tick().await;
+            assert!(fixture.edge.admission().has_context());
+            fixture
+        }
+
+        async fn with(builder: EdgeBuilder, enabled: bool) -> Self {
             let member_profile = builder
                 .core
                 .principal(builder.tenant, builder.user)
@@ -252,7 +271,15 @@ mod tests {
                 .core
                 .set_tenant_policy_document(fixture.builder.tenant, doc);
             fixture.edge = fixture.builder.build_loaded().await;
+            fixture.warm().await;
             fixture
+        }
+
+        /// Loads the tenant's settings view, as a member's first request would: an anonymous
+        /// request never waits on a cold one.
+        async fn warm(&self) {
+            let tenant = kn_db::TenantId::from_uuid(self.builder.tenant).unwrap();
+            self.edge.settings().tenant(tenant).await.unwrap();
         }
 
         fn document(&self, generation: u64, enabled: bool) -> TenantPolicyDoc {
@@ -293,6 +320,7 @@ mod tests {
         /// Settings changed: a new edge reads them from the fake.
         async fn rebuilt(mut self) -> Self {
             self.edge = self.builder.build_loaded().await;
+            self.warm().await;
             self
         }
     }
@@ -677,5 +705,384 @@ mod tests {
         let fixture = Fixture::new(true).await;
         let _plan = fixture.plan("GET").await;
         assert_eq!(fixture.edge.api_calls().pending(), 0);
+    }
+
+    fn guest_admits(fixture: &Fixture) -> usize {
+        fixture
+            .builder
+            .core
+            .rate_admits()
+            .iter()
+            .filter(|admission| matches!(admission, Admission::Guest(_)))
+            .count()
+    }
+
+    /// A tenant settings write reaches this edge: its view is dropped, then warmed again.
+    async fn delivered(fixture: &Fixture) {
+        let tenant = kn_db::TenantId::from_uuid(fixture.builder.tenant).unwrap();
+        fixture
+            .edge
+            .settings()
+            .apply(&config_delivery(
+                "setting-values",
+                Some(tenant),
+                Uuid::now_v7(),
+                ConfigChange::Updated,
+            ))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_damaged_budget_on_a_tenant_with_no_guests_stays_401() {
+        for key in [CALLS_PER_DAY, RECORDS_PER_DAY, MAX_CONCURRENT] {
+            let fixture = Fixture::new(false).await;
+            fixture.budget_value(key, json!("many"));
+            let fixture = fixture.rebuilt().await;
+            assert_missing(&fixture.reply().await);
+            assert!(fixture.builder.ledger.debits().is_empty(), "{key}");
+        }
+    }
+
+    #[tokio::test]
+    async fn one_null_budget_closes_even_beside_an_unknown_one() {
+        for (null, unknown) in [(CALLS_PER_DAY, RECORDS_PER_DAY), (RECORDS_PER_DAY, CALLS_PER_DAY)] {
+            let fixture = Fixture::new(true).await;
+            fixture.budget_value(null, Value::Null);
+            fixture.budget_value(unknown, json!("many"));
+            let fixture = fixture.rebuilt().await;
+            assert_missing(&fixture.reply().await);
+            assert!(fixture.builder.ledger.debits().is_empty(), "{null}");
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_guest_max_concurrent_or_burst_is_503() {
+        for (key, value) in [
+            (MAX_CONCURRENT, json!(0)),
+            (MAX_CONCURRENT, json!("4")),
+            (kn_rate::policy::GUEST_BURST_SECONDS, json!(0)),
+            (kn_rate::policy::GUEST_BURST_SECONDS, json!(86_401)),
+        ] {
+            let fixture = Fixture::new(true).await;
+            fixture.budget_value(key, value.clone());
+            let fixture = fixture.rebuilt().await;
+            assert_retry_503(&fixture.reply().await, "RATE_LIMIT_UNAVAILABLE");
+            assert!(fixture.builder.ledger.debits().is_empty(), "{key} = {value}");
+            assert_eq!(fixture.edge.guest_slots().in_flight(fixture.builder.tenant), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_route_deny_spends_nothing() {
+        let fixture = Fixture::new(true).await;
+        let tenant = fixture.builder.tenant;
+        let mut doc = test_document(
+            tenant,
+            2,
+            BTreeMap::from([
+                (fixture.member_profile, BTreeSet::from(["API_ACCESS".to_owned()])),
+                (fixture.guest_profile, BTreeSet::new()),
+            ]),
+        );
+        doc.guest = Some(GuestDoc {
+            enabled: true,
+            profile_id: fixture.guest_profile,
+        });
+        fixture.builder.core.set_tenant_policy_document(tenant, doc);
+        fixture.edge.tenant_policies().reload(tenant).await.unwrap();
+        assert_missing(&fixture.reply().await);
+        assert!(fixture.builder.ledger.debits().is_empty());
+        assert_eq!(fixture.edge.guest_slots().in_flight(tenant), 0);
+    }
+
+    #[tokio::test]
+    async fn budgets_then_grant_and_grant_then_budgets_both_open() {
+        // Budgets first: the grant opens the tenant.
+        let fixture = Fixture::new(false).await;
+        assert_missing(&fixture.reply().await);
+        let tenant = fixture.builder.tenant;
+        fixture
+            .builder
+            .core
+            .set_tenant_policy_document(tenant, fixture.document(2, true));
+        fixture.edge.tenant_policies().reload(tenant).await.unwrap();
+        fixture.plan("GET").await;
+
+        // The grant first: the second budget opens it.
+        let fixture = Fixture::new(true).await;
+        fixture.budget_value(RECORDS_PER_DAY, Value::Null);
+        let fixture = fixture.rebuilt().await;
+        assert_missing(&fixture.reply().await);
+        fixture.budget_value(RECORDS_PER_DAY, json!(10));
+        delivered(&fixture).await;
+        fixture.warm().await;
+        fixture.plan("GET").await;
+    }
+
+    #[tokio::test]
+    async fn clearing_a_budget_closes_guests_at_once() {
+        let fixture = Fixture::new(true).await;
+        fixture.plan("GET").await;
+        fixture.budget_value(CALLS_PER_DAY, Value::Null);
+        delivered(&fixture).await;
+        // The dropped view is unknown: never open, and never a wait for the load.
+        assert_retry_503(&fixture.reply().await, "RATE_LIMIT_UNAVAILABLE");
+        fixture.warm().await;
+        assert_missing(&fixture.reply().await);
+        assert_eq!(fixture.builder.ledger.debits().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn budget_spent_is_429_and_members_are_unaffected() {
+        let fixture = Fixture::new(true).await;
+        fixture.builder.ledger.answer(LedgerAnswer::Spent(Denial {
+            key: kn_rate::wire::LimitingKey::GuestCalls,
+            burst: 5,
+            retry_after_ms: Some(60_000),
+        }));
+        assert_eq!(fixture.reply().await.status, StatusCode::TOO_MANY_REQUESTS);
+        let member = testing::authorized(&fixture.builder, "GET", TARGET, &[]);
+        let Decision::Forward(plan) = fixture.edge.decide(&member, Phase::Ready).await else {
+            panic!("a member is not refused by a guest budget");
+        };
+        assert_eq!(assertion_claims(&plan)["sub"], fixture.builder.user.to_string());
+        assert_eq!(
+            fixture.builder.ledger.debits().len(),
+            1,
+            "a member spends no guest budget"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cold_view_is_503_and_a_guest_never_waits_on_the_load() {
+        let fixture = Fixture::new(true).await;
+        let tenant = fixture.builder.tenant;
+        let loads = fixture.builder.layers.tenant_loads(tenant);
+        fixture.builder.layers.pause_next_tenant();
+        fixture.budget_value(CALLS_PER_DAY, json!(100));
+        delivered(&fixture).await;
+        let started = Instant::now();
+        assert_retry_503(&fixture.reply().await, "RATE_LIMIT_UNAVAILABLE");
+        assert_retry_503(&fixture.reply().await, "RATE_LIMIT_UNAVAILABLE");
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            started.elapsed()
+        );
+        for _ in 0..100 {
+            if fixture.builder.layers.tenant_loads(tenant) > loads {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            fixture.builder.layers.tenant_loads(tenant),
+            loads + 1,
+            "one background load"
+        );
+        assert!(fixture.builder.ledger.debits().is_empty());
+        fixture.builder.layers.release_tenant();
+        // A member joins the background load and is served from it.
+        let member = testing::authorized(&fixture.builder, "GET", TARGET, &[]);
+        assert!(matches!(
+            fixture.edge.decide(&member, Phase::Ready).await,
+            Decision::Forward(_)
+        ));
+        fixture.plan("GET").await;
+        assert_eq!(fixture.builder.layers.tenant_loads(tenant), loads + 1);
+    }
+
+    #[tokio::test]
+    async fn a_cold_view_on_a_tenant_with_no_guests_stays_401() {
+        let fixture = Fixture::new(false).await;
+        fixture.budget_value(CALLS_PER_DAY, json!(100));
+        delivered(&fixture).await;
+        assert_missing(&fixture.reply().await);
+    }
+
+    #[tokio::test]
+    async fn a_disconnect_releases_the_guest_slot() {
+        let fixture = Fixture::new(true).await;
+        fixture.budget_value(MAX_CONCURRENT, json!(1));
+        let fixture = fixture.rebuilt().await;
+        let tenant = fixture.builder.tenant;
+        let plan = fixture.plan("GET").await;
+        // The proxy adapter holds the plan for the whole request; a disconnect drops its context.
+        let request = tokio::spawn(async move {
+            let _held = plan;
+            std::future::pending::<()>().await;
+        });
+        tokio::task::yield_now().await;
+        assert_eq!(fixture.edge.guest_slots().in_flight(tenant), 1);
+        assert_eq!(fixture.reply().await.status, StatusCode::TOO_MANY_REQUESTS);
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        assert_eq!(fixture.edge.guest_slots().in_flight(tenant), 0);
+        fixture.plan("GET").await;
+    }
+
+    #[tokio::test]
+    async fn guest_slot_is_taken_before_admission_and_bounds_core_calls() {
+        let fixture = Fixture::through_admission().await;
+        fixture.budget_value(MAX_CONCURRENT, json!(2));
+        let fixture = fixture.rebuilt().await;
+        fixture.edge.admission().tick().await;
+        let held = [fixture.plan("GET").await, fixture.plan("GET").await];
+        for _ in 0..5 {
+            let answer = fixture.reply().await;
+            assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(answer.headers[RETRY_AFTER], "1");
+        }
+        assert_eq!(guest_admits(&fixture), 2, "a refused slot makes no admission call");
+        drop(held);
+        fixture.plan("GET").await;
+        assert_eq!(guest_admits(&fixture), 3);
+    }
+
+    #[tokio::test]
+    async fn guest_success_has_no_rate_headers() {
+        let fixture = Fixture::through_admission().await;
+        let plan = fixture.plan("GET").await;
+        assert_eq!(guest_admits(&fixture), 1);
+        for header in ["x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset"] {
+            assert!(!plan.response.set.contains_key(header), "{header}");
+        }
+    }
+
+    #[tokio::test]
+    async fn guest_never_spends_the_tenant_key_even_at_zero() {
+        let fixture = Fixture::through_admission().await;
+        fixture.budget_value(kn_rate::policy::API_CALLS_PER_DAY, json!(0));
+        let fixture = fixture.rebuilt().await;
+        fixture.edge.admission().tick().await;
+        fixture.plan("GET").await;
+        fixture.plan("POST").await;
+        let admits = fixture.builder.core.rate_admits();
+        assert_eq!(admits.len(), 2);
+        assert!(admits.iter().all(|admission| matches!(admission, Admission::Guest(_))));
+        assert_eq!(fixture.edge.api_calls().pending(), 0);
+    }
+
+    #[tokio::test]
+    async fn exempt_address_spends_guest_keys() {
+        let fixture = Fixture::through_admission().await;
+        fixture
+            .builder
+            .layers
+            .set_platform_value(kn_rate::policy::EXEMPT_CIDRS, json!(["0.0.0.0/0", "::/0"]));
+        let fixture = fixture.rebuilt().await;
+        fixture.edge.admission().tick().await;
+        fixture.plan("GET").await;
+        assert_eq!(guest_admits(&fixture), 1, "guest keys are never exempt");
+    }
+
+    #[tokio::test]
+    async fn guest_memo_makes_no_core_call_and_clears_on_policy_change() {
+        let fixture = Fixture::through_admission().await;
+        fixture.builder.core.rate_reply(RateReply::Deny {
+            key: kn_rate::wire::LimitingKey::GuestCalls,
+            burst: 4,
+            retry_after_ms: Some(600_000),
+        });
+        for _ in 0..3 {
+            assert_eq!(fixture.reply().await.status, StatusCode::TOO_MANY_REQUESTS);
+        }
+        assert_eq!(guest_admits(&fixture), 1, "the memo answered");
+        // A new guest policy is another revision: the held denial no longer applies.
+        fixture.budget_value(CALLS_PER_DAY, json!(200));
+        delivered(&fixture).await;
+        fixture.warm().await;
+        fixture.plan("GET").await;
+        assert_eq!(guest_admits(&fixture), 2);
+    }
+
+    #[tokio::test]
+    async fn zero_guest_budget_stays_in_the_memo_until_it_clears() {
+        let fixture = Fixture::through_admission().await;
+        fixture.builder.core.rate_reply(RateReply::Deny {
+            key: kn_rate::wire::LimitingKey::GuestRecords,
+            burst: 0,
+            retry_after_ms: None,
+        });
+        for _ in 0..3 {
+            let answer = reply(fixture.decide("POST").await);
+            assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+            assert!(answer.headers.get(RETRY_AFTER).is_none());
+        }
+        assert_eq!(guest_admits(&fixture), 1, "a zero budget never refills");
+        fixture.edge.admission().clear_memo();
+        fixture.plan("POST").await;
+        assert_eq!(guest_admits(&fixture), 2);
+    }
+
+    #[tokio::test]
+    async fn open_tenant_with_no_authority_is_503() {
+        let builder = EdgeBuilder::new().guest_through_admission();
+        let fixture = Fixture::with(builder, true).await;
+        fixture.edge.admission().tick().await;
+        assert_retry_503(&fixture.reply().await, "RATE_LIMIT_UNAVAILABLE");
+        assert_eq!(fixture.builder.core.rate_contexts(), 0);
+        assert!(fixture.builder.core.rate_admits().is_empty());
+        assert_eq!(fixture.edge.guest_slots().in_flight(fixture.builder.tenant), 0);
+    }
+
+    #[tokio::test]
+    async fn stale_null_view_stays_401() {
+        // The view reads `null` while the database may already hold a value: guests stay
+        // closed, never admitted on a guess, and the ledger is not asked.
+        let fixture = Fixture::through_admission().await;
+        fixture.budget_value(CALLS_PER_DAY, Value::Null);
+        let fixture = fixture.rebuilt().await;
+        fixture.edge.admission().tick().await;
+        fixture.budget_value(CALLS_PER_DAY, json!(100));
+        assert_missing(&fixture.reply().await);
+        assert!(fixture.builder.core.rate_admits().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_credential_on_a_guest_route_spends_tenant_keys_only() {
+        let fixture = Fixture::through_admission().await;
+        fixture.budget_value(kn_rate::policy::API_CALLS_PER_DAY, json!(1000));
+        let fixture = fixture.rebuilt().await;
+        fixture.edge.admission().tick().await;
+        let member = testing::authorized(&fixture.builder, "POST", TARGET, &[]);
+        let Decision::Forward(plan) = fixture.edge.decide(&member, Phase::Ready).await else {
+            panic!("not forwarded");
+        };
+        assert_eq!(plan.response.set["x-ratelimit-limit"], "100");
+        let admits = fixture.builder.core.rate_admits();
+        assert_eq!(admits.len(), 1);
+        assert!(matches!(&admits[0], Admission::Postauth(body) if body.user_id == fixture.builder.user));
+    }
+
+    #[tokio::test]
+    async fn pat_ip_applies_on_a_guest_route() {
+        let fixture = Fixture::new(true).await;
+        fixture
+            .builder
+            .layers
+            .set_platform_value(kn_rate::policy::AUTHORITY_INSTALLED, json!(true));
+        fixture
+            .builder
+            .layers
+            .set_platform_value(kn_rate::policy::PAT_LOOKUP_PER_MINUTE, json!(5));
+        let expires = jiff::Timestamp::now() + jiff::Span::new().hours(1);
+        let (token, _, _) = fixture
+            .builder
+            .core
+            .add_pat(fixture.builder.tenant, fixture.builder.user, expires);
+        let fixture = fixture.rebuilt().await;
+        fixture.edge.admission().tick().await;
+        let authorization = format!("Bearer {token}");
+        let head = testing::head("GET", TARGET, &[("authorization", authorization.as_str())]);
+        assert!(matches!(
+            fixture.edge.decide(&head, Phase::Ready).await,
+            Decision::Forward(_)
+        ));
+        let admits = fixture.builder.core.rate_admits();
+        assert_eq!(admits.len(), 1);
+        assert!(matches!(&admits[0], Admission::Preauth(body) if body.pat_lookup));
+        assert!(fixture.builder.ledger.debits().is_empty());
     }
 }

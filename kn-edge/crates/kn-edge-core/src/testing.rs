@@ -31,7 +31,7 @@ use kn_rate::wire::{Admission, Context, ContextCreate, Decision, DecisionKind, L
 use kn_routes::Route;
 use kn_settings::{
     Definition, LayerSource, Layers, PlatformValue, Registry, Scope, Settings, SettingsError, TenantLayer,
-    TenantSnapshot, TenantValue, View,
+    TenantSnapshot, TenantValue, Tier, View,
 };
 use serde_json::{Value, json};
 use tracing::instrument::WithSubscriber as _;
@@ -181,10 +181,19 @@ fn served_definitions() -> Vec<Definition> {
     let per_day: Definition = serde_json::from_value(json!({
         "key": "quota.api-calls-per-day", "label": "calls", "category": "quota",
         "schema": {"type": ["integer", "null"], "minimum": 0}, "default": null,
-        "allowedScopes": ["platform", "tenant"], "exposure": "admin", "owner": "core"
+        "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "owner": "core"
     }))
     .unwrap();
-    settings::definitions().into_iter().chain([login, per_day]).collect()
+    let default_tier: Definition = serde_json::from_value(json!({
+        "key": "tenancy.default-tier", "label": "tier", "category": "tenancy",
+        "schema": {"type": "string"}, "default": "PROFESSIONAL",
+        "allowedScopes": ["platform"], "exposure": "platform", "owner": "core"
+    }))
+    .unwrap();
+    settings::definitions()
+        .into_iter()
+        .chain([login, per_day, default_tier])
+        .collect()
 }
 
 /// kn-core's three guest budget definitions.
@@ -471,11 +480,14 @@ pub enum RateReply {
     Unavailable,
     /// An allow that echoes another sequence.
     WrongEcho,
+    /// Core refuses the call for `reason` (`context`, `fenced`, `recovering`, …).
+    Refused(&'static str),
 }
 
 #[derive(Default)]
 struct RateFake {
     contexts: usize,
+    refuse_contexts: bool,
     admits: Vec<Admission>,
     script: VecDeque<RateReply>,
 }
@@ -797,6 +809,11 @@ impl FakeCore {
         self.rate.lock().unwrap().contexts
     }
 
+    /// Context creation fails (a call error) while `refuse` holds.
+    pub fn fail_rate_contexts(&self, refuse: bool) {
+        self.rate.lock().unwrap().refuse_contexts = refuse;
+    }
+
     /// The next admission answers `reply`; with none scripted it allows.
     pub fn rate_reply(&self, reply: RateReply) {
         self.rate.lock().unwrap().script.push_back(reply);
@@ -809,7 +826,11 @@ impl CoreApi for FakeCore {
         _body: &'a ContextCreate,
         _timeout: Duration,
     ) -> BoxFuture<'a, Result<Context, RateError>> {
-        self.rate.lock().unwrap().contexts += 1;
+        let mut rate = self.rate.lock().unwrap();
+        rate.contexts += 1;
+        if rate.refuse_contexts {
+            return async { Err(RateError::Call(CallError::Unavailable("context create (test)".into()))) }.boxed();
+        }
         async { Ok(Context::new(Uuid::now_v7(), Uuid::now_v7())) }.boxed()
     }
 
@@ -851,6 +872,9 @@ impl CoreApi for FakeCore {
                 return async { Err(RateError::Refused("storage".to_owned())) }.boxed();
             }
             Some(RateReply::WrongEcho) => decision.sequence += 1,
+            Some(RateReply::Refused(reason)) => {
+                return async move { Err(RateError::Refused(reason.to_owned())) }.boxed();
+            }
             None => {}
         }
         async move { Ok(decision) }.boxed()
@@ -1084,12 +1108,18 @@ impl KeySource for FakeKeys {
     }
 }
 
+/// The values a test set on one layer, by key.
+type LayerValues = Vec<(String, Value)>;
+
 /// A settings source of the edge's compiled definitions with values tests set.
 #[derive(Default)]
 pub struct FakeLayers {
     definitions: Mutex<Vec<Definition>>,
     platform: Mutex<Vec<(String, Value)>>,
     tenants: Mutex<HashMap<Uuid, Vec<(String, Value)>>>,
+    tiers: Mutex<Vec<(Tier, LayerValues)>>,
+    tenant_loads: Mutex<HashMap<Uuid, usize>>,
+    tenant_pause: Mutex<Option<Arc<tokio::sync::Notify>>>,
     fail: AtomicBool,
 }
 
@@ -1112,6 +1142,43 @@ impl FakeLayers {
         values.push((key.to_owned(), value));
     }
 
+    /// A tier `code` (created on first use) holds `key = value`.
+    pub fn set_tier_value(&self, code: &str, key: &str, value: Value) {
+        let mut tiers = self.tiers.lock().unwrap();
+        let index = match tiers.iter().position(|(tier, _)| tier.code == code) {
+            Some(index) => index,
+            None => {
+                let tier = Tier {
+                    id: Uuid::now_v7(),
+                    code: code.to_owned(),
+                    label: code.to_owned(),
+                };
+                tiers.push((tier, Vec::new()));
+                tiers.len() - 1
+            }
+        };
+        let values = &mut tiers[index].1;
+        values.retain(|(k, _)| k != key);
+        values.push((key.to_owned(), value));
+    }
+
+    /// The tenant layers served for `tenant` so far.
+    pub fn tenant_loads(&self, tenant: Uuid) -> usize {
+        self.tenant_loads.lock().unwrap().get(&tenant).copied().unwrap_or(0)
+    }
+
+    /// The next tenant layer is held until [`FakeLayers::release_tenant`].
+    pub fn pause_next_tenant(&self) {
+        *self.tenant_pause.lock().unwrap() = Some(Arc::new(tokio::sync::Notify::new()));
+    }
+
+    /// Releases a held tenant layer.
+    pub fn release_tenant(&self) {
+        if let Some(pause) = self.tenant_pause.lock().unwrap().take() {
+            pause.notify_one();
+        }
+    }
+
     pub fn fail(&self, fail: bool) {
         self.fail.store(fail, Ordering::SeqCst);
     }
@@ -1127,12 +1194,13 @@ impl FakeLayers {
 
 impl LayerSource for FakeLayers {
     fn platform(&self) -> BoxFuture<'_, Result<Layers, SettingsError>> {
+        let tiers = self.tiers.lock().unwrap().clone();
         let answer = self.down().map(|()| Layers {
             definitions: served_definitions()
                 .into_iter()
                 .chain(self.definitions.lock().unwrap().iter().cloned())
                 .collect(),
-            tiers: Vec::new(),
+            tiers: tiers.iter().map(|(tier, _)| tier.clone()).collect(),
             values: self
                 .platform
                 .lock()
@@ -1144,6 +1212,14 @@ impl LayerSource for FakeLayers {
                     key: key.clone(),
                     value: value.clone(),
                 })
+                .chain(tiers.iter().flat_map(|(tier, values)| {
+                    values.iter().map(|(key, value)| PlatformValue {
+                        scope: Scope::Tier,
+                        tier_id: Some(tier.id),
+                        key: key.clone(),
+                        value: value.clone(),
+                    })
+                }))
                 .collect(),
             tenant: None,
         });
@@ -1168,7 +1244,15 @@ impl LayerSource for FakeLayers {
                 })
                 .collect(),
         });
-        async move { answer }.boxed()
+        *self.tenant_loads.lock().unwrap().entry(tenant.as_uuid()).or_insert(0) += 1;
+        let pause = self.tenant_pause.lock().unwrap().clone();
+        async move {
+            if let Some(pause) = pause {
+                pause.notified().await;
+            }
+            answer
+        }
+        .boxed()
     }
 }
 

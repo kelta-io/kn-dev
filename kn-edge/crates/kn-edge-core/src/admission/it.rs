@@ -369,3 +369,531 @@ async fn a_short_wait_is_not_held() {
     plan(edge.decide(&head, Phase::Ready).await);
     assert_eq!(builder.core.rate_admits().len(), 2);
 }
+
+fn platform_changed() -> kn_nats::config::ConfigDelivery {
+    kn_nats::testing::config_delivery(
+        "setting-platform-values",
+        None,
+        uuid::Uuid::now_v7(),
+        kn_nats::config::ConfigChange::Updated,
+    )
+}
+
+fn preauths(builder: &EdgeBuilder) -> Vec<kn_rate::wire::Preauth> {
+    builder
+        .core
+        .rate_admits()
+        .into_iter()
+        .filter_map(|admission| match admission {
+            Admission::Preauth(body) => Some(body),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The keys Core recomputes from a preauth body, under the platform policy `builder` serves.
+fn recomputed(edge: &Edge, body: &kn_rate::wire::Preauth) -> Vec<kn_rate::Key> {
+    let platform = edge.settings().platform();
+    let view = platform.view();
+    let raw = |key: &str| view.effective(key).unwrap().value.clone();
+    let [rules, exempt, login, lookups, burst] = kn_rate::policy::IP_KEYS.map(raw);
+    let policy = kn_rate::IpPolicy::read(&rules, &exempt, &login, &lookups, &burst).unwrap();
+    kn_rate::preauth_keys(
+        &policy,
+        &kn_rate::PreauthFacts {
+            method: &body.method,
+            surface: body.surface,
+            path: &body.path,
+            origin_path: &body.origin_path,
+            client: body.client_ip.parse().unwrap(),
+            login_get: body.login_get,
+            pat_lookup: body.pat_lookup,
+        },
+    )
+}
+
+fn from(peer: &str, mut head: crate::pipeline::RequestHead) -> crate::pipeline::RequestHead {
+    head.peer = peer.parse().unwrap();
+    head
+}
+
+fn issuer_head(method: &str, host: &str, target: &str, extra: &[(&str, &str)]) -> crate::pipeline::RequestHead {
+    let mut headers = vec![("host", host)];
+    headers.extend_from_slice(extra);
+    testing::head(method, target, &headers)
+}
+
+#[tokio::test]
+async fn install_on_a_live_deployment_needs_no_edge_restart() {
+    let builder = EdgeBuilder::new();
+    builder
+        .layers
+        .set_tenant_value(builder.tenant, API_CALLS_PER_DAY, json!(1000));
+    let edge = ready(&builder).await;
+    assert_closed(&reply(member(&edge, &builder).await));
+    assert_eq!(builder.core.rate_contexts(), 0);
+    // `kn rate-admission install` writes the setting; its event reaches the running edge.
+    installed(&builder);
+    edge.settings().apply(&platform_changed()).await.unwrap();
+    edge.admission().tick().await;
+    assert!(edge.admission().has_context());
+    plan(member(&edge, &builder).await);
+    assert_eq!(builder.core.rate_admits().len(), 1);
+}
+
+#[tokio::test]
+async fn false_setting_stops_new_contexts_only() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(1000));
+    let edge = ready(&builder).await;
+    assert_eq!(builder.core.rate_contexts(), 1);
+    builder.layers.set_platform_value(AUTHORITY_INSTALLED, json!(false));
+    edge.settings().apply(&platform_changed()).await.unwrap();
+    edge.admission().tick().await;
+    assert!(edge.admission().has_context(), "a live context is kept");
+    plan(member(&edge, &builder).await);
+    // Once the context is lost, `false` creates no other one.
+    builder.core.rate_reply(RateReply::Refused("context"));
+    assert_closed(&reply(member(&edge, &builder).await));
+    for _ in 0..3 {
+        edge.admission().tick().await;
+    }
+    assert!(!edge.admission().has_context());
+    assert_eq!(builder.core.rate_contexts(), 1);
+    let before = builder.core.rate_admits().len();
+    assert_closed(&reply(member(&edge, &builder).await));
+    assert_eq!(builder.core.rate_admits().len(), before, "no context, no call");
+}
+
+#[tokio::test]
+async fn lost_context_recovers_without_restart() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(1000));
+    let edge = ready(&builder).await;
+    builder.core.rate_reply(RateReply::Refused("context"));
+    assert_closed(&reply(member(&edge, &builder).await));
+    assert!(!edge.admission().has_context());
+    edge.admission().tick().await;
+    assert!(edge.admission().has_context());
+    assert_eq!(builder.core.rate_contexts(), 2);
+    plan(member(&edge, &builder).await);
+}
+
+#[tokio::test]
+async fn no_context_is_503_and_never_a_third_call() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(1000));
+    address_rule(&builder);
+    builder.core.fail_rate_contexts(true);
+    let edge = ready(&builder).await;
+    let attempts = builder.core.rate_contexts();
+    assert!(!edge.admission().has_context());
+    for _ in 0..3 {
+        assert_closed(&reply(member(&edge, &builder).await));
+    }
+    assert!(
+        builder.core.rate_admits().is_empty(),
+        "no admission call without a context"
+    );
+    assert_eq!(
+        builder.core.rate_contexts(),
+        attempts,
+        "a request never creates a context itself"
+    );
+}
+
+#[tokio::test]
+async fn exempt_address_keeps_pat_ip_and_drops_generic_ip_in_one_bundle() {
+    let builder = EdgeBuilder::new();
+    let token = pat_budget(&builder);
+    address_rule(&builder);
+    builder.layers.set_platform_value(EXEMPT_CIDRS, json!(["127.0.0.0/8"]));
+    let edge = ready(&builder).await;
+    plan(edge.decide(&with_pat(&token), Phase::Ready).await);
+    let sent = preauths(&builder);
+    assert_eq!(sent.len(), 1, "one bundle");
+    assert!(sent[0].pat_lookup);
+    let kinds: Vec<kn_rate::KeyKind> = recomputed(&edge, &sent[0]).iter().map(|key| key.kind).collect();
+    assert_eq!(kinds, [kn_rate::KeyKind::PatIp]);
+    // The same address with no PAT: every key is exempt, so nothing is sent.
+    let anonymous = testing::head("GET", "/acme/api/users", &[]);
+    reply(edge.decide(&anonymous, Phase::Ready).await);
+    assert_eq!(preauths(&builder).len(), 1);
+}
+
+#[tokio::test]
+async fn ipv4_mapped_v6_cidr_and_untrusted_forwarding_do_not_exempt() {
+    let builder = EdgeBuilder::new();
+    address_rule(&builder);
+    builder
+        .layers
+        .set_platform_value(EXEMPT_CIDRS, json!(["::ffff:198.51.100.0/120"]));
+    let edge = ready(&builder).await;
+    let forged = testing::head("GET", "/acme/api/users", &[("x-forwarded-for", "198.51.100.7")]);
+    // An untrusted peer's forwarding header is not the address.
+    reply(edge.decide(&forged, Phase::Ready).await);
+    // The mapped network is IPv4's only: an IPv6 peer is not in it.
+    reply(
+        edge.decide(&from("[2001:db8::7]:40000", forged.clone()), Phase::Ready)
+            .await,
+    );
+    let sent = preauths(&builder);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].client_ip, "127.0.0.1");
+    assert_eq!(sent[1].client_ip, "2001:db8::7");
+    // Through a trusted proxy the forwarded address is the client's, and the mapped CIDR holds it.
+    builder
+        .layers
+        .set_platform_value(crate::settings::TRUSTED_PROXIES, json!(["127.0.0.0/8"]));
+    edge.settings().apply(&platform_changed()).await.unwrap();
+    reply(edge.decide(&forged, Phase::Ready).await);
+    assert_eq!(preauths(&builder).len(), 2, "exempt: nothing sent");
+}
+
+#[tokio::test]
+async fn encoded_paths_and_trusted_proxy_chain() {
+    let builder = EdgeBuilder::new();
+    address_rule(&builder);
+    builder
+        .layers
+        .set_platform_value(crate::settings::TRUSTED_PROXIES, json!(["127.0.0.0/8", "10.0.0.0/8"]));
+    let edge = ready(&builder).await;
+    // An encoded unreserved character is refused by path hygiene before any budget.
+    let encoded = testing::head("GET", "/acme/%61pi/users", &[]);
+    assert_eq!(
+        reply(edge.decide(&encoded, Phase::Ready).await).status,
+        StatusCode::BAD_REQUEST
+    );
+    // An encoded slash is one segment: it neither matches the rule nor routes to the API.
+    let slash = testing::head("GET", "/acme/api%2Fusers", &[]);
+    assert_eq!(plan(edge.decide(&slash, Phase::Ready).await).route_id, "shell.pages");
+    assert!(preauths(&builder).is_empty());
+    // The query is not part of the path; the address is the first untrusted hop from the right.
+    let chained = testing::head(
+        "GET",
+        "/acme/api/users?page=2",
+        &[("x-forwarded-for", "192.0.2.1, 203.0.113.5, 10.1.1.1")],
+    );
+    reply(edge.decide(&chained, Phase::Ready).await);
+    let sent = preauths(&builder);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].path, "/api/users");
+    assert_eq!(sent[0].origin_path, "/acme/api/users");
+    assert_eq!(sent[0].client_ip, "203.0.113.5");
+}
+
+#[tokio::test]
+async fn preauth_runs_before_learn_and_preflight_skips_it() {
+    let builder = EdgeBuilder::new();
+    address_rule(&builder);
+    let edge = ready(&builder).await;
+    builder.core.rate_reply(RateReply::Deny {
+        key: LimitingKey::GenericIp,
+        burst: 10,
+        retry_after_ms: Some(50),
+    });
+    let lookups = builder.core.tenant_calls();
+    let unknown = testing::head("GET", "/nobody/api/users", &[]);
+    assert_eq!(
+        reply(edge.decide(&unknown, Phase::Ready).await).status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        builder.core.tenant_calls(),
+        lookups,
+        "no by-slug lookup before the budget"
+    );
+    let preflight = testing::head(
+        "OPTIONS",
+        "/acme/api/users",
+        &[
+            ("origin", "https://app.example"),
+            ("access-control-request-method", "GET"),
+        ],
+    );
+    edge.decide(&preflight, Phase::Ready).await;
+    assert_eq!(preauths(&builder).len(), 1, "a local preflight spends nothing");
+}
+
+#[tokio::test]
+async fn concurrent_cold_requests_spend_once() {
+    let builder = EdgeBuilder::new();
+    let token = pat_budget(&builder);
+    let edge = ready(&builder).await;
+    let (observed, release) = builder.core.pause_next_principal();
+    let spawn = |edge: &Edge| {
+        let edge = edge.clone();
+        let head = with_pat(&token);
+        tokio::spawn(async move { edge.decide(&head, Phase::Ready).await })
+    };
+    let first = spawn(&edge);
+    observed.notified().await;
+    let second = spawn(&edge);
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    release.notify_one();
+    plan(first.await.unwrap());
+    plan(second.await.unwrap());
+    let sent = preauths(&builder);
+    assert_eq!(sent.iter().filter(|body| body.pat_lookup).count(), 1);
+    assert_eq!(sent.len(), 1, "the joiner adds no key, so it sends nothing");
+    assert_eq!(builder.core.pat_calls(), 1);
+}
+
+#[tokio::test]
+async fn pat_and_login_keys_never_share_a_bundle() {
+    let builder = EdgeBuilder::new();
+    let token = pat_budget(&builder);
+    builder
+        .layers
+        .set_platform_value(kn_rate::policy::LOGIN_PAGE_PER_MINUTE, json!(60));
+    let edge = ready(&builder).await;
+    let authorization = format!("Bearer {token}");
+    let login = issuer_head(
+        "GET",
+        "auth.example.test",
+        "/acme/login",
+        &[("authorization", authorization.as_str())],
+    );
+    edge.decide(&login, Phase::Ready).await;
+    plan(edge.decide(&with_pat(&token), Phase::Ready).await);
+    let sent = preauths(&builder);
+    assert_eq!(sent.len(), 2);
+    assert!(sent[0].login_get && !sent[0].pat_lookup, "the sign-in page is public");
+    assert!(sent[1].pat_lookup && !sent[1].login_get);
+    for body in &sent {
+        assert_eq!(recomputed(&edge, body).len(), 1, "{body:?}");
+    }
+}
+
+#[tokio::test]
+async fn post_only_issuer_rule_counts_attempts_not_pages() {
+    let builder = EdgeBuilder::new();
+    installed(&builder);
+    builder.layers.set_platform_value(
+        IP_PATH_BUDGETS,
+        json!([{"surface": "issuer", "pathPrefix": "/login", "methods": ["POST"],
+            "requestsPerMinute": 10, "burst": 5}]),
+    );
+    let edge = ready(&builder).await;
+    for method in ["GET", "HEAD"] {
+        edge.decide(
+            &issuer_head(method, "auth.example.test", "/acme/login", &[]),
+            Phase::Ready,
+        )
+        .await;
+    }
+    assert!(preauths(&builder).is_empty(), "a page load is not an attempt");
+    edge.decide(
+        &issuer_head("POST", "auth.example.test", "/acme/login", &[]),
+        Phase::Ready,
+    )
+    .await;
+    let sent = preauths(&builder);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].surface, kn_rate::Surface::Issuer);
+    assert_eq!(sent[0].path, "/login");
+    assert!(!sent[0].login_get);
+}
+
+#[tokio::test]
+async fn issuer_host_and_path_share_one_normalized_login_budget() {
+    let mut bodies = Vec::new();
+    for (base, host, prefix) in [
+        ("https://auth.example.test", "auth.example.test", ""),
+        ("https://app.example.test/auth", "app.example.test", "/auth"),
+    ] {
+        let builder = EdgeBuilder::new().issuer(base);
+        builder.core.add_tenant("beta", "ACTIVE");
+        installed(&builder);
+        builder
+            .layers
+            .set_platform_value(kn_rate::policy::LOGIN_PAGE_PER_MINUTE, json!(60));
+        let edge = ready(&builder).await;
+        for (method, target) in [
+            ("GET", format!("{prefix}/acme/login")),
+            ("HEAD", format!("{prefix}/acme/login")),
+            ("GET", format!("{prefix}/beta/login")),
+            ("GET", format!("{prefix}/acme/login?next=%2Fhome")),
+            ("GET", format!("{prefix}/acme/login/other")),
+            ("POST", format!("{prefix}/acme/login")),
+        ] {
+            edge.decide(&issuer_head(method, host, &target, &[]), Phase::Ready)
+                .await;
+        }
+        let sent = preauths(&builder);
+        assert_eq!(
+            sent.iter().map(|body| body.login_get).collect::<Vec<_>>(),
+            [true, true, true, true],
+            "{base}: only GET and HEAD of the page; a longer path or a POST adds no key"
+        );
+        bodies.extend(sent.iter().map(|body| recomputed(&edge, body)));
+    }
+    let first = &bodies[0];
+    assert_eq!(first.len(), 1);
+    assert!(
+        bodies.iter().all(|keys| keys == first),
+        "one key across tenants and issuer forms"
+    );
+}
+
+#[tokio::test]
+async fn a_method_miss_falls_through_to_a_shorter_prefix() {
+    let builder = EdgeBuilder::new();
+    installed(&builder);
+    builder.layers.set_platform_value(
+        IP_PATH_BUDGETS,
+        json!([{"surface": "app", "pathPrefix": "/api/users", "methods": ["POST"],
+            "requestsPerMinute": 6, "burst": 3}]),
+    );
+    let edge = ready(&builder).await;
+    let get = testing::head("GET", "/acme/api/users", &[]);
+    reply(edge.decide(&get, Phase::Ready).await);
+    assert!(preauths(&builder).is_empty(), "the only rule's methods exclude GET");
+    builder.layers.set_platform_value(
+        IP_PATH_BUDGETS,
+        json!([
+            {"surface": "app", "pathPrefix": "/api/users", "methods": ["POST"],
+                "requestsPerMinute": 6, "burst": 3},
+            {"surface": "app", "pathPrefix": "/api", "requestsPerMinute": 60, "burst": 10},
+        ]),
+    );
+    edge.settings().apply(&platform_changed()).await.unwrap();
+    reply(edge.decide(&get, Phase::Ready).await);
+    reply(
+        edge.decide(&testing::head("POST", "/acme/api/users", &[]), Phase::Ready)
+            .await,
+    );
+    let sent = preauths(&builder);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        recomputed(&edge, &sent[0])[0].rate.burst,
+        10,
+        "GET falls through to /api"
+    );
+    assert_eq!(
+        recomputed(&edge, &sent[1])[0].rate.burst,
+        3,
+        "POST takes the longer prefix"
+    );
+}
+
+#[tokio::test]
+async fn only_forwarded_api_work_counts_once_even_upstream_error() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(1000));
+    let edge = ready(&builder).await;
+    builder.core.rate_reply(RateReply::Deny {
+        key: LimitingKey::Tenant,
+        burst: 5,
+        retry_after_ms: Some(50),
+    });
+    reply(member(&edge, &builder).await);
+    builder.core.rate_reply(RateReply::WrongEcho);
+    assert_closed(&reply(member(&edge, &builder).await));
+    assert_eq!(edge.api_calls().pending(), 0, "refused and burned work is not usage");
+    let forwarded = plan(member(&edge, &builder).await);
+    assert_eq!(edge.api_calls().pending(), 1);
+    // The count is taken once, at the decision: whatever the upstream answers, or a client that
+    // leaves, adds nothing and takes nothing back.
+    let mut upstream = http::HeaderMap::new();
+    forwarded.response.apply(&mut upstream);
+    drop(forwarded);
+    assert_eq!(edge.api_calls().pending(), 1);
+}
+
+#[tokio::test]
+async fn rate_headers_override_upstream_and_remain_cors_exposed() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(1000));
+    builder
+        .layers
+        .set_platform_value(crate::settings::CORS_ORIGINS, json!(["https://spa.example.test"]));
+    let edge = ready(&builder).await;
+    let head = testing::authorized(
+        &builder,
+        "GET",
+        "/acme/api/users",
+        &[("origin", "https://spa.example.test")],
+    );
+    let forwarded = plan(edge.decide(&head, Phase::Ready).await);
+    let mut upstream = http::HeaderMap::new();
+    upstream.insert("x-ratelimit-limit", http::HeaderValue::from_static("999999"));
+    upstream.insert("x-ratelimit-remaining", http::HeaderValue::from_static("999999"));
+    forwarded.response.apply(&mut upstream);
+    assert_eq!(upstream.get_all("x-ratelimit-limit").iter().count(), 1);
+    assert_eq!(upstream["x-ratelimit-limit"], "100");
+    assert_eq!(upstream["x-ratelimit-remaining"], "99");
+    let exposed = upstream["access-control-expose-headers"]
+        .to_str()
+        .unwrap()
+        .to_ascii_lowercase();
+    for header in [
+        "x-ratelimit-limit",
+        "x-ratelimit-remaining",
+        "x-ratelimit-reset",
+        "retry-after",
+    ] {
+        assert!(exposed.contains(header), "{exposed}");
+    }
+}
+
+#[tokio::test]
+async fn quota_result_never_reopens_authz14() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(1000));
+    let edge = ready(&builder).await;
+    edge.policies().invalidate();
+    let refused = reply(member(&edge, &builder).await);
+    assert!(refused.status.is_client_error() || refused.status.is_server_error());
+    assert!(
+        !builder
+            .core
+            .rate_admits()
+            .iter()
+            .any(|admission| matches!(admission, Admission::Postauth(_))),
+        "the closed guard answers before the budget is asked"
+    );
+}
+
+#[tokio::test]
+async fn stale_null_ends_within_the_reload_bound() {
+    let builder = EdgeBuilder::new();
+    installed(&builder);
+    let edge = ready(&builder).await;
+    plan(member(&edge, &builder).await);
+    // A limit written while its event was lost: the view still reads `null` and admits nothing.
+    builder
+        .layers
+        .set_tenant_value(builder.tenant, API_CALLS_PER_DAY, json!(1000));
+    plan(member(&edge, &builder).await);
+    assert!(builder.core.rate_admits().is_empty());
+    // The next `reloaded` delivery (reconnect or backstop) ends it.
+    edge.settings()
+        .apply(&kn_nats::testing::reloaded_delivery())
+        .await
+        .unwrap();
+    plan(member(&edge, &builder).await);
+    assert_eq!(builder.core.rate_admits().len(), 1);
+}
+
+#[tokio::test]
+async fn edge_and_core_resolve_one_effective_limit() {
+    // Core's half is kn-core `admission::it::edge_and_core_resolve_one_effective_limit`: the same
+    // chain, a blank edition taking `tenancy.default-tier`'s tier value over a platform `null`.
+    let builder = EdgeBuilder::new();
+    installed(&builder);
+    builder.layers.set_platform_value(API_CALLS_PER_DAY, Value::Null);
+    builder
+        .layers
+        .set_tier_value("PROFESSIONAL", API_CALLS_PER_DAY, json!(86_400));
+    let edge = ready(&builder).await;
+    plan(member(&edge, &builder).await);
+    let admits = builder.core.rate_admits();
+    assert_eq!(admits.len(), 1, "the default tier's value is finite here too");
+    let expected = kn_rate::TenantPolicy::read(builder.tenant, &json!(86_400), &Value::Null, &json!(10))
+        .unwrap()
+        .revision();
+    assert_eq!(admits[0].policy_revision(), expected);
+}
