@@ -1,7 +1,7 @@
 // The admin settings read and the tenant override writes, shared by `kn.settings` and `kn.quotas`
-// (spec p2/19 R9, R10): `GET /api/admin/settings?include=values` gives each setting's effective
-// value, its source and the stored values behind it; an override is this tenant's own value,
-// created, changed or removed through `/api/admin/setting-values`.
+// (spec p2/19 R9, R10): `GET /api/admin/settings` gives each setting's effective value and its
+// source; `GET /api/admin/setting-values?filter[scope]=tenant` gives this tenant's own values. An
+// override is one of those, created, changed or removed through `/api/admin/setting-values`.
 import { type ApiClient, createSettingValue, deleteSettingValue, updateSettingValue } from '@kn/sdk';
 
 export interface Setting {
@@ -33,17 +33,20 @@ export interface SettingsRead {
 }
 
 export async function readSettings(api: ApiClient, signal: AbortSignal): Promise<SettingsRead> {
-  const reply = await api.get<{ readonly data: readonly Setting[]; readonly included?: readonly StoredValue[] }>(
-    '/api/admin/settings',
-    { signal, query: { include: 'values' } },
-  );
+  const [settings, values] = await Promise.all([
+    api.get<{ readonly data: readonly Setting[] }>('/api/admin/settings', { signal }),
+    api.get<{ readonly data: readonly StoredValue[] }>('/api/admin/setting-values', {
+      signal,
+      query: { 'filter[scope]': 'tenant' },
+    }),
+  ]);
   const overrides = new Map<string, StoredValue>();
-  for (const value of reply.data.included ?? []) {
+  for (const value of values.data.data) {
     if (value.attributes?.scope === 'tenant') {
       overrides.set(value.attributes.key, value);
     }
   }
-  return { settings: reply.data.data, overrides };
+  return { settings: settings.data.data, overrides };
 }
 
 /** Stores `value` as this tenant's override of `key`: a new value, or a change to its own. */
