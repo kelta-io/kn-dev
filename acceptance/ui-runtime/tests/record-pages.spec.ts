@@ -1,7 +1,7 @@
 /** Draft P2/34: a record page is a view, and slot assignments place it. No mocked replies. */
 import { forSlice } from '../support/slices';
 import { api, attributes, definition, expect, required, resource, signIn, test, type Json } from '../support/runtime';
-import { Owned, errorOf, expectFieldError, expectNoReload, key, makeRecord, makeSlot, makeView, manifest, markDocument, rowsOf, shellPath, update, write } from '../support/routing';
+import { Owned, expectFieldError, expectViewDiagnostic, expectNoReload, key, makeRecord, makeSlot, makeView, manifest, markDocument, rowsOf, shellPath, update, write } from '../support/routing';
 
 const node = (id: string, type: string, props: Json = {}, slots: Json = {}): Json =>
   ({ kind: 'component', id, type, componentVersion: '1.0.0', props, slots, events: {} });
@@ -10,7 +10,7 @@ const recordPage = (collection: string, heading = 'Arranged'): Json => definitio
   { body: [node('main', 'kn.record-section', { title: heading, columns: 2 }, { children: [node('subject', 'kn.record-field', { field: 'subject', label: 'What' })] })] })]);
 const formPage = (collection: string, fields = ['subject']): Json => definition([node('form', 'kn.record-form',
   { collection, id: { $route: 'id' } },
-  { sections: [node('main', 'kn.record-section', { title: 'Fill in' }, { children: fields.map(field => node(`f-${field}`, 'kn.field-control', { field })) })] })]);
+  { sections: [node('main', 'kn.record-section', { title: 'Fill in' }, { children: fields.map(field => node(`f-${field}`, 'kn.record-control', { field })) })] })]);
 const viewOf = (ref: string) => ({ kind: 'view', ref });
 const action = (label: string) => ({ kind: 'component', ref: 'kn.action-button', params: { label, route: 'core.app' } });
 const recordUrl = (collection: string, id: string) => shellPath(`/app/o/${collection}/${id}`);
@@ -33,16 +33,17 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     const view = await makeView(request, owned, recordPage(collection));
     const other = await makeView(request, owned, recordPage('users'));
     const row = (values: Json) => ({ name: key(), active: true, ...values });
-    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.page', collection, target: viewOf(other.name) })), 'slot_view_mismatch', 'target');
-    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'shell.header', collection, target: action('Go') })), 'slot_scope', 'collection');
-    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.tab', target: viewOf(view.name), title: 'Tab' })), 'slot_scope', 'collection');
-    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'list.toolbar', collection, target: { kind: 'component', ref: 'core.setup-hub' } })), 'slot_setup_code', 'target');
+    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.page', collection, target: viewOf(other.name) })), 'slotViewMismatch', 'target');
+    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'shell.header', collection, target: action('Go') })), 'slotScope', 'collection');
+    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.tab', target: viewOf(view.name), title: 'Tab' })), 'slotScope', 'collection');
+    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'list.toolbar', collection, target: { kind: 'component', ref: 'core.setup-hub' } })), 'slotScope', 'target');
+    const setup = await makeView(request, owned, recordPage(collection), { area: 'setup' });
+    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.page', collection, target: viewOf(setup.name) })), 'slotSetupCode', 'target');
     await makeSlot(request, owned, { slot: 'detail.page', collection, target: viewOf(view.name) });
-    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.page', collection, target: viewOf(view.name) })), 'slot_duplicate', 'slot');
+    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.page', collection, target: viewOf(view.name) })), 'slotDuplicate', 'slot');
     const twice = await write(request, 'ui-views', { name: key(), displayName: 'Twice', active: true, published: true, definition: definition([node('page', 'kn.record-detail',
       { collection, id: { $route: 'id' } }, { body: [node('a', 'kn.record-field', { field: 'subject' }), node('b', 'kn.record-field', { field: 'subject' })] })]) });
-    expect(twice.status).toBe(400);
-    expect(errorOf(twice, 'VIEW_FIELD_DUPLICATE')).toBeDefined();
+    expectViewDiagnostic(twice, 'VIEW_FIELD_DUPLICATE');
   });
 
   test('an assigned view arranges the record page', async ({ page, request }) => {
@@ -72,8 +73,7 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
   test('an assigned form saves and refuses a missing required field', async ({ page, request }) => {
     const { collection, record } = await makeRecord(request, owned);
     const refused = await write(request, 'ui-views', { name: key(), displayName: 'No fields', active: true, published: true, definition: formPage(collection, []) });
-    expect(refused.status).toBe(400);
-    expect(errorOf(refused, 'VIEW_FORM_REQUIRED_FIELD_MISSING')).toBeDefined();
+    expectViewDiagnostic(refused, 'VIEW_FORM_REQUIRED_FIELD_MISSING');
     const view = await makeView(request, owned, formPage(collection));
     await makeSlot(request, owned, { slot: 'form.page', collection, target: viewOf(view.name) });
     await signIn(page);
@@ -176,7 +176,7 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     expect(urls.filter(url => url.includes('/ui/setup/'))).toEqual([]);
   });
 
-  test('an open page follows an assignment change', async ({ page, request }) => {
+  test('an open page follows an assignment change', forSlice('p2/33'), async ({ page, request }) => {
     const { collection, record } = await makeRecord(request, owned);
     const view = await makeView(request, owned, recordPage(collection));
     await signIn(page);

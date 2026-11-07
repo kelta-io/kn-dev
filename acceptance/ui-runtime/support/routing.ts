@@ -67,6 +67,10 @@ export function expectFieldError(reply: Reply, code: string, attribute: string):
   expect(reply.status, code).toBe(400);
   expect(errorOf(reply, code), code).toMatchObject({ source: { pointer: `/data/attributes/${attribute}` } });
 }
+export function expectViewDiagnostic(reply: Reply, diagnostic: string): void {
+  expect(reply.status, diagnostic).toBe(422);
+  expect(errorOf(reply, 'VIEW_INVALID'), diagnostic).toMatchObject({ meta: { diagnostic } });
+}
 
 /** A marker that a document reload would lose; proves a change arrived in place. */
 export async function markDocument(page: Page): Promise<void> {
