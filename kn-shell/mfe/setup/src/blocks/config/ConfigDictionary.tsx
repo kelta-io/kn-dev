@@ -2,6 +2,8 @@
 // then an item, and see what it depends on and what depends on it, direct and transitive, from
 // the config graph (`/api/admin/config/types/{type}/items/{key}/dependencies|dependants`). Items
 // are named by natural key; a missing reference is shown, and deletion impact stays the server's.
+// Each type links to its generated editor (R12) through the view's `editorRoute`.
+import { RouteLink } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
 import {
@@ -106,9 +108,10 @@ function Impact({
   );
 }
 
-export function ConfigDictionary(_: ViewComponentProps): ReactNode {
+export function ConfigDictionary({ props }: ViewComponentProps): ReactNode {
   const t = useT();
   const api = useApi();
+  const editorRoute = typeof props.editorRoute === 'string' && props.editorRoute !== '' ? props.editorRoute : null;
   const [type, setType] = useState('');
   const [itemKey, setItemKey] = useState('');
   const types = useQuery({
@@ -148,7 +151,13 @@ export function ConfigDictionary(_: ViewComponentProps): ReactNode {
             {types.data.map((row) => (
               <TableRow key={row.id} data-testid="config-type-row" data-type={row.attributes.name}>
                 <TableCell>
-                  {row.attributes.displayName ?? row.attributes.name}
+                  {editorRoute === null ? (
+                    (row.attributes.displayName ?? row.attributes.name)
+                  ) : (
+                    <RouteLink route={editorRoute} params={{ collection: row.attributes.name }}>
+                      {row.attributes.displayName ?? row.attributes.name}
+                    </RouteLink>
+                  )}
                   <span className="ml-2 text-xs text-muted-fg">{row.attributes.name}</span>
                 </TableCell>
                 <TableCell>{row.attributes.naturalKey?.join(', ') ?? ''}</TableCell>

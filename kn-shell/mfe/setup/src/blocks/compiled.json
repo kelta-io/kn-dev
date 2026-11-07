@@ -71,7 +71,11 @@
     "key": "kn.config-dictionary",
     "props": {
       "additionalProperties": false,
-      "properties": {},
+      "properties": {
+        "editorRoute": {
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "slots": [],

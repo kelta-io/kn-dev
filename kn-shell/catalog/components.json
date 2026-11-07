@@ -1418,7 +1418,20 @@
       ],
       "propsSchema": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "editorRoute": {
+            "description": "Each type links here, with the type as the route's `collection` parameter.",
+            "title": "Editor route",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
         "type": "object"
       },
       "slots": [],

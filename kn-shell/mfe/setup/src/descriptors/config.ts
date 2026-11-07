@@ -97,7 +97,19 @@ export const configDictionaryDescriptor: ComponentDescriptor = {
   icon: 'book',
   displayName: 'Data dictionary',
   description: 'The config types, and what each item depends on and what depends on it.',
-  propsSchema: { type: 'object', properties: {}, additionalProperties: false },
+  propsSchema: {
+    type: 'object',
+    properties: {
+      editorRoute: {
+        type: 'string',
+        title: 'Editor route',
+        description: "Each type links here, with the type as the route's `collection` parameter.",
+        'x-kn-ref': routeRef,
+        'x-kn-order': 0,
+      },
+    },
+    additionalProperties: false,
+  },
   a11y: TABLE_A11Y,
 };
 
