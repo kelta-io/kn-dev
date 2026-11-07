@@ -952,6 +952,7 @@ pub(crate) mod tests {
                 edition: None,
                 values: vec![TenantValue {
                     scope: Scope::Tenant,
+                    profile_id: None,
                     key: SESSION_MAX_AGE.into(),
                     value: json!(28_800),
                 }],

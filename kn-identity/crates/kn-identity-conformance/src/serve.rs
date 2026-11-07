@@ -94,6 +94,16 @@ pub fn main(args: &ServeArgs) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    // Core's field-key ring (spec p2/21), as kn-core's own binary builds it.
+    let field_keys = match kn_core::config::field_keys_from_env(bootstrap.encryption_key.expose()) {
+        Ok(keys) => Arc::new(keys),
+        Err(errors) => {
+            for line in errors.to_string().lines() {
+                eprintln!("config error: {line}");
+            }
+            return ExitCode::from(EXIT_CONFIG);
+        }
+    };
     let port = args.edge_port;
     kn_service::serve(BUILD, &bootstrap, move |bootstrap| {
         // Inside the runtime: bind and spawn the edge before the services start.
@@ -104,6 +114,7 @@ pub fn main(args: &ServeArgs) -> ExitCode {
             kn_core::service(
                 bootstrap,
                 kn_core::tenancy::CoreSegments::new(Some(identity.issuer.path())),
+                Arc::clone(&field_keys),
                 BUILD.name,
                 MIGRATE_COMMAND,
             )?,
