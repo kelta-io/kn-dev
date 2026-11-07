@@ -293,6 +293,26 @@ where
             enveloped(crate::ui_messages::catalog),
         )
         .get_api(
+            "/{slug}/api/ui/safe/manifest",
+            &crate::safe_mode::NONE,
+            enveloped(crate::safe_mode::manifest),
+        )
+        .get_api(
+            "/{slug}/api/ui/safe/views/{name}",
+            &crate::safe_mode::NONE,
+            enveloped(crate::safe_mode::view),
+        )
+        .get_api(
+            "/{slug}/api/ui/safe/messages",
+            &crate::safe_mode::NONE,
+            enveloped(crate::safe_mode::catalog),
+        )
+        .post_api(
+            "/{slug}/api/ui/safe/entries",
+            &crate::safe_mode::NONE,
+            enveloped(crate::safe_mode::enter),
+        )
+        .get_api(
             "/{slug}/api/ui-views/{name}/render",
             &crate::views::NONE,
             enveloped(crate::views::render),
@@ -359,6 +379,21 @@ where
             "/{slug}/api/admin/config/types/{type}/items/{key}/dependencies",
             &config_api::IMPACT,
             enveloped(config_api::dependencies),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types/{type}/items/{key}/packaged",
+            &config_api::NONE,
+            enveloped(config_api::packaged),
+        )
+        .post_api(
+            "/{slug}/api/admin/config/item-resets",
+            &crate::config_reset::NONE,
+            enveloped(crate::config_reset::reset_tenant),
+        )
+        .post_api(
+            "/{slug}/api/admin/tenants/{id}/config/item-resets",
+            &crate::config_reset::NONE,
+            enveloped(crate::config_reset::reset_other),
         )
         .get_api(
             "/{slug}/api/admin/config/graph",
@@ -698,7 +733,7 @@ async fn manifest(
         components: &component_rows,
         readable: &|name| readable.contains(name),
     };
-    let mut body = ui_manifest::document(
+    let body = ui_manifest::document(
         &slug,
         caller.principal.user_id,
         &route_rows,
@@ -709,7 +744,18 @@ async fn manifest(
         held,
     )
     .map_err(|e| ApiError::internal(&e))?;
-    ui_manifest::with_messages_version(&mut body, &core_metadata::ui_messages::version(&messages));
+    // Spec p2/41: the hash of the caller's message catalog, and R23: whether the shell may offer the
+    // "Open safe mode" link. Both are stamped with the document.
+    let mut extra = Map::new();
+    extra.insert(
+        "messagesVersion".into(),
+        Value::String(core_metadata::ui_messages::version(&messages)),
+    );
+    extra.insert(
+        "safeModeAvailable".into(),
+        Value::Bool(crate::safe_mode::eligible(&caller)),
+    );
+    let body = ui_manifest::with_attributes(body, extra);
     let mut response = document(StatusCode::OK, body);
     response
         .headers_mut()

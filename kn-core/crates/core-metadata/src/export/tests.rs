@@ -47,6 +47,7 @@ fn snapshot(items: &[(&str, bool)], edges: Vec<Edge>) -> Snapshot {
                 provenance: "tenant".to_owned(),
                 ownership: None,
                 modified: false,
+                package_update: false,
                 personal: false,
                 in_tree: *in_tree,
                 found: Vec::new(),

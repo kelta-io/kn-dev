@@ -36,6 +36,10 @@ GET /{slug}/api/me
 GET /{slug}/api/me/permissions
 GET /{slug}/api/ui/manifest
 GET /{slug}/api/ui/messages
+GET /{slug}/api/ui/safe/manifest
+GET /{slug}/api/ui/safe/views/{name}
+GET /{slug}/api/ui/safe/messages
+POST /{slug}/api/ui/safe/entries
 GET /{slug}/api/ui-views/{name}/render
 POST /{slug}/api/ui-view-validations
 GET /{slug}/api/admin/tenants
@@ -56,6 +60,9 @@ GET /{slug}/api/admin/config/types/{type}
 GET /{slug}/api/admin/config/types/{type}/items
 GET /{slug}/api/admin/config/types/{type}/items/{key}/dependants
 GET /{slug}/api/admin/config/types/{type}/items/{key}/dependencies
+GET /{slug}/api/admin/config/types/{type}/items/{key}/packaged
+POST /{slug}/api/admin/config/item-resets
+POST /{slug}/api/admin/tenants/{id}/config/item-resets
 GET /{slug}/api/admin/config/graph
 GET /{slug}/api/admin/config/audit
 POST /{slug}/api/admin/config/exports

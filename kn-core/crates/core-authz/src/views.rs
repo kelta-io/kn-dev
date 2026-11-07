@@ -64,7 +64,7 @@ pub const VIEW_VALIDATIONS: &str = "view-validations";
 const MANAGE_TENANTS: &str = "MANAGE_TENANTS";
 const AUTHOR: &str = "CUSTOMIZE_APPLICATION";
 /// Budget of one admission, from before the pool checkout to the commit.
-const BUDGET: Duration = Duration::from_secs(10);
+pub(crate) const BUDGET: Duration = Duration::from_secs(10);
 
 /// The fixed keys of the observation: never a caller's, never a prefix scan.
 pub const LIMIT_KEYS: [&str; 12] = [
@@ -180,6 +180,24 @@ pub(crate) async fn caller_facts(
         .await?;
     Ok(row.map_or((None, false), |(locale, setup)| (locale, setup.unwrap_or(false))))
 }
+
+/// Safe mode's proof (spec p2/41 R23): [`PROOF`]'s tenant, subject and head facts, without the
+/// tenant's `ui_view` and `ui_route` rows. `$3` is the packaged view's required permission.
+const SAFE_PROOF: &str = "SELECT t.status AS tenant_status, a.revision, u.status AS user_status, u.user_type, u.profile_id, \
+     h.incarnation, h.catalog_generation, h.limit_generation, \
+     EXISTS (SELECT 1 FROM profile_system_permission s \
+       JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
+       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = 'API_ACCESS') AS api_access, \
+     EXISTS (SELECT 1 FROM profile_system_permission s \
+       JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
+       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = $3) AS permission_held, \
+     COALESCE((SELECT jsonb_object_agg(sv.key, sv.value) FROM setting_value sv \
+       WHERE sv.tenant_id = t.id AND sv.scope = 'tenant' AND sv.key = ANY($4)), '{}'::jsonb) AS requests \
+     FROM tenant t \
+     JOIN authz_revision a ON a.tenant_id = t.id \
+     JOIN ui_input_tenant_head h ON h.tenant_id = t.id \
+     LEFT JOIN platform_user u ON u.tenant_id = t.id AND u.id = $2 \
+     WHERE t.id = $1";
 
 /// The admitted row, from the live table (spec p2/41 → `render_reads_the_live_row`): `$3` is the
 /// byte limit, so a definition over it never reaches this process.
@@ -571,6 +589,79 @@ impl Views {
         self.still_holds(subject, &ticket)?;
         tx.commit().await.map_err(|e| ApiError::busy(&e))?;
         Ok(admission)
+    }
+
+    /// Safe mode's render (spec p2/41 R23): the packaged view `row` (stored form, from the embedded
+    /// package) under the render's fences, observation and ticket, without reading the tenant's
+    /// `ui_view` or `ui_route` rows. `setup_access` is computed over the embedded routes by the
+    /// caller. The same uniform `404` refuses.
+    pub async fn render_packaged(
+        &self,
+        subject: &Subject,
+        name: &str,
+        row: &Record,
+        setup_access: bool,
+        deadline: Instant,
+    ) -> Result<Rendered, ApiError> {
+        let text = |field: &str| row.get(field).and_then(Value::as_str).map(str::to_owned);
+        let flag = |field: &str| row.get(field).and_then(Value::as_bool).unwrap_or(false);
+        let required_permission = text("requiredPermission");
+        let (mut tx, observation) = self.open(subject, deadline).await?;
+        let keys: Vec<&str> = LIMIT_KEYS.to_vec();
+        let found = sqlx::query(SAFE_PROOF)
+            .bind(subject.tenant.as_uuid())
+            .bind(subject.user)
+            .bind(required_permission.as_deref())
+            .bind(keys)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(|e| ApiError::busy(&e))?
+            .ok_or_else(|| broken("the tenant's heads are missing"))?;
+        let read = |e: sqlx::Error| ApiError::busy(&e);
+        let id = row
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .ok_or_else(|| broken("a packaged view has no id"))?;
+        let proof = Proof {
+            tenant_status: found.try_get("tenant_status").map_err(read)?,
+            revision: found.try_get("revision").map_err(read)?,
+            user_status: found.try_get("user_status").map_err(read)?,
+            user_type: found.try_get("user_type").map_err(read)?,
+            profile: found.try_get("profile_id").map_err(read)?,
+            incarnation: found.try_get("incarnation").map_err(read)?,
+            catalog: found.try_get("catalog_generation").map_err(read)?,
+            limit: found.try_get("limit_generation").map_err(read)?,
+            api_access: found.try_get("api_access").map_err(read)?,
+            extra_held: false,
+            setup_access,
+            requests: found.try_get("requests").map_err(read)?,
+            header: Some(Header {
+                id,
+                active: flag("active"),
+                published: flag("published"),
+                area: text("area").unwrap_or_default(),
+                required_permission,
+                version: 0,
+                permission_held: found.try_get("permission_held").map_err(read)?,
+            }),
+        };
+        let ticket = self.check(subject, &proof)?;
+        let Some(header) = proof.visible(observation.granted) else {
+            return Err(not_found());
+        };
+        let bounds = effective(&observation.ceilings, &proof.requests).map_err(|e| broken(&e))?;
+        let definition = row.get("definition").cloned().unwrap_or(Value::Null);
+        let canonical = to_canonical_string(&definition);
+        if canonical.len() as u64 > bounds.limits.max_bytes {
+            return Err(broken("the packaged definition is over the limit"));
+        }
+        let hash = sha256_hex(canonical.as_bytes());
+        let body = render_document(subject, name, header, &definition, &hash, &proof, &observation, &bounds);
+        self.still_holds(subject, &ticket)?;
+        tx.commit().await.map_err(|e| ApiError::busy(&e))?;
+        self.still_holds(subject, &ticket)?;
+        Ok(Rendered { body })
     }
 
     /// `POST /api/ui-view-validations`: a save's checks, nothing written.
@@ -979,14 +1070,14 @@ pub fn hooks(builder: HooksBuilder) -> HooksBuilder {
 /// The two routes admit no query parameter.
 pub(crate) const NONE: Policy = Policy::NONE;
 
-fn no_store(mut response: Response, value: &'static str) -> Response {
+pub(crate) fn no_store(mut response: Response, value: &'static str) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
     response
 }
 
-fn subject(caller: &crate::caller::Caller, slug: String) -> Subject {
+pub(crate) fn subject(caller: &crate::caller::Caller, slug: String) -> Subject {
     Subject {
         tenant: caller.tenant.id,
         scope: caller.tenant.scope(),

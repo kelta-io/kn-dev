@@ -28,6 +28,7 @@ pub mod settings;
 mod startup;
 pub mod system_modules;
 pub mod tenancy;
+pub mod ui_reset;
 pub mod wiring;
 
 #[cfg(test)]

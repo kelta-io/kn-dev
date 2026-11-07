@@ -9,6 +9,9 @@
 //! - `GET /api/admin/config/graph`: the `config-graphs` singleton, `filter[type]`;
 //! - `GET /api/admin/config/types/{type}/items/{key}/dependants` and `…/dependencies`: the
 //!   items within `maxDepth` of one, each with `meta.distance` (and `meta.edges` at distance 1).
+//! - `GET /api/admin/config/types/{type}/items/{key}/packaged` (spec p2/41 R25): the item's
+//!   embedded package content in item form, a `packaged-config-items` resource; `404` when this
+//!   binary holds none (an adopted, bundle or tenant row).
 //!
 //! Every route verifies the caller (`401`, `404 TENANT_NOT_FOUND`), refuses a portal user and a
 //! caller without `VIEW_SETUP` (`403`), then reads. An unknown type is `404 NOT_FOUND`; a bad
@@ -42,6 +45,8 @@ pub const CONFIG_TYPES: &str = "config-types";
 pub const CONFIG_ITEMS: &str = "config-items";
 /// The `config-graphs` resource type (one resource, `current`).
 pub const CONFIG_GRAPHS: &str = "config-graphs";
+/// The `packaged-config-items` resource type (spec p2/41 R25).
+pub const PACKAGED_CONFIG_ITEMS: &str = "packaged-config-items";
 
 /// The `403` detail.
 pub const VIEW_SETUP_REQUIRED: &str = "Reading the config needs the VIEW_SETUP permission";
@@ -260,6 +265,8 @@ fn item_resource(item: &Item, links: &LinkBuilder, meta: Option<Map<String, Valu
         .attribute("key", json!(node.key))
         .attribute("provenance", json!(item.provenance))
         .attribute("modified", json!(item.modified))
+        .attribute("packageUpdate", json!(item.package_update))
+        .attribute("deleted", json!(false))
         .attribute("personal", json!(item.personal))
         .attribute("inTree", json!(item.in_tree))
         .attribute("content", Value::Object(item.content.clone()))
@@ -268,6 +275,97 @@ fn item_resource(item: &Item, links: &LinkBuilder, meta: Option<Map<String, Valu
         resource = resource.meta(key, value);
     }
     resource.build().map_err(|e| internal(&e))
+}
+
+/// One row of an items list: a live item, or a package row the tenant deleted.
+enum Listed<'a> {
+    Live(&'a Item),
+    Deleted(&'a core_metadata::reset::Deleted),
+}
+
+impl Listed<'_> {
+    fn node(&self) -> &NodeId {
+        match self {
+            Listed::Live(item) => &item.node,
+            Listed::Deleted(row) => &row.node,
+        }
+    }
+
+    fn provenance(&self) -> &str {
+        match self {
+            Listed::Live(item) => &item.provenance,
+            Listed::Deleted(row) => &row.provenance,
+        }
+    }
+
+    fn in_tree(&self) -> bool {
+        match self {
+            Listed::Live(item) => item.in_tree,
+            Listed::Deleted(_) => false,
+        }
+    }
+}
+
+/// [`snapshot`], and the package rows of `name` the tenant deleted that this binary can re-create
+/// (spec p2/41 → Recovery), both read in one tenant transaction before the caller's filters, so a
+/// row hidden from the caller never reads as deleted.
+async fn snapshot_with_deleted(
+    state: &AuthzState,
+    caller: &Caller,
+    types: &ConfigTypes,
+    name: &str,
+) -> Result<(Snapshot, Vec<core_metadata::reset::Deleted>), ApiError> {
+    let platform = core_settings::definitions::DefinitionRows::new(state.settings.clone());
+    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let read = async {
+        let loaded = config::load(&mut Tx::Tenant(&mut tx), types, state.pipeline.hooks(), &platform).await?;
+        let deleted = if state.pipeline.registry().get(name).is_some() {
+            core_metadata::reset::deleted_rows(&mut Tx::Tenant(&mut tx), state.pipeline.registry(), &loaded, name)
+                .await?
+        } else {
+            Vec::new()
+        };
+        Ok::<_, core_metadata::WriteError>((loaded, deleted))
+    }
+    .await;
+    let (loaded, deleted) = match read {
+        Ok(read) => read,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error.into());
+        }
+    };
+    tx.commit().await?;
+    Ok((field_visible(state, caller, visible(state, caller, loaded))?, deleted))
+}
+
+/// A deleted package row (`KEEP_DELETED`): `deleted: true`, and its packaged item form as
+/// `content` (package data the caller may read through `…/packaged`, without the fields the
+/// caller's grants hide), so a client filters it like any item. It counts as `modified` (the
+/// tenant changed it), is in no tree, and reset re-creates it.
+fn deleted_resource(
+    row: &core_metadata::reset::Deleted,
+    hidden: &[String],
+    links: &LinkBuilder,
+) -> Result<Value, ApiError> {
+    let node = &row.node;
+    let mut content = row.content.clone();
+    for field in hidden {
+        content.remove(field);
+    }
+    Resource::new(CONFIG_ITEMS, format!("{}/{}", node.kind, node.key))
+        .attribute("configType", json!(node.kind))
+        .attribute("key", json!(node.key))
+        .attribute("provenance", json!(row.provenance))
+        .attribute("modified", json!(true))
+        .attribute("packageUpdate", json!(false))
+        .attribute("deleted", json!(true))
+        .attribute("personal", json!(false))
+        .attribute("inTree", json!(false))
+        .attribute("content", Value::Object(content))
+        .self_link(item_link(links, node))
+        .build()
+        .map_err(|e| internal(&e))
 }
 
 fn item_ref(node: &NodeId) -> Value {
@@ -416,28 +514,45 @@ pub(crate) async fn list_items(
     }
     let number = page_number(&query)?;
     let (size, requested) = page_size(&query)?;
-    let snapshot = snapshot(&state, &caller, &types).await?;
-    let matching: Vec<&Item> = snapshot
+    let (snapshot, deleted) = snapshot_with_deleted(&state, &caller, &types, &name).await?;
+    let mut matching: Vec<Listed<'_>> = snapshot
         .of_type(&name)
-        .filter(|item| {
+        .map(Listed::Live)
+        .chain(deleted.iter().map(Listed::Deleted))
+        .filter(|row| {
             wanted.iter().all(|(field, value)| match *field {
-                "key" => item.node.key == *value,
-                "provenance" => item.provenance == *value,
+                "key" => row.node().key == *value,
+                "provenance" => row.provenance() == *value,
                 _ => true,
             })
         })
-        .filter(|item| in_tree.is_none_or(|t| item.in_tree == t))
+        .filter(|row| in_tree.is_none_or(|t| row.in_tree() == t))
         .collect();
+    matching.sort_by(|a, b| a.node().key.cmp(&b.node().key));
     let total = u64::try_from(matching.len()).unwrap_or(u64::MAX);
     let pages = total.div_ceil(size);
     let skip = usize::try_from(number.saturating_sub(1).saturating_mul(size)).unwrap_or(usize::MAX);
     let take = usize::try_from(size).unwrap_or(usize::MAX);
     let links = LinkBuilder::new(&slug);
+    let hidden: Vec<String> = match &state.authorization {
+        Some(authorization) => authorization
+            .hidden_by_collection(&caller.principal)
+            .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?
+            .get(&name)
+            .cloned()
+            .into_iter()
+            .flatten()
+            .collect(),
+        None => Vec::new(),
+    };
     let data = matching
         .into_iter()
         .skip(skip)
         .take(take)
-        .map(|item| item_resource(item, &links, None))
+        .map(|row| match row {
+            Listed::Live(item) => item_resource(item, &links, None),
+            Listed::Deleted(row) => deleted_resource(row, &hidden, &links),
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let path = links.path(&["admin", "config", "types", name.as_str(), "items"]);
     let page_links = LinkBuilder::page_links(&path, query.pairs(), number, size, pages);
@@ -517,6 +632,61 @@ pub(crate) async fn dependencies(
     query: QueryParams,
 ) -> Result<Response, ApiError> {
     impact(state, head, (slug, name, key), query, Direction::Dependencies).await
+}
+
+/// `GET /{slug}/api/admin/config/types/{type}/items/{key}/packaged` (spec p2/41 R25): the embedded
+/// item form for a diff. A present row reads the package its provenance names; a row the tenant
+/// deleted reads the package that holds the key. The caller's field grants hide what they hide on
+/// the item.
+pub(crate) async fn packaged(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((slug, name, key)): Path<(String, String, String)>,
+) -> Result<Response, ApiError> {
+    let caller = reader(&state, &head).await?;
+    let types = state.config_types.get(&state);
+    let Some(collection) = types.collection(&name) else {
+        return Err(type_not_found(&name));
+    };
+    closed_type(&state, &caller, collection)?;
+    let snapshot = snapshot(&state, &caller, &types).await?;
+    let node = NodeId::new(&name, &key);
+    let registry = state.pipeline.registry();
+    let found = match snapshot.items.get(&node) {
+        Some(item) if item.ownership == Some(config::Ownership::Adopted) => None,
+        Some(item) => core_metadata::packaged::embedded(registry, &item.provenance, &node),
+        None => registry
+            .content_packages()
+            .iter()
+            .find_map(|p| core_metadata::packaged::embedded(registry, &config::package_provenance(p.key()), &node)),
+    };
+    let not_found = || ApiError::not_found(format!("Config item '{name}/{key}' has no packaged content"));
+    let mut form = found.ok_or_else(not_found)?.form;
+    if let Some(authorization) = &state.authorization {
+        let hidden = authorization
+            .hidden_by_collection(&caller.principal)
+            .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
+        for field in hidden.get(&name).into_iter().flatten() {
+            form.remove(field);
+        }
+    }
+    let links = LinkBuilder::new(&slug);
+    let data = Resource::new(PACKAGED_CONFIG_ITEMS, format!("{name}/{key}"))
+        .attribute("configType", json!(name))
+        .attribute("key", json!(key))
+        .attribute("item", Value::Object(form))
+        .self_link(links.path(&[
+            "admin",
+            "config",
+            "types",
+            name.as_str(),
+            "items",
+            key.as_str(),
+            "packaged",
+        ]))
+        .build()
+        .map_err(|e| internal(&e))?;
+    Ok(document(StatusCode::OK, json!({ "data": data })))
 }
 
 async fn impact(

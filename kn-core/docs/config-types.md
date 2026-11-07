@@ -144,6 +144,27 @@ INVALID_QUERY` with `source.parameter`. A caller who is not a platform admin doe
 values of `platform`-exposure settings, nor their nodes and edges. An item's `links.self` is the
 items list filtered to its key (there is no single-item route).
 
+Each item carries `packageUpdate` (spec p2/41 R25): true when the row is `CREATED` by a package,
+modified, and the embedded package now ships content whose stored hash differs from the hash the
+row was installed from. `…/types/{type}/items/{key}/packaged` answers the embedded item form
+(`packaged-config-items`, id `<type>/<key>`, attributes `configType`, `key`, `item`) under the
+same `VIEW_SETUP` and type read; a deleted package row still has one, an `ADOPTED`, bundle or
+tenant row is `404`. Fields the caller's field grants hide are left out. Each item also carries
+`deleted`: the items list keeps a package row the tenant deleted (`KEEP_DELETED`) that this binary
+can re-create, with `deleted: true`, its packaged item form as `content`, `modified` true and
+`inTree` false.
+
+## Reset (`core_metadata::reset`, `core_authz::config_reset`, p2/41)
+
+`POST /{slug}/api/admin/config/item-resets` (one row by `configType` and `key`, or
+`scope: "admin-ui"`) and the platform admin's
+`POST /{slug}/api/admin/tenants/{tenantId}/config/item-resets` put package rows back to the
+embedded content through `Pipeline`, one transaction, the tenant fence first. One engine serves
+these routes, `kn-core ui reset` and p2/31's apply `reset` step; `provenance::record_reset`
+cleans an updated row's provenance and `provenance::record_recreated` records a re-created row
+`CREATED` with its new id (D7). Rules, answers and collisions:
+[`runbooks/admin-recovery.md`](runbooks/admin-recovery.md).
+
 ## Setup audit and config history (p2/19)
 
 `GET /{slug}/api/admin/config/audit` (`core_authz::config_audit`, kn-protocol

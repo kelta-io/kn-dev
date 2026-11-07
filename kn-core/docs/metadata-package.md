@@ -158,12 +158,22 @@ deleted tier) is `SKIPPED`. Core's `tiers.json` and `setting-platform-values.jso
 values of the quotas) are seed content. A record names another platform resource by its
 natural key through the resource's `lookups` (`tier` → `tierId`).
 
+**Reset** (spec p2/41, `core_metadata::reset`): the one way back from `KEEP_MODIFIED` and
+`KEEP_DELETED` without SQL. A `KEEP_MODIFIED` row is updated to the packaged content and its
+provenance hash is the new content's (`provenance::record_reset`), so it is `KEEP` again; a
+`KEEP_DELETED` row is re-created and recorded `CREATED` with its new id
+(`provenance::record_recreated`). An `ADOPTED` row and a bundle's or the tenant's own row have no
+packaged content this binary owns (`409 RESET_NOT_AVAILABLE`). The packaged content of one row is
+`core_metadata::packaged::embedded` (by natural key, references by natural key, resolved in the
+tenant at write time); safe mode reads every packaged row of a collection with
+`packaged::rows`. Operating it: [`runbooks/admin-recovery.md`](runbooks/admin-recovery.md).
+
 ## Writes through the pipeline
 
 `core_metadata::Pipeline` (create, update, delete, revert) is the only writer of system
 collection rows; the loader writes through the same store. Every call takes an `Actor`: `User`
 (a tenant's user), `PlatformAdmin` (an operator acting in a tenant) or `Platform(label)`
-(`migrate`, `package-install`, `converter`, `provisioning`, `login-recording`). Only a `User`
+(`migrate`, `package-install`, `converter`, `ui-reset`, `provisioning`, `login-recording`). Only a `User`
 of the transaction's tenant is stamped in `createdBy`/`updatedBy`; every other actor writes
 `NULL` and `changeSource` `SYSTEM` (`IMPORT` for the converter). Body `id` and audit values are
 ignored, not refused. Hooks bind by collection name in `kn_core::wiring::bind`; startup refuses

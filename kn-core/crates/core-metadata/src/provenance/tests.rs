@@ -295,3 +295,152 @@ fn personal_items_are_never_in_tree() {
     assert!(!in_tree(PLATFORM, true, false));
     assert!(!in_tree(PLATFORM, false, false));
 }
+
+// ---- Spec p2/41 R25: package upgrades of an admin view ----------------------------------------
+
+#[test]
+fn package_update_needs_a_created_modified_row_whose_package_moved() {
+    let created = Some(Ownership::Created);
+    assert!(package_update(created, Some("a"), "edited", Some("b")));
+    assert!(
+        !package_update(created, Some("a"), "edited", Some("a")),
+        "package unchanged"
+    );
+    assert!(
+        !package_update(created, Some("a"), "a", Some("b")),
+        "unedited: the upgrade updates it"
+    );
+    assert!(!package_update(
+        Some(Ownership::Adopted),
+        Some("a"),
+        "edited",
+        Some("b")
+    ));
+    assert!(
+        !package_update(created, Some("a"), "edited", None),
+        "no packaged content"
+    );
+}
+
+mod views {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Arc;
+
+    use core_model::SystemCollectionRegistry;
+    use kn_db::TenantId;
+    use kn_db::testing::TestDatabase;
+    use serde_json::{Value, json};
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    use crate::config::{self, ConfigTypes, NoPlatformRows};
+    use crate::graph::NodeId;
+    use crate::hooks::Hooks;
+    use crate::loader::Item;
+    use crate::store::Tx;
+    use crate::testing::{TEST_FILES, begin, database, install, registry_of, tenant};
+
+    const VIEW: &str = "core.views";
+    const VIEWS_FILE: &str = include_str!("../../../../metadata/system/records/ui-views.json");
+
+    fn base() -> Arc<SystemCollectionRegistry> {
+        registry_of(TEST_FILES, Vec::new())
+    }
+
+    /// The core package with `core.views`' description changed: an upgrade.
+    fn upgraded() -> Arc<SystemCollectionRegistry> {
+        let mut file: Value = serde_json::from_str(VIEWS_FILE).unwrap();
+        for record in file["records"].as_array_mut().unwrap() {
+            if record["name"] == json!(VIEW) {
+                record["description"] = json!("The upgraded description.");
+            }
+        }
+        let text = serde_json::to_string(&file).unwrap();
+        registry_of(
+            &[TEST_FILES, &[("records/ui-views.json", text.as_str())]].concat(),
+            Vec::new(),
+        )
+    }
+
+    fn action(items: &[Item]) -> Option<&'static str> {
+        items
+            .iter()
+            .find(|i| i.collection.as_deref() == Some("ui-views") && i.natural_key == VIEW)
+            .map(|i| i.action.as_str())
+    }
+
+    async fn edit(tdb: &TestDatabase, tenant: TenantId) {
+        let mut admin = tdb.admin().await;
+        sqlx::query("UPDATE ui_view SET description = 'Edited by the tenant', updated_at = now() WHERE tenant_id = $1 AND name = $2")
+            .bind(tenant.as_uuid())
+            .bind(VIEW)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+
+    async fn description(tdb: &TestDatabase, tenant: TenantId) -> String {
+        let mut admin = tdb.admin().await;
+        sqlx::query_scalar("SELECT description FROM ui_view WHERE tenant_id = $1 AND name = $2")
+            .bind(tenant.as_uuid())
+            .bind(VIEW)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    /// `(modified, packageUpdate)` of the view, read with `registry`'s package as this binary's.
+    async fn flags(tdb: &TestDatabase, tenant: TenantId, registry: Arc<SystemCollectionRegistry>) -> (bool, bool) {
+        let types = ConfigTypes::new(registry);
+        let db = tdb.db();
+        let mut tx = begin(&db, tenant).await;
+        let snapshot = config::load(&mut Tx::Tenant(&mut tx), &types, &Hooks::default(), &NoPlatformRows)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let item = &snapshot.items[&NodeId::new("ui-views", VIEW)];
+        (item.modified, item.package_update)
+    }
+
+    /// R25: an edited row shows `packageUpdate` once the package's content moves, never before.
+    #[sqlx::test(migrations = false)]
+    async fn package_update_is_set_on_a_modified_row(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = database(pool, connect).await;
+        let a = tenant(&tdb, "acme").await;
+        install(&tdb.db(), base(), a).await;
+        assert_eq!(flags(&tdb, a, base()).await, (false, false));
+        assert_eq!(
+            flags(&tdb, a, upgraded()).await,
+            (false, false),
+            "unedited: migrate updates it"
+        );
+        edit(&tdb, a).await;
+        assert_eq!(flags(&tdb, a, base()).await, (true, false), "edited, package unchanged");
+        assert_eq!(flags(&tdb, a, upgraded()).await, (true, true), "edited, package moved");
+    }
+
+    /// R25, Q2: an upgrade keeps an edited view whole and flags it.
+    #[sqlx::test(migrations = false)]
+    async fn package_update_upgrade_keeps_an_edited_view(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = database(pool, connect).await;
+        let a = tenant(&tdb, "acme").await;
+        install(&tdb.db(), base(), a).await;
+        edit(&tdb, a).await;
+        let items = install(&tdb.db(), upgraded(), a).await;
+        assert_eq!(action(&items), Some("KEEP_MODIFIED"));
+        assert_eq!(description(&tdb, a).await, "Edited by the tenant");
+        assert_eq!(flags(&tdb, a, upgraded()).await, (true, true));
+    }
+
+    /// R25: an upgrade updates an unedited view, which then shows no update.
+    #[sqlx::test(migrations = false)]
+    async fn package_update_upgrades_an_unedited_view(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = database(pool, connect).await;
+        let a = tenant(&tdb, "acme").await;
+        install(&tdb.db(), base(), a).await;
+        let items = install(&tdb.db(), upgraded(), a).await;
+        assert_eq!(action(&items), Some("UPDATE"));
+        assert_eq!(description(&tdb, a).await, "The upgraded description.");
+        assert_eq!(flags(&tdb, a, upgraded()).await, (false, false));
+    }
+}

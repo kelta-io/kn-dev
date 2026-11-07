@@ -651,6 +651,22 @@ pub fn overlay_labels(
     }
 }
 
+/// `body` (a [`document`]) with `extra` attributes beside `version`, stamped again over the
+/// document that holds them (spec p2/41: `safeModeAvailable`, `messagesVersion`), so the stamp
+/// moves with them.
+pub fn with_attributes(mut body: Value, extra: Map<String, Value>) -> Value {
+    let mut attributes = match body["data"]["attributes"].take() {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    attributes.remove("version");
+    attributes.extend(extra);
+    body["data"]["attributes"] = Value::Object(attributes);
+    let version = stamp(&body);
+    body["data"]["attributes"]["version"] = json!(version);
+    body
+}
+
 /// The stamp of a document (spec p2/33 R25): the lowercase hex SHA-256 of its canonical form
 /// without `links`, which hold the URL and no row, and without `attributes.version` itself. It depends on nothing but the document, so a
 /// caller's stamp discloses nothing and equal documents get equal stamps.

@@ -67,7 +67,15 @@ pub enum Command {
         #[command(subcommand)]
         command: crate::protection::ProtectionCommand,
     },
+    /// The admin screens' recovery (spec p2/41 R22).
+    Ui {
+        /// What to do.
+        #[command(subcommand)]
+        command: UiCommand,
+    },
 }
+
+pub use crate::ui_reset::UiCommand;
 
 /// `kn-core rate-admission …`: `DATABASE_*` only (spec p2/18 §7).
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
@@ -198,7 +206,24 @@ pub fn main() -> ExitCode {
         Command::RateAdmission { command } => rate_admission_with(command, &[]),
         Command::Events { command } => events(crate::BUILD.name, command),
         Command::Protection { command } => crate::protection::protection(command),
+        Command::Ui { command } => ui(command),
     }
+}
+
+/// `ui reset …`: reads only the `DATABASE_*` values. Exit `0` when done, `1` when refused or
+/// failed, `78` on a config problem.
+pub fn ui(command: UiCommand) -> ExitCode {
+    ui_with(command, &[])
+}
+
+/// [`ui`] in a binary that also runs other services: the config read accepts the `KN_*` names
+/// `declared` lists.
+pub fn ui_with(command: UiCommand, declared: &[ServiceVars]) -> ExitCode {
+    let config = match database_config(declared) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    run_command(crate::ui_reset::main(config.database, command))
 }
 
 /// `events …`: reads the `DATABASE_*` values, and the `NATS_*` values to replay. Exit `0` when

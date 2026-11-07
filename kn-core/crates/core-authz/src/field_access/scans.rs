@@ -88,6 +88,7 @@ fn platform_writers_are_used_only_by_their_owners() {
             concat!("PlatformWriter::", "CONVERTER"),
             &["core-metadata/src/actor.rs"],
         ),
+        (concat!("PlatformWriter::", "UI_RESET"), &["core-metadata/src/reset.rs"]),
     ] {
         assert_eq!(users_of(&[writer]), set(owners), "{writer}");
     }
@@ -112,6 +113,7 @@ fn request_caller_is_used_only_by_the_access_stage() {
             "core-api/src/records.rs",
             "core-authz/src/collections.rs",
             "core-authz/src/config_plan.rs",
+            "core-authz/src/config_reset.rs",
             "core-authz/src/personal.rs",
             "core-settings/src/service.rs",
         ])
@@ -148,6 +150,7 @@ fn direct_store_reads_are_the_checked_list() {
             "core-authz/src/profiles.rs",
             "core-authz/src/records.rs",
             "core-authz/src/routes.rs",
+            "core-authz/src/safe_mode.rs",
             "core-authz/src/slots.rs",
             "core-config/src/run.rs",
             "core-metadata/src/collection_schema.rs",
@@ -222,6 +225,7 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/message_templates.rs",
             "core-metadata/src/owner_rules.rs",
             "core-metadata/src/provenance.rs",
+            "core-metadata/src/reset.rs",
             "core-metadata/src/rollups.rs",
             "core-metadata/src/search_index.rs",
             "core-metadata/src/store.rs",

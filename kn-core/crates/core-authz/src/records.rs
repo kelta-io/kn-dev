@@ -817,6 +817,28 @@ pub(crate) fn apply_evidence(
     })
 }
 
+/// A reset's evidence (spec p2/41 → Reset): the caller [`crate::views::Views::begin_write`]
+/// proved, with the ceilings it observed under the same fences, as a `ui-views` write's.
+pub(crate) fn reset_evidence(
+    tenant: kn_db::TenantId,
+    user: Uuid,
+    platform_admin: bool,
+    version: core_model::AuthorizationVersion,
+    amr: Option<kn_service::assertion::Amr>,
+    ceilings: core_metadata::ViewCeilings,
+) -> Arc<dyn core_metadata::UserAuthorization> {
+    Arc::new(VerifiedUser {
+        tenant,
+        user: core_metadata::AuthSubject::User(user),
+        platform_admin,
+        version,
+        amr,
+        pinned: None,
+        prepared: None,
+        view_ceilings: Some(ceilings),
+    })
+}
+
 #[derive(Debug)]
 pub(crate) struct VerifiedUser {
     tenant: kn_db::TenantId,

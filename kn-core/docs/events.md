@@ -55,7 +55,7 @@ max age, when shorter) is refused.
 | Stream | Subjects | Tenancy per pattern | Max age | Duplicate window | Settings |
 |---|---|---|---|---|---|
 | `KELTA_RECORDS` | `kelta.record.changed.>` | `kelta.record.changed.>`: tenant | 24 h | 2 min | `events.stream.kelta-records.max-age-ms`, `events.stream.kelta-records.duplicate-window-ms` |
-| `KN_CONFIG` | `kn.config.>` | `kn.config.*.changed.*`: tenant; `kn.config.*.changed`: platform | 24 h | 2 min | `events.stream.kn-config.max-age-ms`, `events.stream.kn-config.duplicate-window-ms` |
+| `KN_CONFIG` | `kn.config.>` | `kn.config.*.changed.*`: tenant; `kn.config.*.changed`: platform; `kn.config.reload`: tenant or platform | 24 h | 2 min | `events.stream.kn-config.max-age-ms`, `events.stream.kn-config.duplicate-window-ms` |
 | `KN_INVAL` | `kn.inval.>` | `kn.inval.>`: tenant or platform | 5 min | 2 min | `events.stream.kn-inval.max-age-ms`, `events.stream.kn-inval.duplicate-window-ms` |
 <!-- end generated: streams -->
 

@@ -61,13 +61,17 @@ and `docs/query.md`. Migration0017 adds the field source and shared tenant table
 | `crates/core-config-tree` | spec p2/20: the portable tree codec: paths, sidecars, env overlays, manifest, digest, `verify`; no database or HTTP, `kn config export` shares it | p2/20 |
 | `crates/core-config` | spec p2/31: `tree` (a request's files as items, overlays and sidecars, with limits), `plan` (the comparison, the digest, step order, access and destructive flags); no database. The coordinator is `core_authz::config_plan`; `docs/config-types.md` → Plan and apply | p2/31 |
 | `crates/core-authz` | spec p2/20: `config_export` (`POST /{slug}/api/admin/config/exports`, docs/config-types.md); spec p2/08: `config_api` (`/{slug}/api/admin/config/**`: types, items, graph, dependants and dependencies); spec p2/19: `config_audit` (`GET /{slug}/api/admin/config/audit`, the setup audit trail, docs/config-types.md) and the VIEW_SETUP gate on config history (`RecordGate::setup_history`) | p2/08, p2/19 |
+| `crates/core-metadata` | spec p2/41: `packaged` (a row's embedded content by natural key; every packaged row of a collection, for safe mode), `reset` (the one reset engine: one row or the admin set, collisions and `disableColliding`, the tenant fence; `PlatformWriter::UI_RESET`), `provenance::{record_reset, record_recreated, package_update}` | p2/41 |
+| `crates/core-authz` | spec p2/41: `config_reset` (`POST /{slug}/api/admin/config/item-resets` and the cross-tenant `…/admin/tenants/{id}/config/item-resets`), `config_api::packaged` (`…/items/{key}/packaged`, `packageUpdate`); **security path**: `safe_mode` (`/{slug}/api/ui/safe/**`, eligibility, the packaged manifest, views and copy, `ui.safe-mode.entered`), `views::render_packaged` | p2/41 |
+| `crates/kn-core` | spec p2/41: `ui_reset` (`kn-core ui reset`, `cli::UiCommand`, `cli::ui`/`ui_with`; runbook `docs/runbooks/admin-recovery.md`) | p2/41 |
 | `crates/kn-core` | `tests` (`schemas/config/types/*.v1.schema.json`, written with `KN_UPDATE_DOCS=1`); `schemas/` holds the kn-protocol schemas `core_model::protocol` embeds (`scripts/vendor-protocol-schemas.sh`) | p2/08 |
 | `crates/kn-core` | `settings` (the explicit settings wiring: the pool's timeouts, the `settings load` startup task, the `settings events` background task, every `Live` knob, the body limit, stream values) | p1/04 |
 
 The database contract (roles, conventions, policy form, tables, CNPG shape) is
 [`docs/schema.md`](docs/schema.md). Change it in the PR that changes the schema. Events (families,
 subjects, streams, headers, guarantees) are [`docs/events.md`](docs/events.md); its stream table
-is generated (`tests/events_doc.rs`). Operating the outbox: [`docs/runbooks/outbox.md`](docs/runbooks/outbox.md).
+is generated (`tests/events_doc.rs`). Operating the outbox: [`docs/runbooks/outbox.md`](docs/runbooks/outbox.md). Recovering a tenant's admin
+screens (revert, reset, safe mode, `kn ui reset`): [`docs/runbooks/admin-recovery.md`](docs/runbooks/admin-recovery.md).
 The metadata package (format, checks, loader, apply rules) is
 [`docs/metadata-package.md`](docs/metadata-package.md); [`docs/system-collections.md`](docs/system-collections.md)
 and [`docs/field-types.md`](docs/field-types.md) are generated (`tests/metadata_docs.rs`,

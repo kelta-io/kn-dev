@@ -279,6 +279,8 @@ pub struct Item {
     pub ownership: Option<Ownership>,
     /// A package row the tenant changed.
     pub modified: bool,
+    /// A modified package row whose embedded content moved since it was installed (spec p2/41 R25).
+    pub package_update: bool,
     /// The item belongs to one user.
     pub personal: bool,
     /// The item is in the tenant's tree.
@@ -460,6 +462,11 @@ pub fn build(
         })
         .collect();
     let loaded = LoadedRows(&by_id);
+    // `(type, key)` → id: a packaged record names its references by key (spec p2/41 R25).
+    let ids: HashMap<(&str, &str), Uuid> = keys
+        .iter()
+        .filter_map(|((kind, id), key)| Some(((kind.as_str(), key.as_str()), Uuid::parse_str(id).ok()?)))
+        .collect();
     // Item forms first: an `x-kn-schema-from` walk reads another item's form.
     let mut forms: BTreeMap<NodeId, (Uuid, Record, Map<String, Value>)> = BTreeMap::new();
     for (kind, records) in &rows {
@@ -507,16 +514,25 @@ pub fn build(
             &types.separator("fields"),
         ));
         let collection = types.collection(&node.kind);
+        let mut package_update = false;
         let (provenance, ownership, modified) = match provenance.get(&(node.kind.clone(), *id)) {
             Some(row) => {
                 let current = collection
                     .map(|c| crate::provenance::content_hash(c, record))
                     .unwrap_or_default();
-                (
-                    package_provenance(&row.package),
-                    row.ownership,
-                    modified(row.hash.as_deref(), &current),
-                )
+                let provenance = package_provenance(&row.package);
+                let modified = modified(row.hash.as_deref(), &current);
+                if modified && let Some(collection) = collection {
+                    let packaged = crate::packaged::embedded(types.registry(), &provenance, node)
+                        .and_then(|p| p.stored_hash(collection, &|target, key| ids.get(&(target, key)).copied()));
+                    package_update = crate::provenance::package_update(
+                        row.ownership,
+                        row.hash.as_deref(),
+                        &current,
+                        packaged.as_deref(),
+                    );
+                }
+                (provenance, row.ownership, modified)
             }
             None => {
                 let owned = hooks
@@ -541,6 +557,7 @@ pub fn build(
                 provenance,
                 ownership,
                 modified,
+                package_update,
                 personal,
                 found,
             },

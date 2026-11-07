@@ -95,6 +95,9 @@ struct Facts<'a> {
     setup_keys: &'a BTreeSet<&'a str>,
     /// The tenant's permission names.
     permissions: &'a BTreeSet<&'a str>,
+    /// Whether the package provenance of this tenant records the row's name: a re-created
+    /// package row (spec p2/41 → Reset), not a tenant taking the package's namespace.
+    recorded: bool,
 }
 
 /// R8, R9, R10: the path's reservation, and no enabled row matching the same URLs.
@@ -267,10 +270,10 @@ fn permission_errors(after: &Record, facts: &Facts<'_>) -> Vec<FieldError> {
 }
 
 /// R18: a tenant takes names under `tenant.`, on a create and on a rename.
-fn name_errors(before: Option<&Record>, after: &Record) -> Vec<FieldError> {
+fn name_errors(before: Option<&Record>, after: &Record, recorded: bool) -> Vec<FieldError> {
     let name = text(after, "name");
     let kept = before.is_some_and(|row| text(row, "name") == name);
-    if kept || name.starts_with(TENANT_PREFIX) {
+    if kept || recorded || name.starts_with(TENANT_PREFIX) {
         return Vec::new();
     }
     vec![error(
@@ -349,7 +352,7 @@ fn disable_refusal(before: Option<&Record>, after: &Record, others: &[Record]) -
 
 fn row_errors(before: Option<&Record>, after: &Record, target: &Target, facts: &Facts<'_>) -> Vec<FieldError> {
     let changed = before.is_none_or(|row| row.get("target") != after.get("target"));
-    let mut errors = name_errors(before, after);
+    let mut errors = name_errors(before, after, facts.recorded);
     errors.extend(path_errors(after, facts));
     errors.extend(setup_code_errors(after, facts));
     if !errors.iter().any(|e| e.pointer() == "/data/attributes/target") {
@@ -425,7 +428,12 @@ impl ValidatorHook for RouteRules {
                 TargetKind::View => by_key(&context, tx, UI_VIEWS, "name", &target.reference).await?,
                 _ => None,
             };
+            let name = text(after, "name");
+            let recorded = before.is_none()
+                && !name.starts_with(TENANT_PREFIX)
+                && core_metadata::provenance::is_recorded(tx, UI_ROUTES, name).await?;
             let facts = Facts {
+                recorded,
                 others: &others,
                 component: by_name.get(target.reference.as_str()).copied(),
                 view: view.as_ref(),

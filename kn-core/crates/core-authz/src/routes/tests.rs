@@ -38,6 +38,7 @@ fn codes(after: &Record, others: &[Record]) -> Vec<String> {
     let setup_keys: BTreeSet<&str> = ["core.setup-hub"].into();
     let permissions: BTreeSet<&str> = ["VIEW_SETUP"].into();
     let facts = Facts {
+        recorded: false,
         others,
         component: (after["target"]["ref"] == "kn.page").then_some(&component),
         view: (after["target"]["ref"] == "tenant.view").then_some(&view),
@@ -220,6 +221,7 @@ fn a_new_path_keeps_its_redirects_filled() {
     let permissions = BTreeSet::new();
     let others = [redirect];
     let facts = Facts {
+        recorded: false,
         others: &others,
         component: None,
         view: None,
@@ -239,6 +241,7 @@ fn an_unchanged_target_does_not_check_stored_params() {
         json!({"kind": "component", "ref": "kn.page", "params": {"legacy": true}}),
     );
     let facts = Facts {
+        recorded: false,
         others: &[],
         component: Some(&component),
         view: None,

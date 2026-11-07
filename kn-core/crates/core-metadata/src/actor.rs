@@ -74,6 +74,7 @@ enum Purpose {
     Migrate,
     PackageInstall,
     Converter,
+    UiReset,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -121,6 +122,8 @@ impl PlatformWriter {
     pub const PACKAGE_INSTALL: Self = Self(Purpose::PackageInstall);
     /// The Phase 7 converter's import.
     pub const CONVERTER: Self = Self(Purpose::Converter);
+    /// `kn ui reset`: a package row back to its packaged content (spec p2/41 R22, core-metadata).
+    pub const UI_RESET: Self = Self(Purpose::UiReset);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -134,6 +137,7 @@ impl PlatformWriter {
             Purpose::Migrate => "migrate",
             Purpose::PackageInstall => "package-install",
             Purpose::Converter => "converter",
+            Purpose::UiReset => "ui-reset",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -148,6 +152,7 @@ impl PlatformWriter {
             Purpose::Migrate => &Actor::Platform(Self::MIGRATE),
             Purpose::PackageInstall => &Actor::Platform(Self::PACKAGE_INSTALL),
             Purpose::Converter => &Actor::Platform(Self::CONVERTER),
+            Purpose::UiReset => &Actor::Platform(Self::UI_RESET),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -158,7 +163,7 @@ impl PlatformWriter {
         let declared: &[(&str, &str)] = match self.0 {
             Purpose::Definitions => DEFINITION_FIELDS,
             Purpose::Migrate | Purpose::PackageInstall => PACKAGE_FIELDS,
-            Purpose::GrantCleanup | Purpose::Bootstrap => &[],
+            Purpose::GrantCleanup | Purpose::Bootstrap | Purpose::UiReset => &[],
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

@@ -166,6 +166,25 @@ pub fn removal(ownership: Ownership, present: bool, recorded: Option<&str>, curr
     }
 }
 
+/// Whether a package recorded `natural_key` of `resource_type` in the transaction's tenant: the
+/// row is the package's, live or deleted (spec p2/41 → Reset re-creates a deleted one).
+///
+/// # Errors
+/// A database error, or a transaction with no tenant.
+pub async fn is_recorded(tx: &mut Tx<'_, '_>, resource_type: &str, natural_key: &str) -> Result<bool, WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("provenance is per tenant".into()))?;
+    let query = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM package_resource \
+         WHERE tenant_id = $1 AND resource_type = $2 AND natural_key = $3)",
+    )
+    .bind(tenant.as_uuid())
+    .bind(resource_type)
+    .bind(natural_key);
+    Ok(on_conn!(tx, |conn| query.fetch_one(conn).await)?)
+}
+
 /// A reset row is the package's again (spec p2/31 R33): its provenance takes `package_version` and
 /// the hash of the row as written. `content_hash` holds ids, so a packaged value would not match,
 /// and the row would stay `modified` and the plan never empty. Writes only `package_resource`.
@@ -207,6 +226,51 @@ pub async fn drop_provenance(tx: &mut Tx<'_, '_>, resource_type: &str, natural_k
             .bind(natural_key);
     on_conn!(tx, |conn| query.execute(conn).await)?;
     Ok(())
+}
+
+/// A reset re-created a row the tenant deleted (spec p2/41 D7): the package's provenance row for
+/// `natural_key` now names the new row, `CREATED`, with the hash of the row as written, rather
+/// than p2/31 R42's drop, because the row is the package's again. Writes only `package_resource`.
+pub async fn record_recreated(
+    tx: &mut Tx<'_, '_>,
+    package_key: &str,
+    resource_type: &str,
+    natural_key: &str,
+    resource_id: Uuid,
+    package_version: &str,
+    content_hash: &str,
+) -> Result<(), WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("provenance is written in a tenant transaction".into()))?;
+    let query = sqlx::query(
+        "UPDATE package_resource SET resource_id = $5, ownership = 'CREATED', content_hash = $6, \
+         package_version = $7, updated_at = now() \
+         WHERE tenant_id = $1 AND package_key = $2 AND resource_type = $3 AND natural_key = $4",
+    )
+    .bind(tenant.as_uuid())
+    .bind(package_key)
+    .bind(resource_type)
+    .bind(natural_key)
+    .bind(resource_id)
+    .bind(content_hash)
+    .bind(package_version);
+    on_conn!(tx, |conn| query.execute(conn).await)?;
+    Ok(())
+}
+
+/// `packageUpdate` (spec p2/41 R25): a `CREATED` row the tenant modified whose packaged content
+/// (`packaged`, the hash the loader would record for it now) differs from the content it was
+/// installed from (`recorded`). An unedited row has nothing to show: the next upgrade updates it.
+pub fn package_update(
+    ownership: Option<Ownership>,
+    recorded: Option<&str>,
+    current: &str,
+    packaged: Option<&str>,
+) -> bool {
+    ownership == Some(Ownership::Created)
+        && modified(recorded, current)
+        && packaged.is_some_and(|packaged| recorded != Some(packaged))
 }
 
 // ---- Tree membership (spec p2/08) ------------------------------------------------------------

@@ -241,7 +241,7 @@ fn is_tenant_column(field: &Field) -> bool {
 
 /// A package record as the database will hold it: every non-audit field, from the record, its
 /// default or `null`, in served form. Its hash is the content hash of the row once written.
-fn desired(collection: &Collection, record: &Map<String, Value>) -> Record {
+pub(crate) fn desired(collection: &Collection, record: &Map<String, Value>) -> Record {
     collection
         .fields
         .iter()
