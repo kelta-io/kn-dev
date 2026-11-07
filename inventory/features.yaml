@@ -3222,7 +3222,7 @@
     - "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts"
   notes: |
     planned: slice p2/29
-    Spec specs/p2/29-view-runtime.md; implemented in kn-core, kn-sdk-web and kn-shell (spec §8). Core's required cases pass and the 40 black-box cases pass on a local all-in-one stack; no gate run yet and the G01-G20 proof is partial, so the row stays partial.
+    Spec specs/p2/29-view-runtime.md; implemented in kn-core, kn-sdk-web and kn-shell (spec §8). Core's required cases pass and the 40 black-box cases pass on local all-in-one and split stacks; no gate run yet and the G01-G20 proof is partial, so the row stays partial.
 
 - id: core.ui-meta.custom-pages-app
   name: "Custom pages in the end-user app"
@@ -3243,7 +3243,7 @@
   notes: |
     Becomes a `ui-routes` row targeting a view.
     planned: slice p2/29
-    Spec specs/p2/29-view-runtime.md; implemented in kn-core, kn-sdk-web and kn-shell (spec §8). Core's required cases pass and the 40 black-box cases pass on a local all-in-one stack; no gate run yet and the G01-G20 proof is partial, so the row stays partial.
+    Spec specs/p2/29-view-runtime.md; implemented in kn-core, kn-sdk-web and kn-shell (spec §8). Core's required cases pass and the 40 black-box cases pass on local all-in-one and split stacks; no gate run yet and the G01-G20 proof is partial, so the row stays partial.
 
 - id: core.ui-meta.translations
   name: "Tenant UI translations (i18n overlay)"
