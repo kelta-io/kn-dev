@@ -128,6 +128,169 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "config.apply.max-request-bytes",
+      "label": "Apply request bytes",
+      "description": "P2/31 body cap of plan, apply and approval requests; over it answers 413.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 268435456
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.lock-timeout-ms",
+      "label": "Apply lock budget",
+      "description": "P2/31 wait for the apply's guards, apart from its deadline; past it answers 503 SCHEMA_BUSY.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 600000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.deadline-seconds",
+      "label": "Apply deadline",
+      "description": "P2/31 deadline of a plan or an apply.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.admin-deadline-seconds",
+      "label": "Apply deadline on the administrator lock",
+      "description": "P2/31 deadline of an apply that holds the platform-wide administrator lock.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.public-ddl-lock-timeout-ms",
+      "label": "Apply public DDL lock timeout",
+      "description": "P2/31 wait for DDL that touches a shared public table; past it the apply rolls back with 503 SCHEMA_BUSY.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.max-files",
+      "label": "Apply max files",
+      "description": "P2/31 file count of a tree; over it answers 422 APPLY_LIMIT_EXCEEDED.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 40000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.max-steps",
+      "label": "Apply max steps",
+      "description": "P2/31 step count of a plan; over it answers 422 APPLY_LIMIT_EXCEEDED.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.approval-ttl-seconds",
+      "label": "Approval lifetime",
+      "description": "P2/31 how long a person's approval of one plan digest lasts.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 604800
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.destructive-by-pat",
+      "label": "Destructive apply by PAT",
+      "description": "P2/31 R32: whether a personal access token may run a destructive config change. A step on a guard setting still needs a session or an approval.",
+      "category": "config",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true
+    },
+    {
+      "key": "config.managed-by-git",
+      "label": "Configuration managed by git",
+      "description": "P2/37: off, warn or block direct configuration writes.",
+      "category": "config",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "off",
+          "warn",
+          "block"
+        ]
+      },
+      "default": "off",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "client",
+      "guard": true
     }
   ]
 }

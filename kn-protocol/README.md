@@ -34,6 +34,7 @@ Built so far:
 | `schemas/settings/tier.v1.schema.json` | One tier: a record of core's seed content `platform/tiers.json`, and the `tiers` resource of `openapi/core/tiers.yaml` (kn-dev spec p2/06) |
 | `schemas/settings/settings-layers.v1.schema.json` | The answer of `GET /internal/settings/layers`: definitions, tiers, platform and tier values, a tenant's layer |
 | `openapi/core/settings.yaml` | `/api/me/settings` and `/api/admin/settings` reads (spec p1/04), and the `setting-values` resource API `/api/admin/setting-values` (`GET`, `GET {id}`, `POST`, `PATCH`, `DELETE`; spec p2/40 A20), their checks and errors |
+| `openapi/core/config-plans.yaml` | Plan and apply (kn-dev spec p2/31): `POST /api/admin/config/plans`, `POST`/`GET /api/admin/config/applies`, `GET …/applies/{id}`, `POST /api/admin/config/approvals`; `schemas/config/config-plan.v1.schema.json` |
 | `openapi/core/config.yaml` | The config read API (kn-dev spec p2/08, p2/40 S4–S6, S9): `/api/admin/config/types`, `…/types/{type}` (with `schema`), `…/types/{type}/items`, `…/graph`, `…/types/{type}/items/{key}/dependants` and `…/dependencies`; `VIEW_SETUP` |
 | `openapi/internal/settings.yaml` | `/internal/settings/layers`, authenticated with `KN_INTERNAL_TOKEN` |
 | `openapi/internal/quotas.yaml` | `POST /internal/quota-usage`: batched `period` quota usage (kn-dev spec p2/06; caller kn-edge, slice p2/18) |

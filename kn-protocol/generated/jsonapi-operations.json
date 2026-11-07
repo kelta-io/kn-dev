@@ -42,6 +42,64 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/applies",
+      "operationId": "listConfigApplies",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "page"
+      ],
+      "familyParameters": [
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-plans.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/applies",
+      "operationId": "applyConfigTree",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-plans.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/applies/{id}",
+      "operationId": "getConfigApply",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-plans.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/approvals",
+      "operationId": "approveConfigPlan",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/config-plans.yaml",
+      "noLocation": "an approval has no read route; its row is not a resource"
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/admin/config/exports",
       "operationId": "exportConfigTree",
@@ -70,6 +128,20 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/config.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/plans",
+      "operationId": "planConfigTree",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-plans.yaml",
+      "noLocation": "a plan is not stored"
     },
     {
       "server": "/{tenantSlug}",

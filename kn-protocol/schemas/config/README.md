@@ -13,6 +13,8 @@ tree's file format, the MCP and CLI descriptors, the `@kn/sdk` types and the dep
 | `config-graph.v1.schema.json` | The config read API's JSON:API documents (spec p2/40 S4–S6, S9): the `config-graphs` singleton (root), the dependants and dependencies collections, the `config-types` and `config-items` resources, provenance, node, edge |
 | `config-record.v1.schema.json` | P2/19 stable type-qualified current record projections and create/replace-editable-domain documents; schema validity does not establish authorization |
 | `config-field-change.v1.schema.json` | P2/19 current-authorized historical difference with closed explicit presence; absent and present-null differ. Wire shape only; editor/history runtime and current projection are still pending |
+| `config-plan.v1.schema.json` | The plan, apply and approval documents of `openapi/core/config-plans.yaml` (spec p2/31) |
+| `31-plan-digest-vectors.json` | Test vectors of the plan and base digests (below) |
 | `canonical-vectors.json` | Test vectors of the canonical serialization (compact and pretty) |
 | `types/<type>.v<N>.schema.json` | The generated schema of each core config type (added when kn-core builds slice p2/08; kn-core's test fails when one differs from the generator's output) |
 
@@ -71,6 +73,10 @@ inside the embedded schemas. `validate.mjs` registers them with ajv.
 | `x-kn-unique` | property | `true` | unique within the type |
 | `x-kn-derived` | property | `true` | computed from other attributes; never in the item form |
 | `x-kn-env` | any property or subschema | `true` | environment-specific: the tree keeps it in the per-environment overlay |
+| `x-kn-replace-on-change` | property | `true` | a plan replaces the item when this attribute changes (spec p2/31 R16); read only by the plan, never by a write |
+| `x-kn-filled` | property | `true` | a hook fills this attribute: omitted from a file, a plan keeps the stored value (spec p2/31 R12) |
+| `x-kn-access` | property | `true` | a change of this attribute changes access: an access step of a plan (spec p2/31 R21) |
+| `x-kn-grants` | root | `true` | every item of this type is an access grant: an access step of a plan (spec p2/31 R21) |
 | `x-kn-widget` | property | control key | an editor control other than the field type's renderer |
 | `x-kn-check`, `x-kn-placeholder` | setting definition schemas | — | spec p1/04 (unchanged) |
 
@@ -83,6 +89,26 @@ Not keywords, on purpose:
   key`: the tree holds credentials by name, the secret stays in the vault.
 - **Discriminators**: a reference whose target depends on a sibling value sits inside a
   `oneOf` / `if`-`then` branch; only the branches the value matches count.
+
+## Plan and base digests
+
+Spec p2/31 R24. Each is the lower-case hex SHA-256 of an ASCII domain followed by the canonical
+compact JSON of one object: nothing frames the two, the domain ends in NUL.
+
+- **Plan** (`kn-config-plan\0v1\0`): `{tenantId, treeDigest, baseDigest, environment, mode,
+  touchesAdministrators, steps}`, plus `bundleDigest` for a bundle plan. A step is `{action, type,
+  key, itemHash, destructive, blocked, sharedLock, ddlHash, cascadeHash}`: `itemHash` the SHA-256
+  of the canonical compact desired item form (empty string for a delete), `ddlHash` and
+  `cascadeHash` the SHA-256 of the canonical compact `ddl` and `cascade` lists. No displayed
+  value is hashed, and `selfLockout` and `unwritable` depend on the caller, so they stay out.
+- **Base** (`kn-config-base\0v1\0`): `{items, schemas, sources, packages}`: `items` every
+  non-personal item as `{type, key, provenance, modified, contentHash}`, `contentHash` the SHA-256
+  of the canonical compact item form; `schemas` each type's `{type, schemaHash}`; `sources` the
+  resolved schema closure of schema-from sources, setting definitions included; `packages` each
+  install's `{key, version, hash}`. Every list is sorted by its natural order. Records are not
+  covered.
+
+`31-plan-digest-vectors.json` fixes the framing.
 
 ## Canonical serialization
 

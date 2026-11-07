@@ -70,7 +70,7 @@ test('sidecar metadata vocabulary is bounded and does not change08 logical item 
  assert.deepEqual(shape(a),shape(read('schemas/config/config-type-schema.v1.schema.json').$defs.property.properties['x-kn-sidecar']))
 })
 test('all eight operator limits are fixed typed platform controls with exact approved bounds',()=>{
- const rows=read('packages/core/platform/setting-definitions.json').records
+ const rows=read('packages/core/platform/setting-definitions.json').records.filter(r=>r.key.startsWith('export.'))
  assert.equal(rows.length,8)
  const expected={'max-items':[10000,100000],'max-files':[40000,400000],'max-content-bytes':[16777216,134217728],'max-response-bytes':[33554432,268435456],'max-graph-edges':[100000,1000000],'max-schema-nodes':[100000,1000000],'max-schema-depth':[64,128],'max-platform-definition-bytes':[4194304,16777216]}
  for(const r of rows){assert.deepEqual([r.default,r.schema.maximum],expected[r.key.slice(7)]);assert.deepEqual(r.allowedScopes,['platform']);assert.equal(r.exposure,'platform');const check=new Ajv().compile(r.schema);assert.equal(check(r.default),true);assert.equal(check(r.schema.maximum+1),false);assert.equal(check(0),false)}

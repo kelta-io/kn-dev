@@ -106,6 +106,90 @@ codes:
     detail: "The selected configuration root is not exportable"
     since: p2/20
     description: Only for an existing currently authorized root outside inTree. Missing/foreign/hidden roots retain current authorization/existence behavior; this code must never become an existence oracle.
+  - code: TREE_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The configuration tree is invalid"
+    since: p2/31
+    description: "A file breaks the tree format (kn-dev spec p2/31 R1, R3, R5, R6). Each problem is one error on `/data/attributes/files/<n>`. An unknown type is an error, never skipped."
+  - code: TREE_EMPTY
+    status: 422
+    title: Unprocessable Content
+    detail: "A full tree holds no item"
+    since: p2/31
+    description: "R2: an empty directory cannot plan the deletion of a tenant."
+  - code: OVERLAY_MISMATCH
+    status: 422
+    title: Unprocessable Content
+    detail: "A placeholder and the overlay do not match"
+    since: p2/31
+    description: "R4. `meta.type`, `meta.key` and `meta.pointer` name the position."
+  - code: ENV_VALUE_IN_BASE
+    status: 422
+    title: Unprocessable Content
+    detail: "An environment value is in a base file"
+    since: p2/31
+    description: "R4: environment values live only in overlays. `meta.type`, `meta.key` and `meta.pointer` name the position."
+  - code: ITEM_NOT_WRITABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "A tree cannot write this item"
+    since: p2/31
+    description: "R7, R14, R49: a read-only type, a personal or platform-owned item, a platform-managed setting value, or a step this caller may not write. `meta.type` and `meta.key` name it."
+  - code: REFERENCE_UNRESOLVED
+    status: 422
+    title: Unprocessable Content
+    detail: "A reference resolves to nothing"
+    since: p2/31
+    description: "R8: no item of the tree or the target has that key. `meta.type`, `meta.key` and `meta.pointer` name the reference."
+  - code: REFERENCE_CYCLE
+    status: 422
+    title: Unprocessable Content
+    detail: "Required references form a cycle"
+    since: p2/31
+    description: "R16, R17. `meta.cycle` lists the items."
+  - code: PLAN_STALE
+    status: 409
+    title: Conflict
+    detail: "The plan no longer matches the tenant"
+    since: p2/31
+    description: "R31: nothing written. `meta.currentPlanDigest` is the recomputed digest."
+  - code: PLAN_BLOCKED
+    status: 409
+    title: Conflict
+    detail: "The plan holds a blocked step"
+    since: p2/31
+    description: "R23: keep the item in the tree."
+  - code: DESTRUCTIVE_NOT_ALLOWED
+    status: 409
+    title: Conflict
+    detail: "The plan has destructive steps"
+    since: p2/31
+    description: "R32: send `allowDestructive`. `meta.steps` lists them."
+  - code: DESTRUCTIVE_NEEDS_SESSION
+    status: 403
+    title: Forbidden
+    detail: "This change needs a signed-in session"
+    since: p2/31
+    description: "R32, R49: a personal access token needs a live approval of the digest, or the tenant setting `config.apply.destructive-by-pat`; a guard setting needs a session or an approval."
+  - code: REPLACE_PUBLIC_REFERENCE
+    status: 409
+    title: Conflict
+    detail: "A replace cannot reuse a column with a public target"
+    since: p2/31
+    description: "R16: delete in one apply and create in the next."
+  - code: APPLY_LIMIT_EXCEEDED
+    status: 422
+    title: Unprocessable Content
+    detail: "The tree passes a limit"
+    since: p2/31
+    description: "R45: whole refusal. `meta.limit` names the setting."
+  - code: APPLY_NOT_CONVERGED
+    status: 500
+    title: Internal Server Error
+    detail: "The apply did not reach the tree"
+    since: p2/31
+    description: "R37: rolled back. `meta.type` and `meta.key` name the first difference."
   - code: PRECONDITION_REQUIRED
     status: 428
     title: Precondition Required

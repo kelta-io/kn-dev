@@ -46,6 +46,10 @@
           "minItems": 1,
           "type": "array"
         },
+        "grants": {
+          "description": "Every item of the type grants access: a plan lists it and needs consent (spec p2/31 R21).",
+          "type": "boolean"
+        },
         "immutableFields": {
           "description": "Collection-level immutable fields (R7).",
           "items": {
@@ -150,6 +154,10 @@
       "additionalProperties": false,
       "description": "One field of a collection document.",
       "properties": {
+        "access": {
+          "description": "A change of this attribute changes access: a plan lists it and needs consent (spec p2/31\nR21).",
+          "type": "boolean"
+        },
         "column": {
           "description": "The column; default the snake_case of `name`.",
           "pattern": "^[a-z_][a-z0-9_]{0,62}$",
@@ -192,6 +200,10 @@
         },
         "environment": {
           "description": "The value is environment-specific (spec p2/08: a config tree's overlay).",
+          "type": "boolean"
+        },
+        "filled": {
+          "description": "A defaults hook sets it: a tree that omits it keeps the stored value (spec p2/31 R12).",
           "type": "boolean"
         },
         "formula": {
@@ -244,6 +256,10 @@
             }
           ],
           "description": "The target of a `LOOKUP` or `MASTER_DETAIL` (by id), or of a `STRING` field (by natural\nkey; spec p2/08); refused on any other type."
+        },
+        "replaceOnChange": {
+          "description": "A change of this attribute cannot be an update: a plan replaces the item (spec p2/31 R16).\nRead only by the plan; stage 5 and the hooks do not see it.",
+          "type": "boolean"
         },
         "required": {
           "description": "A value must be supplied; default `false`, `true` for a `MASTER_DETAIL` relationship.",

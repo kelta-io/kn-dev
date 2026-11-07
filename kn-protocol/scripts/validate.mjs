@@ -81,6 +81,10 @@ const KN_VOCABULARY = [
   'x-kn-picklist',
   'x-kn-operators',
   'x-kn-sidecar',
+  'x-kn-replace-on-change',
+  'x-kn-filled',
+  'x-kn-access',
+  'x-kn-grants',
 ]
 ajv.addVocabulary(KN_VOCABULARY)
 const formatErrors = (errors) => (errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}: ${e.message}`).join('; ')

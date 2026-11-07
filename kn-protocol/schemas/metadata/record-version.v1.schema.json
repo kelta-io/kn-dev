@@ -49,8 +49,17 @@
             "API",
             "WORKFLOW",
             "SYSTEM",
-            "IMPORT"
+            "IMPORT",
+            "APPLY"
           ]
+        },
+        "applyId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "The apply that wrote the version (spec p2/31 R34)."
         },
         "changedFields": {
           "type": "array",
