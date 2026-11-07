@@ -1,6 +1,6 @@
 # P2.18 — Rate limits (security)
 
-> **Status:** 🟡 Craig's merge of kelta-io/kn-dev#349 is the approval: on `main` this revision is approved for implementation; on that PR's branch it is a proposal, and nothing may be built from it. The earlier merges (kelta-io/kn-dev#213, kelta-io/kn-dev#332) carried drafts and approved nothing. Either way nothing is built and no acceptance case has run live. §5 → What approval covers says what the merge does not claim.
+> **Status:** 🟡 Built except the open rows in §6 → Build record (2026-11-07). Approved by Craig's merge of kelta-io/kn-dev#349. kn-sdk-rust (`kn-rate`, v0.22.0), kn-protocol, kn-core (v0.29.1, `core.api` a guest route), kn-edge (v0.6.3), kn-identity (v0.6.1) and kn-dev (`clock-provider/`, the provider stack, the `kn` cohort pin) are merged. `rate-limits.spec.ts` (10 cases) and `guest-access.spec.ts` (25 cases) passed on a local all-in-one provider stack. Fleet accuracy, real faults and the gate have not run.
 > The extractor must not implement this slice in Rust.
 > **Repos:** kn-edge, kn-core (synchronous durable admission, vendored definitions, the seed change, the guest definitions and counter, the `core.api` row), kn-identity (owned definition), kn-sdk-rust
 > (shared mechanism if needed), kn-protocol, kn-dev · **Extractor:** authz_implementation,
@@ -970,12 +970,57 @@ deny cases, extra replicas used as an accidental throughput multiplier, or fake 
 
 A final candidate must run public HTTP cases and real multi-replica fault scenarios in split
 and all-in-one topologies, with exact candidate provenance (39) and zero selected skips.
-Draft/extracted tests have not run live.14 acceptance remains a separate required gate.
+Slice14 acceptance remains a separate required gate.
+
+### Build record (2026-11-07)
+
+Merged: kelta-io/kn-protocol#114, #121, #123; kelta-io/kn-sdk-rust#58, #60 and #61 (v0.22.0, the
+first tag with `kn-rate`); kelta-io/kn-identity#53 and #55 (v0.6.1); kelta-io/kn-core#127, #132
+(v0.28.0), #136 (`core.api` becomes `guest`, v0.29.0), #137 (SDK v0.22.0, v0.29.1) and the test-map
+PR #135; kelta-io/kn-edge#45, #47 (v0.6.1), the test-map PR #48 (v0.6.2) and #50 (SDK v0.22.0,
+v0.6.3); kelta-io/kn-notify#34; kelta-io/kn-dev#357 and this slice's kn-dev PR, which pins `kn` to
+that cohort.
+
+**Live.** On a local all-in-one stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`, the
+gate's fixtures, a `kn` image built from these sources with `core.api` set to `guest`):
+`rate-limits.spec.ts` 10 of 10 and `guest-access.spec.ts` 25 of 25. The first run found two defects,
+both fixed: the edge applied an exempt address only to preauth keys (kn-edge#47), and a cold tenant
+view made a guest wait (kn-edge#48). Rerunning `rate-limits.spec.ts` on the same stack fails its
+prefix case: the ledger keeps the earlier run's debt, as designed, so each run needs fresh volumes.
+The whole `acceptance/authz/` suite on that stack: 122 passed and 2 failed, neither in this slice's
+cases: an owner field's delete answers `400` where `owner-scope` expects `409`, and the profile list
+now holds Guest and Portal User beside the profiles a case expects. The split topology has not run.
+
+**Open rows.** Each has no passing test yet:
+
+- R9, C5: `it::three_edges_match_central_gcra_within_ten_percent`,
+  `it::random_ingress_cold_one_shot_b1`, `it::complementary_hot_pairs_do_not_strand_capacity`,
+  `it::partition_and_restart_preserve_committed_debt`. They need several real edge processes, HA
+  PostgreSQL and real partitions; no such harness exists yet.
+- C5, C7: `it::maximum_rate_and_full_cardinality`: a benchmark at full key cardinality, not a unit or
+  database test.
+- The global head and receipt caps, tombstone reclaim and its 80 % `check` warning (Ledger
+  capacity) are not built: a realm at its cap answers `503`.
+- Known defects, not fixed: `clear --tier`'s report of narrower values lists tenants of other tiers,
+  so it can exit `1` with nothing wrong; a PAT request that joins a denied lookup may make one Core
+  lookup of its own, at most one per window. `clear` at tenant scope writes no `record_version` row.
+
+**Implementation calls.** `kn-rate` is a new kn-sdk-rust crate. It was pinned by exact rev until
+kn-sdk-rust v0.22.0; Core, Edge, Identity, Notify and `kn` now take every SDK crate from that one tag,
+so a released distribution can pin the cohort. The same `kn` bump carries p2/21's field-key ring
+into `kn serve` and embeds `kn protection`. The ledger
+lives in kn-core `admission/` (migrations `0030_migrate_once.sql`, `0031_rate_admission.sql`). The
+provider stack is a `postgres` override in `compose.p2.yaml` plus the one-shot `kn-rate-admission`,
+which `mailpit` waits on so `up --wait` succeeds. The edge's context task starts before ready and
+readiness does not wait for it: a finite path answers `503` until it holds a context. A preauth
+`429` carries no CORS headers.
+
 
 The compose stacks run stock PostgreSQL, which has no provider, so every finite case answers `503`
-there. Finite acceptance therefore needs a stack with the provider and a fixture that runs `kn
-rate-admission install`: a Phase 2 overlay with a provider-enabled PostgreSQL image pinned in the
-candidate, and an install step in the fixtures, both delivered with this slice. Unlimited cases run
+there. Finite acceptance therefore needs a stack with the provider and a step that runs `kn
+rate-admission install`: `compose.p2.yaml` overrides `postgres` with the provider image, pinned in
+the candidate, and adds the one-shot `kn-rate-admission` service after `kn-bootstrap`, both
+delivered with this slice. Unlimited cases run
 on the stock stack too, and prove it needs neither. Compose's dev stack stays stock. A guest case that
 opens a tenant, p2/25's black-box cases among them, needs the provider stack too.
 

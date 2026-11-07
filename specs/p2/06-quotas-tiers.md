@@ -117,7 +117,7 @@ fallback tier (spec p1/04 R5). Tier values are seed content (below).
 | `quota.max-portal-users` | `count` `users` where `userType` ∈ [`PORTAL`], `status` ∈ [`ACTIVE`, `LOCKED`, `PENDING_ACTIVATION`] | 1000 | 25 | 1000 | 10000 | `null` | `maxPortalUsers` (`W/service/PortalUserService.java:108-116`) |
 | `quota.max-collections` | `count` `collections` where `systemCollection` ∈ [`false`], `active` ∈ [`true`] | 200 | 10 | 200 | 2000 | `null` | `maxCollections` (`W/listener/CollectionQuotaEnforcementHook.java:49-61`) |
 | `quota.max-fields-per-collection` | `count` `fields` where `active` ∈ [`true`], per `collectionId` | 500 | 50 | 500 | 1000 | `null` | `maxFieldsPerCollection` (`W/listener/FieldQuotaEnforcementHook.java:50-78`) |
-| `quota.api-calls-per-day` | `period` `day` | 100000 | 10000 | 100000 | 1000000 | `null` | `apiCallsPerDay` (`G/ratelimit/RateLimitFilter.java:38-39`) |
+| `quota.api-calls-per-day` | `period` `day` | `null` | `null` | `null` | `null` | `null` | `apiCallsPerDay` (`G/ratelimit/RateLimitFilter.java:38-39`) |
 
 One more definition, not a quota:
 
@@ -133,14 +133,15 @@ undo an operator's edit of a tier or a tier value. This slice adds one apply mod
 
 - A platform file may declare `"apply": "seed"` (kn-protocol `package.v1`, §7). Its records are
   **seed content**: `migrate` creates a record when its natural key has no provenance row, records
-  provenance with `state` `SEEDED`, and never updates, re-creates or orphans it afterwards. The
+  provenance with `state` `SEEDED`, and never updates, re-creates or orphans it afterwards, except
+  through a named once-only migrate step (spec p2/18's `remove-api-call-tier-seeds`). The
   operator owns it from then on. A seeded row the operator deleted stays deleted.
 - `package_platform_resource.state` gains `SEEDED` (its `CHECK`).
 - Core's `platform/tiers.json` becomes seed content. This slice's migration sets the existing
   `tiers` provenance rows to `SEEDED`, so a deployment from Phase 1 keeps its four tiers and owns
   them.
 - New seed file `platform/tier-setting-values.json` (resource `setting-platform-values`, natural
-  key `(scope, tier, key)`): the 20 tier values of the table above. A record names its tier by
+  key `(scope, tier, key)`): the 16 tier values of the table above. A record names its tier by
   code; the loader maps it to the `tier` id. A record whose tier no longer exists is skipped and
   reported (`SKIPPED`), never an error: an operator may have deleted that tier.
 - Each `CREATE` emits the platform `ConfigChanged` of its resource, as today.
@@ -336,7 +337,7 @@ limit imports unchanged: the converter writes as `Actor::Platform`.
 | R7 | A field create is refused when its collection's fields are at the limit. | `W/listener/FieldQuotaEnforcementHook.java:50-78` |
 | R8 | A portal user create is refused at the portal seat limit, counted apart from staff seats. | `W/service/PortalUserService.java:108-116`; `W/service/TenantTierQuotas.java:47-48` |
 | R9 | The permission check of a limit or tier write runs before the body is read. | `W/controller/GovernorLimitsController.java:98-99` |
-| R10 | The tier values are today's table (spec p1/04 Appendix B.3 for the core keys). | `W/service/TenantTierQuotas.java:62-141` |
+| R10 | The tier values are today's table (spec p1/04 Appendix B.3 for the core keys), but for `quota.api-calls-per-day`, which is unlimited with no tier values (spec p2/18). | `W/service/TenantTierQuotas.java:62-141` |
 | R11 | A limit or tier change is visible on every process at the next read (spec p1/04 R8, C9, C10). | `W/controller/GovernorLimitsController.java:216`, `:241-248` |
 | R12 | A tenant has at most N requests in flight per process (default 10); one more answers `503` `TENANT_CONCURRENCY_LIMIT` with `Retry-After: 1`; health and internal routes are exempt. | `W/filter/TenantConcurrencyFilter.java:40-75`; `W/service/TenantConcurrencyLimiter.java:36` |
 | R13 | API-call usage is counted per tenant per UTC day. | `G/ratelimit/RedisRateLimiter.java:145-150` |

@@ -461,12 +461,9 @@ pub trait PreAuthAdmission: Send + Sync {
 - **Per process.** With N replicas a tenant's in-flight limit, and that rate, is N × the setting.
 
 **Boundary with slice 18.** Slice 11 depends on nothing from slice 18 and ships with `LocalAdmission`
-as the only implementation. Slice 18 (synchronous shared admission through Core) replaces it by
-providing another `PreAuthAdmission` in `main()`, and then owns the attempt rate, its `429`-or-`503`
-answer and the fate of the `identity.audit.admission.*` settings; `identity.rate-limit.login-page-per-minute`
-stays slice 18's. The replacement must run at the same point and key on the signed address, and it
-must keep a per-tenant share of the hashing queue. It replaces only the attempt limiter: windows and
-lanes are audit durability and stay. This is audit backpressure, not slice 18's API quota.
+as the only implementation. Slice 18 does not replace it (spec p2/18 → Boundary with slice 11): `LocalAdmission` stays, and
+`identity.rate-limit.login-page-per-minute` is slice 18's, enforced at the edge. Windows and lanes
+are audit durability and stay. This is audit backpressure, not slice 18's API quota.
 
 ### Audit capacity
 
@@ -1065,7 +1062,7 @@ approval or runtime permission is inferred.
 | C11 | The audit row's actor is never another tenant's user id: a platform admin acting in a tenant is `actorType` `platform-admin` with no id. A paired platform row records who it was. | yes: the platform log | Spec p1/06 C26 |
 | C13 | Audited Core/Identity actions may now answer 503 for audit persistence or capacity failure; Edge's existing denial answer is unchanged. | yes | Explicit Q5 product choice; durable evidence cannot be guaranteed while silently dropping on full storage |
 | C12 | Slice 11 adds `kn_nats::work` and `Relay::oldest_age` to kn-sdk-rust, the audit receipt lifecycle and split durable dead letters. | no | The writer needs them; slice 07's worker is private to kn-notify |
-| C14 | Sign-in, claim-link redeem, password change and forced change pass per-tenant, per-address in-flight admission, before any SQL on the first two and after the caller or ticket is authenticated on the last two; a refusal is the existing `503`. A refused redeem now answers at the failure floor. `tenant-in-flight / address-in-flight` addresses, two as seeded, fill a tenant's count, and that refuses all four paths. Replaceable by slice 18. | yes | No limiter exists; without one, anonymous traffic spends audit capacity (Pre-authentication admission) |
+| C14 | Sign-in, claim-link redeem, password change and forced change pass per-tenant, per-address in-flight admission, before any SQL on the first two and after the caller or ticket is authenticated on the last two; a refusal is the existing `503`. A refused redeem now answers at the failure floor. `tenant-in-flight / address-in-flight` addresses, two as seeded, fill a tenant's count, and that refuses all four paths. | yes | No limiter exists; without one, anonymous traffic spends audit capacity (Pre-authentication admission) |
 | C15 | Capacity is per tenant, in lanes; actions on someone else, and refresh-token reuse, keep a lane that sign-in floods, self-service and edge traffic do not draw on (a sign-in can reach it once, by replaying a spent token, C19), and a tenant at its storage watermark answers 503. | yes | A flood at one tenant must not spend another's lanes; revoking an attacker must outlast the attack; a full disk fails every write |
 | C16 | The signed assertion carries the client address (`cip`); audit reads it from there. | no | `X-Forwarded-For` is outside the signature |
 | C17 | A deactivated user's failed sign-in records `unknown-login` with `user` null, so `filter[user][eq]` misses it and `filter[actorLogin][eq]=<login>` finds it. | no | Core's `ACTIVE` lookup is the only status gate on the password path; widening it to name the account would remove that gate. Narrowed from the first draft's `inactive-user` |

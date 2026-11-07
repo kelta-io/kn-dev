@@ -374,18 +374,30 @@ def gate_stack_files(root: Path, topology: str, phase: int) -> list[str]:
     return files
 
 
+def _compose_phase(root: Path, file: str) -> int:
+    """A compose file's minimum phase, already validated by `compose_services`."""
+    doc = yaml.load((root / file).read_text(), Loader=_ComposeLoader) or {}
+    return doc.get("x-kn-phase", 1)
+
+
 def compose_infrastructure(root: Path, phase: int = 1) -> tuple[dict[str, str], list[str]]:
-    """The literal images of services that build nothing, by service name, and conflicts."""
+    """The literal images of services that build nothing, by service name, and conflicts. A file of
+    a later phase overrides an earlier phase's image, as it does when compose merges the stack."""
     images: dict[str, str] = {}
+    origins: dict[str, int] = {}
     problems = []
-    for file, services in compose_services(root, phase).items():
-        for name, service in services.items():
+    found = compose_services(root, phase)
+    for file in sorted(found, key=lambda file: _compose_phase(root, file)):
+        minimum = _compose_phase(root, file)
+        for name, service in found[file].items():
             image = service.get("image")
             if not isinstance(image, str) or "${" in image or "build" in service:
                 continue
-            if name in images and images[name] != image:
+            if name in images and images[name] != image and origins[name] == minimum:
                 problems.append(f"{file}: {name} runs {image}, another compose file {images[name]}")
-            images.setdefault(name, image)
+                continue
+            images[name] = image
+            origins[name] = minimum
     return images, problems
 
 

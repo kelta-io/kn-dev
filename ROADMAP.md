@@ -346,7 +346,7 @@ one of today's tables.
 
 | Repo | Tier | Today's code (Java / UI) | Scope |
 |---|---|---|---|
-| `kn-edge` | system | gateway 13k | **Pingora**-based; tenant resolution (slug, custom domain), JWT + PAT (revocation via NATS KV watch), in-process Cedar route check, rate limits (GCRA + NATS KV sync), IP allowlist, geo, security headers + CSP, WebSocket realtime + presence, routing to core + module routes (SSE and WebSocket pass-through) |
+| `kn-edge` | system | gateway 13k | **Pingora**-based; tenant resolution (slug, custom domain), JWT + PAT (revocation via NATS KV watch), in-process Cedar route check, rate limits (GCRA on Core's durable ledger, spec p2/18; was GCRA + NATS KV sync), IP allowlist, geo, security headers + CSP, WebSocket realtime + presence, routing to core + module routes (SSE and WebSocket pass-through) |
 | `kn-identity` | system | auth 13k + worker identity bits | OIDC/OAuth 2.1 provider (auth code + PKCE, refresh rotation, client_credentials, end-session), login/consent/MFA pages (TOTP, recovery, SMS OTP) rendered from themed `message-templates`-style identity templates, sign-in options from `auth-methods`, OIDC + SAML federation, magic links + headless portal auth, password policy/reset/history/lockout, sessions in NATS KV, passkeys (`webauthn-rs`), lifetimes and limits from settings, `/auth/direct-login` behind a test setting |
 | `kn-notify` | platform | ~5.6k | SMTP default (SES, Twilio, FCM, APNs, Web Push behind ports), templates + merge fields, suppression, unsubscribe, tracking, in-app notifications + bell; tools `EMAIL_ALERT`, `SEND_NOTIFICATION`, `SEND_SMS`, `SEND_PUSH`; port `notify.send` |
 | `kn-files` | platform | 2.2k | S3-compatible storage, presigned PUT/GET, attachments, notes files, media fields, image transforms, file serving, cleanup on record delete |
@@ -836,7 +836,7 @@ for Phase 6.
    | e | OIDC provider skeleton | OIDF basic + config profiles pass | (decided: Rust stays; extend timebox) |
    | f | `samael` SP | SP- and IdP-initiated SSO + SLO against Keycloak | SAML lands last behind its interop suite |
    | g | compatibility | decrypt today's AES-GCM ciphertexts; verify `{bcrypt}` hashes | — (blocking) |
-   | h | drop Redis | NATS KV sessions + revocation watch; GCRA + KV sync keeps a tenant within ±10 % of its budget across 3 edge replicas | Valkey |
+   | h | drop Redis | NATS KV sessions + revocation watch; GCRA + KV sync was to keep a tenant within ±10 % of its budget across 3 edge replicas; spec p2/18 replaced it with Core's durable ledger | Valkey |
    | i | Pingora edge | WebSocket + SSE pass-through, PROXY protocol, graceful reload under load | axum + hyper reverse proxy |
    | j | outbox | 1k writes/s with relay lag p99 < 100 ms; no lost event under `kill -9` | — (blocking) |
    | k | `pg_search` | relevance beats `tsvector` on a prod-clone query sample, RLS holds, CNPG custom image builds | `tsvector` |
@@ -975,7 +975,7 @@ UI, and with its slice tests.
 | `samael` SAML maturity | spike (f); fallback: SAML lands last, behind its interop suite |
 | GraalVM → Wasm script behavior | spike (c) runs every prod script; mismatches listed before Phase 3 |
 | A migrated tenant's users gain or lose access (Cedar decides differently from today's Cerbos) | spike (b) decision table from prod profiles; the `authz/` reference table shows today's decisions; `migration/` checks a tenant's profiles before it moves; untranslatable CEL rules surface on config health |
-| Dropping Redis makes rate limits approximate | ±10 % budget accepted by spike (h); Kelta Next 429 tests; Valkey fallback |
+| Dropping Redis makes rate limits approximate | Core's durable ledger is exact per request (spec p2/18); Kelta Next 429 tests |
 | Wasm component model / JS-to-Wasm toolchain maturity | spike (c); javy is in production at Shopify; `rquickjs` fallback; HTTP mode always available |
 | Pingora is a framework, not a finished proxy | spike (i); edge logic stays small (filters), axum + hyper fallback |
 | Encryption / password-hash compatibility | spike (g); migrated-clone logins in `migration/` |

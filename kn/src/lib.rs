@@ -134,6 +134,32 @@ mod tests {
         assert_eq!(kn_config::check_declared(DECLARED_VARS), Vec::<String>::new());
     }
 
+    /// Spec p2/21 R17: `kn` embeds kn-core's `protection` commands, parsed as kn-core's and run
+    /// with this binary's declared names, so they work in the `kn` container.
+    #[test]
+    fn protection_commands_are_declared() {
+        use clap::Parser;
+        use kn_core::protection::ProtectionCommand;
+
+        let parse = |args: &[&str]| cli::Cli::try_parse_from(args).unwrap().command();
+        assert_eq!(
+            parse(&["kn", "protection", "key-id"]),
+            cli::Command::Protection {
+                command: ProtectionCommand::KeyId
+            }
+        );
+        assert_eq!(
+            parse(&["kn", "protection", "status", "--tenant", "acme", "--json"]),
+            cli::Command::Protection {
+                command: ProtectionCommand::Status {
+                    tenant: Some("acme".to_owned()),
+                    json: true
+                }
+            }
+        );
+        assert_eq!(kn_config::check_declared(DECLARED_VARS), Vec::<String>::new());
+    }
+
     #[test]
     fn migrations_start_with_core_and_name_each_repo_once() {
         let repos: Vec<&str> = migrations().iter().map(Migrations::repo).collect();

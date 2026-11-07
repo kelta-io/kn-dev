@@ -974,13 +974,13 @@ separately by `acceptance/authz/tests/runtime-faults.spec.ts`. No live P2/14 pas
 ## Proposed P2/18 rate limits (draft, no live pass)
 
 `tests/rate-limits.spec.ts` adds ten Next-only executable requirements, tagged `@p2-18`.
-The draft [slice18 spec](../../specs/p2/18-rate-limits.md) records the reference jobs,
+The [slice18 spec](../../specs/p2/18-rate-limits.md) records the reference jobs,
 Next spike findings, proposed settings/behavior, product decisions and full unit/integration
 map. Every budget defaults to unlimited (Craig, 2026-11-06), so each finite case sets its own
 limit and restores it. The default-unlimited case's read of `quota.api-calls-per-day` needs the
-spec's kn-core seed change. Craig's approval and independent security review are required before
-implementation.
-Only typecheck/discovery has run; no live rate or fleet accuracy result is claimed.
+spec's kn-core seed change, which has landed. Finite cases need the `compose.p2.yaml` stack, whose
+PostgreSQL has the clock provider and whose `kn-rate-admission` service installs the authority.
+No fleet accuracy result is claimed: spec p2/18's status line says what has run.
 
 Run on a disposable stack, one suite at a time, with existing platform/tenant A/member/tenant B
 credentials and `ALLOW_MUTATION=1`. The operator must sign in through a separate platform

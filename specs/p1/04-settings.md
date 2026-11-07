@@ -1346,7 +1346,7 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 |---|---|---|---|---|---|---|
 | `kelta.auth.rate-limit.federation-paths`<br>env `KELTA_AUTH_RATE_LIMIT_FEDERATION_PATHS`<br>`kelta-auth/src/main/resources/application.yml:148` | module-owned | `identity.rate-limit.federation-path-budgets` | P | 7 paths × 60 per minute (as today) | kn-identity · P5 | federation lands in P5 (`identity.oidc-federation`) |
 | `kelta.auth.rate-limit.ip-paths`<br>`kelta-auth/src/main/java/io/kelta/auth/filter/PortalPublicRateLimitFilter.java:157` | module-owned | `identity.rate-limit.portal-path-budgets` | P | signup 5, login request 10, challenge 30, portal login 10 per minute | kn-identity · P5 | portal auth lands in P5 (`identity.headless-portal-auth`) |
-| `kelta.auth.rate-limit.login-page-limit`<br>env `KELTA_AUTH_RATE_LIMIT_LOGIN_PAGE_LIMIT`<br>`kelta-auth/src/main/resources/application.yml:155` | setting | `identity.rate-limit.login-page-per-minute` | P | 60 | kn-identity · P2 | 0 disables today; the schema keeps 0 = off |
+| `kelta.auth.rate-limit.login-page-limit`<br>env `KELTA_AUTH_RATE_LIMIT_LOGIN_PAGE_LIMIT`<br>`kelta-auth/src/main/resources/application.yml:155` | setting | `identity.rate-limit.login-page-per-minute` | P | `null` | kn-identity · P2 | Unlimited by default; `null` is off, 1 is the minimum (spec p2/18) |
 | `kelta.auth.rate-limit.password-reset-paths`<br>env `KELTA_AUTH_RATE_LIMIT_PASSWORD_RESET_PATHS`<br>`kelta-auth/src/main/resources/application.yml:152` | module-owned | `identity.rate-limit.password-reset-path-budgets` | P | 4 paths: 5, 10, 10, 20 per minute (as today) | kn-identity · P5 | forgot-password lands in P5 |
 | `kelta.auth.rate-limit.trusted-proxy-count`<br>`kelta-auth/src/main/java/io/kelta/auth/filter/PortalPublicRateLimitFilter.java:164` | dropped | — | — | — | — | identity is reached only through the edge, which resolves the client address from `edge.trusted-proxies` |
 
@@ -1477,8 +1477,8 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 | Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
 |---|---|---|---|---|---|---|
 | `kelta.gateway.rate-limit.exempt-cidrs`<br>env `RATE_LIMIT_EXEMPT_CIDRS`<br>`kelta-gateway/src/main/resources/application.yml:164` | setting | `edge.rate-limit.exempt-cidrs` (protected) | P | `[]` | kn-edge · P2 |  |
-| `kelta.gateway.rate-limit.ip-paths`<br>env `RATE_LIMIT_IP_PATHS`<br>`kelta-gateway/src/main/resources/application.yml:154` | setting | `edge.rate-limit.ip-path-budgets` | P | 6 entries, as today (health 100, module webhooks 300, module well-known 120, webhooks 300, mail 600, SES 600 per minute) | kn-edge · P2 |  |
-| `kelta.gateway.rate-limit.user-share`<br>`kelta-gateway/src/main/java/io/kelta/gateway/ratelimit/RateLimitFilter.java:83` | setting | `edge.rate-limit.user-share` | P T | 0.9 | kn-edge · P2 |  |
+| `kelta.gateway.rate-limit.ip-paths`<br>env `RATE_LIMIT_IP_PATHS`<br>`kelta-gateway/src/main/resources/application.yml:154` | setting | `edge.rate-limit.ip-path-budgets` | P | `[]`: no entries (spec p2/18) | kn-edge · P2 |  |
+| `kelta.gateway.rate-limit.user-share`<br>`kelta-gateway/src/main/java/io/kelta/gateway/ratelimit/RateLimitFilter.java:83` | setting | `edge.rate-limit.user-share` | P T | `null`: no member cap (spec p2/18) | kn-edge · P2 |  |
 
 #### Root document
 
@@ -2021,7 +2021,7 @@ seeded from the `tiers` catalog (Phase 2), and a tenant override becomes the ten
 |---|---|---|---|---|---|---|
 | `aiEnabled` | `ai.enabled` | false | true | true | true | kn-ai · P5 |
 | `telehealthEnabled` | `telehealth.video.enabled` | false | true | true | true | kn-telehealth · P6 |
-| `apiCallsPerDay` | `quota.api-calls-per-day` | 10000 | 100000 | 1000000 | 2147483647 | core · P2 (Q8) |
+| `apiCallsPerDay` | `quota.api-calls-per-day` | — | — | — | — | core · P2 (Q8). No tier values: unlimited by default (spec p2/18) |
 | `storageGb` | `quota.storage-gb` | 1 | 10 | 100 | 2147483647 | core · P2 |
 | `maxUsers` | `quota.max-users` | 5 | 100 | 1000 | 2147483647 | core · P2 |
 | `maxCollections` | `quota.max-collections` | 10 | 200 | 2000 | 2147483647 | core · P2 |
