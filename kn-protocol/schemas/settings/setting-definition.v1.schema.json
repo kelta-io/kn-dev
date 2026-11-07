@@ -287,7 +287,7 @@
         ],
         "minimum": 0
       },
-      "default": 100000,
+      "default": null,
       "allowedScopes": [
         "platform",
         "tier",

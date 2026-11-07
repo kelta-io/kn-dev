@@ -110,7 +110,7 @@
     {
       "key": "edge.pat.cache-ttl-seconds",
       "label": "PAT cache TTL",
-      "description": "How long the edge caches a personal access token read from core (spec p2/01 \u2192 Edge). A revocation marker evicts an entry at once. Its maximum plus edge.internal-call.timeout-ms stays below KN_REVOCATIONS' max_age, so a marker outlives every cached entry.",
+      "description": "How long the edge caches a personal access token read from core (spec p2/01 → Edge). A revocation marker evicts an entry at once. Its maximum plus edge.internal-call.timeout-ms stays below KN_REVOCATIONS' max_age, so a marker outlives every cached entry.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -126,7 +126,7 @@
     {
       "key": "edge.pat.negative-ttl-seconds",
       "label": "PAT cache negative TTL",
-      "description": "How long the edge caches core's 404 for a personal access token (spec p2/01 \u2192 Edge).",
+      "description": "How long the edge caches core's 404 for a personal access token (spec p2/01 → Edge).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -142,7 +142,7 @@
     {
       "key": "edge.pat.cache-max-entries",
       "label": "PAT cache capacity",
-      "description": "The most personal access tokens the edge caches (spec p2/01 \u2192 Edge).",
+      "description": "The most personal access tokens the edge caches (spec p2/01 → Edge).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -158,7 +158,7 @@
     {
       "key": "edge.pat.last-used-window-seconds",
       "label": "PAT last-used window",
-      "description": "How often the edge reports the personal access tokens it admitted, in one batched POST /internal/pats/last-used (spec p2/01 \u2192 Edge, C11). A changed value applies at once.",
+      "description": "How often the edge reports the personal access tokens it admitted, in one batched POST /internal/pats/last-used (spec p2/01 → Edge, C11). A changed value applies at once.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -174,7 +174,7 @@
     {
       "key": "edge.pat.last-used-max-tokens",
       "label": "PAT last-used batch size",
-      "description": "The most tokens one last-used report carries; a larger window is sent in several calls (spec p2/01 \u2192 Edge).",
+      "description": "The most tokens one last-used report carries; a larger window is sent in several calls (spec p2/01 → Edge).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -190,7 +190,7 @@
     {
       "key": "edge.quota.usage-window-seconds",
       "label": "Quota usage window",
-      "description": "How often the edge reports the API calls it forwarded per tenant and UTC day, in batched POST /internal/quota-usage calls (spec p2/06 \u2192 Usage). A changed value applies at once.",
+      "description": "How often the edge reports the API calls it forwarded per tenant and UTC day, in batched POST /internal/quota-usage calls (spec p2/06 → Usage). A changed value applies at once.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -686,7 +686,7 @@
     {
       "key": "edge.audit.coalesce-seconds",
       "label": "Audit coalescing window",
-      "description": "How long the edge folds repeats of one access.denied event (same tenant, user, client address, route, method, authentication method and permission or policy) into a first event; a closed event carries the count when the window ends (spec p2/11 \u2192 Coalescing). A changed value applies to windows opened after it.",
+      "description": "How long the edge folds repeats of one access.denied event (same tenant, user, client address, route, method, authentication method and permission or policy) into a first event; a closed event carries the count when the window ends (spec p2/11 → Coalescing). A changed value applies to windows opened after it.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -702,7 +702,7 @@
     {
       "key": "edge.audit.max-open-windows",
       "label": "Audit open windows",
-      "description": "The most open access.denied windows one edge process holds; opening one past it closes the oldest. This bounds memory, it is not flood protection, which is the intake lane (spec p2/11 \u2192 Coalescing).",
+      "description": "The most open access.denied windows one edge process holds; opening one past it closes the oldest. This bounds memory, it is not flood protection, which is the intake lane (spec p2/11 → Coalescing).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -718,7 +718,7 @@
     {
       "key": "edge.audit.flush-ms",
       "label": "Audit report interval",
-      "description": "How often the edge sends its buffered audit events to core in one POST /internal/audit-events (spec p2/11 \u2192 Edge reports). A changed value applies at once.",
+      "description": "How often the edge sends its buffered audit events to core in one POST /internal/audit-events (spec p2/11 → Edge reports). A changed value applies at once.",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -734,7 +734,7 @@
     {
       "key": "edge.audit.batch-max",
       "label": "Audit report batch size",
-      "description": "The most audit events in one report; a full batch is sent at once (spec p2/11 \u2192 Edge reports).",
+      "description": "The most audit events in one report; a full batch is sent at once (spec p2/11 → Edge reports).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -750,7 +750,7 @@
     {
       "key": "edge.audit.buffer-max",
       "label": "Audit report buffer",
-      "description": "The most audit events the edge holds while core does not answer; a denial that finds the buffer full is dropped and counted (kn_edge_audit_dropped_total, spec p2/11 \u2192 Edge reports).",
+      "description": "The most audit events the edge holds while core does not answer; a denial that finds the buffer full is dropped and counted (kn_edge_audit_dropped_total, spec p2/11 → Edge reports).",
       "category": "edge",
       "schema": {
         "type": "integer",
@@ -821,6 +821,235 @@
         "maximum": 5000
       },
       "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.rate-limit.user-share",
+      "label": "Member share of the tenant budget",
+      "description": "The share of a tenant's API rate and burst one member may use (kn-dev spec p2/18). Empty (null) is no member cap. It does nothing until quota.api-calls-per-day is finite.",
+      "category": "edge",
+      "schema": {
+        "type": [
+          "number",
+          "null"
+        ],
+        "minimum": 0.001,
+        "exclusiveMaximum": 1
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.burst-seconds",
+      "label": "Rate burst",
+      "description": "How many seconds of a finite rate may arrive at once, shared by every replica (kn-dev spec p2/18). A value of D calls a day allows D / 86400 a second with a burst of about D x this / 86400. A shape, not a budget.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 300
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.guest-burst-seconds",
+      "label": "Guest rate burst",
+      "description": "How many seconds of a finite guest budget may arrive at once (kn-dev spec p2/18 -> Guest budget). The default of an hour keeps a day's total within about 4 % of the budget. A shape, not a budget.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.exempt-cidrs",
+      "label": "Rate-limit exempt networks",
+      "description": "Literal networks that bypass tenant, member and app or global address budgets (kn-dev spec p2/18, D3). They never bypass the sign-in page limit, the PAT lookup budget, an issuer rule, a guest budget, authentication or authorization.",
+      "category": "edge",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "cidr"
+        },
+        "uniqueItems": true,
+        "maxItems": 1000
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.ip-path-budgets",
+      "label": "Address budgets by path",
+      "description": "Per-address budgets on path prefixes (kn-dev spec p2/18). The longest matching prefix of the surface wins; a rule whose methods exclude the request does not match. An IPv6 address counts by its /64. Empty is no limit.",
+      "category": "edge",
+      "schema": {
+        "type": "array",
+        "maxItems": 256,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "surface",
+            "pathPrefix",
+            "requestsPerMinute",
+            "burst"
+          ],
+          "properties": {
+            "surface": {
+              "enum": [
+                "app",
+                "issuer",
+                "global"
+              ]
+            },
+            "pathPrefix": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^/"
+            },
+            "methods": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "GET",
+                  "HEAD",
+                  "POST",
+                  "PUT",
+                  "PATCH",
+                  "DELETE",
+                  "OPTIONS"
+                ]
+              }
+            },
+            "requestsPerMinute": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "burst": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          }
+        },
+        "x-kn-check": "rate-limit-rules"
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.rate-limit.pat-lookup-per-minute",
+      "label": "PAT lookups per address",
+      "description": "Real personal access token lookups one address may cause a minute, spent before the lookup (kn-dev spec p2/18 -> Refused PATs). Every reloaded delivery empties the PAT cache, so size it for all the live tokens behind one address. Empty (null) is no limit.",
+      "category": "edge",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "edge.rate-limit.admission-timeout-ms",
+      "label": "Admission timeout",
+      "description": "One total timeout per Core admission call, pool, locks and commit included (kn-dev spec p2/18). A call past it answers 503.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 5000
+      },
+      "default": 250,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.max-active-keys",
+      "label": "Active rate keys",
+      "description": "Active keys and deny-memo entries one replica holds (kn-dev spec p2/18). An evicted memo entry only costs a Core call; in-flight results are never dropped.",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4096
+      },
+      "default": 1024,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.authority-installed",
+      "label": "Rate authority installed",
+      "description": "Written by kn rate-admission install. True tells an edge to create its admission context. It is a signal and not a budget; history is the install marker, so this value opens nothing.",
+      "category": "edge",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "edge.rate-limit.idle-seconds",
+      "label": "Rate key idle time",
+      "description": "How long a fully refilled rate key stays before it may be collected (kn-dev spec p2/18).",
+      "category": "edge",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 300,
       "allowedScopes": [
         "platform"
       ],

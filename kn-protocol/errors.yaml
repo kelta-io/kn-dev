@@ -17,14 +17,14 @@ codes:
     status: 429
     title: Too Many Requests
     detail: Too many requests
-    since: p2/25
-    description: "(kn-dev spec p2/25) The edge refuses an anonymous caller past `quota.guest-max-concurrent`, or past a daily guest budget once spec p2/18's ledger counts them, with `Retry-After`. Members are not affected."
+    since: p2/18
+    description: "(kn-dev spec p2/18, p2/25) Proven exhaustion of a finite budget, or an anonymous caller past `quota.guest-max-concurrent`. A finite wait carries `Retry-After`; a budget of zero has no finite retry, so `Retry-After` and `X-RateLimit-Reset` are omitted and a budget change is needed. `X-RateLimit-Remaining` is 0, except on the guest cap, which has no rate headers."
   - code: RATE_LIMIT_UNAVAILABLE
     status: 503
     title: Service Unavailable
     detail: The service is unavailable
-    since: p2/25
-    description: "(kn-dev spec p2/25) The edge cannot decide a guest budget: the setting is unknown or outside its bounds, or it is finite and no ledger answers. It fails closed, with `Retry-After`."
+    since: p2/18
+    description: "(kn-dev spec p2/18, p2/25) The edge cannot decide a finite budget: the limit is unknown, no rate authority is installed, the replica has no admission context, the policy revision is stale, the clock is recovering, or Core did not answer in time. It fails closed, with `Retry-After: 1`. An unlimited path never answers this."
   - code: OWNER_MISMATCH
     status: 400
     title: Bad Request
