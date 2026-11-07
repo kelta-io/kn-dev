@@ -53,7 +53,7 @@ test.describe('Workspace sessions', () => {
     await page.reload();
 
     await page.getByTestId('user-menu-button').click();
-    await page.getByTestId('switch-workspace-trigger').click();
+    await page.getByTestId('user-menu-switch').click();
 
     const other = page.getByTestId(`switch-workspace-${OTHER}`);
     await expect(other).toBeVisible();

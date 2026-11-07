@@ -1,7 +1,8 @@
 # P2.22 — Menus by route id, favorites, command palette
 
-> **Status:** ⚪ Draft, decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Nothing here is implemented; the draft cases in
-> `acceptance/ui-runtime/tests/menus.spec.ts` have not run.
+> **Status:** 🟡 Built except the open rows below (2026-11-06). Open: R2–R4 and C4's user value need
+> slice 23's `/api/me/setting-values` and the user and profile values of the settings resolver; C7
+> and C15's browser case needs p2/41's seeded admin view; `shell.density` needs slice 23's density.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
@@ -211,8 +212,9 @@ route's own check and the API's. No menu row is cached, so rule 3 has nothing to
   `nav-item-<key>`, `nav-group-<key>`. The landmark keeps `id="main-navigation"`. `aria-current`
   marks the link whose route and params match.
 - **One renderer.** `shell-api` exports `MenuItems`, which takes a region's filtered items and the
-  current area. `AppChrome.tsx`, `SetupChrome.tsx` and `UserMenu.tsx` all use it, keeping only their
-  layout. `SetupNavigation`'s filter over `rows` and `UserMenu`'s `items` list are deleted. Test ids
+  current area, and `useRegionItems`, which applies the area filter and the last resort.
+  `AppChrome.tsx` and `SetupChrome.tsx` render through `MenuItems`, keeping only their layout;
+  `UserMenu.tsx` maps the same `useRegionItems` list onto the menu primitive's items. `SetupNavigation`'s filter over `rows` and `UserMenu`'s `items` list are deleted. Test ids
   in the user menu are `user-menu-<key>`; the implementing PR moves `acceptance/ui`'s ids
   (`change-password-menu-item`, `switch-to-setup`, `back-to-app-menu`, `logout-button`, …) to them.
 - **App switcher** (`menu-switcher`, options `menu-switcher-<name>`): shown with two or more
@@ -238,8 +240,9 @@ route's own check and the API's. No menu row is cached, so rule 3 has nothing to
 The menu editor is a view of blocks, not a setup page: nothing about it is special. This slice adds
 one block to the catalog, `kn.menu-tree` (`@kn/blocks`), with a descriptor like any other: it edits
 an `items` value by keyboard (add, rename, indent, outdent, move up and down), with a route picker,
-a parameter input per route parameter, a collection picker for a bound one, a source and action
-picker, and a visible error at each item. It reads and writes nested items, so nesting persists. It
+a parameter input per route parameter that offers the collections, a source and action picker, and
+a visible error at each item. It takes the row's `id`. It does not read component descriptors: K7
+keeps `propsSchema` out of a runtime chunk. It reads and writes nested items, so nesting persists. It
 loads no setup code and calls no private API: the view reads and writes `/api/ui-menus` through
 ordinary data sources and actions. Test id: `menu-tree`. "Menu groups" are group items.
 
@@ -288,12 +291,6 @@ the lockout guard, the manifest's expansion, the seeded rows, `MenuItems` and `k
 | C13 | **Shared rows drive every compiled menu.** `region` names the app nav, the setup sidebar or the user menu, and seeded rows reproduce today's menus. | yes | Craig, 2026-11-06. Today's Kelta has only app menus. A new region needs chrome, so the list is closed. |
 | C14 | Items gain sources and actions. | yes | A static list would miss each new generated route, and sign-out is not a route. A closed action catalog keeps code as mechanism and placement as data. |
 | C15 | The editor is a view with one catalog block, not a setup page or a field widget. | yes | Craig, 2026-11-06; `specs/p2/41-admin-as-views.md`. |
-| C13 | `› each region serves its own row` ; `› a second setup or user row is refused` | black-box |
-| C13 | `› the setup row drives the sidebar` ; `› the user row drives the user menu` | black-box, browser |
-| C13 | `› the region rows cannot lock anyone out` | black-box |
-| C13 | kn-shell `MenuItems.test.tsx › a region with no usable row renders its last resort` | unit |
-| C14 | `› sources expand for the caller` | black-box |
-| C14 | kn-shell `MenuItems.test.tsx › areas hide an item outside its area` | unit |
 
 ## 4. Not ported
 
@@ -320,7 +317,7 @@ Black-box cases are in `acceptance/ui-runtime/tests/menus.spec.ts` (`@p2-22`).
 |---|---|---|
 | R1, C6 | `› the manifest lists enabled menus in order, filtered for the caller` | black-box |
 | R2, R3, R4 | `› the switcher changes the nav and the choice follows the user` | black-box, browser |
-| R4 | `navigation::a_user_value_for_a_hidden_menu_is_removed` | kn-shell unit |
+| R4 | kn-shell `MenuItems.test.tsx › the active menu is the one ui.nav.menu names, and a stale value falls back to the first` (removing the stale value is open: slice 23) | kn-shell unit |
 | R5, R6, R9 | `› a bad tree is refused whole, with a pointer per item` ; `› a group with nothing visible is left out` | black-box |
 | R7, R8, C1 | `› a patch replaces the tree and writing it back changes nothing` | black-box |
 | R10, C8 | `› a member cannot read or write shared menus` | black-box |
@@ -334,12 +331,18 @@ Black-box cases are in `acceptance/ui-runtime/tests/menus.spec.ts` (`@p2-22`).
 | C7, C15 | `› the editor keeps a nested group` | black-box, browser |
 | C9 | `› the palette finds pages and a member never loads setup code` | black-box, browser |
 | C10, P3 | `› a personal menu is not a config item` | black-box |
-| P4 | `core_metadata::personal::writes_no_history_and_no_event` | kn-core unit |
-| P5 | `core_metadata::guards::references::personal_dependants_do_not_restrict` | kn-core unit |
+| P4 | `kn_core::authz_it::menus::writes_no_history_and_no_event` | kn-core integration |
+| P5 | `kn_core::authz_it::menus::personal_dependants_do_not_restrict` | kn-core integration |
 | P7 | slice 37's spec | — |
-| P8 | `core_identity_data::users::anonymizing_removes_personal_rows` | kn-core unit |
+| P8 | `kn_core::authz_it::menus::anonymizing_removes_personal_rows` | kn-core integration |
 | C11 | `kn_core::routes` route-table snapshot; `core_api::ui_manifest::tests::reads_no_cache` | kn-core unit |
 | C12 | `kn-migrate-from-kelta` spec (Phase 7) | — |
+| C13 | `› each region serves its own row` ; `› a second setup or user row is refused` | black-box |
+| C13 | `› the setup row drives the sidebar` ; `› the user row drives the user menu` | black-box, browser |
+| C13 | `› the region rows cannot lock anyone out` | black-box |
+| C13 | kn-shell `MenuItems.test.tsx › a region with no usable row renders its last resort` | unit |
+| C14 | `› sources expand for the caller` | black-box |
+| C14 | kn-shell `MenuItems.test.tsx › areas hide an item outside its area` | unit |
 
 `metadata-contract/` needs a `ui-menus` builder and the round trip when the type lands (Definition
 of done). It proves the shared rows only, with the personal row left out of the export.

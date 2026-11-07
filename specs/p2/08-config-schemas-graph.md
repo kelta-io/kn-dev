@@ -281,7 +281,9 @@ computed property of each item, so slice 20 exports by rule and never by type li
   3. else → `tenant`.
 - **`modified`** (package rows only): the recorded `content_hash` is null or differs from the
   row's current content hash (p1/03 R28's hash, unchanged). `false` for `tenant` and `platform`.
-- **`personal`**: the type has `x-kn-personal` and the item's value in that field is non-null.
+- **`personal`**: stays in the item shape and is always `false` (spec p2/22 C10): the items API and
+  the graph never list a row with a non-null value in the type's `x-kn-personal` field, because a
+  row's privacy must hold against `VIEW_SETUP`. G2 skips a personal dependant.
 - **`inTree`** = not `personal` and (provenance `tenant`, or a package provenance with
   `modified`). `platform` items are never in the tree: they follow the item that made them.
 - **Setting values** are `setting-values` items: tenant-scope values are in the tree, except
