@@ -813,8 +813,7 @@ impl Edge {
             dispatcher = dispatcher.on(name, move |delivery| {
                 let edge = edge.clone();
                 async move {
-                    // A `reloaded` delivery reaches every handler: reload the settings once.
-                    if delivery.is_reloaded() && index > 0 {
+                    if skips_settings_reload(&delivery, index) {
                         return Ok(());
                     }
                     edge.inner.settings.apply(&delivery).await.map_err(Into::into)
@@ -1904,6 +1903,13 @@ fn robots(method: Method, body: String) -> Reply {
     }
 }
 
+/// A full `reloaded` delivery reaches every settings handler: only the first reloads the
+/// settings. A `kn.config.reload` (`kn config refresh`, kn-dev spec p2/41) reaches only its own
+/// name's handler, so that one always reloads.
+fn skips_settings_reload(delivery: &kn_nats::config::ConfigDelivery, index: usize) -> bool {
+    delivery.is_reloaded() && delivery.requested_reload().is_none() && index > 0
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -1914,6 +1920,18 @@ mod tests {
     use crate::errors::{self, JSON, JSON_API};
     use crate::settings::{CORS_ORIGINS, MAX_BODY_BYTES};
     use crate::testing::{self, EdgeBuilder};
+
+    /// kn-dev spec p2/41 R13: `kn config refresh --platform --type setting-platform-values`
+    /// reloads the edge's settings, though its handler is not the first settings name; a full
+    /// `reloaded` still reloads them once.
+    #[test]
+    fn a_config_reload_reloads_the_settings_on_its_own_name() {
+        use kn_nats::testing::{reloaded_delivery, requested_reload_delivery};
+        let requested = requested_reload_delivery("setting-platform-values", None);
+        assert!(!skips_settings_reload(&requested, 2));
+        assert!(!skips_settings_reload(&reloaded_delivery(), 0));
+        assert!(skips_settings_reload(&reloaded_delivery(), 2));
+    }
 
     fn reply(decision: Decision) -> Reply {
         match decision {
