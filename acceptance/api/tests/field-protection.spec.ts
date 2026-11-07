@@ -54,7 +54,7 @@ const TYPED: ReadonlyArray<readonly [string, unknown]> = [
 const OPTIONS = [{ value: 'a', label: 'A', active: true }, { value: 'b', label: 'B', active: true }];
 
 /** One attribute set per definition the spec refuses, with the pointer of the refusal. */
-const REFUSED: ReadonlyArray<readonly [string, Record<string, unknown>, string]> = [
+const REFUSED: ReadonlyArray<readonly [string, Record<string, unknown>, string, string?]> = [
   ['a formula', { type: 'FORMULA', encrypted: true, formula: { expression: '1 + 1', returnType: 'NUMBER' } }, 'encrypted'],
   ['an external id', { type: 'EXTERNAL_ID', encrypted: true }, 'encrypted'],
   ['a picklist', { type: 'PICKLIST', encrypted: true, picklist: { values: OPTIONS } }, 'encrypted'],
@@ -68,7 +68,7 @@ const REFUSED: ReadonlyArray<readonly [string, Record<string, unknown>, string]>
   ['a tracked encrypted field', { type: 'STRING', encrypted: true, trackHistory: true }, 'encrypted'],
   ['a default on an encrypted field', { type: 'STRING', encrypted: true, defaultValue: SENTINEL }, 'encrypted'],
   ['an unencrypted secret', { type: 'STRING', classification: 'secret', encrypted: false }, 'encrypted'],
-  ['an unknown classification', { type: 'STRING', classification: 'restricted' }, 'classification'],
+  ['an unknown classification', { type: 'STRING', classification: 'restricted' }, 'classification', 'enum'],
 ];
 
 function bodyHasNoSentinel(reply: { readonly body: unknown }): void {
@@ -98,12 +98,12 @@ test.describe('P2.21 field definitions', forSlice('p2/21'), () => {
     expect(schema).toMatchObject({ 'x-kn-encrypted': true, 'x-kn-operators': [] });
   });
 
-  for (const [what, attributes, pointer] of REFUSED) {
+  for (const [what, attributes, pointer, code = 'VALIDATION_FAILED'] of REFUSED) {
     test(`a field definition refuses ${what}`, async ({ request }) => {
       const { type, ...rest } = attributes;
       const refused = await postField(request, tenantA, collection.id, { name: 'refused', type: String(type), ...rest });
       expect(refused.status, show(refused)).toBe(400);
-      expect(errorAtPointer(refused, `/data/attributes/${pointer}`, 'VALIDATION_FAILED')).toBeDefined();
+      expect(errorAtPointer(refused, `/data/attributes/${pointer}`, code)).toBeDefined();
       bodyHasNoSentinel(refused);
     });
   }
@@ -283,7 +283,7 @@ test.describe('P2.21 encrypted values', forSlice('p2/21'), () => {
   test('an invalid value is refused without echoing it', async ({ request }) => {
     const refused = await postRecord(request, tenantA, collection.name, { title: 'bad', score: SENTINEL });
     expect(refused.status, show(refused)).toBe(400);
-    expect(errorAtPointer(refused, '/data/attributes/score', 'VALIDATION_FAILED')).toBeDefined();
+    expect(errorAtPointer(refused, '/data/attributes/score', 'type')).toBeDefined();
     bodyHasNoSentinel(refused);
   });
 });
@@ -341,13 +341,13 @@ test.describe('P2.21 secrets', forSlice('p2/21'), () => {
   test('a secret must be supplied on create and survives an unrelated edit', async ({ request }) => {
     const missing = await postRecord(request, tenantA, collection.name, { title: 'none' });
     expect(missing.status, show(missing)).toBe(400);
-    expect(errorAtPointer(missing, '/data/attributes/token', 'VALIDATION_FAILED')).toBeDefined();
+    expect(errorAtPointer(missing, '/data/attributes/token', 'nullable')).toBeDefined();
     const id = await seeded(request);
     const edited = await patch(request, tenantA, collection.name, id, { title: 'two' });
     expect(edited.status, show(edited)).toBe(200);
     const cleared = await patch(request, tenantA, collection.name, id, { token: null });
     expect(cleared.status, show(cleared)).toBe(400);
-    expect(errorAtPointer(cleared, '/data/attributes/token', 'VALIDATION_FAILED')).toBeDefined();
+    expect(errorAtPointer(cleared, '/data/attributes/token', 'nullable')).toBeDefined();
   });
 
   test('every resend of a secret counts as a write, so an update is no equality oracle', async ({ request }) => {

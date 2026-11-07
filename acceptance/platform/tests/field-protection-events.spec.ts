@@ -60,7 +60,7 @@ test.describe('P2.21 record events', forSlice('p2/21'), () => {
   test('no event carries a protected value, and an update of only protected fields names them', async ({ request }) => {
     const f = fixture!;
     const start = await nextSeq(RECORDS_STREAM);
-    const created = await createRecord(request, tenantA, f, { name: 'event', sealed: SENTINEL, token: SENTINEL });
+    const created = await createRecord(request, tenantA, f, { name: 'event', code: 'E-1', sealed: SENTINEL, token: SENTINEL });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const id = resourceOf(created).id;
     const updated = await updateRecord(request, tenantA, f, id, { sealed: `${SENTINEL}-2`, token: `${SENTINEL}-2` });

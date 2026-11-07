@@ -253,7 +253,8 @@ transaction.
   ]}}}
 ```
 
-- **Attributes** are spec 03's package collection document (Package format contract), limited
+- **Attributes** (spec p2/21 adds `encrypted` and `classification`; `serverOnly` stays refused to a
+  tenant, whose secret is `classification: secret`) are spec 03's package collection document (Package format contract), limited
   to what a tenant may set: collection keys `name`, `displayName`, `description`, `active`,
   `displayField` (a field name); field keys `name`, `type`, `displayName`, `description`,
   `required`, `unique`, `default`, `enum`, `validation`, `reference` (`collection` by name,
