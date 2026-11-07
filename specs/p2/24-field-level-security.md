@@ -1,6 +1,6 @@
 # P2.24 — Field-level security and system-maintained fields
 
-> **Status:** 🟡 Decisions recorded 2026-11-06 (Q1, Q2, Q3); awaiting Craig's approval. Not implemented. Do not implement until this PR merges: Craig's merge is the approval. Nothing here is runtime evidence.
+> **Status:** 🟢 Built in kn-core (PR #116), kn-protocol (#96, #99) and kn-sdk-web (#49); decisions Q1, Q2, Q3 recorded 2026-11-06. Native fixtures N1–N20 and acceptance A1–A26 passed on a local test stack on 2026-11-06, with `kn` patched to the kn-core branch. No gate run and no `kn` pin yet: kn-identity must take `PlatformWriter::BOOTSTRAP` when it moves its kn-core pin.
 > **Repos:** kn-core, kn-protocol, kn-dev, kn-notify's permission metadata; audited consumers kn-sdk-web, kn-shell, kn-identity, kn-edge.
 > **Extractor:** root, 2026-11-03; closed by an extractor session, 2026-11-06. The reference Java was read during extraction: a different session must implement this.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`.

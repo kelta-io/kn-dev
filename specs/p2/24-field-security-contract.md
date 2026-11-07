@@ -1,6 +1,6 @@
 # P2.24 — Field security technical contract
 
-> **Status:** companion of [the main spec](24-field-level-security.md); decisions recorded 2026-11-06, awaiting Craig's approval. Spec only: nothing here is built, and no case has run.
+> **Status:** companion of [the main spec](24-field-level-security.md); built, see its status line. §10 rows N3, N4 and N15 record what the build does.
 > **Audited sources (origin/main, read-only):** kn-core `c30839ad20e7dcc6f24e02d33e96d39909758740`, kn-protocol `16ebb0185da42e9467e01a77cc70a1fe8c06b8a9`, kn-sdk-web `a69fa3e2d871aea1a32b1a9ed276cc1ae3e03509`, kn-shell `94c889705a9a5444fefc502c0ec381451edc1fea`, kn-edge `3613015fee6e40158e6dacb052a86072b7d30a34`, kn-identity `12447715405fa79c0c432f88da559047ee05e1af`, kn-notify `14e990797e861481d05304bbfd3f2f897a4abf65`, kn-sdk-rust `946226dc4511b08911939536f6ff9b207c471e6f`. A later commit that adds a consumer must add its row here in the same PR.
 
 This file holds the technical closure: every consumer, the snapshot proof, formula closure,
@@ -134,6 +134,8 @@ applied by the named code.
 | `GET /api/collections`, `/api/fields` as records | full rows | §6 tier D3 |
 | `GET /api/admin/config/**` (`config_api.rs`, `config.rs`) | VIEW_SETUP; `visible()` filters platform settings only | §6 tier D4 |
 | `POST /api/formula-checks` (`formula_checks.rs`) | CUSTOMIZE_APPLICATION, caller-supplied values; reads definition rows (lines 186, 201), no data record | unchanged; diagnostics give name and type, never value, default or option |
+| `GET /api/ui-views/{name}/render`, `POST /api/ui-view-validations`, realtime view watches (`core-authz/views.rs`, p2/29, after the audited SHA) | own admission; raw reads of `ui_view`, `component`, `ui_route` | `ui-views` takes `fieldGrants: false`, like `components` and `ui-routes`, because no read scope runs there; `validate` shares formula-checks' rule: name and type, never a value; a definition is authored text, and record data reaches a view only through record routes |
+| `GET /api/ui/manifest` menus and favorites, `/api/me/ui-menus` (`core-authz/api.rs`, `personal.rs`, p2/22, after the audited SHA) | `store::list_shared`, `list_owned`, no read scope | `ui-menus` takes `fieldGrants: false`, and `/api/me` writes through `Admissions::closed_route`, which refuses any collection that takes grants |
 | `GET /api/me/permissions` (`access.rs`) | separate `FIELD_GRANTS` read per request | reports from the same bundle as enforcement; shape unchanged, so a closure-derived `ReadOnly` shows as `READ_ONLY`; the closed flags have no slot, and a UI learns them from the `403` |
 | `GET /api/me` | fixed identity projection | unchanged and enumerated: a caller's own identity is not read through `users` grants |
 | `GET /api/ui/manifest`, settings routes, tenants, tiers, tokens, picklists (`api.rs:516`, `core-settings`, `pats.rs`, `picklists.rs`) | closed routes, `store::list` | outside FLS through `fieldGrants: false`; `picklists.rs` returns options, not records |
@@ -146,6 +148,7 @@ applied by the named code.
 | `/userinfo` (kn-identity `oidc/userinfo.rs:136-155`) | the caller's own claims | unchanged and enumerated, as `/api/me` |
 | kn-notify send (`SEND_EMAIL`, `api.rs:172,199`, `email_log.rs:209`; kn-core `core-authz/internal.rs:97`) | a caller drives an `/internal` template read and receives the rendered `subject` | `message-templates` is `fieldGrants: false` (§1) |
 | `POST /api/collection-definitions` response (`core-authz/collections.rs`) | unprojected `resource()` rows | R11, through the `collections` and `fields` scopes |
+| `GET /api/audit-events`, `GET /api/admin/audit-events` (p2/11, after the audited SHA) | tenant log is a generic collection; the platform log is `audit_log.rs` | tenant log: the record routes' `ReadScope`, so grants apply; platform log: enumerated closed route for platform operators, the scan lists it |
 | `GET /api/admin/platform-admins` (`grant.rs:52,214`) | `users.email` of grantees | enumerated closed route: platform-admin administration, not a record session (Q2); the scan lists it |
 | Outbox `RecordWrite::payload` (`core-outbox`) | full images except server-only, NATS only | stays internal; a subscriber-facing consumer must use the realtime check. Webhooks and flows are later slices |
 
@@ -425,7 +428,8 @@ discloses nothing new.
   it (§1), so immutable fields, the equal-accepted `derived` attributes, closure members and
   picklists with retained inactive options are not writable on update, and a `users` update, whose
   hooks read `userType`, is closed. A caller with MODIFY_ALL_DATA but no READ pays that cost; it
-  can add READ. Beyond that, any sent name outside its writable set, whether hidden, read-only,
+  can add READ, as a customizer does on what the `fields` hooks read (`field-types`, and
+  `global-picklists` through VIEW_SETUP). Beyond that, any sent name outside its writable set, whether hidden, read-only,
   computed, maintained, audit, server-only or unknown, is the same `403` at step 3, so it cannot
   use the write route to enumerate the collection. For this caller the uniform refusal replaces
   p2/21's drop and p1/08's audit drop; a silent `200` for server-only names beside `403` for unknown
@@ -535,8 +539,8 @@ Black-box cases are in `acceptance/authz/tests/field-security.spec.ts` under
 | A26 | Profile with `VIEW_EMAIL_LOG`, then HIDDEN `users.email` | log `200`, then at once `403` or `503`, never `200`; `/api/me/permissions` no longer reports it | acceptance |
 | N1 | Grant-only write, committed and rolled back | head and outbox move together in one transaction; rollback moves neither | native |
 | N2 | Same-head reuse, both replicas, stale ticket | an old field allow is never restored | native + `runtime-faults` extension |
-| N3 | Race: write admitted, grant commits, write reaches the fence; same for a definition write on the bumping path | `503`, retry refused `403`, nothing committed | native, two connections with a barrier |
-| N4 | Race: definition rename during a request | `DATABASE_BUSY` or consistent; never old policy on new name | native |
+| N3 | Race: write admitted, grant commits, write reaches the fence; same for a definition write on the bumping path | `503`, or `403` when the request's own retry from admission settles first; nothing committed | native, two connections with a barrier |
+| N4 | Race: definition change during a request (a field name is `immutable`, so delete and recreate) | `DATABASE_BUSY` or consistent; never old policy on the new identity | native |
 | N5 | Include across a bundle flip between levels | `503`, no mixed stamps | native |
 | N6 | Refused write | no history, outbox row or storage-quota change | native |
 | N7 | Rename preserving UUID, delete, recreate old name with a new UUID; `NULL` row | no leak, no revert | native (user fields have no history) |
@@ -547,7 +551,7 @@ Black-box cases are in `acceptance/authz/tests/field-security.spec.ts` under
 | N12 | Server-only and secret ceilings | no `FieldAccess` serves one; `Secret<T>` stays unserializable | native + p2/21 |
 | N13 | Companion of a restricted field | follows its parent on read, filter, sort, write | native |
 | N14 | Lazy formula branch that never runs | still suppresses the root | native |
-| N15 | Race: write in flight, user moved to a tighter profile, write reaches the fence | `503`, retry under the new profile | native |
+| N15 | Race: write in flight, user moved to a tighter profile | `403` under the new profile or `503`, never a commit under the old one: the write's row lock comes first, and the principal is read under it | native |
 | N16 | Grant commits on replica A, immediate read on replica B; same for `read_decisions` | projected or `503` | native + `runtime-faults` extension |
 | N17 | Sustained writes on one tenant, then a grant edit | the bump completes inside `api.authz-refresh-wait-ms` | native, load |
 | N18 | Every hook declares `reads()`, per collection; a pair with a hidden stored field, in this or another collection, closes its trigger for `AnyCreate`, `AnyUpdate`, `Delete` and a field; a caller without READ gets the same; a planted `FieldError` at a restricted field becomes the uniform `403` | holds | native |

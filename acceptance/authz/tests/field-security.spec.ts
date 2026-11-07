@@ -1,5 +1,5 @@
 /**
- * P2.24 draft executable contract. Not implemented or runtime acceptance evidence.
+ * P2.24 executable contract.
  * A<n> in a case name's comment is the fixture of specs/p2/24-field-security-contract.md §10.
  */
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
@@ -10,6 +10,11 @@ import {
   resourceOf, resourcesOf, show, token, userOn, type ApiResult, type Client,
 } from '../support/authz';
 import { forSlice } from '../support/slices';
+
+/** A reply's bytes, less the one value that differs per request. */
+function bytes(body: unknown): string {
+  return JSON.stringify(body, (key, value: unknown) => (key === 'requestId' ? undefined : value));
+}
 
 interface Options {
   /** The caller's object grant; default read, create and edit. */
@@ -61,7 +66,7 @@ async function fixture(playwright: PlaywrightWorkerArgs['playwright'], request: 
   }
 }
 
-test.describe('field security draft', forSlice('p2/24'), () => {
+test.describe('field security', forSlice('p2/24'), () => {
   test('hidden attributes are omitted on get, list and sparse reads while read-only remains readable', async ({ playwright, request }) => {
     const f = await fixture(playwright, request);
     try {
@@ -159,7 +164,7 @@ test.describe('field security draft', forSlice('p2/24'), () => {
       const match = await call(request, f.client, 'GET', `${base}?filter[hidden][eq]=private-control`);
       const miss = await call(request, f.client, 'GET', `${base}?filter[hidden][eq]=does-not-match`);
       expectError(match, 403, 'FORBIDDEN');
-      expect(JSON.stringify(miss.body)).toBe(JSON.stringify(match.body));
+      expect(bytes(miss.body)).toBe(bytes(match.body));
       expect(parameterOf(match)).toBe('filter[hidden][eq]');
       expectError(await call(request, f.client, 'GET', `${base}?filter[hidden][nosuchop]=x`), 403, 'FORBIDDEN');
       expectError(await call(request, f.client, 'GET', `${base}?filter[nosuchfield][eq]=x`), 400, 'INVALID_QUERY');
@@ -287,7 +292,7 @@ test.describe('field security draft', forSlice('p2/24'), () => {
         }
         for (const reply of replies) {
           expectError(reply, 403, 'FORBIDDEN');
-          expect(JSON.stringify(reply.body)).toBe(JSON.stringify(replies[0]?.body));
+          expect(bytes(reply.body)).toBe(bytes(replies[0]?.body));
         }
         const missing = await patch(request, f.client, f.collection.name, '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0000', { [key]: 'x' });
         expectError(missing, 403, 'FORBIDDEN');
@@ -416,9 +421,12 @@ test.describe('field security draft', forSlice('p2/24'), () => {
     // A16
     const fields = await collectionId(request, 'fields');
     const definitions = await collectionId(request, 'collections');
+    const fieldTypes = await collectionId(request, 'field-types');
     const f = await fixture(playwright, request, {
-      system: ['CUSTOMIZE_APPLICATION'],
+      system: ['CUSTOMIZE_APPLICATION', 'VIEW_SETUP'],
       before: async (_collection, profile) => {
+        // The `fields` hooks read types and global picklists: a customizer needs READ on them (§7).
+        await grantObject(request, profile, fieldTypes, { canRead: true });
         await grantObject(request, profile, fields, { canRead: true, canCreate: true, canEdit: true });
         await grantObject(request, profile, definitions, { canRead: true, canEdit: true });
       },
@@ -453,7 +461,7 @@ test.describe('field security draft', forSlice('p2/24'), () => {
       const free = await patch(request, f.client, f.collection.name, resourceOf(other).id, { title: 'free' });
       expectError(conflict, 403, 'FORBIDDEN');
       expectError(free, 403, 'FORBIDDEN');
-      expect(JSON.stringify(conflict.body)).toBe(JSON.stringify(free.body));
+      expect(bytes(conflict.body)).toBe(bytes(free.body));
     } finally { await f.cleanup(); }
   });
 
@@ -542,7 +550,7 @@ test.describe('field security draft', forSlice('p2/24'), () => {
       const replies = [];
       for (const value of ['warm', 'cold']) replies.push(await patch(request, f.client, f.collection.name, f.id, { dependent: value }));
       for (const reply of replies) expectError(reply, 403, 'FORBIDDEN');
-      expect(replies[0]?.body.errors).toEqual(replies[1]?.body.errors);
+      expect(bytes(replies[0]?.body)).toBe(bytes(replies[1]?.body));
       const view = await call(request, f.client, 'GET', `/api/collection-definitions/${f.collection.name}`);
       expect(view.status, show(view)).toBe(200);
       expect(JSON.stringify(view.body)).not.toContain('mapping');
@@ -576,7 +584,7 @@ test.describe('field security draft', forSlice('p2/24'), () => {
       const replies = [];
       for (const value of ['red', 'blue']) replies.push(await patch(request, f.client, f.collection.name, f.id, { controller: value }));
       for (const reply of replies) expectError(reply, 403, 'FORBIDDEN');
-      expect(replies[0]?.body.errors).toEqual(replies[1]?.body.errors);
+      expect(bytes(replies[0]?.body)).toBe(bytes(replies[1]?.body));
     } finally { await f.cleanup(); }
   });
 
@@ -629,7 +637,7 @@ test.describe('field security draft', forSlice('p2/24'), () => {
         const free = await patch(request, f.client, 'users', f.userId, { username: 'no.such.user@example.com' });
         expectError(taken, 403, 'FORBIDDEN');
         expectError(free, 403, 'FORBIDDEN');
-        expect(JSON.stringify(taken.body)).toBe(JSON.stringify(free.body));
+        expect(bytes(taken.body)).toBe(bytes(free.body));
       } finally { await deactivateUser(request, resourceOf(other).id); }
     } finally { await f.cleanup(); }
   });

@@ -547,9 +547,9 @@ Design calls made while building (the spec left them open):
   catalog) is not includable: `include` names it as unknown (`400`). Only by-id references and
   inverse names are relationships.
 - **Field set.** An included resource is limited to its level's read-scope field set at render
-  time, then to `fields[<type>]`. Until slice 24 the field set is every served field, so a to-many
-  relationship whose child field is hidden cannot occur yet; the rule (Access contract, item 4)
-  is in `include::relation` and unit-tested.
+  time, then to `fields[<type>]`. A hidden name in `include` is `403 FORBIDDEN`, one error per
+  offending parameter (spec p2/24 contract §7, which supersedes Access contract item 4's "unknown"
+  and the aggregate `400` for a hidden field: the name scan runs before the grammar).
 - **D11 only with `include`.** Without `include`, `fields[<type>]` for another type keeps spec
   p1/08's rule (ignored), as `list-query.spec.ts › a bracket for another type is ignored` expects;
   with `include`, a type not in the document is `400`.

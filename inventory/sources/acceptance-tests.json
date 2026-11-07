@@ -372,7 +372,8 @@
     "line": 60,
     "suite": "acceptance/authz",
     "rows": [
-      "core.authz.field-level-security"
+      "core.authz.field-level-security",
+      "core.authz.system-maintained-fields"
     ],
     "tags": []
   },
