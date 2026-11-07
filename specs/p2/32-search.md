@@ -1,7 +1,7 @@
 # P2.32 — Search
 
 > **Status:** 🟢 Built in kn-protocol (#126), kn-sdk-web (#58), kn-shell (#57, #61, #63) and kn-core
-> (#143, migration `0043_search.sql`, release v0.30.0). On a local all-in-one test stack on 2026-11-07,
+> (#143, migration `0043_search.sql`, release v0.32.0). On a local all-in-one test stack on 2026-11-07,
 > with `kn` patched to kn-core #143 and kn-sdk-rust v0.22.1 and kn-shell `91ac320`, every `@p2-32`
 > case passed: `acceptance/api/tests/search.spec.ts` 19 of 19, `authz/tests/search-access.spec.ts`
 > 8 of 8, `platform/tests/search-isolation.spec.ts` and the lost-event search check 2 of 2, and
