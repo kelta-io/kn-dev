@@ -68,6 +68,7 @@
         "kind": "component",
         "ref": "kn.record-list",
         "params": {
+          "slots": true,
           "collection": {
             "$route": "collection"
           },
@@ -93,6 +94,7 @@
         "kind": "component",
         "ref": "kn.record-form",
         "params": {
+          "slots": true,
           "collection": {
             "$route": "collection"
           },
@@ -117,6 +119,7 @@
         "kind": "component",
         "ref": "kn.record-detail",
         "params": {
+          "slots": true,
           "collection": {
             "$route": "collection"
           },
@@ -144,6 +147,7 @@
         "kind": "component",
         "ref": "kn.record-form",
         "params": {
+          "slots": true,
           "collection": {
             "$route": "collection"
           },
@@ -387,6 +391,7 @@
         "kind": "component",
         "ref": "kn.record-list",
         "params": {
+          "slots": true,
           "collection": {
             "$route": "collection"
           },
@@ -413,6 +418,7 @@
         "kind": "component",
         "ref": "kn.record-form",
         "params": {
+          "slots": true,
           "collection": {
             "$route": "collection"
           },
@@ -438,6 +444,7 @@
         "kind": "component",
         "ref": "kn.record-detail",
         "params": {
+          "slots": true,
           "collection": {
             "$route": "collection"
           },
@@ -466,6 +473,7 @@
         "kind": "component",
         "ref": "kn.record-form",
         "params": {
+          "slots": true,
           "collection": {
             "$route": "collection"
           },

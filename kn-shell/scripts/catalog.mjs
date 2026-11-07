@@ -27,7 +27,7 @@ const KEY = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const PROP_NAME = /^[a-z][a-zA-Z0-9]*$/;
 const RESERVED = new Set(['links', 'relationships']);
-const PLACEMENTS = new Set(['route', 'record-action', 'view']);
+const PLACEMENTS = new Set(['route', 'record-action', 'view', 'slot']);
 const DESCRIPTOR_KEYS = new Set([
   'a11y',
   'category',

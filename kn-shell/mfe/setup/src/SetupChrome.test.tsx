@@ -19,4 +19,26 @@ describe('setup navigation', () => {
     expect(within(navigation).queryByRole('link', { name: 'Users' })).toBeNull();
     expect(within(navigation).queryByText('Administration')).toBeNull();
   });
+
+  it('renders setup rows of the shell slots, never app rows', async () => {
+    const action = (label: string) => ({
+      kind: 'component',
+      ref: 'kn.action-button',
+      params: { label, route: 'core.setup' },
+    });
+    const row = { collection: null, title: null, sortOrder: 0 };
+    renderSetup('/setup', {
+      system: { VIEW_SETUP: true },
+      api: { 'GET /api/collections': () => list([], '/api/collections', 0) },
+      slotAssignments: [
+        { ...row, name: 'tenant.setup', slot: 'shell.header', area: 'setup', target: action('Setup item') },
+        { ...row, name: 'tenant.over', slot: 'shell.overlay', area: 'setup', target: action('Setup overlay') },
+        { ...row, name: 'tenant.app', slot: 'shell.header', area: 'app', target: action('App item') },
+      ],
+    });
+    await screen.findByTestId('setup-home-page');
+    expect(screen.getByRole('link', { name: 'Setup item' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Setup overlay' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'App item' })).not.toBeInTheDocument();
+  });
 });

@@ -22,9 +22,11 @@ interface ViewHostProps {
   readonly principalKey: string;
   readonly setupRoute: boolean;
   readonly refuseSetup: boolean;
+  /** Shown in place of the view when the caller has none; default the not-found page. */
+  readonly notFound?: ReactNode;
 }
 
-function ViewHost({ name, routeParams, principalKey, setupRoute, refuseSetup }: ViewHostProps): ReactNode {
+function ViewHost({ name, routeParams, principalKey, setupRoute, refuseSetup, notFound }: ViewHostProps): ReactNode {
   const api = useApi();
   const watch = useViewWatch();
   const { settings } = useShell();
@@ -54,7 +56,7 @@ function ViewHost({ name, routeParams, principalKey, setupRoute, refuseSetup }: 
     case 'loading':
       return <ViewLoading />;
     case 'not-found':
-      return <ViewNotFound />;
+      return notFound === undefined ? <ViewNotFound /> : notFound;
     case 'error':
       return <ViewError onRetry={gate.retry} />;
     case 'open':
@@ -83,16 +85,19 @@ function definedParams(params: Readonly<Record<string, string | undefined>>): Re
   );
 }
 
-export function ViewPage(props: PageProps): ReactNode {
+function MountedView({
+  name,
+  params,
+  setupRoute,
+  refuseSetup,
+  notFound,
+}: Pick<ViewHostProps, 'name' | 'setupRoute' | 'refuseSetup' | 'notFound'> & {
+  readonly params?: ViewTargetProps['params'] | undefined;
+}): ReactNode {
   const { principal, workspace } = useShell();
   const pathParams = useParams();
   const routeId = useMatches().at(-1)?.id ?? '';
-  const name = text(props.name);
-  if (name === null) {
-    return <ViewNotFound />;
-  }
-  const target = props.target as ViewTargetProps | undefined;
-  const routeParams: Readonly<Record<string, string | boolean>> = { ...target?.params, ...definedParams(pathParams) };
+  const routeParams: Readonly<Record<string, string | boolean>> = { ...params, ...definedParams(pathParams) };
   const principalKey = `${workspace.slug}:${principal.userId ?? ''}`;
   return (
     <ViewHost
@@ -100,8 +105,38 @@ export function ViewPage(props: PageProps): ReactNode {
       name={name}
       routeParams={routeParams}
       principalKey={principalKey}
+      setupRoute={setupRoute}
+      refuseSetup={refuseSetup}
+      notFound={notFound}
+    />
+  );
+}
+
+export function ViewPage(props: PageProps): ReactNode {
+  const name = text(props.name);
+  if (name === null) {
+    return <ViewNotFound />;
+  }
+  const target = props.target as ViewTargetProps | undefined;
+  return (
+    <MountedView
+      name={name}
+      params={target?.params}
       setupRoute={target?.setup === true}
       refuseSetup={target === undefined}
     />
   );
+}
+
+/** A slot assignment's view (spec p2/34): a view of area `setup` opens only for a row of area `setup`. */
+export function SlotView({
+  name,
+  area,
+  notFound,
+}: {
+  readonly name: string;
+  readonly area: string;
+  readonly notFound?: ReactNode;
+}): ReactNode {
+  return <MountedView name={name} setupRoute={area === 'setup'} refuseSetup={area !== 'setup'} notFound={notFound} />;
 }

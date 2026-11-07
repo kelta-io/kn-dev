@@ -112,6 +112,11 @@ export interface CollectionSummary {
 /** `app`: active, non-system, by display name; `all`: every collection, by name. */
 export type CollectionScope = 'app' | 'all';
 
+export interface ChromeSlotsProps {
+  readonly slot: 'shell.header' | 'shell.overlay';
+  readonly area: 'app' | 'setup';
+}
+
 /** The chrome parts a bundle's chrome reuses, so it looks like the shell's. */
 export interface ChromeParts {
   readonly Brand: ComponentType;
@@ -120,6 +125,7 @@ export interface ChromeParts {
   readonly UserMenu: ComponentType<{ readonly area: 'app' | 'setup' }>;
   readonly MenuItems: ComponentType<MenuItemsProps>;
   readonly CommandPalette: ComponentType<{ readonly items: UiMenuItems }>;
+  readonly ChromeSlots: ComponentType<ChromeSlotsProps>;
 }
 
 /** The value the shell provides. Hook members are called as hooks (the same order every render). */
@@ -229,6 +235,12 @@ export function MenuItems(props: MenuItemsProps): ReactNode {
 export function CommandPalette({ items }: { readonly items: UiMenuItems }): ReactNode {
   const { CommandPalette: Part } = useShellApi('CommandPalette').parts;
   return <Part items={items} />;
+}
+
+/** A chrome's slot assignments of its area (kn-dev spec p2/34 R22). */
+export function ChromeSlots(props: ChromeSlotsProps): ReactNode {
+  const { ChromeSlots: Part } = useShellApi('ChromeSlots').parts;
+  return <Part {...props} />;
 }
 
 export function useRegionItems(region: MenuRegion, area: MenuArea): UiMenuItems {

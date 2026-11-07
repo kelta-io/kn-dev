@@ -5,6 +5,7 @@ import { Button, Icon, Menu, useT } from '@kn/ui';
 import { type ReactNode, useState } from 'react';
 import { CommandPalette } from '../palette/CommandPalette.tsx';
 import { useShell } from '../shell/context.tsx';
+import { ChromeSlots } from '../slots/slots.tsx';
 import { MenuItems, useRegionItems } from './MenuItems.tsx';
 import { Brand, Main, SkipLinks } from './parts.tsx';
 import { UserMenu } from './UserMenu.tsx';
@@ -44,9 +45,11 @@ export function AppChrome(): ReactNode {
           <MenuItems items={items} area="app" layout="bar" />
         </nav>
         <CommandPalette items={items} />
+        <ChromeSlots slot="shell.header" area="app" />
         <UserMenu area="app" />
       </header>
       <Main />
+      <ChromeSlots slot="shell.overlay" area="app" />
     </div>
   );
 }

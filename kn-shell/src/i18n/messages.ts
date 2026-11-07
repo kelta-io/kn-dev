@@ -71,6 +71,8 @@ export const shellMessages = {
   'shell.bundle.retry': 'Retry',
   'shell.bundle.home': 'Go to the home page',
   'shell.notFound.home': 'Go to the home page',
+  'shell.slot.unknown': "This item names the component '{key}', which this version does not have.",
+  'shell.slot.failed': 'This item could not be shown.',
   'shell.unknown.title': 'This page is not available',
   'shell.unknown.detail': "The route {route} names the page component '{key}', which this version does not have.",
   'shell.misconfigured.title': 'This page is misconfigured',

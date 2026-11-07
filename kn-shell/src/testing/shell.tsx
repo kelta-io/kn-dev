@@ -17,7 +17,14 @@ import routeFixture from '../../test/fixtures/ui-routes.json';
 import categoryFixture from '../../test/fixtures/ui-setup-categories.json';
 import { createQueryClient } from '../app/queryClient.ts';
 import type { IssuerAnswer, IssuerClient } from '../auth/issuerClient.ts';
-import { toCategoryRow, toRouteRow, type UiMenuRow, type UiRouteRow, type UiSetupCategoryRow } from '../boot/loads.ts';
+import {
+  toCategoryRow,
+  toRouteRow,
+  type UiMenuRow,
+  type UiRouteRow,
+  type UiSetupCategoryRow,
+  type UiSlotRow,
+} from '../boot/loads.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
 import { createMessageCatalog } from '../i18n/messages.ts';
@@ -182,6 +189,7 @@ export interface ShellOptions {
   readonly categories?: readonly UiSetupCategoryRow[];
   readonly menus?: readonly UiMenuRow[];
   readonly favorites?: UiMenuRow | null;
+  readonly slotAssignments?: readonly UiSlotRow[];
   readonly system?: Readonly<Record<string, boolean>>;
   readonly objectPermissions?: PrincipalPermissions['objectPermissions'];
   readonly settings?: Readonly<Record<string, unknown>>;
@@ -232,6 +240,7 @@ export function testShell(options: ShellOptions = {}) {
         options.system ?? ALL_SEED_PERMISSIONS,
       ),
     favorites: options.favorites ?? null,
+    slotAssignments: options.slotAssignments ?? [],
     issuer,
     apiFor: () => api.client,
     localStorage: storage,

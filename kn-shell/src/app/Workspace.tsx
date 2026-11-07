@@ -85,6 +85,7 @@ export function Workspace({
       setupCategories: loads.setupCategories,
       menus: loads.menus,
       favorites: loads.favorites,
+      slotAssignments: loads.slotAssignments,
       issuer: createIssuerClient(config, slug, {
         fetch: deps.fetch,
         timeoutMs: deps.timeoutMs,

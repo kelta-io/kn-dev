@@ -8,10 +8,11 @@ import { Brand, Main, SkipLinks } from '../chrome/parts.tsx';
 import { UserMenu } from '../chrome/UserMenu.tsx';
 import { CommandPalette } from '../palette/CommandPalette.tsx';
 import { useCurrentRow, useShellNavigation } from '../router/navigation.ts';
+import { ChromeSlots } from '../slots/slots.tsx';
 import { useCollections } from './collections.ts';
 import { type ShellValue, useShell } from './context.tsx';
 
-const PARTS: ShellApi['parts'] = { Brand, Main, SkipLinks, UserMenu, MenuItems, CommandPalette };
+const PARTS: ShellApi['parts'] = { Brand, Main, SkipLinks, UserMenu, MenuItems, CommandPalette, ChromeSlots };
 
 export function createShellApi(shell: ShellValue): ShellApi {
   const { issuer } = shell;

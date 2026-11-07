@@ -29,6 +29,7 @@ creation. Everything else auto-merges. Adding or bumping a dependency touches a 
 | `src/router/` | The route tree from `/api/ui/manifest` (`build.tsx`: a route per enabled row under its chrome's layout, a bundle's chrome or page through the loader, permission gate (a route the caller may not open is not-found), shell paths first, `*` not-found); `table.ts` (name and params to path: pages never spell one); `targets.ts` and `params.ts` (a row's `target`, `$route` bindings); `registry.ts` (`PAGE_REGISTRY`: component key to lazy chunk); `navigation.ts` (`href`/`navigate` by name); `effects.ts` (title, focus to `h1`, announcement); `ShellRoot.tsx` (blocks provider, record actions, `RouteError`) |
 | `src/palette/` | The command palette (kn-dev spec p2/22): `CommandPalette.tsx` (Ctrl/Cmd+K and the header button, in both chromes; the combobox and listbox pattern) and `results.ts` (the manifest's routes, the active menu's links and favorites, grouped by source; slice 32 adds record results) |
 | `src/chrome/` | `menus.ts` and `MenuItems.tsx` (kn-dev spec p2/22: a region's items, the area filter, the last resort, the one renderer), `AppChrome.tsx` (`chrome: app`: mark, workspace, the active `app` menu, the switcher, the palette, user menu), `UserMenu.tsx` (Setup when the table has `core.setup`; API tokens when it has `core.account.tokens` and `pat.self-service-enabled`, or self-service is off and the caller still holds a token), `WorkspaceSwitcher.tsx`, `parts.tsx` (skip links, brand, `main`, `BareChromeFrame`) |
+| `src/slots/` | Slot assignments (kn-dev spec p2/34): `slots.tsx` holds the static `SLOT_COMPONENTS` table, `SlotItem` (one row in its own error boundary), `useRouteSlots` (the rows of a route that asks, by area and collection) and `ChromeSlots` (`shell.header`, `shell.overlay`; bundles reach it through `@kn/shell-api`) |
 | `src/pages/` | The shell's pages: `Chooser.tsx`, `LoginPage.tsx`, `AppHome.tsx`, `AccessDenied.tsx`, `blocks.tsx` (`kn.record-*` route pages), `status.tsx` (loading, errors, not-found, unknown component, `BundleUnavailable`) |
 | `mfe/setup/` | The setup bundle (`@kn/mfe-setup`, built to `dist/ui/setup/`): `exposes.json` (key → kind, entry, export), `src/SetupChrome.tsx`, `SetupHub.tsx`, `shortcuts.ts` (pinned and recent entries), `messages.ts` (every `shell.setup.*` and `core.*` message), `parts.tsx`, `core/` (`ResourceBrowser`, `CollectionDetail`, `ComponentDetail` (`core.component-detail`: one `components` record as a reference, its dependants from the config graph; kn-dev spec p2/09), `FieldDialog` (shared formula metadata editor and explicit sample values; prospective wizard checks wait for a saved collection), `FormulaSamples.tsx`, `fields.ts` (catalog storage-based formula input schema), `wizard/` (its Authorization step: kn-dev spec p2/04 R15), `profiles/` (`ProfileEditor`, `core.profile-editor`, and `grants.ts`, each tab's Save as record writes: spec p2/04), `signInLink.tsx`, `userApiTokens.tsx` (`core.users.api-tokens`: a user's personal access tokens, kn-dev spec p2/01), `actions.ts`), `testing.tsx` (`renderSetup`: the shell harness with the bundle's source) |
 | `packages/shell-api/` | `@kn/shell-api`: what a bundle may reach of the shell (workspace, permissions, route table, navigation, collections, `mintClaimLink`, messages, chrome parts); no token or session |
@@ -152,6 +153,17 @@ session revocation and unchanged personal access tokens. Only a valid202 pending
 shown as queued; it never proves delivery. Arbitrary service error details and attributes are
 not displayed. The original manual sign-in-link action remains separate. Core's catalog/routes
 and Identity runtime must be integrated before deployed acceptance can establish this slice.
+
+## Record pages and slots (Phase 2 slice 34)
+
+Boot reads the manifest's `slotAssignments` (`src/boot/loads.ts`) into `ShellValue.slotAssignments`:
+rows core already resolved for this caller. A record route with `target.params.slots: true`
+(`src/pages/blocks.tsx`) gives its blocks route names and slot items through `RecordPageProvider`,
+and renders a `detail.page` or `form.page` view through `AssignedView`; a view that answers
+`not-found` falls back to the default page. Only rows of the route's area apply. A slot row names
+a view or a `SLOT_COMPONENTS` key: anything else shows `slot-unknown`, and each item fails alone
+(`slot-failed`). Views stay in `shell.view`'s lazy chunk. An open shell does not yet pick up an
+assignment change: that waits for p2/33's `manifest.changed`.
 
 ## Declarative views (Phase 2 slice 29)
 

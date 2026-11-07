@@ -59,6 +59,17 @@ export interface UiMenuRow {
   readonly items: UiMenuItems;
 }
 
+/** One `ui-slot-assignments` resource of the manifest (spec p2/34 R18). */
+export interface UiSlotRow {
+  readonly name: string;
+  readonly slot: string;
+  readonly area: string;
+  readonly collection: string | null;
+  readonly target: unknown;
+  readonly title: string | null;
+  readonly sortOrder: number;
+}
+
 export interface SignedInLoads {
   readonly principal: Principal;
   readonly permissions: PrincipalPermissions;
@@ -70,6 +81,8 @@ export interface SignedInLoads {
   readonly menus: readonly UiMenuRow[];
   /** The caller's personal menu, or null. */
   readonly favorites: UiMenuRow | null;
+  /** The rows that apply to this caller, in the manifest's order. */
+  readonly slotAssignments: readonly UiSlotRow[];
 }
 
 /** A list never has more pages than this; a longer chain is a defect, not a reason to spin. */
@@ -188,6 +201,25 @@ function toMenuRow(resource: Resource): UiMenuRow | null {
   };
 }
 
+/** One `ui-slot-assignments` resource of the manifest; a row without a name or slot is dropped. */
+function toSlotRow(resource: Resource): UiSlotRow | null {
+  const a = record(resource.attributes);
+  const name = str(a.name);
+  const slot = str(a.slot);
+  if (name === null || slot === null) {
+    return null;
+  }
+  return {
+    name,
+    slot,
+    area: str(a.area) ?? 'app',
+    collection: str(a.collection),
+    target: a.target,
+    title: str(a.title),
+    sortOrder: num(a.sortOrder, 0),
+  };
+}
+
 /**
  * The `ui-manifests` singleton (kn-protocol `ui-manifest.v1`): each relationship's resources, in
  * its `data` order, from `included`. A member the shell does not know is ignored.
@@ -197,6 +229,7 @@ export function readUiManifest(document: unknown): {
   readonly setupCategories: UiSetupCategoryRow[];
   readonly menus: UiMenuRow[];
   readonly favorites: UiMenuRow | null;
+  readonly slotAssignments: UiSlotRow[];
 } {
   const doc = record(document);
   const included = new Map<string, Resource>();
@@ -223,6 +256,7 @@ export function readUiManifest(document: unknown): {
     setupCategories: related('setupCategories', 'ui-setup-categories').map(toCategoryRow).filter(notNull),
     menus: related('menus', 'ui-menus').map(toMenuRow).filter(notNull),
     favorites: favorite === undefined ? null : toMenuRow(favorite),
+    slotAssignments: related('slotAssignments', 'ui-slot-assignments').map(toSlotRow).filter(notNull),
   };
 }
 

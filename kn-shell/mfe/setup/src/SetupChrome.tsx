@@ -4,6 +4,7 @@
 import { RouteLink } from '@kn/blocks';
 import {
   Brand,
+  ChromeSlots,
   CommandPalette,
   Main,
   MenuItems,
@@ -98,12 +99,14 @@ export function SetupChrome(): ReactNode {
           <SetupBreadcrumb />
         </div>
         <CommandPalette items={items} />
+        <ChromeSlots slot="shell.header" area="setup" />
         <UserMenu area="setup" />
       </header>
       <div className="flex min-w-0 flex-1">
         <SetupNavigation />
         <Main />
       </div>
+      <ChromeSlots slot="shell.overlay" area="setup" />
     </div>
   );
 }
