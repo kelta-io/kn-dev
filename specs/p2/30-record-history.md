@@ -1,9 +1,8 @@
 # P2.30 — Record history and the activity timeline
 
-> **Status:** ⚪ Decisions recorded (Craig, 2026-11-06), awaiting Craig's merge. Do not implement
-> from it before that merge. Independent adversarial spec review: see § 9. Nothing here is runtime evidence.
+> **Status:** 🟢 Built in kn-protocol (#120, #125), kn-core (#131, after p2/21's #130), kn-sdk-web (#55), kn-shell (#55) and kn-notify (#33). On a local all-in-one test stack on 2026-11-07, with `kn` patched to those branches (kn-core before its rebase onto p2/21 and the C8 commit, which no acceptance case reads), `acceptance/authz/tests/record-history.spec.ts` passed 33 of 34 (the guest case waits for p2/18) and `acceptance/ui/tests/end-user/record-history.spec.ts` passed 8 of 8. Decisions recorded by Craig, 2026-11-06. No gate run and no `kn` pin yet.
 > **Security slice:** history is read through the record's authorization (kn-core
-> `crates/core-authz/**` read paths). The Phase 2 merge exception does not waive spec review.
+> `crates/core-authz/**` read paths).
 > **Repos:** kn-core, kn-protocol, kn-notify (seed row), kn-sdk-web, kn-shell, kn-dev · **Extractor:** spec session
 > 2026-11-06 · **Implementer:** must be a different session.
 > **Reference:** `kelta-io/kelta` at `2fe937b2c8a1649e5d80c64e7c352473b20c64f9` (the checkout read;
@@ -391,7 +390,15 @@ wording is updated in this PR.
 
 ## 6. Test map
 
-Black-box cases are drafts, tagged by `forSlice('p2/30')`; no run is claimed.
+Black-box cases are tagged by `forSlice('p2/30')`. The guest case stays a draft until spec p2/18 lets
+`core.api` become a guest route; `authz_it::owner_guest::a_guest_gets_401_on_every_history_route` holds
+the rule natively. `authz_it::owner_guest::history_follows_the_owner_scope` and
+`::a_new_owner_reads_the_history_and_the_old_owner_gets_404` hold R11 and Q3 natively too.
+`::cascade_rows_have_distinct_times` is part of `::cascade_versions_each_record`. C8 is built on p2/21:
+`::encrypted_value_is_never_stored` (create, update and delete; sentinel search of the rows and the
+collection history) holds the encrypted, `secret`, companion and delete-snapshot rows, and
+`::an_encrypted_field_is_listed_only_when_supplied` the listing, resend, secret-only and
+null-on-create rows.
 
 | Rules | Test | Where |
 |---|---|---|
@@ -404,7 +411,7 @@ Black-box cases are drafts, tagged by `forSlice('p2/30')`; no run is claimed.
 | C9 | `› a deleted record's history needs an all-row scope` | acceptance/authz |
 | R12, C10 | `› a hidden field is absent from snapshot, changedFields and diff`; `› hiding updatedBy hides changedBy` | acceptance/authz |
 | R12 | `› a field hidden after it was written is absent from old versions` | acceptance/authz |
-| C3, R13 | `› a renamed field keeps its history under its new name`; `› a deleted field's name reused by a new field shows no old value` | acceptance/authz |
+| C3, R13 | `› a field name is immutable, so its history keeps the name` (a tenant field cannot be renamed; a package rename keeps its key: kn-core `kernel_field_api_rename_preserves_identity_history_and_references`); `› a deleted field's name reused by a new field shows no old value` | acceptance/authz |
 | R15 | `› a guest gets 401 on history` (p2/25); cross-tenant id, `history_it::tenant_isolation` | acceptance/authz; kn-core integration |
 | C5 | `› the deleter is the author of a delete` | acceptance/authz |
 | C3 | `› a currency field's code keeps its history` | acceptance/authz |

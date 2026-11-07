@@ -305,8 +305,8 @@ checks it again from the caller's principal (`GET /internal/principals/{tenantId
 | 9 | queue (Flow step 6) | `201`, `Location`, the message resource |
 
 The record linkage is stored as given: kn-notify does not read core's records. A reader of the
-log needs `VIEW_EMAIL_LOG`, and slice 30's timeline shows a record's mail only to a caller who
-may read the record (D7).
+log needs `VIEW_EMAIL_LOG`, and slice 30's timeline fetches a record's mail only after the record
+read succeeded (D7). That is display: the server boundary stays `VIEW_EMAIL_LOG`.
 
 **`GET /api/notify/email-messages`** — the log, newest first. Edge route permission
 `VIEW_EMAIL_LOG`, checked again by kn-notify. Families: `filter[status]`,
@@ -548,7 +548,8 @@ evidence that the service or its routes have been built.
 - **D6. At least once.** Delivery prefers a rare duplicate to a lost mail; `notify.send`'s
   idempotency key removes the caller-side duplicates.
 - **D7. The record linkage is not verified** by kn-notify (it would need core's authorization of
-  the caller on that record). The linkage only filters the log; the timeline re-checks.
+  the caller on that record). The linkage only filters the log. The timeline asks for mail only
+  after the record read succeeded; that is display, and `VIEW_EMAIL_LOG` stays the boundary.
 - **D8. `kn-template` lives in kn-sdk-rust**, so kn-core's validator and kn-notify's renderer use
   one parser; Phase 3's prompt templates and flow mail reuse it.
 

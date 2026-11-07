@@ -1,4 +1,4 @@
-/** P2.30 draft executable contract. Not implemented or runtime evidence. See specs/p2/30-record-history.md. */
+/** P2.30 record history through the API. See specs/p2/30-record-history.md. */
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import {
   ALL, NONE, READ, admin, call, createCollection, eventually, expectError, grantField, patch, post, remove,
@@ -201,16 +201,16 @@ test.describe('record history draft', forSlice('p2/30'), () => {
     } finally { await cleanUp(request, { users: [member.userId], collections: [collection], profiles: [member.profile] }); }
   });
 
-  test('a renamed field keeps its history under its new name', async ({ request }) => {
+  // A tenant field's name is immutable, so a rename reaches history only through a package (kn-core
+  // `kernel_field_api_rename_preserves_identity_history_and_references`); keys are field ids (C3).
+  test('a field name is immutable, so its history keeps the name', async ({ request }) => {
     const collection = await tracked(request);
     try {
       const id = await rowWithVersions(request, collection);
       const renamed = await patch(request, admin, 'fields', collection.fieldIds.secretNote!, { name: 'renamedNote' });
-      expect(renamed.status, show(renamed)).toBe(200);
-      await eventually('the name is served', async () => {
-        const [newest] = resourcesOf(await call(request, admin, 'GET', history(collection, id)));
-        return JSON.stringify(newest?.attributes.snapshot ?? {}).includes('renamedNote');
-      });
+      expectError(renamed, 400, 'immutable');
+      const [, first] = resourcesOf(await call(request, admin, 'GET', history(collection, id)));
+      expect(first?.attributes.snapshot).toMatchObject({ secretNote: 'sentinel-old' });
     } finally { await cleanUp(request, { collections: [collection] }); }
   });
 
@@ -375,7 +375,7 @@ test.describe('record history draft', forSlice('p2/30'), () => {
   });
 
   test('a foreign and a missing record answer alike on every route', async ({ playwright, request }) => {
-    const collection = await ownedCollection(request, 'ALL');
+    const collection = await ownedCollection(request, 'ALL', true, ['title', 'secretNote']);
     const member = await memberWith(playwright, request, collection);
     try {
       await track(request, collection);
@@ -390,7 +390,7 @@ test.describe('record history draft', forSlice('p2/30'), () => {
   });
 
   test('revert is no oracle for a scoped editor', async ({ playwright, request }) => {
-    const collection = await ownedCollection(request, 'ALL');
+    const collection = await ownedCollection(request, 'ALL', true, ['title', 'secretNote']);
     const member = await memberWith(playwright, request, collection, ALL);
     const send = (id: string, version: number) => call(request, member.client, 'POST', `/api/${collection.name}/${id}/_revert`, {
       data: { type: 'metadata-reverts', attributes: { version } },

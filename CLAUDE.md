@@ -941,6 +941,14 @@ in `config_from`, so a bad previous key exits `78`, and embeds `ProtectionComman
 `kn protection key-id|status|rewrap|clear`, through `kn_core::protection::protection_with`
 (`kn::tests::protection_commands_are_declared`).
 
+### Record history (P2/30)
+
+kn-core writes a `data_record_version` row per write of a tracked collection, keyed by field identity,
+and reads it through the record's authorization: gate, scoped record lookup, page, projection. A guest
+is refused on every history route. Timeline sources are `activity-sources` rows, and a module adds one
+through its package (kn-notify's email row). `kn.record-detail` holds the History tab and the timeline
+as built-in parts; `BlocksNavigation.query` feeds them.
+
 ### View-runtime contracts (P2/29)
 
 `acceptance/ui-runtime/` holds the view admission, validation and browser cases. The slice is

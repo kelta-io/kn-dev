@@ -112,7 +112,7 @@ builder (p2/35 R16).
 | Quick actions `update_field`, `log_activity`, `send_email`, `run_script` | The row stays `later`, 0 rows. Navigate now; flows in Phase 3. | README Q1a |
 | The layout editor pages and client-side eight-step save | Replaced by 35 and one `PATCH`. | `UI/pages/PageLayoutsPage/PageLayoutsPage.tsx:472` |
 | Notes and attachments tabs | `files.notes`, `files.attachments` are `later`. | inventory |
-| History and activity | Slice 30 supplies them, as seeded `detail.tab` and `detail.rail` rows. | README row 30 |
+| History and activity | Slice 30 supplies them as parts of `kn.record-detail`, after the slot items: a slot row needs a `collection` (R15), so no seeded row can cover every tracked collection. | README row 30 |
 
 Reference bugs not kept: 2, detail skips `isFieldVisible` in the layout path
 (`ObjectDetailPage.tsx:525` vs `:896`); 3, `requiredOnLayout` shown but not validated, and hidden

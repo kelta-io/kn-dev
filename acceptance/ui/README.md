@@ -327,3 +327,9 @@ status remains Not Built. Controlled quota responses prove component rendering o
 backend enforcement. All cases stay outside the implemented milestone; original3 IDs retained.
 Lifecycle Cancel needs disposable EDITOR_LIFECYCLE_TENANT_ID and sends no mutation. Protocol/
 current projector and runtime/OS/bundle/a11y proofs remain prerequisites.
+
+## P2/30 record history cases
+
+`tests/end-user/record-history.spec.ts` holds spec p2/30's History tab and activity timeline cases
+(R16–R24). They passed on a local all-in-one test stack on 2026-11-07 with `KN_PHASE=2
+KN_SLICES=p2/30`; no gate run is implied.

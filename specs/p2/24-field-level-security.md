@@ -58,7 +58,7 @@ and post-serialization redaction are not server gates.
 | MASKED values, unmask action and masking configuration | Phase 2 re-decision leaves masking later. The visibility type stays extensible; MASKED writes stay refused. |
 | ControllerAdvice, permissions-disabled bypass, flat legacy write bodies | Next's in-process typed scope and JSON:API replace these. |
 | Flow and scheduler implicit superuser through no caller | C3; automation gets a purpose of its own. |
-| Future search, export and user-history endpoints | Their slices adopt the boundary. Contract §2 lists them. |
+| Future search and export endpoints | Their slices adopt the boundary. Contract §2 lists them. User history adopted it in p2/30, keyed by field id, which closes review item 2 for user collections; metadata history stays name-keyed. |
 
 ## 5. Decisions
 
