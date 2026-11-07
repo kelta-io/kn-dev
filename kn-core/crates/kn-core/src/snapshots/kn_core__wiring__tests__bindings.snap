@@ -94,6 +94,9 @@ ui-setup-categories delete-guard reference-guard
 ui-slot-assignments validator slot-assignment
 ui-slot-assignments validator reference-guard
 ui-slot-assignments delete-guard reference-guard
+ui-themes validator ui-theme-rules
+ui-themes validator reference-guard
+ui-themes delete-guard reference-guard
 ui-views validator view-definition
 ui-views validator assigned-view
 ui-views validator reference-guard

@@ -29,6 +29,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-routes`](#ui-routes) | `ui_route` | core package | `config` |
 | [`ui-views`](#ui-views) | `ui_view` | core package | `config` |
 | [`ui-menus`](#ui-menus) | `ui_menu` | core package | `config` |
+| [`ui-themes`](#ui-themes) | `ui_theme` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
@@ -509,6 +510,28 @@ Immutable: `name`.
 | `enabled` | `BOOLEAN` | `enabled` | required, default `true` | False hides the menu. |
 | `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The app switcher's order, then name. |
 | `ownerId` | `LOOKUP` → `users` | `owner_id` |  | The user of a personal menu; null on a shared menu. The server sets it. |
+
+## `ui-themes`
+
+A tenant's colors, logo and density per mode (spec p2/23). The caller's effective ui.theme.active names the row the manifest serves; members get a theme only through the manifest.
+
+UI themes · table `ui_theme` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key, and what ui.theme.active names. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The editor's label. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the theme is for. |
+| `tokens` | `JSON` | `tokens` | required | Complete light and dark color maps (kn-protocol ui-theme-tokens.v1). Every contrast pair must reach its minimum in each mode; a hook checks it, one error per pair. |
+| `logo` | `JSON` | `logo` |  | Optional https:// logo URLs per mode (kn-protocol ui-theme-logo.v1); dark defaults to light. Its origin must be in edge.image-origins, or the shell shows the product mark. |
+| `density` | `STRING` | `density` | required, default `"compact"`, one of compact, normal, comfortable | The density when the caller's ui.density is null. |
+| `defaultMode` | `STRING` | `default_mode` | required, default `"system"`, one of light, dark, system | The mode when the caller's ui.theme.mode is null. |
 
 ## `ui-slot-assignments`
 

@@ -74,6 +74,15 @@ pub const SLOT_ATTRIBUTES: [&str; 7] = ["name", "slot", "area", "collection", "t
 /// The collection of slot assignments.
 pub const UI_SLOT_ASSIGNMENTS: &str = "ui-slot-assignments";
 
+/// The theme collection (spec p2/23).
+pub const UI_THEMES: &str = "ui-themes";
+
+/// The setting that names the caller's theme, at tenant or profile scope.
+pub const THEME_SETTING: &str = "ui.theme.active";
+
+/// A theme's attributes in the manifest: what the shell applies.
+pub const THEME_ATTRIBUTES: [&str; 5] = ["name", "tokens", "logo", "density", "defaultMode"];
+
 /// A slot with one winner per area and collection (spec p2/34 R17).
 fn single_slot(slot: &str) -> bool {
     matches!(slot, "detail.page" | "form.page")
@@ -411,7 +420,9 @@ fn has_items(row: &Map<String, Value>) -> bool {
 
 /// The manifest document for a caller (`user_id`, holding the system permissions `held` admits)
 /// of the tenant `slug`, from every `ui-routes` and `ui-setup-categories` row of the tenant, the
-/// caller's `menus` and the `slots` [`resolve`] kept.
+/// caller's `menus`, the `slots` [`resolve`] kept and the `theme` row the caller's effective
+/// `ui.theme.active` names (spec p2/23), if any.
+#[allow(clippy::too_many_arguments)]
 pub fn document(
     slug: &str,
     user_id: Uuid,
@@ -419,6 +430,7 @@ pub fn document(
     categories: &[Map<String, Value>],
     menus: &MenuRows<'_>,
     slots: &[Map<String, Value>],
+    theme: Option<&Map<String, Value>>,
     held: impl Fn(&str) -> bool,
 ) -> Result<Value, DocumentError> {
     let links = LinkBuilder::new(slug);
@@ -467,6 +479,7 @@ pub fn document(
         .iter()
         .map(|row| resource(UI_SLOT_ASSIGNMENTS, row, &SLOT_ATTRIBUTES, &links))
         .collect();
+    let theme = theme.map(|row| resource(UI_THEMES, row, &THEME_ATTRIBUTES, &links));
     let identifiers =
         |resources: &[Resource]| -> Vec<Identifier> { resources.iter().map(Resource::identifier).collect() };
     let manifest = Resource::new(UI_MANIFESTS, user_id.to_string())
@@ -478,6 +491,7 @@ pub fn document(
             Relationship::to_one(favorites.as_ref().map(Resource::identifier)),
         )
         .relationship("slotAssignments", Relationship::to_many(identifiers(&slots)))
+        .relationship("theme", Relationship::to_one(theme.as_ref().map(Resource::identifier)))
         .self_link(links.path(&PATH))
         .build()?;
     let included = routes
@@ -486,6 +500,7 @@ pub fn document(
         .chain(shared)
         .chain(favorites)
         .chain(slots)
+        .chain(theme)
         .map(Resource::build)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Document::resource(manifest).include(included).to_value())

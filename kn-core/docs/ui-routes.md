@@ -147,6 +147,23 @@ source). `GET /api/ui/manifest` carries the caller's
 labels filled in (`core_api::ui_manifest`). The `collections` source lists readable, non-system
 collections. A menu is presentation: a route's guards still decide.
 
+## Themes (spec p2/23)
+
+A tenant's colors, logo and density per mode are a row of `ui-themes`. `tokens` holds complete
+light and dark maps of the catalog's color tokens (kn-protocol `ui-theme-tokens.v1`): lower-case
+`#rrggbb` only, so a value cannot carry CSS. `core_metadata::theme` (hook `ui-theme-rules`) refuses
+a pair of the schema's `x-kn-contrast-pairs` below its minimum, in either mode: `400`, code
+`contrast`, one error per pair at `/data/attributes/tokens/<mode>/<foreground>`, with `meta`
+`mode`, `foreground`, `background`, `ratio` (two decimals, rounded down) and `minimum`. The server
+holds no copy of the catalog's tokens.
+
+`ui.theme.active` (tenant, profile) names the caller's theme by key; it is an `x-kn-ref` with
+`onDelete: restrict`, so the active theme cannot be deleted (`409 IN_USE`). `GET /api/ui/manifest`
+resolves it with the caller's profile and reads the row in its own `TenantTx`: the to-one `theme`,
+always included, with `name`, `tokens`, `logo`, `density` and `defaultMode` only, or `null`.
+`ui.theme.mode` and `ui.density` (profile, user; `userEditable`) are the caller's mode and density;
+null takes the theme's `defaultMode` and `density`.
+
 ## Slot assignments (spec p2/34)
 
 `ui-slot-assignments` says which view or component renders in a slot, per collection and profile.

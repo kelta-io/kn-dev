@@ -36,6 +36,7 @@ pub mod resource;
 pub mod rules;
 pub mod schema;
 pub mod store;
+pub mod theme;
 pub mod unique_constraints;
 pub mod validate;
 

@@ -147,6 +147,14 @@ collection is also an authorization compiler input: a rule that reads a field hi
 closes that caller's write by `evaluateOn` (spec p2/24 §1). Stage 8a runs for every caller but a
 platform writer and the delete cascade's lookup clear.
 
+## Themes (p2/23)
+
+`ui-themes` is a config type keyed by `name` (`docs/ui-routes.md` → Themes). A setting value can
+reference a config item: `ui.theme.active`'s definition schema carries an `x-kn-ref` to
+`ui-themes` by key with `onDelete: restrict`, and `setting-values.value` takes its schema from the
+definition (`x-kn-schema-from`), so the walker finds the reference in a tenant or profile value.
+G1 refuses a value that names no theme, and G2 keeps the theme a value names.
+
 ## Picklists (p2/15)
 
 `fields.picklist` contains ordered local values or a tenant natural-key `global` source.

@@ -419,6 +419,10 @@ ui-menus on AnyUpdate: ui-routes.name
 ui-menus on Delete: ui-menus.name
 ui-menus on Delete: ui-menus.ownerId
 ui-menus on Delete: ui-menus.region
+ui-themes on write name: ui-themes.name
+ui-themes on AnyUpdate: ui-themes.logo
+ui-themes on AnyUpdate: ui-themes.tokens
+ui-themes on Delete: ui-themes.name
 ui-slot-assignments on write collection: collections.name
 ui-slot-assignments on write name: ui-slot-assignments.name
 ui-slot-assignments on write profile: profiles.name

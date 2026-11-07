@@ -19,7 +19,7 @@ fn every_collection_is_served_at_api_name() {
         assert_eq!(collection.spec.path(), format!("/api/{}", collection.name()));
         // New in Kelta Next: `field-types` (spec p1/03), `setting-values` (spec p1/04),
         // `ui-routes` and `ui-setup-categories` (spec p1/11), `permissions` (spec p2/04 C1), `audit-events` and
-        // `event-types` (spec p2/11), `activity-sources` (spec p2/30).
+        // `event-types` (spec p2/11), `activity-sources` (spec p2/30), `ui-themes` (spec p2/23).
         if ![
             "activity-sources",
             "audit-events",
@@ -31,6 +31,7 @@ fn every_collection_is_served_at_api_name() {
             "ui-setup-categories",
             "ui-menus",
             "ui-slot-assignments",
+            "ui-themes",
             "ui-views",
             "validation-rules",
             "permissions",

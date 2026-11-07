@@ -558,16 +558,26 @@ async fn manifest(
     }
     let registry = state.pipeline.registry();
     let collections = |name: &str| registry.get(name);
-    let (Some(routes), Some(categories), Some(menus), Some(definitions), Some(components), Some(slots)) = (
+    let (Some(routes), Some(categories), Some(menus), Some(definitions), Some(components), Some(slots), Some(themes)) = (
         collections(UI_ROUTES),
         collections(UI_SETUP_CATEGORIES),
         collections(UI_MENUS),
         collections(COLLECTIONS),
         collections(COMPONENTS),
         collections(ui_manifest::UI_SLOT_ASSIGNMENTS),
+        collections(ui_manifest::UI_THEMES),
     ) else {
         return Err(ApiError::internal(&"a collection of the manifest is missing"));
     };
+    // Spec p2/23: the theme the caller's profile or tenant names; its row is read below, in the
+    // manifest's transaction, so nothing caches it.
+    let theme_name: Option<String> = state
+        .settings
+        .tenant(caller.tenant.id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .with_profile(caller.principal.profile_id)
+        .get_or(ui_manifest::THEME_SETTING, None);
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
     let read = async {
         let route_rows = store::list(&mut Tx::Tenant(&mut tx), routes).await?;
@@ -577,6 +587,13 @@ async fn manifest(
         let collection_rows = store::list(&mut Tx::Tenant(&mut tx), definitions).await?;
         let component_rows = store::list(&mut Tx::Tenant(&mut tx), components).await?;
         let slot_rows = store::list(&mut Tx::Tenant(&mut tx), slots).await?;
+        let theme_row = match &theme_name {
+            Some(name) => store::find_by(&mut Tx::Tenant(&mut tx), themes, "name", &Value::String(name.clone()))
+                .await?
+                .into_iter()
+                .next(),
+            None => None,
+        };
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
             .await
             .map_err(core_metadata::WriteError::Database)?;
@@ -588,11 +605,12 @@ async fn manifest(
             collection_rows,
             component_rows,
             slot_rows,
+            theme_row,
             inputs,
         ))
     }
     .await;
-    let (route_rows, category_rows, menu_rows, own_rows, collection_rows, component_rows, slot_rows, inputs) =
+    let (route_rows, category_rows, menu_rows, own_rows, collection_rows, component_rows, slot_rows, theme_row, inputs) =
         match read {
             Ok(rows) => rows,
             Err(error) => {
@@ -630,6 +648,7 @@ async fn manifest(
         &category_rows,
         &menu_input,
         &slot_rows,
+        theme_row.as_ref(),
         held,
     )
     .map_err(|e| ApiError::internal(&e))?;

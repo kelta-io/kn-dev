@@ -36,6 +36,7 @@ fn phase1_types() {
             "ui-routes",
             "ui-setup-categories",
             "ui-slot-assignments",
+            "ui-themes",
             "ui-views",
             "validation-rules"
         ]

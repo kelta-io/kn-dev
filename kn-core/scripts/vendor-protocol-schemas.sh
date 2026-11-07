@@ -20,6 +20,8 @@ files=(
   ui/ui-menu-items.v1.schema.json
   ui/ui-route-target.v1.schema.json
   ui/ui-slot-target.v1.schema.json
+  ui/ui-theme-tokens.v1.schema.json
+  ui/ui-theme-logo.v1.schema.json
   ui/view-corpus.v1.json
   metadata/unique-constraints.v1.schema.json
   metadata/picklist-options.v1.schema.json

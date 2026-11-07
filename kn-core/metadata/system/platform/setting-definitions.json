@@ -676,6 +676,74 @@
       "userEditable": true
     },
     {
+      "key": "ui.theme.active",
+      "label": "Theme",
+      "description": "The ui-themes row a tenant or profile uses (spec p2/23). Null is the built-in theme. A theme this names cannot be deleted.",
+      "category": "ui.theme",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*$",
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "ui-themes"
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant",
+        "profile"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.theme.mode",
+      "label": "Color mode",
+      "description": "Light, dark or system, which follows the browser's prefers-color-scheme (spec p2/23). Null is the theme's defaultMode.",
+      "category": "ui.theme",
+      "schema": {
+        "enum": [
+          "light",
+          "dark",
+          "system",
+          null
+        ]
+      },
+      "default": null,
+      "allowedScopes": [
+        "profile",
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
+      "key": "ui.density",
+      "label": "Density",
+      "description": "Compact, normal or comfortable controls and tables (spec p2/23). Null is the theme's density.",
+      "category": "ui.theme",
+      "schema": {
+        "enum": [
+          "compact",
+          "normal",
+          "comfortable",
+          null
+        ]
+      },
+      "default": null,
+      "allowedScopes": [
+        "profile",
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
       "key": "ui.map.image-url",
       "label": "Map image URL",
       "description": "The static map image a geolocation field shows on a record's detail (spec p2/05): an https:// URL template with the placeholders {lat}, {lng}, {zoom}, {width}, {height}, {style} and {token}, each filled URL-encoded. Unset: no map image. Add its origin to edge.image-origins.",

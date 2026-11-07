@@ -140,6 +140,7 @@ mod tests {
             "ui_route",
             "ui_setup_category",
             "ui_slot_assignment",
+            "ui_theme",
             "ui_view",
             "validation_rule",
         ]
@@ -270,6 +271,7 @@ mod tests {
             "ui_route",
             "ui_setup_category",
             "ui_slot_assignment",
+            "ui_theme",
             "ui_view",
             "validation_rule",
         ];

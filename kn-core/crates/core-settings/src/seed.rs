@@ -246,6 +246,10 @@ mod tests {
         ("ui.menus.max-items", r#"100"#, "P T N", "admin", false),
         ("ui.favorites.max", r#"25"#, "P N", "client", false),
         ("ui.nav.menu", r#"null"#, "N R U", "client", false),
+        // Spec p2/23 → User settings.
+        ("ui.theme.active", r#"null"#, "N R", "client", false),
+        ("ui.theme.mode", r#"null"#, "R U", "client", false),
+        ("ui.density", r#"null"#, "R U", "client", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

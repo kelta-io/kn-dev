@@ -159,6 +159,7 @@ fn bind_authorization(
     let builder = core_metadata::formulas::bind(builder, settings);
     let builder = core_metadata::rules::bind(builder, settings);
     let builder = core_metadata::menus::Rules::bind(builder, settings);
+    let builder = core_metadata::theme::Rules::bind(builder);
     references.bind_validators(builder, registry)
 }
 

@@ -93,6 +93,7 @@ fn manifest(held: &[&str]) -> Value {
         &categories,
         &menus,
         &[],
+        None,
         |name| held.contains(&name),
     )
     .unwrap()
@@ -287,6 +288,7 @@ fn served(items: Value) -> Value {
         &categories,
         &menus,
         &[],
+        None,
         |_| true,
     )
     .unwrap();
@@ -443,9 +445,16 @@ fn a_served_slot_row_holds_neither_profile_nor_active() {
         components: &[],
         readable: &|_| false,
     };
-    let document = document("acme", Uuid::parse_str(USER).unwrap(), &[], &[], &menus, &rows, |_| {
-        false
-    })
+    let document = document(
+        "acme",
+        Uuid::parse_str(USER).unwrap(),
+        &[],
+        &[],
+        &menus,
+        &rows,
+        None,
+        |_| false,
+    )
     .unwrap();
     assert_eq!(kn_jsonapi::check::document(&document), Vec::new());
     let attributes = document["included"][0]["attributes"].as_object().unwrap();
@@ -455,4 +464,48 @@ fn a_served_slot_row_holds_neither_profile_nor_active() {
         document["data"]["relationships"]["slotAssignments"]["data"][0]["type"],
         "ui-slot-assignments"
     );
+}
+
+/// Spec p2/23 → Manifest: the theme is a to-one relationship, always included, and served with
+/// its presentation attributes only; no theme is `null`.
+#[test]
+fn the_theme_is_a_to_one_relationship_with_its_presentation_only() {
+    let menus = MenuRows {
+        shared: &[],
+        favorites: None,
+        collections: &[],
+        components: &[],
+        readable: &|_| false,
+    };
+    let row: Map<String, Value> = serde_json::from_value(json!({
+        "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0901",
+        "name": "brand",
+        "displayName": "Brand",
+        "description": "Our colors",
+        "tokens": { "light": { "fg": "#000000" }, "dark": { "fg": "#ffffff" } },
+        "logo": { "light": "https://cdn.example.com/logo.svg" },
+        "density": "normal",
+        "defaultMode": "dark",
+        "createdAt": "2026-11-07T00:00:00Z"
+    }))
+    .unwrap();
+    let user = Uuid::parse_str(USER).unwrap();
+    let body = document("acme", user, &[], &[], &menus, &[], Some(&row), |_| false).unwrap();
+    assert_eq!(kn_jsonapi::check::document(&body), Vec::new());
+    assert_eq!(
+        body["data"]["relationships"]["theme"]["data"],
+        json!({ "type": UI_THEMES, "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0901" })
+    );
+    let included = body["included"].as_array().unwrap();
+    assert_eq!(included.len(), 1);
+    let attributes = included[0]["attributes"].as_object().unwrap();
+    let mut names: Vec<&str> = attributes.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    let mut expected = THEME_ATTRIBUTES.to_vec();
+    expected.sort_unstable();
+    assert_eq!(names, expected);
+    assert_eq!(attributes["defaultMode"], json!("dark"));
+
+    let none = document("acme", user, &[], &[], &menus, &[], None, |_| false).unwrap();
+    assert_eq!(none["data"]["relationships"]["theme"], json!({ "data": null }));
 }
