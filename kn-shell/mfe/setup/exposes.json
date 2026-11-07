@@ -34,6 +34,11 @@
     "entry": "src/core/ResourceBrowser.tsx",
     "export": "ResourceBrowser"
   },
+  "core.search-settings": {
+    "kind": "page",
+    "entry": "src/core/SearchSettings.tsx",
+    "export": "SearchSettings"
+  },
   "core.users.sign-in-link": {
     "kind": "action",
     "entry": "src/core/actions.ts",

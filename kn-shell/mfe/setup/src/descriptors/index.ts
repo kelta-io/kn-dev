@@ -25,6 +25,7 @@ import {
 import { profileEditorDescriptor } from './profile-editor.ts';
 import { resourceBrowserDescriptor } from './resource-browser.ts';
 import { routeFormDescriptor, setupTabsDescriptor } from './routes.ts';
+import { searchSettingsDescriptor } from './search-settings.ts';
 import { setupHubDescriptor } from './setup-hub.ts';
 import { usersApiTokensDescriptor } from './users-api-tokens.ts';
 import { usersInviteDescriptor } from './users-invite.ts';
@@ -51,6 +52,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   componentDetailDescriptor,
   profileEditorDescriptor,
   resourceBrowserDescriptor,
+  searchSettingsDescriptor,
   setupHubDescriptor,
   usersApiTokensDescriptor,
   usersSignInLinkDescriptor,

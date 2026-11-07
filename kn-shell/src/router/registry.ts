@@ -18,4 +18,5 @@ export const PAGE_REGISTRY: PageRegistry = {
   'shell.access-denied': () => Promise.resolve(AccessDeniedRoute),
   'shell.change-password': page(async () => (await import('../account/ChangePassword.tsx')).ChangePassword),
   'shell.api-tokens': page(async () => (await import('../account/ApiTokens.tsx')).ApiTokens),
+  'shell.search-results': page(async () => (await import('../search/SearchResults.tsx')).SearchResults),
 };

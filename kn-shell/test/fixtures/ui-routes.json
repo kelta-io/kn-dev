@@ -42,6 +42,20 @@
       "sortOrder": 0
     },
     {
+      "name": "core.app.search",
+      "path": "/app/search",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "shell.search-results"
+      },
+      "title": "Search",
+      "icon": "search",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.app.views",
       "path": "/app/views/:view",
       "area": "app",
@@ -381,6 +395,23 @@
       "setupCategory": "dataModel",
       "enabled": true,
       "sortOrder": 20
+    },
+    {
+      "name": "core.search-settings",
+      "path": "/setup/search",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "component",
+        "ref": "core.search-settings"
+      },
+      "title": "Search",
+      "description": "What the search index holds for each collection, and reindexing",
+      "icon": "search",
+      "permissions": ["CUSTOMIZE_APPLICATION"],
+      "setupCategory": "dataModel",
+      "enabled": true,
+      "sortOrder": 30
     },
     {
       "name": "core.resources.records",

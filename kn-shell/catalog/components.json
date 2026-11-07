@@ -270,6 +270,68 @@
     },
     {
       "a11y": {
+        "keyboard": [],
+        "notes": "One h1, the page title; focus moves to it after navigation. Each Reindex button is named with its collection. The table is a keyboard-scrollable region.",
+        "pattern": "none"
+      },
+      "bundle": "setup",
+      "category": "pages",
+      "codeExport": null,
+      "description": "The search index's status per collection (indexable, indexed, missing, stale, orphan and failed records, last check) and the total indexed, with a reindex of one collection or of all, followed until it ends.",
+      "displayName": "Search settings",
+      "events": [],
+      "icon": "search",
+      "key": "core.search-settings",
+      "placements": [
+        "route"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "A collection's counts, its reindex state and its Reindex button.",
+            "id": "search-index-row-{collection}"
+          },
+          {
+            "description": "Shown when there is no user collection.",
+            "id": "search-indexes-empty"
+          },
+          {
+            "description": "The index status of every user collection.",
+            "id": "search-indexes-table"
+          },
+          {
+            "description": "The state of the collection's reindex job: Pending, Running, Done or Failed.",
+            "id": "search-job-state-{collection}"
+          },
+          {
+            "description": "The state of the reindex of every collection started from this page.",
+            "id": "search-job-state-all"
+          },
+          {
+            "description": "Starts a reindex of the collection.",
+            "id": "search-reindex-{collection}"
+          },
+          {
+            "description": "Starts a reindex of every collection.",
+            "id": "search-reindex-all"
+          },
+          {
+            "description": "The number of records indexed across every collection.",
+            "id": "search-total-indexed"
+          }
+        ],
+        "root": "search-settings-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [
           {
             "action": "Moves focus to the search.",
@@ -6225,6 +6287,60 @@
           }
         ],
         "root": "change-password-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Clears the search text.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "One h1, the page title; focus moves to it after navigation. Each collection is a region named by its display name. A failed search is an alert, never an empty result.",
+        "pattern": "none"
+      },
+      "category": "pages",
+      "codeExport": null,
+      "description": "Searches every collection the user can read for the route query parameter q, on load and after each pause in typing, and lists the hits grouped by collection; a hit opens its record.",
+      "displayName": "Search results",
+      "events": [],
+      "icon": "search",
+      "key": "shell.search-results",
+      "placements": [
+        "route"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The search text; searches after a 300 ms pause and keeps it in the URL as q.",
+            "id": "search-input"
+          },
+          {
+            "description": "The hits, one section per collection.",
+            "id": "search-results"
+          },
+          {
+            "description": "One collection's hits, labelled by its display name.",
+            "id": "search-group-{collection}"
+          },
+          {
+            "description": "A hit's link to its record.",
+            "id": "search-hit-{collection}-{id}"
+          },
+          {
+            "description": "Shown when the search found nothing.",
+            "id": "search-empty"
+          }
+        ],
+        "root": "search-results-page"
       },
       "version": "1.0.0"
     },
