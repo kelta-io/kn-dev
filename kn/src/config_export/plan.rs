@@ -53,8 +53,14 @@ pub struct PlanArgs {
     #[arg(long)]
     pub base_url: String,
     /// The tree's directory.
+    #[arg(long, required_unless_present = "bundle", conflicts_with = "bundle")]
+    pub dir: Option<PathBuf>,
+    /// A bundle file instead of a directory (spec p2/36 R22): always `merge`.
+    #[arg(long, conflicts_with = "mode")]
+    pub bundle: Option<PathBuf>,
+    /// Leave the bundle's seed records out.
     #[arg(long)]
-    pub dir: PathBuf,
+    pub no_seed: bool,
     /// The overlay's label.
     #[arg(long)]
     pub environment: String,
@@ -85,8 +91,14 @@ pub struct ApplyArgs {
     #[arg(long)]
     pub base_url: String,
     /// The tree's directory: the one the plan was made from.
+    #[arg(long, required_unless_present = "bundle", conflicts_with = "bundle")]
+    pub dir: Option<PathBuf>,
+    /// The bundle file the plan was made from (spec p2/36 R22).
     #[arg(long)]
-    pub dir: PathBuf,
+    pub bundle: Option<PathBuf>,
+    /// Leave the bundle's seed records out, as the plan did.
+    #[arg(long)]
+    pub no_seed: bool,
     /// The plan file of `kn config plan --out`.
     #[arg(long)]
     pub plan: PathBuf,
@@ -151,6 +163,25 @@ fn tree_attributes(files: &[TreeFile], environment: &str, mode: Option<&str>) ->
     attributes
 }
 
+/// What a plan or apply sends of its source: a directory's tree, or a bundle's tree and its
+/// `bundle` member.
+fn source_of(
+    dir: Option<&Path>,
+    bundle: Option<&Path>,
+    environment: &str,
+    no_seed: bool,
+) -> Result<(Vec<TreeFile>, Option<Value>), ConfigFailure> {
+    match (dir, bundle) {
+        (_, Some(file)) => {
+            let read = super::bundle::read(file, environment, no_seed)?;
+            Ok((read.files, Some(read.bundle)))
+        }
+        (Some(_), None) if no_seed => Err(ConfigFailure::Local("--no-seed needs --bundle".to_owned())),
+        (Some(dir), None) => Ok((source::read(dir, environment)?, None)),
+        (None, None) => Err(ConfigFailure::Local("name a directory or a bundle".to_owned())),
+    }
+}
+
 fn invalid(detail: &str) -> ConfigFailure {
     ConfigFailure::Invalid(detail.to_owned())
 }
@@ -180,7 +211,12 @@ fn failed(command: &str, failure: &ConfigFailure) -> ExitCode {
 /// Runs the plan; `true` when it is empty.
 fn plan(args: &PlanArgs) -> Result<bool, ConfigFailure> {
     let token = client::token(args.token_file.as_deref())?;
-    let files = source::read(&args.dir, &args.environment)?;
+    let (files, bundle) = source_of(
+        args.dir.as_deref(),
+        args.bundle.as_deref(),
+        &args.environment,
+        args.no_seed,
+    )?;
     let call = client::Call {
         base: &args.base_url,
         path: PLANS_PATH,
@@ -189,7 +225,11 @@ fn plan(args: &PlanArgs) -> Result<bool, ConfigFailure> {
         limit: MAX_RESPONSE_BYTES,
     };
     let mode = args.mode.map(ModeArg::wire);
-    let body = document("config-plans", tree_attributes(&files, &args.environment, mode));
+    let mut attributes = tree_attributes(&files, &args.environment, mode);
+    if let Some(bundle) = bundle {
+        attributes.insert("bundle".to_owned(), bundle);
+    }
+    let body = document("config-plans", attributes);
     let answer = client::post(call, &token, &body)?;
     let document: Value = serde_json::from_slice(&answer).map_err(|_| invalid("not JSON"))?;
     let attributes = document["data"]["attributes"]
@@ -230,6 +270,19 @@ fn summary(plan: &Map<String, Value>, show_values: bool) -> String {
             }
         }
     }
+    if let Some(bundle) = plan.get("bundle").filter(|b| b.is_object()) {
+        let seed = &bundle["seed"];
+        lines.push(format!(
+            "  bundle {} {} (installed: {}): seed create {}, keep {}, kept deleted {}, record {}",
+            text(&bundle["name"]),
+            text(&bundle["version"]),
+            bundle["installedVersion"].as_str().unwrap_or("none"),
+            seed["create"],
+            seed["keep"],
+            seed["keepDeleted"],
+            seed["record"]
+        ));
+    }
     for (name, label) in [("blocked", "blocked"), ("unwritable", "not writable by this caller")] {
         for item in list(name) {
             lines.push(format!("  {label}: {} {}", text(&item["type"]), text(&item["key"])));
@@ -260,6 +313,7 @@ fn apply_attributes(
     args: &ApplyArgs,
     plan: &Map<String, Value>,
     files: &[TreeFile],
+    bundle: Option<Value>,
 ) -> Result<Map<String, Value>, ConfigFailure> {
     let named = |name: &str| {
         plan.get(name)
@@ -271,6 +325,9 @@ fn apply_attributes(
     let touches = plan.get("touchesAdministrators").and_then(Value::as_bool);
     attributes.insert("touchesAdministrators".to_owned(), json!(touches.unwrap_or(false)));
     attributes.insert("allowDestructive".to_owned(), json!(args.allow_destructive));
+    if let Some(bundle) = bundle {
+        attributes.insert("bundle".to_owned(), bundle);
+    }
     Ok(attributes)
 }
 
@@ -286,7 +343,7 @@ fn apply(args: &ApplyArgs) -> Result<(), ConfigFailure> {
             "the plan was made for another environment".to_owned(),
         ));
     }
-    let files = source::read(&args.dir, environment)?;
+    let (files, bundle) = source_of(args.dir.as_deref(), args.bundle.as_deref(), environment, args.no_seed)?;
     let call = client::Call {
         base: &args.base_url,
         path: APPLIES_PATH,
@@ -294,10 +351,17 @@ fn apply(args: &ApplyArgs) -> Result<(), ConfigFailure> {
         deadline: Duration::from_secs(args.timeout_seconds),
         limit: MAX_RESPONSE_BYTES,
     };
-    let body = document("config-applies", apply_attributes(args, &plan, &files)?);
+    let body = document("config-applies", apply_attributes(args, &plan, &files, bundle)?);
     let answer = client::post(call, &token, &body)?;
     let document: Value = serde_json::from_slice(&answer).map_err(|_| invalid("not JSON"))?;
     let line = match document["data"]["id"].as_str() {
+        // Spec p2/36 R18: the config applied, its seed records did not; a repeat resumes.
+        Some(id) if document["meta"]["outcome"] == "seed-failed" => {
+            let code = document["meta"]["error"]["code"].as_str().unwrap_or("?");
+            return Err(ConfigFailure::Api(format!(
+                "apply {id} applied the configuration, but its seed records failed ({code}); apply the bundle again"
+            )));
+        }
         Some(id) => format!("applied, apply {id}\n"),
         None if document["meta"]["outcome"] == "no-changes" => "no changes\n".to_owned(),
         None => return Err(invalid("not an apply")),

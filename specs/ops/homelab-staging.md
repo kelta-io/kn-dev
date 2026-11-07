@@ -88,6 +88,7 @@ Verify):
 | V8 a record change reaches a subscribed socket through the ingress (spec p2/02) | with V6's token: open `wss://<app origin>/<slug>/ws/realtime` with the subprotocols `kn.realtime.v1` and `kn.bearer.<token>`, subscribe a collection, create a record, receive `record.changed`; the socket stays open for 90 s (pings cross the ingress) |
 | V9 an API send reaches staging's Mailpit (spec p2/07) | with V6's token: `POST /<slug>/api/notify/email-messages` of a package template to an `example.com` address; the message reaches `SENT` and staging's Mailpit holds the mail; nothing leaves the namespace |
 | V10 members never load setup code (spec p2/09a) | as V6's second-tenant member (a user without a setup permission): open `/<slug>/app/home` with the browser's network log; no request goes under `/ui/setup/`. As an admin, open `/<slug>/setup`: `/ui/setup/ui-manifest.json` answers `no-cache`, the hub renders, and the CSP's `script-src` holds one `'sha256-…'` |
+| V11 the sample tree applies through git and stays in sync (spec p2/37 R21) | `config-staging.yml` (a caller of `config.yml`, base URL and PAT from repository configuration) applies `samples/staging-tree/` to staging's sample tenant on each pin, then `drift` plans an empty diff; the sample tenant's `config.managed-by-git` is `block`, so a user's config write there answers `403 CONFIG_MANAGED_BY_GIT` |
 
 ## 7. Contracts touched
 

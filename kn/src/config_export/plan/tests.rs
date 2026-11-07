@@ -140,7 +140,9 @@ fn output_is_keys_and_values_only_when_asked() {
 fn the_plan_file_binds_the_apply() {
     let args = ApplyArgs {
         base_url: "http://h/t".to_owned(),
-        dir: PathBuf::from("d"),
+        dir: Some(PathBuf::from("d")),
+        bundle: None,
+        no_seed: false,
         plan: PathBuf::from("p"),
         environment: None,
         allow_destructive: true,
@@ -148,10 +150,45 @@ fn the_plan_file_binds_the_apply() {
         timeout_seconds: 1,
     };
     let plan = json!({"digest": "d", "environment": "e", "mode": "merge", "touchesAdministrators": true});
-    let attributes = apply_attributes(&args, plan.as_object().unwrap(), &[]).unwrap();
+    let attributes = apply_attributes(&args, plan.as_object().unwrap(), &[], None).unwrap();
     assert_eq!(attributes["planDigest"], "d");
     assert_eq!(attributes["mode"], "merge");
     assert_eq!(attributes["touchesAdministrators"], true);
     assert_eq!(attributes["allowDestructive"], true);
-    assert!(apply_attributes(&args, json!({"digest": "d"}).as_object().unwrap(), &[]).is_err());
+    assert!(apply_attributes(&args, json!({"digest": "d"}).as_object().unwrap(), &[], None).is_err());
+}
+
+#[test]
+fn a_bundle_replaces_the_directory() {
+    let parse = |args: &[&str]| crate::cli::Cli::try_parse_from(args);
+    let plan = [
+        "kn",
+        "config",
+        "plan",
+        "--base-url",
+        "http://h/t",
+        "--environment",
+        "default",
+    ];
+    assert!(parse(&[&plan[..], &["--bundle", "b.kn-bundle.tgz"]].concat()).is_ok());
+    assert!(parse(&[&plan[..], &["--bundle", "b", "--no-seed"]].concat()).is_ok());
+    assert!(parse(&[&plan[..], &["--bundle", "b", "--dir", "d"]].concat()).is_err());
+    assert!(parse(&[&plan[..], &["--bundle", "b", "--mode", "full"]].concat()).is_err());
+    assert!(source_of(Some(Path::new("d")), None, "default", true).is_err());
+    assert!(parse(&plan).is_err());
+    let plan = json!({"digest": "d", "environment": "e", "mode": "merge"});
+    let args = ApplyArgs {
+        base_url: "http://h/t".to_owned(),
+        dir: None,
+        bundle: Some(PathBuf::from("b")),
+        no_seed: false,
+        plan: PathBuf::from("p"),
+        environment: None,
+        allow_destructive: false,
+        token_file: None,
+        timeout_seconds: 1,
+    };
+    let bundle = json!({"manifest": {}, "seed": []});
+    let attributes = apply_attributes(&args, plan.as_object().unwrap(), &[], Some(bundle.clone())).unwrap();
+    assert_eq!(attributes["bundle"], bundle);
 }

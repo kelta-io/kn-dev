@@ -400,6 +400,26 @@ and with `--out` writes a private plan file; `apply` repeats its digest and cons
 once. Output is counts, actions and keys; `--show-values` adds the changes. Exit `0`, `2` usage,
 `1` the rest, and `plan --detailed-exitcode` exits `3` on a non-empty plan.
 
+`kn config bundle pack` and `--bundle` (spec p2/36, `kn/src/config_export/bundle.rs`): `pack`
+writes a sealed export and its `seed/` folder as a deterministic `*.kn-bundle.tgz` (ustar as
+kn-protocol's `scripts/bundle.mjs`, gzip with mtime `0`), and refuses an existing name. `plan` and
+`apply --bundle <file>` read it with the bundle limits (32 MiB unpacked, 40000 files, regular files
+only, `bundle.json`, `tree/` and `seed/` only) and send its tree, manifest and seed records: the
+server never receives an archive. A bundle plan is always a merge; `--no-seed` leaves the records
+out, and an apply whose seeds fail exits `1`. `kn config pull --checkout <git work tree>
+--environment <env>` (spec p2/37 R1–R3, `kn/src/config_export/pull.rs`) makes the checkout's item,
+sidecar and selected-overlay files equal the export, keeps every other file and overlay, refuses a
+dirty path or a symlink, writes relative to a held directory handle and never commits.
+
+`.github/workflows/config.yml` (spec p2/37 R5–R11, runbook `docs/config-repo.md`) is the reusable
+workflow a tenant's configuration repository calls per environment: `plan` (`workflow_run`, fork
+stop, PR comment, commit status `config plan / <env>`), `apply` (plan job, then the protected
+Environment's job sends that digest) and `drift` (schedule). It takes `kn` out of `kn-image` by
+digest, and callers pass `secrets: inherit` so each Environment's `KN_API_TOKEN` reaches only its
+job. `.github/scripts/selftest-config.sh` checks it under `ci-template-selftest.yml`.
+`config-staging.yml` applies `samples/staging-tree/` to staging's sample tenant on each pin and
+then checks drift (spec `specs/ops/homelab-staging.md` §6 V11).
+
 ## Dev stack (`compose.yaml`)
 
 `docker compose up --build --wait` (with `GH_TOKEN=$(gh auth token)` for the build, which reads

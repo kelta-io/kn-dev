@@ -1,0 +1,323 @@
+name: Config
+
+# A tenant's configuration repository calls this workflow (spec p2/37 R5–R11; runbook
+# docs/config-repo.md). One call is one environment:
+#
+# - `plan`: from the repository's trusted default-branch workflow, on `workflow_run` after a pull
+#   request's checks. Stops unless the head is this repository's (a fork's run still gets
+#   secrets), plans the head as data with the read-only plan PAT, comments the counts and keys
+#   (updated in place) and sets the commit status `config plan / <environment>`, the required check.
+# - `apply`: on a push to the default branch. Job `plan` writes the plan to the summary; job
+#   `apply` runs in the protected GitHub Environment, so its reviewers approve the plan that will
+#   run, and sends that exact digest. A destructive plan stops at `plan` unless the run is a
+#   `workflow_dispatch` with `plan-digest` equal to the fresh plan's and `allow-destructive`.
+# - `drift`: on a schedule; a non-empty plan fails the run, its keys in the summary.
+#
+# `kn` comes out of `kn-image` (by digest) with `docker create` and `docker cp`: on kn-runner a
+# bind mount would be empty. A `ghcr.io` image is pulled with the job's token (`packages: read`,
+# granted by the caller). No value of the configuration reaches a comment or an artifact.
+
+on:
+  workflow_call:
+    inputs:
+      operation:
+        description: "plan, apply or drift"
+        type: string
+        required: true
+      environment:
+        description: "The overlay's label (environments/e~<environment>.json)"
+        type: string
+        required: true
+      path:
+        description: "The tree's directory in the repository"
+        type: string
+        default: "."
+      base-url:
+        description: "The tenant's base URL at the edge, <origin>/<slug>"
+        type: string
+        required: true
+      kn-image:
+        description: "The kn image, by digest (ghcr.io/kelta-io/kn@sha256:…)"
+        type: string
+        required: true
+      runner:
+        description: "The runner label"
+        type: string
+        default: kn-runner
+      plan-github-environment:
+        description: "The GitHub Environment holding the plan PAT"
+        type: string
+        required: true
+      apply-github-environment:
+        description: "The protected GitHub Environment holding the apply PAT (apply only)"
+        type: string
+        default: ""
+      plan-digest:
+        description: "A destructive apply only: the digest a person approved (kn config approve)"
+        type: string
+        default: ""
+      allow-destructive:
+        description: "A destructive apply only, with plan-digest"
+        type: boolean
+        default: false
+    # Callers pass `secrets: inherit`: the token is a secret of each GitHub Environment, which only
+    # the job running in that Environment can read, so a caller cannot name it. kn refuses to run
+    # without it.
+    secrets:
+      KN_API_TOKEN:
+        description: "The PAT of the job's GitHub Environment"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: plan / ${{ inputs.environment }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    environment: ${{ inputs.plan-github-environment }}
+    concurrency:
+      group: config-plan-${{ inputs.environment }}-${{ github.event.workflow_run.head_sha || github.sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: write
+      statuses: write
+    outputs:
+      digest: ${{ steps.plan.outputs.digest }}
+      destructive: ${{ steps.plan.outputs.destructive }}
+    env:
+      OPERATION: ${{ inputs.operation }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      TREE_PATH: ${{ inputs.path }}
+      BASE_URL: ${{ inputs.base-url }}
+      KN_IMAGE: ${{ inputs.kn-image }}
+      PLAN_GITHUB_ENVIRONMENT: ${{ inputs.plan-github-environment }}
+      APPLY_GITHUB_ENVIRONMENT: ${{ inputs.apply-github-environment }}
+      EVENT_NAME: ${{ github.event_name }}
+      REPOSITORY: ${{ github.repository }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      REF: ${{ github.ref }}
+      HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      PLAN_DIGEST: ${{ inputs.plan-digest }}
+      ALLOW_DESTRUCTIVE: ${{ inputs.allow-destructive }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # R6: a fork's head never runs with this repository's secrets. First, before anything else.
+      - name: Stop unless the head is this repository's
+        id: fork-stop
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in
+            plan)
+              [ "$EVENT_NAME" = workflow_run ] || { echo "::error::plan runs on workflow_run only"; exit 1; }
+              [ "$HEAD_REPOSITORY" = "$REPOSITORY" ] || { echo "::error::the head is not this repository's"; exit 1; }
+              ;;
+            apply|drift)
+              [ "$REF" = "refs/heads/$DEFAULT_BRANCH" ] || { echo "::error::$OPERATION runs on the default branch only"; exit 1; }
+              case "$EVENT_NAME" in push|schedule|workflow_dispatch) ;; *) echo "::error::$OPERATION does not run on $EVENT_NAME"; exit 1 ;; esac
+              ;;
+            *) echo "::error::operation is plan, apply or drift"; exit 1 ;;
+          esac
+          if [ -n "$PLAN_DIGEST" ] || [ "$ALLOW_DESTRUCTIVE" = true ]; then
+            [ "$EVENT_NAME" = workflow_dispatch ] && [ "$OPERATION" = apply ] || { echo "::error::plan-digest and allow-destructive need an apply by workflow_dispatch"; exit 1; }
+            [[ "$PLAN_DIGEST" =~ ^[0-9a-f]{64}$ ]] && [ "$ALLOW_DESTRUCTIVE" = true ] || { echo "::error::a destructive apply needs plan-digest and allow-destructive"; exit 1; }
+          fi
+      # R10: the PATs' Environments admit the default branch only. This detects an open one.
+      - name: Check the Environments admit only the default branch
+        id: env-policy
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          for name in "$PLAN_GITHUB_ENVIRONMENT" $APPLY_GITHUB_ENVIRONMENT; do
+            policy=$(gh api "repos/$REPOSITORY/environments/$name" --jq '.deployment_branch_policy')
+            if [ -z "$policy" ] || [ "$policy" = null ]; then
+              echo "::error::the Environment $name admits every branch; limit it to the default branch"
+              exit 1
+            fi
+          done
+      - name: Check out the tree as data
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          persist-credentials: false
+      - name: Extract kn from the image
+        id: extract
+        timeout-minutes: 5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$KN_IMAGE" == *@sha256:* ]] || { echo "::error::kn-image must name a digest"; exit 1; }
+          # A private GHCR image is read with the job's own token, in a config only this step sees.
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-config"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          if [[ "$KN_IMAGE" == ghcr.io/* ]]; then
+            printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin > /dev/null
+          fi
+          docker pull --quiet "$KN_IMAGE" > /dev/null
+          cid=$(docker create "$KN_IMAGE")
+          trap 'docker rm -f "$cid" > /dev/null; rm -rf "$DOCKER_CONFIG"' EXIT
+          mkdir -p "$RUNNER_TEMP/kn"
+          docker cp "$cid:/usr/local/bin/kn" "$RUNNER_TEMP/kn/kn"
+          echo "$RUNNER_TEMP/kn" >> "$GITHUB_PATH"
+      - name: Plan
+        id: plan
+        timeout-minutes: 15
+        env:
+          KN_API_TOKEN: ${{ secrets.KN_API_TOKEN }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/plan.json"
+          kn config plan --base-url "$BASE_URL" --dir "$TREE_PATH" --environment "$ENVIRONMENT" --mode full \
+            --detailed-exitcode --out "$out" > "$RUNNER_TEMP/plan.txt"
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != 0 ] && [ "$code" != 3 ]; then
+            echo "::error::kn config plan failed ($code)"
+            exit 1
+          fi
+          digest=$(jq -r '.digest' "$out")
+          destructive=$(jq -r '.destructive' "$out")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "destructive=$destructive" >> "$GITHUB_OUTPUT"
+          {
+            echo "### config plan / $ENVIRONMENT"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/plan.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$OPERATION" = drift ] && [ "$code" = 3 ]; then
+            echo "::error::$ENVIRONMENT drifted from the default branch"
+            exit 1
+          fi
+          exit 0
+      - name: Comment on the pull request
+        id: comment
+        if: ${{ always() && inputs.operation == 'plan' && steps.fork-stop.outcome == 'success' }}
+        timeout-minutes: 3
+        env:
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+        run: |
+          set -euo pipefail
+          number=$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA/pulls" --jq '.[0].number // empty')
+          [ -n "$number" ] || { echo "no pull request has $HEAD_SHA"; exit 0; }
+          marker="<!-- kn-config-plan:$ENVIRONMENT -->"
+          fence='~~~'
+          body=$(printf '%s\n### config plan / %s\n\n%s\n%s\n%s\n' "$marker" "$ENVIRONMENT" "$fence" \
+            "$(if [ "$PLAN_OUTCOME" = success ]; then cat "$RUNNER_TEMP/plan.txt"; else echo "the plan failed: see the run"; fi)" "$fence")
+          existing=$(gh api "repos/$REPOSITORY/issues/$number/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPOSITORY/issues/comments/$existing" -f body="$body" > /dev/null
+          else
+            gh api -X POST "repos/$REPOSITORY/issues/$number/comments" -f body="$body" > /dev/null
+          fi
+      - name: Set the commit status
+        id: status
+        if: ${{ always() && inputs.operation == 'plan' && steps.fork-stop.outcome == 'success' }}
+        timeout-minutes: 2
+        env:
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+        run: |
+          set -euo pipefail
+          state=failure
+          [ "$PLAN_OUTCOME" = success ] && state=success
+          gh api -X POST "repos/$REPOSITORY/statuses/$HEAD_SHA" -f state="$state" \
+            -f context="config plan / $ENVIRONMENT" -f description="kn config plan" > /dev/null
+      # R7: a destructive plan applies only from a person's approved digest.
+      - name: Stop a destructive plan
+        id: destructive-gate
+        if: ${{ inputs.operation == 'apply' }}
+        timeout-minutes: 1
+        env:
+          DIGEST: ${{ steps.plan.outputs.digest }}
+          DESTRUCTIVE: ${{ steps.plan.outputs.destructive }}
+        run: |
+          set -euo pipefail
+          if [ "$DESTRUCTIVE" = true ]; then
+            if [ "$EVENT_NAME" != workflow_dispatch ] || [ "$ALLOW_DESTRUCTIVE" != true ] || [ "$PLAN_DIGEST" != "$DIGEST" ]; then
+              echo "::error::the plan $DIGEST is destructive: run kn config approve --digest $DIGEST, then start this workflow by workflow_dispatch with plan-digest and allow-destructive"
+              exit 1
+            fi
+          elif [ -n "$PLAN_DIGEST" ] && [ "$PLAN_DIGEST" != "$DIGEST" ]; then
+            echo "::error::plan-digest is not the fresh plan's ($DIGEST)"
+            exit 1
+          fi
+      - name: Keep the plan for the apply
+        if: ${{ inputs.operation == 'apply' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: config-plan-${{ inputs.environment }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan.json
+          retention-days: 7
+          if-no-files-found: error
+
+  apply:
+    name: apply / ${{ inputs.environment }}
+    if: ${{ inputs.operation == 'apply' }}
+    needs: plan
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    environment: ${{ inputs.apply-github-environment }}
+    concurrency:
+      group: config-apply-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      TREE_PATH: ${{ inputs.path }}
+      BASE_URL: ${{ inputs.base-url }}
+      KN_IMAGE: ${{ inputs.kn-image }}
+      ALLOW_DESTRUCTIVE: ${{ inputs.allow-destructive }}
+      DIGEST: ${{ needs.plan.outputs.digest }}
+    steps:
+      - name: Check out the tree as data
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Fetch the plan
+        uses: actions/download-artifact@v7
+        with:
+          name: config-plan-${{ inputs.environment }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan
+      - name: Extract kn from the image
+        id: extract
+        timeout-minutes: 5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$KN_IMAGE" == *@sha256:* ]] || { echo "::error::kn-image must name a digest"; exit 1; }
+          # A private GHCR image is read with the job's own token, in a config only this step sees.
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-config"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          if [[ "$KN_IMAGE" == ghcr.io/* ]]; then
+            printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin > /dev/null
+          fi
+          docker pull --quiet "$KN_IMAGE" > /dev/null
+          cid=$(docker create "$KN_IMAGE")
+          trap 'docker rm -f "$cid" > /dev/null; rm -rf "$DOCKER_CONFIG"' EXIT
+          mkdir -p "$RUNNER_TEMP/kn"
+          docker cp "$cid:/usr/local/bin/kn" "$RUNNER_TEMP/kn/kn"
+          echo "$RUNNER_TEMP/kn" >> "$GITHUB_PATH"
+      # The digest reviewers saw: a target that moved since is PLAN_STALE, and the run stops.
+      - name: Apply
+        id: apply
+        timeout-minutes: 15
+        env:
+          KN_API_TOKEN: ${{ secrets.KN_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/plan/plan.json"
+          [ "$(jq -r '.digest' "$plan")" = "$DIGEST" ] || { echo "::error::the plan file is not the reviewed plan"; exit 1; }
+          flags=()
+          [ "$ALLOW_DESTRUCTIVE" = true ] && flags+=(--allow-destructive)
+          kn config apply --base-url "$BASE_URL" --dir "$TREE_PATH" --plan "$plan" "${flags[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

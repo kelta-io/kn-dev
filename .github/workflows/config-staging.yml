@@ -1,0 +1,89 @@
+name: config-staging
+
+# Applies samples/staging-tree/ to staging's sample tenant through config.yml, then checks it for
+# drift (spec p2/37 R21; specs/ops/homelab-staging.md §6 V11). It runs on each pin, on a change to
+# the sample tree, daily as a drift check, and on demand. The sample tenant's
+# config.managed-by-git is `block`, so only this workflow changes its configuration.
+#
+# Repository configuration (no host name or tenant lives in this repo, rule 0):
+#   vars.KN_STAGING_CONFIG_BASE_URL  the sample tenant's base URL at staging's edge, <origin>/<slug>
+#   Environment `config-plan-staging`, secret KN_API_TOKEN: the plan PAT
+#   Environment `config-staging`, secret KN_API_TOKEN: the apply PAT
+# Both Environments are limited to the default branch.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - distribution.yaml
+      - samples/staging-tree/**
+      - .github/workflows/config-staging.yml
+  schedule:
+    - cron: "41 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: config-staging
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: image
+    runs-on: kn-runner
+    timeout-minutes: 5
+    outputs:
+      kn: ${{ steps.kn.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The pinned kn image
+        id: kn
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          image=$(yq -r '.services.kn.image' distribution.yaml)
+          [[ "$image" == *@sha256:* ]] || { echo "::error::distribution.yaml pins no kn digest"; exit 1; }
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+  apply:
+    name: apply
+    if: github.event_name != 'schedule'
+    needs: image
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: write
+      statuses: write
+    uses: ./.github/workflows/config.yml
+    with:
+      operation: apply
+      environment: staging
+      path: samples/staging-tree
+      base-url: ${{ vars.KN_STAGING_CONFIG_BASE_URL }}
+      kn-image: ${{ needs.image.outputs.kn }}
+      plan-github-environment: config-plan-staging
+      apply-github-environment: config-staging
+    secrets: inherit
+
+  drift:
+    name: drift
+    if: ${{ !cancelled() && needs.image.result == 'success' && (needs.apply.result == 'success' || needs.apply.result == 'skipped') }}
+    needs: [image, apply]
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: write
+      statuses: write
+    uses: ./.github/workflows/config.yml
+    with:
+      operation: drift
+      environment: staging
+      path: samples/staging-tree
+      base-url: ${{ vars.KN_STAGING_CONFIG_BASE_URL }}
+      kn-image: ${{ needs.image.outputs.kn }}
+      plan-github-environment: config-plan-staging
+    secrets: inherit
