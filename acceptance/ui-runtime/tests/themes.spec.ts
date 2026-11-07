@@ -1,4 +1,4 @@
-/** Draft P2/23 cases (specs/p2/23-themes-user-settings.md): themes and user settings. None has run. */
+/** P2/23 cases (specs/p2/23-themes-user-settings.md): themes and user settings. */
 import { forSlice } from '../support/slices';
 import { api, expect, signIn, test, type Json } from '../support/runtime';
 import {
@@ -196,7 +196,8 @@ test.describe('P2.23 theme in the shell', forSlice('p2/23'), () => {
     } finally { await cleanup(); }
   });
 
-  test('the editor saves a theme and activates it', async ({ page, request }) => {
+  // p2/41 seeds the admin view and route that host the kn.theme-tokens block (spec p2/23 → Editor).
+  test('the editor saves a theme and activates it', forSlice('p2/41'), async ({ page, request }) => {
     const body = theme();
     const id = await createRow(request, '/api/ui-themes', 'ui-themes', body);
     const restore = await writeTenantSetting(request, 'ui.theme.active', null);
