@@ -27,6 +27,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-setup-categories`](#ui-setup-categories) | `ui_setup_category` | core package | `config` |
 | [`ui-routes`](#ui-routes) | `ui_route` | core package | `config` |
 | [`ui-views`](#ui-views) | `ui_view` | core package | `config` |
+| [`ui-menus`](#ui-menus) | `ui_menu` | core package | `config` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
@@ -452,6 +453,30 @@ Immutable: `name`.
 | `requiredPermission` | `STRING` | `required_permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A system permission the caller must hold; absent means API access alone. A permission entry it names cannot be deleted. |
 | `area` | `STRING` | `area` | required, default `"app"`, one of app, setup | Who the view is for. Any stored value but exactly app reads as setup (spec p2/41). |
 | `definition` | `JSON` | `definition` | required | The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer. |
+
+## `ui-menus`
+
+A menu and its whole tree (spec p2/22): shared rows drive the chrome's regions, and a row with an owner is that user's favorites. Members read menus only through the manifest, filtered for them; this collection is the authors' surface.
+
+UI menus · table `ui_menu` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key among shared rows, and what ui.nav.menu names. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The app switcher's label. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the menu is for. |
+| `icon` | `STRING` | `icon` | ≤ 50 chars | A name of the catalog's icon set. |
+| `region` | `STRING` | `region` | default `"app"`, one of app, setup, user | The chrome region a shared row drives; null on a personal row. |
+| `items` | `JSON` | `items` | required, default `[]` | The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item. |
+| `enabled` | `BOOLEAN` | `enabled` | required, default `true` | False hides the menu. |
+| `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The app switcher's order, then name. |
+| `ownerId` | `LOOKUP` → `users` | `owner_id` |  | The user of a personal menu; null on a shared menu. The server sets it. |
 
 ## `message-templates`
 

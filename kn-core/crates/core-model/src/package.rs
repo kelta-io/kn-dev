@@ -319,6 +319,14 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/ui-views.json"),
     ),
     (
+        "collections/ui-menus.json",
+        include_str!("../../../metadata/system/collections/ui-menus.json"),
+    ),
+    (
+        "records/ui-menus.json",
+        include_str!("../../../metadata/system/records/ui-menus.json"),
+    ),
+    (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),
     ),

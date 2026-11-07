@@ -222,6 +222,9 @@ mod tests {
         ("ui.views.max-actions-per-event", r#"8"#, "P N", "admin", false),
         ("ui.views.catalog-max-components", r#"2000"#, "P N", "admin", false),
         ("ui.views.catalog-max-bytes", r#"4194304"#, "P N", "admin", false),
+        ("ui.menus.max-items", r#"100"#, "P T N", "admin", false),
+        ("ui.favorites.max", r#"25"#, "P N", "client", false),
+        ("ui.nav.menu", r#"null"#, "N R U", "client", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

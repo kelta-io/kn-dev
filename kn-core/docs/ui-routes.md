@@ -134,3 +134,15 @@ A route target of kind `view` names a `ui-views` row by `ref`, or takes it from 
 with `{"$route": "<param>"}` in `params` (the seeded `core.app.views`, `/app/views/:view`).
 Setup-area targets take literal `params` only. The manifest drops a static view target the caller
 may not render, with its row, so a denied view's name and title never reach the browser.
+
+## Menus (spec p2/22)
+
+Every piece of navigation is a row of `ui-menus`: `app` menus (the seeded `default`, and any an
+admin adds), the one `setup` menu and the one `user` menu. A link's `route` is an `x-kn-ref` to
+`ui-routes`, so a route that a menu names cannot be deleted. `core_metadata::menus` holds the save
+rules: the tree's shape, `ui.menus.max-items`, one row per single region, and the lockout guard (the
+`user` row keeps `shell.sign-out`, the `setup` row keeps `core.setup` or a `setup-categories`
+source). `GET /api/ui/manifest` carries the caller's
+`menus` and `favorites`, filtered by the routes the caller may open, with sources expanded and
+labels filled in (`core_api::ui_manifest`). The `collections` source lists readable, non-system
+collections. A menu is presentation: a route's guards still decide.

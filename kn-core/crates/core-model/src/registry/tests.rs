@@ -37,7 +37,8 @@ fn built_from_embedded_package_without_db() {
             "profile-field-permissions",
             "ui-setup-categories",
             "ui-routes",
-            "ui-views"
+            "ui-views",
+            "ui-menus"
         ]
     );
     assert_eq!(registry.package().key(), "core");

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use core_metadata::audit;
 use core_metadata::hooks::{DeleteGuard, EffectHook, HookContext, HooksBuilder, NormalizeHook, ValidatorHook};
 use core_metadata::messages::render;
-use core_metadata::store::{Record, Tx};
+use core_metadata::store::{self, Record, Tx};
 use core_metadata::{Actor, FieldError, WriteError};
 use core_outbox::Event;
 use futures::future::BoxFuture;
@@ -53,6 +53,7 @@ pub fn bind(builder: HooksBuilder) -> HooksBuilder {
         .effect(USERS, "principal-inval", Arc::new(PrincipalInval))
         .effect(USERS, "audit-changes", Arc::new(AuditChanges))
         .effect(USERS, "pat-revoke", Arc::new(crate::pats::RevokeOnDeactivation))
+        .effect(USERS, "personal-rows", Arc::new(PersonalRows))
         .delete_guard(USERS, "no-delete", Arc::new(NoDelete))
 }
 
@@ -290,6 +291,34 @@ impl ValidatorHook for ServiceUsers {
         Box::pin(async move {
             if before.is_some_and(is_service) && !is_platform(context.actor) {
                 return Err(WriteError::Forbidden(SERVICE_USER_DETAIL.to_owned()));
+            }
+            Ok(Vec::new())
+        })
+    }
+}
+
+/// A move to `ANONYMIZED` deletes the user's personal rows in the same transaction (spec p2/22
+/// P8): a saved filter can hold personal data. Deleting a user cascades in the database.
+#[derive(Debug)]
+pub struct PersonalRows;
+
+impl EffectHook for PersonalRows {
+    fn after_write<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        previous: Option<&'a Record>,
+        stored: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
+        Box::pin(async move {
+            let was = previous.and_then(|b| text(b, "status")) == Some(ANONYMIZED);
+            let id = text(stored, "id").and_then(|id| Uuid::parse_str(id).ok());
+            if let Some(id) = id.filter(|_| !was && text(stored, "status") == Some(ANONYMIZED)) {
+                for collection in context.registry.collections() {
+                    if collection.spec.personal_field.is_some() {
+                        store::delete_owned(tx, collection, id).await?;
+                    }
+                }
             }
             Ok(Vec::new())
         })

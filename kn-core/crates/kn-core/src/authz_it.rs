@@ -2785,4 +2785,5 @@ mod message_templates;
 
 mod identity_security;
 
+mod menus;
 mod views;

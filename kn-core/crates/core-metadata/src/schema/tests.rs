@@ -53,6 +53,7 @@ fn phase1_types_snapshot() {
             "profile-system-permissions",
             "profiles",
             "setting-values",
+            "ui-menus",
             "ui-routes",
             "ui-setup-categories",
             "ui-views"

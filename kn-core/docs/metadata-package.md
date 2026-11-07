@@ -51,7 +51,7 @@ resources (`core_metadata::checks::platform_package_problems`) and applies it wi
 - A record file's records are identified by the collection's natural key (plain field values;
   the key's parts join with `naturalKeySeparator`). Core's files: `field-types`, `permissions`,
   `profiles`, `profile-system-permissions` (the held rows only, spec p2/04 C2),
-  `ui-setup-categories`, `ui-routes`.
+  `ui-setup-categories`, `ui-routes`, `ui-menus`.
 - A record never holds an id. A reference field's value is the target record's natural key (the
   value of a one-field key, or the joined key), and the target must have a record file in the
   same package. The loader resolves it to the target's id in each tenant, and installs record

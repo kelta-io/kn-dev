@@ -45,6 +45,7 @@ use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks};
 use crate::messages::render;
+use crate::personal;
 use crate::quota::{self, QuotaRules};
 use crate::store::{self, Record, Tx};
 use crate::validate::{self, Lookups, Mode};
@@ -117,6 +118,7 @@ pub struct Pipeline {
     emitter: Emitter,
     quota: Option<Arc<dyn QuotaRules>>,
     user_authorization: Option<Arc<dyn UserAuthorization>>,
+    personal_owner: Option<Uuid>,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -252,6 +254,7 @@ impl Pipeline {
             emitter,
             quota: None,
             user_authorization: None,
+            personal_owner: None,
         }
     }
 
@@ -286,6 +289,22 @@ impl Pipeline {
             evidence.check_security_commit(tx).await?;
         }
         Ok(())
+    }
+
+    /// The same pipeline writing `owner`'s personal rows (spec p2/22 P2). The route that makes it
+    /// has checked the caller is `owner`: the row is theirs, so no collection permission applies,
+    /// and the server sets the owner. Without it a pipeline reaches shared rows only.
+    #[must_use]
+    pub fn for_owner(&self, owner: Uuid) -> Self {
+        Self {
+            personal_owner: Some(owner),
+            ..self.clone()
+        }
+    }
+
+    /// The owner of [`Pipeline::for_owner`].
+    pub fn personal_owner(&self) -> Option<Uuid> {
+        self.personal_owner
     }
 
     /// The same pipeline with stage 8b reading its quotas and limits from `rules` (spec p2/06).
@@ -359,6 +378,15 @@ impl Pipeline {
         stored: Option<&Record>,
         body: Option<&Record>,
     ) -> Result<(), WriteError> {
+        if self.personal_owner.is_some() {
+            if collection.spec.personal_field.is_none() {
+                return Err(WriteError::Internal(format!(
+                    "{} has no personal rows",
+                    collection.name()
+                )));
+            }
+            return Ok(());
+        }
         let every = self.hooks.every_access().iter();
         for (_, hook) in every.chain(self.hooks.of(collection.name()).access.iter()) {
             let context = self.context(collection, request);
@@ -593,6 +621,7 @@ impl Pipeline {
         }
         self.access(tx, request, collection, Access::Create, None, Some(&body))
             .await?;
+        personal::refuse_named_owner(collection, &body)?;
         let mut body = self.screen(tx, request, collection, body, None)?;
         // 6.
         self.coerce_and_normalize(request, collection, None, &mut body)?;
@@ -606,6 +635,9 @@ impl Pipeline {
             {
                 body.insert(field.name().to_owned(), default.clone());
             }
+        }
+        if let (Some(owner), Some(field)) = (self.personal_owner, collection.spec.personal_field.as_deref()) {
+            body.insert(field.to_owned(), Value::String(owner.to_string()));
         }
         self.check(tx, request, collection, &body, Mode::Create, None).await?;
         // 8b.
@@ -706,10 +738,12 @@ impl Pipeline {
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
+        personal::check_reach(collection, &before, self.personal_owner)?;
         precondition(&before)?;
         // 1a.
         self.access(tx, request, collection, Access::Update, Some(&before), Some(&body))
             .await?;
+        personal::refuse_named_owner(collection, &body)?;
         let mut body = self.screen(tx, request, collection, body, Some(&before))?;
         // 6.
         self.coerce_and_normalize(request, collection, Some(&before), &mut body)?;
@@ -803,6 +837,7 @@ impl Pipeline {
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
+        personal::check_reach(collection, &before, self.personal_owner)?;
         precondition(&before)?;
         // 1a.
         self.access(tx, request, collection, Access::Delete, Some(&before), None)
@@ -891,6 +926,10 @@ impl Pipeline {
             Change::Updated { after, .. } => (ChangeType::Updated, after, ConfigChange::Updated),
             Change::Deleted { before } => (ChangeType::Deleted, before, ConfigChange::Deleted),
         };
+        // Spec p2/22 P4: nothing caches a personal row, and it is no one else's business.
+        if personal::is_personal(collection, record) {
+            return Ok((None, Vec::new()));
+        }
         // 11.
         let version = if history::tracked(collection) {
             Some(

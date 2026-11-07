@@ -403,7 +403,7 @@ pub async fn load(
     let mut rows: BTreeMap<String, Vec<Record>> = BTreeMap::new();
     for t in types.iter() {
         if let Some(collection) = types.collection(&t.name) {
-            rows.insert(t.name.clone(), store::list(tx, collection).await?);
+            rows.insert(t.name.clone(), store::list_shared(tx, collection).await?);
         }
     }
     let provenance = provenance_rows(tx).await?;
@@ -603,7 +603,7 @@ impl KeyCache {
                 .into_iter()
                 .next());
         }
-        for row in store::list(tx, collection).await? {
+        for row in store::list_shared(tx, collection).await? {
             let parts = self.parts(tx, registry, collection, &row).await?;
             if parts.is_some_and(|p| p.join(collection.spec.natural_key_separator()) == key) {
                 return Ok(Some(row));

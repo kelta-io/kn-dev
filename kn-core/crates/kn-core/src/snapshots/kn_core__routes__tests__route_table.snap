@@ -66,6 +66,11 @@ GET /{slug}/api/admin/users/{userId}/tokens
 POST /{slug}/api/admin/users/{userId}/tokens
 GET /{slug}/api/admin/users/{userId}/tokens/{id}
 DELETE /{slug}/api/admin/users/{userId}/tokens/{id}
+GET /{slug}/api/me/ui-menus
+POST /{slug}/api/me/ui-menus
+GET /{slug}/api/me/ui-menus/{id}
+PATCH /{slug}/api/me/ui-menus/{id}
+DELETE /{slug}/api/me/ui-menus/{id}
 GET /{slug}/api/me/settings
 GET /{slug}/api/me/settings/{key}
 GET /{slug}/api/admin/settings

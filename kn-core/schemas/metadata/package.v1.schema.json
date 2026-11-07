@@ -9122,6 +9122,194 @@
       ]
     },
     {
+      "description": "A menu and its whole tree (spec p2/22): shared rows drive the chrome's regions, and a row with an owner is that user's favorites. Members read menus only through the manifest, filtered for them; this collection is the authors' surface.",
+      "displayField": "displayName",
+      "displayName": "UI menus",
+      "fields": [
+        {
+          "description": "The natural key among shared rows, and what ui.nav.menu names. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "The app switcher's label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the menu is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "A name of the catalog's icon set.",
+          "name": "icon",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50
+          }
+        },
+        {
+          "default": "app",
+          "description": "The chrome region a shared row drives; null on a personal row.",
+          "enum": [
+            "app",
+            "setup",
+            "user"
+          ],
+          "name": "region",
+          "type": "STRING"
+        },
+        {
+          "default": [],
+          "description": "The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item.",
+          "name": "items",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-menu-items.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "default": true,
+          "description": "False hides the menu.",
+          "name": "enabled",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": 0,
+          "description": "The app switcher's order, then name.",
+          "name": "sortOrder",
+          "required": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "The user of a personal menu; null on a shared menu. The server sets it.",
+          "name": "ownerId",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "ui-menus",
+      "naturalKey": [
+        "name"
+      ],
+      "personalField": "ownerId",
+      "readPermission": [
+        "VIEW_SETUP",
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "table": "ui_menu",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ]
+    },
+    {
+      "collection": "ui-menus",
+      "records": [
+        {
+          "displayName": "Default",
+          "enabled": true,
+          "items": [
+            {
+              "key": "home",
+              "route": "core.app.home"
+            },
+            {
+              "key": "collections",
+              "source": "collections"
+            }
+          ],
+          "name": "default",
+          "region": "app",
+          "sortOrder": 0
+        },
+        {
+          "displayName": "Setup",
+          "enabled": true,
+          "items": [
+            {
+              "key": "setup",
+              "route": "core.setup"
+            },
+            {
+              "key": "categories",
+              "source": "setup-categories"
+            }
+          ],
+          "name": "setup",
+          "region": "setup",
+          "sortOrder": 0
+        },
+        {
+          "displayName": "User menu",
+          "enabled": true,
+          "items": [
+            {
+              "action": "shell.switch-workspace",
+              "key": "switch"
+            },
+            {
+              "key": "password",
+              "route": "core.account.password"
+            },
+            {
+              "action": "shell.api-tokens",
+              "key": "tokens"
+            },
+            {
+              "areas": [
+                "app"
+              ],
+              "key": "setup",
+              "route": "core.setup"
+            },
+            {
+              "areas": [
+                "setup"
+              ],
+              "key": "app",
+              "label": "Back to app",
+              "route": "core.app.home"
+            },
+            {
+              "action": "shell.theme-mode",
+              "key": "mode"
+            },
+            {
+              "action": "shell.density",
+              "key": "density"
+            },
+            {
+              "action": "shell.sign-out",
+              "key": "sign-out"
+            }
+          ],
+          "name": "user",
+          "region": "user",
+          "sortOrder": 0
+        }
+      ]
+    },
+    {
       "apply": "seed",
       "records": [
         {
@@ -9727,6 +9915,62 @@
             "minimum": 1000,
             "type": "integer"
           }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 100,
+          "description": "Links and groups one shared menu may hold (spec p2/22).",
+          "exposure": "admin",
+          "key": "ui.menus.max-items",
+          "label": "Items in a menu",
+          "schema": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 25,
+          "description": "Items one user's personal menu may hold (spec p2/22).",
+          "exposure": "client",
+          "key": "ui.favorites.max",
+          "label": "Favorites per user",
+          "schema": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant",
+            "profile",
+            "user"
+          ],
+          "category": "ui",
+          "default": null,
+          "description": "The app menu a user opens first (spec p2/22). A value that names no visible menu falls back to the first one.",
+          "exposure": "client",
+          "key": "ui.nav.menu",
+          "label": "First app menu",
+          "schema": {
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "userEditable": true
         },
         {
           "allowedScopes": [

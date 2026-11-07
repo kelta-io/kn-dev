@@ -418,6 +418,7 @@ pub async fn find_by(
         table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
+    push_shared(&mut qb, collection);
     qb.push(format!(" AND t.{} = ", quote(&field.column)));
     push_value(&mut qb, field, value)?;
     qb.push(" ORDER BY t.\"id\"");
@@ -438,6 +439,61 @@ pub async fn list(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<Vec<Re
     rows.iter().map(|r| to_record(collection, r)).collect()
 }
 
+/// A personal row is not config (spec p2/22 P3): a config read leaves it out.
+fn push_shared(qb: &mut QueryBuilder<Postgres>, collection: &Collection) {
+    if let Some(field) = personal_column(collection) {
+        qb.push(format!(" AND t.{} IS NULL", quote(field)));
+    }
+}
+
+fn personal_column(collection: &Collection) -> Option<&str> {
+    let name = collection.spec.personal_field.as_deref()?;
+    collection.field(name).map(|field| field.column.as_str())
+}
+
+/// [`list`] without personal rows (spec p2/22 P3).
+pub async fn list_shared(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<Vec<Record>, WriteError> {
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    push_shared(&mut qb, collection);
+    qb.push(" ORDER BY t.\"id\"");
+    let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
+    rows.iter().map(|r| to_record(collection, r)).collect()
+}
+
+/// `owner`'s personal rows of `collection`, by id (spec p2/22 P2).
+pub async fn list_owned(tx: &mut Tx<'_, '_>, collection: &Collection, owner: Uuid) -> Result<Vec<Record>, WriteError> {
+    let column = personal_column(collection)
+        .ok_or_else(|| WriteError::Internal(format!("{} has no personal rows", collection.name())))?;
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    qb.push(format!(" AND t.{} = ", quote(column)));
+    qb.push_bind(owner);
+    qb.push(" ORDER BY t.\"id\"");
+    let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
+    rows.iter().map(|r| to_record(collection, r)).collect()
+}
+
+/// Deletes `owner`'s personal rows of `collection` (spec p2/22 P8): no version and no event.
+pub async fn delete_owned(tx: &mut Tx<'_, '_>, collection: &Collection, owner: Uuid) -> Result<u64, WriteError> {
+    let column = personal_column(collection)
+        .ok_or_else(|| WriteError::Internal(format!("{} has no personal rows", collection.name())))?;
+    let mut qb = QueryBuilder::new(format!("DELETE FROM {} AS t", table_of(tx, collection)?));
+    push_where(&mut qb, tx, collection)?;
+    qb.push(format!(" AND t.{} = ", quote(column)));
+    qb.push_bind(owner);
+    let done = on_conn!(tx, |conn| qb.build().execute(conn).await)?;
+    Ok(done.rows_affected())
+}
+
 /// At most `limit` rows of `collection`, by id (a configuration export's bounded read).
 pub async fn list_at_most(
     tx: &mut Tx<'_, '_>,
@@ -450,6 +506,7 @@ pub async fn list_at_most(
         table_of(tx, collection)?
     ));
     push_where(&mut qb, tx, collection)?;
+    push_shared(&mut qb, collection);
     qb.push(" ORDER BY t.\"id\" LIMIT ");
     qb.push_bind(i64::try_from(limit).unwrap_or(i64::MAX));
     let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;

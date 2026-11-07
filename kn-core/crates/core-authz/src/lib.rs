@@ -40,6 +40,7 @@ pub mod grant;
 pub mod internal;
 pub mod loader;
 pub mod pats;
+pub mod personal;
 pub mod principal;
 pub mod profiles;
 pub mod read_scope;

@@ -79,9 +79,21 @@ fn rows() -> (Vec<Row>, Vec<Row>) {
 
 fn manifest(held: &[&str]) -> Value {
     let (routes, categories) = rows();
-    document("acme", Uuid::parse_str(USER).unwrap(), &routes, &categories, |name| {
-        held.contains(&name)
-    })
+    let menus = MenuRows {
+        shared: &[],
+        favorites: None,
+        collections: &[],
+        components: &[],
+        readable: &|_| false,
+    };
+    document(
+        "acme",
+        Uuid::parse_str(USER).unwrap(),
+        &routes,
+        &categories,
+        &menus,
+        |name| held.contains(&name),
+    )
     .unwrap()
 }
 
@@ -193,4 +205,139 @@ fn may_open_is_any_of() {
     assert!(may_open(&missing, |_| false));
     assert!(may_open(&two, |name| name == "B"));
     assert!(!may_open(&two, |name| name == "C"));
+}
+
+fn records_route() -> Row {
+    route(
+        9,
+        "core.app.records",
+        &[],
+        json!({
+            "path": "/app/o/:collection",
+            "title": "Records",
+            "target": {"kind": "component", "ref": "kn.record-list", "params": {"collection": {"$route": "collection"}}},
+        }),
+    )
+}
+
+fn list_block() -> Row {
+    row(json!({
+        "key": "kn.record-list",
+        "propsSchema": {"properties": {"collection": {"x-kn-ref": {"type": "collections"}}, "title": {}}},
+    }))
+}
+
+fn collection(name: &str, display: &str, system: bool) -> Row {
+    row(json!({"name": name, "displayName": display, "active": true, "systemCollection": system}))
+}
+
+fn menu(items: Value) -> Row {
+    row(json!({
+        "id": "019a3d6e-0000-7000-a000-000000000001",
+        "name": "sales",
+        "displayName": "Sales",
+        "description": null,
+        "icon": null,
+        "region": "app",
+        "sortOrder": 0,
+        "enabled": true,
+        "items": items,
+    }))
+}
+
+/// The served items of `items`, for a caller who may read `accounts` and `users` only.
+fn served(items: Value) -> Value {
+    let routes = vec![
+        route(1, "core.app.home", &[], json!({"title": "Home", "icon": "home"})),
+        records_route(),
+        route(
+            3,
+            "core.users",
+            &[],
+            json!({"title": "Users", "setupCategory": "administration"}),
+        ),
+        route(
+            4,
+            "core.users.detail",
+            &[],
+            json!({"path": "/users/:id", "setupCategory": "administration"}),
+        ),
+    ];
+    let categories = vec![category(1, "administration", 1)];
+    let shared = vec![menu(items)];
+    let collections = vec![
+        collection("deals", "Deals", false),
+        collection("accounts", "Accounts", false),
+        collection("users", "Users", true),
+        collection("secret", "Secret", false),
+    ];
+    let components = vec![list_block()];
+    let menus = MenuRows {
+        shared: &shared,
+        favorites: None,
+        collections: &collections,
+        components: &components,
+        readable: &|name| matches!(name, "accounts" | "deals" | "users"),
+    };
+    let body = document(
+        "acme",
+        Uuid::parse_str(USER).unwrap(),
+        &routes,
+        &categories,
+        &menus,
+        |_| true,
+    )
+    .unwrap();
+    body["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|resource| resource["type"] == "ui-menus")
+        .map_or(Value::Null, |menu| menu["attributes"]["items"].clone())
+}
+
+/// Spec p2/22 → Manifest 1: a parameter bound to a collection prop must name a readable one, and
+/// rule 4 labels a link from it.
+#[test]
+fn a_link_needs_its_collection_and_takes_its_name() {
+    let link = |collection: &str| json!({"key": collection, "route": "core.app.records", "params": {"collection": collection}});
+    let items = served(json!([link("accounts"), link("secret"), link("gone")]));
+    assert_eq!(items.as_array().unwrap().len(), 1, "{items}");
+    assert_eq!(items[0]["label"], json!("Accounts"));
+}
+
+/// Rule 2: a source expands for the caller, under its own key; system collections stay out of a
+/// `collections` source, as they stayed out of the Phase 1 nav.
+#[test]
+fn sources_expand_for_the_caller() {
+    let items =
+        served(json!([{"key": "all", "source": "collections"}, {"key": "admin", "source": "setup-categories"}]));
+    let keys: Vec<&str> = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["all.accounts", "all.deals", "admin.administration"]);
+    assert_eq!(items[0]["params"], json!({"collection": "accounts"}));
+    let children = items[2]["children"].as_array().unwrap();
+    assert_eq!(children.len(), 1, "a route with a parameter is no entry: {children:?}");
+    assert_eq!(children[0]["key"], json!("admin.core.users"));
+    assert_eq!(children[0]["label"], json!("Users"));
+}
+
+/// Rules 3 and 4, and an action stays.
+#[test]
+fn a_group_needs_a_child_and_an_action_stays() {
+    let group = json!({"key": "g", "label": "G", "children": [{"key": "x", "route": "core.gone"}]});
+    let out = json!({"key": "out", "action": "shell.sign-out"});
+    assert_eq!(served(json!([group, out.clone()])), json!([out]));
+    assert_eq!(
+        served(json!([{"key": "x", "route": "core.gone"}])),
+        Value::Null,
+        "a menu needs an item"
+    );
+    let home = served(json!([{"key": "home", "route": "core.app.home", "areas": ["app"]}]));
+    assert_eq!(home[0]["label"], json!("Home"));
+    assert_eq!(home[0]["areas"], json!(["app"]), "the manifest does not know the area");
 }

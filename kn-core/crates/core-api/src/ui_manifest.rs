@@ -9,16 +9,21 @@
 //! - `setupCategories`: only the `ui-setup-categories` some returned route names, in the same
 //!   order.
 //!
+//! - `menus` and `favorites` (spec p2/22 → Manifest): the caller's shared `ui-menus`, by
+//!   `sortOrder`, then `name`, and their personal menu or `null`, each with `items` filtered for
+//!   the caller by [`Menus`]. This is presentation: every route and API check stands as it was.
+//!
 //! Each included resource carries the fields of its kn-protocol schema, without `id` and
 //! `enabled`, and `links.self` its record URL. A member never learns that a setup route exists.
 //! This module builds the document; core-authz verifies the caller and reads the rows.
 
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use core_metadata::menus::UI_MENUS;
 use core_model::ui_routes::{UI_ROUTES, UI_SETUP_CATEGORIES};
 use kn_jsonapi::{Document, DocumentError, Identifier, LinkBuilder, Relationship, Resource};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 /// The manifest's resource type.
@@ -44,6 +49,20 @@ pub const ROUTE_ATTRIBUTES: [&str; 11] = [
 
 /// The attributes of an included setup category (`ui-setup-category.v1`).
 pub const CATEGORY_ATTRIBUTES: [&str; 6] = ["name", "displayName", "description", "icon", "group", "sortOrder"];
+
+/// The attributes of an included menu (`items` as filtered for the caller).
+pub const MENU_ATTRIBUTES: [&str; 7] = [
+    "name",
+    "displayName",
+    "description",
+    "icon",
+    "region",
+    "sortOrder",
+    "items",
+];
+
+/// What a link to a collection's records is, for a `collections` source.
+const RECORDS_ROUTE: &str = "core.app.records";
 
 fn permissions(row: &Map<String, Value>) -> Vec<&str> {
     row.get("permissions")
@@ -85,13 +104,251 @@ fn resource(kind: &str, row: &Map<String, Value>, fields: &[&str], links: &LinkB
         .self_link(links.resource(kind, &id))
 }
 
+/// The rows and decisions a caller's menus are filtered by.
+pub struct MenuRows<'a> {
+    /// The shared `ui-menus` rows.
+    pub shared: &'a [Map<String, Value>],
+    /// The caller's personal row.
+    pub favorites: Option<&'a Map<String, Value>>,
+    /// The tenant's `collections` rows.
+    pub collections: &'a [Map<String, Value>],
+    /// The tenant's `components` rows: their descriptors say which prop names a collection.
+    pub components: &'a [Map<String, Value>],
+    /// Whether the caller may read a collection.
+    pub readable: &'a dyn Fn(&str) -> bool,
+}
+
+/// Whether a component's prop holds a collection's name: its descriptor says so, so no collection
+/// name or block key is written here.
+fn collection_props(component: &Map<String, Value>) -> BTreeSet<&str> {
+    component
+        .get("propsSchema")
+        .and_then(|schema| schema.get("properties"))
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, prop)| prop.pointer("/x-kn-ref/type").and_then(Value::as_str) == Some("collections"))
+        .map(|(name, _)| name.as_str())
+        .collect()
+}
+
+/// The route parameters `row` binds to a prop that names a collection.
+fn collection_params<'a>(row: &'a Map<String, Value>, components: &'a BTreeMap<&str, BTreeSet<&str>>) -> Vec<&'a str> {
+    let Some(target) = row.get("target") else {
+        return Vec::new();
+    };
+    let Some(props) = target
+        .get("ref")
+        .and_then(Value::as_str)
+        .and_then(|c| components.get(c))
+    else {
+        return Vec::new();
+    };
+    target
+        .get("params")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(prop, _)| props.contains(prop.as_str()))
+        .filter_map(|(_, value)| value.get("$route").and_then(Value::as_str))
+        .collect()
+}
+
+fn path_has_parameter(row: &Map<String, Value>) -> bool {
+    text(row, "path").split('/').any(|segment| segment.starts_with(':'))
+}
+
+fn label(row: &Map<String, Value>) -> &str {
+    let name = text(row, "displayName");
+    if name.is_empty() { text(row, "name") } else { name }
+}
+
+/// Filters a menu's items for one caller (spec p2/22 → Manifest, rules 1 to 4).
+struct Menus<'a> {
+    routes: BTreeMap<&'a str, &'a Map<String, Value>>,
+    components: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    collections: BTreeMap<&'a str, &'a Map<String, Value>>,
+    categories: Vec<&'a Map<String, Value>>,
+    readable: &'a dyn Fn(&str) -> bool,
+}
+
+impl<'a> Menus<'a> {
+    fn new(routes: &[&'a Map<String, Value>], categories: Vec<&'a Map<String, Value>>, rows: &MenuRows<'a>) -> Self {
+        Self {
+            routes: routes.iter().map(|row| (text(row, "name"), *row)).collect(),
+            components: rows
+                .components
+                .iter()
+                .map(|row| (text(row, "key"), collection_props(row)))
+                .collect(),
+            collections: rows
+                .collections
+                .iter()
+                .filter(|row| row.get("active").and_then(Value::as_bool).unwrap_or(true))
+                .map(|row| (text(row, "name"), row))
+                .collect(),
+            categories,
+            readable: rows.readable,
+        }
+    }
+
+    fn readable_collection(&self, name: &str) -> Option<&'a Map<String, Value>> {
+        self.collections.get(name).copied().filter(|_| (self.readable)(name))
+    }
+
+    /// Rule 1 and rule 4: a link the caller may follow, with its label.
+    fn link(&self, item: &Map<String, Value>) -> Option<Value> {
+        let route = self.routes.get(item.get("route")?.as_str()?)?;
+        let bound = collection_params(route, &self.components);
+        let params = item.get("params").and_then(Value::as_object);
+        let mut bound_label = None;
+        for parameter in bound {
+            let name = params.and_then(|p| p.get(parameter)).and_then(Value::as_str)?;
+            bound_label = Some(label(self.readable_collection(name)?));
+        }
+        let mut link = item.clone();
+        if !link.contains_key("label") {
+            let title = route.get("title").and_then(Value::as_str).filter(|t| !t.is_empty());
+            let filled = bound_label.or(title).unwrap_or_else(|| text(item, "key"));
+            link.insert("label".into(), json!(filled));
+        }
+        if !link.contains_key("icon")
+            && let Some(icon) = route.get("icon").filter(|icon| !icon.is_null())
+        {
+            link.insert("icon".into(), icon.clone());
+        }
+        Some(Value::Object(link))
+    }
+
+    /// A `collections` source: a link per active data collection the caller may read, by display
+    /// name, then name, as the Phase 1 nav listed them.
+    fn collection_links(&self, key: &str) -> Vec<Value> {
+        if !self.routes.contains_key(RECORDS_ROUTE) {
+            return Vec::new();
+        }
+        let mut shown: Vec<&Map<String, Value>> = self
+            .collections
+            .iter()
+            .filter(|(name, row)| {
+                row.get("systemCollection").and_then(Value::as_bool) != Some(true) && (self.readable)(name)
+            })
+            .map(|(_, row)| *row)
+            .collect();
+        shown.sort_by(|a, b| {
+            label(a)
+                .cmp(label(b))
+                .then_with(|| text(a, "name").cmp(text(b, "name")))
+        });
+        shown
+            .into_iter()
+            .map(|row| {
+                let name = text(row, "name");
+                json!({
+                    "key": format!("{key}.{name}"),
+                    "label": label(row),
+                    "route": RECORDS_ROUTE,
+                    "params": { "collection": name },
+                })
+            })
+            .collect()
+    }
+
+    /// A `setup-categories` source: a group per category with a visible route that needs no
+    /// parameter.
+    fn category_groups(&self, key: &str) -> Vec<Value> {
+        self.categories
+            .iter()
+            .filter_map(|category| {
+                let name = text(category, "name");
+                let mut entries: Vec<&Map<String, Value>> = self
+                    .routes
+                    .values()
+                    .filter(|row| row.get("setupCategory").and_then(Value::as_str) == Some(name))
+                    .filter(|row| !path_has_parameter(row))
+                    .copied()
+                    .collect();
+                entries.sort_by(|a, b| by_order_then_name(a, b));
+                let children: Vec<Value> = entries
+                    .into_iter()
+                    .filter_map(|row| {
+                        let route = text(row, "name");
+                        let link = json!({ "key": format!("{key}.{route}"), "route": route });
+                        self.link(link.as_object()?)
+                    })
+                    .collect();
+                (!children.is_empty()).then(|| {
+                    let mut group = json!({
+                        "key": format!("{key}.{name}"),
+                        "label": label(category),
+                        "children": children,
+                    });
+                    if let Some(icon) = category.get("icon").filter(|icon| !icon.is_null()) {
+                        group["icon"] = icon.clone();
+                    }
+                    group
+                })
+            })
+            .collect()
+    }
+
+    /// Rules 2 and 3: sources expanded, and a group kept while one child stays.
+    fn items(&self, items: &[Value]) -> Vec<Value> {
+        items
+            .iter()
+            .filter_map(Value::as_object)
+            .flat_map(|item| {
+                if item.contains_key("route") {
+                    return self.link(item).into_iter().collect();
+                }
+                if let Some(source) = item.get("source").and_then(Value::as_str) {
+                    let key = text(item, "key");
+                    return if source == "collections" {
+                        self.collection_links(key)
+                    } else {
+                        self.category_groups(key)
+                    };
+                }
+                let Some(children) = item.get("children").and_then(Value::as_array) else {
+                    return vec![Value::Object(item.clone())];
+                };
+                let children = self.items(children);
+                if children.is_empty() {
+                    return Vec::new();
+                }
+                let mut group = item.clone();
+                group.insert("children".into(), Value::Array(children));
+                vec![Value::Object(group)]
+            })
+            .collect()
+    }
+
+    /// The row with `items` filtered, as the manifest serves it.
+    fn filtered(&self, row: &Map<String, Value>) -> Map<String, Value> {
+        let items = row
+            .get("items")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        let mut served = row.clone();
+        served.insert("items".into(), Value::Array(self.items(items)));
+        served
+    }
+}
+
+fn has_items(row: &Map<String, Value>) -> bool {
+    row.get("items")
+        .and_then(Value::as_array)
+        .is_some_and(|items| !items.is_empty())
+}
+
 /// The manifest document for a caller (`user_id`, holding the system permissions `held` admits)
-/// of the tenant `slug`, from every `ui-routes` and `ui-setup-categories` row of the tenant.
+/// of the tenant `slug`, from every `ui-routes` and `ui-setup-categories` row of the tenant and
+/// the caller's `menus`.
 pub fn document(
     slug: &str,
     user_id: Uuid,
     routes: &[Map<String, Value>],
     categories: &[Map<String, Value>],
+    menus: &MenuRows<'_>,
     held: impl Fn(&str) -> bool,
 ) -> Result<Value, DocumentError> {
     let links = LinkBuilder::new(slug);
@@ -110,6 +367,24 @@ pub fn document(
         .collect();
     referenced.sort_by(|a, b| by_order_then_name(a, b));
 
+    let filter = Menus::new(&open, referenced.clone(), menus);
+    let mut shared: Vec<Map<String, Value>> = menus
+        .shared
+        .iter()
+        .filter(|row| enabled(row))
+        .map(|row| filter.filtered(row))
+        .filter(has_items)
+        .collect();
+    shared.sort_by(by_order_then_name);
+    let shared: Vec<Resource> = shared
+        .iter()
+        .map(|row| resource(UI_MENUS, row, &MENU_ATTRIBUTES, &links))
+        .collect();
+    let favorites = menus.favorites.map(|row| {
+        let id = text(row, "id");
+        resource(UI_MENUS, &filter.filtered(row), &MENU_ATTRIBUTES, &links).self_link(links.path(&["me", UI_MENUS, id]))
+    });
+
     let routes: Vec<Resource> = open
         .into_iter()
         .map(|row| resource(UI_ROUTES, row, &ROUTE_ATTRIBUTES, &links))
@@ -123,11 +398,18 @@ pub fn document(
     let manifest = Resource::new(UI_MANIFESTS, user_id.to_string())
         .relationship("routes", Relationship::to_many(identifiers(&routes)))
         .relationship("setupCategories", Relationship::to_many(identifiers(&categories)))
+        .relationship("menus", Relationship::to_many(identifiers(&shared)))
+        .relationship(
+            "favorites",
+            Relationship::to_one(favorites.as_ref().map(Resource::identifier)),
+        )
         .self_link(links.path(&PATH))
         .build()?;
     let included = routes
         .into_iter()
         .chain(categories)
+        .chain(shared)
+        .chain(favorites)
         .map(Resource::build)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Document::resource(manifest).include(included).to_value())

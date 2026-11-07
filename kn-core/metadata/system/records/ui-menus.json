@@ -1,0 +1,87 @@
+{
+  "collection": "ui-menus",
+  "records": [
+    {
+      "name": "default",
+      "displayName": "Default",
+      "region": "app",
+      "sortOrder": 0,
+      "enabled": true,
+      "items": [
+        {
+          "key": "home",
+          "route": "core.app.home"
+        },
+        {
+          "key": "collections",
+          "source": "collections"
+        }
+      ]
+    },
+    {
+      "name": "setup",
+      "displayName": "Setup",
+      "region": "setup",
+      "sortOrder": 0,
+      "enabled": true,
+      "items": [
+        {
+          "key": "setup",
+          "route": "core.setup"
+        },
+        {
+          "key": "categories",
+          "source": "setup-categories"
+        }
+      ]
+    },
+    {
+      "name": "user",
+      "displayName": "User menu",
+      "region": "user",
+      "sortOrder": 0,
+      "enabled": true,
+      "items": [
+        {
+          "key": "switch",
+          "action": "shell.switch-workspace"
+        },
+        {
+          "key": "password",
+          "route": "core.account.password"
+        },
+        {
+          "key": "tokens",
+          "action": "shell.api-tokens"
+        },
+        {
+          "key": "setup",
+          "route": "core.setup",
+          "areas": [
+            "app"
+          ]
+        },
+        {
+          "key": "app",
+          "label": "Back to app",
+          "route": "core.app.home",
+          "areas": [
+            "setup"
+          ]
+        },
+        {
+          "key": "mode",
+          "action": "shell.theme-mode"
+        },
+        {
+          "key": "density",
+          "action": "shell.density"
+        },
+        {
+          "key": "sign-out",
+          "action": "shell.sign-out"
+        }
+      ]
+    }
+  ]
+}

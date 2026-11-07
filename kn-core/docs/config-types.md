@@ -50,6 +50,17 @@ by-id reference (`LOOKUP`, `MASTER_DETAIL`) as its target's natural key.
 a user collection's audit field rows), else `tenant`. `modified`: the recorded hash is not the
 row's. `inTree` = not personal and (tenant, or a modified package item).
 
+## Personal rows (`core_metadata::personal`, `core_authz::personal`)
+
+A type whose collection names a `personalField` holds shared rows (the field is null) and personal
+rows (the field names a user), spec p2/22 P1–P8. The generic routes, the config tree, exports and
+the `find_by` lookups see shared rows only: `core_authz::read_scope` narrows reads, and
+`store::list_shared` serves the rest. A personal row is written only through `/api/me/<type>`, by a
+`Pipeline::for_owner` pipeline: the server sets the owner, a request naming one is refused, another
+user's row answers `404`, the type's hooks do not run, and the write leaves no history and no event.
+A reference guard ignores a personal row, so it never blocks a delete. Anonymizing a user removes
+their rows (binding `personal-rows`).
+
 ## Guards (`guards::references::ReferenceGuard`, hook name `reference-guard`)
 
 Bound by `kn_core::wiring::bind` to every config type: the delete guard right after

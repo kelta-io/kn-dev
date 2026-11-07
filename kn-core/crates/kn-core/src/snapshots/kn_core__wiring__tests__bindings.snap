@@ -74,6 +74,11 @@ setting-values delete-guard reference-guard
 tenants normalize edition-code
 tenants defaults default-tier
 tenants validator edition-names-a-tier
+ui-menus defaults ui-menu-rules
+ui-menus validator ui-menu-rules
+ui-menus validator reference-guard
+ui-menus delete-guard reference-guard
+ui-menus delete-guard ui-menu-rules
 ui-routes validator reference-guard
 ui-routes delete-guard reference-guard
 ui-setup-categories validator reference-guard
@@ -90,4 +95,5 @@ users validator service-users
 users effect principal-inval
 users effect audit-changes
 users effect pat-revoke
+users effect personal-rows
 users delete-guard no-delete

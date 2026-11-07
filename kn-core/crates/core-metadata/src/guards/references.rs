@@ -467,8 +467,9 @@ impl DeleteGuard for ReferenceGuard {
         _confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         async move {
-            // A cascade's own deletes: the root checked the whole set.
-            if *context.actor == DEFINITIONS {
+            // A cascade's own deletes: the root checked the whole set. A personal row is no
+            // config item, and nothing restricts its delete (spec p2/22 P5).
+            if *context.actor == DEFINITIONS || crate::personal::is_personal(context.collection, record) {
                 return Ok(());
             }
             let Some((snapshot, node, set)) = self.cascade(&context, tx, record).await? else {
@@ -491,7 +492,7 @@ impl DeleteGuard for ReferenceGuard {
         record: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>> {
         async move {
-            if *context.actor == DEFINITIONS {
+            if *context.actor == DEFINITIONS || crate::personal::is_personal(context.collection, record) {
                 return Ok(Vec::new());
             }
             let Some((snapshot, node, set)) = self.cascade(&context, tx, record).await? else {

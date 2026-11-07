@@ -22,6 +22,7 @@
 //! `TENANT_NOT_FOUND`), except the tenant view, which takes any assertion for the URL's tenant,
 //! with or without `sub` ([`Authenticator::tenant`]): the client reads it before sign-in.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -31,8 +32,11 @@ use axum::response::{IntoResponse, Response};
 use core_api::body::{Target, resource_object};
 use core_api::ui_manifest;
 use core_events::ConfigDispatcher;
+use core_metadata::menus::UI_MENUS;
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{Actor, Pipeline, Request};
+use core_model::components::COMPONENTS;
+use core_model::kernel::COLLECTIONS;
 use core_model::ui_routes::{UI_ROUTES, UI_SETUP_CATEGORIES};
 use core_settings::TenantScopes;
 use core_settings::api::RequestHead;
@@ -553,19 +557,39 @@ async fn manifest(
         return Err(ApiError::forbidden("API access required"));
     }
     let registry = state.pipeline.registry();
-    let (Some(routes), Some(categories)) = (registry.get(UI_ROUTES), registry.get(UI_SETUP_CATEGORIES)) else {
-        return Err(ApiError::internal(
-            &"the ui-routes or ui-setup-categories collection is missing",
-        ));
+    let collections = |name: &str| registry.get(name);
+    let (Some(routes), Some(categories), Some(menus), Some(definitions), Some(components)) = (
+        collections(UI_ROUTES),
+        collections(UI_SETUP_CATEGORIES),
+        collections(UI_MENUS),
+        collections(COLLECTIONS),
+        collections(COMPONENTS),
+    ) else {
+        return Err(ApiError::internal(&"a collection of the manifest is missing"));
     };
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
     let read = async {
         let route_rows = store::list(&mut Tx::Tenant(&mut tx), routes).await?;
         let category_rows = store::list(&mut Tx::Tenant(&mut tx), categories).await?;
-        Ok::<_, core_metadata::WriteError>((route_rows, category_rows))
+        let menu_rows = store::list_shared(&mut Tx::Tenant(&mut tx), menus).await?;
+        let own_rows = store::list_owned(&mut Tx::Tenant(&mut tx), menus, caller.principal.user_id).await?;
+        let collection_rows = store::list(&mut Tx::Tenant(&mut tx), definitions).await?;
+        let component_rows = store::list(&mut Tx::Tenant(&mut tx), components).await?;
+        let inputs = crate::access::load(&mut tx, registry, &caller.principal)
+            .await
+            .map_err(core_metadata::WriteError::Database)?;
+        Ok::<_, core_metadata::WriteError>((
+            route_rows,
+            category_rows,
+            menu_rows,
+            own_rows,
+            collection_rows,
+            component_rows,
+            inputs,
+        ))
     }
     .await;
-    let (route_rows, category_rows) = match read {
+    let (route_rows, category_rows, menu_rows, own_rows, collection_rows, component_rows, inputs) = match read {
         Ok(rows) => rows,
         Err(error) => {
             tx.rollback().await?;
@@ -574,9 +598,27 @@ async fn manifest(
     };
     tx.commit().await?;
     let route_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, route_rows).await?;
-    let body = ui_manifest::document(&slug, caller.principal.user_id, &route_rows, &category_rows, |name| {
-        caller.principal.has(name)
-    })
+    let readable: BTreeSet<&str> = inputs
+        .collections
+        .iter()
+        .filter(|c| crate::access::crud(&inputs.grants, &inputs.catalog, c).read)
+        .map(|c| c.name.as_str())
+        .collect();
+    let menu_input = ui_manifest::MenuRows {
+        shared: &menu_rows,
+        favorites: own_rows.first(),
+        collections: &collection_rows,
+        components: &component_rows,
+        readable: &|name| readable.contains(name),
+    };
+    let body = ui_manifest::document(
+        &slug,
+        caller.principal.user_id,
+        &route_rows,
+        &category_rows,
+        &menu_input,
+        |name| caller.principal.has(name),
+    )
     .map_err(|e| ApiError::internal(&e))?;
     let mut response = document(StatusCode::OK, body);
     response

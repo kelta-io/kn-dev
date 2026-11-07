@@ -673,6 +673,10 @@
                 "array"
               ]
             },
+            "x-kn-access": {
+              "const": true,
+              "description": "A change of this attribute changes access: it is an access step of a plan (kn-dev spec p2/31 R21)."
+            },
             "x-kn-derived": {
               "const": true,
               "description": "Computed from other attributes: a body may send it only with the computed value; never in the item form."
@@ -685,6 +689,10 @@
               "description": "The field-types catalog key.",
               "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$",
               "type": "string"
+            },
+            "x-kn-filled": {
+              "const": true,
+              "description": "A hook fills this attribute: omitted from a file, a plan keeps the stored value (kn-dev spec p2/31 R12)."
             },
             "x-kn-immutable": {
               "const": true
@@ -725,6 +733,10 @@
             },
             "x-kn-ref": {
               "$ref": "#/$defs/ref"
+            },
+            "x-kn-replace-on-change": {
+              "const": true,
+              "description": "A plan replaces the item when this attribute changes (kn-dev spec p2/31 R16). Read only by the plan."
             },
             "x-kn-schema-from": {
               "$ref": "#/$defs/schemaFrom"
@@ -949,6 +961,10 @@
         },
         "x-kn-display-field": {
           "$ref": "#/$defs/propertyName"
+        },
+        "x-kn-grants": {
+          "const": true,
+          "description": "Every item of the type grants access: a plan lists it in its access section and needs consent (spec p2/31 R21)."
         },
         "x-kn-natural-key": {
           "description": "The fields whose values compose an item's natural key (spec p1/03 R30).",

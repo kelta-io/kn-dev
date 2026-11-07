@@ -129,6 +129,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::audit::add(routes);
     let routes = core_authz::api::add(routes);
     let routes = core_authz::pats::add(routes);
+    let routes = core_authz::personal::add(routes);
     let routes = core_settings::api::add(routes);
     let routes = CoreRealtime::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)

@@ -17,6 +17,7 @@
 use core_api::{ApiError, Operation};
 use core_model::Collection;
 use core_query::ReadScope;
+use core_query::grammar::{Condition, query_field};
 
 use crate::records::{RecordCaller, admits, needed};
 
@@ -24,7 +25,8 @@ use crate::records::{RecordCaller, admits, needed};
 /// item 1): `None` when denied, else the scope. It runs step 7's checks for the operation
 /// `read`: the anonymous rule (no record collection admits an anonymous caller yet), the
 /// permission hook (`readPermission`), and the collection's narrowing hooks (none until slices
-/// 14, 24 and 25: every admitted read sees every row and every served field).
+/// 14, 24 and 25: every admitted read sees every row and every served field) and
+/// [`personal_rows`].
 pub fn read_scope(caller: &RecordCaller, collection: &Collection) -> Option<ReadScope> {
     let RecordCaller::User(principal) = caller else {
         return None;
@@ -32,7 +34,15 @@ pub fn read_scope(caller: &RecordCaller, collection: &Collection) -> Option<Read
     if !admits(needed(collection, Operation::Read), |name| principal.has(name)) {
         return None;
     }
-    Some(ReadScope::from_access_stage(None, None))
+    Some(ReadScope::from_access_stage(personal_rows(collection), None))
+}
+
+/// The `personal-rows` narrowing hook (spec p2/22 P1): the generic routes serve shared rows only,
+/// to every caller. `/api/me/<type>` is the one way to a personal row.
+fn personal_rows(collection: &Collection) -> Option<Vec<Condition>> {
+    let field = collection.spec.personal_field.as_deref()?;
+    let field = query_field(collection, field)?;
+    Some(vec![Condition::IsNull { field, null: true }])
 }
 
 /// The access stage's answer to `operation` on `collection` (spec p1/08 step 7): a read's
@@ -80,7 +90,10 @@ pub fn cedar_access(
     if !allowed {
         return Err(denied());
     }
-    Ok(ReadScope::from_access_stage(None, None))
+    let rows = matches!(operation, Operation::Read)
+        .then(|| personal_rows(collection))
+        .flatten();
+    Ok(ReadScope::from_access_stage(rows, None))
 }
 
 #[cfg(test)]
