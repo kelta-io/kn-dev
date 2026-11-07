@@ -67,7 +67,7 @@ KN_PHASE=2 KN_SLICES=p2/22,p2/23,p2/28 npm test
 
 ## Routes, record pages and the builder — draft P2/33, P2/34, P2/35
 
-`tests/routes.spec.ts` is spec [33](../../specs/p2/33-routes-navigation.md), which is built.
+`tests/routes.spec.ts` is spec [33](../../specs/p2/33-routes-navigation.md), which is built; its 19 cases passed on a local all-in-one stack with one worker (2026-11-07, spec §8).
 `tests/builder.spec.ts` is spec [35](../../specs/p2/35-view-builder.md): 11 of its cases passed on a local all-in-one stack (2026-11-07); the three that wait on slices 33, 34 and 41 are skipped by `forSlice`. `tests/record-pages.spec.ts` is
 spec [34](../../specs/p2/34-record-pages-slots.md), which is built. Their cases use `forSlice`, stay outside Phase 1 and the closed cohort, and CI only
 typechecks and lists them. Setup views they name are seeded by p2/41. Selectors and paths are the specs' proposals: the implementer settles

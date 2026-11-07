@@ -1,6 +1,6 @@
 # P2.33 — Routes and navigation
 
-> **Status:** 🟡 Built in kn-protocol, kn-core and kn-shell (§8). R32/R33's provenance and generated-form parts stay open on slices 19 and 41. `tests/routes.spec.ts` has not run on a stack: `kn` is not yet pinned to this Core (§8).
+> **Status:** 🟡 Built in kn-protocol, kn-core and kn-shell (§8). R32/R33's provenance and generated-form parts stay open on slices 19 and 41. `tests/routes.spec.ts` passed 19 of 19 on a local all-in-one stack (2026-11-07), not yet on a pinned `kn` or in a gate run (§8).
 > **Repos:** kn-protocol, kn-core, kn-shell, kn-dev · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** p2/33 session of 2026-11-06; not the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `UI/` = `kelta-ui/app/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `c30839a`, kn-shell `94c8897`, kn-protocol `16ebb01`, kn-edge `3613015`.
@@ -64,7 +64,7 @@ routing, spec p1/11 or the Phase 1 package checks.
 | R17 | The manifest holds a row only when all of these hold: enabled; the caller may open it (any-of `permissions`); its `area` is open to the caller's type (R19); a `view` target passes `filter_manifest_targets`. A row that fails is absent, so nothing about it reaches the caller. `permissions` empty still means any signed-in user, never anonymous. | `ui_manifest::document`, annex §2, G05 |
 | R18 | Tenant-created rows have names starting `tenant.` (`routeNameReserved` otherwise). A package upgrade therefore never collides by name. A package row may be edited; the loader then keeps it (`KEEP_MODIFIED`). | `docs/metadata-package.md`; precedent `is_tenant_key` in `field_types.rs` |
 | R19 | Areas are `setup`, `app`, `portal`. Any other value answers `routeAreaUnknown`. `INTERNAL` callers get `setup` and `app`; `PORTAL` callers get `portal` only. A `SERVICE` caller gets an empty route list. There is no browser portal sign-in before Phase 5, so Phase 2 proves this through the manifest with a `PORTAL` user's PAT (design call 8). | README row 33; spec Q1 |
-| R20 | Setup code reaches only setup routes. A route whose area is not `setup` may not name setup-bundle code: as `target.ref`, as a `params` string (the router loads any string a bundle exposes), as `chrome: setup`, or through a `view` target of area `setup` (`ui-views.area`, p2/41). Code `routeSetupCode`. p2/41 keeps blocks and area consistent: an `app` view cannot hold a setup block (`422 VIEW_SETUP_CODE`). A setup row keeps at least one permission (`routeSetupPermission`). Otherwise a tenant row could make a member's browser load the bundle. Rows can change outside the validator (a database update), so the manifest applies both checks at read and drops the row. The catalog entry says which bundle owns a key (C7). | 09a, Q6; `bundleKeysOf` in `src/router/build.tsx` |
+| R20 | Setup code reaches only setup routes. A route whose area is not `setup` may not name setup-bundle code: as `target.ref`, as a `params` string (the router loads any string a bundle exposes), as `chrome: setup`, or through a `view` target of area `setup` (`ui-views.area`, p2/41). Code `routeSetupCode`. p2/41 keeps blocks and area consistent: an `app` view cannot hold a setup block (`422 VIEW_INVALID`, diagnostic `VIEW_SETUP_CODE`). A setup row keeps at least one permission (`routeSetupPermission`). Otherwise a tenant row could make a member's browser load the bundle. Rows can change outside the validator (a database update), so the manifest applies both checks at read and drops the row. The catalog entry says which bundle owns a key (C7). | 09a, Q6; `bundleKeysOf` in `src/router/build.tsx` |
 | R21 | Every route write takes the ordered per-tenant security-metadata fence of annex p2/29 before row locks and publishes through that transaction's outbox, because routes feed view admission. | p2/29 → writer order |
 | R22 | The number of rows is a quota: `quota.ui-routes`, default 500, enforced by the pipeline's quota stage (`409 QUOTA_EXCEEDED`), since the manifest is unpaged. | 09a "caps their number"; p2/06 |
 | R23 | A package upgrade that adds a row colliding with an enabled tenant row installs it with `enabled: false` and `migrate` warns, as `warn-tenants-on-edge-segments` does. The tenant's URL keeps working. | `docs/metadata-package.md` |
@@ -168,7 +168,8 @@ Used-by note change with this spec: the implementer updates them in the same PR 
 
 ## 8. Built
 
-Merged: kelta-io/kn-protocol#118, kelta-io/kn-core#129, kelta-io/kn-shell#54 and this spec's kn-dev PR.
+PRs: kelta-io/kn-protocol#118, kelta-io/kn-core#129, kelta-io/kn-shell#54 and #66 (the rebuild
+fix below), kelta-io/kn-dev#356 and the stack-run PR.
 `manifest.changed` closes p2/34's R25 and `core.routes` gives p2/35's R24 its setup view.
 
 **Decisions the implementer took**
@@ -215,11 +216,20 @@ Merged: kelta-io/kn-protocol#118, kelta-io/kn-core#129, kelta-io/kn-shell#54 and
 
 - R32/R33: the provenance column, the "modified" mark, history, diff and revert wait for the
   record API's provenance and slice 19's forms (with slice 41).
-- Every `tests/routes.spec.ts` case compiles and lists, and none has run on a stack. `kn` pins
-  kn-core `8c08bed`, and it cannot move to this Core alone: kn-core, kn-identity with kn-notify,
-  and kn-edge sit on three kn-sdk-rust sources, and p2/24's `PlatformWriter` needs a kn-identity
-  change. The rules these cases cover pass as kn-core integration tests and kn-shell unit tests
-  where §6 names them; the browser cases (R26–R29, R32–R34) have no other end-to-end proof yet.
-  The selectors were checked by reading the blocks, so a run may still settle some.
+- The stack run (2026-11-07) used a local `kn` image whose `kn/Cargo.toml` patched every kn-core
+  crate to kn-core#129's branch, kn-shell built from #66's branch, and `acceptance/gate/fixtures.sh`
+  for the accounts, plus a `PORTAL` user with an admin-minted token. With one worker all 19 cases
+  passed. It is not gate evidence: `kn` is not pinned to a released Core yet, which needs a kn-core
+  release and kn-identity and kn-notify on it first.
+- The run settled four cases: `core.setup-hub` is placed on routes only, so the setup-block view
+  uses `kn.builder-palette`; `kn.input` is not view-placeable, so the rename case marks the
+  heading's element instead; the missed-event case waits for the shell to boot before it goes
+  offline; the keyboard case names the `New` link exactly. It also found a shell bug: a renamed
+  path remounted the chrome, because React Router renders the root's fallback while a matched
+  route still has `lazy` (kn-shell#66 loads the mounted routes first).
+- With eight workers, the defaults refuse part of the run: `tenancy.request-concurrency` (10 per
+  process, p2/06) answers `503`, and with it raised, writes queued on the tenant's metadata lock
+  pass the suite's 5 s request timeout on a loaded host. A gate run of this suite needs fewer
+  workers or a higher limit.
 - `metadata-contract/` gains the `ui-routes` builder, so its validator cases cover route writes
   on the first stack run. The round trip follows slice 31.

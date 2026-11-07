@@ -171,13 +171,15 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     expectFieldError(reply, 'routeSetupCode', 'chrome');
     const code = await write(request, 'ui-routes', routeRow(`/${segment()}`, { kind: 'component', ref: 'core.setup-hub' }));
     expectFieldError(code, 'routeSetupCode', 'target');
-    const block = { kind: 'component', id: 'hub', type: 'core.setup-hub', componentVersion: '1.0.0', props: {}, slots: {}, events: {} };
+    // A setup-bundle block a view may hold: core.setup-hub is placed on routes only.
+    const block = { kind: 'component', id: 'palette', type: 'kn.builder-palette', componentVersion: '1.0.0', props: {}, slots: {}, events: {} };
     const view = await makeView(request, owned, definition([block]), { area: 'setup' });
     expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}`, viewTarget(view.name))), 'routeSetupCode', 'target');
     const plain = await makeView(request, owned);
     const refused = await update(request, 'ui-views', plain.id, { definition: definition([block]) });
     expect(refused.status).toBe(422);
-    expect(errorOf(refused, 'VIEW_SETUP_CODE')).toBeDefined();
+    // A view write's diagnostics ride under VIEW_INVALID (spec p2/29).
+    expect(errorOf(refused, 'VIEW_INVALID')?.meta).toMatchObject({ diagnostic: 'VIEW_SETUP_CODE' });
   });
 
   test('the stamp follows the caller\'s document', async ({ request }) => {
@@ -209,17 +211,18 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
   });
 
   test('a renamed path keeps the mounted page', async ({ page, request }) => {
-    const search = { kind: 'component', id: 'note', type: 'kn.input', componentVersion: '1.0.0', props: { label: 'Note' }, slots: {}, events: {} };
-    const view = await makeView(request, owned, definition([search]));
+    const view = await makeView(request, owned, definition([heading('Still mounted')]));
     const route = await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(view.name)));
     await signIn(page, true);
     await page.goto(shellPath(route.path));
-    await page.getByLabel('Note').fill('kept through the rebuild');
+    // A remount would render a new element, without the mark.
+    const mounted = page.getByRole('heading', { name: 'Still mounted' });
+    await mounted.evaluate(element => element.setAttribute('data-acc-kept', 'yes'));
     await markDocument(page);
     const next = `/${segment()}`;
     expect((await update(request, 'ui-routes', route.id, { path: next })).status).toBe(200);
     await expect(page).toHaveURL(new RegExp(`${next}$`), { timeout: 5000 });
-    await expect(page.getByLabel('Note')).toHaveValue('kept through the rebuild');
+    await expect(mounted).toHaveAttribute('data-acc-kept', 'yes');
     await expectNoReload(page);
   });
 
@@ -238,8 +241,12 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
 
   test('a missed event is caught before not found', async ({ context, page, request }) => {
     const view = await makeView(request, owned, definition([heading('Caught up')]));
+    const first = await makeView(request, owned, definition([heading('Booted')]));
+    const ready = await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(first.name)));
     await signIn(page, true);
-    await page.goto(shellPath('/app'));
+    await page.goto(shellPath(ready.path));
+    // The shell has booted before the connection drops.
+    await expect(page.getByRole('heading', { name: 'Booted' })).toBeVisible();
     await context.setOffline(true);
     const route = await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(view.name)));
     await context.setOffline(false);
@@ -256,7 +263,7 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     await expect(page.getByRole('tab', { name: 'Menus' })).toBeVisible();
     const axe = await new AxeBuilder({ page }).analyze();
     expect(axe.violations.filter(item => ['serious', 'critical'].includes(item.impact ?? ''))).toEqual([]);
-    await page.getByRole('link', { name: 'New' }).focus();
+    await page.getByRole('link', { name: 'New', exact: true }).focus();
     await page.keyboard.press('Enter');
     await page.getByLabel('Path').fill(path);
     await page.getByLabel('Title').fill('Keyboard route');
