@@ -206,6 +206,64 @@ export type UiRouteTarget = {
 export type UiMenuItems = UiMenuItemsItem[];
 
 /**
+ * List view columns v1 (the columns of a list-views row)
+ *
+ * A list view's columns (kn-dev spec p2/28), in display order: 1 to 50 unique field names of the view's collection. Each name references a field of that collection (`x-kn-ref` within `collectionId`): a shared view's column cannot be deleted (`409 IN_USE`); a personal view's reference does not restrict (spec p2/22 P5), and a missing column is left out when the list renders.
+ *
+ * Source: `schemas/ui/list-view-columns.v1.schema.json`.
+ */
+export type ListViewColumns = string[];
+
+/**
+ * List view filters v1 (the filters of a list-views row)
+ *
+ * A list view's filter conditions (kn-dev spec p2/28), all ANDed, at most 20. Each is one condition of the list grammar (kn-dev spec p1/08, p2/03): `field` a field of the view's collection, `op` an operator its type accepts, `value` the operand as the list request sends it (a scalar, or an array for `in` and the many-string operators). kn-core runs each through the list grammar's own parser at write, with a `source.pointer` per failure, so a saved view holds only what a list request can send. A value is config text, readable by everyone who can read a shared view: never a place for a secret.
+ *
+ * Source: `schemas/ui/list-view-filters.v1.schema.json`.
+ */
+export type ListViewFilters = ({
+  field: string;
+  /** A list grammar operator (eq, neq, gt, gte, lt, lte, in, contains, startsWith, isnull, …). */
+  op: string;
+  /** The operand: a string, number or boolean, or an array of strings for a list operator. */
+  value: (string | number | boolean | (string | number | boolean)[]);
+})[];
+
+/**
+ * List view sort v1 (the sort of a list-views row)
+ *
+ * A list view's sort levels (kn-dev spec p2/28), first level first, at most 5: the list request's `sort=a,-b`. Each `field` is a sortable field of the view's collection.
+ *
+ * Source: `schemas/ui/list-view-sort.v1.schema.json`.
+ */
+export type ListViewSort = ({
+  field: string;
+  direction: "asc" | "desc";
+})[];
+
+/**
+ * List view modes v1 (the modeConfig of a list-views row)
+ *
+ * Per-mode settings of a list view (kn-dev spec p2/28): only the section for the row's `mode` is read; the others are kept so a switch back keeps them. Every field name references a field of the view's collection. kn-core checks the types at write: `laneField` a `PICKLIST`, `dateField` a `DATE` or `DATETIME`, `imageField` a `URL`. An absent field defaults in the client: the first readable field of the needed type.
+ *
+ * Source: `schemas/ui/list-view-modes.v1.schema.json`.
+ */
+export type ListViewModes = {
+  kanban?: {
+    laneField?: string;
+    cardFields?: string[];
+  };
+  calendar?: {
+    dateField?: string;
+  };
+  gallery?: {
+    imageField?: string;
+    titleField?: string;
+    cardFields?: string[];
+  };
+};
+
+/**
  * UI theme tokens v1 (the tokens of a ui-themes row)
  *
  * A tenant theme's colors (kn-dev spec p2/23 → The config type ui-themes): a complete map of @kn/ui's color tokens for each mode. A value is a lower-case #rrggbb and nothing else, so a value cannot carry CSS. Maps are complete: the editor starts from the built-in maps and saves both, so the server judges one row alone and holds no copy of the defaults. `x-kn-contrast-pairs` lists the foreground/background pairs the catalog draws and the WCAG 2.x contrast each must reach, in each mode: kn-core refuses a theme whose pair falls below it (one error per pair, the pointer at the foreground token), and @kn/ui's CONTRAST_PAIRS equal it.

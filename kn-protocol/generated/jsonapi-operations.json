@@ -920,6 +920,75 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/me/list-views",
+      "operationId": "listOwnListViews",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[collectionId][eq]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/me/list-views",
+      "operationId": "createOwnListView",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/me/list-views/{id}",
+      "operationId": "getOwnListView",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/me/list-views/{id}",
+      "operationId": "updateOwnListView",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/me/list-views/{id}",
+      "operationId": "deleteOwnListView",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/me/permissions",
       "operationId": "getMyPermissions",
       "caller": "member",

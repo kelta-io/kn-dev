@@ -28,7 +28,7 @@ const OUT = join(root, 'packages/protocol/src/index.ts')
 const NAMES_OUT = join(root, 'generated/type-names.json')
 
 // Keep wire projections generated from the same config schemas the SDK consumes.
-for (const name of ['ui-menus', 'ui-routes', 'ui-setup-categories', 'ui-slot-assignments', 'ui-views']) {
+for (const name of ['list-views', 'ui-menus', 'ui-routes', 'ui-setup-categories', 'ui-slot-assignments', 'ui-views']) {
   const source = JSON.parse(readFileSync(join(root, `schemas/config/types/${name}.v1.schema.json`), 'utf8'))
   const file = `schemas/ui/generated/${name}-attributes.v1.schema.json`
   const text = JSON.stringify(recordAttributes(source, `https://schemas.kelta.io/kn-protocol/${file}`), null, 2) + '\n'
@@ -57,6 +57,10 @@ const TYPES = [
   ['IdentityDeliveryRequested', 'schemas/events/identity-delivery-requested.v1.schema.json', ''],
   ['UiRouteTarget', 'schemas/ui/ui-route-target.v1.schema.json', ''],
   ['UiMenuItems', 'schemas/ui/ui-menu-items.v1.schema.json', ''],
+  ['ListViewColumns', 'schemas/ui/list-view-columns.v1.schema.json', ''],
+  ['ListViewFilters', 'schemas/ui/list-view-filters.v1.schema.json', ''],
+  ['ListViewSort', 'schemas/ui/list-view-sort.v1.schema.json', ''],
+  ['ListViewModes', 'schemas/ui/list-view-modes.v1.schema.json', ''],
   ['UiThemeTokens', 'schemas/ui/ui-theme-tokens.v1.schema.json', ''],
   ['UiThemeLogo', 'schemas/ui/ui-theme-logo.v1.schema.json', ''],
   ['ShellConfig', 'schemas/ui/shell-config.v1.schema.json', ''],

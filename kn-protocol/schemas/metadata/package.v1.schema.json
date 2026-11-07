@@ -139,6 +139,13 @@
           ],
           "uniqueItems": true
         },
+        "readThrough": {
+          "description": "A `MASTER_DETAIL` or `LOOKUP` to `collections`: a row is read only by a caller who may read\nthe collection it names (spec p2/28 C13). The access stage adds the condition to the read\nscope, so the list, the get, includes and the realtime socket agree.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "table": {
           "description": "Its table in `public`.",
           "pattern": "^[a-z_][a-z0-9_]{0,62}$",
@@ -2239,6 +2246,98 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "On the Columns button, opens the chooser; on a checkbox, shows or hides; on Up or Down, moves.",
+                "keys": "Enter, Space"
+              },
+              {
+                "action": "Closes the chooser and returns the focus to its button.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A non-modal popover; each column is a labelled checkbox and two buttons named \"Move <field> up\" and \"Move <field> down\". A moved column keeps the focus on its button.",
+            "pattern": "dialog"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "ColumnChooser"
+          },
+          "description": "Shows, hides and orders a list's columns by pointer or keyboard; the last shown column cannot be hidden. Controlled: it calls no record API.",
+          "displayName": "Column chooser",
+          "events": [
+            {
+              "description": "The shown field names after a change, in order; at least one.",
+              "name": "change",
+              "payloadSchema": {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            }
+          ],
+          "icon": "list",
+          "key": "kn.column-chooser",
+          "placements": [],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "title": "Collection",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "value": {
+                "description": "The shown field names, in order; default the list's default columns.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "title": "Columns",
+                "type": "array",
+                "uniqueItems": true,
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              }
+            },
+            "required": [
+              "collection"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Moves a shown column one place later.",
+                "id": "column-down-{field}"
+              },
+              {
+                "description": "A checkbox that shows or hides a column; disabled on the last shown one.",
+                "id": "column-toggle-{field}"
+              },
+              {
+                "description": "Moves a shown column one place earlier.",
+                "id": "column-up-{field}"
+              }
+            ],
+            "root": "column-chooser"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Searches after the debounce.",
                 "keys": "Typing"
               },
@@ -3194,6 +3293,129 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through each row's field, operator, value and remove button, then Add filter.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "The builder is a fieldset; each row is a group of three labelled controls. A boolean field or the \"is empty\" operator takes Yes or No.",
+            "pattern": "form"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "FilterBuilder"
+          },
+          "description": "A list's filter conditions, all ANDed: rows of field, operator and value, with the operators the field's type accepts. Controlled: it calls no record API.",
+          "displayName": "Filter builder",
+          "events": [
+            {
+              "description": "The complete conditions after a change; a row still being written is left out.",
+              "name": "change",
+              "payloadSchema": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "description": "A field name.",
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "A query operator the field's type accepts.",
+                      "type": "string"
+                    },
+                    "value": {
+                      "description": "A scalar, or a list of strings for a list operator."
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            }
+          ],
+          "icon": "search",
+          "key": "kn.filter-builder",
+          "placements": [],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "title": "Collection",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "value": {
+                "description": "The complete conditions, all ANDed.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "description": "A field name.",
+                      "type": "string"
+                    },
+                    "op": {
+                      "description": "A query operator the field's type accepts.",
+                      "type": "string"
+                    },
+                    "value": {
+                      "description": "A scalar, or a list of strings for a list operator."
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "op",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "title": "Conditions",
+                "type": "array",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              }
+            },
+            "required": [
+              "collection"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Adds a condition row.",
+                "id": "filter-add"
+              },
+              {
+                "description": "A row's remove button.",
+                "id": "filter-remove-{index}"
+              },
+              {
+                "description": "A condition: the selects labelled Field and Operator and the input labelled Value.",
+                "id": "filter-row-{index}"
+              }
+            ],
+            "root": "filter-builder"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves through the expression, result type, Check formula and Preview controls.",
                 "keys": "Tab"
               },
@@ -3653,6 +3875,95 @@
           "testIds": {
             "parts": [],
             "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Opens the menu on the modes.",
+                "keys": "Enter, Space, Down"
+              },
+              {
+                "action": "Move between the modes and pick one.",
+                "keys": "Up, Down, Enter"
+              },
+              {
+                "action": "Closes the menu and returns the focus to its button.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "The WAI-ARIA menu button pattern; the modes are menuitemradio items, the current one checked.",
+            "pattern": "menu"
+          },
+          "category": "data",
+          "codeExport": {
+            "module": "@kn/blocks",
+            "name": "ListModePicker"
+          },
+          "description": "A menu of a list's modes: the table, the board, the calendar and the gallery. Controlled.",
+          "displayName": "List mode picker",
+          "events": [
+            {
+              "description": "The mode picked.",
+              "name": "change",
+              "payloadSchema": {
+                "enum": [
+                  "calendar",
+                  "gallery",
+                  "kanban",
+                  "table"
+                ]
+              }
+            }
+          ],
+          "icon": "layout-grid",
+          "key": "kn.list-mode-picker",
+          "placements": [],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "modes": {
+                "description": "The modes offered, in order; default every mode.",
+                "items": {
+                  "enum": [
+                    "calendar",
+                    "gallery",
+                    "kanban",
+                    "table"
+                  ]
+                },
+                "minItems": 1,
+                "title": "Modes",
+                "type": "array",
+                "uniqueItems": true,
+                "x-kn-order": 1
+              },
+              "value": {
+                "default": "table",
+                "enum": [
+                  "calendar",
+                  "gallery",
+                  "kanban",
+                  "table"
+                ],
+                "title": "Mode",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "A mode in the menu: table, kanban, calendar or gallery.",
+                "id": "mode-{name}"
+              }
+            ],
+            "root": "mode-switcher"
           },
           "version": "1.0.0"
         },
@@ -4987,15 +5298,19 @@
           "a11y": {
             "keyboard": [
               {
-                "action": "Moves through search, filters, sortable headers, rows' links and actions, and the pager.",
+                "action": "Moves through search, filters, sortable headers, rows' links and actions, and the pager; with `views`, also the view, mode, column and group controls.",
                 "keys": "Tab"
               },
               {
                 "action": "On a header, sorts by its column; on a row's link, opens its record.",
                 "keys": "Enter"
+              },
+              {
+                "action": "With `views`, on a header: adds its column as a further sort level, or flips its direction.",
+                "keys": "Shift+Enter"
               }
             ],
-            "notes": "The table is labelled by the collection's name; sorted headers carry aria-sort; the results region is aria-busy while it loads; the pager is a labelled nav.",
+            "notes": "The table is labelled by the collection's name; sorted headers carry aria-sort; the results region is aria-busy while it loads; the pager is a labelled nav. With `views`: the first column stays in place on horizontal scroll; sort levels carry numbered badges and aria-sort is on the first; the view selector is a listbox; a board card's Move to… menu does what dragging does.",
             "pattern": "table"
           },
           "category": "data",
@@ -5214,6 +5529,21 @@
                 "title": "Title",
                 "type": "string",
                 "x-kn-order": 7
+              },
+              "view": {
+                "description": "With `views`: the `name` of the view the list opens with when the URL names none.",
+                "maxLength": 100,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "title": "Pinned view",
+                "type": "string",
+                "x-kn-order": 10
+              },
+              "views": {
+                "default": false,
+                "description": "Turns on saved views, the filter builder (in place of `filters`), multi-sort, the column chooser, grouping and the board, calendar and gallery modes, with the state in the URL; default false.",
+                "title": "Saved views and modes",
+                "type": "boolean",
+                "x-kn-order": 9
               }
             },
             "required": [
@@ -5225,6 +5555,46 @@
           "slots": [],
           "testIds": {
             "parts": [
+              {
+                "description": "With `views`: a day of the calendar's month grid, `yyyy-mm-dd`.",
+                "id": "calendar-day-{date}"
+              },
+              {
+                "description": "With `views`: the calendar's month grid.",
+                "id": "calendar-grid"
+              },
+              {
+                "description": "With `views`: the next month.",
+                "id": "calendar-next"
+              },
+              {
+                "description": "With `views`: the previous month.",
+                "id": "calendar-prev"
+              },
+              {
+                "description": "With `views`: today's month.",
+                "id": "calendar-today"
+              },
+              {
+                "description": "With `views`: shown when the month has more records than one read returns.",
+                "id": "calendar-truncated"
+              },
+              {
+                "description": "With `views`: opens the column chooser.",
+                "id": "column-chooser"
+              },
+              {
+                "description": "With `views`: moves a shown column one place later.",
+                "id": "column-down-{field}"
+              },
+              {
+                "description": "With `views`: shows or hides a column.",
+                "id": "column-toggle-{field}"
+              },
+              {
+                "description": "With `views`: moves a shown column one place earlier.",
+                "id": "column-up-{field}"
+              },
               {
                 "description": "The delete confirmation's confirm button.",
                 "id": "confirm-dialog-confirm"
@@ -5250,37 +5620,165 @@
                 "id": "error-message"
               },
               {
+                "description": "With `views`: adds a filter condition.",
+                "id": "filter-add"
+              },
+              {
+                "description": "With `views`: the filter conditions, all ANDed.",
+                "id": "filter-builder"
+              },
+              {
+                "description": "With `views`: a condition's remove button.",
+                "id": "filter-remove-{index}"
+              },
+              {
+                "description": "With `views`: a condition, with the controls labelled Field, Operator and Value.",
+                "id": "filter-row-{index}"
+              },
+              {
                 "description": "A filter control.",
                 "id": "filter-{field}"
               },
               {
-                "description": "A column header; a button that sorts.",
+                "description": "With `views`: a record's card in the gallery.",
+                "id": "gallery-card-{id}"
+              },
+              {
+                "description": "With `views`: the gallery of the page.",
+                "id": "gallery-grid"
+              },
+              {
+                "description": "With `views`: a card's placeholder, the title's initial, when there is no https image.",
+                "id": "gallery-placeholder-{id}"
+              },
+              {
+                "description": "With `views`: the field the table groups by.",
+                "id": "group-by"
+              },
+              {
+                "description": "With `views`: a group's header, with its count and sums; a click collapses it. `—` for no value.",
+                "id": "group-header-{value}"
+              },
+              {
+                "description": "With `views`: shown when there are too many groups for totals.",
+                "id": "group-totals-unavailable"
+              },
+              {
+                "description": "A column header; a button that sorts, Shift adds a level.",
                 "id": "header-{field}"
+              },
+              {
+                "description": "With `views`: the board.",
+                "id": "kanban-board"
+              },
+              {
+                "description": "With `views`: a record's card on the board.",
+                "id": "kanban-card-{id}"
+              },
+              {
+                "description": "With `views`: why a move was refused.",
+                "id": "kanban-error"
+              },
+              {
+                "description": "With `views`: a lane, a value of the lane field; `—` for no value.",
+                "id": "kanban-lane-{value}"
+              },
+              {
+                "description": "With `views`: a card's \"Move to…\" menu, when the caller may edit the lane field.",
+                "id": "kanban-move-{id}"
               },
               {
                 "description": "Shown instead of the list when a fixed filter cannot be sent.",
                 "id": "list-misconfigured"
               },
               {
+                "description": "With `views`: shown when a mode has no usable field; it names the type needed.",
+                "id": "mode-empty"
+              },
+              {
+                "description": "With `views`: the field a mode uses, when there is more than one.",
+                "id": "mode-field"
+              },
+              {
+                "description": "With `views`: opens the mode menu.",
+                "id": "mode-switcher"
+              },
+              {
+                "description": "With `views`: a mode in the menu.",
+                "id": "mode-{name}"
+              },
+              {
                 "description": "Opens the new route; hidden when the caller may not create.",
                 "id": "new-button"
+              },
+              {
+                "description": "With `views`: the rows per page, from `ui.list.page-sizes`.",
+                "id": "page-size"
               },
               {
                 "description": "The pager.",
                 "id": "pagination"
               },
               {
+                "description": "With `views`: publishes the state as a shared view; only with create on `list-views`.",
+                "id": "publish-view-button"
+              },
+              {
                 "description": "A row; a click opens the detail route.",
                 "id": "row-{index}"
               },
               {
+                "description": "With `views`: saves the state as a personal view.",
+                "id": "save-view-button"
+              },
+              {
                 "description": "Searches the display field.",
                 "id": "search-input"
+              },
+              {
+                "description": "With `views`: the current view's menu, when the caller may change it.",
+                "id": "view-actions"
+              },
+              {
+                "description": "With `views`: makes the view the default, or stops it being one.",
+                "id": "view-default"
+              },
+              {
+                "description": "With `views`: deletes the view.",
+                "id": "view-delete"
+              },
+              {
+                "description": "With `views`: the save, publish or rename dialog's submit button.",
+                "id": "view-dialog-submit"
+              },
+              {
+                "description": "With `views`: a view in the selector; `none` for the list without a view.",
+                "id": "view-option-{id}"
+              },
+              {
+                "description": "With `views`: renames the view.",
+                "id": "view-rename"
+              },
+              {
+                "description": "With `views`: opens the views: shared ones, then \"My views\".",
+                "id": "view-selector"
+              },
+              {
+                "description": "With `views`: a view that cannot apply; with a filter, no record is read.",
+                "id": "view-unavailable"
+              },
+              {
+                "description": "With `views`: saves the state into the view.",
+                "id": "view-update"
+              },
+              {
+                "description": "With `views`: shown when the saved views could not be read.",
+                "id": "views-error"
               }
             ],
             "root": "record-list"
           },
-          "version": "1.3.0"
+          "version": "1.4.0"
         },
         {
           "a11y": {
@@ -7608,136 +8106,6 @@
       "table": "audit_event"
     },
     {
-      "description": "The tenant's configuration applies (spec p2/31 R39). Written by the apply coordinator, never updated.",
-      "displayName": "Config applies",
-      "fields": [
-        {
-          "description": "The overlay the tree was planned for.",
-          "name": "environment",
-          "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 100
-          }
-        },
-        {
-          "description": "full or merge.",
-          "name": "mode",
-          "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 10
-          }
-        },
-        {
-          "description": "The tree's digest.",
-          "name": "treeDigest",
-          "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 100
-          }
-        },
-        {
-          "description": "The plan's digest.",
-          "name": "planDigest",
-          "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 100
-          }
-        },
-        {
-          "description": "The digest of the live configuration the plan compared.",
-          "name": "baseDigest",
-          "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 100
-          }
-        },
-        {
-          "description": "applied or failed.",
-          "name": "outcome",
-          "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 10
-          }
-        },
-        {
-          "description": "The refusal's code, on a failed apply.",
-          "name": "errorCode",
-          "type": "STRING",
-          "validation": {
-            "maxLength": 100
-          }
-        },
-        {
-          "description": "Steps per action.",
-          "name": "counts",
-          "required": true,
-          "type": "JSON"
-        },
-        {
-          "description": "Steps the plan flagged destructive.",
-          "name": "destructiveCount",
-          "required": true,
-          "type": "INTEGER"
-        },
-        {
-          "description": "The apply removed the caller's own access.",
-          "name": "selfLockout",
-          "type": "BOOLEAN"
-        },
-        {
-          "column": "actor_id",
-          "description": "The user who applied.",
-          "name": "actor",
-          "reference": {
-            "collection": "users"
-          },
-          "type": "LOOKUP"
-        },
-        {
-          "column": "approver_id",
-          "description": "The user whose approval the apply consumed.",
-          "name": "approver",
-          "reference": {
-            "collection": "users"
-          },
-          "type": "LOOKUP"
-        },
-        {
-          "description": "The request's id.",
-          "name": "requestId",
-          "type": "STRING",
-          "validation": {
-            "maxLength": 200
-          }
-        },
-        {
-          "description": "When the apply began.",
-          "name": "startedAt",
-          "required": true,
-          "type": "DATETIME"
-        },
-        {
-          "description": "When it ended.",
-          "name": "finishedAt",
-          "required": true,
-          "type": "DATETIME"
-        }
-      ],
-      "kind": "log",
-      "name": "config-applies",
-      "readOnly": true,
-      "readPermission": [
-        "VIEW_SETUP"
-      ],
-      "table": "config_apply"
-    },
-    {
       "description": "Every event the platform publishes, with its stream, producers and, for audit entries, severity, lane and details schema (spec p2/11). Only packages write it.",
       "displayField": "displayName",
       "displayName": "Event types",
@@ -8839,7 +9207,6 @@
           }
         },
         {
-          "filled": true,
           "name": "displayName",
           "type": "STRING",
           "validation": {
@@ -8885,7 +9252,6 @@
         "api",
         "audit",
         "cache",
-        "config",
         "credentials",
         "db",
         "events",
@@ -8912,18 +9278,37 @@
       ]
     },
     {
-      "description": "A tenant's value of one setting (spec p1/04). Phase 1 holds tenant values only.",
+      "description": "A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.",
       "displayName": "Setting values",
       "fieldGrants": false,
       "fields": [
         {
-          "description": "Where the value applies. Phase 1: tenant.",
+          "description": "Where the value applies. `user` values are written only through `/api/me/setting-values`.",
           "enum": [
-            "tenant"
+            "tenant",
+            "profile",
+            "user"
           ],
           "name": "scope",
           "required": true,
           "type": "STRING"
+        },
+        {
+          "description": "The profile of a `profile` value; empty otherwise.",
+          "name": "profileId",
+          "reference": {
+            "collection": "profiles",
+            "onDelete": "cascade"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The user of a `user` value; empty otherwise. The server sets it.",
+          "name": "userId",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
         },
         {
           "description": "The setting key: a defined key whose allowedScopes holds scope.",
@@ -8950,13 +9335,17 @@
       ],
       "immutableFields": [
         "scope",
+        "profileId",
+        "userId",
         "key"
       ],
       "name": "setting-values",
       "naturalKey": [
         "scope",
+        "profileId",
         "key"
       ],
+      "personalField": "userId",
       "readPermission": [
         "VIEW_SETUP"
       ],
@@ -8977,9 +9366,9 @@
           "description": "Read-only record-local expression; no stored output column.",
           "displayName": "Formula",
           "key": "FORMULA",
+          "platformDerived": true,
           "renderer": "formula",
-          "search": "none",
-          "platformDerived": true
+          "search": "none"
         },
         {
           "active": true,
@@ -9619,7 +10008,6 @@
           }
         }
       ],
-      "grants": true,
       "immutableFields": [
         "profileId",
         "permissionName"
@@ -9824,7 +10212,6 @@
           "type": "BOOLEAN"
         }
       ],
-      "grants": true,
       "immutableFields": [
         "profileId",
         "collectionId"
@@ -9884,7 +10271,6 @@
           "type": "STRING"
         }
       ],
-      "grants": true,
       "immutableFields": [
         "profileId",
         "fieldId"
@@ -9987,6 +10373,17 @@
       ],
       "readOnly": true,
       "table": "activity_source"
+    },
+    {
+      "collection": "activity-sources",
+      "records": [
+        {
+          "kind": "versions",
+          "name": "record-versions",
+          "order": 10,
+          "path": "/api/{collection}/{id}/_history"
+        }
+      ]
     },
     {
       "description": "The setup hub's categories (spec p1/11 → Setup hub). Read-only in Phase 1: the core package seeds them; later slices add theirs with their routes.",
@@ -10203,125 +10600,127 @@
       "collection": "ui-routes",
       "records": [
         {
+          "area": "app",
+          "chrome": "none",
+          "enabled": true,
           "name": "core.root",
           "path": "/",
-          "area": "app",
-          "chrome": "none",
+          "sortOrder": 0,
           "target": {
             "kind": "redirect",
             "ref": "core.app.home"
           },
-          "title": "Home",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Home"
         },
         {
+          "area": "app",
+          "chrome": "none",
+          "enabled": true,
           "name": "core.app",
           "path": "/app",
-          "area": "app",
-          "chrome": "none",
+          "sortOrder": 0,
           "target": {
             "kind": "redirect",
             "ref": "core.app.home"
           },
-          "title": "Home",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Home"
         },
         {
-          "name": "core.app.views",
-          "path": "/app/views/:view",
           "area": "app",
           "chrome": "app",
+          "enabled": true,
+          "name": "core.app.views",
+          "path": "/app/views/:view",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "shell.view",
             "params": {
               "name": {
                 "$route": "view"
               }
-            }
+            },
+            "ref": "shell.view"
           },
-          "title": "View",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "View"
         },
         {
-          "name": "core.app.home",
-          "path": "/app/home",
           "area": "app",
           "chrome": "app",
+          "enabled": true,
+          "icon": "home",
+          "name": "core.app.home",
+          "path": "/app/home",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
             "ref": "shell.app-home"
           },
-          "title": "Home",
-          "icon": "home",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Home"
         },
         {
-          "name": "core.app.records",
-          "path": "/app/o/:collection",
           "area": "app",
           "chrome": "app",
+          "enabled": true,
+          "name": "core.app.records",
+          "path": "/app/o/:collection",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-list",
             "params": {
               "collection": {
                 "$route": "collection"
               },
               "routes": {
-                "list": "core.app.records",
                 "detail": "core.app.record",
-                "new": "core.app.record-new",
-                "edit": "core.app.record-edit"
+                "edit": "core.app.record-edit",
+                "list": "core.app.records",
+                "new": "core.app.record-new"
               },
               "rowActions": [
                 "edit",
                 "delete"
               ],
-              "slots": true
-            }
+              "slots": true,
+              "views": true
+            },
+            "ref": "kn.record-list"
           },
-          "title": "Records",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Records"
         },
         {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
           "name": "core.app.record-new",
           "path": "/app/o/:collection/new",
-          "area": "app",
-          "chrome": "app",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-form",
             "params": {
               "collection": {
                 "$route": "collection"
               },
               "routes": {
-                "list": "core.app.records",
                 "detail": "core.app.record",
-                "new": "core.app.record-new",
-                "edit": "core.app.record-edit"
+                "edit": "core.app.record-edit",
+                "list": "core.app.records",
+                "new": "core.app.record-new"
               },
               "slots": true
-            }
+            },
+            "ref": "kn.record-form"
           },
-          "title": "New record",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "New record"
         },
         {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
           "name": "core.app.record",
           "path": "/app/o/:collection/:id",
-          "area": "app",
-          "chrome": "app",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-detail",
             "params": {
               "collection": {
                 "$route": "collection"
@@ -10330,26 +10729,26 @@
                 "$route": "id"
               },
               "routes": {
-                "list": "core.app.records",
                 "detail": "core.app.record",
-                "new": "core.app.record-new",
-                "edit": "core.app.record-edit"
+                "edit": "core.app.record-edit",
+                "list": "core.app.records",
+                "new": "core.app.record-new"
               },
               "slots": true
-            }
+            },
+            "ref": "kn.record-detail"
           },
-          "title": "Record",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Record"
         },
         {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
           "name": "core.app.record-edit",
           "path": "/app/o/:collection/:id/edit",
-          "area": "app",
-          "chrome": "app",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-form",
             "params": {
               "collection": {
                 "$route": "collection"
@@ -10358,104 +10757,104 @@
                 "$route": "id"
               },
               "routes": {
-                "list": "core.app.records",
                 "detail": "core.app.record",
-                "new": "core.app.record-new",
-                "edit": "core.app.record-edit"
+                "edit": "core.app.record-edit",
+                "list": "core.app.records",
+                "new": "core.app.record-new"
               },
               "slots": true
-            }
+            },
+            "ref": "kn.record-form"
           },
-          "title": "Edit record",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Edit record"
         },
         {
-          "name": "core.unauthorized",
-          "path": "/unauthorized",
           "area": "app",
           "chrome": "none",
+          "enabled": true,
+          "name": "core.unauthorized",
+          "path": "/unauthorized",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
             "ref": "shell.access-denied"
           },
-          "title": "Access denied",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Access denied"
         },
         {
-          "name": "core.account.password",
-          "path": "/account/password",
           "area": "app",
           "chrome": "app",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.account.password",
+          "path": "/account/password",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
             "ref": "shell.change-password"
           },
-          "title": "Change password",
-          "icon": "key",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Change password"
         },
         {
-          "name": "core.account.tokens",
-          "path": "/account/tokens",
           "area": "app",
           "chrome": "app",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.account.tokens",
+          "path": "/account/tokens",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
             "ref": "shell.api-tokens"
           },
-          "title": "API tokens",
-          "icon": "key",
-          "enabled": true,
-          "sortOrder": 0
+          "title": "API tokens"
         },
         {
-          "name": "core.setup",
-          "path": "/setup",
           "area": "setup",
           "chrome": "setup",
-          "target": {
-            "kind": "component",
-            "ref": "core.setup-hub",
-            "params": {
-              "stats": [
-                {
-                  "label": "Collections",
-                  "collection": "collections"
-                },
-                {
-                  "label": "Users",
-                  "collection": "users"
-                }
-              ]
-            }
-          },
-          "title": "Setup",
+          "enabled": true,
           "icon": "settings",
+          "name": "core.setup",
+          "path": "/setup",
           "permissions": [
             "VIEW_SETUP"
           ],
-          "enabled": true,
-          "sortOrder": 0
-        },
-        {
-          "name": "core.collections",
-          "path": "/collections",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-list",
+            "params": {
+              "stats": [
+                {
+                  "collection": "collections",
+                  "label": "Collections"
+                },
+                {
+                  "collection": "users",
+                  "label": "Users"
+                }
+              ]
+            },
+            "ref": "core.setup-hub"
+          },
+          "title": "Setup"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Define collections, their fields and how records are shown",
+          "enabled": true,
+          "icon": "database",
+          "name": "core.collections",
+          "path": "/collections",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 10,
+          "target": {
+            "kind": "component",
             "params": {
               "collection": "collections",
-              "routes": {
-                "list": "core.collections",
-                "detail": "core.collections.detail",
-                "new": "core.collections.new",
-                "edit": "core.collections.edit"
-              },
               "columns": [
                 "name",
                 "displayName",
@@ -10465,112 +10864,108 @@
               ],
               "filters": [
                 {
-                  "field": "name",
                   "control": "text",
-                  "op": "icontains",
-                  "label": "Name"
+                  "field": "name",
+                  "label": "Name",
+                  "op": "icontains"
                 },
                 {
-                  "field": "active",
                   "control": "select",
-                  "op": "eq",
+                  "field": "active",
                   "label": "Status",
+                  "op": "eq",
                   "options": [
                     {
-                      "value": "all",
-                      "label": "All"
+                      "label": "All",
+                      "value": "all"
                     },
                     {
-                      "value": "active",
+                      "filterValue": true,
                       "label": "Active",
-                      "filterValue": true
+                      "value": "active"
                     },
                     {
-                      "value": "inactive",
+                      "filterValue": false,
                       "label": "Inactive",
-                      "filterValue": false
+                      "value": "inactive"
                     }
                   ]
                 },
                 {
-                  "field": "systemCollection",
                   "control": "toggle",
-                  "op": "eq",
+                  "field": "systemCollection",
                   "label": "Show system collections",
+                  "op": "eq",
                   "whenOff": false
                 }
               ],
+              "routes": {
+                "detail": "core.collections.detail",
+                "edit": "core.collections.edit",
+                "list": "core.collections",
+                "new": "core.collections.new"
+              },
               "rowActions": [
                 "edit",
                 "delete"
               ],
               "slots": true
-            }
+            },
+            "ref": "kn.record-list"
           },
-          "title": "Collections",
-          "description": "Define collections, their fields and how records are shown",
-          "icon": "database",
+          "title": "Collections"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.collections.new",
+          "path": "/collections/new",
           "permissions": [
             "CUSTOMIZE_APPLICATION"
           ],
-          "setupCategory": "dataModel",
-          "enabled": true,
-          "sortOrder": 10
-        },
-        {
-          "name": "core.collections.new",
-          "path": "/collections/new",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
             "ref": "core.collection-wizard"
           },
-          "title": "New collection",
+          "title": "New collection"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.collections.detail",
+          "path": "/collections/:id",
           "permissions": [
             "CUSTOMIZE_APPLICATION"
           ],
-          "enabled": true,
-          "sortOrder": 0
-        },
-        {
-          "name": "core.collections.detail",
-          "path": "/collections/:id",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "core.collection-detail",
             "params": {
               "id": {
                 "$route": "id"
               }
-            }
+            },
+            "ref": "core.collection-detail"
           },
-          "title": "Collection",
+          "title": "Collection"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.collections.edit",
+          "path": "/collections/:id/edit",
           "permissions": [
             "CUSTOMIZE_APPLICATION"
           ],
-          "enabled": true,
-          "sortOrder": 0
-        },
-        {
-          "name": "core.collections.edit",
-          "path": "/collections/:id/edit",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-form",
             "params": {
               "collection": "collections",
-              "id": {
-                "$route": "id"
-              },
-              "routes": {
-                "list": "core.collections",
-                "detail": "core.collections.detail"
-              },
               "fieldControls": {
                 "displayFieldId": {
                   "filter": {
@@ -10580,103 +10975,110 @@
                   }
                 }
               },
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "detail": "core.collections.detail",
+                "list": "core.collections"
+              },
               "slots": true
-            }
+            },
+            "ref": "kn.record-form"
           },
-          "title": "Edit collection",
-          "permissions": [
-            "CUSTOMIZE_APPLICATION"
-          ],
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Edit collection"
         },
         {
-          "name": "core.resources",
-          "path": "/resources",
           "area": "setup",
           "chrome": "setup",
-          "target": {
-            "kind": "component",
-            "ref": "core.resource-browser"
-          },
-          "title": "Resource browser",
           "description": "Browse and edit the records of every collection, system ones included",
+          "enabled": true,
           "icon": "folder-open",
+          "name": "core.resources",
+          "path": "/resources",
           "permissions": [
             "VIEW_SETUP"
           ],
           "setupCategory": "dataModel",
-          "enabled": true,
-          "sortOrder": 20
-        },
-        {
-          "name": "core.resources.records",
-          "path": "/resources/:collection",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 20,
           "target": {
             "kind": "component",
-            "ref": "kn.record-list",
+            "ref": "core.resource-browser"
+          },
+          "title": "Resource browser"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.resources.records",
+          "path": "/resources/:collection",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
             "params": {
               "collection": {
                 "$route": "collection"
               },
               "routes": {
-                "list": "core.resources.records",
                 "detail": "core.resources.record",
-                "new": "core.resources.record-new",
-                "edit": "core.resources.record-edit"
+                "edit": "core.resources.record-edit",
+                "list": "core.resources.records",
+                "new": "core.resources.record-new"
               },
               "rowActions": [
                 "edit",
                 "delete"
               ],
               "slots": true
-            }
+            },
+            "ref": "kn.record-list"
           },
-          "title": "Records",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Records"
         },
         {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
           "name": "core.resources.record-new",
           "path": "/resources/:collection/new",
-          "area": "setup",
-          "chrome": "setup",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-form",
             "params": {
               "collection": {
                 "$route": "collection"
               },
               "routes": {
-                "list": "core.resources.records",
                 "detail": "core.resources.record",
-                "new": "core.resources.record-new",
-                "edit": "core.resources.record-edit"
+                "edit": "core.resources.record-edit",
+                "list": "core.resources.records",
+                "new": "core.resources.record-new"
               },
               "slots": true
-            }
+            },
+            "ref": "kn.record-form"
           },
-          "title": "New record",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "enabled": true,
-          "sortOrder": 0
+          "title": "New record"
         },
         {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
           "name": "core.resources.record",
           "path": "/resources/:collection/:id",
-          "area": "setup",
-          "chrome": "setup",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-detail",
             "params": {
               "collection": {
                 "$route": "collection"
@@ -10685,29 +11087,29 @@
                 "$route": "id"
               },
               "routes": {
-                "list": "core.resources.records",
                 "detail": "core.resources.record",
-                "new": "core.resources.record-new",
-                "edit": "core.resources.record-edit"
+                "edit": "core.resources.record-edit",
+                "list": "core.resources.records",
+                "new": "core.resources.record-new"
               },
               "slots": true
-            }
+            },
+            "ref": "kn.record-detail"
           },
-          "title": "Record",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Record"
         },
         {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
           "name": "core.resources.record-edit",
           "path": "/resources/:collection/:id/edit",
-          "area": "setup",
-          "chrome": "setup",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-form",
             "params": {
               "collection": {
                 "$route": "collection"
@@ -10716,207 +11118,206 @@
                 "$route": "id"
               },
               "routes": {
-                "list": "core.resources.records",
                 "detail": "core.resources.record",
-                "new": "core.resources.record-new",
-                "edit": "core.resources.record-edit"
+                "edit": "core.resources.record-edit",
+                "list": "core.resources.records",
+                "new": "core.resources.record-new"
               },
               "slots": true
-            }
+            },
+            "ref": "kn.record-form"
           },
-          "title": "Edit record",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Edit record"
         },
         {
-          "name": "core.users",
-          "path": "/users",
           "area": "setup",
           "chrome": "setup",
-          "target": {
-            "kind": "component",
-            "ref": "kn.record-list",
-            "params": {
-              "collection": "users",
-              "routes": {
-                "list": "core.users",
-                "detail": "core.users.detail",
-                "new": "core.users.new"
-              },
-              "slots": true
-            }
-          },
-          "title": "Users",
           "description": "Add people, choose their profile and send a first-password invitation",
+          "enabled": true,
           "icon": "users",
+          "name": "core.users",
+          "path": "/users",
           "permissions": [
             "MANAGE_USERS",
             "VIEW_ALL_DATA",
             "MODIFY_ALL_DATA"
           ],
           "setupCategory": "administration",
-          "enabled": true,
-          "sortOrder": 10
-        },
-        {
-          "name": "core.users.new",
-          "path": "/users/new",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 10,
           "target": {
             "kind": "component",
-            "ref": "kn.record-form",
             "params": {
               "collection": "users",
               "routes": {
+                "detail": "core.users.detail",
                 "list": "core.users",
-                "detail": "core.users.detail"
+                "new": "core.users.new"
               },
               "slots": true
-            }
+            },
+            "ref": "kn.record-list"
           },
-          "title": "New user",
+          "title": "Users"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.users.new",
+          "path": "/users/new",
           "permissions": [
             "MANAGE_USERS",
             "MODIFY_ALL_DATA"
           ],
-          "enabled": true,
-          "sortOrder": 0
-        },
-        {
-          "name": "core.users.detail",
-          "path": "/users/:id",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-detail",
             "params": {
               "collection": "users",
-              "id": {
-                "$route": "id"
-              },
               "routes": {
-                "list": "core.users",
-                "detail": "core.users.detail"
+                "detail": "core.users.detail",
+                "list": "core.users"
               },
+              "slots": true
+            },
+            "ref": "kn.record-form"
+          },
+          "title": "New user"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.users.detail",
+          "path": "/users/:id",
+          "permissions": [
+            "MANAGE_USERS",
+            "VIEW_ALL_DATA",
+            "MODIFY_ALL_DATA"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
               "actions": [
                 "core.users.invite",
                 "core.users.reset-password",
                 "core.users.api-tokens"
               ],
+              "collection": "users",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "detail": "core.users.detail",
+                "list": "core.users"
+              },
               "slots": true
-            }
+            },
+            "ref": "kn.record-detail"
           },
-          "title": "User",
-          "permissions": [
-            "MANAGE_USERS",
-            "VIEW_ALL_DATA",
-            "MODIFY_ALL_DATA"
-          ],
-          "enabled": true,
-          "sortOrder": 0
+          "title": "User"
         },
         {
-          "name": "core.profiles",
-          "path": "/profiles",
           "area": "setup",
           "chrome": "setup",
-          "target": {
-            "kind": "component",
-            "ref": "kn.record-list",
-            "params": {
-              "collection": "profiles",
-              "routes": {
-                "list": "core.profiles",
-                "detail": "core.profiles.detail",
-                "new": "core.profiles.new"
-              },
-              "columns": [
-                "name",
-                "description",
-                "isSystem"
-              ],
-              "slots": true
-            }
-          },
-          "title": "Profiles",
           "description": "Decide what each profile may see and do",
+          "enabled": true,
           "icon": "shield",
+          "name": "core.profiles",
+          "path": "/profiles",
           "permissions": [
             "MANAGE_USERS",
             "VIEW_ALL_DATA",
             "MODIFY_ALL_DATA"
           ],
           "setupCategory": "administration",
-          "enabled": true,
-          "sortOrder": 20
-        },
-        {
-          "name": "core.profiles.new",
-          "path": "/profiles/new",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 20,
           "target": {
             "kind": "component",
-            "ref": "kn.record-form",
             "params": {
               "collection": "profiles",
+              "columns": [
+                "name",
+                "description",
+                "isSystem"
+              ],
               "routes": {
+                "detail": "core.profiles.detail",
                 "list": "core.profiles",
-                "detail": "core.profiles.detail"
+                "new": "core.profiles.new"
               },
               "slots": true
-            }
+            },
+            "ref": "kn.record-list"
           },
-          "title": "New profile",
+          "title": "Profiles"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.profiles.new",
+          "path": "/profiles/new",
           "permissions": [
             "MANAGE_USERS",
             "MODIFY_ALL_DATA"
           ],
-          "enabled": true,
-          "sortOrder": 0
-        },
-        {
-          "name": "core.profiles.detail",
-          "path": "/profiles/:id",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "core.profile-editor",
             "params": {
-              "id": {
-                "$route": "id"
-              }
-            }
+              "collection": "profiles",
+              "routes": {
+                "detail": "core.profiles.detail",
+                "list": "core.profiles"
+              },
+              "slots": true
+            },
+            "ref": "kn.record-form"
           },
-          "title": "Profile",
+          "title": "New profile"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.profiles.detail",
+          "path": "/profiles/:id",
           "permissions": [
             "MANAGE_USERS",
             "VIEW_ALL_DATA",
             "MODIFY_ALL_DATA"
           ],
-          "enabled": true,
-          "sortOrder": 0
-        },
-        {
-          "name": "core.components",
-          "path": "/components",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-list",
+            "params": {
+              "id": {
+                "$route": "id"
+              }
+            },
+            "ref": "core.profile-editor"
+          },
+          "title": "Profile"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Every component a page or record action can use, with its props, events and test ids",
+          "enabled": true,
+          "icon": "blocks",
+          "name": "core.components",
+          "path": "/components",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 40,
+          "target": {
+            "kind": "component",
             "params": {
               "collection": "components",
-              "routes": {
-                "list": "core.components",
-                "detail": "core.components.detail"
-              },
               "columns": [
                 "displayName",
                 "key",
@@ -10925,54 +11326,58 @@
               ],
               "filters": [
                 {
-                  "field": "category",
                   "control": "text",
-                  "op": "eq",
-                  "label": "Category"
+                  "field": "category",
+                  "label": "Category",
+                  "op": "eq"
                 }
               ],
+              "routes": {
+                "detail": "core.components.detail",
+                "list": "core.components"
+              },
               "slots": true
-            }
+            },
+            "ref": "kn.record-list"
           },
-          "title": "Components",
-          "description": "Every component a page or record action can use, with its props, events and test ids",
-          "icon": "blocks",
+          "title": "Components"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.components.detail",
+          "path": "/components/:id",
           "permissions": [
             "VIEW_SETUP"
           ],
-          "setupCategory": "userInterface",
-          "enabled": true,
-          "sortOrder": 40
-        },
-        {
-          "name": "core.components.detail",
-          "path": "/components/:id",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "core.component-detail",
             "params": {
               "id": {
                 "$route": "id"
               }
-            }
+            },
+            "ref": "core.component-detail"
           },
-          "title": "Component",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Component"
         },
         {
-          "name": "core.slot-assignments",
-          "path": "/slot-assignments",
           "area": "setup",
           "chrome": "setup",
+          "description": "Which view or component renders in each slot, per collection and profile.",
+          "enabled": true,
+          "icon": "blocks",
+          "name": "core.slot-assignments",
+          "path": "/slot-assignments",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 41,
           "target": {
             "kind": "component",
-            "ref": "kn.record-list",
             "params": {
               "collection": "ui-slot-assignments",
               "columns": [
@@ -10986,51 +11391,47 @@
               ],
               "filters": [
                 {
-                  "field": "collection",
-                  "op": "eq",
                   "control": "text",
-                  "label": "Collection"
+                  "field": "collection",
+                  "label": "Collection",
+                  "op": "eq"
                 },
                 {
-                  "field": "slot",
-                  "op": "eq",
                   "control": "text",
-                  "label": "Slot"
+                  "field": "slot",
+                  "label": "Slot",
+                  "op": "eq"
                 }
               ],
               "routes": {
-                "list": "core.slot-assignments",
                 "detail": "core.resources.record",
-                "new": "core.resources.record-new",
-                "edit": "core.resources.record-edit"
+                "edit": "core.resources.record-edit",
+                "list": "core.slot-assignments",
+                "new": "core.resources.record-new"
               },
               "slots": true
-            }
+            },
+            "ref": "kn.record-list"
           },
-          "title": "Slot assignments",
-          "description": "Which view or component renders in each slot, per collection and profile.",
-          "icon": "blocks",
-          "permissions": [
-            "CUSTOMIZE_APPLICATION"
-          ],
-          "setupCategory": "userInterface",
-          "enabled": true,
-          "sortOrder": 41
+          "title": "Slot assignments"
         },
         {
-          "name": "core.security-audit",
-          "path": "/security-audit",
           "area": "setup",
           "chrome": "setup",
+          "description": "Who did what, when and from where",
+          "enabled": true,
+          "icon": "shield",
+          "name": "core.security-audit",
+          "path": "/security-audit",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 50,
           "target": {
             "kind": "component",
-            "ref": "kn.record-list",
             "params": {
               "collection": "audit-events",
-              "routes": {
-                "list": "core.security-audit",
-                "detail": "core.security-audit.event"
-              },
               "columns": [
                 "occurredAt",
                 "eventType",
@@ -11039,108 +11440,101 @@
                 "targetName",
                 "clientIp"
               ],
+              "defaultSort": "-occurredAt",
               "filters": [
                 {
+                  "control": "select",
                   "field": "category",
-                  "control": "select",
-                  "op": "eq",
                   "label": "Category",
+                  "op": "eq",
                   "options": [
                     {
-                      "value": "sign-in",
-                      "label": "sign-in"
+                      "label": "sign-in",
+                      "value": "sign-in"
                     },
                     {
-                      "value": "session",
-                      "label": "session"
+                      "label": "session",
+                      "value": "session"
                     },
                     {
-                      "value": "credential",
-                      "label": "credential"
+                      "label": "credential",
+                      "value": "credential"
                     },
                     {
-                      "value": "api-token",
-                      "label": "api-token"
+                      "label": "api-token",
+                      "value": "api-token"
                     },
                     {
-                      "value": "user",
-                      "label": "user"
+                      "label": "user",
+                      "value": "user"
                     },
                     {
-                      "value": "access",
-                      "label": "access"
+                      "label": "access",
+                      "value": "access"
                     },
                     {
-                      "value": "platform",
-                      "label": "platform"
+                      "label": "platform",
+                      "value": "platform"
                     }
                   ]
                 },
                 {
-                  "field": "severity",
                   "control": "select",
-                  "op": "eq",
+                  "field": "severity",
                   "label": "Severity",
+                  "op": "eq",
                   "options": [
                     {
-                      "value": "info",
-                      "label": "info"
+                      "label": "info",
+                      "value": "info"
                     },
                     {
-                      "value": "warning",
-                      "label": "warning"
+                      "label": "warning",
+                      "value": "warning"
                     }
                   ]
                 },
                 {
-                  "field": "eventType",
                   "control": "text",
-                  "op": "eq",
-                  "label": "Event"
+                  "field": "eventType",
+                  "label": "Event",
+                  "op": "eq"
                 },
                 {
-                  "field": "user",
                   "control": "text",
-                  "op": "eq",
-                  "label": "User"
+                  "field": "user",
+                  "label": "User",
+                  "op": "eq"
                 }
               ],
-              "defaultSort": "-occurredAt",
-              "title": "Security audit log",
-              "slots": true
-            }
+              "routes": {
+                "detail": "core.security-audit.event",
+                "list": "core.security-audit"
+              },
+              "slots": true,
+              "title": "Security audit log"
+            },
+            "ref": "kn.record-list"
           },
-          "title": "Security audit log",
-          "description": "Who did what, when and from where",
+          "title": "Security audit log"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Every sign-in and failed attempt",
+          "enabled": true,
           "icon": "shield",
+          "name": "core.login-history",
+          "path": "/login-history",
           "permissions": [
             "MANAGE_USERS"
           ],
           "setupCategory": "administration",
-          "enabled": true,
-          "sortOrder": 50
-        },
-        {
-          "name": "core.login-history",
-          "path": "/login-history",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 60,
           "target": {
             "kind": "component",
-            "ref": "kn.record-list",
             "params": {
               "collection": "audit-events",
-              "routes": {
-                "list": "core.login-history",
-                "detail": "core.security-audit.event"
-              },
-              "fixedFilters": [
-                {
-                  "field": "category",
-                  "op": "eq",
-                  "value": "sign-in"
-                }
-              ],
               "columns": [
                 "occurredAt",
                 "eventType",
@@ -11149,173 +11543,256 @@
                 "clientIp",
                 "userAgent"
               ],
+              "defaultSort": "-occurredAt",
               "filters": [
                 {
-                  "field": "user",
                   "control": "text",
-                  "op": "eq",
-                  "label": "User"
+                  "field": "user",
+                  "label": "User",
+                  "op": "eq"
                 }
               ],
-              "defaultSort": "-occurredAt",
-              "title": "Sign-in history",
-              "slots": true
-            }
+              "fixedFilters": [
+                {
+                  "field": "category",
+                  "op": "eq",
+                  "value": "sign-in"
+                }
+              ],
+              "routes": {
+                "detail": "core.security-audit.event",
+                "list": "core.login-history"
+              },
+              "slots": true,
+              "title": "Sign-in history"
+            },
+            "ref": "kn.record-list"
           },
-          "title": "Sign-in history",
-          "description": "Every sign-in and failed attempt",
-          "icon": "shield",
+          "title": "Sign-in history"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.security-audit.event",
+          "path": "/security-audit/:id",
           "permissions": [
             "MANAGE_USERS"
           ],
-          "setupCategory": "administration",
-          "enabled": true,
-          "sortOrder": 60
-        },
-        {
-          "name": "core.security-audit.event",
-          "path": "/security-audit/:id",
-          "area": "setup",
-          "chrome": "setup",
+          "sortOrder": 0,
           "target": {
             "kind": "component",
-            "ref": "kn.record-detail",
             "params": {
               "collection": "audit-events",
               "id": {
                 "$route": "id"
               },
               "routes": {
-                "list": "core.security-audit",
-                "detail": "core.security-audit.event"
+                "detail": "core.security-audit.event",
+                "list": "core.security-audit"
               },
               "slots": true
-            }
+            },
+            "ref": "kn.record-detail"
           },
-          "title": "Audit event",
-          "permissions": [
-            "MANAGE_USERS"
-          ],
-          "enabled": true,
-          "sortOrder": 0
+          "title": "Audit event"
         },
         {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Build and edit views, admin screens included",
+          "enabled": true,
+          "icon": "layout-grid",
           "name": "core.views",
           "path": "/views",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 10,
           "target": {
             "kind": "view",
             "ref": "core.views"
           },
-          "title": "Views",
-          "description": "Build and edit views, admin screens included",
-          "icon": "layout-grid",
-          "setupCategory": "userInterface",
-          "sortOrder": 10,
+          "title": "Views"
+        },
+        {
           "area": "setup",
           "chrome": "setup",
+          "enabled": true,
+          "name": "core.views.new",
+          "path": "/views/new",
           "permissions": [
             "CUSTOMIZE_APPLICATION"
           ],
-          "enabled": true
-        },
-        {
-          "name": "core.views.new",
-          "path": "/views/new",
+          "sortOrder": 0,
           "target": {
             "kind": "view",
             "ref": "core.views.new"
           },
-          "title": "New view",
-          "sortOrder": 0,
+          "title": "New view"
+        },
+        {
           "area": "setup",
           "chrome": "setup",
+          "enabled": true,
+          "name": "core.views.edit",
+          "path": "/views/:name/edit",
           "permissions": [
             "CUSTOMIZE_APPLICATION"
           ],
-          "enabled": true
-        },
-        {
-          "name": "core.views.edit",
-          "path": "/views/:name/edit",
+          "sortOrder": 0,
           "target": {
             "kind": "view",
             "ref": "core.views.edit"
           },
-          "title": "View builder",
-          "sortOrder": 0,
-          "area": "setup",
-          "chrome": "setup",
-          "permissions": [
-            "CUSTOMIZE_APPLICATION"
-          ],
-          "enabled": true
+          "title": "View builder"
         },
         {
-          "name": "core.routes",
-          "path": "/routes",
-          "target": {
-            "kind": "view",
-            "ref": "core.routes"
-          },
-          "title": "Routes & Navigation",
-          "sortOrder": 20,
           "area": "setup",
           "chrome": "setup",
-          "permissions": [
-            "CUSTOMIZE_APPLICATION"
-          ],
           "enabled": true,
-          "description": "Add, change and disable routes, and edit the menus",
-          "icon": "route",
-          "setupCategory": "userInterface"
-        },
-        {
-          "name": "core.routes.new",
-          "path": "/routes/new",
+          "name": "core.config",
+          "path": "/config/:collection",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
           "target": {
             "kind": "view",
-            "ref": "core.routes.new"
+            "ref": "core.config-editor"
           },
-          "title": "New route",
-          "sortOrder": 0,
-          "area": "setup",
-          "chrome": "setup",
-          "permissions": [
-            "CUSTOMIZE_APPLICATION"
-          ],
-          "enabled": true
+          "title": "Config"
         },
         {
-          "name": "core.routes.edit",
-          "path": "/routes/:id/edit",
-          "target": {
-            "kind": "view",
-            "ref": "core.routes.edit"
-          },
-          "title": "Edit route",
-          "sortOrder": 0,
           "area": "setup",
           "chrome": "setup",
+          "enabled": true,
+          "name": "core.config.new",
+          "path": "/config/:collection/new",
           "permissions": [
-            "CUSTOMIZE_APPLICATION"
+            "VIEW_SETUP"
           ],
-          "enabled": true
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "mode": "new"
+            },
+            "ref": "core.config-editor"
+          },
+          "title": "New config item"
         },
         {
-          "name": "core.menus.edit",
-          "path": "/menus/:id/edit",
-          "target": {
-            "kind": "view",
-            "ref": "core.menus.edit"
-          },
-          "title": "Edit menu",
-          "sortOrder": 0,
           "area": "setup",
           "chrome": "setup",
+          "enabled": true,
+          "name": "core.config.record",
+          "path": "/config/:collection/:id",
           "permissions": [
-            "CUSTOMIZE_APPLICATION"
+            "VIEW_SETUP"
           ],
-          "enabled": true
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.config-editor"
+          },
+          "title": "Config item"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Config types, and what each item depends on",
+          "enabled": true,
+          "icon": "book",
+          "name": "core.config-dictionary",
+          "path": "/config-dictionary",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 30,
+          "target": {
+            "kind": "view",
+            "ref": "core.config-dictionary"
+          },
+          "title": "Data dictionary"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Every change to the configuration",
+          "enabled": true,
+          "icon": "history",
+          "name": "core.setup-audit",
+          "path": "/setup-audit",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 40,
+          "target": {
+            "kind": "view",
+            "ref": "core.setup-audit"
+          },
+          "title": "Setup audit trail"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Settings in effect and this workspace's values",
+          "enabled": true,
+          "icon": "sliders",
+          "name": "core.settings",
+          "path": "/settings",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 50,
+          "target": {
+            "kind": "view",
+            "ref": "core.settings"
+          },
+          "title": "Settings"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Usage against each limit",
+          "enabled": true,
+          "icon": "gauge",
+          "name": "core.quotas",
+          "path": "/quotas",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 60,
+          "target": {
+            "kind": "view",
+            "ref": "core.quotas"
+          },
+          "title": "Quotas"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Every tenant of the platform",
+          "enabled": true,
+          "icon": "building",
+          "name": "core.tenants",
+          "path": "/tenants",
+          "permissions": [
+            "MANAGE_TENANTS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 70,
+          "target": {
+            "kind": "view",
+            "ref": "core.tenants"
+          },
+          "title": "Tenants"
         }
       ]
     },
@@ -11603,6 +12080,139 @@
       ]
     },
     {
+      "description": "A saved query of one collection (spec p2/28): columns, filters, sort, page size, grouping and a mode. A row without an owner is a shared view, authored with MANAGE_LISTVIEWS; a row with one is that user's saved view, reached only through /api/me/list-views. A shared view is read by everyone who may read its collection.",
+      "displayField": "displayName",
+      "displayName": "List views",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The collection the view lists. Immutable; deleting the collection deletes its views.",
+          "name": "collectionId",
+          "reference": {
+            "collection": "collections",
+            "relationshipName": "List Views"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "Unique in the collection, per owner; what a page's `view` prop names.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "The view selector's label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "default": false,
+          "description": "The view a clean URL opens: at most one per collection and owner. A personal default wins over the shared one.",
+          "name": "isDefault",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "1 to 50 unique field names, in order (kn-protocol list-view-columns.v1).",
+          "name": "columns",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-columns.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "default": [],
+          "description": "Conditions of the list grammar, all ANDed, at most 20 (kn-protocol list-view-filters.v1). A value is config text: never a place for a secret.",
+          "name": "filters",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-filters.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "default": [],
+          "description": "Sort levels, first level first, at most 5 (kn-protocol list-view-sort.v1).",
+          "name": "sort",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-sort.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "Rows per page: 1 to the largest ui.list.page-sizes value. Null uses query.page-size.default.",
+          "name": "pageSize",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "One sortable field the rows group by.",
+          "name": "groupBy",
+          "reference": {
+            "collection": "fields",
+            "within": {
+              "attribute": "collectionId"
+            }
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "default": "table",
+          "description": "The renderer a user starts in. A user's switch is their own ui.list.mode-choices value.",
+          "enum": [
+            "table",
+            "kanban",
+            "calendar",
+            "gallery"
+          ],
+          "name": "mode",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.",
+          "name": "modeConfig",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "The user of a personal view; null on a shared view. The server sets it.",
+          "name": "ownerId",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "immutableFields": [
+        "collectionId"
+      ],
+      "name": "list-views",
+      "naturalKey": [
+        "collectionId",
+        "name"
+      ],
+      "naturalKeySeparator": ":",
+      "personalField": "ownerId",
+      "readThrough": "collectionId",
+      "table": "list_view",
+      "writePermission": [
+        "MANAGE_LISTVIEWS",
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
       "description": "A tenant's colors, logo and density per mode (spec p2/23). The caller's effective ui.theme.active names the row the manifest serves; members get a theme only through the manifest.",
       "displayField": "displayName",
       "displayName": "UI themes",
@@ -11695,7 +12305,6 @@
       "description": "Which view or component renders in a slot, per collection and profile (spec p2/34): a record page, a form, a tab, the rail, actions, the list toolbar, a form section, a shell header item or overlay. Members get only the rows that apply to them, through the manifest; this collection is the authors' surface.",
       "displayField": "name",
       "displayName": "UI slot assignments",
-      "fieldGrants": false,
       "fields": [
         {
           "description": "The natural key. A tenant's own rows start `tenant.`. Immutable.",
@@ -11799,6 +12408,432 @@
         "VIEW_SETUP"
       ],
       "table": "ui_slot_assignment",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "collection": "ui-views",
+      "records": [
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "views",
+                "kind": "component",
+                "props": {
+                  "collection": "ui-views",
+                  "columns": [
+                    "displayName",
+                    "name",
+                    "published",
+                    "active",
+                    "updatedAt"
+                  ],
+                  "routes": {
+                    "detail": "core.views.edit",
+                    "edit": "core.views.edit",
+                    "list": "core.views",
+                    "new": "core.views.new"
+                  },
+                  "rowActions": [
+                    "edit",
+                    "delete"
+                  ],
+                  "rowParams": {
+                    "name": "name"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The list of views; opens the builder.",
+          "displayName": "Views",
+          "name": "core.views",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "new",
+                "kind": "component",
+                "props": {
+                  "editRoute": "core.views.edit"
+                },
+                "slots": {},
+                "type": "kn.view-new"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Asks a name and creates an unpublished view.",
+          "displayName": "New view",
+          "name": "core.views.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "builder",
+                "kind": "component",
+                "props": {
+                  "openRoute": "core.app.views",
+                  "view": {
+                    "$route": "name"
+                  }
+                },
+                "slots": {
+                  "children": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "palette",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.builder-palette"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "canvas",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.builder-canvas"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "inspector",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.builder-inspector"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "diagnostics",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.builder-diagnostics"
+                    }
+                  ]
+                },
+                "type": "kn.view-builder"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The builder's blocks. An admin may rearrange them.",
+          "displayName": "View builder",
+          "name": "core.views.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": {
+                    "$route": "collection"
+                  },
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.config",
+                  "mode": {
+                    "$route": "mode"
+                  },
+                  "newRoute": "core.config.new",
+                  "recordRoute": "core.config.record"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One config type's items, form and history. Every config route shows it.",
+          "displayName": "Config editor",
+          "name": "core.config-editor",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "audit",
+                "kind": "component",
+                "props": {
+                  "pageSize": 25
+                },
+                "slots": {},
+                "type": "kn.config-audit"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every change to the configuration, newest first.",
+          "displayName": "Setup audit trail",
+          "name": "core.setup-audit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "dictionary",
+                "kind": "component",
+                "props": {
+                  "editorRoute": "core.config"
+                },
+                "slots": {},
+                "type": "kn.config-dictionary"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Config types and their dependencies.",
+          "displayName": "Data dictionary",
+          "name": "core.config-dictionary",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "settings",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.settings"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Settings in effect here and this workspace's own values.",
+          "displayName": "Settings",
+          "name": "core.settings",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "quotas",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.quotas"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Usage against each limit.",
+          "displayName": "Quotas",
+          "name": "core.quotas",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tenants",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.tenants"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every tenant of the platform.",
+          "displayName": "Tenants",
+          "name": "core.tenants",
+          "published": true
+        }
+      ]
+    },
+    {
+      "description": "Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
+      "displayField": "name",
+      "displayName": "Validation rules",
+      "fields": [
+        {
+          "description": "The user collection the rule belongs to. Immutable.",
+          "name": "collectionId",
+          "reference": {
+            "collection": "collections",
+            "inverseName": "validationRules",
+            "relationshipName": "Validation Rules"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "Unique in the collection.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive rule is skipped everywhere.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "A boolean formula that is true when the record is invalid.",
+          "name": "errorConditionFormula",
+          "required": true,
+          "type": "TEXT",
+          "widget": "formula.boolean"
+        },
+        {
+          "description": "Served as written, with no interpolation.",
+          "name": "errorMessage",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "The active, served field the failure points at. Blank points at the record.",
+          "name": "errorField",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "default": "CREATE_AND_UPDATE",
+          "description": "Which writes run the rule.",
+          "enum": [
+            "CREATE",
+            "UPDATE",
+            "CREATE_AND_UPDATE"
+          ],
+          "name": "evaluateOn",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "default": "ERROR",
+          "description": "ERROR refuses the write. WARNING reports the rule and stores the record.",
+          "enum": [
+            "ERROR",
+            "WARNING"
+          ],
+          "name": "severity",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "default": false,
+          "description": "The rule reaches forms through the collection definition.",
+          "name": "enforceOnClient",
+          "required": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "collectionId"
+      ],
+      "name": "validation-rules",
+      "naturalKey": [
+        "collectionId",
+        "name"
+      ],
+      "naturalKeySeparator": ":",
+      "readPermission": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "table": "validation_rule",
       "writePermission": [
         "CUSTOMIZE_APPLICATION"
       ]
@@ -12503,6 +13538,74 @@
         },
         {
           "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": [
+            10,
+            25,
+            50,
+            100
+          ],
+          "description": "The page sizes a list's pager offers, ascending (spec p2/28). A list view's pageSize may be 1 to the largest one.",
+          "exposure": "client",
+          "key": "ui.list.page-sizes",
+          "label": "List page sizes",
+          "schema": {
+            "items": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 50,
+          "description": "The personal list views one user may save for one collection (spec p2/28).",
+          "exposure": "admin",
+          "key": "ui.list-views.max-personal-per-collection",
+          "label": "Saved views per collection",
+          "schema": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "user"
+          ],
+          "category": "ui",
+          "default": {},
+          "description": "The mode a user switched each list view to (spec p2/28): a view id to table, kanban, calendar or gallery. It wins over the view's own mode on that user's next visit; the view does not change. Its size is bounded by settings.value-max-bytes.",
+          "exposure": "client",
+          "key": "ui.list.mode-choices",
+          "label": "List modes",
+          "schema": {
+            "additionalProperties": {
+              "enum": [
+                "table",
+                "kanban",
+                "calendar",
+                "gallery"
+              ]
+            },
+            "type": "object"
+          },
+          "userEditable": true
+        },
+        {
+          "allowedScopes": [
             "tenant",
             "profile"
           ],
@@ -12680,6 +13783,22 @@
             "minLength": 1,
             "type": "string",
             "x-kn-check": "time-zone"
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "metadata",
+          "default": 100,
+          "description": "How many validation rules one collection can hold. Every write runs every active rule of its collection.",
+          "exposure": "admin",
+          "key": "metadata.validation-rules.max-per-collection",
+          "label": "Validation rules per collection",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         {
@@ -13147,7 +14266,6 @@
           "default": 10,
           "description": "The most live (not revoked, not expired) personal access tokens one user may hold; a mint over it answers 409 TOO_MANY_TOKENS (spec p2/01).",
           "exposure": "client",
-          "guard": true,
           "key": "pat.max-live-per-user",
           "label": "Personal access tokens per user",
           "schema": {
@@ -13166,7 +14284,6 @@
           "default": 365,
           "description": "The longest a personal access token may live, in days: a mint's expiresAt is at most this many days from now (spec p2/01).",
           "exposure": "client",
-          "guard": true,
           "key": "pat.max-lifetime-days",
           "label": "Personal access token lifetime",
           "schema": {
@@ -13186,7 +14303,6 @@
           "default": true,
           "description": "Whether users may mint their own personal access tokens. Off, only an admin with MANAGE_USERS mints them; listing and revoking always work (spec p2/01 D5).",
           "exposure": "client",
-          "guard": true,
           "key": "pat.self-service-enabled",
           "label": "Self-service personal access tokens",
           "schema": {
@@ -13227,61 +14343,6 @@
               "integer",
               "null"
             ]
-          }
-        },
-        {
-          "allowedScopes": [
-            "tenant"
-          ],
-          "category": "quota",
-          "default": null,
-          "description": "Anonymous API calls per UTC day, counted by the edge apart from quota.api-calls-per-day. Empty (null) keeps guests out: it is never no limit.",
-          "exposure": "admin",
-          "key": "quota.guest-api-calls-per-day",
-          "label": "Guest API calls per day",
-          "protected": true,
-          "schema": {
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        {
-          "allowedScopes": [
-            "tenant"
-          ],
-          "category": "quota",
-          "default": null,
-          "description": "Anonymous create attempts per UTC day, counted by the edge; a failed attempt spends it. Empty (null) keeps guests out: it is never no limit.",
-          "exposure": "admin",
-          "key": "quota.guest-records-per-day",
-          "label": "Guest records per day",
-          "protected": true,
-          "schema": {
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        {
-          "allowedScopes": [
-            "tenant"
-          ],
-          "category": "quota",
-          "default": 4,
-          "description": "How many anonymous requests of one tenant one process serves at once, counted in the edge and again in core.",
-          "exposure": "admin",
-          "key": "quota.guest-max-concurrent",
-          "label": "Guest requests in flight",
-          "protected": true,
-          "schema": {
-            "maximum": 1024,
-            "minimum": 1,
-            "type": "integer"
           }
         },
         {
@@ -13431,6 +14492,61 @@
               "integer",
               "null"
             ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "quota",
+          "default": null,
+          "description": "Anonymous API calls per UTC day, counted by the edge apart from quota.api-calls-per-day. Empty (null) keeps guests out: it is never no limit.",
+          "exposure": "admin",
+          "key": "quota.guest-api-calls-per-day",
+          "label": "Guest API calls per day",
+          "protected": true,
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "quota",
+          "default": null,
+          "description": "Anonymous create attempts per UTC day, counted by the edge; a failed attempt spends it. Empty (null) keeps guests out: it is never no limit.",
+          "exposure": "admin",
+          "key": "quota.guest-records-per-day",
+          "label": "Guest records per day",
+          "protected": true,
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 4,
+          "description": "How many anonymous requests of one tenant one process serves at once, counted in the edge and again in core.",
+          "exposure": "admin",
+          "key": "quota.guest-max-concurrent",
+          "label": "Guest requests in flight",
+          "protected": true,
+          "schema": {
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         {
@@ -14148,212 +15264,6 @@
             "type": "integer"
           },
           "writePermission": "CUSTOMIZE_APPLICATION"
-        },
-        {
-          "key": "ui.manifest.recheck-seconds",
-          "label": "Manifest recheck interval",
-          "description": "How often, in seconds, an open shell re-reads its manifest while the socket is down or the setup host is mounted (spec p2/33 R27).",
-          "category": "ui",
-          "schema": {
-            "type": "integer",
-            "minimum": 5,
-            "maximum": 3600
-          },
-          "default": 60,
-          "allowedScopes": [
-            "platform",
-            "tier",
-            "tenant"
-          ],
-          "exposure": "client"
-        },
-        {
-          "key": "quota.ui-routes",
-          "label": "UI routes",
-          "description": "Route rows the tenant keeps, seeded rows included (spec p2/33 R22): the manifest is not paged. Empty (null) is no limit.",
-          "category": "quota",
-          "schema": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "default": 500,
-          "allowedScopes": [
-            "platform",
-            "tier",
-            "tenant"
-          ],
-          "exposure": "admin",
-          "protected": true,
-          "quota": {
-            "counter": "count",
-            "collection": "ui-routes"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "config",
-          "default": 33554432,
-          "description": "P2/31 body cap of plan, apply and approval requests; over it answers 413.",
-          "exposure": "platform",
-          "key": "config.apply.max-request-bytes",
-          "label": "Apply request bytes",
-          "schema": {
-            "maximum": 268435456,
-            "minimum": 1024,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "config",
-          "default": 10000,
-          "description": "P2/31 wait for the apply's guards, apart from its deadline; past it answers 503 SCHEMA_BUSY.",
-          "exposure": "platform",
-          "key": "config.apply.lock-timeout-ms",
-          "label": "Apply lock budget",
-          "schema": {
-            "maximum": 600000,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "config",
-          "default": 120,
-          "description": "P2/31 deadline of a plan or an apply.",
-          "exposure": "platform",
-          "key": "config.apply.deadline-seconds",
-          "label": "Apply deadline",
-          "schema": {
-            "maximum": 3600,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "config",
-          "default": 30,
-          "description": "P2/31 deadline of an apply that holds the platform-wide administrator lock.",
-          "exposure": "platform",
-          "key": "config.apply.admin-deadline-seconds",
-          "label": "Apply deadline on the administrator lock",
-          "schema": {
-            "maximum": 600,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "config",
-          "default": 2000,
-          "description": "P2/31 wait for DDL that touches a shared public table; past it the apply rolls back with 503 SCHEMA_BUSY.",
-          "exposure": "platform",
-          "key": "config.apply.public-ddl-lock-timeout-ms",
-          "label": "Apply public DDL lock timeout",
-          "schema": {
-            "maximum": 60000,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "config",
-          "default": 40000,
-          "description": "P2/31 file count of a tree; over it answers 422 APPLY_LIMIT_EXCEEDED.",
-          "exposure": "platform",
-          "key": "config.apply.max-files",
-          "label": "Apply max files",
-          "schema": {
-            "maximum": 1000000,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "config",
-          "default": 10000,
-          "description": "P2/31 step count of a plan; over it answers 422 APPLY_LIMIT_EXCEEDED.",
-          "exposure": "platform",
-          "key": "config.apply.max-steps",
-          "label": "Apply max steps",
-          "schema": {
-            "maximum": 1000000,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "platform"
-          ],
-          "category": "config",
-          "default": 3600,
-          "description": "P2/31 how long a person's approval of one plan digest lasts.",
-          "exposure": "platform",
-          "key": "config.apply.approval-ttl-seconds",
-          "label": "Approval lifetime",
-          "schema": {
-            "maximum": 604800,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        {
-          "allowedScopes": [
-            "tenant"
-          ],
-          "category": "config",
-          "default": false,
-          "description": "P2/31 R32: whether a personal access token may run a destructive config change. A step on a guard setting still needs a session or an approval.",
-          "exposure": "admin",
-          "guard": true,
-          "key": "config.apply.destructive-by-pat",
-          "label": "Destructive apply by PAT",
-          "schema": {
-            "type": "boolean"
-          }
-        },
-        {
-          "allowedScopes": [
-            "tenant"
-          ],
-          "category": "config",
-          "default": "off",
-          "description": "P2/37: off, warn or block direct configuration writes.",
-          "exposure": "client",
-          "guard": true,
-          "key": "config.managed-by-git",
-          "label": "Configuration managed by git",
-          "schema": {
-            "enum": [
-              "off",
-              "warn",
-              "block"
-            ],
-            "type": "string"
-          }
         }
       ],
       "resource": "setting-definitions"

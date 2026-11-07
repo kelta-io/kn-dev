@@ -23,6 +23,14 @@ info:
     response. A row of another user answers `404` `NOT_FOUND`. Shared rows stay on the generic
     `/api/ui-menus`, which never serves or accepts a personal row. Any signed-in caller may use
     these routes: they need no other permission.
+
+    List views (kn-dev spec p2/28): `/api/me/list-views` reads and writes the caller's own saved
+    views, the same personal-row rules; its list takes `filter[collectionId][eq]` and no other
+    parameter. Shared views stay on the generic `/api/list-views`, which serves only views of
+    collections the caller may read (`readThrough`). A user's views per collection stop at
+    `ui.list-views.max-personal-per-collection` (`400`, pointer `/data/attributes/_record`); a
+    second default for one collection and owner is `409` `DEFAULT_VIEW_EXISTS` with
+    `meta.existing`.
 servers:
   - url: /{tenantSlug}
     variables:
@@ -162,6 +170,114 @@ paths:
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/me/list-views:
+    get:
+      operationId: listOwnListViews
+      x-kn-caller: member
+      summary: The caller's saved list views, of one collection with `filter[collectionId][eq]`.
+      parameters:
+        - name: filter[collectionId][eq]
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The list.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: createOwnListView
+      x-kn-caller: member
+      summary: Saves a list view for the caller. Past the limit per collection answers `400`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/PersonalListViewWrite' }
+      responses:
+        '201':
+          description: The new row, with `Location` its `links.self`.
+          headers:
+            Location:
+              schema: { type: string }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/me/list-views/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getOwnListView
+      x-kn-caller: member
+      summary: One of the caller's saved list views.
+      responses:
+        '200':
+          description: The row.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    patch:
+      operationId: updateOwnListView
+      x-kn-caller: member
+      summary: Updates one of the caller's list views. A stale `If-Match` answers `409` `STALE_WRITE`.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/PersonalListViewWrite' }
+      responses:
+        '200':
+          description: The updated row.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+    delete:
+      operationId: deleteOwnListView
+      x-kn-caller: member
+      summary: Deletes one of the caller's list views.
+      responses:
+        '204':
+          description: Deleted.
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
 components:
   schemas:
     PersonalMenuWrite:
@@ -176,6 +292,31 @@ components:
             type: { const: ui-menus }
             id: { type: string, format: uuid }
             attributes: { $ref: '../../schemas/ui/generated/ui-menus-attributes.v1.schema.json' }
+    PersonalListViewWrite:
+      description: A write of a saved list view. `ownerId` is refused; `collectionId` is a to-one relationship to `collections`, immutable after create.
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: list-views }
+            id: { type: string, format: uuid }
+            attributes: { $ref: '../../schemas/ui/generated/list-views-attributes.v1.schema.json' }
+            relationships:
+              type: object
+              properties:
+                collectionId:
+                  type: object
+                  required: [data]
+                  properties:
+                    data:
+                      type: object
+                      required: [type, id]
+                      properties:
+                        type: { const: collections }
+                        id: { type: string, format: uuid }
   securitySchemes:
     bearer:
       type: http
