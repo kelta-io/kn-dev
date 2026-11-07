@@ -8423,6 +8423,16 @@
           "description": "Login only, no data access until explicitly granted via Permission Sets",
           "isSystem": true,
           "name": "Minimum Access"
+        },
+        {
+          "description": "An external member: API access and no collection until one is granted",
+          "isSystem": true,
+          "name": "Portal User"
+        },
+        {
+          "description": "Anonymous callers: read and create on the data collections granted here, nothing else",
+          "isSystem": true,
+          "name": "Guest"
         }
       ]
     },
@@ -8594,6 +8604,14 @@
         {
           "permissionName": "VIEW_SETUP",
           "profileId": "Solution Manager"
+        },
+        {
+          "permissionName": "API_ACCESS",
+          "profileId": "Portal User"
+        },
+        {
+          "permissionName": "API_ACCESS",
+          "profileId": "Guest"
         }
       ]
     },
@@ -11656,6 +11674,67 @@
               "integer",
               "null"
             ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": null,
+          "description": "Anonymous API calls per UTC day, counted by the edge apart from quota.api-calls-per-day. Empty (null) keeps guests out: it is never no limit.",
+          "exposure": "admin",
+          "key": "quota.guest-api-calls-per-day",
+          "label": "Guest API calls per day",
+          "protected": true,
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": null,
+          "description": "Anonymous create attempts per UTC day, counted by the edge; a failed attempt spends it. Empty (null) keeps guests out: it is never no limit.",
+          "exposure": "admin",
+          "key": "quota.guest-records-per-day",
+          "label": "Guest records per day",
+          "protected": true,
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 4,
+          "description": "How many anonymous requests of one tenant one process serves at once, counted in the edge and again in core.",
+          "exposure": "admin",
+          "key": "quota.guest-max-concurrent",
+          "label": "Guest requests in flight",
+          "protected": true,
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         {

@@ -13,6 +13,18 @@
 # spec p2/40 C15) and `header`. No error carries database internals (`meta.sqlState`, SQL text,
 # constraint names).
 codes:
+  - code: RATE_LIMIT_EXCEEDED
+    status: 429
+    title: Too Many Requests
+    detail: Too many requests
+    since: p2/25
+    description: "(kn-dev spec p2/25) The edge refuses an anonymous caller past `quota.guest-max-concurrent`, or past a daily guest budget once spec p2/18's ledger counts them, with `Retry-After`. Members are not affected."
+  - code: RATE_LIMIT_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: The service is unavailable
+    since: p2/25
+    description: "(kn-dev spec p2/25) The edge cannot decide a guest budget: the setting is unknown or outside its bounds, or it is finite and no ledger answers. It fails closed, with `Retry-After`."
   - code: OWNER_MISMATCH
     status: 400
     title: Bad Request
