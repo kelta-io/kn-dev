@@ -210,7 +210,9 @@ jobs:
   `PGBOUNCER_URL` (host and port) and `SQLX_OFFLINE=true`. `kn_db::testing` gives each test
   database the rest of the role contract (spec p1/02 §6). The containers end after 2 h even if
   the job dies. Locally, `eval "$(scripts/test-db.sh up)"` runs the same step on your Docker;
-  `scripts/test-db.sh down` removes it.
+  `scripts/test-db.sh down` removes it. Each checkout or worktree you run it from has its own
+  cluster, and `up` replaces only that one; two sessions in one checkout each set their own
+  `KN_TEST_DB_KEY`.
 - **`nats: true`** starts NATS 2.11 with JetStream on the node's Docker for the Tests step and
   exports `NATS_URL` (`nats://host:port`, no credentials). The container ends after 2 h even if
   the job dies.
