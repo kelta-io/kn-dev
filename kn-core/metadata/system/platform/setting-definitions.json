@@ -1424,7 +1424,7 @@
     {
       "key": "quota.api-calls-per-day",
       "label": "API calls per day",
-      "description": "API calls per UTC day, counted by the edge. Empty (null) is no limit.",
+      "description": "A rate envelope: a value of D allows D / 86400 calls a second with a burst of about D x edge.rate-limit.burst-seconds / 86400, so D = 100000 is about 1.16 a second and a burst of 12, which a page's startup fan-out can exceed. It is not a strict daily cap; usage is advisory. 0 refuses every authenticated API call. Empty (null) is no limit.",
       "category": "quota",
       "schema": {
         "type": [
@@ -1433,7 +1433,7 @@
         ],
         "minimum": 0
       },
-      "default": 100000,
+      "default": null,
       "allowedScopes": [
         "platform",
         "tier",

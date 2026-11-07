@@ -1199,3 +1199,32 @@ async fn module_tenant_records_keep_provenance_and_overrides(pool: PgPoolOptions
     );
     assert_eq!(count(&tdb, &format!("SELECT count(*) FROM permission WHERE tenant_id = '{}' AND name = 'SEND_EMAIL' AND display_name = 'Send mail'", b.as_uuid())).await, 1);
 }
+
+/// Spec p2/18 → Seed change in kn-core: unlimited is the default, and no tier value hides a later
+/// platform limit.
+#[test]
+fn api_calls_seed_has_a_null_default_and_no_tier_values() {
+    let key = "quota.api-calls-per-day";
+    let definitions: Value = serde_json::from_str(include_str!(
+        "../../../../metadata/system/platform/setting-definitions.json"
+    ))
+    .unwrap();
+    let definition = definitions["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|record| record["key"] == key)
+        .unwrap();
+    assert_eq!(definition["default"], Value::Null);
+    let values: Value = serde_json::from_str(include_str!(
+        "../../../../metadata/system/platform/setting-platform-values.json"
+    ))
+    .unwrap();
+    assert!(
+        values["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|record| record["key"] != key)
+    );
+}

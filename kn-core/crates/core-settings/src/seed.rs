@@ -186,7 +186,7 @@ mod tests {
         ("quota.max-portal-users", r#"1000"#, "P T N", "admin", true),
         ("quota.max-collections", r#"200"#, "P T N", "admin", true),
         ("quota.max-fields-per-collection", r#"500"#, "P T N", "admin", true),
-        ("quota.api-calls-per-day", r#"100000"#, "P T N", "admin", true),
+        ("quota.api-calls-per-day", r#"null"#, "P T N", "admin", true),
         // Spec p2/34 R24.
         ("quota.ui-slot-assignments", r#"1000"#, "P T N", "admin", true),
         // Spec p2/25 → Budget.

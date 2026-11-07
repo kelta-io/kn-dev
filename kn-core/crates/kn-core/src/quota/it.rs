@@ -47,6 +47,76 @@ async fn emitter(db: &Db) -> Emitter {
 }
 
 impl Fixture {
+    /// A tier value of `quota.api-calls-per-day` as an install from before spec p2/18 holds it,
+    /// or a tier's value an operator wrote: its row and `SEEDED` provenance.
+    async fn seeded_tier_value(&self, tier: &str, value: Value) -> Uuid {
+        let mut tx = self.db.begin_platform("test").await.unwrap();
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO setting_platform_value (id, scope, tier_id, key, value, updated_at) \
+             SELECT $1, 'tier', t.id, $2, $3, now() FROM tier t WHERE t.code = $4",
+        )
+        .bind(id)
+        .bind(API_CALLS)
+        .bind(&value)
+        .bind(tier)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO package_platform_resource \
+             (id, package_key, resource_type, natural_key, resource_id, content_hash, package_version, state, updated_at) \
+             VALUES ($1, 'core', 'setting-platform-values', $2, $3, 'hash', '1', 'SEEDED', now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(format!("tier|{tier}|{API_CALLS}"))
+        .bind(id)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    async fn tier_value(&self, tier: &str) -> Option<Value> {
+        let mut tx = self.db.begin_platform("test").await.unwrap();
+        let value: Option<Value> = sqlx::query_scalar(
+            "SELECT v.value FROM setting_platform_value v JOIN tier t ON t.id = v.tier_id \
+             WHERE t.code = $1 AND v.key = $2",
+        )
+        .bind(tier)
+        .bind(API_CALLS)
+        .fetch_optional(tx.conn())
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        value
+    }
+
+    /// The step's row gone, as on an install that has not run it.
+    async fn forget_seed_step(&self) {
+        let mut tx = self.db.begin_platform("test").await.unwrap();
+        sqlx::query("DELETE FROM migrate_once_step WHERE name = $1")
+            .bind(crate::quota::REMOVE_API_CALL_TIER_SEEDS)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    async fn deleted_value_events(&self) -> i64 {
+        let mut tx = self.db.begin_platform("test").await.unwrap();
+        let count = sqlx::query_scalar(
+            "SELECT count(*) FROM platform_outbox WHERE convert_from(payload, 'UTF8') LIKE '%setting-platform-values%' \
+             AND convert_from(payload, 'UTF8') LIKE '%\"deleted\"%'",
+        )
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        count
+    }
+
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         let tdb = migrated(pool, connect).await;
         let db = tdb.db();
@@ -253,11 +323,24 @@ async fn record_adds_per_utc_day(pool: PgPoolOptions, connect: PgConnectOptions)
     assert_eq!(rows[1].1, 20_007);
 }
 
-/// `consume` refuses past the limit (FREE: 10000 a day) and leaves the usage as it was.
+/// `consume` refuses past the limit (a tenant value of 10000 a day: spec p2/18 seeds none) and
+/// leaves the usage as it was.
 #[sqlx::test(migrations = false)]
 async fn consume_refuses_past_the_limit(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
     let tenant = f.tenant("consume", "FREE", "ACTIVE").await;
+    let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO setting_value (id, tenant_id, scope, key, value, updated_at) \
+         VALUES ($1, $2, 'tenant', $3, '10000', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant.id().as_uuid())
+    .bind(API_CALLS)
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let meter = QuotaMeter::new(f.quotas.clone());
     let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
     assert_eq!(meter.consume(&mut tx, API_CALLS, 9_999).await.unwrap().used, 9_999);
@@ -335,4 +418,52 @@ async fn internal_report_requires_internal_auth(pool: PgPoolOptions, connect: Pg
     assert_eq!(f.report(None, entries.clone()).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(f.report(Some("wrong"), entries).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(f.usage_rows(a.id()).await, Vec::new());
+}
+
+/// Spec p2/18 → Seed change in kn-core: only rows that still hold their literal leave; a changed
+/// value is a limit the operator chose.
+#[sqlx::test(migrations = false)]
+async fn migrate_removes_only_unchanged_api_call_tier_values(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.forget_seed_step().await;
+    f.seeded_tier_value("FREE", json!(10_000)).await;
+    f.seeded_tier_value("PROFESSIONAL", json!(250_000)).await;
+    f.seeded_tier_value("UNLIMITED", Value::Null).await;
+    crate::quota::remove_api_call_tier_seeds(&f.db).await.unwrap();
+    assert_eq!(f.tier_value("FREE").await, None);
+    assert_eq!(f.tier_value("UNLIMITED").await, None);
+    assert_eq!(f.tier_value("PROFESSIONAL").await, Some(json!(250_000)));
+}
+
+/// The step runs once: the row it kept keeps `SEEDED`, and a later write of a seed literal is the
+/// operator's.
+#[sqlx::test(migrations = false)]
+async fn second_migrate_keeps_a_kept_row_set_back_to_a_seed_literal(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.forget_seed_step().await;
+    let id = f.seeded_tier_value("ENTERPRISE", json!(2_000_000)).await;
+    crate::quota::remove_api_call_tier_seeds(&f.db).await.unwrap();
+    let mut tx = f.db.begin_platform("test").await.unwrap();
+    sqlx::query("UPDATE setting_platform_value SET value = '1000000'::jsonb WHERE id = $1")
+        .bind(id)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    crate::quota::remove_api_call_tier_seeds(&f.db).await.unwrap();
+    assert_eq!(f.tier_value("ENTERPRISE").await, Some(json!(1_000_000)));
+}
+
+/// Each removal emits the resource's `ConfigChanged`, and a rerun adds nothing.
+#[sqlx::test(migrations = false)]
+async fn removal_broadcasts_and_reruns_clean(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.forget_seed_step().await;
+    f.seeded_tier_value("FREE", json!(10_000)).await;
+    f.seeded_tier_value("ENTERPRISE", json!(1_000_000)).await;
+    let before = f.deleted_value_events().await;
+    crate::quota::remove_api_call_tier_seeds(&f.db).await.unwrap();
+    assert_eq!(f.deleted_value_events().await, before + 2);
+    crate::quota::remove_api_call_tier_seeds(&f.db).await.unwrap();
+    assert_eq!(f.deleted_value_events().await, before + 2);
 }

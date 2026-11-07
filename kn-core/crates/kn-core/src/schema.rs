@@ -218,6 +218,7 @@ mod tests {
             "identity_user_security",
             "kn_export_catalog_guard",
             "message_template",
+            "migrate_once_step",
             "outbox",
             "outbox_dead",
             "outbox_partition",
@@ -358,6 +359,7 @@ mod tests {
             ("edge_route".to_owned(), routes),
             ("edge_route_policy".to_owned(), 1),
             ("edge_route_version".to_owned(), 1),
+            ("migrate_once_step".to_owned(), 1),
             (
                 "package_platform_resource".to_owned(),
                 definitions + tiers + tier_values,

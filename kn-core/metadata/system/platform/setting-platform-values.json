@@ -28,12 +28,6 @@
     },
     {
       "scope": "tier",
-      "tier": "FREE",
-      "key": "quota.api-calls-per-day",
-      "value": 10000
-    },
-    {
-      "scope": "tier",
       "tier": "PROFESSIONAL",
       "key": "quota.max-users",
       "value": 100
@@ -55,12 +49,6 @@
       "tier": "PROFESSIONAL",
       "key": "quota.max-fields-per-collection",
       "value": 500
-    },
-    {
-      "scope": "tier",
-      "tier": "PROFESSIONAL",
-      "key": "quota.api-calls-per-day",
-      "value": 100000
     },
     {
       "scope": "tier",
@@ -88,12 +76,6 @@
     },
     {
       "scope": "tier",
-      "tier": "ENTERPRISE",
-      "key": "quota.api-calls-per-day",
-      "value": 1000000
-    },
-    {
-      "scope": "tier",
       "tier": "UNLIMITED",
       "key": "quota.max-users",
       "value": null
@@ -114,12 +96,6 @@
       "scope": "tier",
       "tier": "UNLIMITED",
       "key": "quota.max-fields-per-collection",
-      "value": null
-    },
-    {
-      "scope": "tier",
-      "tier": "UNLIMITED",
-      "key": "quota.api-calls-per-day",
       "value": null
     }
   ]

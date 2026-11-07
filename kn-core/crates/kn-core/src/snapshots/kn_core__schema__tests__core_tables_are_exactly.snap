@@ -25,6 +25,7 @@ identity_tenant_security
 identity_user_security
 kn_export_catalog_guard
 message_template
+migrate_once_step
 outbox
 outbox_dead
 outbox_partition
