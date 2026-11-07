@@ -434,6 +434,23 @@ struct Inner {
     admission: Arc<RateAdmission>,
 }
 
+/// Whether `client` is in `edge.rate-limit.exempt-cidrs`. A value that cannot be read answers `503`,
+/// as every unknown budget does: it never reads as exempt or as not.
+fn is_exempt(platform: &Values, client: IpAddr) -> Result<bool, EdgeError> {
+    let view = platform.view();
+    let written = view
+        .effective(kn_rate::policy::EXEMPT_CIDRS)
+        .map_err(|_| EdgeError::RateLimitUnavailable)?;
+    let cidrs: Vec<String> =
+        serde_json::from_value(written.value.clone()).map_err(|_| EdgeError::RateLimitUnavailable)?;
+    let mut exempt = false;
+    for text in &cidrs {
+        let cidr = kn_rate::keys::Cidr::parse(text).ok_or(EdgeError::RateLimitUnavailable)?;
+        exempt |= cidr.contains(client);
+    }
+    Ok(exempt)
+}
+
 /// A path relative to its surface, as the rate policies match it.
 fn relative_path(rest: &[&str]) -> String {
     format!("/{}", rest.join("/"))
@@ -1142,7 +1159,10 @@ impl Edge {
         if let (Some(verified), Some((_, doc))) = (&verified, &tenant)
             && is_api_target(&head.target)
         {
-            match self.postauth(doc.id, verified.user, &values, &head.method, &rest).await {
+            match self
+                .postauth(doc.id, verified.user, &values, &platform, client, &head.method, &rest)
+                .await
+            {
                 Ok(granted) => allowance = granted,
                 Err(error) => return self.refuse(&answer, &error),
             }
@@ -1438,12 +1458,16 @@ impl Edge {
         self.inner.pats.claim_lookup(tenant.id, &pat::sha256_hex(token))
     }
 
-    /// The postauth bundle: both keys or neither. `None` on an unlimited tenant.
+    /// The postauth bundle: both keys or neither. `None` on an unlimited tenant, and on an exempt
+    /// address, which omits the bundle whole (spec p2/18, Admission item 5).
+    #[allow(clippy::too_many_arguments)]
     async fn postauth(
         &self,
         tenant: Uuid,
         user: Uuid,
         values: &Values,
+        platform: &Values,
+        client: IpAddr,
         method: &str,
         rest: &[&str],
     ) -> Result<Option<Allowance>, EdgeError> {
@@ -1455,7 +1479,7 @@ impl Edge {
         };
         let policy = kn_rate::TenantPolicy::read(tenant, &per_day, &share, &burst)
             .map_err(|_| EdgeError::RateLimitUnavailable)?;
-        if !policy.is_finite() {
+        if !policy.is_finite() || is_exempt(platform, client)? {
             return Ok(None);
         }
         let keys = kn_rate::tenant_keys(&policy, user);

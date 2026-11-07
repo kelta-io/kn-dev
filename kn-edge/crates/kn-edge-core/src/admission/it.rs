@@ -245,6 +245,30 @@ async fn exemption_skips_the_budget_but_never_authentication() {
 }
 
 #[tokio::test]
+async fn an_exempt_address_omits_the_postauth_bundle_whole() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(0));
+    builder
+        .layers
+        .set_platform_value(EXEMPT_CIDRS, json!(["0.0.0.0/0", "::/0"]));
+    let edge = ready(&builder).await;
+    let forwarded = plan(member(&edge, &builder).await);
+    assert!(!forwarded.response.set.contains_key("x-ratelimit-limit"));
+    assert!(builder.core.rate_admits().is_empty());
+}
+
+#[tokio::test]
+async fn an_unreadable_exemption_list_closes_a_finite_tenant() {
+    let builder = EdgeBuilder::new();
+    finite(&builder, json!(100));
+    builder
+        .layers
+        .set_platform_value(EXEMPT_CIDRS, json!(["not a network"]));
+    let edge = ready(&builder).await;
+    assert_closed(&reply(member(&edge, &builder).await));
+}
+
+#[tokio::test]
 async fn probes_internal_preflight_do_not_spend_api_budget() {
     let builder = EdgeBuilder::new();
     finite(&builder, json!(0));
