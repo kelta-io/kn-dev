@@ -34,6 +34,8 @@ test.describe('Search', forSlice('p2/32'), () => {
       if (sent.url().includes('/api/_search')) searches += 1;
     });
     await page.goto(tenantPath('/app'));
+    // The palette's button and its shortcut mount together: wait for the shell before the key.
+    await expect(page.getByRole('banner').getByRole('button', { name: 'Search pages' })).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
     await page.getByRole('combobox').pressSequentially(term, { delay: 20 });
     await expect(page.getByRole('group', { name: collection.displayName }).getByRole('option', { name: new RegExp(term) })).toBeVisible();

@@ -2948,6 +2948,7 @@
   notes: |
     `tsvector` today; spike k rejected `pg_search`. Spec p2/32 replaces the per-record document with per-field rows, so hidden fields neither match nor rank.
     planned: slice p2/32
+    p2/32 (2026-11-07): built. kn-core `core-search` (per-field `kn_data.search_document`, the `kn-core-search-indexer` work consumer, reindex jobs, retries and coverage), kn-protocol#126, kn-sdk-web#58, kn-shell#61 (palette and `/app/search`). The latency bar of spec §9.6 is not measured yet (accepted risk in the spec).
 
 - id: core.search.search-settings
   name: "Search settings and reindex"
@@ -2973,6 +2974,7 @@
     - "kn-dev:acceptance/ui/tests/admin/search-settings.spec.ts"
   notes: |
     planned: slice p2/32
+    p2/32 (2026-11-07): built. `GET /api/admin/search-indexes`, `POST /api/admin/search-reindexes` and `GET …/{id}` in kn-core `core-search`; the setup page `/setup/search` (`core.search-settings`) in kn-shell#61; 19 `search.*` settings.
 
 - id: core.ui-meta.page-layouts
   name: "Page layouts (sections, fields, related lists)"
