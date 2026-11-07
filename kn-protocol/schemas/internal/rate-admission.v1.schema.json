@@ -747,6 +747,29 @@
           "type": "boolean"
         }
       }
+    },
+    "unavailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "enum": [
+            "no-authority",
+            "recovering",
+            "context",
+            "fenced",
+            "stale",
+            "clock",
+            "window",
+            "capacity",
+            "overflow",
+            "storage"
+          ]
+        }
+      }
     }
   }
 }

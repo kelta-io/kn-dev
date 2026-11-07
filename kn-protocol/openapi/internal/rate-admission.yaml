@@ -40,6 +40,9 @@ paths:
           description: A missing or wrong internal token.
         '503':
           description: No installed authority, a recovering clock, a fenced incarnation or a full table.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/unavailable' }
   /internal/rate-admission/contexts/renew:
     post:
       operationId: renewRateAdmissionContext
@@ -63,6 +66,9 @@ paths:
           description: A missing or wrong internal token.
         '503':
           description: The context is gone, or the clock is unsafe.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/unavailable' }
   /internal/rate-admission/close-through:
     post:
       operationId: closeRateAdmissionSequences
@@ -86,6 +92,9 @@ paths:
           description: A missing or wrong internal token.
         '503':
           description: The context is gone, or the clock is unsafe.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/unavailable' }
   /internal/rate-admission:
     post:
       operationId: admitRate
@@ -115,6 +124,9 @@ paths:
           description: A missing or wrong internal token.
         '503':
           description: A stale policy revision, an obsolete context, an unsafe clock, a full table or a deadline passed; nothing is promised about a debit.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/unavailable' }
 components:
   securitySchemes:
     internalToken:

@@ -51,3 +51,12 @@ test('every budget seeds unlimited', () => {
   assert.deepEqual(seeded('edge.rate-limit.ip-path-budgets').default, [])
   assert.equal(seeded('edge.rate-limit.ip-path-budgets').schema['x-kn-check'], 'rate-limit-rules')
 })
+
+test('an unavailable reply names one closed reason', () => {
+  const unavailable = shape('unavailable')
+  for (const reason of ['no-authority', 'recovering', 'context', 'fenced', 'stale', 'clock', 'window', 'capacity', 'overflow', 'storage']) {
+    assert.equal(unavailable({ reason }), true)
+  }
+  assert.equal(unavailable({ reason: 'other' }), false)
+  assert.equal(unavailable({}), false)
+})
