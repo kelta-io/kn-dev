@@ -49,6 +49,9 @@ CATALOG = json.dumps(
 ) + "\n"
 
 
+MESSAGES = json.dumps({"shell.setup.description": "Configure this workspace.", "shell.setup.title": "Setup"}, indent=2, sort_keys=True) + "\n"
+
+
 class FakeSources:
     """Repos as `{(repo, commit): {path: text}}`, tags as `{(repo, tag): commit}`, images as
     `{(name, ref): digest}`."""
@@ -287,6 +290,31 @@ class CheckTest(unittest.TestCase):
     def test_a_catalog_on_one_side_only_fails(self) -> None:
         self.catalogs(CATALOG, None)
         self.assertProblem("kn-core v1.0.0 metadata/system/records/components.json does not")
+
+    def messages(self, shell: str | None, core: str | None) -> None:
+        for (repo, commit), text in ((("kelta-io/kn-shell", C["d"]), shell), (("kelta-io/kn-core", C["a"]), core)):
+            tree = self.sources.trees[(repo, commit)]
+            path = "mfe/setup/messages/en.json" if repo.endswith("kn-shell") else "metadata/ui-messages.en.json"
+            if text is None:
+                tree.pop(path, None)
+            else:
+                tree[path] = text
+
+    def test_one_setup_copy_in_shell_and_core_passes(self) -> None:
+        self.messages(MESSAGES, MESSAGES)
+        self.assertEqual(self.problems(), [])
+
+    def test_setup_copy_skew_fails_naming_the_keys(self) -> None:
+        self.messages(MESSAGES, MESSAGES.replace('"Setup"', '"Admin"'))
+        self.assertProblem("kn-shell v4.0.0 mfe/setup/messages/en.json differs from kn-core v1.0.0 metadata/ui-messages.en.json: shell.setup.title;")
+
+    def test_setup_copy_byte_skew_fails(self) -> None:
+        self.messages(MESSAGES, MESSAGES.rstrip("\n"))
+        self.assertProblem("no key (the bytes differ)")
+
+    def test_a_setup_copy_on_one_side_only_fails(self) -> None:
+        self.messages(None, MESSAGES)
+        self.assertProblem("kn-shell v4.0.0 mfe/setup/messages/en.json does not")
 
     def test_infrastructure_drift_fails(self) -> None:
         self.data["infrastructure"]["postgres"] = "postgres:16@sha256:" + "3" * 64
