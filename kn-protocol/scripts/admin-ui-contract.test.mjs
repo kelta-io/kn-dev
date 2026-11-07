@@ -88,6 +88,12 @@ test('config-items carry packageUpdate', () => {
   assert.equal(graph.$defs.configItemAttributes.properties.packageUpdate.type, 'boolean')
 })
 
+test('config-items mark a deleted package item', () => {
+  const graph = read('schemas/config/config-graph.v1.schema.json')
+  assert.ok(graph.$defs.configItemAttributes.required.includes('deleted'))
+  assert.equal(graph.$defs.configItemAttributes.properties.deleted.type, 'boolean')
+})
+
 test('every permission states setupGrade; the four ordinary ones are not setup-grade', () => {
   const file = 'schemas/authz/permission.v1.schema.json'
   const permission = read(file)
