@@ -12493,8 +12493,8 @@
             "tenant"
           ],
           "category": "quota",
-          "default": 100000,
-          "description": "API calls per UTC day, counted by the edge. Empty (null) is no limit.",
+          "default": null,
+          "description": "A rate envelope: a value of D allows D / 86400 calls a second with a burst of about D x edge.rate-limit.burst-seconds / 86400, so D = 100000 is about 1.16 a second and a burst of 12, which a page's startup fan-out can exceed. It is not a strict daily cap; usage is advisory. 0 refuses every authenticated API call. Empty (null) is no limit.",
           "exposure": "admin",
           "key": "quota.api-calls-per-day",
           "label": "API calls per day",
@@ -13301,12 +13301,6 @@
           "value": 50
         },
         {
-          "key": "quota.api-calls-per-day",
-          "scope": "tier",
-          "tier": "FREE",
-          "value": 10000
-        },
-        {
           "key": "quota.max-users",
           "scope": "tier",
           "tier": "PROFESSIONAL",
@@ -13329,12 +13323,6 @@
           "scope": "tier",
           "tier": "PROFESSIONAL",
           "value": 500
-        },
-        {
-          "key": "quota.api-calls-per-day",
-          "scope": "tier",
-          "tier": "PROFESSIONAL",
-          "value": 100000
         },
         {
           "key": "quota.max-users",
@@ -13361,12 +13349,6 @@
           "value": 1000
         },
         {
-          "key": "quota.api-calls-per-day",
-          "scope": "tier",
-          "tier": "ENTERPRISE",
-          "value": 1000000
-        },
-        {
           "key": "quota.max-users",
           "scope": "tier",
           "tier": "UNLIMITED",
@@ -13386,12 +13368,6 @@
         },
         {
           "key": "quota.max-fields-per-collection",
-          "scope": "tier",
-          "tier": "UNLIMITED",
-          "value": null
-        },
-        {
-          "key": "quota.api-calls-per-day",
           "scope": "tier",
           "tier": "UNLIMITED",
           "value": null
