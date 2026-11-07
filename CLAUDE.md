@@ -145,10 +145,10 @@ and metrics. Full library list: `ROADMAP.md` → Library picks.
 
 ## Phase 2 delivery and releases
 
-User instruction (2026-11-02): continue Phase 2 implementation, validation and green-CI merges;
-**hold further tags and releases until Phase 2 is complete**, then tag and release the coordinated
-platform. Use exact source commits for unreleased cross-repo integration where needed. This
-Phase 2 instruction takes precedence over per-repo guidance to tag each completed slice.
+User instruction (2026-11-02): continue Phase 2 implementation, validation and green-CI merges.
+**The hold on tags and releases ended 2026-11-06 (Craig):** tag and release after a merge, as each
+repo's guide says; kn-sdk-rust v0.18.0 is the first. Use exact source commits only for
+unreleased cross-repo integration.
 
 ## Git rules
 
