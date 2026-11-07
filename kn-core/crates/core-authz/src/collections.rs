@@ -320,7 +320,8 @@ async fn definition_once(
             .and_then(|c| c.get("id").cloned())
             .unwrap_or(Value::Null);
         let rows = core_metadata::store::find_by(&mut Tx::Tenant(&mut tx), fields, "collectionId", &id).await?;
-        Ok::<_, core_metadata::WriteError>(Some((schema, collection, rows)))
+        let related = collection_schema::related_lists(&mut Tx::Tenant(&mut tx), registry, &name).await?;
+        Ok::<_, core_metadata::WriteError>(Some((schema, collection, rows, related)))
     }
     .await;
     let read = match read {
@@ -330,14 +331,24 @@ async fn definition_once(
             return Err(error.into());
         }
     };
+    let inputs = match crate::access::load(&mut tx, registry, &caller.principal).await {
+        Ok(inputs) => inputs,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(ApiError::busy(&error));
+        }
+    };
     tx.commit().await?;
-    let Some((schema, collection, rows)) = read else {
+    let Some((mut schema, collection, rows, related)) = read else {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
             COLLECTION_NOT_FOUND,
             format!("Collection not found: {name}"),
         ));
     };
+    if let Value::Object(attributes) = &mut schema {
+        attributes.insert("relatedLists".to_owned(), readable_related(&inputs, related));
+    }
     let links = LinkBuilder::new(&slug);
     let internal = |e: kn_jsonapi::DocumentError| ApiError::internal(&e);
     let collection = collection
@@ -465,8 +476,27 @@ fn definition_fields(params: &QueryParams) -> Result<Option<BTreeSet<String>>, A
     Ok(Some(names.into_iter().map(str::to_owned).collect()))
 }
 
+/// The reverse references the caller may read (spec p2/34 R2): read on the child, and its reference
+/// field not hidden. Anything the access model does not list stays out.
+fn readable_related(inputs: &crate::access::Inputs, related: Vec<collection_schema::RelatedList>) -> Value {
+    let readable = |item: &collection_schema::RelatedList| {
+        inputs.collections.iter().any(|collection| {
+            collection.name == item.collection
+                && crate::access::allowed(&inputs.grants, &inputs.catalog, collection, crate::access::Action::Read)
+        }) && crate::access::visibility(&inputs.grants, &item.collection, &item.field)
+            != crate::access::Visibility::Hidden
+    };
+    Value::Array(
+        related
+            .iter()
+            .filter(|item| readable(item))
+            .map(|item| json!({"collection": item.collection, "displayName": item.display_name, "field": item.field}))
+            .collect(),
+    )
+}
+
 /// The attribute names of a `collection-definitions` resource (collection-schema.v1).
-const ATTRIBUTES: [&str; 10] = [
+const ATTRIBUTES: [&str; 11] = [
     "name",
     "displayName",
     "systemCollection",
@@ -477,6 +507,7 @@ const ATTRIBUTES: [&str; 10] = [
     "fields",
     "schema",
     "schemaHash",
+    "relatedLists",
 ];
 
 /// `resource` limited to the fields `names` (spec p2/40 rule 9): `type`, `id`, `links` and

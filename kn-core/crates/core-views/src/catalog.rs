@@ -63,6 +63,17 @@ impl Descriptor {
     }
 }
 
+/// One field a record block may place.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CollectionField {
+    /// The field's name.
+    pub name: String,
+    /// A write must supply it: required, with no default, and not maintained by the server.
+    pub must_supply: bool,
+    /// The collection a reference field targets.
+    pub references: Option<String>,
+}
+
 /// The tenant facts a definition refers to, read by the caller under its fences.
 pub trait Catalog {
     /// The descriptor of `key`.
@@ -74,4 +85,7 @@ pub trait Catalog {
     fn adapter(&self, adapter: &str, operation: &str) -> bool;
     /// The formula type of `collection.field`, when the caller knows it.
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType>;
+    /// The fields of `collection`, for the record blocks (spec p2/34 R6, R11). `None`: no such
+    /// collection, or the caller did not load it ([`crate::record_collections`] names them).
+    fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]>;
 }

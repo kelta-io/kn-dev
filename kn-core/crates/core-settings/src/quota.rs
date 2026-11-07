@@ -703,7 +703,7 @@ mod tests {
     }
 
     #[test]
-    fn the_core_package_declares_five_quotas() {
+    fn the_core_package_declares_six_quotas() {
         let catalog = Catalog::of(embedded());
         let keys: Vec<&str> = catalog.iter().map(|q| q.key.as_str()).collect();
         assert_eq!(
@@ -714,6 +714,7 @@ mod tests {
                 "quota.max-fields-per-collection",
                 "quota.max-portal-users",
                 "quota.max-users",
+                "quota.ui-slot-assignments",
             ]
         );
         assert_eq!(catalog.by_collection.get("users").map(|r| r.len()), Some(2));

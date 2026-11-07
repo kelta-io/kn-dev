@@ -165,8 +165,10 @@ impl Gate for RecordGate {
         operation: core_api::records::Operation,
     ) -> BoxFuture<'a, Result<core_api::records::WriteTransaction<'a>, ApiError>> {
         Box::pin(async move {
-            if matches!(collection, crate::views::UI_VIEWS | "setting-values")
-                && let (Some(views), Some(user)) = (&self.views, identity.user)
+            if matches!(
+                collection,
+                crate::views::UI_VIEWS | crate::slots::UI_SLOT_ASSIGNMENTS | "setting-values"
+            ) && let (Some(views), Some(user)) = (&self.views, identity.user)
             {
                 let subject = crate::views::Subject {
                     tenant: scope.id(),
@@ -202,7 +204,11 @@ impl Gate for RecordGate {
                 let mut tx = db.begin_tenant(&scope).await.map_err(|e| ApiError::internal(&e))?;
                 if matches!(
                     collection,
-                    "components" | "ui-routes" | "setting-values" | crate::views::UI_VIEWS
+                    "components"
+                        | "ui-routes"
+                        | "setting-values"
+                        | crate::views::UI_VIEWS
+                        | crate::slots::UI_SLOT_ASSIGNMENTS
                 ) {
                     tx.export_write_guard(ExportGuardMode::RowExclusive)
                         .await

@@ -134,6 +134,7 @@ mod tests {
             "ui_menu",
             "ui_route",
             "ui_setup_category",
+            "ui_slot_assignment",
             "ui_view",
         ]
         .iter()
@@ -250,6 +251,7 @@ mod tests {
             "ui_menu",
             "ui_route",
             "ui_setup_category",
+            "ui_slot_assignment",
             "ui_view",
         ];
         let expected: Vec<(String, String)> = tables

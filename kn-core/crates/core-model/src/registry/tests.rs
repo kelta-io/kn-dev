@@ -38,7 +38,8 @@ fn built_from_embedded_package_without_db() {
             "ui-setup-categories",
             "ui-routes",
             "ui-views",
-            "ui-menus"
+            "ui-menus",
+            "ui-slot-assignments"
         ]
     );
     assert_eq!(registry.package().key(), "core");

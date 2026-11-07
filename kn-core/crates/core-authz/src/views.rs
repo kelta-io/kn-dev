@@ -14,6 +14,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use core_formula::ValueType;
+use core_metadata::collection_schema;
 use core_metadata::formulas::CollectionFormulas;
 use core_metadata::hooks::{HookContext, HooksBuilder, ValidatorHook};
 use core_metadata::store::{Record, Tx};
@@ -21,7 +22,7 @@ use core_metadata::{FieldError, ViewCeilings, WriteError};
 use core_model::SystemCollectionRegistry;
 use core_model::canonical::{sha256_hex, to_canonical_string};
 use core_settings::api::RequestHead;
-use core_views::{Area, Catalog, Descriptor, Input, Limits, Report, Severity};
+use core_views::{Area, Catalog, CollectionField, Descriptor, Input, Limits, Report, Severity, record_collections};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use kn_db::{
@@ -542,7 +543,7 @@ impl Views {
         if to_canonical_string(definition).len() as u64 > bounds.limits.max_bytes {
             return Err(too_large());
         }
-        let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds)
+        let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds, definition)
             .await
             .map_err(ApiError::from)?;
         let report = core_views::validate(&Input {
@@ -674,6 +675,7 @@ fn render_document(
 struct TenantCatalog<'a> {
     components: BTreeMap<String, Descriptor>,
     routes: BTreeSet<String>,
+    collections: BTreeMap<String, Vec<CollectionField>>,
     registry: &'a SystemCollectionRegistry,
 }
 
@@ -682,6 +684,7 @@ impl<'a> TenantCatalog<'a> {
         tx: &mut Tx<'_, '_>,
         registry: &'a SystemCollectionRegistry,
         bounds: &Effective,
+        definition: &Value,
     ) -> Result<Self, WriteError> {
         let tenant = tx
             .tenant()
@@ -707,12 +710,39 @@ impl<'a> TenantCatalog<'a> {
             .collect();
         let query = sqlx::query_scalar::<_, String>(ROUTES).bind(tenant.as_uuid());
         let routes = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+        let mut collections = BTreeMap::new();
+        for name in record_collections(definition) {
+            if let Some(schema) = collection_schema::schema(tx, registry, &name).await? {
+                collections.insert(name, collection_fields(&schema));
+            }
+        }
         Ok(Self {
             components,
             routes: routes.into_iter().collect(),
+            collections,
             registry,
         })
     }
+}
+
+/// The facts of `schema`'s fields (spec p2/34 R6, R11). A system-maintained or defaulted field
+/// needs no control for a form to save.
+fn collection_fields(schema: &Value) -> Vec<CollectionField> {
+    let fields = schema["fields"].as_array().map(Vec::as_slice).unwrap_or_default();
+    fields
+        .iter()
+        .filter_map(|field| {
+            let flag = |name: &str| field[name].as_bool().unwrap_or(false);
+            Some(CollectionField {
+                name: field["name"].as_str()?.to_owned(),
+                must_supply: flag("required")
+                    && !flag("systemMaintained")
+                    && !flag("readOnly")
+                    && field.get("default").is_none(),
+                references: field["reference"]["target"].as_str().map(str::to_owned),
+            })
+        })
+        .collect()
 }
 
 impl Catalog for TenantCatalog<'_> {
@@ -734,6 +764,10 @@ impl Catalog for TenantCatalog<'_> {
         CollectionFormulas::logical_schema(collection)
             .get(field)
             .map(|field| field.value_type)
+    }
+
+    fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
+        self.collections.get(collection).map(Vec::as_slice)
     }
 }
 
@@ -815,7 +849,7 @@ impl ValidatorHook for ViewDefinition {
                     )],
                 });
             }
-            let catalog = TenantCatalog::load(tx, context.registry, &bounds).await?;
+            let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition).await?;
             let published = after.get("published").and_then(Value::as_bool).unwrap_or(false);
             let area = area_of(after.get("area").and_then(Value::as_str).unwrap_or("app"));
             let report = core_views::validate(&Input {
@@ -925,15 +959,28 @@ pub(crate) async fn filter_manifest_targets(
         user: caller.principal.user_id,
     };
     let deadline = Instant::now() + BUDGET;
+    let mut admitted = BTreeMap::new();
     let mut kept = Vec::with_capacity(rows.len());
     for row in rows {
-        match view_of(&row) {
-            None => kept.push(row),
-            Some(name) => match views.admit(&subject, &name, deadline).await {
-                Ok(_) => kept.push(row),
-                Err(error) if error.code() == "VIEW_NOT_FOUND" => {}
-                Err(error) => return Err(error),
-            },
+        let Some(name) = view_of(&row) else {
+            kept.push(row);
+            continue;
+        };
+        // One admission per view: many rows may name it.
+        let allowed = match admitted.get(&name) {
+            Some(allowed) => *allowed,
+            None => {
+                let allowed = match views.admit(&subject, &name, deadline).await {
+                    Ok(_) => true,
+                    Err(error) if error.code() == "VIEW_NOT_FOUND" => false,
+                    Err(error) => return Err(error),
+                };
+                admitted.insert(name, allowed);
+                allowed
+            }
+        };
+        if allowed {
+            kept.push(row);
         }
     }
     Ok(kept)

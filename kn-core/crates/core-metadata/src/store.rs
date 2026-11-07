@@ -100,7 +100,10 @@ impl<'db> Tx<'_, 'db> {
         // Every writer's order: export, UI input, metadata (spec p2/29 §8).
         self.export_guard(collection).await?;
         let collection = collection.name();
-        let ui_input = matches!(collection, "ui-views" | "components" | "ui-routes" | "setting-values");
+        let ui_input = matches!(
+            collection,
+            "ui-views" | "ui-slot-assignments" | "components" | "ui-routes" | "setting-values"
+        );
         if ui_input {
             self.ui_input_shared().await?;
         }

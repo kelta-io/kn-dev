@@ -3,12 +3,15 @@ use std::collections::BTreeMap;
 use core_formula::ValueType;
 use serde_json::{Value, json};
 
-use crate::{Area, Catalog, Descriptor, Input, Limits, Severity, validate};
+use crate::{
+    Area, Catalog, CollectionField, Descriptor, Input, Limits, Severity, is_record_page, record_collections, validate,
+};
 
 const CORPUS: &str = include_str!("../../../schemas/ui/view-corpus.v1.json");
 
 struct Fixture {
     components: BTreeMap<String, Descriptor>,
+    collections: BTreeMap<String, Vec<CollectionField>>,
 }
 
 impl Catalog for Fixture {
@@ -24,6 +27,9 @@ impl Catalog for Fixture {
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
         (collection == "collections" && field == "name").then_some(ValueType::Text)
     }
+    fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
+        self.collections.get(collection).map(Vec::as_slice)
+    }
 }
 
 fn fixture(corpus: &Value) -> Fixture {
@@ -32,7 +38,10 @@ fn fixture(corpus: &Value) -> Fixture {
         let descriptor = Descriptor::from_record(record).unwrap();
         components.insert(descriptor.key.clone(), descriptor);
     }
-    Fixture { components }
+    Fixture {
+        components,
+        collections: BTreeMap::new(),
+    }
 }
 
 fn run(definition: &Value, catalog: &Fixture, published: bool, area: Area, limits: Limits) -> crate::Report {
@@ -210,4 +219,272 @@ fn an_uninstalled_adapter_is_a_draft_warning_and_a_publish_error() {
         codes(&run(&view, &catalog, true, Area::App, Limits::default())),
         ["VIEW_ADAPTER_UNAVAILABLE"]
     );
+}
+
+fn field(name: &str, must_supply: bool, references: Option<&str>) -> CollectionField {
+    CollectionField {
+        name: name.to_owned(),
+        must_supply,
+        references: references.map(str::to_owned),
+    }
+}
+
+fn node(id: &str, kind: &str, props: Value, slots: Value) -> Value {
+    json!({"kind": "component", "id": id, "type": kind, "componentVersion": "1.0.0",
+           "props": props, "slots": slots, "events": {}})
+}
+
+fn page(root: Value) -> Value {
+    json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [root]})
+}
+
+/// The record blocks over the corpus's own catalog, and a parent and child collection.
+fn record_fixture() -> Fixture {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut catalog = fixture(&corpus);
+    let any = json!({"x-kn-bindable": true});
+    let names = [
+        "collection",
+        "id",
+        "field",
+        "span",
+        "columns",
+        "titleFields",
+        "avatarField",
+        "metaFields",
+    ];
+    let props: serde_json::Map<String, Value> = names.iter().map(|name| ((*name).to_owned(), any.clone())).collect();
+    for key in [
+        "kn.record-detail",
+        "kn.record-form",
+        "kn.record-section",
+        "kn.record-field",
+        "kn.record-control",
+        "kn.record-header",
+        "kn.related-list",
+    ] {
+        let slots = ["header", "body", "tabs", "rail", "sections", "children"]
+            .map(|name| json!({"name": name, "multiple": true}));
+        let record = json!({"key": key, "version": "1.0.0", "placements": ["view"], "events": [],
+            "propsSchema": {"type": "object", "properties": props}, "slots": slots});
+        catalog
+            .components
+            .insert(key.to_owned(), Descriptor::from_record(&record).unwrap());
+    }
+    catalog.collections.insert(
+        "tickets".to_owned(),
+        vec![field("subject", true, None), field("notes", false, None)],
+    );
+    catalog.collections.insert(
+        "replies".to_owned(),
+        vec![field("ticket", true, Some("tickets")), field("body", false, None)],
+    );
+    catalog
+}
+
+fn record_codes(definition: &Value, published: bool) -> Vec<(&'static str, String, Severity)> {
+    run(definition, &record_fixture(), published, Area::App, Limits::default())
+        .diagnostics
+        .into_iter()
+        .map(|item| (item.code, item.pointer, item.severity))
+        .collect()
+}
+
+fn detail(body: Value) -> Value {
+    page(node(
+        "page",
+        "kn.record-detail",
+        json!({"collection": "tickets", "id": {"$route": "id"}}),
+        json!({"body": body}),
+    ))
+}
+
+#[test]
+fn a_field_is_placed_once_and_must_exist() {
+    let subject = |id: &str| node(id, "kn.record-field", json!({"field": "subject"}), json!({}));
+    assert_eq!(record_codes(&detail(json!([subject("a")])), true), vec![]);
+    let twice = record_codes(&detail(json!([subject("a"), subject("b")])), false);
+    assert_eq!(twice.len(), 1);
+    assert_eq!(twice[0].0, "VIEW_FIELD_DUPLICATE");
+    assert_eq!(twice[0].1, "/nodes/0/slots/body/1/props/field");
+    assert_eq!(twice[0].2, Severity::Error, "a duplicate is an error on a draft too");
+
+    let unknown = detail(json!([node(
+        "a",
+        "kn.record-field",
+        json!({"field": "gone"}),
+        json!({})
+    )]));
+    assert_eq!(record_codes(&unknown, false)[0].2, Severity::Warning);
+    assert_eq!(record_codes(&unknown, true)[0].0, "VIEW_FIELD_UNKNOWN");
+    assert_eq!(record_codes(&unknown, true)[0].2, Severity::Error);
+}
+
+#[test]
+fn a_field_inside_a_section_counts_and_spans_at_most_its_columns() {
+    let inner = |id: &str, span: u64| {
+        node(
+            id,
+            "kn.record-field",
+            json!({"field": "notes", "span": span}),
+            json!({}),
+        )
+    };
+    let section = node(
+        "s",
+        "kn.record-section",
+        json!({"columns": 2}),
+        json!({"children": [inner("a", 3)]}),
+    );
+    let found = record_codes(&detail(json!([section])), true);
+    assert_eq!(found[0].0, "VIEW_PROP_INVALID");
+    assert_eq!(found[0].1, "/nodes/0/slots/body/0/slots/children/0/props/span");
+    let split = detail(json!([
+        node(
+            "s",
+            "kn.record-section",
+            json!({}),
+            json!({"children": [inner("a", 1)]})
+        ),
+        node(
+            "t",
+            "kn.record-section",
+            json!({}),
+            json!({"children": [inner("b", 1)]})
+        ),
+    ]));
+    assert_eq!(
+        record_codes(&split, true)[0].0,
+        "VIEW_FIELD_DUPLICATE",
+        "one view, not one section"
+    );
+}
+
+#[test]
+fn a_header_names_only_fields_of_the_collection() {
+    let header = node(
+        "h",
+        "kn.record-header",
+        json!({"titleFields": ["subject", "gone"], "avatarField": "missing"}),
+        json!({}),
+    );
+    let found = record_codes(
+        &page(node(
+            "page",
+            "kn.record-detail",
+            json!({"collection": "tickets", "id": {"$route": "id"}}),
+            json!({"header": [header]}),
+        )),
+        true,
+    );
+    let pointers: Vec<&str> = found.iter().map(|item| item.1.as_str()).collect();
+    assert_eq!(
+        pointers,
+        [
+            "/nodes/0/slots/header/0/props/avatarField",
+            "/nodes/0/slots/header/0/props/titleFields/1"
+        ]
+    );
+}
+
+#[test]
+fn a_related_list_field_must_target_the_record() {
+    let list = |field: &str| {
+        node(
+            "r",
+            "kn.related-list",
+            json!({"collection": "replies", "field": field}),
+            json!({}),
+        )
+    };
+    assert_eq!(record_codes(&detail(json!([list("ticket")])), true), vec![]);
+    assert_eq!(
+        record_codes(&detail(json!([list("body")])), true)[0].0,
+        "VIEW_FIELD_UNKNOWN"
+    );
+}
+
+#[test]
+fn a_published_form_holds_every_required_field() {
+    let form = |fields: &[&str]| {
+        let controls: Vec<Value> = fields
+            .iter()
+            .map(|name| {
+                node(
+                    &format!("f-{name}"),
+                    "kn.record-control",
+                    json!({"field": name}),
+                    json!({}),
+                )
+            })
+            .collect();
+        page(node(
+            "form",
+            "kn.record-form",
+            json!({"collection": "tickets", "id": {"$route": "id"}}),
+            json!({"sections": [node("s", "kn.record-section", json!({}), json!({"children": controls}))]}),
+        ))
+    };
+    assert_eq!(record_codes(&form(&["subject"]), true), vec![]);
+    let left_off = form(&["notes"]);
+    let found = record_codes(&left_off, true);
+    assert_eq!(found[0].0, "VIEW_FORM_REQUIRED_FIELD_MISSING");
+    assert_eq!(found[0].1, "/nodes/0");
+    assert_eq!(found[0].2, Severity::Error);
+    assert_eq!(
+        record_codes(&left_off, false)[0].2,
+        Severity::Warning,
+        "a draft may keep it"
+    );
+}
+
+#[test]
+fn a_bound_collection_has_no_fields_to_check() {
+    let bound = page(node(
+        "page",
+        "kn.record-detail",
+        json!({"collection": {"$route": "collection"}, "id": {"$route": "id"}}),
+        json!({"body": [node("a", "kn.record-field", json!({"field": "gone"}), json!({}))]}),
+    ));
+    assert_eq!(record_codes(&bound, true), vec![]);
+}
+
+#[test]
+fn a_record_page_has_the_collection_as_a_literal_and_the_id_bound() {
+    let bare = detail(json!([]));
+    assert!(is_record_page(&bare, "kn.record-detail", "tickets"));
+    assert!(!is_record_page(&bare, "kn.record-detail", "replies"));
+    assert!(!is_record_page(&bare, "kn.record-form", "tickets"));
+    let wrapped = page(node(
+        "wrap",
+        "kn.stack",
+        json!({}),
+        json!({"children": [bare["nodes"][0].clone()]}),
+    ));
+    assert!(
+        is_record_page(&wrapped, "kn.record-detail", "tickets"),
+        "under a layout node"
+    );
+    let fixed = page(node(
+        "page",
+        "kn.record-detail",
+        json!({"collection": "tickets", "id": "0190"}),
+        json!({}),
+    ));
+    assert!(
+        !is_record_page(&fixed, "kn.record-detail", "tickets"),
+        "a fixed id is no record page"
+    );
+}
+
+#[test]
+fn record_collections_names_each_literal_once() {
+    let definition = detail(json!([node(
+        "r",
+        "kn.related-list",
+        json!({"collection": "replies", "field": "ticket"}),
+        json!({})
+    )]));
+    let names: Vec<String> = record_collections(&definition).into_iter().collect();
+    assert_eq!(names, ["replies", "tickets"]);
 }

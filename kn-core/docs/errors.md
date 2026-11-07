@@ -100,6 +100,12 @@ the entire route migration without a write or event (p2/13).
 The internal tenant document includes its committed display `name` (protocol #55), allowing
 identity page titles to follow tenant metadata without a separate product-name setting.
 
+## Slot codes (spec p2/34)
+
+Field errors on `ui-slot-assignments`, status 400: `slotViewMismatch`, `slotScope`, `slotSetupCode`,
+`slotDuplicate`, `slotTargetInactive`. The last also answers a `ui-views` write that would unpublish
+or deactivate an assigned view.
+
 ## View codes (spec p2/29)
 
 | Code | Status | Meaning |
@@ -107,6 +113,9 @@ identity page titles to follow tenant metadata without a separate product-name s
 | `VIEW_NOT_FOUND` | 404 | Unknown, unpublished, inactive, foreign or denied view: one envelope for all of them, so a caller cannot tell which |
 | `VIEW_INVALID` | 422 | A save refused: one error per diagnostic, `source.pointer` under `/data/attributes/definition`, the validator's code in `meta.diagnostic` |
 | `VIEW_TOO_LARGE` | 413 | The definition is over the effective byte limit |
+
+The record block rules (spec p2/34) add the diagnostics `VIEW_FIELD_UNKNOWN`,
+`VIEW_FIELD_DUPLICATE` and `VIEW_FORM_REQUIRED_FIELD_MISSING` under `VIEW_INVALID`.
 
 A stored definition over the current limit, or a broken admission proof, answers `503`. A caller
 without `API_ACCESS` gets `403`, and an unauthenticated one `401`, before any view is looked at.

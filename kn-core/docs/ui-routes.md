@@ -146,3 +146,19 @@ source). `GET /api/ui/manifest` carries the caller's
 `menus` and `favorites`, filtered by the routes the caller may open, with sources expanded and
 labels filled in (`core_api::ui_manifest`). The `collections` source lists readable, non-system
 collections. A menu is presentation: a route's guards still decide.
+
+## Slot assignments (spec p2/34)
+
+`ui-slot-assignments` says which view or component renders in a slot, per collection and profile.
+The hook `slot-assignment` checks a row: slot scope, target kind, the record block of a page view,
+setup code and duplicates. The hook `assigned-view` keeps an assigned view usable: it refuses
+unpublishing one, or moving its record block to another collection.
+
+The manifest's `slotAssignments` holds the caller's rows only. A row of another profile, and a view
+the caller may not render, never reach the browser. For `detail.page` and `form.page` the caller's
+profile row wins, else the row with no profile; a lost view falls to the next candidate. Setup rows
+go only to a caller who opens a setup route. A row is served without its `profile`.
+
+`GET /api/collection-definitions/{name}` gains `relatedLists`: active reverse references from
+non-system collections, kept when the caller may read the child and its field. The audit fields
+are not related lists.

@@ -49,6 +49,7 @@ and `docs/query.md`. Migration0017 adds the field source and shared tenant table
 | `crates/kn-core` | `realtime` (`CoreRealtime`: core's gate and engine behind the socket, its `ConfigChanged` handlers on every config name, its tasks) | p2/02 |
 | `crates/core-metadata` | spec p2/08 (`docs/config-types.md`): `config` (`ConfigTypes`, the item form, the walk, `load`: a tenant's `Snapshot`, `KeyCache`), `graph` (`Graph`: edges, `order`, `deferred`, `cycles`, `impact`, `cascade_set`), `guards::references` (`ReferenceGuard`: G1–G5, K1), `schema` (the generated config type schemas, the walker), `checks::config_type_problems` (P10–P15); the pipeline refuses an API caller's unknown attribute (C16) | p2/08 |
 | `crates/core-views` | Pure P2/29 definition validator: `catalog` (the compiled view-safe catalog), `value`, `state`, `binding`, `graph` (source and enablement cycles), `definition` (budgets, exact pointers); the corpus `schemas/ui/view-corpus.v1.json` is vendored from kn-protocol | p2/29 |
+| `crates/core-authz` | **security path**, spec p2/34: `slots` (the save hooks of `ui-slot-assignments` and the guard on assigned views) | p2/34 |
 | `crates/core-authz` | **security path**, spec p2/29: `views` (`GET /api/ui-views/{name}/render`, `POST /api/ui-view-validations`, the save hooks of `ui-views` and `ui.views.*` tenant requests, the manifest's static view filter; the annex read sequence) | p2/29 |
 | `crates/core-config-tree` | spec p2/20: the portable tree codec: paths, sidecars, env overlays, manifest, digest, `verify`; no database or HTTP, `kn config export` shares it | p2/20 |
 | `crates/core-authz` | spec p2/20: `config_export` (`POST /{slug}/api/admin/config/exports`, docs/config-types.md); spec p2/08: `config_api` (`/{slug}/api/admin/config/**`: types, items, graph, dependants and dependencies) | p2/08 |
@@ -442,6 +443,13 @@ Deep dive: [`.claude/docs/realtime.md`](.claude/docs/realtime.md).
   deliveries (re-reads included) finish before the next event's start.
 - `kn-core migrate` provisions `KN_REVOCATIONS`; `serve` stays not ready without it (the
   `realtime revocation view` startup task). Tests' `testing::nats()` provisions it too.
+
+## Record pages and slots (spec p2/34)
+
+A record page is a view of `kn.record-detail` or `kn.record-form`; `ui-slot-assignments` places it.
+`core-views::record` checks placed fields against the collection; `core_authz::slots` checks rows;
+`core_api::ui_manifest` resolves them for the caller (`docs/ui-routes.md`). A write of the type takes
+the tenant fence, like `ui-views`.
 
 ## Views (spec p2/29, p2/41)
 

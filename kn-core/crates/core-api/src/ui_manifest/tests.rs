@@ -92,6 +92,7 @@ fn manifest(held: &[&str]) -> Value {
         &routes,
         &categories,
         &menus,
+        &[],
         |name| held.contains(&name),
     )
     .unwrap()
@@ -285,6 +286,7 @@ fn served(items: Value) -> Value {
         &routes,
         &categories,
         &menus,
+        &[],
         |_| true,
     )
     .unwrap();
@@ -340,4 +342,117 @@ fn a_group_needs_a_child_and_an_action_stays() {
     let home = served(json!([{"key": "home", "route": "core.app.home", "areas": ["app"]}]));
     assert_eq!(home[0]["label"], json!("Home"));
     assert_eq!(home[0]["areas"], json!(["app"]), "the manifest does not know the area");
+}
+
+fn slot(name: &str, slot: &str, profile: Option<&str>, order: i64) -> Row {
+    row(json!({
+        "id": "019a3d6e-0000-7000-8000-0000000000aa", "name": name, "slot": slot, "area": "app",
+        "collection": "tickets", "profile": profile, "target": {"kind": "view", "ref": "tenant.v"},
+        "title": null, "sortOrder": order, "active": true,
+    }))
+}
+
+fn names(rows: &[Row]) -> Vec<&str> {
+    rows.iter().map(|row| row["name"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn slot_resolution_precedence() {
+    let rows = vec![
+        slot("tenant.general", "detail.page", None, 0),
+        slot("tenant.mine", "detail.page", Some("Member"), 9),
+        slot("tenant.form", "form.page", None, 0),
+    ];
+    let found = resolve(applicable(rows.clone(), Some("Member"), false));
+    assert_eq!(
+        names(&found),
+        ["tenant.form", "tenant.mine"],
+        "the profile's page beats the general one"
+    );
+    let found = resolve(applicable(rows, Some("Other"), false));
+    assert_eq!(
+        names(&found),
+        ["tenant.form", "tenant.general"],
+        "no row of its own: the general one"
+    );
+}
+
+#[test]
+fn a_lost_view_leaves_the_next_candidate() {
+    let general = slot("tenant.general", "detail.page", None, 0);
+    assert_eq!(names(&resolve(vec![general])), ["tenant.general"]);
+}
+
+#[test]
+fn multiple_slots_keep_every_row_by_order_then_name() {
+    let rows = vec![
+        slot("tenant.b", "detail.tab", None, 1),
+        slot("tenant.a", "detail.tab", None, 1),
+        slot("tenant.first", "detail.tab", Some("Member"), 0),
+    ];
+    let found = resolve(applicable(rows, Some("Member"), false));
+    assert_eq!(names(&found), ["tenant.first", "tenant.a", "tenant.b"]);
+}
+
+#[test]
+fn manifest_filters_other_profiles_rows() {
+    let rows = vec![
+        slot("tenant.mine", "detail.tab", Some("Member"), 0),
+        slot("tenant.theirs", "detail.tab", Some("Other"), 0),
+    ];
+    assert_eq!(names(&applicable(rows.clone(), Some("Member"), false)), ["tenant.mine"]);
+    assert!(
+        applicable(rows, None, false).is_empty(),
+        "no profile: only rows for everyone"
+    );
+}
+
+#[test]
+fn an_inactive_row_and_a_setup_row_stay_out() {
+    let mut off = slot("tenant.off", "detail.tab", None, 0);
+    off.insert("active".to_owned(), json!(false));
+    let mut setup = slot("tenant.setup", "detail.tab", None, 0);
+    setup.insert("area".to_owned(), json!("setup"));
+    let rows = vec![off, setup];
+    assert!(applicable(rows.clone(), None, false).is_empty());
+    assert_eq!(names(&applicable(rows, None, true)), ["tenant.setup"]);
+}
+
+#[test]
+fn a_stored_area_off_the_enum_reads_as_setup() {
+    let mut odd = slot("tenant.odd", "detail.tab", None, 0);
+    odd.insert("area".to_owned(), json!("APP"));
+    assert!(applicable(vec![odd], None, false).is_empty());
+}
+
+#[test]
+fn each_area_of_a_single_slot_has_its_own_winner() {
+    let mut setup = slot("tenant.setup", "detail.page", None, 0);
+    setup.insert("area".to_owned(), json!("setup"));
+    let rows = vec![slot("tenant.app", "detail.page", None, 0), setup];
+    assert_eq!(names(&resolve(rows)), ["tenant.app", "tenant.setup"]);
+}
+
+#[test]
+fn a_served_slot_row_holds_neither_profile_nor_active() {
+    let rows = vec![slot("tenant.mine", "detail.tab", Some("Member"), 0)];
+    let menus = MenuRows {
+        shared: &[],
+        favorites: None,
+        collections: &[],
+        components: &[],
+        readable: &|_| false,
+    };
+    let document = document("acme", Uuid::parse_str(USER).unwrap(), &[], &[], &menus, &rows, |_| {
+        false
+    })
+    .unwrap();
+    assert_eq!(kn_jsonapi::check::document(&document), Vec::new());
+    let attributes = document["included"][0]["attributes"].as_object().unwrap();
+    assert_eq!(attributes.len(), SLOT_ATTRIBUTES.len());
+    assert!(!attributes.contains_key("profile") && !attributes.contains_key("active"));
+    assert_eq!(
+        document["data"]["relationships"]["slotAssignments"]["data"][0]["type"],
+        "ui-slot-assignments"
+    );
 }

@@ -12,6 +12,9 @@
 //! - `menus` and `favorites` (spec p2/22 → Manifest): the caller's shared `ui-menus`, by
 //!   `sortOrder`, then `name`, and their personal menu or `null`, each with `items` filtered for
 //!   the caller by [`Menus`]. This is presentation: every route and API check stands as it was.
+//! - `slotAssignments` (spec p2/34 R17, R18): the `ui-slot-assignments` rows that apply to this
+//!   caller, [`applicable`] and then [`resolve`] around core-authz's view filter. Rows of area
+//!   `setup` come only to a caller who gets a setup route, and another profile's row never comes.
 //!
 //! Each included resource carries the fields of its kn-protocol schema, without `id` and
 //! `enabled`, and `links.self` its record URL. A member never learns that a setup route exists.
@@ -63,6 +66,72 @@ pub const MENU_ATTRIBUTES: [&str; 7] = [
 
 /// What a link to a collection's records is, for a `collections` source.
 const RECORDS_ROUTE: &str = "core.app.records";
+
+/// The attributes of an included slot assignment: `profile` and `active` are decided before it is
+/// served.
+pub const SLOT_ATTRIBUTES: [&str; 7] = ["name", "slot", "area", "collection", "target", "title", "sortOrder"];
+
+/// The collection of slot assignments.
+pub const UI_SLOT_ASSIGNMENTS: &str = "ui-slot-assignments";
+
+/// A slot with one winner per area and collection (spec p2/34 R17).
+fn single_slot(slot: &str) -> bool {
+    matches!(slot, "detail.page" | "form.page")
+}
+
+/// Any stored area but exactly `app` reads as setup (spec p2/41).
+fn app_area(row: &Map<String, Value>) -> bool {
+    text(row, "area") == "app"
+}
+
+/// The rows that may apply to a caller of `profile`: active, with no profile or that one, and of
+/// area `setup` only when `setup` (the caller gets a setup route). Spec p2/34 R17, R18.
+pub fn applicable(rows: Vec<Map<String, Value>>, profile: Option<&str>, setup: bool) -> Vec<Map<String, Value>> {
+    rows.into_iter()
+        .filter(|row| row.get("active").and_then(Value::as_bool).unwrap_or(true))
+        .filter(|row| {
+            let own = row
+                .get("profile")
+                .and_then(Value::as_str)
+                .filter(|name| !name.is_empty());
+            own.is_none() || own == profile
+        })
+        .filter(|row| setup || app_area(row))
+        .collect()
+}
+
+/// What remains of [`applicable`] once the rows whose view the caller may not render are gone: one
+/// row per single slot, the profile's before the general one, then every other slot's rows, by
+/// `sortOrder`, then `name` (spec p2/34 R17). A view the caller lost leaves the next candidate.
+pub fn resolve(rows: Vec<Map<String, Value>>) -> Vec<Map<String, Value>> {
+    let scoped = |row: &Map<String, Value>| {
+        row.get("profile")
+            .and_then(Value::as_str)
+            .is_some_and(|n| !n.is_empty())
+    };
+    let mut rows = rows;
+    rows.sort_by(by_order_then_name);
+    let mut seen = BTreeSet::new();
+    let mut ordered: Vec<&Map<String, Value>> = rows.iter().collect();
+    ordered.sort_by_key(|row| !scoped(row));
+    let winners: BTreeSet<&str> = ordered
+        .into_iter()
+        .filter(|row| single_slot(text(row, "slot")))
+        .filter(|row| seen.insert((text(row, "slot"), app_area(row), text(row, "collection"))))
+        .map(|row| text(row, "name"))
+        .collect();
+    let winners: BTreeSet<String> = winners.into_iter().map(str::to_owned).collect();
+    rows.into_iter()
+        .filter(|row| !single_slot(text(row, "slot")) || winners.contains(text(row, "name")))
+        .collect()
+}
+
+/// Whether the caller gets a route of area `setup`.
+pub fn opens_setup(routes: &[Map<String, Value>], held: impl Fn(&str) -> bool) -> bool {
+    routes
+        .iter()
+        .any(|row| text(row, "area") == "setup" && enabled(row) && may_open(row, &held))
+}
 
 fn permissions(row: &Map<String, Value>) -> Vec<&str> {
     row.get("permissions")
@@ -341,14 +410,15 @@ fn has_items(row: &Map<String, Value>) -> bool {
 }
 
 /// The manifest document for a caller (`user_id`, holding the system permissions `held` admits)
-/// of the tenant `slug`, from every `ui-routes` and `ui-setup-categories` row of the tenant and
-/// the caller's `menus`.
+/// of the tenant `slug`, from every `ui-routes` and `ui-setup-categories` row of the tenant, the
+/// caller's `menus` and the `slots` [`resolve`] kept.
 pub fn document(
     slug: &str,
     user_id: Uuid,
     routes: &[Map<String, Value>],
     categories: &[Map<String, Value>],
     menus: &MenuRows<'_>,
+    slots: &[Map<String, Value>],
     held: impl Fn(&str) -> bool,
 ) -> Result<Value, DocumentError> {
     let links = LinkBuilder::new(slug);
@@ -393,6 +463,10 @@ pub fn document(
         .into_iter()
         .map(|row| resource(UI_SETUP_CATEGORIES, row, &CATEGORY_ATTRIBUTES, &links))
         .collect();
+    let slots: Vec<Resource> = slots
+        .iter()
+        .map(|row| resource(UI_SLOT_ASSIGNMENTS, row, &SLOT_ATTRIBUTES, &links))
+        .collect();
     let identifiers =
         |resources: &[Resource]| -> Vec<Identifier> { resources.iter().map(Resource::identifier).collect() };
     let manifest = Resource::new(UI_MANIFESTS, user_id.to_string())
@@ -403,6 +477,7 @@ pub fn document(
             "favorites",
             Relationship::to_one(favorites.as_ref().map(Resource::identifier)),
         )
+        .relationship("slotAssignments", Relationship::to_many(identifiers(&slots)))
         .self_link(links.path(&PATH))
         .build()?;
     let included = routes
@@ -410,6 +485,7 @@ pub fn document(
         .chain(categories)
         .chain(shared)
         .chain(favorites)
+        .chain(slots)
         .map(Resource::build)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Document::resource(manifest).include(included).to_value())

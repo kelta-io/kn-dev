@@ -187,6 +187,8 @@ mod tests {
         ("quota.max-collections", r#"200"#, "P T N", "admin", true),
         ("quota.max-fields-per-collection", r#"500"#, "P T N", "admin", true),
         ("quota.api-calls-per-day", r#"100000"#, "P T N", "admin", true),
+        // Spec p2/34 R24.
+        ("quota.ui-slot-assignments", r#"1000"#, "P T N", "admin", true),
         ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
         ("audit.retention-days", r#"365"#, "P T N", "admin", false),
         ("audit.queue.max-bytes", r#"268435456"#, "P", "platform", false),

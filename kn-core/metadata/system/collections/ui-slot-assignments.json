@@ -1,0 +1,111 @@
+{
+  "name": "ui-slot-assignments",
+  "displayName": "UI slot assignments",
+  "description": "Which view or component renders in a slot, per collection and profile (spec p2/34): a record page, a form, a tab, the rail, actions, the list toolbar, a form section, a shell header item or overlay. Members get only the rows that apply to them, through the manifest; this collection is the authors' surface.",
+  "table": "ui_slot_assignment",
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "name",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      },
+      "description": "The natural key. A tenant's own rows start `tenant.`. Immutable."
+    },
+    {
+      "name": "slot",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "detail.page",
+        "form.page",
+        "detail.tab",
+        "detail.rail",
+        "detail.actions",
+        "list.toolbar",
+        "form.section",
+        "shell.header",
+        "shell.overlay"
+      ],
+      "description": "Where the target renders."
+    },
+    {
+      "name": "area",
+      "type": "STRING",
+      "required": true,
+      "default": "app",
+      "enum": [
+        "app",
+        "setup"
+      ],
+      "description": "The routes and chrome the row applies to. A row of area app may not name setup code."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "reference": {
+        "collection": "collections"
+      },
+      "description": "The collection of a record slot. A shell slot has none."
+    },
+    {
+      "name": "profile",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "reference": {
+        "collection": "profiles"
+      },
+      "description": "The one profile the row applies to; absent means every profile."
+    },
+    {
+      "name": "target",
+      "type": "JSON",
+      "required": true,
+      "description": "The view or component (kn-protocol ui/ui-slot-target.v1).",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-slot-target.v1.schema.json"
+    },
+    {
+      "name": "title",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The tab's label; `detail.tab` needs one."
+    },
+    {
+      "name": "sortOrder",
+      "type": "INTEGER",
+      "required": true,
+      "default": 0,
+      "description": "The order within a slot, then name."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "False keeps the row without applying it."
+    }
+  ]
+}

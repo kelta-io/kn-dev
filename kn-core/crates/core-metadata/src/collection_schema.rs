@@ -84,6 +84,56 @@ pub async fn schema_of_defined(
     schema_where(tx, registry, name, |_| true).await
 }
 
+/// One reverse reference of a collection (spec p2/34 R2).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RelatedList {
+    /// The child collection.
+    pub collection: String,
+    /// Its label.
+    pub display_name: String,
+    /// The child's reference field.
+    pub field: String,
+}
+
+/// Every active `LOOKUP` or `MASTER_DETAIL` field of a user collection that targets `name`, by
+/// collection, then field. A system-maintained field (the audit fields) is no related list. The
+/// caller's access is core-authz's to apply.
+pub async fn related_lists(
+    tx: &mut Tx<'_, '_>,
+    registry: &SystemCollectionRegistry,
+    name: &str,
+) -> Result<Vec<RelatedList>, WriteError> {
+    let (collections, fields) = kernel(registry)?;
+    let rows = store::find_by(tx, fields, "referenceTarget", &json!(name)).await?;
+    let mut related = Vec::new();
+    for row in rows.iter().filter(|row| active(row)) {
+        let flag = |key: &str| row.get(key).and_then(Value::as_bool).unwrap_or(false);
+        if flag("systemMaintained") || row.get("relationshipType").is_none_or(Value::is_null) {
+            continue;
+        }
+        let id = row
+            .get("collectionId")
+            .and_then(Value::as_str)
+            .and_then(|id| uuid::Uuid::parse_str(id).ok());
+        let Some(id) = id else { continue };
+        let child = store::find(tx, collections, id, false).await?;
+        let Some(child) = child.filter(|child| active(child) && !is_system(child)) else {
+            continue;
+        };
+        related.push(RelatedList {
+            collection: name_of(&child).to_owned(),
+            display_name: child
+                .get("displayName")
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| name_of(&child))
+                .to_owned(),
+            field: row.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        });
+    }
+    related.sort_by(|a, b| (&a.collection, &a.field).cmp(&(&b.collection, &b.field)));
+    Ok(related)
+}
+
 async fn schema_where(
     tx: &mut Tx<'_, '_>,
     registry: &SystemCollectionRegistry,

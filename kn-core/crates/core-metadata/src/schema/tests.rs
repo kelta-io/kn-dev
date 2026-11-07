@@ -56,6 +56,7 @@ fn phase1_types_snapshot() {
             "ui-menus",
             "ui-routes",
             "ui-setup-categories",
+            "ui-slot-assignments",
             "ui-views"
         ]
     );

@@ -28,6 +28,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-routes`](#ui-routes) | `ui_route` | core package | `config` |
 | [`ui-views`](#ui-views) | `ui_view` | core package | `config` |
 | [`ui-menus`](#ui-menus) | `ui_menu` | core package | `config` |
+| [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
@@ -477,6 +478,30 @@ Immutable: `name`.
 | `enabled` | `BOOLEAN` | `enabled` | required, default `true` | False hides the menu. |
 | `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The app switcher's order, then name. |
 | `ownerId` | `LOOKUP` → `users` | `owner_id` |  | The user of a personal menu; null on a shared menu. The server sets it. |
+
+## `ui-slot-assignments`
+
+Which view or component renders in a slot, per collection and profile (spec p2/34): a record page, a form, a tab, the rail, actions, the list toolbar, a form section, a shell header item or overlay. Members get only the rows that apply to them, through the manifest; this collection is the authors' surface.
+
+UI slot assignments · table `ui_slot_assignment` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key. A tenant's own rows start `tenant.`. Immutable. |
+| `slot` | `STRING` | `slot` | required, one of detail.page, form.page, detail.tab, detail.rail, detail.actions, list.toolbar, form.section, shell.header, shell.overlay | Where the target renders. |
+| `area` | `STRING` | `area` | required, default `"app"`, one of app, setup | The routes and chrome the row applies to. A row of area app may not name setup code. |
+| `collection` | `STRING` | `collection` | ≤ 100 chars | The collection of a record slot. A shell slot has none. |
+| `profile` | `STRING` | `profile` | ≤ 100 chars | The one profile the row applies to; absent means every profile. |
+| `target` | `JSON` | `target` | required | The view or component (kn-protocol ui/ui-slot-target.v1). |
+| `title` | `STRING` | `title` | ≤ 100 chars | The tab's label; `detail.tab` needs one. |
+| `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The order within a slot, then name. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | False keeps the row without applying it. |
 
 ## `message-templates`
 

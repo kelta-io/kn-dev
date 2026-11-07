@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use crate::binding::{self, Position, is_binding};
 use crate::catalog::{Catalog, Descriptor};
 use crate::value::check;
-use crate::{Limits, Report, Severity, child, forbidden, graph, is_name, state};
+use crate::{Limits, Report, Severity, child, forbidden, graph, is_name, record, state};
 
 const INVALID: &str = "VIEW_INVALID";
 
@@ -129,6 +129,7 @@ pub fn validate(input: &Input<'_>) -> Report {
             for (index, node) in nodes.iter().enumerate() {
                 check_node(node, &format!("/nodes/{index}"), 1, &mut walk);
             }
+            record::check(nodes, "/nodes", &mut walk);
         }
         _ => walk.report.error(INVALID, "/nodes", "Nodes must be a list"),
     }

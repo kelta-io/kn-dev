@@ -80,7 +80,8 @@
           "rowActions": [
             "edit",
             "delete"
-          ]
+          ],
+          "slots": true
         }
       },
       "title": "Records",
@@ -104,7 +105,8 @@
             "detail": "core.app.record",
             "new": "core.app.record-new",
             "edit": "core.app.record-edit"
-          }
+          },
+          "slots": true
         }
       },
       "title": "New record",
@@ -131,7 +133,8 @@
             "detail": "core.app.record",
             "new": "core.app.record-new",
             "edit": "core.app.record-edit"
-          }
+          },
+          "slots": true
         }
       },
       "title": "Record",
@@ -158,7 +161,8 @@
             "detail": "core.app.record",
             "new": "core.app.record-new",
             "edit": "core.app.record-edit"
-          }
+          },
+          "slots": true
         }
       },
       "title": "Edit record",
@@ -298,7 +302,8 @@
           "rowActions": [
             "edit",
             "delete"
-          ]
+          ],
+          "slots": true
         }
       },
       "title": "Collections",
@@ -373,7 +378,8 @@
                 }
               }
             }
-          }
+          },
+          "slots": true
         }
       },
       "title": "Edit collection",
@@ -423,7 +429,8 @@
           "rowActions": [
             "edit",
             "delete"
-          ]
+          ],
+          "slots": true
         }
       },
       "title": "Records",
@@ -450,7 +457,8 @@
             "detail": "core.resources.record",
             "new": "core.resources.record-new",
             "edit": "core.resources.record-edit"
-          }
+          },
+          "slots": true
         }
       },
       "title": "New record",
@@ -480,7 +488,8 @@
             "detail": "core.resources.record",
             "new": "core.resources.record-new",
             "edit": "core.resources.record-edit"
-          }
+          },
+          "slots": true
         }
       },
       "title": "Record",
@@ -510,7 +519,8 @@
             "detail": "core.resources.record",
             "new": "core.resources.record-new",
             "edit": "core.resources.record-edit"
-          }
+          },
+          "slots": true
         }
       },
       "title": "Edit record",
@@ -534,7 +544,8 @@
             "list": "core.users",
             "detail": "core.users.detail",
             "new": "core.users.new"
-          }
+          },
+          "slots": true
         }
       },
       "title": "Users",
@@ -562,7 +573,8 @@
           "routes": {
             "list": "core.users",
             "detail": "core.users.detail"
-          }
+          },
+          "slots": true
         }
       },
       "title": "New user",
@@ -594,7 +606,8 @@
             "core.users.invite",
             "core.users.reset-password",
             "core.users.api-tokens"
-          ]
+          ],
+          "slots": true
         }
       },
       "title": "User",
@@ -625,7 +638,8 @@
             "name",
             "description",
             "isSystem"
-          ]
+          ],
+          "slots": true
         }
       },
       "title": "Profiles",
@@ -653,7 +667,8 @@
           "routes": {
             "list": "core.profiles",
             "detail": "core.profiles.detail"
-          }
+          },
+          "slots": true
         }
       },
       "title": "New profile",
@@ -714,7 +729,8 @@
               "op": "eq",
               "label": "Category"
             }
-          ]
+          ],
+          "slots": true
         }
       },
       "title": "Components",
@@ -747,6 +763,58 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.slot-assignments",
+      "path": "/slot-assignments",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "component",
+        "ref": "kn.record-list",
+        "params": {
+          "collection": "ui-slot-assignments",
+          "columns": [
+            "name",
+            "slot",
+            "area",
+            "collection",
+            "profile",
+            "sortOrder",
+            "active"
+          ],
+          "filters": [
+            {
+              "field": "collection",
+              "op": "eq",
+              "control": "text",
+              "label": "Collection"
+            },
+            {
+              "field": "slot",
+              "op": "eq",
+              "control": "text",
+              "label": "Slot"
+            }
+          ],
+          "routes": {
+            "list": "core.slot-assignments",
+            "detail": "core.resources.record",
+            "new": "core.resources.record-new",
+            "edit": "core.resources.record-edit"
+          },
+          "slots": true
+        }
+      },
+      "title": "Slot assignments",
+      "description": "Which view or component renders in each slot, per collection and profile.",
+      "icon": "blocks",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "userInterface",
+      "enabled": true,
+      "sortOrder": 41
     },
     {
       "name": "core.security-audit",
@@ -837,7 +905,8 @@
             }
           ],
           "defaultSort": "-occurredAt",
-          "title": "Security audit log"
+          "title": "Security audit log",
+          "slots": true
         }
       },
       "title": "Security audit log",
@@ -888,7 +957,8 @@
             }
           ],
           "defaultSort": "-occurredAt",
-          "title": "Sign-in history"
+          "title": "Sign-in history",
+          "slots": true
         }
       },
       "title": "Sign-in history",
@@ -917,7 +987,8 @@
           "routes": {
             "list": "core.security-audit",
             "detail": "core.security-audit.event"
-          }
+          },
+          "slots": true
         }
       },
       "title": "Audit event",

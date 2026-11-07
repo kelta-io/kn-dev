@@ -1366,6 +1366,31 @@
       }
     },
     {
+      "key": "quota.ui-slot-assignments",
+      "label": "UI slot assignments",
+      "description": "Slot assignments the tenant keeps (spec p2/34 R24). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "ui-slot-assignments"
+      }
+    },
+    {
       "key": "quota.max-fields-per-collection",
       "label": "Fields per collection",
       "description": "Active fields of one collection, its audit fields included. Empty (null) is no limit.",

@@ -12,11 +12,13 @@ mod binding;
 mod catalog;
 mod definition;
 mod graph;
+mod record;
 mod state;
 mod value;
 
-pub use catalog::{Catalog, Descriptor, Slot};
+pub use catalog::{Catalog, CollectionField, Descriptor, Slot};
 pub use definition::{Area, Input, validate};
+pub use record::{RECORD_DETAIL, RECORD_FORM, is_record_page, record_collections};
 
 use serde::Serialize;
 

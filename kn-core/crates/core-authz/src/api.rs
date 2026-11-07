@@ -558,12 +558,13 @@ async fn manifest(
     }
     let registry = state.pipeline.registry();
     let collections = |name: &str| registry.get(name);
-    let (Some(routes), Some(categories), Some(menus), Some(definitions), Some(components)) = (
+    let (Some(routes), Some(categories), Some(menus), Some(definitions), Some(components), Some(slots)) = (
         collections(UI_ROUTES),
         collections(UI_SETUP_CATEGORIES),
         collections(UI_MENUS),
         collections(COLLECTIONS),
         collections(COMPONENTS),
+        collections(ui_manifest::UI_SLOT_ASSIGNMENTS),
     ) else {
         return Err(ApiError::internal(&"a collection of the manifest is missing"));
     };
@@ -575,6 +576,7 @@ async fn manifest(
         let own_rows = store::list_owned(&mut Tx::Tenant(&mut tx), menus, caller.principal.user_id).await?;
         let collection_rows = store::list(&mut Tx::Tenant(&mut tx), definitions).await?;
         let component_rows = store::list(&mut Tx::Tenant(&mut tx), components).await?;
+        let slot_rows = store::list(&mut Tx::Tenant(&mut tx), slots).await?;
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
             .await
             .map_err(core_metadata::WriteError::Database)?;
@@ -585,19 +587,29 @@ async fn manifest(
             own_rows,
             collection_rows,
             component_rows,
+            slot_rows,
             inputs,
         ))
     }
     .await;
-    let (route_rows, category_rows, menu_rows, own_rows, collection_rows, component_rows, inputs) = match read {
-        Ok(rows) => rows,
-        Err(error) => {
-            tx.rollback().await?;
-            return Err(error.into());
-        }
-    };
+    let (route_rows, category_rows, menu_rows, own_rows, collection_rows, component_rows, slot_rows, inputs) =
+        match read {
+            Ok(rows) => rows,
+            Err(error) => {
+                tx.rollback().await?;
+                return Err(error.into());
+            }
+        };
     tx.commit().await?;
     let route_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, route_rows).await?;
+    let held = |name: &str| caller.principal.has(name);
+    let slot_rows = ui_manifest::applicable(
+        slot_rows,
+        caller.principal.profile_name.as_deref(),
+        ui_manifest::opens_setup(&route_rows, held),
+    );
+    let slot_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, slot_rows).await?;
+    let slot_rows = ui_manifest::resolve(slot_rows);
     let readable: BTreeSet<&str> = inputs
         .collections
         .iter()
@@ -617,7 +629,8 @@ async fn manifest(
         &route_rows,
         &category_rows,
         &menu_input,
-        |name| caller.principal.has(name),
+        &slot_rows,
+        held,
     )
     .map_err(|e| ApiError::internal(&e))?;
     let mut response = document(StatusCode::OK, body);

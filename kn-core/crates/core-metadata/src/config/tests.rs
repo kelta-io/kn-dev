@@ -34,6 +34,7 @@ fn phase1_types() {
             "ui-menus",
             "ui-routes",
             "ui-setup-categories",
+            "ui-slot-assignments",
             "ui-views"
         ]
     );

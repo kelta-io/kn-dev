@@ -19,6 +19,7 @@ files=(
   ui/component.v1.schema.json
   ui/ui-menu-items.v1.schema.json
   ui/ui-route-target.v1.schema.json
+  ui/ui-slot-target.v1.schema.json
   ui/view-corpus.v1.json
   metadata/unique-constraints.v1.schema.json
   metadata/picklist-options.v1.schema.json
