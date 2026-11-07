@@ -9,7 +9,8 @@
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use kn_core::cli::{EventsCommand, OutboxCommand, StreamsCommand};
+use kn_core::cli::{EventsCommand, OutboxCommand, RateAdmissionCommand, StreamsCommand};
+use kn_core::protection::ProtectionCommand;
 
 use crate::config_export::ConfigCommand;
 use crate::identity_commands::IdentityCommand;
@@ -47,6 +48,18 @@ pub enum Command {
         /// What to do.
         #[command(subcommand)]
         command: StreamsCommand,
+    },
+    /// The rate admission authority (spec p2/18): needs only the database values.
+    RateAdmission {
+        /// What to do.
+        #[command(subcommand)]
+        command: RateAdmissionCommand,
+    },
+    /// kn-core's field protection commands (spec p2/21).
+    Protection {
+        /// What to do.
+        #[command(subcommand)]
+        command: ProtectionCommand,
     },
     /// kn-identity's `bootstrap` and `identity-client-secret`.
     #[command(flatten)]
@@ -102,6 +115,8 @@ pub fn main() -> ExitCode {
         ),
         Command::Events { command } => kn_core::cli::events_with(crate::BUILD.name, command, crate::DECLARED_VARS),
         Command::Streams { command } => kn_core::cli::streams_with(crate::BUILD.name, command, crate::DECLARED_VARS),
+        Command::RateAdmission { command } => kn_core::cli::rate_admission_with(command, crate::DECLARED_VARS),
+        Command::Protection { command } => kn_core::protection::protection_with(command, crate::DECLARED_VARS),
         Command::Identity(command) => command.run(),
         Command::Config { command } => command.run(),
     }

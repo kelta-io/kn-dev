@@ -1,4 +1,4 @@
-/** Draft P2/18 executable requirements, Next only; no live result claimed. Explicit disposable
+/** P2/18 executable requirements, Next only. Explicit disposable
  * platform/proxy fixtures required. Fleet/debt/outage proofs stay mandatory in the spec. */
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import {
@@ -318,10 +318,15 @@ test.describe("P2.18 rate limits", forSlice("p2/18"), () => {
       expect(v.source.scope, k).toBe("default");
     }
     expect((await adminRead(r, op, P)).value).toEqual([]);
-    // Needs the spec's kn-core seed change: slice 06 seeds this key with finite values until it lands.
     const quota = await tenantSetting(r, op, tenantIds.get(other().base)!, Q);
     expect(quota.value).toBeNull();
     expect(quota.source.scope).toBe("default");
+    // A guest budget's null is closed, not unlimited (spec C14), but it seeds null all the same.
+    for (const k of ["quota.guest-api-calls-per-day", "quota.guest-records-per-day"]) {
+      const guest = await tenantSetting(r, op, tenantIds.get(other().base)!, k);
+      expect(guest.value, k).toBeNull();
+      expect(guest.source.scope, k).toBe("default");
+    }
     // Well past any burst a seeded limit could allow; the count is not a budget.
     for (let i = 0; i < 40; i++) {
       const a = await get(r, other());

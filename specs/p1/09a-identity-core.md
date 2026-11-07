@@ -1084,8 +1084,8 @@ sends it on every `https` response, kn-identity's included.
     to a service other than kn-identity.
   - (review 2026-11-01, finding 11) Replace the test stack's test edge: the 09a suites then run
     through the real edge unchanged. (slice p1/10 wiring, 2026-11-01) Done.
-  - The per-IP sign-in limit (`identity.rate-limit.login-page-per-minute`) is Phase 2, with the
-    edge's limiter.
+  - The per-IP sign-in limit (`identity.rate-limit.login-page-per-minute`) is opt-in, with the
+    edge's limiter (spec p2/18): unset, nothing limits sign-in pages.
 - **Slice 06 / kn-core:** (review 2026-11-01, finding 3) the lookup answer adds `profileName`,
   and the principal answer adds `displayName` and `profileName` (X1). Nothing else: kn-identity
   uses spec 06's internal routes as they are, and core never calls kn-identity. (review

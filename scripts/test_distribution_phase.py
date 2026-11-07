@@ -47,6 +47,21 @@ class ComposePhaseTest(unittest.TestCase):
         data['phase'] = 1
         self.assertEqual(d.compose_problems(data, self.root), [])
 
+    def test_a_later_phase_overrides_an_earlier_image_only_in_that_phase(self):
+        (self.root / 'compose.yaml').write_text('services:\n  store:\n    image: stock@sha256:' + 'b' * 64 + '\n')
+        (self.root / 'compose.p2.yaml').write_text(
+            'x-kn-phase: 2\nservices:\n  store:\n    image: clock@sha256:' + 'c' * 64 + '\n')
+        first, problems = d.compose_infrastructure(self.root, 1)
+        self.assertEqual((first['store'], problems), ('stock@sha256:' + 'b' * 64, []))
+        second, problems = d.compose_infrastructure(self.root, 2)
+        self.assertEqual((second['store'], problems), ('clock@sha256:' + 'c' * 64, []))
+
+    def test_two_files_of_one_phase_still_conflict(self):
+        (self.root / 'compose.yaml').write_text('services:\n  store:\n    image: stock@sha256:' + 'b' * 64 + '\n')
+        (self.root / 'compose.split.yaml').write_text('services:\n  store:\n    image: other@sha256:' + 'c' * 64 + '\n')
+        _, problems = d.compose_infrastructure(self.root, 1)
+        self.assertTrue(any('store' in problem for problem in problems))
+
     def test_later_overlays_do_not_enter_earlier_candidate(self):
         (self.root / 'compose.p3.yaml').write_text('x-kn-phase: 3\nservices:\n  kn-jobs:\n    image: ${KN_JOBS_IMAGE}\n')
         self.assertNotIn('kn-jobs', c.service_set(self.root, 2))

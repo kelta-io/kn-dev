@@ -351,6 +351,10 @@ A service's command joins `kn` the same way: its crate makes the types and runne
 `kn_core::cli::outbox_with` with `kn_identity::store::outbox_schema()` and `audit_queue_schema()`, and
 `list` prints each row's `schema` (spec p1/09b X3, p2/11).
 
+`kn rate-admission check|install|clear <key> [--tenant <id> | --tier <code>]` is kn-core's operator
+command for the rate admission authority (spec p2/18, runbook kn-core
+`docs/runbooks/rate-admission.md`): `DATABASE_*` only, exit `0`, `1` or `2`. `check` is read-only.
+
 `kn bootstrap [--claim-link-out <path> [--reset-admin-credential]]` and `kn identity-client-secret
 <client-id> --out <path>` are kn-identity's one-shot commands (spec p1/09a → Bootstrap, Clients).
 `kn/src/identity_commands.rs` (a security path, `.github/CODEOWNERS`) only parses the arguments
@@ -906,6 +910,12 @@ overlays. Dev Mailpit binds only `127.0.0.1:${KN_DEV_MAILPIT_PORT:-8025}`; neith
 publishes it. `KN_PHASE=2` makes stack-origin/fixtures configure the disposable Mailpit SMTP
 sink with an `example.com` sender. The Phase 1 default never writes Notify settings.
 
+`compose.p2.yaml` also replaces `postgres` with the clock provider image (`clock-provider/`, spec
+p2/18) and adds the one-shot `kn-rate-admission`, which runs `kn rate-admission install` after
+`kn-bootstrap`, so finite budgets answer on both topologies. A later-phase overlay's literal image
+overrides the base file's in `distribution.py`. A candidate must pin the provider image as its
+`postgres` infrastructure. The dev stack stays stock PostgreSQL, where a finite budget answers `503`.
+
 The new Dev build credential is additive `KN_NOTIFY_DEPLOY_KEY`, appended in memory to the
 existing opaque deploy-key pack. Preserve existing keys/secrets and never log their values.
 Producer green checks and trusted main source evidence precede final pins. Deployed Mailpit
@@ -928,8 +938,8 @@ kn-core seals `encrypted` fields with the ring `FieldKeys`, read from `KELTA_ENC
 the optional `KELTA_ENCRYPTION_KEY_PREVIOUS` (runbook kn-core `docs/runbooks/field-keys.md`). A
 repo moving its kn-core pin past this slice passes the ring to `kn_core::service`. `kn` builds it
 in `config_from`, so a bad previous key exits `78`, and embeds `ProtectionCommand` as
-`kn protection key-id|status|rewrap|clear`, through `kn_core::protection::protection_with`. Until
-`kn`'s pin moves, those commands exist only in kn-core's own binary: spec p2/21 → Status.
+`kn protection key-id|status|rewrap|clear`, through `kn_core::protection::protection_with`
+(`kn::tests::protection_commands_are_declared`).
 
 ### View-runtime contracts (P2/29)
 

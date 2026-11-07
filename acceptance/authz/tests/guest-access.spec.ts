@@ -1,10 +1,12 @@
 /** P2.25 draft executable contract. Not implemented or runtime evidence. See specs/p2/25-owner-scope-caller-guest.md. */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
-  READ, admin, call, createCollection, eventually, expectError, grantField, list, post, remove, resourceOf, resourcesOf, show,
+  READ, admin, call, createCollection, eventually, expectError, grantField, grantObject, list, post, remove, resourceOf, resourcesOf, show,
   uniqueName, type ApiResult, type UserCollection,
 } from '../support/authz';
-import { anonymous, cleanUp, grantGuest, guestProfile, ownedCollection, setOwnerScope } from '../support/owner';
+import {
+  GUEST_CALLS, anonymous, cleanUp, grantGuest, guestProfile, ownedCollection, setGuestBudget, setGuestBudgets, setOwnerScope,
+} from '../support/owner';
 import { forSlice } from '../support/slices';
 
 const MISSING_CREDENTIAL = 'Missing Authorization header';
@@ -30,6 +32,60 @@ async function withGrant(
 
 // Guest admission is per tenant, and the cases below turn it on and off.
 test.describe.configure({ mode: 'serial' });
+
+test.describe('guest budgets', forSlice('p2/18'), () => {
+  test('a grant alone stays 401 until both budgets are set', async ({ request }) => {
+    const open = await ownedCollection(request, 'NONE');
+    await setGuestBudgets(request, null);
+    const grant = await grantObject(request, await guestProfile(request), open.id, READ);
+    try {
+      // A grant edit closes the tenant's snapshot for a moment, and a closed tenant answers `503`.
+      await eventually('the grant is seen', async () =>
+        (await call(request, anonymous, 'GET', `/api/${open.name}`)).status === 401);
+      expectSignIn(await call(request, anonymous, 'GET', `/api/${open.name}`));
+      await setGuestBudget(request, GUEST_CALLS, 100_000);
+      expectSignIn(await call(request, anonymous, 'GET', `/api/${open.name}`));
+      await setGuestBudgets(request);
+      await eventually('both budgets open guests', async () =>
+        (await call(request, anonymous, 'GET', `/api/${open.name}`)).status === 200);
+    } finally {
+      await remove(request, admin, 'profile-object-permissions', grant);
+      await cleanUp(request, { collections: [open] });
+    }
+  });
+
+  test('a spent guest budget is 429 and a member still works', async ({ request }) => {
+    const open = await ownedCollection(request, 'NONE');
+    try {
+      await withGrant(request, open, READ, async () => {
+        await setGuestBudget(request, GUEST_CALLS, 1);
+        await eventually('the budget runs out', async () =>
+          (await call(request, anonymous, 'GET', `/api/${open.name}`)).status === 429);
+        const spent = await call(request, anonymous, 'GET', `/api/${open.name}`);
+        expect(spent.status, show(spent)).toBe(429);
+        const member = await call(request, admin, 'GET', `/api/${open.name}`);
+        expect(member.status, show(member)).toBe(200);
+      });
+    } finally {
+      await setGuestBudgets(request);
+      await cleanUp(request, { collections: [open] });
+    }
+  });
+
+  test('clearing a guest budget closes guests', async ({ request }) => {
+    const open = await ownedCollection(request, 'NONE');
+    try {
+      await withGrant(request, open, READ, async () => {
+        await setGuestBudget(request, GUEST_CALLS, null);
+        await eventually('guests close', async () =>
+          (await call(request, anonymous, 'GET', `/api/${open.name}`)).status === 401);
+      });
+    } finally {
+      await setGuestBudgets(request);
+      await cleanUp(request, { collections: [open] });
+    }
+  });
+});
 
 test.describe('guest access draft', forSlice('p2/25'), () => {
   test('a tenant with no guest grant answers 401 to an anonymous caller', async ({ request }) => {
@@ -150,7 +206,7 @@ test.describe('guest access draft', forSlice('p2/25'), () => {
     const form = await createCollection(request, ['title'], uniqueName('acc_p225f'));
     try {
       const computed = await post(request, admin, 'fields', {
-        collectionId: form.id, name: 'shout', displayName: 'shout', fieldType: 'FORMULA', returnType: 'STRING', formula: 'UPPER(title)',
+        collectionId: form.id, name: 'shout', displayName: 'shout', fieldType: 'FORMULA', formula: { expression: 'UPPER(title)', returnType: 'TEXT' },
       });
       expect(computed.status, show(computed)).toBe(201);
       await withGrant(request, form, { canCreate: true }, async () => {
@@ -194,7 +250,9 @@ test.describe('guest access draft', forSlice('p2/25'), () => {
         const [known, unknown] = [await send(real), await send(absent)];
         expect(known.status, show(known)).toBe(400);
         expect(unknown.status, show(unknown)).toBe(400);
-        expect(JSON.stringify(known.body).replaceAll(real, 'ID')).toBe(JSON.stringify(unknown.body).replaceAll(absent, 'ID'));
+        // Every answer has its own requestId; the rest must match, or the error tells them apart.
+        const shape = (body: unknown, id: string) => JSON.stringify(body).replaceAll(id, 'ID').replace(/"requestId":"[^"]*"/g, '');
+        expect(shape(known.body, real)).toBe(shape(unknown.body, absent));
       });
     } finally { await cleanUp(request, { collections: [form, hidden] }); }
   });
@@ -218,7 +276,8 @@ test.describe('guest access draft', forSlice('p2/25'), () => {
         const hidden = await call(request, anonymous, 'GET', `/api/${open.name}?filter[secretNote][eq]=x`);
         const unknown = await call(request, anonymous, 'GET', `/api/${open.name}?filter[noSuchField][eq]=x`);
         expect(hidden.status, show(hidden)).toBe(unknown.status);
-        expect(JSON.stringify(hidden.body).replaceAll('secretNote', 'F')).toBe(JSON.stringify(unknown.body).replaceAll('noSuchField', 'F'));
+        const shape = (body: unknown, name: string) => JSON.stringify(body).replaceAll(name, 'F').replace(/"requestId":"[^"]*"/g, '');
+        expect(shape(hidden.body, 'secretNote')).toBe(shape(unknown.body, 'noSuchField'));
       });
     } finally { await cleanUp(request, { collections: [open] }); }
   });
@@ -230,7 +289,7 @@ test.describe('guest access draft', forSlice('p2/25'), () => {
       await withGrant(request, form, { canCreate: true }, async () => {
         const hidden = await post(request, anonymous, form.name, { secretNote: 'x' });
         const unknown = await post(request, anonymous, form.name, { noSuchField: 'x' });
-        const shape = (r: ApiResult, name: string) => JSON.stringify(r.body).replaceAll(name, 'F').replace(/"requestId":"[^"]*"/, '');
+        const shape = (r: ApiResult, name: string) => JSON.stringify(r.body).replaceAll(name, 'F').replace(/"requestId":"[^"]*"/g, '');
         expect(hidden.status, show(hidden)).toBe(unknown.status);
         expect(shape(hidden, 'secretNote')).toBe(shape(unknown, 'noSuchField'));
         const hiddenPair = await post(request, anonymous, form.name, { secretNote: 'x', zzz: 'x' });

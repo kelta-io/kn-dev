@@ -6,7 +6,7 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 import {
   admin, call, createCollection, createProfile, deactivateUser, deleteCollection, doc, eventually,
-  grantObject, grantSystem, patch, post, profileId, remove, resourceOf, show, token, uniqueName,
+  grantObject, grantSystem, patch, post, profileId, remove, resourceOf, resourcesOf, show, token, uniqueName,
   type Client, type Crud, type UserCollection,
 } from './authz';
 
@@ -67,12 +67,40 @@ export function guestProfile(request: APIRequestContext): Promise<string> {
   return profileId(request, 'Guest');
 }
 
+export const GUEST_CALLS = 'quota.guest-api-calls-per-day';
+export const GUEST_RECORDS = 'quota.guest-records-per-day';
+
+/** The budgets are protected: only the platform admin writes them (spec p2/18 → Guest budget). */
+function platform(): Client {
+  const base = process.env.PLATFORM_BASE_URL?.replace(/\/+$/, '') ?? '';
+  const platformToken = process.env.PLATFORM_TOKEN ?? '';
+  expect(base !== '' && platformToken !== '', 'PLATFORM_BASE_URL and PLATFORM_TOKEN write the guest budgets').toBe(true);
+  return { label: 'platform admin', base, token: platformToken };
+}
+
+async function tenantValues(request: APIRequestContext, key: string): Promise<{ path: string; id: string | null }> {
+  const tenants = await call(request, admin, 'GET', '/api/tenants');
+  expect(tenants.status, show(tenants)).toBe(200);
+  const path = `/api/admin/tenants/${resourcesOf(tenants)[0].id}/setting-values`;
+  const found = await call(request, platform(), 'GET', `${path}?filter[key]=${encodeURIComponent(key)}`);
+  expect(found.status, show(found)).toBe(200);
+  const rows = resourcesOf(found).filter((row) => row.attributes.key === key);
+  return { path, id: rows.length === 1 ? rows[0].id : null };
+}
+
+/** Sets one guest budget as the platform admin; `null` closes guests. */
+export async function setGuestBudget(request: APIRequestContext, key: string, value: number | null): Promise<void> {
+  const { path, id } = await tenantValues(request, key);
+  const written = id === null
+    ? await call(request, platform(), 'POST', path, { data: { type: 'setting-values', attributes: { key, scope: 'tenant', value } } })
+    : await call(request, platform(), 'PATCH', `${path}/${id}`, { data: { type: 'setting-values', id, attributes: { value } } });
+  expect(written.status, show(written)).toBe(id === null ? 201 : 200);
+}
+
 /** `guest.enabled` needs both daily budgets; a grant alone stays closed. */
-async function setGuestBudgets(request: APIRequestContext): Promise<void> {
-  for (const key of ['quota.guest-api-calls-per-day', 'quota.guest-records-per-day']) {
-    const written = await post(request, admin, 'setting-values', { key, value: 100_000 });
-    expect([201, 409], show(written)).toContain(written.status);
-  }
+export async function setGuestBudgets(request: APIRequestContext, value: number | null = 100_000): Promise<void> {
+  await setGuestBudget(request, GUEST_CALLS, value);
+  await setGuestBudget(request, GUEST_RECORDS, value);
 }
 
 /** Grants `crud` to Guest on `collection` and waits until the anonymous caller is admitted. */

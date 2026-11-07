@@ -17,6 +17,7 @@
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use kn_config::{Bootstrap, ConfigError, ConfigErrors, EXIT_CONFIG};
 use kn_core::tenancy::CoreSegments;
@@ -51,6 +52,8 @@ pub struct ServeConfig {
     identity: IdentityConfig,
     notify: kn_notify::config::Config,
     edge: EdgeConfig,
+    /// Core's field keys (spec p2/21): `KELTA_ENCRYPTION_KEY` and `KELTA_ENCRYPTION_KEY_PREVIOUS`.
+    field_keys: Arc<kn_core::config::FieldKeys>,
     /// `KN_CORE_URL` is set: identity calls core there instead of on the loopback listener.
     core_url_set: bool,
 }
@@ -121,9 +124,11 @@ fn problem(variable: &str, problem: impl Into<String>) -> ConfigErrors {
 /// - [`Bootstrap`], which accepts the `KN_*` names of [`crate::DECLARED_VARS`] (kn-identity's and
 ///   kn-edge's) and still refuses any other unknown one, with `KN_ASSERTION_PUBLIC_KEYS` set to
 ///   the public half of the edge's signing key when it is unset;
-/// - [`IdentityConfig`] and Notify config, each reading only its own values.
+/// - [`IdentityConfig`] and Notify config, each reading only its own values;
+/// - core's field-key ring (spec p2/21) from the bootstrap's encryption key and
+///   `KELTA_ENCRYPTION_KEY_PREVIOUS`.
 ///
-/// Every problem of all four, never a value.
+/// Every problem of all of them, never a value.
 pub fn config_from<I, K, V>(vars: I) -> Result<ServeConfig, Vec<ConfigErrors>>
 where
     I: IntoIterator<Item = (K, V)>,
@@ -198,21 +203,36 @@ where
         errors.0.retain(|e| e.variable != "KN_NOTIFY_INTERNAL_URL");
         errors
     });
-    match (bootstrap, identity, notify, edge, trust) {
-        (Ok(bootstrap), Ok(identity), Ok(notify), Ok(edge), Ok(())) => Ok(ServeConfig {
+    let field_keys = match &bootstrap {
+        Ok(bootstrap) => kn_core::config::field_keys_from(
+            bootstrap.encryption_key.expose(),
+            raw(&all, kn_core::config::PREVIOUS_KEYS),
+        )
+        .map(Arc::new),
+        // The bootstrap's own error names a missing or bad current key.
+        Err(_) => Err(ConfigErrors(Vec::new())),
+    };
+    match (bootstrap, identity, notify, edge, trust, field_keys) {
+        (Ok(bootstrap), Ok(identity), Ok(notify), Ok(edge), Ok(()), Ok(field_keys)) => Ok(ServeConfig {
             bootstrap,
             identity,
             notify,
             edge,
+            field_keys,
             core_url_set,
         }),
-        (bootstrap, identity, notify, edge, trust) => {
-            Err([bootstrap.err(), identity.err(), notify.err(), edge.err(), trust.err()]
-                .into_iter()
-                .flatten()
-                .filter(|errors| !errors.0.is_empty())
-                .collect())
-        }
+        (bootstrap, identity, notify, edge, trust, field_keys) => Err([
+            bootstrap.err(),
+            identity.err(),
+            notify.err(),
+            edge.err(),
+            trust.err(),
+            field_keys.err(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|errors| !errors.0.is_empty())
+        .collect()),
     }
 }
 
@@ -288,6 +308,7 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
         kn_core::service(
             &config.bootstrap,
             CoreSegments::new(Some(config.identity.issuer.path())),
+            Arc::clone(&config.field_keys),
             BUILD.name,
             MIGRATE_COMMAND,
         )?,
@@ -422,6 +443,24 @@ pub(crate) mod tests {
         let trusted = AssertionKeys::from_pems(&config.bootstrap().assertion_public_keys).unwrap();
         assert_eq!(trusted.kids().len(), 2);
         assert!(trusted.kids().contains(&signer_of(&vars).kid()));
+    }
+
+    /// Spec p2/21: a bad `KELTA_ENCRYPTION_KEY_PREVIOUS` is a config error naming the variable,
+    /// never its value; a good one joins core's ring.
+    #[test]
+    fn previous_field_keys_are_read_and_refused_by_name() {
+        let mut vars = serve_vars();
+        vars.push((kn_core::config::PREVIOUS_KEYS, "not-base64!".to_owned()));
+        let problems = config_from(vars).unwrap_err();
+        assert_eq!(variables(&problems), [kn_core::config::PREVIOUS_KEYS]);
+        assert!(!format!("{problems:?}").contains("not-base64!"));
+
+        let mut vars = serve_vars();
+        vars.push((
+            kn_core::config::PREVIOUS_KEYS,
+            "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=".to_owned(),
+        ));
+        config_from(vars).unwrap();
     }
 
     /// No signing key: the edge names its variable, and the derived KN_ASSERTION_PUBLIC_KEYS is

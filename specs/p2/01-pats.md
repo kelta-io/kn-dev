@@ -316,8 +316,9 @@ The edge counts lookups in `kn_edge_pat_lookups_total{result}` (`hit`, `miss`, `
 
 **Ordering with rate limits** (spec p1/10, finding 18: "the PAT slice ships with or after
 `edge.rate-limiting`"). No tenant uses Kelta Next before Phase 7, and slices 01 and 18 are both in
-Phase 2's gate, so 01 may merge before 18 (D7). Slice 18 counts a PAT refused at step 1 or 3
-against the client address's budget, like any `401`.
+Phase 2's gate, so 01 may merge before 18 (D7). With `edge.rate-limit.pat-lookup-per-minute` set, slice 18 spends
+the client address's budget on each cold lookup that reaches core; a refusal without a lookup spends
+nothing (spec p2/18 → Refused PATs).
 
 ### Route policy: a PAT never issues credentials
 
@@ -575,7 +576,7 @@ Slice 11 added the audit events `pat.created` and `pat.revoked` beside them (don
 - **11 (security audit log):** audit event types for `pat.created` and `pat.revoked` replace the
   `security` lines.
 - **17 (invites, resets):** their mint routes carry the `credential-issuance` tag.
-- **18 (rate limits):** PAT refusals count against the client's budget (Edge → Ordering).
+- **18 (rate limits):** a cold PAT lookup can spend the client address's budget (Edge → Ordering).
 - **25 (caller types):** a PAT carries its owner's user type through the principal; design call 8's
   portal caller is an admin-minted PAT of a `PORTAL` user (`acceptance/api/tests/pats.spec.ts › a portal
   user's token acts as a portal caller`).

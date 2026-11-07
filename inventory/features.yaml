@@ -1537,7 +1537,7 @@
     Guest read is how public media and public pages work; gateway resolves the guest profile per tenant.
     planned: authz/ — anonymous request gets only the guest profile's grants
     Slice p2/25: the built-in Guest, core's preflight and kn-edge's `guest` mode are built (kelta-io/kn-edge#43).
-    deferred: `core.api` stays `required`, so guests reach nothing until spec p2/18's ledger — slice p2/18
+    Slice p2/18: `core.api` is a `guest` route with the guest budgets on Core's ledger; `guest-access.spec.ts` passed live (25 cases).
 
 - id: core.authz.caller-context
   name: "Caller identity plumbing (INTERNAL / PORTAL / SERVICE)"
@@ -3682,7 +3682,7 @@
   area: edge
   decision: change
   decisionSource: reviewed
-  why: "Redis-backed fixed windows → GCRA with NATS KV sync (spike h); paths, budgets and exempt CIDRs become settings"
+  why: "Redis-backed fixed windows → GCRA on Core's durable ledger, spec p2/18 (was NATS KV sync, spike h); paths, budgets and exempt CIDRs become settings"
   target: { repo: kn-edge, phase: 2 }
   status: partial
   owns:
@@ -3701,6 +3701,8 @@
     Portal public paths are limited in kelta-auth, not the gateway.
     planned: platform/ — 429 past the per-tenant budget; daily API quota
     planned: slice p2/18
+    Slice p2/18: GCRA on Core's durable ledger, edge admission and the clock provider are built; `rate-limits.spec.ts` passed live (10 cases).
+    deferred: three-edge fleet accuracy, real partitions and full-cardinality runs — Phase 2 (spec p2/18 §6 Build record)
 
 - id: edge.ip-allowlist
   name: "Tenant IP allowlist"

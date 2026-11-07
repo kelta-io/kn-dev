@@ -609,7 +609,17 @@ fn phase_two_notify_and_mailpit_overlays_are_explicit_and_gate_ports_are_closed(
     for file in [&common, &split, &gate] {
         assert_eq!(file["x-kn-phase"], serde_json::json!(2));
     }
-    assert_eq!(services(&common), ["mailpit"]);
+    assert_eq!(services(&common), ["kn-rate-admission", "mailpit", "postgres"]);
+    assert!(
+        common["services"]["postgres"]["image"]
+            .as_str()
+            .unwrap()
+            .contains("kn-postgres-clock:")
+    );
+    assert_eq!(
+        common["services"]["kn-rate-admission"]["command"],
+        serde_json::json!(["rate-admission", "install"])
+    );
     assert!(
         common["services"]["mailpit"]["image"]
             .as_str()

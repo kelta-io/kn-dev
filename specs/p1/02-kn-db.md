@@ -99,7 +99,9 @@ module tables (each module repo); the converter (Phase 7).
 7. **Names.** snake_case, singular table names, no `kelta_` / `kn_` prefixes except on objects
    that exist once per database (`kn_platform`, `kn_pinned_tenant()`, `_kn_migrations_<repo>`).
 8. **Extensions** are created by the migration of the first slice that needs one, never "just
-   in case" (`pg_trgm` and `vector` are available in the image).
+   in case" (`pg_trgm` and `vector` are available in the image). The one exception is the rate
+   admission clock (spec p2/18): a cluster operator installs it, then `kn rate-admission install`
+   checks it. `kn migrate` never needs it.
 
 The catalog check (`kn_db::testing::check_catalog`, run on a migrated `sqlx::test` database)
 fails on any table that breaks 1–4, 6 or 7, naming every violation. A deliberate exception is

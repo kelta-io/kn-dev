@@ -44,14 +44,8 @@ export const CORE_QUOTAS = {
     UNLIMITED: null,
     default: 500,
   },
-  'quota.api-calls-per-day': {
-    counter: 'period',
-    FREE: 10000,
-    PROFESSIONAL: 100000,
-    ENTERPRISE: 1000000,
-    UNLIMITED: null,
-    default: 100000,
-  },
+  // Spec p2/18: unlimited until an operator sets a value, with no tier values.
+  'quota.api-calls-per-day': { counter: 'period', default: null },
 } as const;
 
 export type QuotaKey = keyof typeof CORE_QUOTAS;
