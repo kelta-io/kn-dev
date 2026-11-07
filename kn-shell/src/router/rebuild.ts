@@ -36,6 +36,24 @@ function nextPath(router: DataRouter, table: RouteTable, basename: string): stri
   return inside === '' ? '/' : inside;
 }
 
+/**
+ * Loads the `lazy` of every route of the new tree whose id is mounted now. The navigation that
+ * applies the tree does not load a route it already matched, and a matched route that still has
+ * `lazy` makes React Router render the root's fallback: the chrome and the page would remount.
+ */
+async function resolveMounted(routes: RouteObject[], mounted: ReadonlySet<string>): Promise<void> {
+  for (const route of routes) {
+    if (route.id !== undefined && mounted.has(route.id) && typeof route.lazy === 'function') {
+      const loaded = await route.lazy();
+      delete route.lazy;
+      Object.assign(route, loaded);
+    }
+    if (route.children !== undefined) {
+      await resolveMounted(route.children, mounted);
+    }
+  }
+}
+
 export async function swapRoutes(
   router: DataRouter,
   routes: RouteObject[],
@@ -45,6 +63,7 @@ export async function swapRoutes(
   const { location } = router.state;
   const path = nextPath(router, table, basename);
   const state = { ...(isObject(location.state) ? location.state : {}), [REBUILT]: true };
+  await resolveMounted(routes, new Set(router.state.matches.map((match) => match.route.id)));
   router._internalSetRoutes(routes);
   await router.navigate(`${path}${location.search}`, { replace: true, state });
   // A move to the same hash skips loading, and every route of the new tree is unloaded.
