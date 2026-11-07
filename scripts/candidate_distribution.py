@@ -79,6 +79,7 @@ def check(data: dict, sources, root: Path) -> list[str]:
     if identity(found.libraries) != identity(data['libraries']):
         problems.append('candidate libraries differ from the complete recursive source graph')
     problems += d.catalog_problems(data, sources)
+    problems += d.messages_problems(data, sources)
     problems += d.compose_problems(data, root)
     version = d.playwright_image_version(data['gate']['playwright'])
     if not d.acceptance_playwright(root):
