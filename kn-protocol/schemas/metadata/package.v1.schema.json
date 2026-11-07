@@ -11912,8 +11912,6 @@
         },
         {
           "allowedScopes": [
-            "platform",
-            "tier",
             "tenant"
           ],
           "category": "quota",
@@ -11933,8 +11931,6 @@
         },
         {
           "allowedScopes": [
-            "platform",
-            "tier",
             "tenant"
           ],
           "category": "quota",
@@ -11954,8 +11950,6 @@
         },
         {
           "allowedScopes": [
-            "platform",
-            "tier",
             "tenant"
           ],
           "category": "quota",
@@ -11966,7 +11960,7 @@
           "label": "Guest requests in flight",
           "protected": true,
           "schema": {
-            "maximum": 10000,
+            "maximum": 1024,
             "minimum": 1,
             "type": "integer"
           }
