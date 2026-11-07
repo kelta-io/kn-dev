@@ -1,0 +1,127 @@
+import type { ComponentDescriptor } from '@kn/sdk';
+
+const NO_PROPS = { type: 'object', properties: {}, additionalProperties: false } as const;
+
+/** A builder block's common parts: setup code, placed in a view. */
+function block(
+  key: string,
+  displayName: string,
+  description: string,
+  testId: string | null,
+  rest: Partial<ComponentDescriptor> = {},
+): ComponentDescriptor {
+  return {
+    key,
+    displayName,
+    description,
+    category: 'builder',
+    icon: 'layout-grid',
+    version: '1.0.0',
+    placements: ['view'],
+    codeExport: null,
+    propsSchema: NO_PROPS,
+    events: [],
+    slots: [],
+    testIds: { root: testId, parts: [] },
+    a11y: {
+      pattern: 'none',
+      keyboard: [],
+      notes: 'A labelled region; every action has a button and a key (spec p2/35 R20).',
+    },
+    ...rest,
+  };
+}
+
+/** `kn.view-builder`: edits one `ui-views` row; the blocks in its slot share that draft. */
+export const viewBuilderDescriptor = block(
+  'kn.view-builder',
+  'View builder',
+  'Edits one view. The palette, canvas, inspector and diagnostics stand in its slot and share its draft.',
+  null,
+  {
+    propsSchema: {
+      type: 'object',
+      properties: {
+        view: {
+          type: 'string',
+          title: 'View',
+          description: "The view's name; a route binds it to a path parameter.",
+          'x-kn-bindable': true,
+          'x-kn-order': 0,
+        },
+        openRoute: {
+          type: 'string',
+          title: 'Open route',
+          description: 'Where "Open" goes after a publish.',
+          'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+          'x-kn-order': 1,
+        },
+        addRouteRoute: {
+          type: 'string',
+          title: 'Add route',
+          description: 'Where "Add a route" goes after a publish.',
+          'x-kn-order': 2,
+        },
+      },
+      required: ['view'],
+      additionalProperties: false,
+    },
+    slots: [{ name: 'children', description: "The builder's blocks.", multiple: true }],
+  },
+);
+
+/** `kn.builder-palette`. */
+export const builderPaletteDescriptor = block(
+  'kn.builder-palette',
+  'Builder palette',
+  'Lists the catalog entries a view may place, by category, with a search.',
+  'builder-palette',
+);
+
+/** `kn.builder-canvas`. */
+export const builderCanvasDescriptor = block(
+  'kn.builder-canvas',
+  'Builder canvas',
+  "Shows the view's tree in the runtime's layout, or its preview.",
+  'builder-canvas',
+);
+
+/** `kn.builder-inspector`. */
+export const builderInspectorDescriptor = block(
+  'kn.builder-inspector',
+  'Builder inspector',
+  "Edits the selected node's props, bindings, visibility and events.",
+  'builder-inspector',
+);
+
+/** `kn.builder-diagnostics`. */
+export const builderDiagnosticsDescriptor = block(
+  'kn.builder-diagnostics',
+  'Builder diagnostics',
+  "Lists the server validator's diagnostics; choosing one selects its node.",
+  'builder-diagnostics',
+);
+
+/** `kn.view-new`. */
+export const viewNewDescriptor = block(
+  'kn.view-new',
+  'New view',
+  'Asks a display name and a name, creates an unpublished view and opens the builder.',
+  null,
+  {
+    propsSchema: {
+      type: 'object',
+      properties: {
+        editRoute: {
+          type: 'string',
+          title: 'Edit route',
+          description: "The builder's route.",
+          'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+          'x-kn-order': 0,
+        },
+      },
+      required: ['editRoute'],
+      additionalProperties: false,
+    },
+  },
+);

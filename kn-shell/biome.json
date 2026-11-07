@@ -13,7 +13,8 @@
       "!**/coverage",
       "!**/pnpm-lock.yaml",
       "!**/*.md",
-      "!catalog/components.json"
+      "!catalog/components.json",
+      "!mfe/setup/src/blocks/compiled.json"
     ]
   },
   "formatter": {
@@ -136,6 +137,7 @@
                       "!zod",
                       "!@kn/ui",
                       "!@kn/blocks",
+                      "!@kn/blocks/view-runtime",
                       "!@kn/sdk",
                       "!@kn/sdk/react",
                       "!@kn/shell-api"

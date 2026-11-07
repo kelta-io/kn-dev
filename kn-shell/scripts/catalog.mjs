@@ -30,6 +30,7 @@ const RESERVED = new Set(['links', 'relationships']);
 const PLACEMENTS = new Set(['route', 'record-action', 'view', 'slot']);
 const DESCRIPTOR_KEYS = new Set([
   'a11y',
+  'bundle',
   'category',
   'codeExport',
   'description',
@@ -43,6 +44,42 @@ const DESCRIPTOR_KEYS = new Set([
   'testIds',
   'version',
 ]);
+
+/** The contracts of the setup bundle's blocks: what the runtime checks, without author-only text. */
+export const BLOCK_CONTRACTS_FILE = join(root, 'mfe/setup/src/blocks/compiled.json');
+
+const AUTHOR_ONLY = /^(?:title|description|examples|x-kn-.*)$/;
+
+function compiledSchema(schema) {
+  if (Array.isArray(schema)) return schema.map(compiledSchema);
+  if (schema === null || typeof schema !== 'object') return schema;
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(([name]) => !AUTHOR_ONLY.test(name))
+      .map(([name, value]) => {
+        if (name === 'properties') {
+          return [
+            name,
+            Object.fromEntries(Object.entries(value).map(([prop, inner]) => [prop, compiledSchema(inner)])),
+          ];
+        }
+        return [name, name === 'default' || name === 'enum' || name === 'const' ? value : compiledSchema(value)];
+      }),
+  );
+}
+
+/** The contract of every `bundle: setup` entry, by key. */
+export function blockContracts(catalog) {
+  return catalog.records
+    .filter((entry) => entry.bundle === 'setup')
+    .map((entry) => ({
+      key: entry.key,
+      version: entry.version,
+      props: compiledSchema(entry.propsSchema),
+      slots: entry.slots.map(({ name, multiple }) => ({ name, multiple })),
+      events: entry.events.map(({ name }) => name),
+    }));
+}
 
 /** Every value with object keys sorted by code point, at every level. */
 export function sorted(value) {
@@ -207,6 +244,9 @@ export function checkCatalog({ list = sources(), written = readFileSync(CATALOG_
   if (written !== canonicalPretty(catalog)) {
     problems.push('S2: catalog/components.json is stale: run pnpm run catalog');
   }
+  if (readFileSync(BLOCK_CONTRACTS_FILE, 'utf8') !== canonicalPretty(blockContracts(catalog))) {
+    problems.push('S2: mfe/setup/src/blocks/compiled.json is stale: run pnpm run catalog');
+  }
   return problems;
 }
 
@@ -219,6 +259,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else {
     const catalog = merge(sources());
     writeFileSync(CATALOG_FILE, canonicalPretty(catalog));
+    writeFileSync(BLOCK_CONTRACTS_FILE, canonicalPretty(blockContracts(catalog)));
     console.log(`catalog: wrote ${catalog.records.length} entries to catalog/components.json`);
   }
 }

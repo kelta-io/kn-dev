@@ -53,5 +53,35 @@
     "kind": "action",
     "entry": "src/core/actions.ts",
     "export": "userPasswordResetAction"
+  },
+  "kn.view-builder": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "viewBuilderBlock"
+  },
+  "kn.builder-palette": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "builderPaletteBlock"
+  },
+  "kn.builder-canvas": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "builderCanvasBlock"
+  },
+  "kn.builder-inspector": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "builderInspectorBlock"
+  },
+  "kn.builder-diagnostics": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "builderDiagnosticsBlock"
+  },
+  "kn.view-new": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "viewNewBlock"
   }
 }

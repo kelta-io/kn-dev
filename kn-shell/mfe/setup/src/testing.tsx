@@ -13,9 +13,14 @@ const MODULES: Readonly<Record<string, () => Promise<Readonly<Record<string, unk
   'src/core/ComponentDetail.tsx': () => import('./core/ComponentDetail.tsx'),
   'src/core/profiles/ProfileEditor.tsx': () => import('./core/profiles/ProfileEditor.tsx'),
   'src/core/actions.ts': () => import('./core/actions.ts'),
+  'src/blocks/index.ts': () => import('./blocks/index.ts'),
 };
 
-type Expose = { readonly kind: 'page' | 'chrome' | 'action'; readonly entry: string; readonly export: string };
+type Expose = {
+  readonly kind: 'page' | 'chrome' | 'action' | 'block';
+  readonly entry: string;
+  readonly export: string;
+};
 const EXPOSES: Readonly<Record<string, Expose>> = exposes as Record<string, Expose>;
 
 /** The setup bundle's keys, loaded from source. */

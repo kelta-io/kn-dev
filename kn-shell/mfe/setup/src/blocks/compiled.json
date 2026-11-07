@@ -1,0 +1,93 @@
+[
+  {
+    "events": [],
+    "key": "kn.builder-canvas",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.builder-diagnostics",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.builder-inspector",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.builder-palette",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.view-builder",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "addRouteRoute": {
+          "type": "string"
+        },
+        "openRoute": {
+          "type": "string"
+        },
+        "view": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "view"
+      ],
+      "type": "object"
+    },
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.view-new",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "editRoute": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "editRoute"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  }
+]

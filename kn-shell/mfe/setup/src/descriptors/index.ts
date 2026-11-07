@@ -3,6 +3,14 @@
  * catalogs into catalog/components.json; runtime code never imports this directory (S3).
  */
 import type { ComponentDescriptor } from '@kn/sdk';
+import {
+  builderCanvasDescriptor,
+  builderDiagnosticsDescriptor,
+  builderInspectorDescriptor,
+  builderPaletteDescriptor,
+  viewBuilderDescriptor,
+  viewNewDescriptor,
+} from './builder.ts';
 import { collectionDetailDescriptor } from './collection-detail.ts';
 import { collectionWizardDescriptor } from './collection-wizard.ts';
 import { componentDetailDescriptor } from './component-detail.ts';
@@ -15,6 +23,12 @@ import { usersResetPasswordDescriptor } from './users-reset-password.ts';
 import { usersSignInLinkDescriptor } from './users-sign-in-link.ts';
 
 export const DESCRIPTORS: readonly ComponentDescriptor[] = [
+  builderCanvasDescriptor,
+  builderDiagnosticsDescriptor,
+  builderInspectorDescriptor,
+  builderPaletteDescriptor,
+  viewBuilderDescriptor,
+  viewNewDescriptor,
   collectionDetailDescriptor,
   collectionWizardDescriptor,
   componentDetailDescriptor,

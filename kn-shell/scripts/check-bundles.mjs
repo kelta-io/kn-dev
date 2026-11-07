@@ -19,9 +19,16 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
  * p2/29 raised it to 756,464 plus 4%: the view watch on the tab's one socket (`realtime/client.ts`,
  * `viewFrames.ts`, `provider.tsx`), the `view` route target, and `RecordForm`'s controls and the
  * `blocks.view.*` messages from `@kn/blocks`; the runtime and `shell.view` are a lazy chunk outside
- * the walk.
+ * the walk. Spec p2/35 raised it to 787,741 plus 4%: sharing the view runtime with the setup
+ * bundle splits it from `ViewPage`, which moves code between chunks; the builder itself is setup code.
  */
-export const END_USER_JS_BUDGET = 786_723;
+export const END_USER_JS_BUDGET = 819_251;
+
+/**
+ * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a
+ * setup route, so it stays with the lazy runtime chunk outside the walk (spec p2/35 R22).
+ */
+const SETUP_ONLY_FACADES = new Set(['@kn/blocks/view-runtime']);
 
 /** The lazy pages of the end-user walk: `shell.app-home` and the `kn.record-*` blocks. */
 export const END_USER_PAGES = ['src/pages/AppHome.tsx', 'src/pages/blocks.tsx'];
@@ -276,8 +283,8 @@ export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET, sentinel
       walk(file, graph);
     }
   }
-  for (const facade of Object.values(shell.facades)) {
-    if (facade.file !== undefined) {
+  for (const [specifier, facade] of Object.entries(shell.facades)) {
+    if (facade.file !== undefined && !SETUP_ONLY_FACADES.has(specifier)) {
       walk(facade.file, graph);
     }
   }
