@@ -33,7 +33,7 @@ use core_authz::{ApiError, Grants, grant};
 use core_identity_data::me::display_name;
 use core_identity_data::signin::normalize_login;
 use core_metadata::loader::Loader;
-use core_metadata::{Actor, Pipeline};
+use core_metadata::{Actor, Pipeline, PlatformWriter};
 use core_outbox::Emitter;
 use core_tenancy::provision::normalize_slug;
 use core_tenancy::{NewTenant, ProvisionError, Provisioner, TenantRegistry};
@@ -61,7 +61,7 @@ use crate::out_file::{OutFile, OutFileError};
 pub const BOOTSTRAP_TX: &str = "bootstrap";
 
 /// The actor of the provisioning write and the grant.
-const ACTOR: Actor = Actor::Platform("bootstrap");
+const ACTOR: Actor = Actor::Platform(PlatformWriter::BOOTSTRAP);
 
 /// The revoke reason of a link `--reset-admin-credential` replaces.
 pub const RESET_REASON: &str = "credential-reset";
