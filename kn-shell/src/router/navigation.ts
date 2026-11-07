@@ -2,7 +2,7 @@
 // name and its parameters, never a path. The blocks get the same object (`BlocksNavigation`).
 import type { RouteParams as BlockRouteParams, BlocksNavigation } from '@kn/blocks';
 import { useMemo } from 'react';
-import { useMatches, useNavigate, useParams } from 'react-router';
+import { useLocation, useMatches, useNavigate, useParams } from 'react-router';
 import type { UiRouteRow } from '../boot/loads.ts';
 import { useShell } from '../shell/context.tsx';
 import { mayOpen, type RouteParams, type RouteTable, workspaceHref } from './table.ts';
@@ -100,6 +100,7 @@ export function useCurrentPage(): { readonly route: string; readonly params: Blo
 
 export function useShellNavigation(): ShellNavigation {
   const navigate = useNavigate();
+  const { search: currentQuery } = useLocation();
   const { routes, workspace, permissions, navigation: pageNavigation } = useShell();
   const area = useCurrentRow()?.area ?? null;
   const page = useCurrentPage();
@@ -136,8 +137,9 @@ export function useShellNavigation(): ShellNavigation {
       },
       recordRoute: (collection) => recordRouteFor(routes, permissions.systemPermissions, collection, area),
       current: () => page,
+      query: (name) => new URLSearchParams(currentQuery).get(name),
     };
-  }, [navigate, routes, workspace.slug, permissions, area, page, pageNavigation]);
+  }, [navigate, routes, workspace.slug, permissions, area, page, pageNavigation, currentQuery]);
 }
 
 /** One route by name: its href, a way to go there, and whether it exists. */
