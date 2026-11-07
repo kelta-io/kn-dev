@@ -1,7 +1,7 @@
-/** Draft P2/28 cases (specs/p2/28-list-views.md): saved views and list modes. None has run. */
+/** P2/28 cases (specs/p2/28-list-views.md): saved views and list modes. They passed on a local all-in-one stack (spec §9). */
 import type { APIRequestContext, Page } from '@playwright/test';
 import { forSlice } from '../support/slices';
-import { api, expect, signIn, test, type Json } from '../support/runtime';
+import { api, expect, object, resource, signIn, test, type Json } from '../support/runtime';
 import {
   attrs, createCollection, createRecord, createRow, jsonapi, dropCollection, dropRow, errorsOf, expectRefused, memberToken,
   pointers, removeOwnSetting, requestedPaths, rows, tenantB, tenantPath, unique, writeTenantSetting, type OwnedCollection,
@@ -26,6 +26,42 @@ function shared(request: APIRequestContext, collection: OwnedCollection, attribu
 function personal(request: APIRequestContext, collection: OwnedCollection, attributes: Json = view(), token?: string): Promise<string> {
   return createRow(request, '/api/me/list-views', 'list-views', attributes, relation(collection), token);
 }
+/** A new profile with API_ACCESS and read on `collection`, without MANAGE_LISTVIEWS (Standard User holds it). */
+async function profileWithoutListViews(request: APIRequestContext, collection: OwnedCollection): Promise<string> {
+  const id = await createRow(request, '/api/profiles', 'profiles', { name: unique('No list views'), description: 'kn-dev acceptance p2/28' });
+  const profile = { profileId: { data: { type: 'profiles', id } } };
+  await createRow(request, '/api/profile-system-permissions', 'profile-system-permissions', { permissionName: 'API_ACCESS' }, profile);
+  await createRow(request, '/api/profile-object-permissions', 'profile-object-permissions',
+    { canRead: true, canCreate: false, canEdit: false, canDelete: false },
+    { ...profile, collectionId: { data: { type: 'collections', id: collection.id } } });
+  return id;
+}
+
+/** A token of a new user on `profileWithoutListViews`, minted by the admin. */
+async function readerWithoutListViews(request: APIRequestContext, collection: OwnedCollection): Promise<string> {
+  const profile = { profileId: { data: { type: 'profiles', id: await profileWithoutListViews(request, collection) } } };
+  const user = await createRow(request, '/api/users', 'users', { email: `${unique('acc-p228')}@example.com`, userType: 'INTERNAL', status: 'ACTIVE' }, profile);
+  const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+  const minted = await api(request, 'POST', `/api/admin/users/${user}/tokens`, jsonapi('personal-access-tokens', { name: unique('p228'), expiresAt }));
+  expect(minted.status, JSON.stringify(minted.body)).toBe(201);
+  return String(attrs(resource(minted.body)).token);
+}
+
+/**
+ * Runs `body` with the browser member (UI_MEMBER_*) moved to `profileWithoutListViews`, then moves
+ * the member back. Built-in profiles cannot lose a permission, so the member changes profile.
+ */
+async function memberWithoutListViews(request: APIRequestContext, collection: OwnedCollection, body: () => Promise<void>): Promise<void> {
+  const me = resource((await api(request, 'GET', '/api/me', undefined, { token: memberToken() })).body);
+  const related = (name: string) => String(((object(me.relationships) ? me.relationships[name] : undefined) as { data?: { id?: string } } | undefined)?.data?.id);
+  const user = related('user'), before = related('profile');
+  const move = async (profile: string) => {
+    const moved = await api(request, 'PATCH', `/api/users/${user}`, jsonapi('users', {}, { profileId: { data: { type: 'profiles', id: profile } } }, user));
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+  };
+  await move(await profileWithoutListViews(request, collection));
+  try { await body(); } finally { await move(before); }
+}
 async function open(page: Page, collection: OwnedCollection, query = '', member = true): Promise<void> {
   await signIn(page, member);
   await page.goto(listPath(collection, query));
@@ -33,11 +69,11 @@ async function open(page: Page, collection: OwnedCollection, query = '', member 
 
 test.describe('P2.28 list views', forSlice('p2/28'), () => {
   let collection: OwnedCollection;
-  test.beforeAll(async ({ request }) => { collection = await createCollection(request, fields, access); });
+  test.beforeAll(async ({ request }) => { collection = await createCollection(request, fields, access, access); });
   test.afterAll(async ({ request }) => { await dropCollection(request, collection); });
 
   test('a shared view round-trips and goes with its collection', async ({ request }) => {
-    const own = await createCollection(request, fields, access);
+    const own = await createCollection(request, fields, access, access);
     const body = view({ filters: [{ field: 'stage', op: 'eq', value: 'open' }], sort: [{ field: 'amount', direction: 'desc' }, { field: 'title', direction: 'asc' }], pageSize: 25, mode: 'table' });
     const id = await shared(request, own, body);
     expect(attrs((await api(request, 'GET', `/api/list-views/${id}`)).body.data as Json)).toMatchObject(body);
@@ -48,7 +84,7 @@ test.describe('P2.28 list views', forSlice('p2/28'), () => {
   test('only MANAGE_LISTVIEWS writes a shared view', async ({ request }) => {
     const id = await shared(request, collection);
     try {
-      const noGrant = process.env.UI_NO_LISTVIEWS_TOKEN ?? memberToken();
+      const noGrant = process.env.UI_NO_LISTVIEWS_TOKEN ?? await readerWithoutListViews(request, collection);
       expectRefused(await api(request, 'PATCH', `/api/list-views/${id}`, jsonapi('list-views', { displayName: 'No' }, undefined, id), { token: noGrant }), 403, 'FORBIDDEN');
       expect((await api(request, 'GET', `/api/list-views/${id}`, undefined, { token: noGrant })).status, 'reading needs only the collection').toBe(200);
     } finally { await dropRow(request, `/api/list-views/${id}`); }
@@ -104,7 +140,7 @@ test.describe('P2.28 list views', forSlice('p2/28'), () => {
     try {
       const over = await api(request, 'POST', '/api/me/list-views', jsonapi('list-views', view(), relation(collection)), { token });
       expectRefused(over, 400);
-      expect(pointers(over)).toContain('/data');
+      expect(pointers(over)).toContain('/data/attributes/_record');
     } finally {
       await dropRow(request, `/api/me/list-views/${id}`, token);
       await restore();
@@ -112,7 +148,7 @@ test.describe('P2.28 list views', forSlice('p2/28'), () => {
   });
 
   test('a shared view protects its field and a personal one does not', async ({ request }) => {
-    const own = await createCollection(request, [...fields, { name: 'extra', type: 'STRING' }, { name: 'other', type: 'STRING' }], access);
+    const own = await createCollection(request, [...fields, { name: 'extra', type: 'STRING' }, { name: 'other', type: 'STRING' }], access, access);
     const token = memberToken();
     const fieldId = async (name: string) => String(rows((await api(request, 'GET', `/api/fields?filter[collectionId][eq]=${own.id}&filter[name][eq]=${name}`)).body)[0]?.id);
     const sharedId = await shared(request, own, view({ columns: ['title', 'extra'] }));
@@ -153,7 +189,7 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
   let collection: OwnedCollection;
   const records: string[] = [];
   test.beforeAll(async ({ request }) => {
-    collection = await createCollection(request, fields, access);
+    collection = await createCollection(request, fields, access, access);
     for (const [title, amount, stage, cover] of [['Alpha', 10, 'open', 'https://images.invalid/a.png'], ['Beta', 20, 'open', 'http://images.invalid/b.png'], ['Gamma', 30, 'won', '']] as const) {
       records.push(await createRecord(request, collection.name, { title, amount, stage, dueAt: '2026-11-16T23:30:00Z', ...(cover === '' ? {} : { coverUrl: cover }) }));
     }
@@ -164,6 +200,8 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
     const token = memberToken();
     await open(page, collection);
     await page.getByTestId('column-chooser').click();
+    await page.getByTestId('column-toggle-amount').click();
+    await expect(page.getByRole('columnheader', { name: 'amount' })).toHaveCount(0);
     await page.getByTestId('column-toggle-amount').click();
     await page.getByTestId('column-up-amount').focus();
     await page.keyboard.press('Enter');
@@ -271,11 +309,20 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
     await page.getByRole('menuitem', { name: 'won' }).click();
     await expect(page.getByTestId('kanban-lane-won').getByTestId(`kanban-card-${id}`)).toBeVisible();
     await expect.poll(async () => attrs((await api(request, 'GET', `/api/${collection.name}/${id}`)).body.data as Json).stage).toBe('won');
-    await api(request, 'PATCH', `/api/${collection.name}/${id}`, jsonapi(collection.name, { title: 'Beta' }, undefined, id));
-    await page.getByTestId(`kanban-move-${id}`).click();
-    await page.getByRole('menuitem', { name: 'open' }).click();
-    await expect(page.getByRole('alert')).toBeVisible();
-    await expect(page.getByTestId('kanban-lane-won').getByTestId(`kanban-card-${id}`), 'a stale move is refused').toBeVisible();
+    // A validation rule refuses the next write of this record (amount 20). A stale version would
+    // race the realtime update that refreshes the card, so the refusal is the rule's.
+    // A metadata write: it may wait on the tenant's metadata lock, as createCollection's do.
+    const made = await api(request, 'POST', '/api/validation-rules', jsonapi('validation-rules',
+      { name: unique('no-move'), errorConditionFormula: 'amount > 15', errorMessage: 'Amount over 15 is locked' },
+      { collectionId: { data: { type: 'collections', id: collection.id } } }), { timeout: 30_000 });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const rule = String(resource(made.body).id);
+    try {
+      await page.getByTestId(`kanban-move-${id}`).click();
+      await page.getByRole('menuitem', { name: 'open' }).click();
+      await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.getByTestId('kanban-lane-won').getByTestId(`kanban-card-${id}`), 'a refused move snaps back').toBeVisible();
+    } finally { await api(request, 'DELETE', `/api/validation-rules/${rule}`, undefined, { timeout: 30_000 }); }
     await api(request, 'PATCH', `/api/${collection.name}/${id}`, jsonapi(collection.name, { stage: 'open' }, undefined, id));
   });
 
@@ -286,7 +333,8 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
       await open(page, collection, '?mode=calendar');
       await expect(page.getByTestId('calendar-grid')).toBeVisible();
       for (let step = 0; step < 24 && (await page.getByTestId('calendar-day-2026-11-17').count()) === 0; step += 1) await page.getByTestId('calendar-next').click();
-      await expect(page.getByTestId('calendar-day-2026-11-17'), '23:30 UTC is the next day in Tokyo').toContainText('Alpha');
+      // The fixture collection has no display field, so an item is labelled with its record's id.
+      await expect(page.getByTestId('calendar-day-2026-11-17'), '23:30 UTC is the next day in Tokyo').toContainText(records[0]);
     } finally { await context.close(); }
   });
 
@@ -307,7 +355,7 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
   });
 
   test('a view that cannot apply reads nothing', async ({ page, request }) => {
-    const own = await createCollection(request, [...fields, { name: 'gone', type: 'STRING' }], access);
+    const own = await createCollection(request, [...fields, { name: 'gone', type: 'STRING' }], access, access);
     await createRecord(request, own.name, { title: 'Hidden by the filter' });
     const token = memberToken();
     const id = await personal(request, own, view({ filters: [{ field: 'gone', op: 'eq', value: 'x' }] }), token);
@@ -328,11 +376,12 @@ test.describe('P2.28 lists in the shell', forSlice('p2/28'), () => {
   test('a member gets no controls for a shared view', async ({ page, request }) => {
     const id = await shared(request, collection);
     try {
-      await open(page, collection, `?view=${id}`);
-      await page.getByTestId('view-selector').click();
-      await expect(page.getByRole('button', { name: 'Rename' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Publish' })).toHaveCount(0);
+      await memberWithoutListViews(request, collection, async () => {
+        await open(page, collection, `?view=${id}`);
+        await expect(page.getByTestId('save-view-button'), 'a personal view needs no permission').toBeVisible();
+        await expect(page.getByTestId('publish-view-button')).toHaveCount(0);
+        await expect(page.getByTestId('view-actions'), 'no rename or delete of a shared view').toHaveCount(0);
+      });
     } finally { await dropRow(request, `/api/list-views/${id}`); }
   });
 });

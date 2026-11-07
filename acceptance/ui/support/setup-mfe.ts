@@ -30,9 +30,11 @@ export function setupMfeBuilt(): boolean {
  * RecordForm controls and block messages; the view runtime itself is a lazy chunk). Spec p2/35
  * raised it to its measured 787,741 plus 4% (sharing the view runtime with the setup bundle moves
  * code between chunks; the builder is setup code). Spec p2/23 raised it to its measured 819,343
- * plus 4% (the theme provider, the first-paint cache and the user menu's mode and density).
+ * plus 4% (the theme provider, the first-paint cache and the user menu's mode and density). Spec
+ * p2/28 raised it to its measured 866,693 plus 4% (the list views, filter builder, column chooser
+ * and mode renderers in the record-list chunk).
  */
-export const END_USER_JS_BUDGET = 852_117;
+export const END_USER_JS_BUDGET = 901_361;
 
 /** Where the setup bundle is served (spec p2/09a Serving). */
 export const SETUP_PREFIX = '/ui/setup/';

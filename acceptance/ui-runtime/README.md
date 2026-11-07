@@ -59,8 +59,12 @@ the editor case waits for p2/41 (`forSlice('p2/41')`), which seeds the view that
 member's own values. They are outside the closed cohort like the rest of this suite. `support/config.ts`
 holds their helpers.
 
+`tests/list-views.spec.ts` (spec 28, built) passed 21 of 21 on a local all-in-one stack with one worker
+(2026-11-07, spec §9).
+
 They read the environment above. `UI_NO_LISTVIEWS_TOKEN` is optional: a member without
-`MANAGE_LISTVIEWS`, when `MEMBER_TOKEN` holds it. The fixture collections need the record-access
+`MANAGE_LISTVIEWS`; without it the case makes a user on a profile without it (Standard User holds
+it). `createCollection`'s fourth argument also grants `MEMBER_TOKEN`'s profile record access. The fixture collections need the record-access
 opt-in of `acceptance/support/owned-record-access.ts`. Browser cases change tenant-wide menus and
 settings, so those groups run serially, and no other writer may share the tenant.
 
