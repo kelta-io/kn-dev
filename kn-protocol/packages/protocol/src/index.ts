@@ -321,9 +321,9 @@ export type UiBundleManifest = {
     range: string;
     imports: string[];
   } };
-  /** Each exposed key. Page and action keys are page-component keys (`core.…`); chrome keys are `ui-routes.chrome` values. */
+  /** Each exposed key. Page and action keys are page-component keys (`core.…`); chrome keys are `ui-routes.chrome` values; block keys are `components` keys a view node names (`kn.…`, spec p2/41), loaded when a setup view first mounts one. */
   exposes: { [key: string]: {
-    kind: "page" | "chrome" | "action";
+    kind: "page" | "chrome" | "action" | "block";
     file: UiBundleManifestPath;
     export: string;
     /** The static closure of chunks `file` loads. */
