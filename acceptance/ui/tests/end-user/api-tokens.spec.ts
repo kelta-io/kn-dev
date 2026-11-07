@@ -103,7 +103,7 @@ test.describe('API tokens', forSlice('p2/01'), () => {
   test('the user menu opens the API tokens page', async ({ page }) => {
     await page.goto(tenantPath('/'));
     await page.getByTestId('user-menu-button').click();
-    await page.getByTestId('api-tokens-menu-item').click();
+    await page.getByTestId('user-menu-tokens').click();
     await expect(page).toHaveURL(tenantUrlPattern('/account/tokens'));
     await expect(page.getByRole('heading', { name: 'API tokens' })).toBeVisible();
   });

@@ -156,6 +156,24 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  'ui-menus': {
+    async prepare(request) {
+      const prefix = uniqueName('acc-p222').toLowerCase().replaceAll('_', '-');
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance menu',
+          items: [{ key: 'home', route: 'core.app.home' }] }),
+        async cleanup() {
+          const made = await call(request, 'GET', `/api/ui-menus?filter[name][starts]=${encodeURIComponent(prefix)}&page[size]=200`);
+          expect(made.status, show(made)).toBe(200);
+          for (const row of resourcesOf(made)) {
+            const dropped = await call(request, 'DELETE', `/api/ui-menus/${row.id}`);
+            expect(dropped.status, show(dropped)).toBe(204);
+          }
+        },
+      };
+    },
+  },
   'message-templates': {
     async prepare(request) {
       const prefix = uniqueName('acc_p208_template');

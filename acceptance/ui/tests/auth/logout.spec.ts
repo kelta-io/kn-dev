@@ -30,7 +30,7 @@ test.use({ storageState: SIGNED_OUT });
 async function signOut(page: Page): Promise<void> {
   const appOrigin = new URL(page.url()).origin;
   await page.getByTestId('user-menu-button').click();
-  await page.getByTestId('logout-button').click();
+  await page.getByTestId('user-menu-sign-out').click();
   // Through the end-session endpoint (or straight to the post-logout URI, without one) back
   // to the workspace's login page with logged_out=true (spec R12).
   await page.waitForURL(

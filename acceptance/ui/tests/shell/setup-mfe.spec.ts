@@ -156,8 +156,8 @@ test.describe('Setup MFE (member)', forSlice('p2/09a'), () => {
     // R4: no Setup item in the user menu.
     await page.goto(tenantPath('/app/home'));
     await page.getByTestId('user-menu-button').click();
-    await expect(page.getByTestId('logout-button')).toBeVisible();
-    await expect(page.getByTestId('switch-to-setup')).toHaveCount(0);
+    await expect(page.getByTestId('user-menu-sign-out')).toBeVisible();
+    await expect(page.getByTestId('user-menu-setup')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await page.waitForLoadState('networkidle');
 
@@ -184,7 +184,7 @@ test.describe('Setup MFE (admin)', forSlice('p2/09a'), () => {
     expect(requests.setup(), 'requests under /ui/setup/ on the home page').toEqual([]);
 
     await page.getByTestId('user-menu-button').click();
-    await page.getByTestId('switch-to-setup').click();
+    await page.getByTestId('user-menu-setup').click();
     await expect(page).toHaveURL(new RegExp(`/${SLUG}/setup$`));
     await expect(page.getByTestId('setup-home-page')).toBeVisible();
 

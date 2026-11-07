@@ -3144,7 +3144,9 @@
     - "kn-dev:acceptance/ui-runtime/tests/menus.spec.ts"
   notes: |
     finding: MenuBuilder does not persist nesting; submenus are authorable only via API/MCP.
-    planned: slice p2/22
+    Slice p2/22 built 2026-11-06 (kelta-io/kn-protocol#103, kelta-io/kn-core#118, kelta-io/kn-sdk-web#50, kelta-io/kn-shell#48 and #49): `ui-menus` rows drive the app nav, the setup sidebar and the user menu; items name routes; `kn.menu-tree` keeps nesting.
+    deferred: the switcher's persisted choice and the `ui.nav.menu` user value — slice p2/23 (`/api/me/setting-values`)
+    deferred: the seeded menu editor view — slice p2/41
 
 - id: core.ui-meta.page-builder
   name: "Page builder (custom UI pages)"
@@ -6696,7 +6698,7 @@
   notes: |
     finding: 8 setup routes have no hub entry (ai-settings, dashboards, email-settings, map-settings, reports, system-health, tenant-dashboard, setup itself).
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the setup hub generated from route rows with a `setupCategory` (no hand-kept list; the package check refuses an unlisted setup route without a hub entry). Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
-    deferred: menus and menu groups — Phase 2 (spec p1/11 §4)
+    Menus and menu groups: slice p2/22 (the `setup` row of `ui-menus` drives the sidebar).
     deferred: the filter tab's case (it needs a second setup group; Phase 1 seeds only `core`) — Phase 2 (spec p1/12 Q1)
 
 - id: shell.end-user-shell
@@ -6723,7 +6725,7 @@
     - "kn-dev:acceptance/ui/tests/end-user/home-nav.spec.ts"
   notes: |
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the app chrome (Object navigation from active non-system collections, user menu, workspace switcher, theme), app home (Quick Actions, Recent Items). Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
-    deferred: favorites on the home page (they need a per-user collection) — Phase 2 (spec p1/11 §4)
+    Favorites on the home page: slice p2/22 (a personal `ui-menus` row, `home-favorites`).
     deferred: tenant branding, per-tenant colors and logo (`ui-themes`) — Phase 2 (spec p1/11 Q3)
 
 - id: shell.record-pages
