@@ -11,6 +11,7 @@ import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from '
 import { SETUP_MESSAGES } from '../messages.ts';
 import { FormulaSamples } from './FormulaSamples.tsx';
 import {
+  autoNumberOf,
   checkDraft,
   type FieldDraft,
   type FieldDraftErrors,
@@ -18,12 +19,16 @@ import {
   type FieldTypes,
   formulaOf,
   formulaSchema,
+  isDerivedType,
   isFormulaType,
   isPicklistType,
   isReferenceType,
+  isRollupType,
   picklistOf,
+  rollupOf,
 } from './fields.ts';
 import { PicklistEditor } from './PicklistEditor.tsx';
+import { AutoNumberEditor, RollupEditor } from './RollupEditor.tsx';
 
 const NO_FIELDS: readonly FieldDraft[] = Object.freeze([]);
 
@@ -83,12 +88,17 @@ export function FieldDialog({
     [fields, types],
   );
   const formula = formulaOf(draft, types);
+  const rollup = rollupOf(draft);
+  const autoNumber = autoNumberOf(draft);
+  const derived = isDerivedType(types, draft.type);
   const [problems, setProblems] = useState<FieldDraftErrors>({});
   const collections = useCollections('all');
   const editing = mode === 'edit';
   const reference = isReferenceType(types, draft.type);
   const typeOptions = [...(types?.values() ?? [])]
     .filter((type) => type.active || type.key === draft.type)
+    // A rollup needs a child that points at this collection, so the collection must exist.
+    .filter((type) => collectionId !== undefined || !isRollupType(type.key))
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   const set = <K extends FieldDraftKey>(key: K, value: FieldDraft[K]): void => {
@@ -99,7 +109,7 @@ export function FieldDialog({
     setDraft((current) => ({
       ...current,
       [key]: value,
-      ...(key === 'type' && isFormulaType(types, String(value)) ? { required: false } : {}),
+      ...(key === 'type' && isDerivedType(types, String(value)) ? { required: false } : {}),
     }));
   };
   const errorOf = (key: FieldDraftKey): string | undefined => {
@@ -117,6 +127,8 @@ export function FieldDialog({
         ...draft,
         ...(reference ? {} : { referenceTarget: '' }),
         ...(formula === undefined ? {} : { formula, required: false }),
+        ...(rollup === undefined ? {} : { rollup, required: false }),
+        ...(autoNumber === undefined ? {} : { autoNumber, required: false }),
       });
     }
   };
@@ -202,6 +214,24 @@ export function FieldDialog({
             )}
           </>
         )}
+        {rollup === undefined ? null : (
+          <RollupEditor
+            value={rollup}
+            onChange={(value) => set('rollup', value)}
+            collections={collections.data ?? []}
+            types={types}
+            locked={locked}
+            error={errorOf('rollup')}
+          />
+        )}
+        {autoNumber === undefined ? null : (
+          <AutoNumberEditor
+            value={autoNumber}
+            onChange={(value) => set('autoNumber', value)}
+            locked={locked}
+            error={errorOf('autoNumber')}
+          />
+        )}
         {isPicklistType(types, draft.type) ? (
           <>
             <PicklistEditor
@@ -245,8 +275,8 @@ export function FieldDialog({
           <Checkbox
             id="field-dialog-required"
             testId="field-dialog-required"
-            checked={formula === undefined && draft.required}
-            disabled={formula !== undefined || busy}
+            checked={!derived && draft.required}
+            disabled={derived || busy}
             onCheckedChange={(checked) => set('required', checked === true)}
           />
           <Label htmlFor="field-dialog-required">{t('core.field.required')}</Label>

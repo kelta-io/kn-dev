@@ -17,22 +17,38 @@ import {
 } from '@kn/sdk';
 import { recordKeys, useApi, useDeleteRecord, useFieldTypes, useRecord } from '@kn/sdk/react';
 import { type PageProps, useMessages, useNavigation, useRouteTable } from '@kn/shell-api';
-import { Badge, Button, buttonVariants, ErrorMessage, Icon, Page, PageHeader, Section, Skeleton, useT } from '@kn/ui';
+import {
+  Badge,
+  Button,
+  buttonVariants,
+  ErrorMessage,
+  Icon,
+  Page,
+  PageHeader,
+  Section,
+  Skeleton,
+  Tabs,
+  TabsPanel,
+  useT,
+} from '@kn/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useMemo, useState } from 'react';
 import { SETUP_MESSAGES } from '../messages.ts';
 import { Misconfigured, text } from '../parts.tsx';
 import { FieldDialog } from './FieldDialog.tsx';
 import {
+  autoNumberOf,
   EMPTY_FIELD,
   type FieldDraft,
   type FieldDraftKey,
   formulaOf,
-  isFormulaType,
+  isDerivedType,
   picklistOf,
+  rollupOf,
   toDraft,
   typeLabel,
 } from './fields.ts';
+import { ValidationRules } from './ValidationRules.tsx';
 
 const LIST_ROUTE = 'core.collections';
 const EDIT_ROUTE = 'core.collections.edit';
@@ -45,6 +61,8 @@ const DRAFT_KEYS: Readonly<Record<string, FieldDraftKey>> = {
   referenceTarget: 'referenceTarget',
   picklist: 'picklist',
   formula: 'formula',
+  rollup: 'rollup',
+  autoNumber: 'autoNumber',
 };
 
 interface FieldEditor {
@@ -72,6 +90,13 @@ export function fieldWriteErrors(error: ApiError, fallback: string): Pick<FieldE
     }
   }
   return { errors, summary: rest.length === 0 && Object.keys(errors).length === 0 ? [error.detail ?? fallback] : rest };
+}
+
+/** The attributes of a rollup or auto-number type (spec p2/27). */
+function configurationOf(draft: FieldDraft): Readonly<Record<string, unknown>> {
+  const rollup = rollupOf(draft);
+  const autoNumber = autoNumberOf(draft);
+  return { ...(rollup === undefined ? {} : { rollup }), ...(autoNumber === undefined ? {} : { autoNumber }) };
 }
 
 function useCollectionFields(collectionId: string) {
@@ -125,8 +150,9 @@ function Fields({
               name: draft.name,
               displayName: draft.displayName.trim(),
               fieldType: draft.type,
-              required: isFormulaType(types.data, draft.type) ? false : draft.required,
+              required: isDerivedType(types.data, draft.type) ? false : draft.required,
               ...(formulaOf(draft, types.data) === undefined ? {} : { formula: formulaOf(draft, types.data) }),
+              ...configurationOf(draft),
               ...(picklistOf(draft, types.data) === undefined ? {} : { picklist: picklistOf(draft, types.data) }),
               ...(draft.referenceTarget === '' ? {} : { referenceTarget: draft.referenceTarget }),
             },
@@ -142,8 +168,9 @@ function Fields({
             {
               attributes: {
                 displayName: draft.displayName.trim(),
-                required: isFormulaType(types.data, draft.type) ? false : draft.required,
+                required: isDerivedType(types.data, draft.type) ? false : draft.required,
                 ...(formulaOf(draft, types.data) === undefined ? {} : { formula: formulaOf(draft, types.data) }),
+                ...configurationOf(draft),
                 ...(picklistOf(draft, types.data) === undefined ? {} : { picklist: picklistOf(draft, types.data) }),
               },
             },
@@ -296,6 +323,7 @@ export function CollectionDetail(props: PageProps): ReactNode {
   const collection = useRecord('collections', id ?? '', { enabled: id !== null });
   const deleteCollection = useDeleteRecord('collections');
   const [confirming, setConfirming] = useState(false);
+  const [tab, setTab] = useState('fields');
 
   if (id === null) {
     return <Misconfigured route={route} />;
@@ -377,7 +405,22 @@ export function CollectionDetail(props: PageProps): ReactNode {
           </>
         )}
       </dl>
-      <Fields collectionId={id} collectionName={name} />
+      <Tabs
+        value={tab}
+        onValueChange={setTab}
+        label={t('core.collection.sections')}
+        tabs={[
+          { value: 'fields', label: t('core.collection.fields') },
+          { value: 'rules', label: t('core.rule.title') },
+        ]}
+      >
+        <TabsPanel value="fields">
+          <Fields collectionId={id} collectionName={name} />
+        </TabsPanel>
+        <TabsPanel value="rules">
+          <ValidationRules collectionId={id} collectionName={name} />
+        </TabsPanel>
+      </Tabs>
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}

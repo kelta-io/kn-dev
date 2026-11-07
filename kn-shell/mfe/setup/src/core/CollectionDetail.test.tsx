@@ -256,3 +256,72 @@ it('creates a shared-source picklist through the normal field save flow', async 
     }),
   );
 });
+
+const AUTO_NUMBER_TYPES = () =>
+  list([
+    { type: 'field-types', id: 'STRING', attributes: { key: 'STRING', displayName: 'String', renderer: 'text' } },
+    {
+      type: 'field-types',
+      id: 'AUTO_NUMBER',
+      attributes: { key: 'AUTO_NUMBER', displayName: 'Auto Number', renderer: 'text' },
+    },
+  ]);
+
+describe('collection detail, p2/26 and p2/27', () => {
+  it('an auto-number field posts its configuration and is not required', async () => {
+    let body: unknown;
+    const { user } = renderShell(`/collections/${ID}`, {
+      api: api({
+        'GET /api/field-types': AUTO_NUMBER_TYPES,
+        'POST /api/fields': (request) => {
+          body = request.body;
+          return jsonApi(201, { data: fieldRow('f9', 'code', 'AUTO_NUMBER') });
+        },
+      }),
+    });
+    await user.click(await screen.findByTestId('add-field-button'));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name', { exact: true }), 'code');
+    await user.type(within(dialog).getByLabelText('Display name'), 'Code');
+    await within(dialog).findByRole('option', { name: 'Auto Number' });
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'AUTO_NUMBER');
+    await user.type(within(dialog).getByLabelText('Prefix'), 'ORD-');
+    expect(within(dialog).getByTestId('field-dialog-required')).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Add field' }));
+    await waitFor(() =>
+      expect(body).toMatchObject({
+        data: {
+          attributes: {
+            fieldType: 'AUTO_NUMBER',
+            required: false,
+            autoNumber: { prefix: 'ORD-', padding: 6, startValue: 1 },
+          },
+        },
+      }),
+    );
+  });
+
+  it('the rules tab lists a collection rule and shows a refused save at its input', async () => {
+    const rule = {
+      type: 'validation-rules',
+      id: 'r1',
+      attributes: { name: 'positive', errorConditionFormula: 'amount < 0', severity: 'ERROR', active: true },
+    };
+    const { user, requests } = renderShell(`/collections/${ID}`, {
+      api: api({
+        'GET /api/validation-rules': () => list([rule]),
+        'POST /api/validation-rules': () =>
+          apiError(422, 'FORMULA_INVALID', 'The rule does not check', '/data/attributes/errorConditionFormula'),
+      }),
+    });
+    await user.click(await screen.findByRole('tab', { name: 'Validation rules' }));
+    expect(await screen.findByTestId('rule-row-0')).toHaveTextContent('positive');
+    const listed = requests.find((r) => r.path === '/api/validation-rules');
+    expect(listed?.query.get('filter[collectionId][eq]')).toBe(ID);
+    await user.click(screen.getByTestId('add-rule-button'));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/^Name/), 'other');
+    await user.click(within(dialog).getByTestId('rule-dialog-submit'));
+    await waitFor(() => expect(within(dialog).getByText('The rule does not check')).toBeVisible());
+  });
+});

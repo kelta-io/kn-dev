@@ -14,6 +14,24 @@ export interface FieldDraft {
   readonly referenceTarget: string;
   readonly picklist?: PicklistOptions;
   readonly formula?: FormulaDefinition;
+  readonly rollup?: RollupDraft;
+  readonly autoNumber?: AutoNumberDraft;
+}
+
+/** A rollup's configuration (spec p2/27). `filter` is kept as stored: the dialog has no filter control. */
+export interface RollupDraft {
+  readonly childCollection: string;
+  readonly relationshipField: string;
+  readonly function: string;
+  readonly field?: string;
+  readonly filter?: readonly unknown[];
+}
+
+/** An auto-number's configuration (spec p2/27). */
+export interface AutoNumberDraft {
+  readonly prefix?: string;
+  readonly padding: number;
+  readonly startValue: number;
 }
 
 export type FieldDraftKey = keyof FieldDraft;
@@ -41,6 +59,59 @@ export const isFormulaType = (types: FieldTypes | undefined, type: string): bool
 
 export const formulaOf = (draft: FieldDraft, types: FieldTypes | undefined): FormulaDefinition | undefined =>
   isFormulaType(types, draft.type) ? (draft.formula ?? { expression: '', returnType: 'TEXT' }) : undefined;
+
+/**
+ * Spec p2/27: rollup and auto-number types carry their own configuration, so these keys are
+ * kn-core's code constants, as `FORMULA` is. Their catalog `renderer` says how a value displays
+ * (a number, a date, text), which is not what the dialog needs to know.
+ */
+const ROLLUP_TYPES: ReadonlySet<string> = new Set(['ROLLUP_SUMMARY', 'ROLLUP_SUMMARY_DATE', 'ROLLUP_SUMMARY_DATETIME']);
+const AUTO_NUMBER_TYPE = 'AUTO_NUMBER';
+export const ROLLUP_FUNCTIONS = ['COUNT', 'SUM', 'AVG', 'MIN', 'MAX'] as const;
+const NEW_ROLLUP: RollupDraft = { childCollection: '', relationshipField: '', function: 'COUNT' };
+const NEW_AUTO_NUMBER: AutoNumberDraft = { padding: 6, startValue: 1 };
+
+export const isRollupType = (type: string): boolean => ROLLUP_TYPES.has(type);
+
+export const isAutoNumberType = (type: string): boolean => type === AUTO_NUMBER_TYPE;
+
+export const rollupOf = (draft: FieldDraft): RollupDraft | undefined =>
+  isRollupType(draft.type) ? (draft.rollup ?? NEW_ROLLUP) : undefined;
+
+export const autoNumberOf = (draft: FieldDraft): AutoNumberDraft | undefined =>
+  isAutoNumberType(draft.type) ? (draft.autoNumber ?? NEW_AUTO_NUMBER) : undefined;
+
+/** A type whose value the platform writes, so the field is never required of a client. */
+export const isDerivedType = (types: FieldTypes | undefined, type: string): boolean =>
+  isFormulaType(types, type) || isRollupType(type) || isAutoNumberType(type);
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function storedRollup(value: unknown): RollupDraft | undefined {
+  if (!isObject(value)) return undefined;
+  const { childCollection, relationshipField, function: aggregate, field, filter } = value;
+  if (typeof childCollection !== 'string' || typeof relationshipField !== 'string' || typeof aggregate !== 'string') {
+    return undefined;
+  }
+  return {
+    childCollection,
+    relationshipField,
+    function: aggregate,
+    ...(typeof field === 'string' ? { field } : {}),
+    ...(Array.isArray(filter) ? { filter } : {}),
+  };
+}
+
+function storedAutoNumber(value: unknown): AutoNumberDraft | undefined {
+  if (!isObject(value)) return undefined;
+  const { prefix, padding, startValue } = value;
+  return {
+    ...(typeof prefix === 'string' ? { prefix } : {}),
+    padding: typeof padding === 'number' ? padding : NEW_AUTO_NUMBER.padding,
+    startValue: typeof startValue === 'number' ? startValue : NEW_AUTO_NUMBER.startValue,
+  };
+}
 
 function storedFormula(value: unknown): FormulaDefinition | undefined {
   if (value === null || typeof value !== 'object') return undefined;
@@ -131,6 +202,26 @@ export function checkDraft(draft: FieldDraft, types: FieldTypes | undefined): Fi
   }
   const formula = formulaOf(draft, types);
   if (formula !== undefined && formula.expression.trim() === '') errors.formula = 'core.field.error.required';
+  const rollup = rollupOf(draft);
+  if (
+    rollup !== undefined &&
+    (rollup.childCollection === '' ||
+      rollup.relationshipField === '' ||
+      (rollup.function !== 'COUNT' && (rollup.field ?? '') === ''))
+  ) {
+    errors.rollup = 'core.field.error.required';
+  }
+  const autoNumber = autoNumberOf(draft);
+  if (
+    autoNumber !== undefined &&
+    (!Number.isInteger(autoNumber.padding) ||
+      autoNumber.padding < 1 ||
+      autoNumber.padding > 10 ||
+      !Number.isInteger(autoNumber.startValue) ||
+      autoNumber.startValue < 0)
+  ) {
+    errors.autoNumber = 'core.field.error.autoNumber';
+  }
   const picklist = picklistOf(draft, types);
   if (picklist !== undefined) {
     const values = picklist.values ?? [];
@@ -159,12 +250,16 @@ export function checkDraft(draft: FieldDraft, types: FieldTypes | undefined): Fi
 export function toDraft(resource: JsonApiResource): FieldDraft {
   const a = resource.attributes;
   const formula = storedFormula(a.formula);
+  const rollup = storedRollup(a.rollup);
+  const autoNumber = storedAutoNumber(a.autoNumber);
   return {
     name: typeof a.name === 'string' ? a.name : '',
     displayName: typeof a.displayName === 'string' ? a.displayName : '',
     type: typeof a.fieldType === 'string' ? a.fieldType : '',
     required: a.required === true,
     ...(formula === undefined ? {} : { formula }),
+    ...(rollup === undefined ? {} : { rollup }),
+    ...(autoNumber === undefined ? {} : { autoNumber }),
     ...(a.picklist !== null && typeof a.picklist === 'object' ? { picklist: a.picklist as PicklistOptions } : {}),
     referenceTarget: typeof a.referenceTarget === 'string' ? a.referenceTarget : '',
   };

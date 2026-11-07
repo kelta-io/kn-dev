@@ -3,10 +3,11 @@
 // (spec 07 C20) and where a refused definition's errors go.
 import type { ApiError } from '@kn/sdk';
 import {
+  autoNumberOf,
   type FieldDraft,
   type FieldTypes,
   formulaOf,
-  isFormulaType,
+  isDerivedType,
   isReferenceType,
   isTextType,
   picklistOf,
@@ -95,8 +96,9 @@ export function defineBody(
           displayName: field.displayName.trim(),
           type: field.type,
           ...(picklistOf(field, types) === undefined ? {} : { picklist: picklistOf(field, types) }),
-          required: isFormulaType(types, field.type) ? false : field.required,
+          required: isDerivedType(types, field.type) ? false : field.required,
           ...(formulaOf(field, types) === undefined ? {} : { formula: formulaOf(field, types) }),
+          ...(autoNumberOf(field) === undefined ? {} : { autoNumber: autoNumberOf(field) }),
           ...(isReferenceType(types, field.type) ? { reference: { collection: field.referenceTarget } } : {}),
         })),
       },
