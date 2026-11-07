@@ -106,7 +106,7 @@ name the customer controls. So its DNS answers are still hostile, and every dial
 | `outbox`, `platform_outbox` and their dead tables | control | They carry events of control-plane writes, unchanged. |
 | Schema `t_<hex>`: every user table | **data** | The request. The name stays the same, so `TenantScope` does not change. |
 | Schema `kn_data`: `instance`, `outbox`, `outbox_dead`, `outbox_partition` | **data** | An event must commit with its record (rule 8). |
-| `kn_data` tables added by seams: record versions of user collections (p2/30), search documents (p2/32) | **data** | They copy record values. Left behind, they would leak what the tenant moved. |
+| `kn_data` tables added by seams: record versions of user collections (`data_record_version`, in `public` on the shared database, p2/30), search documents (p2/32) | **data** | They copy record values. Left behind, they would leak what the tenant moved. |
 | Per-tenant sequences, auto-number state (p2/27) | **data** | They commit with the record. |
 | File blobs (`kn-files`), NATS messages | unchanged | Out of scope. Record events do cross NATS and sit in the stream until it expires (Q1). |
 

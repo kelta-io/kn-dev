@@ -181,7 +181,7 @@ are never copied: the package install creates each tenant's own (C26).
 | `collection` | tenant | `collections` | `collection` | The tenant's user collections (`system_collection = false`). System rows are not copied. |
 | `field` | tenant; child of `collection` | `fields` | `field` | The fields of the tenant's user collections. `type` becomes the catalog key (C5); a stored `REFERENCE` becomes `MASTER_DETAIL` (Appendix B). |
 | `field_type` | tenant | `field-types` | none (today an enum) | Nothing: the package install creates the core entries. |
-| `record_version` | tenant | metadata versions (history contract) | `record_version` (`MIG/V174__record_versioning.sql:9-56`) | The tenant's rows, once row `core.audit.record-versions` is built (Phase 2): `change_source` `UI` → `API`, `changed_by` `'system'` → `NULL`. |
+| `record_version` | tenant | metadata versions (history contract) | `record_version` (`MIG/V174__record_versioning.sql:9-56`) | The tenant's metadata rows: `change_source` `UI` → `API`, `changed_by` `'system'` → `NULL`. User collections' versions are `data_record_version` (spec p2/30); Phase 7 converts today's rows to it. |
 | `package_resource` | tenant | provenance (Q8) | `module_provisioned_resource` (`MIG/V190__module_provisioned_resource.sql:14-27`) | The tenant's rows: `module_id` → `package_key` (follow-up 2026-11-01: was `package_id`); today's 18 upper-case resource types → collection names. |
 | `package_install` | tenant | per tenant and package: version, package hash, install time (Q20). (follow-up 2026-11-01) Columns: `id`, `tenant_id`, `package_key` (`text`: `core` or the module id), `version` (`text`), `package_hash` (`text`), `installed_at` (`timestamptz`); unique `(tenant_id, package_key)` | `tenant_module` for modules (Phase 6); none for core | Nothing for core: the converter's import ends with a core package install. Module rows come with Phase 6. |
 | `package_state` | platform | per package: the package hash that the last successful `migrate` installed into every tenant (`serve` readiness, C2). (follow-up 2026-11-01) Columns: `id`, `package_key` (`text`, unique), `version` (`text`), `package_hash` (`text`), `installed_at` (`timestamptz`) | none | Nothing. |
@@ -585,8 +585,8 @@ only when its package version ships it.
   collection no longer has. Validation errors answer `400` as usual. Success answers `200`
   with the record and writes a new version. Reverting to the current state writes nothing.
   Undelete is not supported in Phase 1 (`404` for a deleted record, Q12).
-- **`/api/record-versions`**, once served (row `core.audit.record-versions`, Phase 2), keeps
-  excluding rows of system collections until per-collection snapshot authorization exists (C15).
+- **No `/api/record-versions`** (spec p2/30 C1). Versions are served only under the record's
+  `_history` routes, through the record's authorization (C15).
 - **Retention.** Phase 1 keeps every metadata version (Q7). The Phase 2 sweep reads the
   `history.retention.*` settings (spec 04 Q22; review 2026-11-01).
 
@@ -733,7 +733,7 @@ only when its package version ships it.
 | C12 | Metadata history for every `config` collection, in the write's transaction. A failed version write fails the request. Today system collections have no history (`W/listener/RecordVersionHook.java:183`), and a failed version write is logged and dropped (`W/listener/RecordVersionHook.java:214-221`). | yes (new endpoints) | ROADMAP contract item 5 |
 | C13 | `changed_by` is the request principal and `change_source` follows the write path (`API`, `WORKFLOW`, `SYSTEM`, `IMPORT`). Today the author is taken from the record (`updatedBy`, then `createdBy`) and every non-platform write is `UI` (`W/listener/RecordVersionHook.java:226-242`). | yes (new rows only) | Who changed what must be the actor |
 | C14 | History, diff and revert endpoints: `GET /api/{collection}/{id}/_history`, `GET …/_history/{version}`, `GET …/_diff`, `POST …/_revert` (history contract). | yes (new endpoints, new-stack only) | ROADMAP contract item 5 |
-| C15 | History is read through the record's own authorization. `/api/record-versions` (Phase 2) keeps excluding system-collection rows. | no | Today's advice protects fields of the referenced collection (`W/interceptor/RecordVersionSecurityAdvice.java:33-52`); object-level checks per referenced collection arrive with Cedar (Phase 2) |
+| C15 | History is read through the record's own authorization. There is no `/api/record-versions`: versions are served only under the record's `_history` routes (spec p2/30 C1). | no | Today's advice protects fields of the referenced collection (`W/interceptor/RecordVersionSecurityAdvice.java:33-52`); object-level checks per referenced collection arrive with Cedar (Phase 2) |
 | C16 | One generic `ConfigChanged` per write to a config collection, enqueued through the outbox on `kn.config.<collection>.changed.<tenantId>`, ids only; a write to a platform resource is one platform event on `kn.config.<resource>.changed` (spec 05 C27; review 2026-11-01). It replaces 13 hand-written publishers and the `kelta.config.*` subjects (§4). It fixes today's gaps: a field delete publishes nothing (`W/listener/FieldConfigEventPublisher.java:108-114`); a field change publishes no tenant (`:116-140`), so other pods skip the Cerbos eviction and search rebuild (`W/service/CerbosAuthorizationService.java:598-601`, `W/listener/CollectionSchemaListener.java:123-127`); a publish is dropped when the in-flight cap is reached (`kelta-platform/runtime/runtime-messaging-nats/src/main/java/io/kelta/runtime/messaging/nats/NatsEventPublisher.java:151-156`); a crash after commit loses the event. | no (internal subjects; no external poller subscribes) | Rules 3 and 8 |
 | C17 | `ConfigRegistry<T>` mutates only with a `ConfigDelivery`, which only the NATS dispatcher or a post-commit `local_echo(OutboxReceipt)` can create. Today the rule is a comment: "Callers MUST still publish the NATS config event" (`W/service/CollectionLifecycleManager.java:421-434`). | no | Rule 3 by construction |
 | C18 | Registries subscribe before their initial load and replay deliveries that arrive during it. A consumer gap or reconnect triggers a full reload. Today a missed `collection.changed` leaves a pod stale until the next change to that collection. | no | No silent drift |
@@ -1144,7 +1144,7 @@ checked into kn-core `tests/fixtures/reference-definitions.json`.
 | C12 | `core_metadata::history::tests::version_in_same_transaction`, `::version_failure_fails_write` | kn-core integration |
 | C13 | `history.spec.ts › a version names the caller and source API` | `acceptance/metadata-contract/`, Kelta Next suite (not yet run) |
 | C14 | `history.spec.ts › history lists versions newest first`, `› diff shows the changed field`, `› revert restores and writes a new version`, `› revert to the current state writes nothing`, `› history outlives the record` | `acceptance/metadata-contract/`, Kelta Next suite (not yet run) |
-| C15 | `history.spec.ts › record-versions has no system-collection rows` (skips while `record-versions` is not served) | `acceptance/metadata-contract/`, Kelta Next suite (not yet run) |
+| C15 | `record-history.spec.ts › /api/record-versions is not served` | `acceptance/authz/` (spec p2/30) |
 | C15 | `core_metadata::history::tests::history_read_needs_record_read` | kn-core integration |
 | C16 | `core_metadata::pipeline::tests::one_config_changed_per_committed_write`, `::rollback_enqueues_nothing`; `kn-protocol` schema check of the payload | kn-core integration |
 | C16 | `config-broadcast.sh › a field deleted on pod A is gone on pod B` | `acceptance/platform/`, Kelta Next suite (not yet run) |
@@ -1439,7 +1439,7 @@ Totals: 6 kernel (5 today + `field-types`), 53 core package, 37 module package (
 | 82 | `security-audit-logs` | `security_audit_log` | RO | tenant | log | core package | `core.audit.security-audit-log` (2) |
 | 83 | `setup-audit-entries` | `setup_audit_trail` | RO | tenant | log | core package | `core.audit.setup-audit-trail` (2) |
 | 84 | `field-history` | `field_history` | RO | tenant | log | core package | `core.audit.field-history` (2) |
-| 85 | `record-versions` | `record_version` | RO | tenant | log | core package | `core.audit.record-versions` (2) |
+| 85 | none: not a collection (spec p2/30 C1); `record_version` is served through `_history` | `record_version` | RO | tenant | log | core package | `core.audit.record-versions` (2) |
 | 86 | `script-execution-logs` | `script_execution_log` | RO | tenant | log | core package | `core.scripts.scripts` (3) |
 | 87 | `flow-executions` | `flow_execution` | RO | tenant | log | core package | `core.flows.executions` (3) |
 | 88 | `job-execution-logs` | `job_execution_log` | RO not TS | child of `jobId` | log | core package | `core.flows.scheduled-jobs` (3) |

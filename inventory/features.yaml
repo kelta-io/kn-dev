@@ -2550,7 +2550,7 @@
   area: core.audit
   decision: change
   decisionSource: reviewed
-  why: "retention sweep → a job-type row (dry-run is a setting); otherwise ported as is"
+  why: "user collections get `_history` routes on a data-side table keyed by field id (p2/30), no `/api/record-versions`; retention sweep → a job-type row (Phase 3)"
   target: { repo: kn-core, phase: 2 }
   status: complete
   owns:
@@ -2569,7 +2569,8 @@
     - "kn-dev:acceptance/ui/tests/end-user/record-history.spec.ts"
   notes: |
     Security — RecordVersionSecurityAdvice. DELETED author = last updater; historical lookup ids render raw.
-    planned: slice p2/30
+    built: slice p2/30 (kn-core data history; kn-sdk-web History tab; kn-protocol contracts). Retention waits for Phase 3.
+    owns stays the reference's ids: the reference's `record-versions` route and collection are served by `_history`.
 
 - id: core.audit.setup-audit-trail
   name: "Setup audit trail"
@@ -6838,7 +6839,7 @@
   area: shell
   decision: port
   decisionSource: reviewed
-  why: ""
+  why: "sources are `activity-sources` rows, API reads a package adds with no shell change (p2/30)"
   target: { repo: kn-shell, phase: 2 }
   status: complete
   owns:
@@ -6849,7 +6850,7 @@
     - "kn-dev:acceptance/ui/tests/end-user/record-history.spec.ts"
   notes: |
     Merges record create/update, approvals, sharing, notes, attachments, flow runs and emails.
-    planned: slice p2/30
+    built: slice p2/30 (versions or stamps, and emails; approvals and flow runs join as rows in Phase 3).
 
 - id: shell.offline-sync
   name: "Offline data sync (IndexedDB replica + outbox)"

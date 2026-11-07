@@ -1,7 +1,7 @@
 /**
- * P2.30 draft — the record page's History tab and activity timeline (spec:
+ * P2.30 — the record page's History tab and activity timeline (spec:
  * kn-dev/specs/p2/30-record-history.md). Keeps the jobs of kn-acceptance's retired
- * `ui/tests/end-user/record-history.spec.ts`. Kelta Next only. Not implemented or runtime evidence.
+ * `ui/tests/end-user/record-history.spec.ts`. Kelta Next only.
  * Every case is tagged `@p2-30` and skips until the stack has slice p2/30. Environment: see
  * ../../support/ui.ts.
  */

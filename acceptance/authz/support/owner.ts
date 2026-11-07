@@ -27,13 +27,14 @@ export async function setOwnerScope(
   expect(written.status, show(written)).toBe(200);
 }
 
-/** A data collection with STRING `title`, owner-scoped as asked. */
+/** A data collection with STRING `title` (or `fields`), owner-scoped as asked. */
 export async function ownedCollection(
   request: APIRequestContext,
   ownerScope: OwnerScope,
   ownerScopeReads = true,
+  fields: readonly string[] = ['title'],
 ): Promise<UserCollection> {
-  const collection = await createCollection(request, ['title'], uniqueName('acc_p225'));
+  const collection = await createCollection(request, fields, uniqueName('acc_p225'));
   await setOwnerScope(request, collection, ownerScope, 'createdBy', ownerScopeReads);
   return collection;
 }
