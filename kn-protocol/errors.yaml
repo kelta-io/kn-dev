@@ -13,6 +13,36 @@
 # spec p2/40 C15) and `header`. No error carries database internals (`meta.sqlState`, SQL text,
 # constraint names).
 codes:
+  - code: VIEW_CONTRACT_UNSUPPORTED
+    status: 422
+    title: Unprocessable Content
+    detail: "The view definition's contract version is not supported"
+    since: p2/29
+    description: Write of a definition whose `schemaVersion` this server does not know; `source.pointer` is `/data/attributes/definition/schemaVersion`.
+  - code: VIEW_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The view definition is not valid"
+    since: p2/29
+    description: One error per diagnostic of `POST /api/ui-view-validations`, `source.pointer` rooted `/data/attributes/definition/...`, `meta.diagnostic` the stable diagnostic code. An invalid write changes neither the row, its history nor any event.
+  - code: VIEW_NOT_FOUND
+    status: 404
+    title: View not found
+    detail: "No such view"
+    since: p2/29
+    description: The one answer of an unknown, unpublished, inactive, foreign or denied view (spec p2/29 R2). Nothing in it distinguishes them.
+  - code: VIEW_SETUP_CODE
+    status: 422
+    title: Unprocessable Content
+    detail: "A view of area app may not hold a setup block"
+    since: p2/41
+    description: "`source.pointer` names the node."
+  - code: VIEW_TOO_LARGE
+    status: 413
+    title: Content Too Large
+    detail: "The view definition exceeds the configured byte limit"
+    since: p2/29
+    description: "`ui.views.max-bytes`, measured on the decoded UTF-8 definition. Nothing is truncated."
   - code: AUDIT_LIMIT_EXCEEDED
     status: 429
     title: Too Many Requests
@@ -496,6 +526,9 @@ constraints:
     since: p2/16
     description: A caller supplied a computed formula attribute, even if equal to its computed result. Source pointer names that record attribute; no record/history/event mutation occurs.
 meta:
+  - key: diagnostic
+    since: p2/29
+    description: The stable diagnostic code of a `VIEW_INVALID` error (`view-validation.v1` `$defs/code`).
   - key: records
     since: p1/07
     description: The records a confirmed delete would destroy (`CONFIRMATION_REQUIRED`).

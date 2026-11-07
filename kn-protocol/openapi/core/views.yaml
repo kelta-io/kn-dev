@@ -1,0 +1,98 @@
+# The view runtime's two routes (kn-dev spec p2/29 → Metadata, admission and render). The rows
+# themselves are the ordinary `ui-views` record routes of `openapi/core/config-records.yaml`.
+# Documents are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next view runtime
+  version: 1.0.0
+  description: |
+    Core runs per-view admission on every render: shell boot and menu hiding are no authority.
+    A render holds no record data, credential, grant list or catalog descriptor. The runtime
+    reads its sources through the ordinary record API as the signed-in caller.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/ui-views/{name}/render:
+    get:
+      operationId: renderUiView
+      x-kn-caller: member
+      summary: One admitted view definition.
+      description: |
+        Requires a signed-in tenant member with `API_ACCESS`, the view published and active, its
+        `requiredPermission` held if set and, for area `setup`, setup access (spec p2/41). An
+        unknown, unpublished, inactive, foreign or denied view answers the same `404
+        VIEW_NOT_FOUND`. A failed proof (a moved authorization head, a missing counter, a lost
+        follower, a limit the stored definition now exceeds) is `503`, never a disguised `404`
+        and never a stale tree. Every answer, errors included, is `Cache-Control: private,
+        no-store`. Admits no query parameter: any one answers `400`. There is no `304`.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { $ref: '../../schemas/ui/view.v1.schema.json#/$defs/key' }
+      responses:
+        '200':
+          description: The render document.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: 'private, no-store' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/ui/view-render.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/ui-view-validations:
+    post:
+      operationId: createUiViewValidation
+      x-kn-caller: admin
+      x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.
+      summary: Validate a definition without saving it.
+      description: |
+        Runs the validator a save runs and writes nothing. An unusable definition answers `201`
+        with `valid: false` and its diagnostics; a request over `ui.views.max-bytes` is `413
+        VIEW_TOO_LARGE`. Needs `CUSTOMIZE_APPLICATION`. Admits no query parameter.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/ui/view-validation.v1.schema.json#/$defs/request' }
+      responses:
+        '201':
+          description: The validation result.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/ui/view-validation.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.

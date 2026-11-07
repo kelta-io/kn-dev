@@ -28,7 +28,7 @@ const OUT = join(root, 'packages/protocol/src/index.ts')
 const NAMES_OUT = join(root, 'generated/type-names.json')
 
 // Keep wire projections generated from the same config schemas the SDK consumes.
-for (const name of ['ui-routes', 'ui-setup-categories']) {
+for (const name of ['ui-routes', 'ui-setup-categories', 'ui-views']) {
   const source = JSON.parse(readFileSync(join(root, `schemas/config/types/${name}.v1.schema.json`), 'utf8'))
   const file = `schemas/ui/generated/${name}-attributes.v1.schema.json`
   const text = JSON.stringify(recordAttributes(source, `https://schemas.kelta.io/kn-protocol/${file}`), null, 2) + '\n'
@@ -58,6 +58,11 @@ const TYPES = [
   ['UiRouteTarget', 'schemas/ui/ui-route-target.v1.schema.json', ''],
   ['ShellConfig', 'schemas/ui/shell-config.v1.schema.json', ''],
   ['UiManifest', 'schemas/ui/ui-manifest.v1.schema.json', ''],
+  ['ViewDefinition', 'schemas/ui/view.v1.schema.json', ''],
+  ['ViewRenderDocument', 'schemas/ui/view-render.v1.schema.json', ''],
+  ['ViewRenderMeta', 'schemas/ui/view-render.v1.schema.json', '/$defs/meta'],
+  ['ViewEffectiveLimits', 'schemas/ui/view-render.v1.schema.json', '/$defs/effectiveLimits'],
+  ['ViewDiagnostic', 'schemas/ui/view-validation.v1.schema.json', '/$defs/diagnostic'],
   ['UiBundleManifest', 'schemas/ui/ui-bundle-manifest.v1.schema.json', ''],
   ['ComponentDescriptor', 'schemas/ui/component.v1.schema.json', ''],
   ['CollectionSchema', 'schemas/metadata/collection-schema.v1.schema.json', ''],

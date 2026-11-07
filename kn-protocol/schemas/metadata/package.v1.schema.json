@@ -847,6 +847,14 @@
           "type": "JSON"
         },
         {
+          "description": "`setup` when the component's code is the setup bundle's: a view of area app may not hold it (spec p2/29). Absent: the shell's own.",
+          "enum": [
+            "setup"
+          ],
+          "name": "bundle",
+          "type": "STRING"
+        },
+        {
           "description": "testIds",
           "name": "testIds",
           "required": true,
@@ -1755,7 +1763,9 @@
           ],
           "icon": "square",
           "key": "kn.button",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
@@ -2778,7 +2788,9 @@
           "events": [],
           "icon": "layout-grid",
           "key": "kn.grid",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -3412,7 +3424,9 @@
           "events": [],
           "icon": "layout-grid",
           "key": "kn.page",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -3447,13 +3461,16 @@
           "events": [],
           "icon": "layout-grid",
           "key": "kn.page-header",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
               "title": {
                 "title": "Title",
                 "type": "string",
+                "x-kn-bindable": true,
                 "x-kn-order": 0
               },
               "titleTestId": {
@@ -3643,7 +3660,8 @@
           "icon": "file",
           "key": "kn.record-detail",
           "placements": [
-            "route"
+            "route",
+            "view"
           ],
           "propsSchema": {
             "additionalProperties": false,
@@ -3796,7 +3814,8 @@
           "icon": "pencil",
           "key": "kn.record-form",
           "placements": [
-            "route"
+            "route",
+            "view"
           ],
           "propsSchema": {
             "additionalProperties": false,
@@ -3948,7 +3967,8 @@
           "icon": "table",
           "key": "kn.record-list",
           "placements": [
-            "route"
+            "route",
+            "view"
           ],
           "propsSchema": {
             "additionalProperties": false,
@@ -4363,13 +4383,16 @@
           "events": [],
           "icon": "layout-grid",
           "key": "kn.section",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
               "title": {
                 "title": "Title",
                 "type": "string",
+                "x-kn-bindable": true,
                 "x-kn-order": 0
               }
             },
@@ -4605,7 +4628,9 @@
           "events": [],
           "icon": "layers",
           "key": "kn.stack",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
@@ -4803,7 +4828,9 @@
           "events": [],
           "icon": "table",
           "key": "kn.table",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -4838,7 +4865,9 @@
           "events": [],
           "icon": "table",
           "key": "kn.table-body",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -4873,7 +4902,9 @@
           "events": [],
           "icon": "table",
           "key": "kn.table-cell",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -4908,7 +4939,9 @@
           "events": [],
           "icon": "table",
           "key": "kn.table-head",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -4943,7 +4976,9 @@
           "events": [],
           "icon": "table",
           "key": "kn.table-header-cell",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -4978,7 +5013,9 @@
           "events": [],
           "icon": "table",
           "key": "kn.table-row",
-          "placements": [],
+          "placements": [
+            "view"
+          ],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {},
@@ -5536,6 +5573,62 @@
               }
             ],
             "root": "change-password-page"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "One h1, the page title; focus moves to it after navigation.",
+            "pattern": "none"
+          },
+          "category": "pages",
+          "codeExport": null,
+          "description": "Renders one declarative view by name: the generic `/app/views/:view` route's page.",
+          "displayName": "View",
+          "events": [],
+          "icon": "layout-grid",
+          "key": "shell.view",
+          "placements": [
+            "route"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "description": "The view's name; a route binds it to a path parameter.",
+                "title": "View",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The runtime's root.",
+                "id": "view-runtime"
+              },
+              {
+                "description": "Shown until the view paints.",
+                "id": "view-loading"
+              },
+              {
+                "description": "Shown for a missing or denied view.",
+                "id": "view-not-found"
+              },
+              {
+                "description": "Shown when the view cannot be read.",
+                "id": "view-error"
+              }
+            ],
+            "root": "view-runtime"
           },
           "version": "1.0.0"
         }
@@ -8041,6 +8134,24 @@
           "area": "app",
           "chrome": "app",
           "enabled": true,
+          "name": "core.app.views",
+          "path": "/app/views/:view",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "params": {
+              "name": {
+                "$route": "view"
+              }
+            },
+            "ref": "shell.view"
+          },
+          "title": "View"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
           "icon": "home",
           "name": "core.app.home",
           "path": "/app/home",
@@ -8919,6 +9030,99 @@
           },
           "title": "Audit event"
         }
+      ]
+    },
+    {
+      "description": "Declarative tenant views (spec p2/29): a versioned, permission-checked tree of catalog components, sources and actions. Members read one admitted view through GET /api/ui-views/{name}/render; this collection is the authors' surface.",
+      "displayField": "displayName",
+      "displayName": "UI views",
+      "fields": [
+        {
+          "description": "The natural key a route's target and the generic route name. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          }
+        },
+        {
+          "description": "The authors' label; never served before admission.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the view is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "default": true,
+          "description": "False hides the view without unpublishing it.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": false,
+          "description": "False keeps it a draft: only validation runs, and render answers 404.",
+          "name": "published",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "A system permission the caller must hold; absent means API access alone. A permission entry it names cannot be deleted.",
+          "name": "requiredPermission",
+          "reference": {
+            "collection": "permissions"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[A-Z][A-Z0-9_]*$"
+          }
+        },
+        {
+          "default": "app",
+          "description": "Who the view is for. Any stored value but exactly app reads as setup (spec p2/41).",
+          "enum": [
+            "app",
+            "setup"
+          ],
+          "name": "area",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer.",
+          "name": "definition",
+          "required": true,
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "ui-views",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "ui_view",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
       ]
     },
     {
@@ -10808,6 +11012,222 @@
             "minimum": 1,
             "type": "integer"
           }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 262144,
+          "description": "The most bytes of canonical JSON a view definition may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.max-bytes",
+          "label": "Largest view definition",
+          "schema": {
+            "maximum": 16777216,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 500,
+          "description": "The most nodes one view may hold, every slot included. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.max-nodes",
+          "label": "Most nodes in a view",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 32,
+          "description": "How deeply a view's nodes, and state schemas, may nest. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.max-depth",
+          "label": "Deepest view tree",
+          "schema": {
+            "maximum": 128,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 12,
+          "description": "The most sources one view may declare. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.max-sources",
+          "label": "Most sources in a view",
+          "schema": {
+            "maximum": 64,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 64,
+          "description": "The most actions one view may declare. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.max-actions",
+          "label": "Most actions in a view",
+          "schema": {
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 4,
+          "description": "How many sources of one view may read at once. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.max-source-concurrency",
+          "label": "Concurrent view sources",
+          "schema": {
+            "maximum": 16,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 200,
+          "description": "The largest page a view's query source may ask for. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.max-source-page-size",
+          "label": "Largest view source page",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 16,
+          "description": "The most segments a source binding's path may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.max-binding-segments",
+          "label": "Longest binding path",
+          "schema": {
+            "maximum": 64,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 5000,
+          "description": "How long a view's source read may take, in milliseconds. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.source-timeout-ms",
+          "label": "View source timeout",
+          "schema": {
+            "maximum": 5000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 8,
+          "description": "How many actions one component event may run. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.max-actions-per-event",
+          "label": "Most actions per event",
+          "schema": {
+            "maximum": 64,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 2000,
+          "description": "The most components a tenant's view catalog may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.catalog-max-components",
+          "label": "Most catalog components",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui.views",
+          "default": 4194304,
+          "description": "The most bytes a tenant's view catalog may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+          "exposure": "admin",
+          "key": "ui.views.catalog-max-bytes",
+          "label": "Largest view catalog",
+          "schema": {
+            "maximum": 16777216,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
         }
       ],
       "resource": "setting-definitions"

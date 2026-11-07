@@ -180,17 +180,17 @@ export type IdentityDeliveryRequested = {
 /**
  * UI route target v1
  *
- * What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{"$route": "<parameter>"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. Phase 2 adds the kinds `view` and `external`.
+ * What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{"$route": "<parameter>"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. `view` (kn-dev spec p2/29, p2/41): `ref` is a `ui-views` name; the shell admits it through the same render route as `shell.view`, and its `params` are literal strings or booleans the view reads with `{"$route": "<name>"}` as if they were path parameters, so one view can serve many routes. A name equal to a path parameter is refused, and a route of another area may not target a view of area `setup`. Slice p2/33 adds the kind `external`.
  *
  * Source: `schemas/ui/ui-route-target.v1.schema.json`.
  */
 export type UiRouteTarget = {
-  kind: "component" | "redirect";
-  /** A `components` key with the placement `route` (`component`) or a route name (`redirect`). */
+  kind: "component" | "redirect" | "view";
+  /** A `components` key with the placement `route` (`component`), a route name (`redirect`) or a `ui-views` name (`view`). */
   ref: string;
   /** The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. */
   params?: { [key: string]: UiRouteTargetValue };
-} & unknown & unknown;
+} & unknown & unknown & unknown;
 
 /**
  * Shell config v1
@@ -224,6 +224,75 @@ export type UiManifest = {
   included: ((UiManifestRoute | UiManifestSetupCategory))[];
   links?: UiManifestLinks;
   meta?: Record<string, unknown>;
+};
+
+/**
+ * View definition v1
+ *
+ * The `definition` of a `ui-views` record (kn-dev spec p2/29 → Definition, bindings and catalog integration; p2/41 adds `$message`): the closed declarative tree the view runtime renders. This schema is the structural contract; the validator (kn-core `core-views`, kept in step by `view-corpus.v1.json`) adds what a schema cannot say: unique ids across the view, descriptor existence and placement, declared props, slots and events, binding positions, the dependency graph, formula types and the configured limits. A definition has no URL, header, credential, CSS, HTML or code. Names of a named map are never `__proto__`, `prototype` or `constructor`, and the members `links` and `relationships` never occur inside the attribute (JSON:API 1.1, spec p2/40 rule 4).
+ *
+ * Source: `schemas/ui/view.v1.schema.json`.
+ */
+export type ViewDefinition = {
+  /** The contract major of the definition. */
+  schemaVersion: 1;
+  /** Typed page-local values, one entry per name. */
+  state: { [key: string]: ViewDefinitionStateEntry };
+  /** Reads through the ordinary record API as the signed-in caller. */
+  sources: { [key: string]: ViewDefinitionSource };
+  /** What an event may do; a node's events name these ids in order. */
+  actions: { [key: string]: ViewDefinitionAction };
+  nodes: ViewDefinitionNodeList;
+};
+
+/**
+ * View render v1 (the view-renders resource)
+ *
+ * The answer of `GET /{slug}/api/ui-views/{name}/render` (kn-dev spec p2/29 → Metadata, admission and render, annex §2 and §4; p2/41 → Direct database updates): one admitted definition, from the live row. `id` is the view's name. No record data, no credential, no grant list, no catalog descriptor. `viewVersion` and `contentHash` are correlation and integrity data, never capabilities: a row changed by SQL moves no `viewVersion`, and only the hash shows it. `Cache-Control: private, no-store`; the first build has no `304`.
+ *
+ * Source: `schemas/ui/view-render.v1.schema.json`.
+ */
+export type ViewRenderDocument = {
+  jsonapi: {
+    version: "1.1";
+    [key: string]: unknown;
+  };
+  data: ViewRenderDocumentResource;
+  links?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+};
+
+/** Source: `schemas/ui/view-render.v1.schema.json#/$defs/meta`. */
+export type ViewRenderDocumentMeta = {
+  viewStamp: ViewRenderDocumentViewStamp;
+  effectiveLimits: ViewRenderDocumentEffectiveLimits;
+};
+
+/**
+ * min(valid tenant request, valid platform ceiling) of each `ui.views.*` setting. The runtime enforces them again on what it receives.
+ *
+ * Source: `schemas/ui/view-render.v1.schema.json#/$defs/effectiveLimits`.
+ */
+export type ViewRenderDocumentEffectiveLimits = {
+  maxBytes: number;
+  maxNodes: number;
+  maxDepth: number;
+  maxSources: number;
+  maxActions: number;
+  maxSourceConcurrency: number;
+  maxSourcePageSize: number;
+  maxBindingSegments: number;
+  sourceTimeoutMs: number;
+  maxActionsPerEvent: number;
+};
+
+/** Source: `schemas/ui/view-validation.v1.schema.json#/$defs/diagnostic`. */
+export type ViewDiagnostic = {
+  severity: "error" | "warning";
+  code: "VIEW_ACTION_INVALID" | "VIEW_ACTION_UNRESOLVED" | "VIEW_ADAPTER_UNAVAILABLE" | "VIEW_BINDING_POSITION" | "VIEW_BINDING_UNKNOWN" | "VIEW_COMPONENT_PLACEMENT" | "VIEW_COMPONENT_UNKNOWN" | "VIEW_COMPONENT_VERSION" | "VIEW_CONTRACT_UNSUPPORTED" | "VIEW_CONTROL_DEPENDENCY" | "VIEW_EVENT_UNKNOWN" | "VIEW_FORMULA_INVALID" | "VIEW_INVALID" | "VIEW_LIMIT_EXCEEDED" | "VIEW_NODE_DUPLICATE" | "VIEW_PROP_INVALID" | "VIEW_PROP_REQUIRED" | "VIEW_PROP_UNKNOWN" | "VIEW_SETUP_CODE" | "VIEW_SLOT_INVALID" | "VIEW_SLOT_UNKNOWN" | "VIEW_SOURCE_CYCLE" | "VIEW_SOURCE_INVALID" | "VIEW_SOURCE_UNRESOLVED" | "VIEW_STATE_ASSIGNMENT" | "VIEW_STATE_DEFAULT" | "VIEW_STATE_SCHEMA" | "VIEW_STATE_UNRESOLVED" | "VIEW_VISIBILITY_SOURCE_MODE";
+  /** A JSON pointer rooted at the definition. */
+  pointer: string;
+  message: string;
 };
 
 /**
@@ -275,8 +344,10 @@ export type ComponentDescriptor = {
   icon?: string | null;
   /** The component's contract version (semver). */
   version: string;
-  /** Where metadata may name the component. Empty: code only (documented, importable through `codeExport`, never named by metadata). Slice 29 adds `view`. */
+  /** Where metadata may name the component. Empty: code only (documented, importable through `codeExport`, never named by metadata). */
   placements: ComponentDescriptorPlacement[];
+  /** `setup`: the component's code ships in the setup bundle (kn-dev spec p2/33 C7, generated from `mfe/setup/exposes.json`). A view of area `app` may not hold one (`VIEW_SETUP_CODE`, spec p2/41), and the runtime loads it only under a setup route. Absent or null: the shell's own code. */
+  bundle?: "setup" | null;
   /** How code imports the component, or null for a page or action that only the shell or a bundle loads by key. */
   codeExport?: (null | ComponentDescriptorCodeExport);
   propsSchema: ComponentDescriptorPropsSchema;
@@ -1508,15 +1579,289 @@ export type UiManifestSetupCategory = {
   links: UiManifestLinks;
 };
 
+/**
+ * A state, source, action, slot, event, route parameter or formula input name.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/name`.
+ */
+export type ViewDefinitionName = string;
+
+/**
+ * Unique across the whole view, text nodes included; `view-node-<id>` is its test id.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/nodeId`.
+ */
+export type ViewDefinitionNodeId = string;
+
+/**
+ * A dotted natural key: a component, a route.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/key`.
+ */
+export type ViewDefinitionKey = string;
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/fieldName`. */
+export type ViewDefinitionFieldName = string;
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/nodeList`. */
+export type ViewDefinitionNodeList = ViewDefinitionNode[];
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/node`. */
+export type ViewDefinitionNode = (ViewDefinitionComponentNode | ViewDefinitionTextNode);
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/componentNode`. */
+export type ViewDefinitionComponentNode = {
+  kind: "component";
+  id: ViewDefinitionNodeId;
+  /** A `components` key with the placement `view`. */
+  type: ViewDefinitionKey;
+  /** The version authored against. Only a descriptor of the same major renders it, never silently a later one (Q3). */
+  componentVersion: string;
+  visible?: ViewDefinitionVisible;
+  /** Literal JSON, or a binding where the descriptor marks the prop `x-kn-bindable`. */
+  props: Record<string, unknown>;
+  slots: { [key: string]: ViewDefinitionNodeList };
+  events: { [key: string]: ViewDefinitionName[] };
+};
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/textNode`. */
+export type ViewDefinitionTextNode = {
+  kind: "text";
+  id: ViewDefinitionNodeId;
+  visible?: ViewDefinitionVisible;
+  /** Escaped text: no HTML mode. */
+  value: (string | ViewDefinitionBinding);
+};
+
+/**
+ * Presentation only. The subtree mounts only for strict boolean true.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/visible`.
+ */
+export type ViewDefinitionVisible = (boolean | ViewDefinitionBinding);
+
+/**
+ * The closed binding language. Every other `$` member is refused.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/binding`.
+ */
+export type ViewDefinitionBinding = (ViewDefinitionPlainBinding | ViewDefinitionFormulaBinding);
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/plainBinding`. */
+export type ViewDefinitionPlainBinding = (ViewDefinitionRouteBinding | ViewDefinitionMessageBinding | ViewDefinitionStateBinding | ViewDefinitionSourceBinding);
+
+/**
+ * A path parameter or a literal target parameter: string or missing.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/routeBinding`.
+ */
+export type ViewDefinitionRouteBinding = {
+  $route: ViewDefinitionName;
+};
+
+/**
+ * Copy by key, for text props only (spec p2/41 → Copy). A missing key renders the key, visibly.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/messageBinding`.
+ */
+export type ViewDefinitionMessageBinding = {
+  $message: string;
+  values?: { [key: string]: ViewDefinitionPlainBinding };
+};
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/stateBinding`. */
+export type ViewDefinitionStateBinding = {
+  $state: ViewDefinitionName;
+};
+
+/**
+ * Own-property segments into the source's normalized result, starting at `data`.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/sourceBinding`.
+ */
+export type ViewDefinitionSourceBinding = {
+  $source: ViewDefinitionName;
+  path: ((number | string))[];
+};
+
+/**
+ * The p2/16 formula language on its WASM engine. No ambient globals, no dotted traversal, no JavaScript.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/formulaBinding`.
+ */
+export type ViewDefinitionFormulaBinding = {
+  $formula: string;
+  /** The named inputs, typed from route strings, state schemas and the caller's source fields; they become ordinary field identifiers. */
+  inputs?: { [key: string]: ViewDefinitionPlainBinding };
+};
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/stateEntry`. */
+export type ViewDefinitionStateEntry = {
+  schema: ViewDefinitionStateSchema;
+  /** Validated against `schema` before a save. */
+  default: unknown;
+};
+
+/**
+ * The closed subset of JSON Schema 2020-12 for state: one concrete type, optionally with null. A string needs `maxLength`, an array `items` and `maxItems`, an object `properties` and `additionalProperties: false`, an integer finite `minimum` and `maximum` within ±9007199254740991. No `number`, no `$ref`, no conditionals, no tuples.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/stateSchema`.
+ */
+export type ViewDefinitionStateSchema = {
+  type: ("string" | "boolean" | "integer" | "array" | "object" | "null" | ("string" | "boolean" | "integer" | "array" | "object" | "null")[]);
+  maxLength?: number;
+  minLength?: number;
+  pattern?: string;
+  enum?: unknown[];
+  format?: "date" | "date-time";
+  minimum?: number;
+  maximum?: number;
+  items?: ViewDefinitionStateSchema;
+  maxItems?: number;
+  properties?: { [key: string]: ViewDefinitionStateSchema };
+  required?: ViewDefinitionFieldName[];
+  additionalProperties?: false;
+  /** An exact decimal carried as a string: selects the formula context's type and never changes validity. Needs the shared p2/16 decimal wire pattern. */
+  "x-kn-formula-type"?: "NUMBER";
+};
+
+/**
+ * Read scheduling, never a permission. `consumer`: starts when an enabled node needs it. `control`: starts on admission, so visibility may depend on it.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/activation`.
+ */
+export type ViewDefinitionActivation = "consumer" | "control";
+
+/**
+ * A JSON literal or a binding; an object with a `$` member is always read as a binding.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/literalOrBinding`.
+ */
+export type ViewDefinitionLiteralOrBinding = (string | number | boolean | null | ViewDefinitionBinding);
+
+/**
+ * The record API's typed filter: field, then operator, then value (spec p1/08 R14a). Never a raw query string.
+ *
+ * Source: `schemas/ui/view.v1.schema.json#/$defs/filter`.
+ */
+export type ViewDefinitionFilter = { [key: string]: { [key: string]: ViewDefinitionLiteralOrBinding } };
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/source`. */
+export type ViewDefinitionSource = (ViewDefinitionQuerySource | ViewDefinitionRecordSource);
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/querySource`. */
+export type ViewDefinitionQuerySource = {
+  kind: "query";
+  collection: ViewDefinitionFieldName;
+  select: ViewDefinitionSelect;
+  filter?: ViewDefinitionFilter;
+  sort?: string[];
+  pageSize: number;
+  activation?: ViewDefinitionActivation;
+};
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/recordSource`. */
+export type ViewDefinitionRecordSource = {
+  kind: "record";
+  collection: ViewDefinitionFieldName;
+  id: (string | ViewDefinitionBinding);
+  select: ViewDefinitionSelect;
+  activation?: ViewDefinitionActivation;
+};
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/select`. */
+export type ViewDefinitionSelect = ViewDefinitionFieldName[];
+
+/** Source: `schemas/ui/view.v1.schema.json#/$defs/action`. */
+export type ViewDefinitionAction = ({
+  kind: "navigate";
+  routeId: ViewDefinitionKey;
+  params?: { [key: string]: (string | ViewDefinitionBinding) };
+} | {
+  kind: "setState";
+  name: ViewDefinitionName;
+  /** A literal of the entry's schema, or a binding. */
+  value: unknown;
+} | {
+  kind: "openDialog" | "closeDialog" | "submitForm";
+  nodeId: ViewDefinitionNodeId;
+} | {
+  kind: "toast";
+  message: (string | ViewDefinitionBinding);
+  severity: "info" | "success" | "warning" | "error";
+} | {
+  kind: "invoke";
+  adapter: "module" | "service" | "flow";
+  /** A protocol-registered action or port id of the installed capability. */
+  operation: ViewDefinitionKey;
+  input?: { [key: string]: ViewDefinitionLiteralOrBinding };
+});
+
+/**
+ * A canonical positive decimal at most 9223372036854775807. Compared as a string of digits, never through a JavaScript number.
+ *
+ * Source: `schemas/ui/view-render.v1.schema.json#/$defs/counter`.
+ */
+export type ViewRenderDocumentCounter = string;
+
+/**
+ * The tenant's authorization revision (spec p2/14): zero is valid.
+ *
+ * Source: `schemas/ui/view-render.v1.schema.json#/$defs/revision`.
+ */
+export type ViewRenderDocumentRevision = string;
+
+/** Source: `schemas/ui/view-render.v1.schema.json#/$defs/uuid`. */
+export type ViewRenderDocumentUuid = string;
+
+/** Source: `schemas/ui/view-render.v1.schema.json#/$defs/resource`. */
+export type ViewRenderDocumentResource = {
+  type: "view-renders";
+  id: ViewDefinitionKey;
+  attributes: ViewRenderDocumentAttributes;
+  links?: Record<string, unknown>;
+  meta: ViewRenderDocumentMeta;
+};
+
+/** Source: `schemas/ui/view-render.v1.schema.json#/$defs/attributes`. */
+export type ViewRenderDocumentAttributes = {
+  contractVersion: 1;
+  /** The row's latest config version; 0 before a first recorded version. */
+  viewVersion: number;
+  area: "app" | "setup";
+  /** SHA-256 of the definition's canonical form (`canonical-vectors.json`). A moved hash swaps a mounted tree. */
+  contentHash: string;
+  definition: ViewDefinition;
+};
+
+/**
+ * The admitted generation, for the client's consistency checks only. The server reruns admission on every request.
+ *
+ * Source: `schemas/ui/view-render.v1.schema.json#/$defs/viewStamp`.
+ */
+export type ViewRenderDocumentViewStamp = {
+  viewId: ViewRenderDocumentUuid;
+  viewVersion: number;
+  tenantId: ViewRenderDocumentUuid;
+  subjectId: ViewRenderDocumentUuid;
+  tenantIncarnation: ViewRenderDocumentUuid;
+  globalIncarnation: ViewRenderDocumentUuid;
+  authzRevision: ViewRenderDocumentRevision;
+  catalogGeneration: ViewRenderDocumentCounter;
+  limitGeneration: ViewRenderDocumentCounter;
+  globalGeneration: ViewRenderDocumentCounter;
+  schemaEpoch: number;
+};
+
 /** Source: `schemas/ui/ui-bundle-manifest.v1.schema.json#/$defs/path`. */
 export type UiBundleManifestPath = string;
 
 /**
- * `route`: a `ui-routes` target of kind `component` (a page). `record-action`: a key in `kn.record-detail`'s `actions` prop (a record action).
+ * `route`: a `ui-routes` target of kind `component` (a page). `record-action`: a key in `kn.record-detail`'s `actions` prop (a record action). `view`: a node of a `ui-views` definition (kn-dev spec p2/29): only components safe as declarative nodes, never a provider, a hook or a router-only component.
  *
  * Source: `schemas/ui/component.v1.schema.json#/$defs/placement`.
  */
-export type ComponentDescriptorPlacement = "route" | "record-action";
+export type ComponentDescriptorPlacement = "route" | "record-action" | "view";
 
 /** Source: `schemas/ui/component.v1.schema.json#/$defs/codeExport`. */
 export type ComponentDescriptorCodeExport = {

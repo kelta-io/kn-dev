@@ -914,6 +914,33 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/ui-view-validations",
+      "operationId": "createUiViewValidation",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/views.yaml",
+      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/ui-views/{name}/render",
+      "operationId": "renderUiView",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/views.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/ui/manifest",
       "operationId": "getUiManifest",
