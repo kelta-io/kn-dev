@@ -669,6 +669,39 @@ constraints:
   - code: computed
     since: p2/16
     description: A caller supplied a computed formula attribute, even if equal to its computed result. Source pointer names that record attribute; no record/history/event mutation occurs.
+  - code: routePathReserved
+    since: p2/33
+    description: "A `ui-routes` path whose first segment the edge or the shell owns: `api`, `auth`, `login`, `ui`, `ws`, `internal` or `actuator`. Pointer `/data/attributes/path`."
+  - code: routePathCollision
+    since: p2/33
+    description: "A `ui-routes` row, enabled, that matches the same URLs as another enabled row of the tenant (`/a/:x` and `/a/:y`; `/a/new` beside `/a/:x` does not collide). Pointer `/data/attributes/path`."
+  - code: routeNameReserved
+    since: p2/33
+    description: "A `ui-routes` name a tenant may not take: a tenant-created row's name starts `tenant.`, so a package upgrade never collides by name. Pointer `/data/attributes/name`."
+  - code: routeTargetUnavailable
+    since: p2/33
+    description: "A `ui-routes` target that cannot open: a component key without a `route` placement, a redirect to a missing or disabled route or to itself, a view that is missing, or inactive or unpublished while the row is enabled. Pointer `/data/attributes/target`."
+  - code: routeTargetInvalid
+    since: p2/33
+    description: "A `ui-routes` component target whose literal `params` fail the component's `propsSchema`, or a `$route` binding of the wrong shape. Pointer `/data/attributes/target`."
+  - code: routeParamUnbound
+    since: p2/33
+    description: "A `ui-routes` row that needs a path parameter its own path lacks: a `$route` binding, or a redirect whose target's parameters are not all parameters of this row. A row whose new path adds a parameter an enabled redirect to it cannot fill answers it too, at `/data/attributes/path`. Otherwise pointer `/data/attributes/target`."
+  - code: routePermissionUnknown
+    since: p2/33
+    description: "A `ui-routes` permission that is not a system permission of the tenant's catalog. Pointer `/data/attributes/permissions`."
+  - code: routeExternalInvalid
+    since: p2/33
+    description: "An `external` target that is unsafe: a scheme other than `http`, `https`, `mailto` or `tel`, a relative or `//host` URL, userinfo, more than 2048 characters, a path with parameters, or an area other than `app` and `portal`. Pointer `/data/attributes/target`."
+  - code: routeAreaUnknown
+    since: p2/33
+    description: "A `ui-routes` area other than `setup`, `app` and `portal`. Pointer `/data/attributes/area`. Checked at stage 6, so it is the only error of that write."
+  - code: routeSetupCode
+    since: p2/33
+    description: "A `ui-routes` row of another area that names setup-bundle code: as `target.ref`, as a `params` string, through a view of area `setup` (pointer `/data/attributes/target`) or as `chrome: setup` (pointer `/data/attributes/chrome`). Setup code reaches only setup routes (kn-dev spec p2/33 R20)."
+  - code: routeSetupPermission
+    since: p2/33
+    description: "A `ui-routes` row of area `setup` with no permission. Pointer `/data/attributes/permissions`."
   - code: slotViewMismatch
     since: p2/34
     description: "A `ui-slot-assignments` page target whose view is not a record page of the row's collection: the root data block must be `kn.record-detail` (`detail.page`) or `kn.record-form` (`form.page`) with that `collection` as a literal and `id` bound with `{\"$route\":\"id\"}`. Pointer `/data/attributes/target`."

@@ -180,17 +180,21 @@ export type IdentityDeliveryRequested = {
 /**
  * UI route target v1
  *
- * What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{"$route": "<parameter>"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. `view` (kn-dev spec p2/29, p2/41): `ref` is a `ui-views` name; the shell admits it through the same render route as `shell.view`, and its `params` are literal strings or booleans the view reads with `{"$route": "<name>"}` as if they were path parameters, so one view can serve many routes. A name equal to a path parameter is refused, and a route of another area may not target a view of area `setup`. Slice p2/33 adds the kind `external`.
+ * What a `ui-routes` record renders (spec p1/11 → Router, Targets). `component`: `ref` is the key of a `components` catalog entry with the placement `route` (kn-dev spec p2/09: `kn.record-list`, `core.collection-wizard`), rendered with `params` as props; core's package checks refuse a key the catalog lacks, and an unknown key at render still shows a visible placeholder, never a blank page. `redirect`: `ref` is a route name; the shell replaces the URL with that route's path, carrying path parameters of the same name. A `params` value `{"$route": "<parameter>"}`, at any depth, binds a path parameter of the matched route; every other value is passed as is, so an object with a `$route` member is always a binding. `view` (kn-dev spec p2/29, p2/41): `ref` is a `ui-views` name; the shell admits it through the same render route as `shell.view`, and its `params` are literal strings or booleans the view reads with `{"$route": "<name>"}` as if they were path parameters, so one view can serve many routes. A name equal to a path parameter is refused, and a route of another area may not target a view of area `setup`. `external` (kn-dev spec p2/33 R13, C4): no `ref` and no `params`; `url` is an absolute URL the shell leaves the app for, and `newTab` (default true) opens it in a new tab with `noopener`. Its scheme is `http`, `https`, `mailto` or `tel`; it has at most 2048 characters and no userinfo, and `//host` is refused. Core's route rules check the URL and answer `route_external_invalid`, so this schema states only its type.
  *
  * Source: `schemas/ui/ui-route-target.v1.schema.json`.
  */
 export type UiRouteTarget = {
-  kind: "component" | "redirect" | "view";
-  /** A `components` key with the placement `route` (`component`), a route name (`redirect`) or a `ui-views` name (`view`). */
-  ref: string;
+  kind: "component" | "redirect" | "view" | "external";
+  /** A `components` key with the placement `route` (`component`), a route name (`redirect`) or a `ui-views` name (`view`). Required for those kinds; `external` has none. */
+  ref?: string;
   /** The component's props. The record blocks take `collection`, `id`, `routes` (the sibling list, detail, new and edit route names), `columns`, `filters`, `rowActions`, `actions` and `fieldControls`; the setup hub takes `stats`. `slots: true` asks the shell to render the slot assignments of the route's area on this page (kn-dev spec p2/34 R19). */
   params?: { [key: string]: UiRouteTargetValue };
-} & unknown & unknown & unknown;
+  /** `external` only: the absolute URL. */
+  url?: string;
+  /** `external` only: open in a new tab with `noopener`. Default true. */
+  newTab?: boolean;
+} & unknown & unknown & unknown & unknown & unknown;
 
 /**
  * UI menu items v1 (the items of a ui-menus row)
@@ -220,7 +224,7 @@ export type ShellConfig = {
 /**
  * UI manifest v1 (the ui-manifests singleton)
  *
- * The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. `menus` (`ui-menus`) holds the caller's visible shared menus, ordered by `sortOrder`, then `name`, and to-one `favorites` the caller's personal menu or null (spec p2/22 → Manifest): each `items` is filtered for the caller, sources are expanded and every link's `label` is filled in; `links.self` of `favorites` is its `/api/me/ui-menus` URL. Menus are presentation, not authorization. `slotAssignments` (`ui-slot-assignments`, kn-dev spec p2/34 R18) holds only the active rows that apply to this caller, resolved on the server: for `detail.page` and `form.page` the one winning row per area and collection, for every other slot each row with no profile or the caller's, by `sortOrder`, then `name`. A row whose view the caller may not render is absent and a single slot falls to its next candidate; rows of area `setup` come only to a caller the manifest gives a setup route; another profile's row never appears. Later slices add relationships (catalog, theme, version); a client ignores members it does not know. `Cache-Control: no-store`.
+ * The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. `menus` (`ui-menus`) holds the caller's visible shared menus, ordered by `sortOrder`, then `name`, and to-one `favorites` the caller's personal menu or null (spec p2/22 → Manifest): each `items` is filtered for the caller, sources are expanded and every link's `label` is filled in; `links.self` of `favorites` is its `/api/me/ui-menus` URL. Menus are presentation, not authorization. `slotAssignments` (`ui-slot-assignments`, kn-dev spec p2/34 R18) holds only the active rows that apply to this caller, resolved on the server: for `detail.page` and `form.page` the one winning row per area and collection, for every other slot each row with no profile or the caller's, by `sortOrder`, then `name`. A row whose view the caller may not render is absent and a single slot falls to its next candidate; rows of area `setup` come only to a caller the manifest gives a setup route; another profile's row never appears. `attributes.version` (kn-dev spec p2/33 R25) is a lowercase hex SHA-256 of this caller's canonical document without `version` and `links`: equal documents give equal stamps, and any change of a row the caller receives changes it, so a shell that sees an unchanged stamp does nothing. `routes` also holds a row only when its `area` is open to the caller's type (`INTERNAL`: `setup` and `app`; `PORTAL`: `portal`; `SERVICE`: none) and it passes the setup-code boundary (spec p2/33 R17, R19, R20). Later slices add relationships (catalog, theme); a client ignores members it does not know. `Cache-Control: no-store`.
  *
  * Source: `schemas/ui/ui-manifest.v1.schema.json`.
  */
@@ -918,7 +922,7 @@ export type RealtimeClientMessage = (RealtimeClientMessageSubscribe | RealtimeCl
  *
  * Source: `schemas/realtime/realtime-server-message.v1.schema.json`.
  */
-export type RealtimeServerMessage = (RealtimeServerMessageSubscribed | RealtimeServerMessageUnsubscribed | RealtimeServerMessageError | RealtimeServerMessageRecordChanged | RealtimeServerMessageResync | RealtimeServerMessageViewSubscribed | RealtimeServerMessageViewInvalidated | RealtimeServerMessageViewDenied | RealtimeServerMessageViewUnavailable);
+export type RealtimeServerMessage = (RealtimeServerMessageSubscribed | RealtimeServerMessageUnsubscribed | RealtimeServerMessageError | RealtimeServerMessageRecordChanged | RealtimeServerMessageResync | RealtimeServerMessageViewSubscribed | RealtimeServerMessageViewInvalidated | RealtimeServerMessageViewDenied | RealtimeServerMessageViewUnavailable | RealtimeServerMessageManifestChanged);
 
 /**
  * Personal access token v1 (the personal-access-tokens resource)
@@ -1580,6 +1584,11 @@ export type UiManifestManifest = {
   type: "ui-manifests";
   /** The caller's user id. */
   id: string;
+  attributes: {
+    /** The caller's stamp (kn-dev spec p2/33 R25). */
+    version: string;
+    [key: string]: unknown;
+  };
   relationships: {
     routes: {
       data: (UiManifestIdentifier & {
@@ -1626,21 +1635,21 @@ export type UiManifestRoute = {
   type: "ui-routes";
   id: string;
   attributes: ({
-    /** Who the route is for. */
-    area: "setup" | "app";
+    /** Who the route is for: INTERNAL callers get setup and app, PORTAL callers get portal. */
+    area: "setup" | "app" | "portal";
     /** The frame around the page. */
     chrome: "setup" | "app" | "none";
     description?: (string | null);
     enabled?: (boolean | null);
     icon?: (string | null);
-    /** The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.). */
+    /** The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.), or tenant. for a tenant's own row. */
     name: string;
-    /** Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui or ws. */
+    /** Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui, ws, internal or actuator. */
     path: string;
     permissions?: (unknown | null);
     setupCategory?: (string | null);
     sortOrder?: (number | null);
-    /** What the route renders: {kind: component | redirect, ref, params?} (kn-protocol ui-route-target.v1). */
+    /** What the route renders: {kind: component | redirect | view, ref, params?} or {kind: external, url, newTab?} (kn-protocol ui-route-target.v1). */
     target: UiRouteTarget;
     title?: (string | null);
   }) & unknown;
@@ -2914,6 +2923,15 @@ export type RealtimeServerMessageViewUnavailable = {
   subscriptionId: RealtimeServerMessageViewWatchId;
   watchGeneration: RealtimeServerMessageViewWatchId;
   sequence: RealtimeServerMessageViewWatchSequence;
+};
+
+/**
+ * Tells a shell to re-read `GET /api/ui/manifest` (kn-dev spec p2/33 R26). It carries nothing else: no id, no collection, no row. Core sends it to every socket of the tenant, without a subscription, after a committed change to a manifest input and after a change to a principal's authorization. Bursts coalesce per tenant within 250 ms. A client compares the manifest's `version` and ignores an unchanged one.
+ *
+ * Source: `schemas/realtime/realtime-server-message.v1.schema.json#/$defs/manifestChanged`.
+ */
+export type RealtimeServerMessageManifestChanged = {
+  type: "manifest.changed";
 };
 
 /**

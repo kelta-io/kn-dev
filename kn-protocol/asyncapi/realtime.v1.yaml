@@ -38,6 +38,12 @@ info:
     collection when its `subscribed` reply arrives. `resync` asks for the same refetch without
     a reconnect.
 
+    **Manifest (P2/33).** `manifest.changed` tells a shell to re-read `GET /api/ui/manifest`. It
+    has no id, no collection and no row, needs no subscription, and goes to every socket of the
+    tenant after a committed change to a manifest input or a principal's authorization. Bursts
+    coalesce per tenant within 250 ms. It replaces subscriptions to `ui-routes`, which a member
+    may not read.
+
     **View watches (P2/29).** Closed `view.subscribe`/`view.unsubscribe` frames use a fresh
     nonnil canonical UUID subscriptionId per admission attempt. A watch is provisionally
     registered CLOSED before current fenced view admission, then acknowledged only after
@@ -160,6 +166,6 @@ components:
         $ref: '../schemas/realtime/realtime-client-message.v1.schema.json#/$defs/viewUnsubscribe'
     serverMessage:
       name: serverMessage
-      title: Collection messages and view.subscribed, view.invalidated, view.denied, view.unavailable
+      title: Collection messages, view.subscribed, view.invalidated, view.denied, view.unavailable and manifest.changed
       payload:
         $ref: '../schemas/realtime/realtime-server-message.v1.schema.json'

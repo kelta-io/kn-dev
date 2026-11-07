@@ -30,6 +30,9 @@
     },
     {
       "$ref": "#/$defs/viewUnavailable"
+    },
+    {
+      "$ref": "#/$defs/manifestChanged"
     }
   ],
   "$defs": {
@@ -280,6 +283,19 @@
         }
       },
       "description": "Admission cannot prove a usable current snapshot, lifecycle lost synchronization or the view exceeds current bounds. Close and clear all content and require fresh watch plus HTTP admission before display; no polling, request-fill grace or last-good fallback."
+    },
+    "manifestChanged": {
+      "type": "object",
+      "description": "Tells a shell to re-read `GET /api/ui/manifest` (kn-dev spec p2/33 R26). It carries nothing else: no id, no collection, no row. Core sends it to every socket of the tenant, without a subscription, after a committed change to a manifest input and after a change to a principal's authorization. Bursts coalesce per tenant within 250 ms. A client compares the manifest's `version` and ignores an unchanged one.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "manifest.changed"
+        }
+      }
     }
   },
   "examples": [
@@ -343,6 +359,9 @@
       "subscriptionId": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2901",
       "watchGeneration": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c2902",
       "sequence": "1"
+    },
+    {
+      "type": "manifest.changed"
     }
   ]
 }

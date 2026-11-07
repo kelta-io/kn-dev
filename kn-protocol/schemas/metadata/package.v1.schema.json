@@ -905,6 +905,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "One collection's settings and its fields, with the field dialog, Edit and Delete.",
@@ -957,6 +958,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation. The step indicator marks the current step with aria-current; errors are announced.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "Creates a collection step by step: basics, fields, authorization and review.",
@@ -1002,6 +1004,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation. Each section is a section with an h2; each table has header cells.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "One component's descriptor as a reference: summary, import line, props, events, slots, test ids, accessibility and what uses it.",
@@ -1087,6 +1090,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation. The grant tabs are a WAI-ARIA tablist.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "One profile's system, object and field grants, each tab saved as records.",
@@ -1126,6 +1130,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation. The result count is a polite live region.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "A card per collection the caller may read, system ones included, with a search over names.",
@@ -1172,6 +1177,7 @@
             "notes": "One h1, the page title; focus moves to it after navigation. Each category is a section with an h2.",
             "pattern": "none"
           },
+          "bundle": "setup",
           "category": "pages",
           "codeExport": null,
           "description": "Setup's start page: the setup categories and their routes, search, pinned and recent entries, and counts of chosen collections.",
@@ -1262,6 +1268,7 @@
             "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
             "pattern": "dialog"
           },
+          "bundle": "setup",
           "category": "actions",
           "codeExport": null,
           "description": "A record action on a user: lists, creates and revokes that user's personal access tokens.",
@@ -1312,6 +1319,7 @@
             "notes": "Returns focus to the record action menu; queued outcome is a live status.",
             "pattern": "dialog"
           },
+          "bundle": "setup",
           "category": "actions",
           "codeExport": null,
           "description": "Queues a first-password invitation after explicit confirmation; never displays a secret URL.",
@@ -1358,6 +1366,7 @@
             "notes": "Returns focus to the record action menu; queued outcome is a live status.",
             "pattern": "dialog"
           },
+          "bundle": "setup",
           "category": "actions",
           "codeExport": null,
           "description": "Confirms session revocation and queues a single-use password reset; never displays a secret URL.",
@@ -1404,6 +1413,7 @@
             "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
             "pattern": "dialog"
           },
+          "bundle": "setup",
           "category": "actions",
           "codeExport": null,
           "description": "A record action on a user: mints a one-time sign-in link the admin hands over.",
@@ -5181,6 +5191,63 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the fields; Enter on Save saves.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Every control is labelled; an error is an alert at its field.",
+            "pattern": "form"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Creates or edits one route: its path, area and target. Refusals show at their fields.",
+          "displayName": "Route form",
+          "events": [],
+          "icon": "route",
+          "key": "kn.route-form",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "The row's id; a route binds it to a path parameter. Empty creates a row.",
+                "title": "Route",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "listRoute": {
+                "description": "Where a save goes.",
+                "title": "List route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "listRoute"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Follows the link.",
                 "keys": "Enter"
               }
@@ -5470,6 +5537,99 @@
             "type": "object"
           },
           "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Move and select.",
+                "keys": "Left, Right"
+              },
+              {
+                "action": "Jump to the first or last tab.",
+                "keys": "Home, End"
+              }
+            ],
+            "notes": "A labelled tablist of tabs controlling tabpanels.",
+            "pattern": "tabs"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Tabs in a setup view: each tab shows the blocks of its own slot.",
+          "displayName": "Setup tabs",
+          "events": [],
+          "icon": "route",
+          "key": "kn.setup-tabs",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "description": "Names the tab list.",
+                "title": "Label",
+                "type": "string",
+                "x-kn-order": 0
+              },
+              "tabs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "title": "Tabs",
+                "type": "array",
+                "x-kn-order": 1
+              }
+            },
+            "required": [
+              "label",
+              "tabs"
+            ],
+            "type": "object"
+          },
+          "slots": [
+            {
+              "description": "The panel of tab 1.",
+              "multiple": true,
+              "name": "tab1"
+            },
+            {
+              "description": "The panel of tab 2.",
+              "multiple": true,
+              "name": "tab2"
+            },
+            {
+              "description": "The panel of tab 3.",
+              "multiple": true,
+              "name": "tab3"
+            },
+            {
+              "description": "The panel of tab 4.",
+              "multiple": true,
+              "name": "tab4"
+            }
+          ],
           "testIds": {
             "parts": [],
             "root": null
@@ -9198,154 +9358,125 @@
       "collection": "ui-routes",
       "records": [
         {
-          "area": "app",
-          "chrome": "none",
-          "enabled": true,
           "name": "core.root",
           "path": "/",
-          "sortOrder": 0,
-          "target": {
-            "kind": "redirect",
-            "ref": "core.app.home"
-          },
-          "title": "Home"
-        },
-        {
           "area": "app",
           "chrome": "none",
-          "enabled": true,
-          "name": "core.app",
-          "path": "/app",
-          "sortOrder": 0,
           "target": {
             "kind": "redirect",
             "ref": "core.app.home"
           },
-          "title": "Home"
+          "title": "Home",
+          "enabled": true,
+          "sortOrder": 0
         },
         {
+          "name": "core.app",
+          "path": "/app",
           "area": "app",
-          "chrome": "app",
+          "chrome": "none",
+          "target": {
+            "kind": "redirect",
+            "ref": "core.app.home"
+          },
+          "title": "Home",
           "enabled": true,
+          "sortOrder": 0
+        },
+        {
           "name": "core.app.views",
           "path": "/app/views/:view",
-          "sortOrder": 0,
+          "area": "app",
+          "chrome": "app",
           "target": {
             "kind": "component",
+            "ref": "shell.view",
             "params": {
               "name": {
                 "$route": "view"
               }
-            },
-            "ref": "shell.view"
+            }
           },
-          "title": "View"
+          "title": "View",
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "app",
-          "chrome": "app",
-          "enabled": true,
-          "icon": "home",
           "name": "core.app.home",
           "path": "/app/home",
-          "sortOrder": 0,
+          "area": "app",
+          "chrome": "app",
           "target": {
             "kind": "component",
             "ref": "shell.app-home"
           },
-          "title": "Home"
+          "title": "Home",
+          "icon": "home",
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "app",
-          "chrome": "app",
-          "enabled": true,
           "name": "core.app.records",
           "path": "/app/o/:collection",
-          "sortOrder": 0,
+          "area": "app",
+          "chrome": "app",
           "target": {
             "kind": "component",
+            "ref": "kn.record-list",
             "params": {
               "collection": {
                 "$route": "collection"
               },
               "routes": {
-                "detail": "core.app.record",
-                "edit": "core.app.record-edit",
                 "list": "core.app.records",
-                "new": "core.app.record-new"
+                "detail": "core.app.record",
+                "new": "core.app.record-new",
+                "edit": "core.app.record-edit"
               },
               "rowActions": [
                 "edit",
                 "delete"
               ],
               "slots": true
-            },
-            "ref": "kn.record-list"
+            }
           },
-          "title": "Records"
+          "title": "Records",
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "app",
-          "chrome": "app",
-          "enabled": true,
           "name": "core.app.record-new",
           "path": "/app/o/:collection/new",
-          "sortOrder": 0,
+          "area": "app",
+          "chrome": "app",
           "target": {
             "kind": "component",
+            "ref": "kn.record-form",
             "params": {
               "collection": {
                 "$route": "collection"
               },
               "routes": {
-                "detail": "core.app.record",
-                "edit": "core.app.record-edit",
                 "list": "core.app.records",
-                "new": "core.app.record-new"
+                "detail": "core.app.record",
+                "new": "core.app.record-new",
+                "edit": "core.app.record-edit"
               },
               "slots": true
-            },
-            "ref": "kn.record-form"
+            }
           },
-          "title": "New record"
+          "title": "New record",
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "app",
-          "chrome": "app",
-          "enabled": true,
           "name": "core.app.record",
           "path": "/app/o/:collection/:id",
-          "sortOrder": 0,
-          "target": {
-            "kind": "component",
-            "params": {
-              "collection": {
-                "$route": "collection"
-              },
-              "id": {
-                "$route": "id"
-              },
-              "routes": {
-                "detail": "core.app.record",
-                "edit": "core.app.record-edit",
-                "list": "core.app.records",
-                "new": "core.app.record-new"
-              },
-              "slots": true
-            },
-            "ref": "kn.record-detail"
-          },
-          "title": "Record"
-        },
-        {
           "area": "app",
           "chrome": "app",
-          "enabled": true,
-          "name": "core.app.record-edit",
-          "path": "/app/o/:collection/:id/edit",
-          "sortOrder": 0,
           "target": {
             "kind": "component",
+            "ref": "kn.record-detail",
             "params": {
               "collection": {
                 "$route": "collection"
@@ -9354,104 +9485,132 @@
                 "$route": "id"
               },
               "routes": {
-                "detail": "core.app.record",
-                "edit": "core.app.record-edit",
                 "list": "core.app.records",
-                "new": "core.app.record-new"
+                "detail": "core.app.record",
+                "new": "core.app.record-new",
+                "edit": "core.app.record-edit"
               },
               "slots": true
-            },
-            "ref": "kn.record-form"
+            }
           },
-          "title": "Edit record"
+          "title": "Record",
+          "enabled": true,
+          "sortOrder": 0
         },
         {
+          "name": "core.app.record-edit",
+          "path": "/app/o/:collection/:id/edit",
           "area": "app",
-          "chrome": "none",
+          "chrome": "app",
+          "target": {
+            "kind": "component",
+            "ref": "kn.record-form",
+            "params": {
+              "collection": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.app.records",
+                "detail": "core.app.record",
+                "new": "core.app.record-new",
+                "edit": "core.app.record-edit"
+              },
+              "slots": true
+            }
+          },
+          "title": "Edit record",
           "enabled": true,
+          "sortOrder": 0
+        },
+        {
           "name": "core.unauthorized",
           "path": "/unauthorized",
-          "sortOrder": 0,
+          "area": "app",
+          "chrome": "none",
           "target": {
             "kind": "component",
             "ref": "shell.access-denied"
           },
-          "title": "Access denied"
+          "title": "Access denied",
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "app",
-          "chrome": "app",
-          "enabled": true,
-          "icon": "key",
           "name": "core.account.password",
           "path": "/account/password",
-          "sortOrder": 0,
+          "area": "app",
+          "chrome": "app",
           "target": {
             "kind": "component",
             "ref": "shell.change-password"
           },
-          "title": "Change password"
+          "title": "Change password",
+          "icon": "key",
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "app",
-          "chrome": "app",
-          "enabled": true,
-          "icon": "key",
           "name": "core.account.tokens",
           "path": "/account/tokens",
-          "sortOrder": 0,
+          "area": "app",
+          "chrome": "app",
           "target": {
             "kind": "component",
             "ref": "shell.api-tokens"
           },
-          "title": "API tokens"
+          "title": "API tokens",
+          "icon": "key",
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
-          "icon": "settings",
           "name": "core.setup",
           "path": "/setup",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "sortOrder": 0,
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "core.setup-hub",
             "params": {
               "stats": [
                 {
-                  "collection": "collections",
-                  "label": "Collections"
+                  "label": "Collections",
+                  "collection": "collections"
                 },
                 {
-                  "collection": "users",
-                  "label": "Users"
+                  "label": "Users",
+                  "collection": "users"
                 }
               ]
-            },
-            "ref": "core.setup-hub"
+            }
           },
-          "title": "Setup"
+          "title": "Setup",
+          "icon": "settings",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "description": "Define collections, their fields and how records are shown",
-          "enabled": true,
-          "icon": "database",
           "name": "core.collections",
           "path": "/collections",
-          "permissions": [
-            "CUSTOMIZE_APPLICATION"
-          ],
-          "setupCategory": "dataModel",
-          "sortOrder": 10,
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-list",
             "params": {
               "collection": "collections",
+              "routes": {
+                "list": "core.collections",
+                "detail": "core.collections.detail",
+                "new": "core.collections.new",
+                "edit": "core.collections.edit"
+              },
               "columns": [
                 "name",
                 "displayName",
@@ -9461,108 +9620,112 @@
               ],
               "filters": [
                 {
-                  "control": "text",
                   "field": "name",
-                  "label": "Name",
-                  "op": "icontains"
+                  "control": "text",
+                  "op": "icontains",
+                  "label": "Name"
                 },
                 {
-                  "control": "select",
                   "field": "active",
-                  "label": "Status",
+                  "control": "select",
                   "op": "eq",
+                  "label": "Status",
                   "options": [
                     {
-                      "label": "All",
-                      "value": "all"
+                      "value": "all",
+                      "label": "All"
                     },
                     {
-                      "filterValue": true,
+                      "value": "active",
                       "label": "Active",
-                      "value": "active"
+                      "filterValue": true
                     },
                     {
-                      "filterValue": false,
+                      "value": "inactive",
                       "label": "Inactive",
-                      "value": "inactive"
+                      "filterValue": false
                     }
                   ]
                 },
                 {
-                  "control": "toggle",
                   "field": "systemCollection",
-                  "label": "Show system collections",
+                  "control": "toggle",
                   "op": "eq",
+                  "label": "Show system collections",
                   "whenOff": false
                 }
               ],
-              "routes": {
-                "detail": "core.collections.detail",
-                "edit": "core.collections.edit",
-                "list": "core.collections",
-                "new": "core.collections.new"
-              },
               "rowActions": [
                 "edit",
                 "delete"
               ],
               "slots": true
-            },
-            "ref": "kn.record-list"
+            }
           },
-          "title": "Collections"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
-          "name": "core.collections.new",
-          "path": "/collections/new",
+          "title": "Collections",
+          "description": "Define collections, their fields and how records are shown",
+          "icon": "database",
           "permissions": [
             "CUSTOMIZE_APPLICATION"
           ],
-          "sortOrder": 0,
+          "setupCategory": "dataModel",
+          "enabled": true,
+          "sortOrder": 10
+        },
+        {
+          "name": "core.collections.new",
+          "path": "/collections/new",
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
             "ref": "core.collection-wizard"
           },
-          "title": "New collection"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
-          "name": "core.collections.detail",
-          "path": "/collections/:id",
+          "title": "New collection",
           "permissions": [
             "CUSTOMIZE_APPLICATION"
           ],
-          "sortOrder": 0,
+          "enabled": true,
+          "sortOrder": 0
+        },
+        {
+          "name": "core.collections.detail",
+          "path": "/collections/:id",
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "core.collection-detail",
             "params": {
               "id": {
                 "$route": "id"
               }
-            },
-            "ref": "core.collection-detail"
+            }
           },
-          "title": "Collection"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
-          "name": "core.collections.edit",
-          "path": "/collections/:id/edit",
+          "title": "Collection",
           "permissions": [
             "CUSTOMIZE_APPLICATION"
           ],
-          "sortOrder": 0,
+          "enabled": true,
+          "sortOrder": 0
+        },
+        {
+          "name": "core.collections.edit",
+          "path": "/collections/:id/edit",
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-form",
             "params": {
               "collection": "collections",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.collections",
+                "detail": "core.collections.detail"
+              },
               "fieldControls": {
                 "displayFieldId": {
                   "filter": {
@@ -9572,110 +9735,103 @@
                   }
                 }
               },
-              "id": {
-                "$route": "id"
-              },
-              "routes": {
-                "detail": "core.collections.detail",
-                "list": "core.collections"
-              },
               "slots": true
-            },
-            "ref": "kn.record-form"
+            }
           },
-          "title": "Edit collection"
+          "title": "Edit collection",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "description": "Browse and edit the records of every collection, system ones included",
-          "enabled": true,
-          "icon": "folder-open",
           "name": "core.resources",
           "path": "/resources",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "setupCategory": "dataModel",
-          "sortOrder": 20,
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
             "ref": "core.resource-browser"
           },
-          "title": "Resource browser"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
-          "name": "core.resources.records",
-          "path": "/resources/:collection",
+          "title": "Resource browser",
+          "description": "Browse and edit the records of every collection, system ones included",
+          "icon": "folder-open",
           "permissions": [
             "VIEW_SETUP"
           ],
-          "sortOrder": 0,
+          "setupCategory": "dataModel",
+          "enabled": true,
+          "sortOrder": 20
+        },
+        {
+          "name": "core.resources.records",
+          "path": "/resources/:collection",
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-list",
             "params": {
               "collection": {
                 "$route": "collection"
               },
               "routes": {
-                "detail": "core.resources.record",
-                "edit": "core.resources.record-edit",
                 "list": "core.resources.records",
-                "new": "core.resources.record-new"
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
               },
               "rowActions": [
                 "edit",
                 "delete"
               ],
               "slots": true
-            },
-            "ref": "kn.record-list"
+            }
           },
-          "title": "Records"
+          "title": "Records",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
           "name": "core.resources.record-new",
           "path": "/resources/:collection/new",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "sortOrder": 0,
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-form",
             "params": {
               "collection": {
                 "$route": "collection"
               },
               "routes": {
-                "detail": "core.resources.record",
-                "edit": "core.resources.record-edit",
                 "list": "core.resources.records",
-                "new": "core.resources.record-new"
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
               },
               "slots": true
-            },
-            "ref": "kn.record-form"
+            }
           },
-          "title": "New record"
+          "title": "New record",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
           "name": "core.resources.record",
           "path": "/resources/:collection/:id",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "sortOrder": 0,
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-detail",
             "params": {
               "collection": {
                 "$route": "collection"
@@ -9684,29 +9840,29 @@
                 "$route": "id"
               },
               "routes": {
-                "detail": "core.resources.record",
-                "edit": "core.resources.record-edit",
                 "list": "core.resources.records",
-                "new": "core.resources.record-new"
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
               },
               "slots": true
-            },
-            "ref": "kn.record-detail"
+            }
           },
-          "title": "Record"
+          "title": "Record",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
           "name": "core.resources.record-edit",
           "path": "/resources/:collection/:id/edit",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "sortOrder": 0,
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-form",
             "params": {
               "collection": {
                 "$route": "collection"
@@ -9715,206 +9871,207 @@
                 "$route": "id"
               },
               "routes": {
-                "detail": "core.resources.record",
-                "edit": "core.resources.record-edit",
                 "list": "core.resources.records",
-                "new": "core.resources.record-new"
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
               },
               "slots": true
-            },
-            "ref": "kn.record-form"
+            }
           },
-          "title": "Edit record"
+          "title": "Edit record",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "description": "Add people, choose their profile and send a first-password invitation",
-          "enabled": true,
-          "icon": "users",
           "name": "core.users",
           "path": "/users",
+          "area": "setup",
+          "chrome": "setup",
+          "target": {
+            "kind": "component",
+            "ref": "kn.record-list",
+            "params": {
+              "collection": "users",
+              "routes": {
+                "list": "core.users",
+                "detail": "core.users.detail",
+                "new": "core.users.new"
+              },
+              "slots": true
+            }
+          },
+          "title": "Users",
+          "description": "Add people, choose their profile and send a first-password invitation",
+          "icon": "users",
           "permissions": [
             "MANAGE_USERS",
             "VIEW_ALL_DATA",
             "MODIFY_ALL_DATA"
           ],
           "setupCategory": "administration",
-          "sortOrder": 10,
-          "target": {
-            "kind": "component",
-            "params": {
-              "collection": "users",
-              "routes": {
-                "detail": "core.users.detail",
-                "list": "core.users",
-                "new": "core.users.new"
-              },
-              "slots": true
-            },
-            "ref": "kn.record-list"
-          },
-          "title": "Users"
+          "enabled": true,
+          "sortOrder": 10
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
           "name": "core.users.new",
           "path": "/users/new",
-          "permissions": [
-            "MANAGE_USERS",
-            "MODIFY_ALL_DATA"
-          ],
-          "sortOrder": 0,
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-form",
             "params": {
               "collection": "users",
               "routes": {
-                "detail": "core.users.detail",
-                "list": "core.users"
+                "list": "core.users",
+                "detail": "core.users.detail"
               },
               "slots": true
-            },
-            "ref": "kn.record-form"
+            }
           },
-          "title": "New user"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
-          "name": "core.users.detail",
-          "path": "/users/:id",
+          "title": "New user",
           "permissions": [
             "MANAGE_USERS",
-            "VIEW_ALL_DATA",
             "MODIFY_ALL_DATA"
           ],
-          "sortOrder": 0,
+          "enabled": true,
+          "sortOrder": 0
+        },
+        {
+          "name": "core.users.detail",
+          "path": "/users/:id",
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-detail",
             "params": {
+              "collection": "users",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.users",
+                "detail": "core.users.detail"
+              },
               "actions": [
                 "core.users.invite",
                 "core.users.reset-password",
                 "core.users.api-tokens"
               ],
-              "collection": "users",
-              "id": {
-                "$route": "id"
-              },
-              "routes": {
-                "detail": "core.users.detail",
-                "list": "core.users"
-              },
               "slots": true
-            },
-            "ref": "kn.record-detail"
+            }
           },
-          "title": "User"
+          "title": "User",
+          "permissions": [
+            "MANAGE_USERS",
+            "VIEW_ALL_DATA",
+            "MODIFY_ALL_DATA"
+          ],
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "description": "Decide what each profile may see and do",
-          "enabled": true,
-          "icon": "shield",
           "name": "core.profiles",
           "path": "/profiles",
+          "area": "setup",
+          "chrome": "setup",
+          "target": {
+            "kind": "component",
+            "ref": "kn.record-list",
+            "params": {
+              "collection": "profiles",
+              "routes": {
+                "list": "core.profiles",
+                "detail": "core.profiles.detail",
+                "new": "core.profiles.new"
+              },
+              "columns": [
+                "name",
+                "description",
+                "isSystem"
+              ],
+              "slots": true
+            }
+          },
+          "title": "Profiles",
+          "description": "Decide what each profile may see and do",
+          "icon": "shield",
           "permissions": [
             "MANAGE_USERS",
             "VIEW_ALL_DATA",
             "MODIFY_ALL_DATA"
           ],
           "setupCategory": "administration",
-          "sortOrder": 20,
-          "target": {
-            "kind": "component",
-            "params": {
-              "collection": "profiles",
-              "columns": [
-                "name",
-                "description",
-                "isSystem"
-              ],
-              "routes": {
-                "detail": "core.profiles.detail",
-                "list": "core.profiles",
-                "new": "core.profiles.new"
-              },
-              "slots": true
-            },
-            "ref": "kn.record-list"
-          },
-          "title": "Profiles"
+          "enabled": true,
+          "sortOrder": 20
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
           "name": "core.profiles.new",
           "path": "/profiles/new",
+          "area": "setup",
+          "chrome": "setup",
+          "target": {
+            "kind": "component",
+            "ref": "kn.record-form",
+            "params": {
+              "collection": "profiles",
+              "routes": {
+                "list": "core.profiles",
+                "detail": "core.profiles.detail"
+              },
+              "slots": true
+            }
+          },
+          "title": "New profile",
           "permissions": [
             "MANAGE_USERS",
             "MODIFY_ALL_DATA"
           ],
-          "sortOrder": 0,
-          "target": {
-            "kind": "component",
-            "params": {
-              "collection": "profiles",
-              "routes": {
-                "detail": "core.profiles.detail",
-                "list": "core.profiles"
-              },
-              "slots": true
-            },
-            "ref": "kn.record-form"
-          },
-          "title": "New profile"
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
           "name": "core.profiles.detail",
           "path": "/profiles/:id",
+          "area": "setup",
+          "chrome": "setup",
+          "target": {
+            "kind": "component",
+            "ref": "core.profile-editor",
+            "params": {
+              "id": {
+                "$route": "id"
+              }
+            }
+          },
+          "title": "Profile",
           "permissions": [
             "MANAGE_USERS",
             "VIEW_ALL_DATA",
             "MODIFY_ALL_DATA"
           ],
-          "sortOrder": 0,
-          "target": {
-            "kind": "component",
-            "params": {
-              "id": {
-                "$route": "id"
-              }
-            },
-            "ref": "core.profile-editor"
-          },
-          "title": "Profile"
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "description": "Every component a page or record action can use, with its props, events and test ids",
-          "enabled": true,
-          "icon": "blocks",
           "name": "core.components",
           "path": "/components",
-          "permissions": [
-            "VIEW_SETUP"
-          ],
-          "setupCategory": "userInterface",
-          "sortOrder": 40,
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-list",
             "params": {
               "collection": "components",
+              "routes": {
+                "list": "core.components",
+                "detail": "core.components.detail"
+              },
               "columns": [
                 "displayName",
                 "key",
@@ -9923,58 +10080,54 @@
               ],
               "filters": [
                 {
-                  "control": "text",
                   "field": "category",
-                  "label": "Category",
-                  "op": "eq"
+                  "control": "text",
+                  "op": "eq",
+                  "label": "Category"
                 }
               ],
-              "routes": {
-                "detail": "core.components.detail",
-                "list": "core.components"
-              },
               "slots": true
-            },
-            "ref": "kn.record-list"
+            }
           },
-          "title": "Components"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
-          "name": "core.components.detail",
-          "path": "/components/:id",
+          "title": "Components",
+          "description": "Every component a page or record action can use, with its props, events and test ids",
+          "icon": "blocks",
           "permissions": [
             "VIEW_SETUP"
           ],
-          "sortOrder": 0,
+          "setupCategory": "userInterface",
+          "enabled": true,
+          "sortOrder": 40
+        },
+        {
+          "name": "core.components.detail",
+          "path": "/components/:id",
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "core.component-detail",
             "params": {
               "id": {
                 "$route": "id"
               }
-            },
-            "ref": "core.component-detail"
+            }
           },
-          "title": "Component"
+          "title": "Component",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "enabled": true,
+          "sortOrder": 0
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "description": "Which view or component renders in each slot, per collection and profile.",
-          "enabled": true,
-          "icon": "blocks",
           "name": "core.slot-assignments",
           "path": "/slot-assignments",
-          "permissions": [
-            "CUSTOMIZE_APPLICATION"
-          ],
-          "setupCategory": "userInterface",
-          "sortOrder": 41,
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-list",
             "params": {
               "collection": "ui-slot-assignments",
               "columns": [
@@ -9988,47 +10141,51 @@
               ],
               "filters": [
                 {
-                  "control": "text",
                   "field": "collection",
-                  "label": "Collection",
-                  "op": "eq"
+                  "op": "eq",
+                  "control": "text",
+                  "label": "Collection"
                 },
                 {
-                  "control": "text",
                   "field": "slot",
-                  "label": "Slot",
-                  "op": "eq"
+                  "op": "eq",
+                  "control": "text",
+                  "label": "Slot"
                 }
               ],
               "routes": {
-                "detail": "core.resources.record",
-                "edit": "core.resources.record-edit",
                 "list": "core.slot-assignments",
-                "new": "core.resources.record-new"
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
               },
               "slots": true
-            },
-            "ref": "kn.record-list"
+            }
           },
-          "title": "Slot assignments"
+          "title": "Slot assignments",
+          "description": "Which view or component renders in each slot, per collection and profile.",
+          "icon": "blocks",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "userInterface",
+          "enabled": true,
+          "sortOrder": 41
         },
         {
-          "area": "setup",
-          "chrome": "setup",
-          "description": "Who did what, when and from where",
-          "enabled": true,
-          "icon": "shield",
           "name": "core.security-audit",
           "path": "/security-audit",
-          "permissions": [
-            "MANAGE_USERS"
-          ],
-          "setupCategory": "administration",
-          "sortOrder": 50,
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-list",
             "params": {
               "collection": "audit-events",
+              "routes": {
+                "list": "core.security-audit",
+                "detail": "core.security-audit.event"
+              },
               "columns": [
                 "occurredAt",
                 "eventType",
@@ -10037,101 +10194,108 @@
                 "targetName",
                 "clientIp"
               ],
-              "defaultSort": "-occurredAt",
               "filters": [
                 {
-                  "control": "select",
                   "field": "category",
-                  "label": "Category",
-                  "op": "eq",
-                  "options": [
-                    {
-                      "label": "sign-in",
-                      "value": "sign-in"
-                    },
-                    {
-                      "label": "session",
-                      "value": "session"
-                    },
-                    {
-                      "label": "credential",
-                      "value": "credential"
-                    },
-                    {
-                      "label": "api-token",
-                      "value": "api-token"
-                    },
-                    {
-                      "label": "user",
-                      "value": "user"
-                    },
-                    {
-                      "label": "access",
-                      "value": "access"
-                    },
-                    {
-                      "label": "platform",
-                      "value": "platform"
-                    }
-                  ]
-                },
-                {
                   "control": "select",
-                  "field": "severity",
-                  "label": "Severity",
                   "op": "eq",
+                  "label": "Category",
                   "options": [
                     {
-                      "label": "info",
-                      "value": "info"
+                      "value": "sign-in",
+                      "label": "sign-in"
                     },
                     {
-                      "label": "warning",
-                      "value": "warning"
+                      "value": "session",
+                      "label": "session"
+                    },
+                    {
+                      "value": "credential",
+                      "label": "credential"
+                    },
+                    {
+                      "value": "api-token",
+                      "label": "api-token"
+                    },
+                    {
+                      "value": "user",
+                      "label": "user"
+                    },
+                    {
+                      "value": "access",
+                      "label": "access"
+                    },
+                    {
+                      "value": "platform",
+                      "label": "platform"
                     }
                   ]
                 },
                 {
-                  "control": "text",
-                  "field": "eventType",
-                  "label": "Event",
-                  "op": "eq"
+                  "field": "severity",
+                  "control": "select",
+                  "op": "eq",
+                  "label": "Severity",
+                  "options": [
+                    {
+                      "value": "info",
+                      "label": "info"
+                    },
+                    {
+                      "value": "warning",
+                      "label": "warning"
+                    }
+                  ]
                 },
                 {
+                  "field": "eventType",
                   "control": "text",
+                  "op": "eq",
+                  "label": "Event"
+                },
+                {
                   "field": "user",
-                  "label": "User",
-                  "op": "eq"
+                  "control": "text",
+                  "op": "eq",
+                  "label": "User"
                 }
               ],
-              "routes": {
-                "detail": "core.security-audit.event",
-                "list": "core.security-audit"
-              },
-              "slots": true,
-              "title": "Security audit log"
-            },
-            "ref": "kn.record-list"
+              "defaultSort": "-occurredAt",
+              "title": "Security audit log",
+              "slots": true
+            }
           },
-          "title": "Security audit log"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "description": "Every sign-in and failed attempt",
-          "enabled": true,
+          "title": "Security audit log",
+          "description": "Who did what, when and from where",
           "icon": "shield",
-          "name": "core.login-history",
-          "path": "/login-history",
           "permissions": [
             "MANAGE_USERS"
           ],
           "setupCategory": "administration",
-          "sortOrder": 60,
+          "enabled": true,
+          "sortOrder": 50
+        },
+        {
+          "name": "core.login-history",
+          "path": "/login-history",
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-list",
             "params": {
               "collection": "audit-events",
+              "routes": {
+                "list": "core.login-history",
+                "detail": "core.security-audit.event"
+              },
+              "fixedFilters": [
+                {
+                  "field": "category",
+                  "op": "eq",
+                  "value": "sign-in"
+                }
+              ],
               "columns": [
                 "occurredAt",
                 "eventType",
@@ -10140,59 +10304,173 @@
                 "clientIp",
                 "userAgent"
               ],
-              "defaultSort": "-occurredAt",
               "filters": [
                 {
-                  "control": "text",
                   "field": "user",
-                  "label": "User",
-                  "op": "eq"
-                }
-              ],
-              "fixedFilters": [
-                {
-                  "field": "category",
+                  "control": "text",
                   "op": "eq",
-                  "value": "sign-in"
+                  "label": "User"
                 }
               ],
-              "routes": {
-                "detail": "core.security-audit.event",
-                "list": "core.login-history"
-              },
-              "slots": true,
-              "title": "Sign-in history"
-            },
-            "ref": "kn.record-list"
+              "defaultSort": "-occurredAt",
+              "title": "Sign-in history",
+              "slots": true
+            }
           },
-          "title": "Sign-in history"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
-          "name": "core.security-audit.event",
-          "path": "/security-audit/:id",
+          "title": "Sign-in history",
+          "description": "Every sign-in and failed attempt",
+          "icon": "shield",
           "permissions": [
             "MANAGE_USERS"
           ],
-          "sortOrder": 0,
+          "setupCategory": "administration",
+          "enabled": true,
+          "sortOrder": 60
+        },
+        {
+          "name": "core.security-audit.event",
+          "path": "/security-audit/:id",
+          "area": "setup",
+          "chrome": "setup",
           "target": {
             "kind": "component",
+            "ref": "kn.record-detail",
             "params": {
               "collection": "audit-events",
               "id": {
                 "$route": "id"
               },
               "routes": {
-                "detail": "core.security-audit.event",
-                "list": "core.security-audit"
+                "list": "core.security-audit",
+                "detail": "core.security-audit.event"
               },
               "slots": true
-            },
-            "ref": "kn.record-detail"
+            }
           },
-          "title": "Audit event"
+          "title": "Audit event",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "enabled": true,
+          "sortOrder": 0
+        },
+        {
+          "name": "core.views",
+          "path": "/views",
+          "target": {
+            "kind": "view",
+            "ref": "core.views"
+          },
+          "title": "Views",
+          "description": "Build and edit views, admin screens included",
+          "icon": "layout-grid",
+          "setupCategory": "userInterface",
+          "sortOrder": 10,
+          "area": "setup",
+          "chrome": "setup",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "enabled": true
+        },
+        {
+          "name": "core.views.new",
+          "path": "/views/new",
+          "target": {
+            "kind": "view",
+            "ref": "core.views.new"
+          },
+          "title": "New view",
+          "sortOrder": 0,
+          "area": "setup",
+          "chrome": "setup",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "enabled": true
+        },
+        {
+          "name": "core.views.edit",
+          "path": "/views/:name/edit",
+          "target": {
+            "kind": "view",
+            "ref": "core.views.edit"
+          },
+          "title": "View builder",
+          "sortOrder": 0,
+          "area": "setup",
+          "chrome": "setup",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "enabled": true
+        },
+        {
+          "name": "core.routes",
+          "path": "/routes",
+          "target": {
+            "kind": "view",
+            "ref": "core.routes"
+          },
+          "title": "Routes & Navigation",
+          "sortOrder": 20,
+          "area": "setup",
+          "chrome": "setup",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "enabled": true,
+          "description": "Add, change and disable routes, and edit the menus",
+          "icon": "route",
+          "setupCategory": "userInterface"
+        },
+        {
+          "name": "core.routes.new",
+          "path": "/routes/new",
+          "target": {
+            "kind": "view",
+            "ref": "core.routes.new"
+          },
+          "title": "New route",
+          "sortOrder": 0,
+          "area": "setup",
+          "chrome": "setup",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "enabled": true
+        },
+        {
+          "name": "core.routes.edit",
+          "path": "/routes/:id/edit",
+          "target": {
+            "kind": "view",
+            "ref": "core.routes.edit"
+          },
+          "title": "Edit route",
+          "sortOrder": 0,
+          "area": "setup",
+          "chrome": "setup",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "enabled": true
+        },
+        {
+          "name": "core.menus.edit",
+          "path": "/menus/:id/edit",
+          "target": {
+            "kind": "view",
+            "ref": "core.menus.edit"
+          },
+          "title": "Edit menu",
+          "sortOrder": 0,
+          "area": "setup",
+          "chrome": "setup",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "enabled": true
         }
       ]
     },
@@ -12829,6 +13107,49 @@
             "type": "integer"
           },
           "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "key": "ui.manifest.recheck-seconds",
+          "label": "Manifest recheck interval",
+          "description": "How often, in seconds, an open shell re-reads its manifest while the socket is down or the setup host is mounted (spec p2/33 R27).",
+          "category": "ui",
+          "schema": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 3600
+          },
+          "default": 60,
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "exposure": "client"
+        },
+        {
+          "key": "quota.ui-routes",
+          "label": "UI routes",
+          "description": "Route rows the tenant keeps, seeded rows included (spec p2/33 R22): the manifest is not paged. Empty (null) is no limit.",
+          "category": "quota",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "default": 500,
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "exposure": "admin",
+          "protected": true,
+          "quota": {
+            "counter": "count",
+            "collection": "ui-routes"
+          }
         }
       ],
       "resource": "setting-definitions"
