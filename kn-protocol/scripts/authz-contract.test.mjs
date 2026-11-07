@@ -55,7 +55,7 @@ test('record schema generation template parses with the reserved empty group and
 
 test('record identity-set policy validates strictly without record attribute values', async () => {
   const schema = await readFile(new URL('../cedar/record.cedarschema', import.meta.url), 'utf8');
-  const policy = `permit(principal, action == Action::"read", resource) when {
+  const policy = `permit(principal is User, action == Action::"read", resource) when {
     principal.tenant == Tenant::"example-tenant" && principal.profile.tenant == principal.tenant &&
     resource.tenant == principal.tenant &&
     (principal.profile.readCollections.contains(resource.id) ||
@@ -95,9 +95,12 @@ test('field policies decide hidden, read-only and default visible', async () => 
       readCollections: [], createCollections: [], editCollections: [], deleteCollections: [],
       adminReadCollections: [], adminCreateCollections: [], adminEditCollections: [], adminDeleteCollections: [],
       hiddenFields: ['hidden'], readOnlyFields: ['fixed'],
+      ownerExemptCreate: false, ownerExemptRead: false, ownerExemptEdit: false, ownerExemptDelete: false,
+      absentRead: [], absentCreate: [], absentEdit: [], absentDelete: [],
     }, parents: [] },
     { uid: uid('User', 'u'), attrs: {
       tenant: { __entity: uid('Tenant', 'example-tenant') }, profile: { __entity: uid('Profile', 'p') }, platformAdmin: true,
+      callerType: 'INTERNAL',
     }, parents: [] },
     ...['hidden', 'fixed', 'open'].map((id) => ({
       uid: uid('Field', id), attrs: { tenant: { __entity: uid('Tenant', 'example-tenant') }, id }, parents: [],
@@ -124,4 +127,41 @@ test('field security errors are catalogued', async () => {
   assert.match(errors, /- code: fieldGrantsClosed\n\s+since: p2\/24/);
   assert.match(errors, /`source\.header` `If-Match`/);
   assert.match(errors, /null or equal to the stored value included, by any caller/);
+});
+
+// P2/25: the record permits, the guest permits and the owner template, in the generated shape.
+const ownerPolicies = `permit(principal is User, action == Action::"read", resource) when {
+    principal.tenant == Tenant::"example-tenant" && resource.tenant == principal.tenant &&
+    (principal.profile.readCollections.contains(resource.id) ||
+      (principal.callerType != "PORTAL" && principal.profile.absentRead.contains(resource.id)) ||
+      (principal.platformAdmin && principal.profile.adminReadCollections.contains(resource.id)))
+  };
+  permit(principal is Guest, action == Action::"read", resource) when {
+    principal.tenant == Tenant::"example-tenant" && resource.tenant == principal.tenant &&
+    principal.profile.readCollections.contains(resource.id)
+  };
+  forbid(principal is User, action == Action::"edit", resource) when {
+    principal.callerType == "PORTAL" && resource.config
+  };
+  forbid(principal is User, action == Action::"read", resource is c_6974656d73) when {
+    principal.callerType == "PORTAL" || !principal.profile.ownerExemptRead
+  } unless { resource has owner && resource.owner == principal };
+  forbid(principal is Guest, action == Action::"read", resource is c_6974656d73);`;
+
+test('owner, guest and portal policies validate strictly against the record schema', async () => {
+  const schema = await readFile(new URL('../cedar/record.cedarschema', import.meta.url), 'utf8');
+  const answer = cedar.validate({ schema, policies: { staticPolicies: ownerPolicies }, validationSettings: { mode: 'strict' } });
+  assert.equal(answer.type, 'success', JSON.stringify(answer));
+  assert.deepEqual(answer.validationErrors, [], JSON.stringify(answer));
+});
+
+test('guest route policy document field is optional, closed and names a profile', async () => {
+  const doc = JSON.parse(await readFile(new URL('../schemas/internal/tenant-edge-route-policies.v1.schema.json', import.meta.url)));
+  const check = ajv.compile({ ...doc, $id: undefined, examples: undefined });
+  const example = doc.examples[0];
+  assert.equal(check(example), true, 'an old document without guest stays valid');
+  const guest = { enabled: true, profileId: example.tenantId };
+  assert.equal(check({ ...example, guest }), true);
+  assert.equal(check({ ...example, guest: { enabled: true } }), false);
+  assert.equal(check({ ...example, guest: { ...guest, budget: 1 } }), false);
 });

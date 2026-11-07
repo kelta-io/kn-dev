@@ -62,6 +62,24 @@
           }
         }
       }
+    },
+    "guest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "(spec p2/25) The tenant's guest admission fact. Absent means disabled. `enabled` is true when the built-in Guest profile holds a positive read or create grant on a data collection: a pure function of the compiler input, so no setting reaches it. The edge checks the guest budgets per request. Optional for one release, because the edge deploys first; a later release makes it required.",
+      "required": [
+        "enabled",
+        "profileId"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "profileId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
     }
   },
   "$defs": {

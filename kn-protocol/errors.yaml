@@ -13,6 +13,34 @@
 # spec p2/40 C15) and `header`. No error carries database internals (`meta.sqlState`, SQL text,
 # constraint names).
 codes:
+  - code: OWNER_MISMATCH
+    status: 400
+    title: Bad Request
+    detail: "The owner must be the caller"
+    source: pointer
+    since: p2/25
+    description: "A scoped caller's create supplies a `LOOKUP` owner other than itself. Pointer is the owner field; nothing is written."
+  - code: OWNER_IMMUTABLE
+    status: 400
+    title: Bad Request
+    detail: "The owner cannot be changed"
+    source: pointer
+    since: p2/25
+    description: "A scoped caller's update sends a different `LOOKUP` owner, null included. Sending the same value is allowed. Pointer is the owner field."
+  - code: INVALID_OWNER_FIELD
+    status: 400
+    title: Bad Request
+    detail: "An owner field must be createdBy or an active lookup to users"
+    source: pointer
+    since: p2/25
+    description: "A collection write with a scope other than `NONE` and an `ownerField` that is not `createdBy` or an active, non-audit, single-valued `LOOKUP` to `users` of that collection that is neither server-only, secret nor encrypted; or an owner on a `config`-kind collection. Pointer is `/data/attributes/ownerField`. A field change that would make the owner field invalid answers it too."
+  - code: INVALID_OWNER_SCOPE
+    status: 400
+    title: Bad Request
+    detail: "An owner scope is NONE, PORTAL or ALL"
+    source: pointer
+    since: p2/25
+    description: "A collection write with any other `ownerScope`. The value is exact: it is not upper-cased. Pointer is `/data/attributes/ownerScope`."
   - code: VIEW_CONTRACT_UNSUPPORTED
     status: 422
     title: Unprocessable Content
@@ -196,13 +224,13 @@ codes:
     title: Unauthorized
     detail: "Missing Authorization header"
     since: p1/10
-    description: "No credential on a `required` route, another scheme than `Bearer`, a refused access token (one detail for every check: `Invalid or expired JWT token`), a refused PAT, or a principal that is missing or not `ACTIVE` (spec p1/10 Credentials, Principal). Every 401 carries `WWW-Authenticate: Bearer`. Core answers it too on every core route, the record routes included, with the detail `Authentication required`: a `Kn-Assertion` that is missing, bad or expired, or whose `tid` is not the URL's tenant; a principal missing or not `ACTIVE`; an anonymous caller on a record route that no access hook of the collection admits (spec p1/06 C22, C24; spec p1/08 Request contract steps 2, 4 and 7). kn-identity answers it on the self-service password change with `WWW-Authenticate: Bearer error=\"invalid_token\"` and the detail `Invalid or expired JWT token` for every failed bearer, grant or user check (spec p1/09b → Password change (self-service))."
+    description: "No credential on a `required` route, another scheme than `Bearer`, a refused access token (one detail for every check: `Invalid or expired JWT token`), a refused PAT, or a principal that is missing or not `ACTIVE` (spec p1/10 Credentials, Principal). Every 401 carries `WWW-Authenticate: Bearer`. Core answers it too on every core route, the record routes included, with the detail `Authentication required`: a `Kn-Assertion` that is missing, bad or expired, or whose `tid` is not the URL's tenant; a principal missing or not `ACTIVE`; an anonymous caller on a record route that no access hook of the collection admits (spec p1/06 C22, C24; spec p1/08 Request contract steps 2, 4 and 7). (kn-dev spec p2/25) To a request with no subject core answers the edge's own detail `Missing Authorization header` instead, on every core route outside a guest grant, the same for a known, an unknown and a read-only collection. kn-identity answers it on the self-service password change with `WWW-Authenticate: Bearer error=\"invalid_token\"` and the detail `Invalid or expired JWT token` for every failed bearer, grant or user check (spec p1/09b → Password change (self-service))."
   - code: FORBIDDEN
     status: 403
     title: Forbidden
     detail: "Insufficient permissions: <permission> required"
     since: p1/10
-    description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS). On a record route, core's permission hook refuses a caller who holds none of the collection's `readPermission` or `writePermission` (`Insufficient permissions for <action> on <collection>`, `<action>` one of `read`, `create`, `edit`, `delete`), before the body is read; an access hook or a body permission stage may refuse with its own detail (spec p1/08 Q9, C34). (spec p2/01) The route policy `pat-no-credential-issuance` refuses a route tagged `credential-issuance` (a token or claim-link mint) to a caller signed in with a PAT, detail `Access denied`. kn-core's token routes: `Personal access tokens are turned off` (`pat.self-service-enabled` false, self-service mint), `Insufficient permissions: MANAGE_USERS required` (the admin token routes), `Platform admins are managed by platform admins` (a grant holder's tokens, by anyone but a platform admin) and `Service principals cannot hold personal access tokens`. (spec p2/04) A built-in profile (`isSystem`) refuses a rename, a description change, a delete and any change to its system grants through the API: `Profile '<name>' is built in: its name, description and system permissions cannot be changed`, or `Profile '<name>' is built in and cannot be deleted`. (kn-dev spec p2/24) Field security, on every record route: a query naming a hidden field in `filter`, `sort`, `groupBy`, a measure or `include` answers one error per offending parameter with `source.parameter` and no value; a write sending a restricted field answers one error per sent path with `source.pointer` (`/data/attributes/<f>` or `/data/relationships/<f>`), sorted, detail `Insufficient permissions for <action> on <collection>`, whatever the value sent, and nothing commits. A required field without a default the caller may not write refuses a create with no pointer. A write a hook would answer from a hidden field refuses with no pointer. `If-Match` from a caller who cannot read `updatedAt` answers with `source.header` `If-Match`. A caller without collection READ gets this same refusal for any sent name outside its writable set, unknown names included."
+    description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS). On a record route, core's permission hook refuses a caller who holds none of the collection's `readPermission` or `writePermission` (`Insufficient permissions for <action> on <collection>`, `<action>` one of `read`, `create`, `edit`, `delete`), before the body is read; an access hook or a body permission stage may refuse with its own detail (spec p1/08 Q9, C34). (spec p2/01) The route policy `pat-no-credential-issuance` refuses a route tagged `credential-issuance` (a token or claim-link mint) to a caller signed in with a PAT, detail `Access denied`. kn-core's token routes: `Personal access tokens are turned off` (`pat.self-service-enabled` false, self-service mint), `Insufficient permissions: MANAGE_USERS required` (the admin token routes), `Platform admins are managed by platform admins` (a grant holder's tokens, by anyone but a platform admin) and `Service principals cannot hold personal access tokens`. (spec p2/04) A built-in profile (`isSystem`) refuses a rename, a description change, a delete and any change to its system grants through the API: `Profile '<name>' is built in: its name, description and system permissions cannot be changed`, or `Profile '<name>' is built in and cannot be deleted`. (kn-dev spec p2/24) Field security, on every record route: a query naming a hidden field in `filter`, `sort`, `groupBy`, a measure or `include` answers one error per offending parameter with `source.parameter` and no value; a write sending a restricted field answers one error per sent path with `source.pointer` (`/data/attributes/<f>` or `/data/relationships/<f>`), sorted, detail `Insufficient permissions for <action> on <collection>`, whatever the value sent, and nothing commits. A required field without a default the caller may not write refuses a create with no pointer. A write a hook would answer from a hidden field refuses with no pointer. `If-Match` from a caller who cannot read `updatedAt` answers with `source.header` `If-Match`. A caller without collection READ gets this same refusal for any sent name outside its writable set, unknown names included. (kn-dev spec p2/25) A delete that cannot cascade whole answers `Insufficient permissions for delete on <root collection>`, naming no child, no id and no count."
   - code: NOT_FOUND
     status: 404
     title: Not Found
