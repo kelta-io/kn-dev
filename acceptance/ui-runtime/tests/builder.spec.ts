@@ -15,8 +15,13 @@ const addFromPalette = async (page: Page, label: string) => {
   await page.getByTestId('builder-palette').getByRole('searchbox').fill(label);
   await page.getByTestId('builder-palette').getByRole('button', { name: label, exact: true }).click();
 };
+// The save button is disabled while the write is in flight too: wait for the write itself.
+const written = (page: Page) =>
+  page.waitForResponse(reply => reply.request().method() === 'PATCH' && /\/api\/ui-views\/[^/]+$/.test(new URL(reply.url()).pathname));
 const save = async (page: Page) => {
+  const write = written(page);
   await page.getByTestId('builder-save').click();
+  expect((await write).ok()).toBe(true);
   await expect(page.getByTestId('builder-save')).toBeDisabled();
 };
 const stored = async (request: Parameters<typeof api>[0], id: string): Promise<Json> => attributes((await api(request, 'GET', `/api/ui-views/${id}`)).body);
@@ -30,9 +35,9 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     const name = key();
     await signIn(page);
     await page.goto(shellPath('/views'));
-    await page.getByRole('link', { name: 'New' }).click();
+    await page.getByRole('link', { name: 'New', exact: true }).click();
     await page.getByLabel('Display name').fill('Built page');
-    await page.getByLabel('Name').fill(name);
+    await page.getByLabel(/^Name\b/).fill(name);
     await page.getByRole('button', { name: 'Create' }).click();
     await expect(page.getByTestId('builder-canvas')).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${name.replace('.', '\\.')}/edit$`));
@@ -66,7 +71,8 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
   });
 
   test('server diagnostics select the node and block publish', async ({ page, request }) => {
-    const bad = definition([{ ...heading(), props: { title: { $route: 'missing' } } }]);
+    // An unresolved reference: a warning on the stored draft, an error on publish.
+    const bad = definition([{ ...heading(), props: { title: { $state: 'missing' } } }]);
     const view = await makeView(request, owned, bad, { published: false });
     const checks: string[] = [];
     page.on('request', req => { if (req.url().endsWith('/api/ui-view-validations')) checks.push(req.method()); });
@@ -75,7 +81,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await expect(diagnostics.getByRole('button').first()).toBeVisible();
     await expect(page.getByTestId('builder-publish')).toBeDisabled();
     await diagnostics.getByRole('button').first().click();
-    await expect(page.getByTestId('builder-node-heading')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('builder-node-heading')).toHaveAttribute('aria-current', 'true');
     expect(checks).toContain('POST');
   });
 
@@ -112,16 +118,22 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     page.on('request', req => { if (req.url().includes('/api/ui-views/')) writes.push(req.method()); });
     await page.getByTestId('builder-publish').click();
     await expect(page.getByRole('link', { name: 'Open' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Add a route' })).toBeVisible();
     expect(writes.filter(method => method !== 'GET')).toEqual(['PATCH']);
     const saved = await stored(request, view.id);
     expect(saved.published).toBe(true);
     expect(JSON.stringify(saved.definition)).toContain('kn.section');
   });
 
+  test('publish offers a route for the view', forSlice('p2/33'), async ({ page, request }) => {
+    const view = await makeView(request, owned, definition(), { published: false });
+    await open(page, view.name);
+    await page.getByTestId('builder-publish').click();
+    await expect(page.getByRole('link', { name: 'Add a route' })).toBeVisible();
+  });
+
   test('preview shows real data and runs no mutation', async ({ page, request }) => {
     const { collection } = await makeRecord(request, owned);
-    const listing = { kind: 'component', id: 'list', type: 'kn.record-list', componentVersion: '1.0.0', props: { collection }, slots: {}, events: {} };
+    const listing = { kind: 'component', id: 'list', type: 'kn.record-list', componentVersion: '1.0.0', props: { collection, routes: { list: 'core.app.records', detail: 'core.app.record' } }, slots: {}, events: {} };
     const view = await makeView(request, owned, definition([listing]));
     await open(page, view.name);
     const mutations: string[] = [];
@@ -131,7 +143,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     expect(mutations).toEqual([]);
   });
 
-  test('a record page starts from the generated view and is assigned', async ({ page, request }) => {
+  test('a record page starts from the generated view and is assigned', forSlice('p2/34'), async ({ page, request }) => {
     const { collection, collectionId } = await makeRecord(request, owned);
     await signIn(page);
     await page.goto(shellPath(`/collections/${collectionId}`));
@@ -156,7 +168,7 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await open(page, view.name);
     await page.getByTestId('builder-history').click();
     await page.getByRole('button', { name: 'Revert' }).last().click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Revert' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Revert' }).click();
     await expect(page.getByTestId('builder-canvas')).toContainText('Original');
     expect(JSON.stringify((await stored(request, view.id)).definition)).toContain('Original');
   });
@@ -172,13 +184,15 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await page.getByTestId('builder-node-second').focus();
     await page.keyboard.press('Delete');
     await expect(page.getByTestId('builder-node-second')).toHaveCount(0);
+    const write = written(page);
     await page.keyboard.press('ControlOrMeta+s');
+    expect((await write).ok()).toBe(true);
     await expect(page.getByTestId('builder-save')).toBeDisabled();
     const saved = (await stored(request, view.id)).definition as { nodes: Json[] };
     expect(saved.nodes.map(item => item.id)).toEqual(['heading']);
   });
 
-  test('the builder edits a setup view and its own view', async ({ page, request }) => {
+  test('the builder edits a setup view and its own view', forSlice('p2/41'), async ({ page, request }) => {
     await signIn(page);
     for (const name of ['core.routes', 'core.views.edit']) {
       const found = await api(request, 'GET', `/api/ui-views?filter[name][eq]=${encodeURIComponent(name)}`);
