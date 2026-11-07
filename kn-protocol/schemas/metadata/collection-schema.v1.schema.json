@@ -94,6 +94,17 @@
           }
         }
       }
+    },
+    "validationRules": {
+      "type": "array",
+      "description": "Spec p2/26 C7: the active rules with `enforceOnClient`, without any rule that reads, directly or through a formula source, a field the caller cannot read, or that points at such a field. All of them are left out when the caller cannot read the collection. The server evaluates every rule regardless.",
+      "items": {
+        "$ref": "#/$defs/client-rule"
+      }
+    },
+    "formulaTimeZone": {
+      "type": "string",
+      "description": "Spec p2/26: the tenant's `formula.time-zone`, for evaluating client rules. On `GET /api/collection-definitions/{name}` only."
     }
   },
   "dependentRequired": {
@@ -419,6 +430,50 @@
           }
         }
       ]
+    },
+    "client-rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "errorConditionFormula",
+        "errorMessage",
+        "errorField",
+        "evaluateOn",
+        "severity"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "errorConditionFormula": {
+          "type": "string",
+          "description": "The formula, true when the record is in error."
+        },
+        "errorMessage": {
+          "type": "string"
+        },
+        "errorField": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The field the failure belongs to; `null` for the record."
+        },
+        "evaluateOn": {
+          "enum": [
+            "CREATE",
+            "UPDATE",
+            "CREATE_AND_UPDATE"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "ERROR",
+            "WARNING"
+          ]
+        }
+      }
     }
   },
   "examples": [

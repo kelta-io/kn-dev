@@ -557,6 +557,26 @@ codes:
     source: pointer
     since: p2/16
     description: A blank, invalid, wrongly typed or cyclic formula fails atomically at `/data/attributes/formula`; meta.diagnostics contains safe formula-diagnostic.v1 objects. Source changes must leave dependent formulas valid.
+  - code: VALIDATION_RULE_FAILED
+    status: 422
+    title: Unprocessable Content
+    detail: "<the rule's errorMessage>"
+    source: pointer
+    since: p2/26
+    description: "An active `ERROR` validation rule was true for the merged record (kn-dev spec p2/26 R2, R3). One object per failing rule, in name order, with `meta.rule`. `source.pointer` is `/data/attributes/<errorField>`, or `/data/attributes/_record` for a record-level rule. Nothing is stored."
+  - code: VALIDATION_RULE_ERROR
+    status: 422
+    title: Unprocessable Content
+    detail: "Rule '<name>' could not be evaluated"
+    source: pointer
+    since: p2/26
+    description: "An `ERROR` rule failed at run time, so the write is refused rather than let through (kn-dev spec p2/26 C3, Q1). `meta.rule` names it and `meta.diagnostics` holds safe formula-diagnostic.v1 objects. A `WARNING` rule that fails at run time reports in `meta.validationWarnings` instead."
+  - code: VALIDATION_RULE_LIMIT
+    status: 409
+    title: Conflict
+    detail: "A collection can hold at most <n> validation rules"
+    since: p2/26
+    description: "A create in `validation-rules` over `metadata.validation-rules.max-per-collection` (kn-dev spec p2/26 C8). `meta.limit` is the limit; inactive rules count."
   - code: FORMULA_RETURN_TYPE_IMMUTABLE
     status: 400
     title: Validation Error
@@ -707,6 +727,9 @@ meta:
   - key: diagnostics
     since: p2/16
     description: Safe formula-diagnostic.v1 objects on FORMULA_INVALID, ordered by UTF-16 position then code; no record/source values.
+  - key: rule
+    since: p2/26
+    description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR.
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409

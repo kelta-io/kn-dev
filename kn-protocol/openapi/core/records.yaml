@@ -766,6 +766,23 @@ components:
               anyOf:
                 - { $ref: '#/components/schemas/resource' }
                 - { $ref: '#/components/schemas/write-receipt' }
+            meta:
+              type: object
+              properties:
+                validationWarnings:
+                  description: |
+                    Each true or failed `WARNING` validation rule of a stored write (kn-dev spec
+                    p2/26 C1). Absent when none ran into one. `field` is left out when it is hidden
+                    from the caller or the rule is record-level.
+                  type: array
+                  items:
+                    type: object
+                    required: [rule, message]
+                    additionalProperties: false
+                    properties:
+                      rule: { type: string }
+                      message: { type: string }
+                      field: { type: string }
     write-receipt:
       description: |
         `type`, `id`, `links.self` and operation receipts such as `meta.identityWork`, with no

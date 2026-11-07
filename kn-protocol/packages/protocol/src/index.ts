@@ -401,6 +401,10 @@ export type CollectionSchema = {
     /** The child's reference field to this collection. */
     field: string;
   }[];
+  /** Spec p2/26 C7: the active rules with `enforceOnClient`, without any rule that reads, directly or through a formula source, a field the caller cannot read, or that points at such a field. All of them are left out when the caller cannot read the collection. The server evaluates every rule regardless. */
+  validationRules?: CollectionSchemaClientRule[];
+  /** Spec p2/26: the tenant's `formula.time-zone`, for evaluating client rules. On `GET /api/collection-definitions/{name}` only. */
+  formulaTimeZone?: string;
 };
 
 /**
@@ -2178,6 +2182,18 @@ export type CollectionSchemaList = JsonApiDocumentCollectionDocument & {
 export type CollectionSchemaDocument = JsonApiDocumentResourceDocument & {
   data?: CollectionSchemaResource;
   [key: string]: unknown;
+};
+
+/** Source: `schemas/metadata/collection-schema.v1.schema.json#/$defs/client-rule`. */
+export type CollectionSchemaClientRule = {
+  name: string;
+  /** The formula, true when the record is in error. */
+  errorConditionFormula: string;
+  errorMessage: string;
+  /** The field the failure belongs to; `null` for the record. */
+  errorField: string | null;
+  evaluateOn: "CREATE" | "UPDATE" | "CREATE_AND_UPDATE";
+  severity: "ERROR" | "WARNING";
 };
 
 /** Source: `schemas/metadata/picklist-options.v1.schema.json#/$defs/option`. */
