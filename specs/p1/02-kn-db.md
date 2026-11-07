@@ -153,7 +153,12 @@ compile-fail fixtures. The shape below is binding; names may change in review.
   contract below.
 - `kn_db::testing` (feature `testing`): `TestDatabase` (a `sqlx::test` database given the role
   contract, directly or through PgBouncer), `check_catalog(&mut PlatformTx, &[Exception])`,
-  `history_exceptions(&[Migrations])` and `predicate_only_tx` (§6).
+  `history_exceptions(&[Migrations])` and `predicate_only_tx` (§6). A suite that migrates in
+  every test uses `TestDatabase::provision_from_template(pool, connect, fingerprint, build)`
+  (2026-11-06): the first test on a server runs `build` once on a template database under a
+  server-wide advisory lock, and each test's database is a `CREATE DATABASE … TEMPLATE …` copy,
+  keeping the role contract (§6). `migrations_fingerprint(&[Migrations], extra)` names the template;
+  `TestDatabase::drop_templates` clears stale ones. Copies of one template share its app role.
 
 Message sent by `begin_tenant` (one simple-query message, so one round trip; the UUID and
 numbers are validated, so nothing is escaped):
