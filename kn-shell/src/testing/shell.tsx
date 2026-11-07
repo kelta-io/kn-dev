@@ -3,7 +3,7 @@
 // `ShellValue` whose moves are recorded. Never imported by app code. A bundle's tests render its
 // pages through it, with `bundles` loading the bundle's source (spec p2/09a).
 import { BlocksProvider, type RecordAction } from '@kn/blocks';
-import { createApiClient, type PrincipalPermissions } from '@kn/sdk';
+import { createApiClient, type PrincipalPermissions, type UiMenuItems } from '@kn/sdk';
 import { ApiProvider } from '@kn/sdk/react';
 import { I18nProvider, Toaster } from '@kn/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -12,11 +12,12 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { vi } from 'vitest';
+import menuFixture from '../../test/fixtures/ui-menus.json';
 import routeFixture from '../../test/fixtures/ui-routes.json';
 import categoryFixture from '../../test/fixtures/ui-setup-categories.json';
 import { createQueryClient } from '../app/queryClient.ts';
 import type { IssuerAnswer, IssuerClient } from '../auth/issuerClient.ts';
-import { toCategoryRow, toRouteRow, type UiRouteRow, type UiSetupCategoryRow } from '../boot/loads.ts';
+import { toCategoryRow, toRouteRow, type UiMenuRow, type UiRouteRow, type UiSetupCategoryRow } from '../boot/loads.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
 import { createMessageCatalog } from '../i18n/messages.ts';
@@ -34,6 +35,49 @@ import { ShellApiBridge } from '../shell/shellApi.tsx';
 import { CONFIG, MemoryStorage, ORIGIN, recordingNavigation, SLUG } from './fakes.ts';
 
 const notNull = <T,>(value: T | null): value is T => value !== null;
+
+/** core's seeded menus as the manifest serves them to a caller holding `held`. */
+export function seedMenus(
+  rows: readonly UiRouteRow[],
+  categories: readonly UiSetupCategoryRow[],
+  held: Readonly<Record<string, boolean>>,
+): readonly UiMenuRow[] {
+  const open = rows.filter(
+    (row) => row.permissions.length === 0 || row.permissions.some((name) => held[name] === true),
+  );
+  const titled = new Map(open.map((row) => [row.name, row.title]));
+  const fill = (items: UiMenuItems): UiMenuItems =>
+    items.flatMap((item) => {
+      if (item.route !== undefined) {
+        return titled.has(item.route) ? [{ ...item, label: item.label ?? titled.get(item.route) ?? item.key }] : [];
+      }
+      if (item.source !== 'setup-categories') {
+        return item.source === undefined ? [item] : [];
+      }
+      return categories.flatMap((category) => {
+        const children = open
+          .filter((row) => row.setupCategory === category.name)
+          .map((row) => ({ key: `${item.key}.${row.name}`, label: row.title ?? row.name, route: row.name }));
+        return children.length === 0
+          ? []
+          : [{ key: `${item.key}.${category.name}`, label: category.displayName, children }];
+      });
+    });
+  const seeded = menuFixture.records as unknown as readonly {
+    name: string;
+    displayName: string;
+    region: string;
+    items: UiMenuItems;
+  }[];
+  return seeded.map((row, index) => ({
+    id: `menu-${index}`,
+    name: row.name,
+    displayName: row.displayName,
+    region: row.region,
+    sortOrder: index,
+    items: fill(row.items),
+  }));
+}
 
 /** core's seeded route rows, as boot loads them. */
 export const SEED_ROUTES: readonly UiRouteRow[] = routeFixture.records
@@ -136,6 +180,8 @@ export interface ShellOptions {
   readonly api?: Readonly<Record<string, ApiHandler>>;
   readonly rows?: readonly UiRouteRow[];
   readonly categories?: readonly UiSetupCategoryRow[];
+  readonly menus?: readonly UiMenuRow[];
+  readonly favorites?: UiMenuRow | null;
   readonly system?: Readonly<Record<string, boolean>>;
   readonly objectPermissions?: PrincipalPermissions['objectPermissions'];
   readonly settings?: Readonly<Record<string, unknown>>;
@@ -178,6 +224,14 @@ export function testShell(options: ShellOptions = {}) {
     settings: options.settings ?? {},
     routes: createRouteTable(options.rows ?? SEED_ROUTES),
     setupCategories: options.categories ?? SEED_CATEGORIES,
+    menus:
+      options.menus ??
+      seedMenus(
+        options.rows ?? SEED_ROUTES,
+        options.categories ?? SEED_CATEGORIES,
+        options.system ?? ALL_SEED_PERMISSIONS,
+      ),
+    favorites: options.favorites ?? null,
     issuer,
     apiFor: () => api.client,
     localStorage: storage,

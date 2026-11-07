@@ -5,7 +5,7 @@
 //
 // No token, refresh or session object is reachable from here: a bundle calls the API through
 // `@kn/sdk`'s `useApi()` and the issuer only through `useIssuer().mintClaimLink`.
-import type { PrincipalPermissions } from '@kn/sdk';
+import type { PrincipalPermissions, UiMenuItems } from '@kn/sdk';
 import type { Messages } from '@kn/ui';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { type ComponentType, createContext, type ReactNode, useContext } from 'react';
@@ -51,6 +51,19 @@ export interface SetupCategory {
 }
 
 export type RouteParams = Readonly<Record<string, string | undefined>>;
+
+/** The chrome regions a shared menu can drive (spec p2/22 → Regions). */
+export type MenuRegion = 'app' | 'setup' | 'user';
+
+/** Where a chrome is: an item's `areas` narrows it to these. */
+export type MenuArea = 'app' | 'setup';
+
+/** One filtered tree of a region, with the layout it renders in. */
+export interface MenuItemsProps {
+  readonly items: UiMenuItems;
+  readonly area: MenuArea;
+  readonly layout: 'bar' | 'sidebar';
+}
 
 export interface RouteTable {
   /** The caller's rows, by `sortOrder`, then `name`. */
@@ -105,6 +118,8 @@ export interface ChromeParts {
   readonly Main: ComponentType;
   readonly SkipLinks: ComponentType<{ readonly navigation: boolean }>;
   readonly UserMenu: ComponentType<{ readonly area: 'app' | 'setup' }>;
+  readonly MenuItems: ComponentType<MenuItemsProps>;
+  readonly CommandPalette: ComponentType<{ readonly items: UiMenuItems }>;
 }
 
 /** The value the shell provides. Hook members are called as hooks (the same order every render). */
@@ -113,6 +128,8 @@ export interface ShellApi {
   readonly permissions: PrincipalPermissions;
   readonly routes: Omit<RouteTable, 'current'>;
   readonly useCurrentRoute: () => RouteRow | undefined;
+  /** A region's items for the area, or its last resort. Never empty for `user`. */
+  readonly useRegionItems: (region: MenuRegion, area: MenuArea) => UiMenuItems;
   readonly useNavigation: () => Navigation;
   readonly useCollections: (scope: CollectionScope) => UseQueryResult<CollectionSummary[]>;
   readonly issuer: Issuer;
@@ -200,6 +217,22 @@ export function SkipLinks({ navigation }: { readonly navigation: boolean }): Rea
 export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNode {
   const { UserMenu: Part } = useShellApi('UserMenu').parts;
   return <Part area={area} />;
+}
+
+/** The one renderer of a menu's items (spec p2/22 → One renderer). */
+export function MenuItems(props: MenuItemsProps): ReactNode {
+  const { MenuItems: Part } = useShellApi('MenuItems').parts;
+  return <Part {...props} />;
+}
+
+/** The search button and the palette (spec p2/22 → Command palette). */
+export function CommandPalette({ items }: { readonly items: UiMenuItems }): ReactNode {
+  const { CommandPalette: Part } = useShellApi('CommandPalette').parts;
+  return <Part items={items} />;
+}
+
+export function useRegionItems(region: MenuRegion, area: MenuArea): UiMenuItems {
+  return useShellApi('useRegionItems').useRegionItems(region, area);
 }
 
 /** Any-of (spec p1/11 → Router → Permission): no list, or one permission of it held as `true`. */

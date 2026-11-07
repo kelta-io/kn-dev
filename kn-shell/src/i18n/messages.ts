@@ -13,6 +13,15 @@ export const shellMessages = {
   'shell.skip.content': 'Skip to content',
   'shell.skip.navigation': 'Skip to navigation',
   'shell.nav.objects': 'Object navigation',
+  'shell.nav.switcher': 'Switch app',
+  'shell.palette.open': 'Search pages',
+  'shell.palette.title': 'Search',
+  'shell.palette.input': 'Search pages',
+  'shell.palette.results': 'Results',
+  'shell.palette.empty': 'Nothing found',
+  'shell.palette.source.pages': 'Pages',
+  'shell.palette.source.menu': 'Menu',
+  'shell.palette.source.favorites': 'Favorites',
   'shell.error.title': 'This page could not be shown',
 
   'shell.login.title': 'Sign in to {workspace}',
@@ -72,6 +81,7 @@ export const shellMessages = {
   'shell.home.newRecord': 'New {collection}',
   'shell.home.noCollections': 'There is no collection to add records to yet.',
   'shell.home.recent': 'Recent Items',
+  'shell.home.favorites': 'Favorites',
   'shell.home.noRecent': 'Records you open appear here.',
 
   'shell.password.title': 'Change password',

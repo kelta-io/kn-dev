@@ -33,7 +33,7 @@ async function openSwitcher(storage: MemoryStorage, tenants = jsonApi(200, { dat
     api: { 'GET /api/collections': () => list([]), 'GET /api/tenants': () => tenants },
   });
   await view.user.click(await screen.findByTestId('user-menu-button'));
-  await view.user.click(await screen.findByTestId('switch-workspace-trigger'));
+  await view.user.click(await screen.findByTestId('user-menu-switch'));
   await screen.findByTestId('workspace-switcher');
   return view;
 }

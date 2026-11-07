@@ -1,62 +1,49 @@
-// The end-user chrome (`chrome: app`; spec p1/11 → End-user shell, R28): header with the mark,
-// the workspace name, the object navigation and the user menu. Phase 1's navigation lists the
-// active, non-system collections the user may read, as links to `core.app.records`; Phase 2's
-// menus replace it and keep it as the default.
-import { RouteLink } from '@kn/blocks';
-import { cn, useT } from '@kn/ui';
-import type { ReactNode } from 'react';
-import { useParams } from 'react-router';
-import { useCurrentRow, useShellNavigation } from '../router/navigation.ts';
-import { useCollections } from '../shell/collections.ts';
+// The end-user chrome (`chrome: app`; spec p1/11 → End-user shell, R28; spec p2/22): header with
+// the mark, the workspace name, the active `app` menu, the app switcher, the command palette and
+// the user menu. The active menu is the one `ui.nav.menu` names, else the first.
+import { Button, Icon, Menu, useT } from '@kn/ui';
+import { type ReactNode, useState } from 'react';
+import { CommandPalette } from '../palette/CommandPalette.tsx';
 import { useShell } from '../shell/context.tsx';
+import { MenuItems, useRegionItems } from './MenuItems.tsx';
 import { Brand, Main, SkipLinks } from './parts.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
-const RECORDS_ROUTE = 'core.app.records';
-
-function ObjectNavigation(): ReactNode {
-  const t = useT();
-  const { permissions } = useShell();
-  const navigation = useShellNavigation();
-  const collections = useCollections('app');
-  const current = useCurrentRow()?.name;
-  const params = useParams();
-  const shown = navigation.has(RECORDS_ROUTE)
-    ? (collections.data ?? []).filter((c) => permissions.objectPermissions[c.name]?.canRead !== false)
-    : [];
-  return (
-    <nav id="main-navigation" aria-label={t('shell.nav.objects')} className="min-w-0 flex-1">
-      <ul className="flex gap-1 overflow-x-auto">
-        {shown.map((collection) => {
-          const active = current === RECORDS_ROUTE && params.collection === collection.name;
-          return (
-            <li key={collection.id}>
-              <RouteLink
-                route={RECORDS_ROUTE}
-                params={{ collection: collection.name }}
-                {...(active ? { 'aria-current': 'page' as const } : {})}
-                className={cn(
-                  'block whitespace-nowrap rounded-md px-3 py-1.5 text-sm hover:bg-accent',
-                  active ? 'bg-primary/10 font-medium text-primary' : 'text-muted-fg',
-                )}
-              >
-                {collection.displayName}
-              </RouteLink>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
-  );
-}
+const NAV_SETTING = 'ui.nav.menu';
 
 export function AppChrome(): ReactNode {
+  const t = useT();
+  const { menus, settings } = useShell();
+  const stored = settings[NAV_SETTING];
+  const [chosen, setChosen] = useState(typeof stored === 'string' ? stored : null);
+  const rows = menus.filter((row) => row.region === 'app');
+  const active = rows.find((row) => row.name === chosen) ?? rows[0];
+  const items = useRegionItems('app', 'app', active?.name);
   return (
     <div className="flex min-h-screen flex-col bg-bg text-fg">
       <SkipLinks navigation />
       <header className="sticky top-0 z-20 flex min-h-12 items-center gap-3 border-border border-b bg-surface px-3 py-2 sm:px-4">
         <Brand />
-        <ObjectNavigation />
+        {rows.length > 1 ? (
+          <Menu
+            items={rows.map((row) => ({
+              key: row.name,
+              label: row.displayName,
+              testId: `menu-switcher-${row.name}`,
+              onSelect: () => setChosen(row.name),
+            }))}
+            trigger={
+              <Button variant="ghost" size="sm" testId="menu-switcher" aria-label={t('shell.nav.switcher')}>
+                {active?.displayName}
+                <Icon name="chevron-down" />
+              </Button>
+            }
+          />
+        ) : null}
+        <nav id="main-navigation" aria-label={t('shell.nav.objects')} className="min-w-0 flex-1">
+          <MenuItems items={items} area="app" layout="bar" />
+        </nav>
+        <CommandPalette items={items} />
         <UserMenu area="app" />
       </header>
       <Main />

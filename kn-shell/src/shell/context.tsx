@@ -6,7 +6,7 @@ import { createContext, type ReactNode, useContext } from 'react';
 import type { IssuerClient } from '../auth/issuerClient.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
 import type { ShellConfig } from '../boot/config.ts';
-import type { Principal, UiSetupCategoryRow } from '../boot/loads.ts';
+import type { Principal, UiMenuRow, UiSetupCategoryRow } from '../boot/loads.ts';
 import type { Workspace } from '../boot/machine.ts';
 import type { ApiFactory } from '../boot/ports.ts';
 import type { RouteTable } from '../router/table.ts';
@@ -23,6 +23,10 @@ export interface ShellValue {
   readonly settings: Readonly<Record<string, unknown>>;
   readonly routes: RouteTable;
   readonly setupCategories: readonly UiSetupCategoryRow[];
+  /** The caller's shared menus (spec p2/22). */
+  readonly menus: readonly UiMenuRow[];
+  /** The caller's personal menu as boot read it, or null. */
+  readonly favorites: UiMenuRow | null;
   readonly issuer: IssuerClient;
   /** Anonymous clients for the workspace switcher's slug check. */
   readonly apiFor: ApiFactory;

@@ -1,6 +1,7 @@
-// The user menu (spec p1/11 → Workspaces; R14, R15, R31): switch workspace, change password
-// (when its route exists), API tokens (kn-dev spec p2/01: when its route exists and
-// `pat.self-service-enabled` is on, or the caller holds a token), Setup (when the caller's table has `core.setup`) or Back to app, Sign out, and the theme.
+// The user menu (spec p1/11 → Workspaces; R14, R15, R31; spec p2/22 → Regions): the `user` row's
+// items, filtered for the caller by the manifest. An action is shell mechanism: API tokens shows
+// when its route exists and `pat.self-service-enabled` is on, or the caller holds a token
+// (kn-dev spec p2/01), and `shell.density` shows nothing until slice 23 adds the density setting.
 
 import { useApi } from '@kn/sdk/react';
 import {
@@ -19,6 +20,7 @@ import { type ReactNode, useState } from 'react';
 import { useShellNavigation } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
 import { useThemeMode } from '../theme/mode.ts';
+import { useRegionItems } from './MenuItems.tsx';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
 
 const API_TOKENS_ROUTE = 'core.account.tokens';
@@ -52,60 +54,45 @@ export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNod
   const who = shell.email ?? shell.workspace.name;
   const apiTokens = useApiTokensEntry();
 
-  const items: MenuItem[] = [
-    {
+  const rows = useRegionItems('user', area);
+
+  const actions: Readonly<Record<string, MenuItem | null>> = {
+    'shell.switch-workspace': {
       key: 'switch',
       label: t('shell.menu.switchWorkspace'),
       icon: 'building',
-      testId: 'switch-workspace-trigger',
       // Open after the menu has closed and handed focus back, so the dialog keeps it.
       onSelect: () => window.setTimeout(() => setSwitching(true), 0),
     },
-  ];
-  if (navigation.has('core.account.password')) {
-    items.push({
-      key: 'password',
-      label: t('shell.menu.changePassword'),
-      icon: 'key',
-      testId: 'change-password-menu-item',
-      onSelect: () => navigation.navigate('core.account.password'),
-    });
-  }
-  // The server sends `core.setup` only to a caller who may open it (spec p2/09a R4).
-  if (apiTokens) {
-    items.push({
-      key: 'api-tokens',
-      label: t('shell.menu.apiTokens'),
-      icon: 'key',
-      testId: 'api-tokens-menu-item',
-      onSelect: () => navigation.navigate(API_TOKENS_ROUTE),
-    });
-  }
-  if (area === 'app' && navigation.has('core.setup')) {
-    items.push({
-      key: 'setup',
-      label: t('shell.menu.setup'),
-      icon: 'settings',
-      testId: 'switch-to-setup',
-      onSelect: () => navigation.navigate('core.setup'),
-    });
-  }
-  if (area === 'setup' && navigation.has('core.app.home')) {
-    items.push({
-      key: 'app',
-      label: t('shell.menu.backToApp'),
-      icon: 'home',
-      testId: 'back-to-app-menu',
-      onSelect: () => navigation.navigate('core.app.home'),
-    });
-  }
-  items.push({
-    key: 'logout',
-    label: t('auth.signOut'),
-    icon: 'log-out',
-    testId: 'logout-button',
-    onSelect: shell.signOut,
+    'shell.api-tokens': apiTokens
+      ? {
+          key: 'tokens',
+          label: t('shell.menu.apiTokens'),
+          icon: 'key',
+          onSelect: () => navigation.navigate(API_TOKENS_ROUTE),
+        }
+      : null,
+    'shell.sign-out': { key: 'sign-out', label: t('auth.signOut'), icon: 'log-out', onSelect: shell.signOut },
+  };
+
+  const items = rows.flatMap((row): MenuItem[] => {
+    const icon = row.icon === undefined ? {} : { icon: row.icon };
+    if (row.route !== undefined) {
+      const { route, params, query } = row;
+      return [
+        {
+          key: row.key,
+          label: row.label ?? row.key,
+          ...icon,
+          testId: `user-menu-${row.key}`,
+          onSelect: () => navigation.navigate(route, params, { query }),
+        },
+      ];
+    }
+    const action = row.action === undefined ? null : (actions[row.action] ?? null);
+    return action === null ? [] : [{ ...action, key: row.key, testId: `user-menu-${row.key}`, ...icon }];
   });
+  const themed = rows.some((row) => row.action === 'shell.theme-mode');
 
   return (
     <>
@@ -124,18 +111,26 @@ export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNod
           </Button>
         }
       >
-        <MenuSeparator />
-        <MenuLabel>{t('shell.menu.theme')}</MenuLabel>
-        <MenuRadioGroup
-          value={mode}
-          onValueChange={(value) => {
-            const chosen = THEME_MODES.find((candidate) => candidate === value);
-            if (chosen !== undefined) {
-              setMode(chosen);
-            }
-          }}
-          options={THEME_MODES.map((value) => ({ value, label: t(`shell.theme.${value}`), testId: `theme-${value}` }))}
-        />
+        {themed ? (
+          <>
+            <MenuSeparator />
+            <MenuLabel>{t('shell.menu.theme')}</MenuLabel>
+            <MenuRadioGroup
+              value={mode}
+              onValueChange={(value) => {
+                const chosen = THEME_MODES.find((candidate) => candidate === value);
+                if (chosen !== undefined) {
+                  setMode(chosen);
+                }
+              }}
+              options={THEME_MODES.map((value) => ({
+                value,
+                label: t(`shell.theme.${value}`),
+                testId: `theme-${value}`,
+              }))}
+            />
+          </>
+        ) : null}
       </Menu>
       <WorkspaceSwitcher open={switching} onOpenChange={setSwitching} />
     </>

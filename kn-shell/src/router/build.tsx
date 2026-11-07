@@ -251,20 +251,19 @@ function RedirectPage({ row, to }: { readonly row: UiRouteRow; readonly to: stri
 }
 
 /** A `view` target is the page `shell.view` with the view's name: one path to the gate (spec p2/29). */
-function pageTarget(row: UiRouteRow, bundles: BundleKeys): Exclude<RouteTarget, { readonly kind: 'view' }> {
+function pageTarget(row: UiRouteRow): Exclude<RouteTarget, { readonly kind: 'view' }> {
   const target = parseTarget(row.target);
   if (target.kind !== 'view') {
     return target;
   }
-  const setup = row.area === 'setup';
-  const props: ViewTargetProps = { params: target.params, setup, ...(setup ? { blocks: bundles } : {}) };
+  const props: ViewTargetProps = { params: target.params, setup: row.area === 'setup' };
   return { kind: 'component', ref: VIEW_PAGE, params: { name: target.ref, target: props } };
 }
 
 function rowRoute(row: UiRouteRow, registry: PageRegistry, bundles: BundleKeys): RouteObject {
   const handle: RouteHandle = { row };
   const where = row.path === '/' ? { index: true as const } : { path: row.path.slice(1) };
-  const target = pageTarget(row, bundles);
+  const target = pageTarget(row);
   if (target.kind === 'redirect') {
     return { id: row.name, handle, ...where, element: <RedirectPage row={row} to={target.ref} /> };
   }

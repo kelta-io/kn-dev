@@ -3,13 +3,15 @@
 // is in it; only the explicit setup issuer commands are exposed.
 import { type ShellApi, ShellApiProvider } from '@kn/shell-api';
 import { type ReactNode, useMemo } from 'react';
+import { MenuItems, useRegionItems } from '../chrome/MenuItems.tsx';
 import { Brand, Main, SkipLinks } from '../chrome/parts.tsx';
 import { UserMenu } from '../chrome/UserMenu.tsx';
+import { CommandPalette } from '../palette/CommandPalette.tsx';
 import { useCurrentRow, useShellNavigation } from '../router/navigation.ts';
 import { useCollections } from './collections.ts';
 import { type ShellValue, useShell } from './context.tsx';
 
-const PARTS: ShellApi['parts'] = { Brand, Main, SkipLinks, UserMenu };
+const PARTS: ShellApi['parts'] = { Brand, Main, SkipLinks, UserMenu, MenuItems, CommandPalette };
 
 export function createShellApi(shell: ShellValue): ShellApi {
   const { issuer } = shell;
@@ -18,6 +20,7 @@ export function createShellApi(shell: ShellValue): ShellApi {
     permissions: shell.permissions,
     routes: { rows: shell.routes.rows, setupCategories: shell.setupCategories, get: shell.routes.get },
     useCurrentRoute: useCurrentRow,
+    useRegionItems,
     useNavigation: useShellNavigation,
     useCollections,
     issuer: {

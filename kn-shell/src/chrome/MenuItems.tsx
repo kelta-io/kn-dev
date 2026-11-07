@@ -1,0 +1,121 @@
+// The one renderer of a menu's items (spec p2/22 → One renderer): links by route name, groups as
+// disclosure buttons. The chromes keep only their layout. Test ids: `nav-item-<key>`,
+// `nav-group-<key>`.
+import type { UiMenuItems, UiMenuItemsItem } from '@kn/sdk';
+import type { MenuArea, MenuItemsProps, MenuRegion } from '@kn/shell-api';
+import { cn, Icon } from '@kn/ui';
+import { type ReactNode, useState } from 'react';
+import { useCurrentPage, useShellNavigation } from '../router/navigation.ts';
+import { useShell } from '../shell/context.tsx';
+import { regionItems } from './menus.ts';
+
+/** A region's items for the area. The `app` region takes the row `name`, else its first. */
+export function useRegionItems(region: MenuRegion, area: MenuArea, name?: string | null): UiMenuItems {
+  const { menus, routes } = useShell();
+  const navigation = useShellNavigation();
+  const rows = menus.filter((row) => row.region === region);
+  const row = rows.find((candidate) => candidate.name === name) ?? rows[0];
+  return regionItems(region, row?.items, area, navigation.has).map((item) =>
+    item.label === undefined && item.route !== undefined
+      ? { ...item, label: routes.get(item.route)?.title ?? item.key }
+      : item,
+  );
+}
+
+const LINK = {
+  bar: 'block whitespace-nowrap rounded-md px-3 py-1.5 text-sm hover:bg-accent',
+  sidebar: 'flex items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm transition-colors hover:bg-muted',
+} as const;
+
+function MenuLink({
+  item,
+  layout,
+}: {
+  readonly item: UiMenuItemsItem;
+  readonly layout: MenuItemsProps['layout'];
+}): ReactNode {
+  const navigation = useShellNavigation();
+  const page = useCurrentPage();
+  const route = item.route ?? '';
+  const active =
+    page?.route === route && Object.entries(item.params ?? {}).every(([name, value]) => page.params[name] === value);
+  const search = new URLSearchParams(item.query ?? {}).toString();
+  const href = navigation.href(route, item.params);
+  return (
+    <a
+      data-testid={`nav-item-${item.key}`}
+      href={search === '' ? href : `${href}?${search}`}
+      {...(active ? { 'aria-current': 'page' as const } : {})}
+      className={cn(LINK[layout], active ? 'bg-primary/10 font-medium text-primary' : 'text-muted-fg hover:text-fg')}
+      onClick={(event) => {
+        if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+          event.preventDefault();
+          navigation.navigate(route, item.params, { query: item.query });
+        }
+      }}
+    >
+      {item.icon === undefined ? null : <Icon name={item.icon} className="shrink-0" />}
+      <span className="truncate">{item.label ?? item.key}</span>
+    </a>
+  );
+}
+
+function MenuGroup({
+  item,
+  layout,
+}: {
+  readonly item: UiMenuItemsItem;
+  readonly layout: MenuItemsProps['layout'];
+}): ReactNode {
+  const [open, setOpen] = useState(layout === 'sidebar');
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        data-testid={`nav-group-${item.key}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={cn(LINK[layout], 'w-full text-muted-fg hover:text-fg')}
+      >
+        {item.label ?? item.key}
+      </button>
+      {open ? (
+        <ul
+          className={cn(
+            'flex flex-col gap-1',
+            layout === 'bar' ? 'absolute z-30 min-w-48 rounded-md border border-border bg-surface p-1' : 'ml-2',
+          )}
+        >
+          {(item.children ?? []).map((child) => (
+            <li key={child.key}>
+              <MenuLink item={child} layout={layout} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+export function MenuItems({ items, layout }: MenuItemsProps): ReactNode {
+  return (
+    <ul className={layout === 'bar' ? 'flex gap-1' : 'flex flex-col gap-1'}>
+      {items.flatMap((item) => {
+        if (item.children !== undefined) {
+          return [
+            <li key={item.key}>
+              <MenuGroup item={item} layout={layout} />
+            </li>,
+          ];
+        }
+        return item.route === undefined
+          ? []
+          : [
+              <li key={item.key}>
+                <MenuLink item={item} layout={layout} />
+              </li>,
+            ];
+      })}
+    </ul>
+  );
+}

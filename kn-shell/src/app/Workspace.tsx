@@ -83,6 +83,8 @@ export function Workspace({
       settings: loads.settings,
       routes: createRouteTable(loads.routes),
       setupCategories: loads.setupCategories,
+      menus: loads.menus,
+      favorites: loads.favorites,
       issuer: createIssuerClient(config, slug, {
         fetch: deps.fetch,
         timeoutMs: deps.timeoutMs,

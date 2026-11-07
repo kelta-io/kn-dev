@@ -2,7 +2,7 @@
 // name and its parameters, never a path. The blocks get the same object (`BlocksNavigation`).
 import type { RouteParams as BlockRouteParams, BlocksNavigation } from '@kn/blocks';
 import { useMemo } from 'react';
-import { useMatches, useNavigate } from 'react-router';
+import { useMatches, useNavigate, useParams } from 'react-router';
 import type { UiRouteRow } from '../boot/loads.ts';
 import { useShell } from '../shell/context.tsx';
 import { mayOpen, type RouteParams, type RouteTable, workspaceHref } from './table.ts';
@@ -18,6 +18,12 @@ export interface RouteHandle {
 export interface ShellNavigation extends BlocksNavigation {
   /** `true` when the route exists (enabled) in this workspace. */
   has(route: string): boolean;
+  /** As `BlocksNavigation.navigate`; `query` is added to the URL. */
+  navigate(
+    route: string,
+    params?: BlockRouteParams,
+    options?: { readonly replace?: boolean; readonly query?: Readonly<Record<string, string>> | undefined },
+  ): void;
 }
 
 /**
@@ -63,10 +69,30 @@ export function useCurrentRow(): UiRouteRow | undefined {
   return undefined;
 }
 
+/** The current route and exactly its path parameters, or null off the route table. */
+export function useCurrentPage(): { readonly route: string; readonly params: BlockRouteParams } | null {
+  const row = useCurrentRow();
+  const matched = useParams();
+  return useMemo(() => {
+    if (row === undefined) {
+      return null;
+    }
+    const names = row.path.split('/').flatMap((part) => (part.startsWith(':') ? [part.slice(1)] : []));
+    const params = Object.fromEntries(
+      names.flatMap((name) => {
+        const value = matched[name];
+        return value === undefined ? [] : [[name, value]];
+      }),
+    );
+    return { route: row.name, params };
+  }, [row, matched]);
+}
+
 export function useShellNavigation(): ShellNavigation {
   const navigate = useNavigate();
   const { routes, workspace, permissions } = useShell();
   const area = useCurrentRow()?.area ?? null;
+  const page = useCurrentPage();
   return useMemo<ShellNavigation>(() => {
     const path = (route: string, params?: RouteParams): string | null =>
       typeof route === 'string' ? routes.path(route, params) : null;
@@ -82,11 +108,13 @@ export function useShellNavigation(): ShellNavigation {
           console.warn(`navigation: no route '${String(route)}' with these parameters`);
           return;
         }
-        void navigate(found, options?.replace === true ? { replace: true } : {});
+        const search = new URLSearchParams(options?.query ?? {}).toString();
+        void navigate(search === '' ? found : `${found}?${search}`, options?.replace === true ? { replace: true } : {});
       },
       recordRoute: (collection) => recordRouteFor(routes, permissions.systemPermissions, collection, area),
+      current: () => page,
     };
-  }, [navigate, routes, workspace.slug, permissions, area]);
+  }, [navigate, routes, workspace.slug, permissions, area, page]);
 }
 
 /** One route by name: its href, a way to go there, and whether it exists. */

@@ -3,6 +3,7 @@
 // `GET /api/me?include=permissions`; the caller's routes and setup categories from
 // `GET /api/ui/manifest`, which holds only the routes the caller may open; the settings list
 // follows `links.next` under the client's link rule.
+import type { UiMenuItems } from '@kn/sdk';
 import type { BootApi, ResourcePage } from './ports.ts';
 
 /** The caller: the `principals` resource of `GET /api/me` (spec p2/40 → Non-resource endpoints). */
@@ -47,6 +48,17 @@ export interface UiSetupCategoryRow {
   readonly sortOrder: number;
 }
 
+/** One `ui-menus` resource of the manifest (spec p2/22 → Manifest). */
+export interface UiMenuRow {
+  readonly id: string;
+  readonly name: string;
+  readonly displayName: string;
+  /** `app`, `setup` or `user`; null on the personal menu. */
+  readonly region: string | null;
+  readonly sortOrder: number;
+  readonly items: UiMenuItems;
+}
+
 export interface SignedInLoads {
   readonly principal: Principal;
   readonly permissions: PrincipalPermissions;
@@ -54,6 +66,10 @@ export interface SignedInLoads {
   readonly settings: Readonly<Record<string, unknown>>;
   readonly routes: readonly UiRouteRow[];
   readonly setupCategories: readonly UiSetupCategoryRow[];
+  /** The caller's shared menus, in the manifest's order, each filtered for the caller. */
+  readonly menus: readonly UiMenuRow[];
+  /** The caller's personal menu, or null. */
+  readonly favorites: UiMenuRow | null;
 }
 
 /** A list never has more pages than this; a longer chain is a defect, not a reason to spin. */
@@ -154,6 +170,24 @@ function toSettings(resources: Resource[]): Record<string, unknown> {
 
 const notNull = <T>(value: T | null): value is T => value !== null;
 
+/** One `ui-menus` resource of the manifest; a row without a name is dropped. */
+function toMenuRow(resource: Resource): UiMenuRow | null {
+  const a = record(resource.attributes);
+  const id = str(resource.id);
+  const name = str(a.name);
+  if (id === null || name === null) {
+    return null;
+  }
+  return {
+    id,
+    name,
+    displayName: str(a.displayName) ?? name,
+    region: str(a.region),
+    sortOrder: typeof a.sortOrder === 'number' ? a.sortOrder : 0,
+    items: Array.isArray(a.items) ? (a.items as UiMenuItems) : [],
+  };
+}
+
 /**
  * The `ui-manifests` singleton (kn-protocol `ui-manifest.v1`): each relationship's resources, in
  * its `data` order, from `included`. A member the shell does not know is ignored.
@@ -161,6 +195,8 @@ const notNull = <T>(value: T | null): value is T => value !== null;
 export function readUiManifest(document: unknown): {
   readonly routes: UiRouteRow[];
   readonly setupCategories: UiSetupCategoryRow[];
+  readonly menus: UiMenuRow[];
+  readonly favorites: UiMenuRow | null;
 } {
   const doc = record(document);
   const included = new Map<string, Resource>();
@@ -180,9 +216,13 @@ export function readUiManifest(document: unknown): {
       return resource === undefined ? [] : [resource];
     });
   };
+  const single = record(record(record(record(doc.data).relationships).favorites).data);
+  const favorite = included.get(`ui-menus:${str(single.id)}`);
   return {
     routes: related('routes', 'ui-routes').map(toRouteRow).filter(notNull),
     setupCategories: related('setupCategories', 'ui-setup-categories').map(toCategoryRow).filter(notNull),
+    menus: related('menus', 'ui-menus').map(toMenuRow).filter(notNull),
+    favorites: favorite === undefined ? null : toMenuRow(favorite),
   };
 }
 

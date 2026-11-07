@@ -12,7 +12,7 @@
 // `script-src 'self'` allows the same-origin preloads and imports.
 import { CHUNK_RELOAD_KEY, type ChunkDeps } from './chunk.ts';
 
-export type ExposeKind = 'page' | 'chrome' | 'action' | 'block';
+export type ExposeKind = 'page' | 'chrome' | 'action';
 
 /** One first-party bundle, as the build-time bundle map holds it (spec D5). */
 export interface BundleRef {
@@ -62,14 +62,14 @@ export interface BundleLoaderDeps extends ChunkDeps {
 export interface BundleLoader {
   /** The bundle that exposes `key`, if any. */
   bundleFor(key: string): BundleRef | undefined;
-  /** The exposed value (a component, an action or a view block), loaded once. */
+  /** The exposed value (a component or an action), loaded once. */
   loadExpose(key: string): Promise<unknown>;
 }
 
 const SRI = /^sha256-[A-Za-z0-9+/]{43}=$/;
 const FILE = /^assets\/[A-Za-z0-9_.-]+\.js$/;
 const NAME = /^(?:default|[A-Za-z_$][A-Za-z0-9_$]*)$/;
-const KINDS: ReadonlySet<string> = new Set(['page', 'chrome', 'action', 'block']);
+const KINDS: ReadonlySet<string> = new Set(['page', 'chrome', 'action']);
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

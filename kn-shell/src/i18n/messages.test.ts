@@ -46,6 +46,7 @@ function keysUsed(): Set<string> {
 
 /** Keys built from a template: every value the code can pass. */
 const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
+  'shell.palette.source.': ['pages', 'menu', 'favorites'],
   'boot.error.': [
     'config',
     'insecure',
