@@ -91,6 +91,11 @@ impl ApiError {
         Self::new(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Authentication required")
     }
 
+    /// `401` of a request with no credential: the edge's body (spec p2/25 C11).
+    pub fn no_credential() -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", "Missing Authorization header")
+    }
+
     /// `403 FORBIDDEN` with `detail`.
     pub fn forbidden(detail: &str) -> Self {
         Self::new(StatusCode::FORBIDDEN, "FORBIDDEN", detail)
@@ -174,6 +179,7 @@ impl From<Refusal> for ApiError {
     fn from(refusal: Refusal) -> Self {
         match refusal {
             Refusal::Unauthorized => Self::unauthorized(),
+            Refusal::NoCredential => Self::no_credential(),
             Refusal::TenantNotFound(slug) => Self::tenant_not_found(&slug),
             Refusal::Unavailable(cause) => Self::internal(&cause),
         }

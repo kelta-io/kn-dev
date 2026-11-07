@@ -71,6 +71,11 @@ impl FieldAccess {
 
     /// The write admission of a caller with this access, `read` its collection READ.
     pub fn admission(&self, read: bool) -> WriteAdmission {
+        self.owned_admission(read, core_metadata::OwnerAdmission::default())
+    }
+
+    /// [`Self::admission`] with the caller's owner decisions (spec p2/25 → Create).
+    pub fn owned_admission(&self, read: bool, owner: core_metadata::OwnerAdmission) -> WriteAdmission {
         let named = |wanted: Visibility| -> BTreeSet<String> {
             self.restricted
                 .iter()
@@ -85,6 +90,7 @@ impl FieldAccess {
             update_closed: self.update_closed,
             create_closed: self.create_closed,
             delete_closed: self.delete_closed,
+            owner,
         })
     }
 
@@ -199,6 +205,31 @@ pub fn keys_refused(fields: &ProfileFields, target: &Collection, sent: Option<&c
     (constraints.is_some() && keyed) || names_hidden || (display.is_some() && displayed) || hides_display
 }
 
+/// C25 (spec p2/25): what `Guest` never sees of any collection: the audit user ids, every reference
+/// into a collection it cannot read, `users` included, and the to-many relationships into one.
+fn guest_hidden(
+    definitions: &Definitions<'_>,
+    readable: &BTreeSet<String>,
+    collections: &mut BTreeMap<String, FieldAccess>,
+) {
+    for (name, collection) in &definitions.collections {
+        let access = collections.entry((*name).to_owned()).or_default();
+        for audit in ["createdBy", "updatedBy"] {
+            access.tighten(audit, Visibility::Hidden);
+        }
+        for field in &collection.fields {
+            if field.target().is_some_and(|target| !readable.contains(target)) {
+                access.tighten(field.name(), Visibility::Hidden);
+            }
+        }
+        for relation in definitions.to_many.get(name).into_iter().flatten() {
+            if !readable.contains(&relation.child) {
+                access.tighten(&relation.name, Visibility::Hidden);
+            }
+        }
+    }
+}
+
 /// A `<collection>.<field>` name.
 fn qualified(collection: &str, field: &str) -> String {
     format!("{collection}.{field}")
@@ -279,6 +310,7 @@ fn profile_fields(
     input: &Input,
     profile: &compiler::ProfileInput,
     closure: &BTreeMap<String, Vec<StoredRead>>,
+    guest: bool,
 ) -> ProfileFields {
     let mut collections: BTreeMap<String, FieldAccess> = BTreeMap::new();
     for (id, visibility) in &profile.field_grants {
@@ -292,9 +324,20 @@ fn profile_fields(
     let readable_collections: BTreeSet<String> = input
         .collections
         .iter()
-        .filter(|collection| compiler::grants_action(profile, &input.catalog, collection, Action::Read, false))
+        .filter(|collection| {
+            if guest {
+                // A guest owns nothing, so a scope on reads leaves it no row (C9).
+                compiler::guest_grants(profile, collection, Action::Read)
+                    && collection.owner.as_ref().is_none_or(|owner| !owner.reads)
+            } else {
+                compiler::grants_action(profile, &input.catalog, collection, Action::Read, false)
+            }
+        })
         .map(|collection| collection.access.name.clone())
         .collect();
+    if guest {
+        guest_hidden(definitions, &readable_collections, &mut collections);
+    }
     let mut removed_rows = BTreeSet::new();
     // Companions follow their parent; a computed root follows its closure.
     for (name, collection) in &definitions.collections {
@@ -456,7 +499,8 @@ pub fn compile(
                 .collect();
             let mut stripped = profile.clone();
             stripped.permissions.retain(|name| !lost.contains(name));
-            let fields = profile_fields(&definitions, input, &stripped, closure);
+            let guest = input.guest_profile == Some(*id);
+            let fields = profile_fields(&definitions, input, &stripped, closure, guest);
             let mut hidden_fields = BTreeSet::new();
             let mut read_only_fields = BTreeSet::new();
             for (name, access) in &fields.collections {

@@ -106,7 +106,7 @@ impl AccessHook for GrantHolders {
                         .ok_or_else(|| WriteError::Internal("user security write was not prepared".into()))?;
                     let plan = crate::records::user_write_plan(evidence)
                         .ok_or_else(|| WriteError::Internal("user security plan unavailable".into()))?;
-                    let actor_matches = matches!(context.actor,Actor::User{tenant_id,user_id} if *tenant_id==evidence.tenant()&&*user_id==evidence.user());
+                    let actor_matches = matches!(context.actor,Actor::User{tenant_id,user_id} if *tenant_id==evidence.tenant()&&core_metadata::AuthSubject::User(*user_id)==evidence.user());
                     if !actor_matches || plan.tenant != tenant || plan.target != Some(user) || plan.tx_id != t.id() {
                         return Err(WriteError::Internal(
                             "security write expanded its prepared footprint".into(),

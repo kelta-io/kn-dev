@@ -14,6 +14,7 @@ collection gadgets: field plain: only a reference field or a STRING field has a 
 collection gadgets: field bare: a LOOKUP field needs a reference
 collection gadgets: displayField names label, which is not a field
 collection gadgets: immutableFields names ghost, which is not a field
+collection gadgets: owner is not allowed on a config collection
 collection gadgets: owner.field maker must be a LOOKUP to users
 collection me: naturalKey names nope, which is not a field
 package.json: setting namespace ui is listed twice

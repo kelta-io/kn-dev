@@ -33,6 +33,7 @@ pub fn audit_actor(actor: &Actor) -> (AuditActor, Option<PlatformActor>) {
                 user: *user_id,
             }),
         ),
+        Actor::Guest { .. } => (AuditActor::anonymous(), None),
         Actor::Platform(_) => (AuditActor::system(), None),
     }
 }
@@ -46,6 +47,7 @@ pub fn platform_event_actor(actor: &Actor) -> AuditActor {
             home_tenant_id,
         } => AuditActor::platform_admin_of(home_tenant_id.as_uuid(), *user_id),
         Actor::User { user_id, tenant_id } => AuditActor::platform_admin_of(tenant_id.as_uuid(), *user_id),
+        Actor::Guest { .. } => AuditActor::anonymous(),
         Actor::Platform(_) => AuditActor::operator(),
     }
 }

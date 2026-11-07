@@ -78,6 +78,9 @@ fn world() -> World {
             read_permission: None,
             write_permission: None,
         },
+        owner: None,
+        config: false,
+        closed: false,
     }];
     let profiles = BTreeMap::from([(
         profile,
@@ -98,6 +101,7 @@ fn world() -> World {
             collections,
             fields: BTreeMap::new(),
             field_rows,
+            guest_profile: None,
         },
         served: BTreeMap::from([(collection_id, collection)]),
         profile,

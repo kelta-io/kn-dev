@@ -544,7 +544,7 @@ impl SettingsService {
     ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
         let by = match actor {
             Actor::PlatformAdmin { user_id, .. } | Actor::User { user_id, .. } => Some(*user_id),
-            Actor::Platform(_) => None,
+            Actor::Guest { .. } | Actor::Platform(_) => None,
         };
         let mut tx = self.inner.db.begin_platform(WRITE_TX).await?;
         tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &[]).await?;

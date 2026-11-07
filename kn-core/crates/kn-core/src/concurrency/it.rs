@@ -16,6 +16,9 @@ use tokio::sync::Notify;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+/// Stands in for an assertion with no user.
+const GUEST_MARK: &str = "x-test-subjectless";
+
 struct Fixture {
     state: Concurrency,
     source: Arc<StaticLayers>,
@@ -41,12 +44,20 @@ impl Fixture {
         let b = TenantId::from_uuid(Uuid::new_v4()).unwrap();
         // Stand in only for assertion verification; production uses Authenticator::tenant.
         let state = Concurrency::with_identity(
-            Arc::new(move |head| match head.uri.path().split('/').nth(1) {
-                Some("a") => Some(a),
-                Some("b") => Some(b),
-                _ => None,
+            Arc::new(move |head| {
+                let subjectless = head.headers.contains_key(GUEST_MARK);
+                match head.uri.path().split('/').nth(1) {
+                    Some("a") => Some((a, subjectless)),
+                    Some("b") => Some((b, subjectless)),
+                    _ => None,
+                }
             }),
             settings,
+            vec![
+                (Pattern::parse("/api/**").unwrap(), true),
+                (Pattern::parse("/api/tenants").unwrap(), false),
+                (Pattern::parse("/api/tenants/*").unwrap(), false),
+            ],
         );
         let started = Arc::new(Notify::new());
         let signal = started.clone();
@@ -56,6 +67,8 @@ impl Fixture {
                 get(|| async { Body::from_stream(stream::pending::<Result<Bytes, std::io::Error>>()) }),
             )
             .route("/{slug}/api/done", get(|| async { "done" }))
+            .route("/{slug}/api/tenants", get(|| async { "tenant" }))
+            .route("/{slug}/api/tenants/{id}", get(|| async { "tenant" }))
             .route("/{slug}/api/empty", get(|| async { StatusCode::NO_CONTENT }))
             .route(
                 "/{slug}/api/error",
@@ -97,6 +110,11 @@ impl Fixture {
             .unwrap()
     }
 
+    async fn guest(&self, path: &str) -> Response {
+        let request = Request::builder().uri(path).header(GUEST_MARK, "1").body(Body::empty());
+        self.router.clone().oneshot(request.unwrap()).await.unwrap()
+    }
+
     fn active(&self) -> usize {
         self.state.counts.lock().unwrap().len()
     }
@@ -127,6 +145,50 @@ async fn over_the_limit_is_503_with_retry_after() {
     );
     drop(held);
     assert_eq!(f.active(), 0);
+}
+
+/// Spec p2/25 → Budget: guests spend `quota.guest-max-concurrent`, never members' slots.
+#[tokio::test]
+async fn guests_use_their_own_concurrency_counter() {
+    let f = Fixture::new(1).await;
+    let mut held = Vec::new();
+    for _ in 0..GUEST_DEFAULT {
+        let response = f.guest("/a/api/hold").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        held.push(response);
+    }
+    let refused = f.guest("/a/api/done").await;
+    assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(refused.headers()[header::RETRY_AFTER], "1");
+    let body: Value = serde_json::from_slice(&to_bytes(refused.into_body(), 10000).await.unwrap()).unwrap();
+    assert_eq!(body["errors"][0]["code"], "TENANT_CONCURRENCY_LIMIT");
+    assert_eq!(f.request("/a/api/done").await.status(), StatusCode::OK);
+    assert_eq!(f.active(), 0, "members' counter is untouched");
+}
+
+/// Spec p2/25 → Budget: the anonymous boot call is not a guest route, so guests cannot stop it.
+#[tokio::test]
+async fn both_tenant_routes_keep_their_counter() {
+    let f = Fixture::new(1).await;
+    let mut held = Vec::new();
+    for _ in 0..GUEST_DEFAULT {
+        held.push(f.guest("/a/api/hold").await);
+    }
+    assert_eq!(f.guest("/a/api/tenants").await.status(), StatusCode::OK);
+    assert_eq!(f.guest("/a/api/tenants/one").await.status(), StatusCode::OK);
+    let member = f.request("/a/api/hold").await;
+    assert_eq!(
+        f.guest("/a/api/tenants").await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    drop(member);
+}
+
+/// The package's own table: until spec 18 lands `core.api` is `required`, so no route is a guest's.
+#[test]
+fn core_api_is_not_a_guest_route_until_budgets_exist() {
+    assert!(!package_routes().is_empty());
+    assert!(!package_routes().iter().any(|(_, guest)| *guest));
 }
 
 #[tokio::test]

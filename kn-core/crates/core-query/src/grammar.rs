@@ -469,6 +469,48 @@ pub fn hidden_names(
         .collect())
 }
 
+/// Whether every name of the list `value` is one a guest may read of `collection`.
+pub fn guest_reads_all(collection: &Collection, scope: &ReadScope, value: &str) -> bool {
+    split_list(value).all(|name| guest_reads(collection, scope, name))
+}
+
+fn guest_reads(collection: &Collection, scope: &ReadScope, name: &str) -> bool {
+    let served = served_field(collection, name) || collection.to_many(name).is_some();
+    served && scope.admits_field(name)
+}
+
+/// Step 3 of a guest's read (spec p2/25 → Guest answers): every parameter that sends a name outside
+/// the readable set of `collection`, hidden and absent alike, one error each, sorted. `naming`
+/// lists the query's naming parameters beside `filter` and this type's `fields[...]`. The grammar
+/// runs only when this is empty, so a value's typing cannot show a hidden field's type.
+pub fn guest_names(
+    params: &[(String, String)],
+    collection: &Collection,
+    scope: &ReadScope,
+    naming: &[&str],
+) -> Vec<QueryError> {
+    let own_fields = format!("fields[{}]", collection.name());
+    let mut refused = BTreeSet::new();
+    for (key, value) in params {
+        let readable = if key == "filter" || key.starts_with("filter[") {
+            filter_key(key).is_some_and(|(field, _)| guest_reads(collection, scope, field))
+        } else if naming.contains(&key.as_str()) {
+            split_list(value).all(|sent| guest_reads(collection, scope, sent.strip_prefix('-').unwrap_or(sent)))
+        } else if *key == own_fields {
+            guest_reads_all(collection, scope, value)
+        } else {
+            true
+        };
+        if !readable {
+            refused.insert(key.clone());
+        }
+    }
+    refused
+        .into_iter()
+        .map(|parameter| QueryError::guest_name(&parameter))
+        .collect()
+}
+
 /// Parses a list request's parameters (decoded, in order, repeats kept) for `collection`.
 /// `in_max` is `query.filter.in-max-values` (C18).
 pub fn parse(params: &[(String, String)], collection: &Collection, in_max: usize) -> Result<ListQuery, QueryError> {

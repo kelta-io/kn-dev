@@ -26,6 +26,7 @@ pub mod menus;
 pub mod message_templates;
 pub mod messages;
 pub mod natural_key;
+pub mod owner_rules;
 pub mod personal;
 pub mod pipeline;
 pub mod provenance;
@@ -39,8 +40,8 @@ pub mod validate;
 #[cfg(test)]
 mod testing;
 
-pub use actor::{Actor, PlatformWriter, UserAuthorization, ViewCeilings};
-pub use admission::{AdmissionFacts, AdmissionSource, Admissions, WriteAdmission};
+pub use actor::{Actor, AuthSubject, PlatformWriter, UserAuthorization, ViewCeilings};
+pub use admission::{AdmissionFacts, AdmissionSource, Admissions, CreateScope, OwnerAdmission, WriteAdmission};
 pub use error::{FieldError, WriteError};
 pub use hooks::{HookContext, Hooks, HooksBuilder};
 pub use pipeline::{Pipeline, Precondition, Request, Written};

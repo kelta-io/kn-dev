@@ -11,14 +11,23 @@ use crate::history::ChangeSource;
 /// The `ui.views.*` ceilings a view write's fixed observation read (spec p2/29 annex §3).
 pub type ViewCeilings = std::collections::BTreeMap<String, u64>;
 
+/// Who a request's evidence names (spec p2/25 → Caller and principal).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthSubject {
+    /// A signed-in user.
+    User(Uuid),
+    /// An anonymous visitor of the tenant.
+    Guest,
+}
+
 /// Immutable evidence bound by the verified HTTP caller to its request's pipeline clone.
 /// Not serialized, persisted, parsed from caller JSON or used to choose a trusted actor.
 /// Implementations belong to the authentication gate; hooks must verify tenant/user binding.
 pub trait UserAuthorization: std::any::Any + std::fmt::Debug + Send + Sync {
     /// The authenticated user's tenant.
     fn tenant(&self) -> TenantId;
-    /// The authenticated user.
-    fn user(&self) -> Uuid;
+    /// Who the evidence is for.
+    fn user(&self) -> AuthSubject;
     /// The separately verified effective platform-admin fact, read before the TenantTx.
     fn platform_admin(&self) -> bool;
     /// Complete authorization/served-metadata version current when the gate bound this evidence.
@@ -150,6 +159,12 @@ pub enum Actor {
         /// The user.
         user_id: Uuid,
     },
+    /// An anonymous visitor of a tenant with guest grants (spec p2/25): an API caller, judged by
+    /// the same hooks as a user, who stamps nothing and owns nothing.
+    Guest {
+        /// The tenant the URL named.
+        tenant_id: TenantId,
+    },
     /// A platform administrator acting on a tenant, through the API. Never stamped into the
     /// tenant's audit columns; slice p1/06 records it in its platform audit.
     PlatformAdmin {
@@ -184,7 +199,7 @@ impl Actor {
     /// System-maintained fields bind every actor but a platform writer holding the field
     /// ([`Actor::may_maintain`]).
     pub fn is_api_caller(&self) -> bool {
-        matches!(self, Actor::User { .. })
+        matches!(self, Actor::User { .. } | Actor::Guest { .. })
     }
 
     /// Whether this actor may supply a value of system-maintained `field` of `collection`
@@ -193,11 +208,11 @@ impl Actor {
         matches!(self, Actor::Platform(writer) if writer.maintains(collection, field))
     }
 
-    /// The history's `change_source`: `API` for a user, `IMPORT` for the converter, `SYSTEM`
+    /// The history's `change_source`: `API` for a user or a guest, `IMPORT` for the converter, `SYSTEM`
     /// for every other actor.
     pub fn change_source(&self) -> ChangeSource {
         match self {
-            Actor::User { .. } => ChangeSource::Api,
+            Actor::User { .. } | Actor::Guest { .. } => ChangeSource::Api,
             Actor::Platform(PlatformWriter::CONVERTER) => ChangeSource::Import,
             _ => ChangeSource::System,
         }
@@ -237,5 +252,23 @@ mod tests {
             ChangeSource::Import
         );
         assert!(user.is_api_caller() && !admin.is_api_caller() && !Actor::MIGRATE.is_api_caller());
+    }
+
+    /// Spec p2/25 C3: a guest is an API caller, so every hook that judges callers judges it.
+    #[test]
+    fn guest_is_an_api_caller() {
+        let guest = Actor::Guest {
+            tenant_id: TenantId::generate(),
+        };
+        assert!(guest.is_api_caller());
+    }
+
+    /// Spec p2/25 C3: a guest's change is an API change, and it stamps no user.
+    #[test]
+    fn guest_change_source_is_api() {
+        let tenant_id = TenantId::generate();
+        let guest = Actor::Guest { tenant_id };
+        assert_eq!(guest.change_source(), ChangeSource::Api);
+        assert_eq!(guest.stamp(tenant_id), None);
     }
 }

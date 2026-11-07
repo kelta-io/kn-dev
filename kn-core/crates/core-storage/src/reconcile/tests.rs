@@ -48,6 +48,9 @@ fn projects() -> UserCollection {
         display_field: None,
         unique_constraints: Vec::new(),
         field_types: Vec::new(),
+        owner_field: None,
+        owner_scope: None,
+        owner_scope_reads: None,
     }
 }
 

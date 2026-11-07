@@ -151,6 +151,26 @@ pub trait Gate: Send + Sync + 'static {
     /// Step 2: verifies the request's identity and resolves the URL's tenant.
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Self::Identity, ApiError>>;
 
+    /// The preflight of a subject-less request (spec p2/25 → Guest answers, step 3): before any
+    /// transaction, from the gate's own memory. A gate with no such caller has nothing to refuse.
+    fn preflight(&self, _identity: &Self::Identity, _collection: &str, _route: GuestRoute) -> Result<(), ApiError> {
+        Ok(())
+    }
+
+    /// Whether this request is a guest's: admitted by [`Self::preflight`], with no user.
+    fn is_guest(&self, _identity: &Self::Identity) -> bool {
+        false
+    }
+
+    /// A guest's revocation check (spec p2/25 → Revocation), inside the request's own transaction.
+    fn guest_head<'a>(
+        &'a self,
+        _identity: &'a Self::Identity,
+        _tx: &'a mut TenantTx<'_>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// The tenant the request's transaction binds.
     fn scope(&self, identity: &Self::Identity) -> TenantScope;
 
@@ -277,6 +297,15 @@ pub trait Gate: Send + Sync + 'static {
     fn authorization_converging(&self, _caller: &Self::Caller) -> bool {
         false
     }
+}
+
+/// What the guest preflight keys on (spec p2/25 → Guest answers, step 3).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GuestRoute {
+    /// A read or a write of the collection's records.
+    Records(Operation),
+    /// `_history`, `_history/{version}`, `_diff` or `_revert`: never a guest's.
+    History,
 }
 
 /// Nonpersisted setup checks share the record gate and bounded request deadline.
@@ -426,6 +455,14 @@ enum Op {
 }
 
 impl Op {
+    /// What the guest preflight keys on.
+    fn guest_route(&self) -> GuestRoute {
+        match self {
+            Op::History(_) | Op::Version(..) | Op::Diff(_) | Op::Revert(..) => GuestRoute::History,
+            _ => GuestRoute::Records(self.operation()),
+        }
+    }
+
     /// The access stage's operation: the history reads are reads of the record, a revert is
     /// an update (spec p1/08 → Routing contract, finding 9).
     fn operation(&self) -> Operation {
@@ -692,11 +729,11 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     if operation.is_write() {
         state.gate.lock_caller(identity, &mut tx).await?;
     }
-    let Admitted {
-        caller,
-        resolved,
-        scope,
-    } = admit(
+    let guest = state.gate.is_guest(identity);
+    if guest {
+        state.gate.guest_head(identity, &mut tx).await?;
+    }
+    let admitted = admit(
         &*state.gate,
         &state.engine,
         &mut tx,
@@ -705,7 +742,18 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         fresh,
         operation,
     )
-    .await?;
+    .await;
+    let Admitted {
+        caller,
+        resolved,
+        scope,
+    } = match admitted {
+        // The bundle moved since the preflight: the same answer, never the collection's own.
+        Err(Failure::Api(error)) if guest && error.status().is_client_error() => {
+            return Err(ApiError::no_credential().into());
+        }
+        other => other?,
+    };
     let collection = &resolved.collection;
     let actor = state.gate.actor(&caller);
     let admissions = if operation.is_write() {
@@ -715,7 +763,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     };
     // P6: a transaction that will bump the revision compares now, under its exclusive lock.
     let stamp = admissions.as_ref().and_then(Admissions::stamp);
-    if tx.has_security_metadata_guard() {
+    if tx.has_security_metadata_guard() || guest {
         state.gate.fence(&mut tx, stamp).await?;
     }
     // Evidence lives only in this attempt's private engine/pipeline clone. Nested writes
@@ -752,6 +800,8 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     .await
     {
         Ok(done) => done,
+        // A nested write refused under a guest answers as the top-level one (spec p2/25).
+        Err(Failure::Api(error)) if guest && error.is_denial() => return Err(ApiError::no_credential().into()),
         Err(failure) => return Err(explain(state, &mut tx, &resolved, failure).await),
     };
     state.engine.check_definition(&mut tx, &resolved).await?;
@@ -785,7 +835,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
                     }
                 }
             }
-            Err(error) if error.status() == StatusCode::FORBIDDEN => None,
+            Err(error) if error.is_denial() => None,
             Err(error) => return Err(error.into()),
         }
     };
@@ -1058,6 +1108,12 @@ async fn perform<G: Gate>(
                 max_group_by: usize::try_from(view.u64_or(aggregate::MAX_GROUP_BY, 3)).unwrap_or(usize::MAX),
             };
             let naming = aggregate::naming_parameters();
+            if state.gate.is_guest(identity) {
+                let names = grammar::guest_names(&params, collection, scope, &naming);
+                if let Some(refused) = ApiError::all(names.into_iter().map(ApiError::from).collect()) {
+                    return Err(refused.into());
+                }
+            }
             let hidden = grammar::hidden_names(&params, collection, scope, &naming).map_err(ApiError::from)?;
             if let Some(refused) = ApiError::all(hidden.into_iter().map(ApiError::from).collect()) {
                 return Err(refused.into());
@@ -1111,16 +1167,27 @@ async fn perform<G: Gate>(
         Op::Create(bytes) => {
             // 8.
             let target = Target::Create(collection.name());
-            field_gate::names(bytes, target, collection, &*entry()?, Write::Create, &head.headers)?;
+            if state.gate.is_guest(identity) {
+                field_gate::guest_names(bytes, target, collection, &*entry()?)?;
+            } else {
+                field_gate::names(bytes, target, collection, &*entry()?, Write::Create, &head.headers)?;
+            }
             let sent = body::sent(bytes, target, collection)?;
             definition(None, Some(&sent.attributes))?;
             let relationships = body::reference_fields(collection);
+            let guest = state.gate.is_guest(identity);
             state
                 .engine
                 .create(tx, &request()?, collection, sent.attributes)
                 .await
                 .map_err(|e| redacted(e, entry().ok().as_deref()))
-                .map_err(|e| Failure::from(e).at_relationships(&relationships))?
+                .map_err(|e| {
+                    if guest && field_gate::refuses_reference(&e) {
+                        ApiError::guest_refused().into()
+                    } else {
+                        Failure::from(e).at_relationships(&relationships)
+                    }
+                })?
         }
         Op::Update(id, bytes) => {
             let target = Target::Update(collection.name(), id);
@@ -1131,7 +1198,15 @@ async fn perform<G: Gate>(
             let if_match = etag::if_match(&head.headers);
             state
                 .engine
-                .update(tx, &request()?, collection, id, sent.attributes, if_match.as_deref())
+                .update(
+                    tx,
+                    &request()?,
+                    collection,
+                    id,
+                    sent.attributes,
+                    if_match.as_deref(),
+                    scope.conditions(),
+                )
                 .await
                 .map_err(|e| redacted(e, entry().ok().as_deref()))
                 .map_err(|e| Failure::from(e).at_relationships(&relationships))?
@@ -1160,6 +1235,7 @@ async fn perform<G: Gate>(
                 if_match: if_match.as_deref(),
                 confirmed: params.iter().any(|(k, v)| k == "confirmDestructive" && v == "true"),
                 cascade_max: view.u64_or(CASCADE_MAX_RECORDS, 10_000),
+                conditions: scope.conditions(),
             };
             state.engine.delete(tx, &request()?, collection, id, options).await?
         }
@@ -1178,6 +1254,9 @@ async fn scanned<G: Gate>(
     params: &[(String, String)],
     naming: &[&str],
 ) -> Result<Option<Includes>, Failure> {
+    if call.state.gate.is_guest(call.identity) {
+        return guest_scanned(call, tx, collection, caller, scope, params, naming).await;
+    }
     let hidden = grammar::hidden_names(params, collection, scope, naming).map_err(ApiError::from)?;
     let mut refused: Vec<ApiError> = hidden.into_iter().map(ApiError::from).collect();
     let included = match Includes::plan(call, tx, collection, caller, scope, params).await {
@@ -1193,6 +1272,60 @@ async fn scanned<G: Gate>(
         return Err(refused.into());
     }
     Ok(included.flatten())
+}
+
+/// [`scanned`] for a guest (spec p2/25 → Guest answers): one pass, in which hidden and absent are
+/// one class, so every sent name outside the guest's readable set answers alike, sorted by
+/// parameter. A name of an included type is judged by that level's scope.
+async fn guest_scanned<G: Gate>(
+    call: &Call<'_, G>,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+    caller: &G::Caller,
+    scope: &ReadScope,
+    params: &[(String, String)],
+    naming: &[&str],
+) -> Result<Option<Includes>, Failure> {
+    let mut refused: std::collections::BTreeSet<String> = grammar::guest_names(params, collection, scope, naming)
+        .into_iter()
+        .map(|error| error.parameter)
+        .collect();
+    let included = match Includes::plan(call, tx, collection, caller, scope, params).await {
+        Ok(included) => included,
+        Err(Failure::Api(error)) if error.status().is_client_error() => {
+            refused.insert("include".to_owned());
+            None
+        }
+        Err(other) => return Err(other),
+    };
+    for (key, value) in params {
+        let Some(kind) = key.strip_prefix("fields[").and_then(|rest| rest.strip_suffix(']')) else {
+            continue;
+        };
+        if kind == collection.name() {
+            continue;
+        }
+        let level = included.as_ref().and_then(|included| {
+            included
+                .plan
+                .levels
+                .iter()
+                .find(|level| level.target.name() == kind)
+                .and_then(|level| level.scope.as_ref().map(|scope| (&level.target, scope)))
+        });
+        let readable = level.is_some_and(|(target, scope)| grammar::guest_reads_all(target, scope, value));
+        if !readable {
+            refused.insert(key.clone());
+        }
+    }
+    let answer = refused
+        .into_iter()
+        .map(|parameter| ApiError::from(core_query::QueryError::guest_name(&parameter)))
+        .collect();
+    match ApiError::all(answer) {
+        Some(refused) => Err(refused.into()),
+        None => Ok(included),
+    }
 }
 
 /// The collections and read scopes include paths reach (spec p2/03 → Include contract, step
@@ -1362,6 +1495,9 @@ async fn serve<G: Gate>(
 ) -> Result<Response, ApiError> {
     // 2.
     let identity = state.gate.identify(head).await?;
+    // 3.
+    state.gate.preflight(&identity, name, op.guest_route())?;
+    let guest = state.gate.is_guest(&identity);
     let tenant = state.gate.scope(&identity).id();
     let view = state
         .settings
@@ -1396,7 +1532,9 @@ async fn serve<G: Gate>(
         match attempt(&call, fresh).await {
             Ok(response) => return Ok(response),
             Err(Failure::Api(error))
-                if error.status() == StatusCode::SERVICE_UNAVAILABLE
+                // A guest is answered at once: a flood must not hold connections (spec p2/25).
+                if !guest
+                    && error.status() == StatusCode::SERVICE_UNAVAILABLE
                     && error.code() == "DATABASE_BUSY"
                     && tokio::time::Instant::now() < converge_until =>
             {

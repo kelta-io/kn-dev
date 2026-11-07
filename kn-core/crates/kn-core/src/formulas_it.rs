@@ -292,8 +292,8 @@ impl core_metadata::UserAuthorization for SetupEvidence {
     fn tenant(&self) -> TenantId {
         self.0
     }
-    fn user(&self) -> Uuid {
-        self.1
+    fn user(&self) -> core_metadata::AuthSubject {
+        core_metadata::AuthSubject::User(self.1)
     }
     fn platform_admin(&self) -> bool {
         false

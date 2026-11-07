@@ -266,7 +266,7 @@ mod db {
         );
         let items = install(&tdb.db(), registry, a).await;
         assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "ORPHANED")]);
-        assert_eq!(count(&tdb, "SELECT count(*) FROM profile").await, 7);
+        assert_eq!(count(&tdb, "SELECT count(*) FROM profile").await, 9);
     }
 }
 

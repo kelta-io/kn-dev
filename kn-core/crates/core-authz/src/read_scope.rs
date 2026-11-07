@@ -51,7 +51,7 @@ fn personal_rows(collection: &Collection) -> Option<Vec<Condition>> {
 /// on <collection>` (Access contract, item 2).
 pub fn access(caller: &RecordCaller, collection: &Collection, operation: Operation) -> Result<ReadScope, ApiError> {
     let denied = || match caller {
-        RecordCaller::Anonymous => ApiError::unauthorized(),
+        RecordCaller::Anonymous | RecordCaller::Guest { .. } => ApiError::no_credential(),
         RecordCaller::User(_) => ApiError::forbidden(operation.action(), collection.name()),
     };
     match operation {
@@ -73,10 +73,11 @@ pub fn cedar_access(
     collection: &Collection,
     operation: Operation,
 ) -> Result<ReadScope, ApiError> {
-    let RecordCaller::User(principal) = caller else {
-        return Err(ApiError::unauthorized());
+    let (tenant, subject) = subject(caller)?;
+    let denied = || match subject {
+        crate::compiler::Subject::User(_) => ApiError::forbidden(operation.action(), collection.name()),
+        crate::compiler::Subject::Guest => ApiError::no_credential(),
     };
-    let denied = || ApiError::forbidden(operation.action(), collection.name());
     let stamp = collection.authorization_version.ok_or_else(denied)?;
     let action = match operation {
         Operation::Read => crate::access::Action::Read,
@@ -85,7 +86,7 @@ pub fn cedar_access(
         Operation::Delete => crate::access::Action::Delete,
     };
     let decided = authorization
-        .field_decision(principal, stamp, collection, action)
+        .subject_decision(tenant, subject, stamp, collection, action)
         .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))?;
     if !decided.allowed {
         return Err(denied());
@@ -93,17 +94,50 @@ pub fn cedar_access(
     let personal = matches!(operation, Operation::Read)
         .then(|| personal_rows(collection))
         .flatten();
-    let rows = match (personal, removed_rows(collection, &decided.removed_rows)) {
+    let mut rows = match (personal, removed_rows(collection, &decided.removed_rows)) {
         (Some(mut personal), Some(removed)) => {
             personal.extend(removed);
             Some(personal)
         }
         (personal, removed) => personal.or(removed),
     };
+    if let Some(condition) = decided.decision.condition() {
+        rows.get_or_insert_with(Vec::new)
+            .push(owner_condition(collection, condition).ok_or_else(denied)?);
+    }
     Ok(
         ReadScope::from_access_stage(rows, Some(decided.access.readable(collection)), Some(stamp))
             .with_identities(decided.readable_identities, decided.governance),
     )
+}
+
+/// The Cedar subject of `caller`. No subject is the `401` of a request with no credential.
+fn subject(caller: &RecordCaller) -> Result<(kn_db::TenantId, crate::compiler::Subject<'_>), ApiError> {
+    match caller {
+        RecordCaller::User(principal) => Ok((principal.tenant_id, crate::compiler::Subject::User(principal))),
+        RecordCaller::Guest { tenant } => Ok((*tenant, crate::compiler::Subject::Guest)),
+        RecordCaller::Anonymous => Err(ApiError::no_credential()),
+    }
+}
+
+/// A narrowed action's row condition (spec p2/25 → Owner template), built from the snapshot's typed
+/// rule, never from a residual. `None` for an owner field the collection does not serve, which the
+/// caller denies.
+pub(crate) fn owner_condition(
+    collection: &Collection,
+    condition: &crate::compiler::OwnerCondition,
+) -> Option<core_query::Condition> {
+    let field = owner_query_field(collection, &condition.field)?;
+    Some(core_query::Condition::Compare {
+        field,
+        op: core_query::Operator::Eq,
+        value: core_query::Typed::Uuid(condition.owner),
+    })
+}
+
+/// The owner field, whatever the caller may see of it (spec p2/25 A2).
+fn owner_query_field(collection: &Collection, name: &str) -> Option<core_query::grammar::QueryField> {
+    core_query::grammar::query_field(collection, name)
 }
 
 /// The row predicate of D3 (spec p2/24 §6): `id` not one of the `fields` rows the bundle removed
@@ -130,14 +164,12 @@ pub fn cedar_admissions(
     collection: &Collection,
     operation: Operation,
 ) -> Result<core_metadata::Admissions, ApiError> {
-    let RecordCaller::User(principal) = caller else {
-        return Err(ApiError::unauthorized());
-    };
+    let (tenant, subject) = subject(caller)?;
     let stamp = collection
         .authorization_version
         .ok_or_else(|| ApiError::forbidden(operation.action(), collection.name()))?;
     authorization
-        .admissions(principal, stamp, collection)
+        .subject_admissions(tenant, subject, stamp, collection)
         .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))
 }
 

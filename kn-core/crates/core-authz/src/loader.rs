@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::access::{Action, CatalogEntry, CollectionAccess, Crud, Visibility};
-use crate::compiler::{CollectionInput, FieldRow, Input, ProfileInput, Refused};
+use crate::compiler::{CollectionInput, FieldRow, Input, OwnerRule, ProfileInput, Refused};
 use crate::snapshot::Generation;
 
 /// Complete compiler inputs plus the user registry metadata read in that identical snapshot.
@@ -35,6 +35,7 @@ fn refused(error: impl std::fmt::Display) -> Refused {
 
 const REVISION: &str = "SELECT revision FROM authz_revision WHERE tenant_id = $1";
 const PROFILES: &str = "SELECT id FROM profile WHERE tenant_id = $1 ORDER BY id";
+const GUEST: &str = "SELECT id FROM profile WHERE tenant_id = $1 AND name = 'Guest' AND is_system IS TRUE";
 const SYSTEM: &str = "SELECT profile_id, permission_name FROM profile_system_permission WHERE tenant_id = $1 ORDER BY profile_id, permission_name";
 const CATALOG: &str = "SELECT name, platform_only, data_actions, coalesce(copies, '[]'::jsonb) FROM permission WHERE tenant_id = $1 ORDER BY name";
 const COLLECTIONS: &str = "SELECT id, name, coalesce(system_collection, false) FROM collection WHERE tenant_id = $1 AND coalesce(active, true) ORDER BY id";
@@ -106,6 +107,11 @@ where
     let profile_ids: Vec<Uuid> = sqlx::query_scalar(PROFILES)
         .bind(id)
         .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    let guest_profile: Option<Uuid> = sqlx::query_scalar(GUEST)
+        .bind(id)
+        .fetch_optional(tx.conn())
         .await
         .map_err(refused)?;
     let mut profiles: BTreeMap<Uuid, ProfileInput> = profile_ids
@@ -213,7 +219,30 @@ where
             read_permission: resolved.spec.read_permission.clone(),
             write_permission: resolved.spec.write_permission.clone(),
         };
-        collections.push(CollectionInput { id, access });
+        // A stored owner the definition could not resolve closes this collection alone (spec
+        // p2/25 C17); the rest of the tenant keeps working.
+        let closed = !system && resolved.spec.owner.is_none() && data.get(&id).is_some_and(|c| c.owner_declared());
+        if closed {
+            tracing::error!(
+                target: "security",
+                event = "authz.error",
+                tenant = %tenant,
+                collection = access.name,
+                "invalid owner configuration; collection closed"
+            );
+        }
+        let owner = resolved.spec.owner.as_ref().map(|owner| OwnerRule {
+            field: owner.field.clone(),
+            scope: owner.scope,
+            reads: owner.scope_reads,
+        });
+        collections.push(CollectionInput {
+            id,
+            access,
+            owner,
+            config: resolved.spec.kind == core_model::Kind::Config,
+            closed,
+        });
         served.insert(id, resolved);
     }
     let field_rows: Vec<(Uuid, Uuid, String, Value)> = sqlx::query_as(FIELDS)
@@ -250,6 +279,7 @@ where
             collections,
             fields,
             field_rows: rows,
+            guest_profile,
         },
         user_collections,
     })

@@ -20,8 +20,11 @@ fn dispatcher(h: &Harness, authorization: &Arc<TenantAuthorization>) -> ConfigDi
         h.db.clone(),
     )
     .with_authorization(authorization.clone());
-    let engine =
-        core_query::Engine::new(h.pipeline.clone(), collections.clone()).with_metadata_source(authorization.clone());
+    let engine = core_query::Engine::new(h.pipeline.clone(), collections.clone())
+        .with_metadata_source(authorization.clone())
+        .with_cascade_authority(std::sync::Arc::new(core_authz::records::BundleCascadeAuthority(
+            authorization.clone(),
+        )));
     let realtime = crate::realtime::service(
         core_authz::RecordGate::new(auth, h.db.clone()).with_authorization(authorization.clone(), settings.clone()),
         engine,

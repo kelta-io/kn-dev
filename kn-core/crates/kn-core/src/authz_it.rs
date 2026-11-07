@@ -106,15 +106,34 @@ impl Harness {
 
     /// On a NATS server of its own, for a test that stops or restarts it.
     async fn private(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
-        Self::build(pool, connect, None, true).await
+        Self::build(pool, connect, None, true, &[]).await
     }
 
     async fn with_pool_limit(pool: PgPoolOptions, connect: PgConnectOptions, max: Option<u32>) -> Self {
-        Self::build(pool, connect, max, false).await
+        Self::build(pool, connect, max, false, &[]).await
     }
 
-    async fn build(pool: PgPoolOptions, connect: PgConnectOptions, max: Option<u32>, private: bool) -> Self {
+    /// With platform settings `(key, value)` written before the settings load.
+    async fn with_settings(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
+        Self::build(pool, connect, None, false, settings).await
+    }
+
+    async fn build(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        max: Option<u32>,
+        private: bool,
+        platform: &[(&str, &str)],
+    ) -> Self {
         let tdb = migrated(pool, connect).await;
+        for (key, value) in platform {
+            tdb.run_as_platform(&format!(
+                "DELETE FROM setting_platform_value WHERE key = '{key}'; \
+                 INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+                 VALUES (gen_random_uuid(), 'platform', '{key}', '{value}', now())"
+            ))
+            .await;
+        }
         let db = if let Some(max) = max {
             let mut configuration = tdb.database();
             configuration.pool_max = max;
@@ -1938,8 +1957,8 @@ async fn record_routes_check_the_collection_permissions(pool: PgPoolOptions, con
     assert_eq!(status, StatusCode::BAD_REQUEST, "an admin reaches the body: {body}");
 }
 
-/// Q9: an anonymous caller (an assertion without `sub`) is `401` on a record route, after the
-/// collection is resolved (an unknown collection is still `404`); a signed-in member reads and
+/// Q9: an anonymous caller (an assertion without `sub`) is `401` on a record route, an unknown
+/// collection included (spec p2/25 C11: the two look alike); a signed-in member reads and
 /// writes a user collection, which has no permission in Phase 1; a record of another tenant is
 /// `404`.
 #[sqlx::test(migrations = false)]
@@ -1967,7 +1986,7 @@ async fn anonymous_is_401_on_a_user_collection(pool: PgPoolOptions, connect: PgC
     let (status, body) = h
         .call(Method::GET, &api_path(&h.b, "nothing-here"), &h.b, None, None)
         .await;
-    assert_eq!((status, code(&body)), (StatusCode::NOT_FOUND, "NOT_FOUND"));
+    assert_eq!((status, code(&body)), (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"));
 
     let (status, body) = h
         .post(&h.b, h.b.admin, "profiles", json!({"name": "Project author"}))
@@ -2261,7 +2280,7 @@ impl Harness {
 }
 
 /// C1, R17: the catalog holds 18 core/module entries, `MANAGE_TENANTS` the only platform-only one,
-/// and the API cannot write it. C2: built-in profiles hold rows only for what they hold (31).
+/// and the API cannot write it. C2: built-in profiles hold rows only for what they hold (33).
 #[sqlx::test(migrations = false)]
 async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -2292,7 +2311,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
             &h.b
         )
         .await,
-        31
+        33
     );
 }
 
@@ -2782,6 +2801,8 @@ mod tenant_documents;
 mod request_evidence;
 
 mod field_security;
+#[cfg(test)]
+mod owner_guest;
 
 mod runtime_faults;
 

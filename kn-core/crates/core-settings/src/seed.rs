@@ -189,6 +189,10 @@ mod tests {
         ("quota.api-calls-per-day", r#"100000"#, "P T N", "admin", true),
         // Spec p2/34 R24.
         ("quota.ui-slot-assignments", r#"1000"#, "P T N", "admin", true),
+        // Spec p2/25 → Budget.
+        ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),
+        ("quota.guest-records-per-day", r#"null"#, "N", "admin", true),
+        ("quota.guest-max-concurrent", r#"4"#, "N", "admin", true),
         ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
         ("audit.retention-days", r#"365"#, "P T N", "admin", false),
         ("audit.queue.max-bytes", r#"268435456"#, "P", "platform", false),

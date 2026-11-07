@@ -20,13 +20,18 @@ use core_authz::Authenticator;
 use core_settings::api::RequestHead;
 use http_body::{Frame, SizeHint};
 use kn_db::TenantId;
+use kn_routes::{Auth, Pattern, RoutesFile};
 use kn_service::RequestId;
 use kn_settings::Settings;
 use opentelemetry::metrics::Counter;
 
 const KEY: &str = "tenancy.request-concurrency";
 const DEFAULT: u64 = 10;
-type Identify = dyn Fn(&RequestHead) -> Option<TenantId> + Send + Sync;
+/// Guests' own counter (spec p2/25 → Budget), so they never spend members' slots.
+const GUEST_KEY: &str = "quota.guest-max-concurrent";
+const GUEST_DEFAULT: u64 = 4;
+/// The tenant, and whether the assertion has no user.
+type Identify = dyn Fn(&RequestHead) -> Option<(TenantId, bool)> + Send + Sync;
 type Counts = Arc<Mutex<HashMap<TenantId, u64>>>;
 
 #[derive(Clone)]
@@ -34,22 +39,54 @@ pub(crate) struct Concurrency {
     identify: Arc<Identify>,
     settings: Settings,
     counts: Counts,
+    guest_counts: Counts,
+    routes: Arc<[(Pattern, bool)]>,
     rejected: Counter<u64>,
+}
+
+/// Core's package routes, each with whether it is a `guest` route: the assertion carries no route.
+fn package_routes() -> Vec<(Pattern, bool)> {
+    let declared = include_bytes!("../../../metadata/system/routes.json");
+    RoutesFile::parse(declared)
+        .map(RoutesFile::into_routes)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|route| route.tenant)
+        .filter_map(|route| Some((Pattern::parse(&route.path).ok()?, route.auth == Auth::Guest)))
+        .collect()
+}
+
+/// Whether the most specific route matching `path` (the slug included) is a `guest` route. The
+/// tenant view stays `optional`, so its anonymous boot call keeps the members' counter.
+fn on_guest_route(routes: &[(Pattern, bool)], path: &str) -> bool {
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').skip(1).collect();
+    routes
+        .iter()
+        .filter(|(pattern, _)| pattern.matches(&segments))
+        .max_by(|a, b| a.0.specificity(&b.0))
+        .is_some_and(|(_, guest)| *guest)
 }
 
 impl Concurrency {
     pub(crate) fn new(auth: Authenticator, settings: Settings) -> Self {
         Self::with_identity(
-            Arc::new(move |head| auth.tenant(head).ok().map(|(tenant, _)| tenant.id)),
+            Arc::new(move |head| {
+                auth.tenant(head)
+                    .ok()
+                    .map(|(tenant, assertion)| (tenant.id, assertion.subject.is_none()))
+            }),
             settings,
+            package_routes(),
         )
     }
 
-    fn with_identity(identify: Arc<Identify>, settings: Settings) -> Self {
+    fn with_identity(identify: Arc<Identify>, settings: Settings, routes: Vec<(Pattern, bool)>) -> Self {
         Self {
             identify,
             settings,
             counts: Arc::new(Mutex::new(HashMap::new())),
+            guest_counts: Arc::new(Mutex::new(HashMap::new())),
+            routes: routes.into(),
             rejected: opentelemetry::global::meter("kn-core")
                 .u64_counter("kn_core_tenant_concurrency_rejected_total")
                 .with_description("Tenant API requests refused at the live in-flight limit.")
@@ -57,17 +94,15 @@ impl Concurrency {
         }
     }
 
-    fn acquire(&self, tenant: TenantId, limit: u64) -> Option<Permit> {
-        let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+    fn acquire(&self, counts: &Counts, tenant: TenantId, limit: u64) -> Option<Permit> {
+        let owner = counts.clone();
+        let mut counts = counts.lock().unwrap_or_else(PoisonError::into_inner);
         let count = counts.get(&tenant).copied().unwrap_or(0);
         if count >= limit {
             return None;
         }
         counts.insert(tenant, count + 1);
-        Some(Permit {
-            counts: self.counts.clone(),
-            tenant,
-        })
+        Some(Permit { counts: owner, tenant })
     }
 }
 
@@ -103,7 +138,7 @@ pub(crate) async fn limit(State(state): State<Concurrency>, request: Request, ne
         uri: request.uri().clone(),
         headers: request.headers().clone(),
     };
-    let Some(tenant) = (state.identify)(&head) else {
+    let Some((tenant, subjectless)) = (state.identify)(&head) else {
         // Preserve each handler's authentication error; never account an unverified identity.
         return next.run(request).await;
     };
@@ -120,7 +155,13 @@ pub(crate) async fn limit(State(state): State<Concurrency>, request: Request, ne
             return context.error(core_api::ApiError::internal(&error));
         }
     };
-    let Some(permit) = state.acquire(tenant, view.u64_or(KEY, DEFAULT)) else {
+    let guest = subjectless && on_guest_route(&state.routes, request.uri().path());
+    let acquired = if guest {
+        state.acquire(&state.guest_counts, tenant, view.u64_or(GUEST_KEY, GUEST_DEFAULT))
+    } else {
+        state.acquire(&state.counts, tenant, view.u64_or(KEY, DEFAULT))
+    };
+    let Some(permit) = acquired else {
         state.rejected.add(1, &[]);
         tracing::info!(%tenant, "tenant request concurrency limit reached");
         let mut response = context.error(core_api::ApiError::tenant_concurrency());

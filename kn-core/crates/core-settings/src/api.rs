@@ -93,6 +93,8 @@ pub enum Refusal {
     /// `401 UNAUTHORIZED`: no valid assertion, a `tid` of another tenant, no signed-in user, or a
     /// user who is missing or not `ACTIVE`.
     Unauthorized,
+    /// `401 UNAUTHORIZED` of an assertion with no user: the edge's body (spec p2/25 C11).
+    NoCredential,
     /// `404 TENANT_NOT_FOUND`: the URL's slug names no routable tenant.
     TenantNotFound(String),
     /// `503`: the caller could not be read (the cause is logged, never sent).
@@ -412,6 +414,11 @@ pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) 
             authorization: authenticated.authorization,
         }),
         Err(Refusal::Unauthorized) => Err(request.fail(unauthorized())),
+        Err(Refusal::NoCredential) => Err(request.fail(error(
+            StatusCode::UNAUTHORIZED,
+            "UNAUTHORIZED",
+            "Missing Authorization header",
+        ))),
         Err(Refusal::TenantNotFound(slug)) => Err(request.fail(error(
             StatusCode::NOT_FOUND,
             "TENANT_NOT_FOUND",

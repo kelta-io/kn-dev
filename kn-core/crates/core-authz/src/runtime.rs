@@ -11,10 +11,32 @@ use kn_db::{Db, TenantId, TenantScope};
 use uuid::Uuid;
 
 use crate::access::Action;
-use crate::compiler::{Compiled, Input, Refused};
+use crate::compiler::{Compiled, CreateScope, Decision, Input, Refused, Subject};
 use crate::field_access::{self, FieldAccess, FieldTable};
 use crate::snapshot::{Generation, MetadataVersion, RecoveryTicket, Snapshots};
 use crate::tenant_edge::PolicyDocument;
+
+/// The answer of the guest preflight (spec p2/25 → Guest answers, step 3).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GuestPreflight {
+    /// The bundle's Guest decision allows this action.
+    Admit,
+    /// Every other case: the `401`.
+    Refuse,
+    /// The bundle is closed and the last known `guest.enabled` was true: an immediate `503`.
+    Closed,
+}
+
+/// What C24 needs of one reference target, from one bundle.
+#[derive(Clone, Debug)]
+pub struct TargetDecision {
+    /// The target as the bundle serves it.
+    pub collection: core_model::Collection,
+    /// Whether the subject may read it.
+    pub read: bool,
+    /// The subject's `edit` decision on it.
+    pub edit: Decision,
+}
 
 #[derive(Debug)]
 struct Bundle {
@@ -29,8 +51,10 @@ struct Bundle {
 /// One evaluation of the object action and the field decision, in one snapshot (spec p2/24 P3).
 #[derive(Clone, Debug)]
 pub struct FieldDecision {
-    /// The object decision.
+    /// The object decision: on some rows at least.
     pub allowed: bool,
+    /// The same decision, with its row scope (spec p2/25).
+    pub decision: Decision,
     /// The caller's access to the collection.
     pub access: FieldAccess,
     /// Collection READ, by the same bundle.
@@ -83,6 +107,8 @@ pub struct TenantAuthorization {
     /// hooks hold this value; a production build refuses to compile without them.
     hooks: std::sync::OnceLock<Arc<core_metadata::hooks::Hooks>>,
     snapshots: Snapshots<Bundle>,
+    /// Each tenant's last published `guest.enabled`, which survives a closed snapshot.
+    guests_seen: std::sync::Mutex<BTreeMap<TenantId, bool>>,
     deliveries: kn_nats::config::ConfigRegistry<()>,
     /// True while [`Self::load_all`] runs: a delivery that finds the follower closed then leaves
     /// its tenant to the resynchronization's final sweep instead of failing.
@@ -157,6 +183,7 @@ impl TenantAuthorization {
             registry,
             hooks: std::sync::OnceLock::new(),
             snapshots: Snapshots::default(),
+            guests_seen: Default::default(),
             deliveries: kn_nats::config::ConfigRegistry::new(()),
             resyncing: std::sync::atomic::AtomicBool::new(false),
             #[cfg(any(test, feature = "testing"))]
@@ -482,7 +509,8 @@ impl TenantAuthorization {
             collection.to_many = metadata.to_many(collection.name());
         }
         let edge = PolicyDocument::compile(&input, version)?;
-        Ok(self.snapshots.publish_complete(
+        let guests = compiled.guest_enabled();
+        let published = self.snapshots.publish_complete(
             ticket,
             version,
             Bundle {
@@ -496,7 +524,11 @@ impl TenantAuthorization {
                     .map(|(id, collection)| (collection.name().to_owned(), (id, collection)))
                     .collect(),
             },
-        ))
+        );
+        if published && let Ok(mut seen) = self.guests_seen.lock() {
+            seen.insert(scope.id(), guests);
+        }
+        Ok(published)
     }
 
     /// Binds the hooks whose declared reads every bundle compiles (once, in `main()`).
@@ -535,6 +567,108 @@ impl TenantAuthorization {
             .map(|decided| decided.allowed)
     }
 
+    /// [`Self::decision`] with its row scope (spec p2/25 → One decision for all four actions).
+    pub fn row_decision(
+        &self,
+        tenant: TenantId,
+        subject: Subject<'_>,
+        stamp: AuthorizationVersion,
+        collection: &core_model::Collection,
+        action: Action,
+    ) -> Option<Decision> {
+        self.subject_decision(tenant, subject, stamp, collection, action)
+            .map(|decided| decided.decision)
+    }
+
+    /// Whether the tenant's usable bundle has an enabled Guest entry.
+    pub fn guest_enabled(&self, tenant: TenantId) -> bool {
+        self.snapshots
+            .with_usable(tenant, |bundle, _| bundle.compiled.guest_enabled())
+            .unwrap_or(false)
+    }
+
+    /// Step 3 of a subject-less request, from the bundle alone: no statement, no wait, no lock.
+    pub fn guest_preflight(
+        &self,
+        tenant: TenantId,
+        collection: &str,
+        route: core_api::records::GuestRoute,
+    ) -> GuestPreflight {
+        let last_known = || self.guests_seen.lock().ok().and_then(|seen| seen.get(&tenant).copied());
+        let action = match route {
+            core_api::records::GuestRoute::History => None,
+            core_api::records::GuestRoute::Records(operation) => Some(match operation {
+                core_api::Operation::Read => Action::Read,
+                core_api::Operation::Create => Action::Create,
+                core_api::Operation::Update => Action::Edit,
+                core_api::Operation::Delete => Action::Delete,
+            }),
+        };
+        let allowed = self.snapshots.with_usable(tenant, |bundle, _| {
+            let (Some(action), Some((id, _))) = (action, bundle.served.get(collection)) else {
+                return false;
+            };
+            bundle.compiled.guest_profile().is_some()
+                && bundle
+                    .compiled
+                    .decide(Subject::Guest, *id, action)
+                    .is_ok_and(|decision| decision.allows())
+        });
+        match allowed {
+            Some(true) => GuestPreflight::Admit,
+            Some(false) => GuestPreflight::Refuse,
+            None if last_known() == Some(true) => GuestPreflight::Closed,
+            None => GuestPreflight::Refuse,
+        }
+    }
+
+    /// Whether the installed bundle is at least `head`, the durable revision a guest's own
+    /// transaction read. Above it the tenant closes to that minimum and the caller answers at
+    /// once, with no wait: an anonymous flood must not hold connections (spec p2/25 → Revocation).
+    pub fn guest_converged(&self, tenant: TenantId, head: i64) -> bool {
+        let Some(minimum) = Generation::new(head) else {
+            return true;
+        };
+        if self
+            .snapshots
+            .with_usable(tenant, |_, version| version.generation >= minimum)
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        if !self.snapshots.watermark(tenant).is_some_and(|closed| closed >= minimum) {
+            self.invalidate(tenant, minimum);
+        }
+        false
+    }
+
+    /// C24's view of a reference target under the bundle `stamp` names: `None` while that bundle
+    /// is not the usable one, `Some(None)` for a target it does not serve.
+    pub fn target_decision(
+        &self,
+        tenant: TenantId,
+        subject: Subject<'_>,
+        stamp: AuthorizationVersion,
+        target: &str,
+    ) -> Option<Option<TargetDecision>> {
+        let collection = self
+            .snapshots
+            .with_usable(tenant, |bundle, _| {
+                (bundle.metadata.version == stamp).then(|| bundle.served.get(target).map(|(_, c)| c.clone()))
+            })
+            .flatten()?;
+        let Some(mut collection) = collection else {
+            return Some(None);
+        };
+        collection.authorization_version = Some(stamp);
+        let decided = self.subject_decision(tenant, subject, stamp, &collection, Action::Edit)?;
+        Some(Some(TargetDecision {
+            read: decided.read,
+            edit: decided.decision,
+            collection,
+        }))
+    }
+
     /// The write admissions of one collection, from the bundle `stamp` names; `None` while that
     /// bundle is not the usable one.
     pub fn admissions(
@@ -543,14 +677,42 @@ impl TenantAuthorization {
         stamp: AuthorizationVersion,
         collection: &core_model::Collection,
     ) -> Option<core_metadata::Admissions> {
-        let decided = self.field_decision(principal, stamp, collection, Action::Read)?;
-        let entry = decided.access.admission(decided.allowed);
-        let table = self.table(principal.tenant_id)?;
-        let source = Arc::new(BundleAdmissions {
-            table,
-            profile: principal.profile_id,
-        });
+        self.subject_admissions(principal.tenant_id, Subject::User(principal), stamp, collection)
+    }
+
+    /// [`Self::admissions`] for any subject, with the owner decisions stage 5b reads.
+    pub fn subject_admissions(
+        &self,
+        tenant: TenantId,
+        subject: Subject<'_>,
+        stamp: AuthorizationVersion,
+        collection: &core_model::Collection,
+    ) -> Option<core_metadata::Admissions> {
+        let decided = self.subject_decision(tenant, subject, stamp, collection, Action::Read)?;
+        let create = self.row_decision(tenant, subject, stamp, collection, Action::Create)?;
+        let edit = self.row_decision(tenant, subject, stamp, collection, Action::Edit)?;
+        let owner = core_metadata::OwnerAdmission {
+            create: match create {
+                Decision::All(scope) => scope,
+                Decision::Deny | Decision::Conditions(_) => CreateScope::Free,
+            },
+            edit_narrowed: edit.condition().is_some(),
+        };
+        let entry = decided.access.owned_admission(decided.allowed, owner);
+        let table = self.table(tenant)?;
+        let profile = self.subject_profile(tenant, subject)?;
+        let source = Arc::new(BundleAdmissions { table, profile });
         Some(core_metadata::Admissions::from_access_stage(Some(stamp), Some(source)).with(collection.name(), entry))
+    }
+
+    /// The profile `subject` decides with, from the usable bundle.
+    fn subject_profile(&self, tenant: TenantId, subject: Subject<'_>) -> Option<Option<Uuid>> {
+        match subject {
+            Subject::User(principal) => Some(principal.profile_id),
+            Subject::Guest => self
+                .snapshots
+                .with_usable(tenant, |bundle, _| bundle.compiled.guest_profile()),
+        }
     }
 
     /// The admissions of a request that writes several collections under one stamp: the
@@ -648,8 +810,21 @@ impl TenantAuthorization {
         collection: &core_model::Collection,
         action: Action,
     ) -> Option<FieldDecision> {
+        self.subject_decision(principal.tenant_id, Subject::User(principal), stamp, collection, action)
+    }
+
+    /// [`Self::field_decision`] for any subject of `tenant`.
+    pub fn subject_decision(
+        &self,
+        tenant: TenantId,
+        subject: Subject<'_>,
+        stamp: AuthorizationVersion,
+        collection: &core_model::Collection,
+        action: Action,
+    ) -> Option<FieldDecision> {
         let denied = FieldDecision {
             allowed: false,
+            decision: Decision::Deny,
             access: FieldAccess::default(),
             read: false,
             removed_rows: Vec::new(),
@@ -667,7 +842,7 @@ impl TenantAuthorization {
         // changed field definition) is a replica still converging, not a denial: `None`, which
         // callers answer as retryable. Only the compiled decision itself is a stable `false`.
         self.snapshots
-            .with_current(principal.tenant_id, metadata, |bundle| {
+            .with_current(tenant, metadata, |bundle| {
                 if bundle.metadata.version != stamp {
                     return None;
                 }
@@ -676,26 +851,30 @@ impl TenantAuthorization {
                     return None;
                 }
                 // A refusal denies, but never silently: it is not a policy that said no.
-                let settled = |decided: Result<bool, Refused>| {
+                let settled = |decided: Result<Decision, Refused>| {
                     decided.unwrap_or_else(|error| {
                         tracing::error!(
                             target: "security",
                             event = "authz.error",
-                            tenant = %principal.tenant_id,
+                            tenant = %tenant,
                             collection = collection.name(),
                             diagnostics = %error,
                             "authorization decision errored; denied"
                         );
-                        false
+                        Decision::Deny
                     })
                 };
-                let read = settled(bundle.compiled.read_allowed(principal, *id));
-                let allowed = if matches!(action, Action::Read) {
-                    read
+                let read = settled(bundle.compiled.decide(subject, *id, Action::Read));
+                let decision = if matches!(action, Action::Read) {
+                    read.clone()
                 } else {
-                    settled(bundle.compiled.allowed(principal, *id, action))
+                    settled(bundle.compiled.decide(subject, *id, action))
                 };
-                let fields = principal.profile_id.and_then(|profile| bundle.fields.profile(profile));
+                let profile = match subject {
+                    Subject::User(principal) => principal.profile_id,
+                    Subject::Guest => bundle.compiled.guest_profile(),
+                };
+                let fields = profile.and_then(|profile| bundle.fields.profile(profile));
                 let governance = fields.is_some_and(|fields| fields.governance());
                 let removed_rows = fields
                     .filter(|_| collection.name() == core_model::kernel::FIELDS)
@@ -706,9 +885,10 @@ impl TenantAuthorization {
                     .unwrap_or_default();
                 let readable_identities = bundle.fields.readable_identities(collection.name(), &access);
                 Some(FieldDecision {
-                    allowed,
+                    allowed: decision.allows(),
+                    decision,
                     access,
-                    read,
+                    read: read.allows(),
                     removed_rows,
                     governance,
                     readable_identities,
@@ -893,13 +1073,15 @@ impl TenantAuthorization {
             let mut fields = serde_json::Map::new();
             let table = principal.profile_id.and_then(|id| bundle.fields.profile(id));
             for collection in &bundle.input.collections {
+                // `All` or `Conditions`: the caller may do it on some rows, what the shell's
+                // buttons need (spec p2/25). A row's own answer comes from the request.
                 let allowed = |action| {
                     bundle
                         .compiled
-                        .allowed(&current, collection.id, action)
-                        .unwrap_or(false)
+                        .decide(Subject::User(&current), collection.id, action)
+                        .is_ok_and(|decided| decided.allows())
                 };
-                let read = bundle.compiled.read_allowed(&current, collection.id).unwrap_or(false);
+                let read = allowed(Action::Read);
                 objects.insert(
                     collection.access.name.clone(),
                     crate::access::Crud {

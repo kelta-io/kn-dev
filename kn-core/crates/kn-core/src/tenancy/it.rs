@@ -307,10 +307,10 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
     let profiles: BTreeSet<&str> = grants.iter().map(|(p, _)| p.as_str()).collect();
     assert_eq!(
         profiles.len(),
-        6,
+        8,
         "every built-in profile but Minimum Access holds one: {profiles:?}"
     );
-    assert_eq!(grants.len(), 31, "the row is the grant (spec p2/04 R3): only held rows");
+    assert_eq!(grants.len(), 33, "the row is the grant (spec p2/04 R3): only held rows");
     let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
     assert_eq!(admin_grants, 17);
     assert!(
@@ -455,7 +455,7 @@ async fn every_written_row_has_the_new_tenant_id(pool: PgPoolOptions, connect: P
     let own = f
         .scalar_i64("SELECT count(*) FROM profile WHERE tenant_id = $1", id.as_uuid())
         .await;
-    assert_eq!(own, 7);
+    assert_eq!(own, 9);
 }
 
 /// Finding 16: two concurrent creates of one slug: the second waits on the slug's unique index
@@ -842,6 +842,7 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
         record(json!({"id": Uuid::now_v7(), "email": "svc@example.com", "userType": "SERVICE", "status": "ACTIVE"}));
     let users = f.registry.get(USERS).unwrap();
     let context = |actor| HookContext {
+        admissions: None,
         collection: users,
         actor,
         user_authorization: None,

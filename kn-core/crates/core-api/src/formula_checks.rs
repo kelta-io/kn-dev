@@ -165,6 +165,9 @@ pub async fn serve<G: Gate>(
     bytes: &[u8],
 ) -> Result<axum::response::Response, ApiError> {
     let identity = gate.identify(head).await?;
+    if gate.subject(&identity).is_none() {
+        return Err(ApiError::no_credential());
+    }
     let scope = gate.scope(&identity);
     let mut tx = db
         .begin_tenant_read(&scope)

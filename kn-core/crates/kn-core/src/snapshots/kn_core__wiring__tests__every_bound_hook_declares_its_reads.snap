@@ -5,6 +5,8 @@ expression: "lines.join(\"\\n\")"
 tenants on AnyUpdate: tenants.edition
 users on write email: users.email
 users on write email: users.username
+users on write profileId: profiles.isSystem
+users on write profileId: profiles.name
 users on write profileId: users.profileId
 users on write status: users.status
 users on write userType: users.userType
@@ -37,6 +39,12 @@ collections on write name: collections.name
 collections on write name: collections.systemCollection
 collections on write name: ui-slot-assignments.collection
 collections on write name: ui-slot-assignments.name
+collections on write ownerField: fields.active
+collections on write ownerField: fields.fieldType
+collections on write ownerField: fields.referenceTarget
+collections on write ownerScope: fields.active
+collections on write ownerScope: fields.fieldType
+collections on write ownerScope: fields.referenceTarget
 collections on write path: collections.path
 collections on write path: collections.systemCollection
 collections on write uniqueConstraints: collections.name
@@ -133,6 +141,8 @@ fields on AnyCreate: global-picklists.name
 fields on AnyCreate: global-picklists.restricted
 fields on AnyCreate: global-picklists.values
 fields on AnyUpdate: collections.name
+fields on AnyUpdate: collections.ownerField
+fields on AnyUpdate: collections.ownerScope
 fields on AnyUpdate: collections.systemCollection
 fields on AnyUpdate: field-types.companions
 fields on AnyUpdate: field-types.computed
@@ -154,6 +164,8 @@ fields on AnyUpdate: global-picklists.restricted
 fields on AnyUpdate: global-picklists.values
 fields on Delete: collections.displayFieldId
 fields on Delete: collections.name
+fields on Delete: collections.ownerField
+fields on Delete: collections.ownerScope
 fields on Delete: collections.systemCollection
 fields on Delete: collections.uniqueConstraints
 fields on Delete: field-types.companions
@@ -278,12 +290,14 @@ profile-system-permissions on Delete: profile-system-permissions.profileId
 profile-system-permissions on Delete: profiles.isSystem
 profile-system-permissions on Delete: profiles.name
 profile-object-permissions on write collectionId: collections.name
+profile-object-permissions on write collectionId: collections.systemCollection
 profile-object-permissions on write collectionId: profile-object-permissions.collectionId
 profile-object-permissions on write collectionId: profile-object-permissions.profileId
 profile-object-permissions on write collectionId: profiles.name
 profile-object-permissions on write profileId: collections.name
 profile-object-permissions on write profileId: profile-object-permissions.collectionId
 profile-object-permissions on write profileId: profile-object-permissions.profileId
+profile-object-permissions on write profileId: profiles.isSystem
 profile-object-permissions on write profileId: profiles.name
 profile-object-permissions on Delete: collections.name
 profile-object-permissions on Delete: profile-object-permissions.collectionId

@@ -31,6 +31,7 @@ use core_tenancy::Tenant;
 use futures::future::BoxFuture;
 use kn_db::{Db, ExportGuardMode, ExportWriteTarget, TenantScope, TenantTx};
 use kn_service::assertion::Credential;
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::caller::Authenticator;
@@ -71,6 +72,8 @@ pub fn admits(needed: Option<&[String]>, has: impl Fn(&str) -> bool) -> bool {
 pub struct Identity {
     tenant: Arc<Tenant>,
     user: Option<User>,
+    /// No user, on a tenant whose bundle has an enabled Guest entry (spec p2/25).
+    guest: bool,
     credential: Option<Credential>,
     amr: Option<kn_service::assertion::Amr>,
     client_ip: Option<std::net::IpAddr>,
@@ -88,7 +91,12 @@ struct User {
 pub enum RecordCaller {
     /// A signed-in, `ACTIVE` user.
     User(Box<Principal>),
-    /// An assertion without `sub`.
+    /// An assertion without `sub`, on a tenant whose bundle has an enabled Guest entry (spec p2/25).
+    Guest {
+        /// The tenant the bundle's Guest entry belongs to.
+        tenant: kn_db::TenantId,
+    },
+    /// An assertion without `sub`, anywhere else.
     Anonymous,
 }
 
@@ -175,6 +183,7 @@ impl RecordGate {
 fn refusal(refusal: Refusal) -> ApiError {
     match refusal {
         Refusal::Unauthorized => ApiError::unauthorized(),
+        Refusal::NoCredential => ApiError::no_credential(),
         Refusal::TenantNotFound(slug) => ApiError::tenant_not_found(&slug),
         Refusal::Unavailable(cause) => ApiError::busy(&cause),
     }
@@ -214,7 +223,7 @@ impl Gate for RecordGate {
                     })?;
                 let evidence: Arc<dyn core_metadata::UserAuthorization> = Arc::new(VerifiedUser {
                     tenant: scope.id(),
-                    user: user.id,
+                    user: core_metadata::AuthSubject::User(user.id),
                     platform_admin: granted,
                     version,
                     prepared: None,
@@ -333,7 +342,7 @@ impl Gate for RecordGate {
             let tx = completed.preparing.narrow().await.map_err(|e| ApiError::internal(&e))?;
             let evidence: Arc<dyn core_metadata::UserAuthorization> = Arc::new(VerifiedUser {
                 tenant: scope.id(),
-                user: user.id,
+                user: core_metadata::AuthSubject::User(user.id),
                 platform_admin,
                 version,
                 prepared: Some(UserWritePlan {
@@ -398,16 +407,69 @@ impl Gate for RecordGate {
                 }),
                 None => None,
             };
+            // A subject-less request opens nothing before its preflight (spec p2/25 → Revocation).
             if user.is_some() {
                 self.converged(&tenant).await?;
             }
+            let guest = user.is_none()
+                && self
+                    .authorization
+                    .as_ref()
+                    .is_some_and(|authorization| authorization.guest_enabled(tenant.id));
             Ok(Identity {
                 tenant,
                 user,
+                guest,
                 credential: assertion.credential,
                 amr: assertion.amr,
                 client_ip: assertion.client_ip,
             })
+        })
+    }
+
+    fn preflight(
+        &self,
+        identity: &Identity,
+        collection: &str,
+        route: core_api::records::GuestRoute,
+    ) -> Result<(), ApiError> {
+        use crate::runtime::GuestPreflight;
+        if identity.user.is_some() {
+            return Ok(());
+        }
+        let Some(authorization) = &self.authorization else {
+            return Err(ApiError::no_credential());
+        };
+        match authorization.guest_preflight(identity.tenant.id, collection, route) {
+            GuestPreflight::Admit => Ok(()),
+            GuestPreflight::Refuse => Err(ApiError::no_credential()),
+            GuestPreflight::Closed => Err(ApiError::busy("guest authorization snapshot closed")),
+        }
+    }
+
+    fn is_guest(&self, identity: &Identity) -> bool {
+        identity.guest
+    }
+
+    fn guest_head<'a>(
+        &'a self,
+        identity: &'a Identity,
+        tx: &'a mut TenantTx<'_>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            let Some(authorization) = &self.authorization else {
+                return Err(ApiError::no_credential());
+            };
+            let head: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
+                .bind(identity.tenant.id.as_uuid())
+                .fetch_one(tx.conn())
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?;
+            if authorization.guest_converged(identity.tenant.id, head) {
+                Ok(())
+            } else {
+                Err(ApiError::busy("authorization head above the installed bundle"))
+            }
         })
     }
 
@@ -422,7 +484,13 @@ impl Gate for RecordGate {
     ) -> BoxFuture<'a, Result<RecordCaller, ApiError>> {
         Box::pin(async move {
             let Some(user) = identity.user else {
-                return Ok(RecordCaller::Anonymous);
+                return Ok(if identity.guest {
+                    RecordCaller::Guest {
+                        tenant: identity.tenant.id,
+                    }
+                } else {
+                    RecordCaller::Anonymous
+                });
             };
             let read = principal::read(tx, user.id, user.platform_admin)
                 .await
@@ -598,14 +666,21 @@ impl Gate for RecordGate {
     }
 
     fn authorization(&self, caller: &RecordCaller) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
-        let RecordCaller::User(principal) = caller else {
-            return None;
-        };
-        verified_evidence(self.authorization.as_ref()?, principal)
+        let authorization = self.authorization.as_ref()?;
+        match caller {
+            RecordCaller::User(principal) => verified_evidence(authorization, principal),
+            RecordCaller::Guest { tenant } => guest_evidence(authorization, *tenant),
+            RecordCaller::Anonymous => None,
+        }
     }
 
     fn authorization_converging(&self, caller: &RecordCaller) -> bool {
-        matches!(caller, RecordCaller::User(principal) if principal.status == ACTIVE) && self.authorization.is_some()
+        let judged = match caller {
+            RecordCaller::User(principal) => principal.status == ACTIVE,
+            RecordCaller::Guest { .. } => true,
+            RecordCaller::Anonymous => false,
+        };
+        judged && self.authorization.is_some()
     }
 
     fn actor(&self, caller: &RecordCaller) -> Option<Actor> {
@@ -614,9 +689,27 @@ impl Gate for RecordGate {
                 tenant_id: principal.tenant_id,
                 user_id: principal.user_id,
             }),
+            RecordCaller::Guest { tenant } => Some(Actor::Guest { tenant_id: *tenant }),
             RecordCaller::Anonymous => None,
         }
     }
+}
+
+/// A guest's evidence, from the same private constructor: the tenant and the bundle's version.
+fn guest_evidence(
+    authorization: &crate::runtime::TenantAuthorization,
+    tenant: kn_db::TenantId,
+) -> Option<Arc<dyn core_metadata::UserAuthorization>> {
+    use core_query::CollectionSnapshotSource as _;
+    let snapshot = authorization.snapshot(tenant)?;
+    Some(Arc::new(VerifiedUser {
+        tenant,
+        user: core_metadata::AuthSubject::Guest,
+        platform_admin: false,
+        version: snapshot.version,
+        prepared: None,
+        view_ceilings: None,
+    }))
 }
 
 /// Only trusted gate code calls this after verifying the signed-in caller. No HTTP body or
@@ -632,7 +725,7 @@ pub(crate) fn verified_evidence(
     let snapshot = authorization.snapshot(principal.tenant_id)?;
     Some(Arc::new(VerifiedUser {
         tenant: principal.tenant_id,
-        user: principal.user_id,
+        user: core_metadata::AuthSubject::User(principal.user_id),
         platform_admin: principal.platform_admin,
         version: snapshot.version,
         prepared: None,
@@ -643,7 +736,7 @@ pub(crate) fn verified_evidence(
 #[derive(Debug)]
 struct VerifiedUser {
     tenant: kn_db::TenantId,
-    user: Uuid,
+    user: core_metadata::AuthSubject,
     platform_admin: bool,
     version: core_model::AuthorizationVersion,
     prepared: Option<UserWritePlan>,
@@ -683,7 +776,7 @@ impl core_metadata::UserAuthorization for VerifiedUser {
     fn tenant(&self) -> kn_db::TenantId {
         self.tenant
     }
-    fn user(&self) -> Uuid {
+    fn user(&self) -> core_metadata::AuthSubject {
         self.user
     }
     fn platform_admin(&self) -> bool {
@@ -761,15 +854,23 @@ impl AccessHook for CollectionPermission {
         _body: Option<&'a Record>,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         Box::pin(async move {
+            let operation = operation(access);
+            let collection = context.collection;
+            let refused = || WriteError::Forbidden(forbidden_detail(operation.action(), collection.name()));
+            if matches!(context.actor, Actor::Guest { .. }) {
+                // A guest holds nothing on a system collection (spec p2/25 C10).
+                return if collection.origin == core_model::Origin::User {
+                    Ok(())
+                } else {
+                    Err(refused())
+                };
+            }
             let Actor::User { tenant_id, user_id } = context.actor else {
                 return Ok(());
             };
-            let operation = operation(access);
-            let collection = context.collection;
             let Some(names) = needed(collection, operation) else {
                 return Ok(());
             };
-            let refused = || WriteError::Forbidden(forbidden_detail(operation.action(), collection.name()));
             if tx.tenant() != Some(*tenant_id) {
                 return Err(refused());
             }
@@ -792,11 +893,175 @@ impl AccessHook for CollectionPermission {
     }
 }
 
+/// core-query's cascade authority (spec p2/25 → Cascades): the bundle's decisions on each collection
+/// of a plan, for the caller the request's evidence names. No trusted evidence denies everything.
+#[derive(Debug)]
+pub struct BundleCascadeAuthority(pub Arc<crate::runtime::TenantAuthorization>);
+
+impl core_query::cascade::CascadeAuthority for BundleCascadeAuthority {
+    fn decide<'a, 'db>(
+        &'a self,
+        tx: &'a mut TenantTx<'db>,
+        evidence: Option<&'a dyn core_metadata::UserAuthorization>,
+        asks: &'a [(&'a Collection, core_query::cascade::CascadeAction)],
+    ) -> BoxFuture<'a, Result<Vec<core_query::cascade::CascadeScope>, core_query::EngineError>> {
+        use core_query::cascade::{CascadeAction, CascadeScope};
+        Box::pin(async move {
+            let Some(evidence) = evidence.and_then(trusted_evidence) else {
+                return Ok(vec![CascadeScope::Deny; asks.len()]);
+            };
+            let core_metadata::AuthSubject::User(user) = evidence.user else {
+                return Ok(vec![CascadeScope::Deny; asks.len()]);
+            };
+            let principal = principal::read(tx, user, evidence.platform_admin)
+                .await
+                .map_err(core_query::EngineError::internal)?;
+            let Some(principal) = principal else {
+                return Ok(vec![CascadeScope::Deny; asks.len()]);
+            };
+            let subject = crate::compiler::Subject::User(&principal);
+            let mut answers = Vec::with_capacity(asks.len());
+            for (collection, action) in asks {
+                let action = match action {
+                    CascadeAction::Delete => crate::access::Action::Delete,
+                    CascadeAction::Edit => crate::access::Action::Edit,
+                };
+                let decided = self
+                    .0
+                    .row_decision(evidence.tenant, subject, evidence.version, collection, action)
+                    .ok_or_else(|| core_query::EngineError::Busy("authorization snapshot unavailable".into()))?;
+                answers.push(match decided {
+                    crate::compiler::Decision::All(_) => CascadeScope::All,
+                    crate::compiler::Decision::Deny => CascadeScope::Deny,
+                    crate::compiler::Decision::Conditions(condition) => {
+                        match crate::read_scope::owner_condition(collection, &condition) {
+                            Some(condition) => CascadeScope::Rows(vec![condition]),
+                            None => CascadeScope::Deny,
+                        }
+                    }
+                });
+            }
+            Ok(answers)
+        })
+    }
+}
+
+/// Whether a narrowed write reaches `stored`: the guard of a write that reached `Pipeline` without
+/// the engine's early check, as a cascade's does (spec p2/25 → Writes). One rule, `in_scope`.
+fn in_owner_scope(
+    collection: &Collection,
+    stored: Option<&Record>,
+    condition: &crate::compiler::OwnerCondition,
+) -> bool {
+    let Some(condition) = crate::read_scope::owner_condition(collection, condition) else {
+        return false;
+    };
+    stored.is_some_and(|stored| core_query::scope::in_scope(stored, std::slice::from_ref(&condition)))
+}
+
+/// Whether this update is a cascade's clear of references still pointing into its deleted set
+/// (spec p2/25 → Cascades).
+fn cascade_clear(context: &HookContext<'_>, stored: Option<&Record>, body: Option<&Record>) -> bool {
+    let (Some(stored), Some(body), Some(entry)) = (
+        stored,
+        body,
+        context.admissions.and_then(|a| a.entry(context.collection.name())),
+    ) else {
+        return false;
+    };
+    entry.is_cascade_clear(stored, body)
+}
+
+/// The answer of a reference the caller may not use: the body a missing target gets.
+fn missing_target(field: &str, target: &str, value: &str) -> WriteError {
+    let message = core_metadata::messages::render(
+        core_metadata::guards::references::REFERENCE,
+        &[("value", value), ("collection", target), ("field", field)],
+    );
+    WriteError::Validation(vec![core_metadata::FieldError::new(
+        field,
+        core_metadata::guards::references::REFERENCE,
+        message,
+    )])
+}
+
 /// Production write hook, bound explicitly after service authorization wiring. Every user
 /// write (including nested writes) requires gate-created request evidence and current user
 /// identity in the write transaction. Trusted existing actors retain their separate contract.
 #[derive(Debug)]
 pub struct CedarPermission(pub Arc<crate::runtime::TenantAuthorization>);
+
+impl CedarPermission {
+    /// C24 and C22's backstop (spec p2/25 → Create): for each reference the write sets or changes,
+    /// the target must be one the caller may hang a row on. A `MASTER_DETAIL` parent or a `required`
+    /// `LOOKUP` on an owner-scoped collection must be in the writer's edit scope, which a guest
+    /// never is; a guest also uses no reference into a collection it cannot read. Each refusal has
+    /// the body of a missing target and returns alone, before any query of a target it refuses.
+    async fn check_targets(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        context: &HookContext<'_>,
+        subject: crate::compiler::Subject<'_>,
+        stamp: core_model::AuthorizationVersion,
+        stored: Option<&Record>,
+        body: &Record,
+    ) -> Result<(), WriteError> {
+        let guest = matches!(subject, crate::compiler::Subject::Guest);
+        let Some(tenant) = tx.tenant() else {
+            return Ok(());
+        };
+        let converging = || WriteError::Unavailable {
+            code: "DATABASE_BUSY",
+            detail: "Authorization is converging; retry shortly".into(),
+            retry_after_secs: 1,
+        };
+        for field in &context.collection.fields {
+            let (Some(target), Some(Value::String(value))) = (field.target(), body.get(field.name())) else {
+                continue;
+            };
+            if stored.is_some_and(|stored| stored.get(field.name()) == body.get(field.name())) {
+                continue;
+            }
+            let bound = field.required || field.on_delete() == core_model::spec::OnDelete::Cascade;
+            if !bound && !guest {
+                continue;
+            }
+            let refused = || missing_target(field.name(), target, value);
+            let decided = self
+                .0
+                .target_decision(tenant, subject, stamp, target)
+                .ok_or_else(converging)?;
+            let Some(decided) = decided else {
+                // Not a collection of this bundle: nothing a scope could cover.
+                if guest {
+                    return Err(refused());
+                }
+                continue;
+            };
+            if guest && !decided.read {
+                return Err(refused());
+            }
+            if !bound {
+                continue;
+            }
+            match decided.edit {
+                crate::compiler::Decision::All(_) => {}
+                crate::compiler::Decision::Deny if decided.collection.spec.owner.is_none() => {}
+                crate::compiler::Decision::Deny => return Err(refused()),
+                crate::compiler::Decision::Conditions(condition) => {
+                    let Ok(id) = Uuid::parse_str(value) else {
+                        continue;
+                    };
+                    let row = core_metadata::store::find(tx, &decided.collection, id, false).await?;
+                    if row.is_some() && !in_owner_scope(&decided.collection, row.as_ref(), &condition) {
+                        return Err(refused());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 impl AccessHook for CedarPermission {
     fn check<'a>(
@@ -804,12 +1069,14 @@ impl AccessHook for CedarPermission {
         context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         access: Access,
-        _stored: Option<&'a Record>,
-        _body: Option<&'a Record>,
+        stored: Option<&'a Record>,
+        body: Option<&'a Record>,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         Box::pin(async move {
-            let Actor::User { tenant_id, user_id } = context.actor else {
-                return Ok(());
+            let (tenant_id, user) = match context.actor {
+                Actor::User { tenant_id, user_id } => (tenant_id, Some(*user_id)),
+                Actor::Guest { tenant_id } => (tenant_id, None),
+                _ => return Ok(()),
             };
             let operation = operation(access);
             let deny = |reason: &'static str| {
@@ -827,7 +1094,11 @@ impl AccessHook for CedarPermission {
                 .user_authorization
                 .and_then(trusted_evidence)
                 .ok_or_else(|| deny("no-evidence"))?;
-            if evidence.tenant != *tenant_id || evidence.user != *user_id || tx.tenant() != Some(*tenant_id) {
+            let named = match user {
+                Some(user) => core_metadata::AuthSubject::User(user),
+                None => core_metadata::AuthSubject::Guest,
+            };
+            if evidence.tenant != *tenant_id || evidence.user != named || tx.tenant() != Some(*tenant_id) {
                 return Err(deny("evidence-mismatch"));
             }
             let stamp = evidence.version;
@@ -840,23 +1111,44 @@ impl AccessHook for CedarPermission {
             {
                 return Err(converging());
             }
-            let Tx::Tenant(tx) = tx else {
+            let Tx::Tenant(tenant_tx) = &mut *tx else {
                 return Err(deny("not-tenant-tx"));
             };
-            let principal = principal::read(tx, *user_id, evidence.platform_admin)
-                .await
-                .map_err(WriteError::Database)?
-                .ok_or_else(|| deny("principal-missing"))?;
+            let principal = match user {
+                Some(user) => Some(
+                    principal::read(tenant_tx, user, evidence.platform_admin)
+                        .await
+                        .map_err(WriteError::Database)?
+                        .ok_or_else(|| deny("principal-missing"))?,
+                ),
+                None => None,
+            };
             let action = match access {
                 Access::Create => crate::access::Action::Create,
                 Access::Update => crate::access::Action::Edit,
                 Access::Delete => crate::access::Action::Delete,
             };
-            match self.0.decision(&principal, stamp, context.collection, action) {
-                Some(true) => Ok(()),
-                Some(false) => Err(deny("policy")),
-                None => Err(converging()),
+            let subject = principal
+                .as_ref()
+                .map_or(crate::compiler::Subject::Guest, crate::compiler::Subject::User);
+            match self
+                .0
+                .row_decision(*tenant_id, subject, stamp, context.collection, action)
+            {
+                Some(crate::compiler::Decision::All(_)) => {}
+                Some(crate::compiler::Decision::Conditions(condition)) => {
+                    let exempt = cascade_clear(&context, stored, body);
+                    if !exempt && !in_owner_scope(context.collection, stored, &condition) {
+                        return Err(WriteError::NotFound);
+                    }
+                }
+                Some(crate::compiler::Decision::Deny) => return Err(deny("policy")),
+                None => return Err(converging()),
             }
+            let Some(body) = body else {
+                return Ok(());
+            };
+            self.check_targets(tx, &context, subject, stamp, stored, body).await
         })
     }
 

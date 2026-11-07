@@ -299,6 +299,9 @@ mod tests {
             display_field: None,
             unique_constraints: Vec::new(),
             field_types: vec![computed],
+            owner_field: None,
+            owner_scope: None,
+            owner_scope_reads: None,
         };
         let active = CollectionFormulas::compile_user(&prospective, &registry, Limits::default()).unwrap();
         assert!(active.schema().contains_key("Amount"));

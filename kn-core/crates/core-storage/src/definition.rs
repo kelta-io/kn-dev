@@ -8,7 +8,10 @@
 //! transaction that counted; it is no field of `collections`, so the API never shows it.
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
-use core_model::{Collection, CollectionSpec, FieldSpec, Kind, ReferenceSpec, SystemCollectionRegistry, Tenancy};
+use core_model::{
+    Collection, CollectionSpec, FieldSpec, Kind, OwnerScope, OwnerSpec, ReferenceSpec, SystemCollectionRegistry,
+    Tenancy,
+};
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
 use sqlx::Row as _;
@@ -16,6 +19,9 @@ use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
 use crate::naming::is_system_column;
+
+/// The `ownerScope` of a collection that is not owner-scoped (spec p2/25 R1).
+pub const OWNER_SCOPE_NONE: &str = "NONE";
 
 /// The attributes of a field row that only the validator and the write pipeline read (spec
 /// p1/08: a user record write runs spec p1/03's pipeline on the definition).
@@ -145,9 +151,39 @@ pub struct UserCollection {
     /// The tenant's own field types its fields use (spec p2/05 → Tenant field types contract),
     /// read with the definition.
     pub field_types: Vec<FieldTypeEntry>,
+    /// `ownerField`.
+    pub owner_field: Option<String>,
+    /// `ownerScope`, as stored.
+    pub owner_scope: Option<String>,
+    /// `ownerScopeReads`; absent is true.
+    pub owner_scope_reads: Option<bool>,
 }
 
 impl UserCollection {
+    /// Whether the row declares an owner scope (spec p2/25 R1): a scope other than `NONE` and a
+    /// field. A collection that declares one and resolves with none is closed (C17).
+    pub fn owner_declared(&self) -> bool {
+        self.owner_field.as_deref().is_some_and(|field| !field.is_empty())
+            && self
+                .owner_scope
+                .as_deref()
+                .is_some_and(|scope| scope != OWNER_SCOPE_NONE)
+    }
+
+    /// The stored owner scope, when the row declares one in a known spelling.
+    fn owner(&self) -> Option<OwnerSpec> {
+        let scope = match self.owner_scope.as_deref() {
+            Some("PORTAL") => OwnerScope::Portal,
+            Some("ALL") => OwnerScope::All,
+            _ => return None,
+        };
+        Some(OwnerSpec {
+            field: self.owner_field.clone().filter(|field| !field.is_empty())?,
+            scope,
+            scope_reads: self.owner_scope_reads.unwrap_or(true),
+        })
+    }
+
     /// The catalog its fields resolve against: `base` with the tenant's own entries it uses.
     pub fn catalog(&self, base: &FieldTypeCatalog) -> FieldTypeCatalog {
         base.with_tenant_entries(self.field_types.iter().cloned())
@@ -156,8 +192,17 @@ impl UserCollection {
     /// The collection resolved against `registry` and its tenant's field types, with its unique
     /// constraints (spec p1/08; spec p2/05).
     pub fn resolve(&self, registry: &SystemCollectionRegistry) -> Result<Collection, Vec<String>> {
-        let spec = self.spec().map_err(|e| vec![e])?;
-        let mut collection = registry.resolve_user_in(&spec, &self.catalog(registry.catalog()))?;
+        let mut spec = self.spec().map_err(|e| vec![e])?;
+        let catalog = self.catalog(registry.catalog());
+        // A stored owner the fields cannot hold must not refuse the whole tenant: the collection
+        // resolves without one and the loader closes it (spec p2/25 C17).
+        let mut collection = match registry.resolve_user_in(&spec, &catalog) {
+            Err(_) if spec.owner.is_some() => {
+                spec.owner = None;
+                registry.resolve_user_in(&spec, &catalog)?
+            }
+            resolved => resolved?,
+        };
         collection.unique_keys = self
             .unique_constraints
             .iter()
@@ -204,7 +249,7 @@ impl UserCollection {
             natural_key: None,
             natural_key_separator: None,
             immutable_fields: Vec::new(),
-            owner: None,
+            owner: self.owner(),
             read_permission: None,
             write_permission: None,
             personal_field: None,
@@ -213,22 +258,33 @@ impl UserCollection {
     }
 }
 
-type CollectionRow = (Uuid, String, bool, i32, Option<String>, Option<Uuid>, Option<String>);
+type CollectionRow = (
+    Uuid,
+    String,
+    bool,
+    i32,
+    Option<String>,
+    Option<Uuid>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<bool>,
+);
 
 const COLLECTIONS: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ORDER BY name";
+     unique_constraints::text, owner_field, owner_scope, owner_scope_reads FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ORDER BY name";
 
 const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
+     unique_constraints::text, owner_field, owner_scope, owner_scope_reads FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
 
 /// [`COLLECTION`] by name, `FOR SHARE`: a write that rebuilds a stale definition holds it, so no
 /// definition change can commit under the write (spec p1/08 C21).
 const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
 
 /// [`COLLECTION`] by name, read in the caller's transaction (its snapshot, for a read).
 const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
 
 /// The definition version of user collection `$2` (spec p1/07 Storage contract, item 10).
 const VERSION: &str = "SELECT current_version FROM collection WHERE tenant_id = $1 AND id = $2";
@@ -330,7 +386,7 @@ fn unique_constraints(text: Option<String>) -> Result<Vec<Vec<String>>, DbError>
 }
 
 fn collection(row: CollectionRow, fields: Vec<UserField>, types: &[FieldTypeEntry]) -> Result<UserCollection, DbError> {
-    let (id, name, active, version, display_name, display_field_id, constraints) = row;
+    let (id, name, active, version, display_name, display_field_id, constraints, owner_field, owner_scope, reads) = row;
     let display_field = display_field_id.and_then(|d| fields.iter().find(|f| f.id == d).map(|f| f.name.clone()));
     let field_types = types
         .iter()
@@ -347,6 +403,9 @@ fn collection(row: CollectionRow, fields: Vec<UserField>, types: &[FieldTypeEntr
         display_field,
         unique_constraints: unique_constraints(constraints)?,
         field_types,
+        owner_field,
+        owner_scope,
+        owner_scope_reads: reads,
     })
 }
 

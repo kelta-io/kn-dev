@@ -114,6 +114,62 @@ pub fn names(
     Ok(())
 }
 
+/// Steps 3 and 4 for a guest's create (spec p2/25 → Guest answers). Every sent name outside the
+/// writable set, an unknown one included, is one sorted `unknownAttribute` list, so a second name
+/// beside a candidate cannot split hidden from absent. Audit names keep 24's silent drop.
+pub fn guest_names(
+    bytes: &[u8],
+    target: Target<'_>,
+    collection: &Collection,
+    entry: &WriteAdmission,
+) -> Result<(), ApiError> {
+    let data = body::resource_object(bytes, target)?;
+    let audit = |name: &str| collection.field(name).is_some_and(|field| field.audit);
+    let mut names: Vec<(&str, String)> = keys(&data, "attributes")
+        .into_iter()
+        .map(|name| ("attributes", name))
+        .chain(
+            keys(&data, "relationships")
+                .into_iter()
+                .map(|name| ("relationships", name)),
+        )
+        .filter(|(_, name)| !audit(name) && !entry.writable_without_read(collection, name, Write::Create))
+        .collect();
+    names.sort_by(|a, b| (&a.1, a.0).cmp(&(&b.1, b.0)));
+    let unknown: Vec<ApiError> = names
+        .into_iter()
+        .map(|(member, name)| {
+            let detail = core_metadata::messages::render(
+                core_metadata::pipeline::UNKNOWN_ATTRIBUTE,
+                &[("field", &name), ("collection", collection.name())],
+            );
+            let error = core_metadata::WriteError::Validation(vec![core_metadata::FieldError::new(
+                &name,
+                core_metadata::pipeline::UNKNOWN_ATTRIBUTE,
+                detail,
+            )]);
+            ApiError::from(error).with_source(pointer(member, &name))
+        })
+        .collect();
+    if let Some(refused) = ApiError::all(unknown) {
+        return Err(refused);
+    }
+    if entry.closes(Write::Create) || required_unwritable(collection, entry) {
+        return Err(ApiError::guest_refused());
+    }
+    Ok(())
+}
+
+/// Whether `error` is a reference that failed to resolve, the failure a guest must not tell from a
+/// reference it may not use (spec p2/25 C22).
+pub(crate) fn refuses_reference(error: &EngineError) -> bool {
+    matches!(
+        error,
+        EngineError::Write(core_metadata::WriteError::Validation(errors))
+            if errors.iter().any(|error| error.code() == core_metadata::guards::references::REFERENCE)
+    )
+}
+
 /// Redaction after step 3 (spec p2/24 §7): a `409` on a unique key with a member the caller may
 /// not write names no field and no value.
 pub(crate) fn redact(error: EngineError, entry: &WriteAdmission) -> EngineError {
@@ -129,9 +185,18 @@ pub(crate) fn redact(error: EngineError, entry: &WriteAdmission) -> EngineError 
 }
 
 /// Step 4: a required field without a default that this caller may not write, so no create of
-/// theirs can succeed. No pointer: the caller did not send it.
+/// theirs can succeed. No pointer: the caller did not send it. An owner stage 5b stamps is exempt
+/// (spec p2/25 A4).
 fn required_unwritable(collection: &Collection, entry: &WriteAdmission) -> bool {
+    let stamped = collection
+        .spec
+        .owner
+        .as_ref()
+        .filter(|_| entry.owner().create == core_metadata::CreateScope::Owned);
     collection.fields.iter().any(|field| {
+        if stamped.is_some_and(|owner| owner.field == field.name()) {
+            return false;
+        }
         field.required
             && field.spec.default.is_none()
             && !field.entry.computed

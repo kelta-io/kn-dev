@@ -41,6 +41,7 @@ pub const WORDING: &[(&str, &str)] = &[
         "Request body must be a metadata-reverts document with a version number from 1",
     ),
     ("UNAUTHORIZED", "Authentication required"),
+    ("UNAUTHORIZED.no_credential", "Missing Authorization header"),
     ("FORBIDDEN", "Insufficient permissions for {action} on {collection}"),
     ("READ_ONLY_COLLECTION", "Collection '{collection}' is read-only"),
     ("NOT_FOUND.collection", "Collection '{collection}' not found"),
@@ -251,6 +252,31 @@ impl ApiError {
     /// `401 UNAUTHORIZED`.
     pub fn unauthorized() -> Self {
         Self::worded(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", &[])
+    }
+
+    /// `401 UNAUTHORIZED` of a request with no credential: the edge's answer, word for word (spec
+    /// p2/25 C11), so a subject-less caller cannot tell which of the two refused it.
+    pub fn no_credential() -> Self {
+        Self::worded(StatusCode::UNAUTHORIZED, "UNAUTHORIZED.no_credential", &[])
+    }
+
+    /// `400 VALIDATION_FAILED` with no pointer: a guest create that cannot succeed, or a reference
+    /// it may not use. It names no field and no collection (spec p2/25 C22).
+    pub fn guest_refused() -> Self {
+        Self::of(
+            ErrorObject::new(
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_FAILED",
+                "The request could not be accepted".to_owned(),
+            )
+            .with_title(VALIDATION_TITLE),
+        )
+    }
+
+    /// Whether the access stage said no to this caller, as opposed to failing: `403`, or `401` for
+    /// a caller with no user (spec p2/25 → Guest answers).
+    pub fn is_denial(&self) -> bool {
+        matches!(self.code(), "FORBIDDEN" | "UNAUTHORIZED")
     }
 
     /// `403 FORBIDDEN` with the permission hook's text.

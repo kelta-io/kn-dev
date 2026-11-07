@@ -24,6 +24,19 @@ pub struct PolicyDocument {
     schema: String,
     policies: String,
     entities: Value,
+    /// Present only on a tenant open to guests, so a tenant with no guests sends the document an
+    /// edge of the previous contract accepts (spec p2/25 § 7: optional, the edge deploys first).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guest: Option<GuestEntry>,
+}
+
+/// `guest` of the document: the grant fact only, a pure function of the compiler input. The budgets
+/// are the edge's, per request (spec p2/25 → Budget).
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GuestEntry {
+    enabled: bool,
+    profile_id: uuid::Uuid,
 }
 
 fn refused(error: impl std::fmt::Display) -> Refused {
@@ -141,6 +154,20 @@ impl PolicyDocument {
             schema: kn_routes::policies::SCHEMA_TEXT.to_owned(),
             policies: policies.to_string(),
             entities,
+            guest: input
+                .guest_profile
+                .filter(|id| {
+                    input.profiles.get(id).is_some_and(|profile| {
+                        input.collections.iter().any(|collection| {
+                            crate::compiler::guest_grants(profile, collection, crate::access::Action::Read)
+                                || crate::compiler::guest_grants(profile, collection, crate::access::Action::Create)
+                        })
+                    })
+                })
+                .map(|profile_id| GuestEntry {
+                    enabled: true,
+                    profile_id,
+                }),
         })
     }
 }
@@ -192,9 +219,13 @@ mod tests {
                         read_permission: None,
                         write_permission: None,
                     },
+                    owner: None,
+                    config: false,
+                    closed: false,
                 }],
                 fields: BTreeMap::new(),
                 field_rows: Vec::new(),
+                guest_profile: None,
             },
             profile,
         )

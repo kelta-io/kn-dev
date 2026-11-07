@@ -699,7 +699,8 @@ async fn rolled_back_write_sends_nothing(pool: PgPoolOptions, connect: PgConnect
     };
     let collections = UserCollections::new(h.db.clone(), Arc::new(Scopes(TenantRegistry::new(h.db.clone()))));
     collections.load().await.unwrap();
-    let engine = Engine::new(h.pipeline.clone(), collections);
+    let engine = Engine::new(h.pipeline.clone(), collections)
+        .with_cascade_authority(Arc::new(core_query::cascade::OpenCascadeAuthority));
     let mut tx = h.db.begin_tenant(&scope).await.unwrap();
     let gadgets = engine
         .resolve(&mut tx, "gadgets", core_query::Fresh::Registry)
@@ -789,6 +790,101 @@ async fn subscribe_decision_equals_list_decision(pool: PgPoolOptions, connect: P
     for status in [StatusCode::OK, StatusCode::FORBIDDEN, StatusCode::NOT_FOUND] {
         assert!(outcomes.contains(&status), "the corpus covers {status}");
     }
+}
+
+// --- Owner scope (spec p2/25 R28, C13) ---
+
+/// R28, C13: a scoped subscriber hears a row entering and leaving its scope and nothing of a
+/// foreign one, and a scope turned on under a live socket narrows that socket.
+#[sqlx::test(migrations = false)]
+async fn owner_scope_on_images(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut admin = h.tdb.admin().await;
+    let collection: Uuid = sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'gadgets'")
+        .bind(h.a.id.as_uuid())
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let body = json!({"data": {"type": "fields", "attributes": {
+        "name": "assignee", "fieldType": "LOOKUP", "referenceTarget": "users"}, "relationships": {
+        "collectionId": {"data": {"type": "collections", "id": collection}}}}});
+    let path = format!("/{}/api/fields", h.a.slug);
+    let (status, body) = h
+        .call(&h.running, Method::POST, &path, &h.a, h.a.admin, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let reader = h.reader_user(&h.a, "scoped@acme.example.test").await;
+    let gadgets = format!("/{}/api/gadgets", h.a.slug);
+    let assigned = |name: &str, assignee: Uuid, id: Option<&str>| {
+        let mut body = json!({"data": {"type": "gadgets", "attributes": {"name": name}, "relationships": {
+            "assignee": {"data": {"type": "users", "id": assignee}}}}});
+        if let Some(id) = id {
+            body["data"]["id"] = json!(id);
+        }
+        body
+    };
+    let add = async |name: &str, assignee: Uuid| {
+        let body = assigned(name, assignee, None);
+        let (status, body) = h
+            .call(&h.running, Method::POST, &gadgets, &h.a, h.a.admin, Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"]["id"].as_str().unwrap().to_owned()
+    };
+    let reassign = async |id: &str, assignee: Uuid| {
+        let body = assigned("moved", assignee, Some(id));
+        let path = format!("{gadgets}/{id}");
+        let (status, body) = h
+            .call(&h.running, Method::PATCH, &path, &h.a, h.a.admin, Some(body))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    };
+
+    let mut ws = h.socket(&h.running, &h.a, reader).await;
+    subscribed(&mut ws, "gadgets").await;
+    let before = add("open", h.a.admin).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), before));
+
+    // The scope turned on under the live socket.
+    let body = json!({"data": {"type": "collections", "id": collection, "attributes": {
+        "ownerField": "assignee", "ownerScope": "ALL", "ownerScopeReads": true}}});
+    let path = format!("/{}/api/collections/{collection}", h.a.slug);
+    let (status, body) = h
+        .call(&h.running, Method::PATCH, &path, &h.a, h.a.admin, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let list = async || {
+        let (status, body) = h.call(&h.running, Method::GET, &gadgets, &h.a, reader, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"].as_array().unwrap().len()
+    };
+    for _ in 0..100 {
+        if list().await == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(list().await, 0, "the scope reached the reader");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    while next_within(&mut ws, Duration::from_millis(200)).await.is_some() {}
+
+    // Foreign: nothing, not even the id.
+    let foreign = add("foreign", h.a.admin).await;
+    quiet(&mut ws).await;
+    // Enter: an update whose new image is in scope.
+    reassign(&foreign, reader).await;
+    assert_eq!(change(&mut ws).await, ("UPDATED".to_owned(), foreign.clone()));
+    // Leave: an update whose old image was in scope.
+    reassign(&foreign, h.a.admin).await;
+    assert_eq!(change(&mut ws).await, ("UPDATED".to_owned(), foreign.clone()));
+    // Out of scope again: its delete sends nothing.
+    h.delete(&h.a, &foreign).await;
+    quiet(&mut ws).await;
+    // Its own row's delete does.
+    let own = add("own", reader).await;
+    assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), own.clone()));
+    h.delete(&h.a, &own).await;
+    assert_eq!(change(&mut ws).await, ("DELETED".to_owned(), own));
 }
 
 // --- Closes (C9, R11) ---
@@ -1143,7 +1239,8 @@ impl Narrowed {
         let routable_tenants = tenants.clone();
         let realtime = Realtime::new(Parts {
             gate,
-            engine: Engine::new(h.pipeline.clone(), collections),
+            engine: Engine::new(h.pipeline.clone(), collections)
+                .with_cascade_authority(Arc::new(core_query::cascade::OpenCascadeAuthority)),
             db: h.db.clone(),
             settings: settings.clone(),
             routable: Arc::new(move |tenant| routable_tenants.get(tenant).is_some_and(|t| t.is_routable())),

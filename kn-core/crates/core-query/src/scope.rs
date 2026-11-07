@@ -32,6 +32,12 @@ pub struct ReadScope {
     governance: bool,
 }
 
+/// Whether locked row `stored` is inside a write's `conditions` (spec p2/25 → Writes). Undecidable
+/// is outside: a caller never writes a row the scope cannot place.
+pub fn in_scope(stored: &crate::eval::Image, conditions: &[Condition]) -> bool {
+    conditions.is_empty() || crate::eval::matches(conditions, stored) == Some(true)
+}
+
 impl ReadScope {
     /// **The access stage's constructor** (core-authz `read_scope`; nowhere else): `rows` the
     /// conditions narrowing hooks answered (`None`: every row), `fields` the intersection of

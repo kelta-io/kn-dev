@@ -539,7 +539,7 @@ async fn event(
 fn actor_user(actor: &Actor) -> Option<Uuid> {
     match actor {
         Actor::User { user_id, .. } | Actor::PlatformAdmin { user_id, .. } => Some(*user_id),
-        Actor::Platform(_) => None,
+        Actor::Guest { .. } | Actor::Platform(_) => None,
     }
 }
 
@@ -559,6 +559,7 @@ pub fn security(actor: &Actor, action: &str, tenant: Uuid, user: Option<Uuid>) {
             user_id,
             home_tenant_id,
         } => (Some(home_tenant_id.as_uuid()), Some(*user_id)),
+        Actor::Guest { tenant_id } => (Some(tenant_id.as_uuid()), None),
         Actor::Platform(_) => (None, None),
     };
     tracing::info!(

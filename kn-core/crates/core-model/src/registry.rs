@@ -39,6 +39,9 @@ pub const RESERVED_FIELD_NAMES: [&str; 10] = [
     "updatedBy",
 ];
 
+/// The one audit field that can hold an owner (spec p2/25 R11).
+pub const OWNER_AUDIT_FIELD: &str = "createdBy";
+
 /// A compiled field pattern. It must match the whole value, as Java's `matches()` does. The
 /// backtrack limit is live: a check under a changed limit recompiles once, then reuses it.
 #[derive(Clone, Debug)]
@@ -1130,10 +1133,23 @@ fn resolve(
         report(format!("immutableFields names {f}, which is not a field"));
     }
     if let Some(owner) = &spec.owner {
+        if spec.kind == Kind::Config {
+            report("owner is not allowed on a config collection".to_owned());
+        }
         match collection.field(&owner.field) {
             None => report(format!("owner.field names {}, which is not a field", owner.field)),
             Some(f) if f.relationship() != Some(Relationship::Lookup) || f.target() != Some(USERS) => {
                 report(format!("owner.field {} must be a LOOKUP to users", owner.field));
+            }
+            // `updatedBy` changes on every write (spec p2/25 R11).
+            Some(f) if f.audit && f.name() != OWNER_AUDIT_FIELD => {
+                report(format!(
+                    "owner.field {} must be createdBy or not an audit field",
+                    owner.field
+                ));
+            }
+            Some(f) if f.spec.server_only || f.config().many => {
+                report(format!("owner.field {} could never match a caller", owner.field));
             }
             Some(_) => {}
         }

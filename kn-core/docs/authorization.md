@@ -249,3 +249,45 @@ column follows its parent, and a computed field is hidden with any field of its 
   permission cannot gate a collection.
 - **System-maintained fields.** Every supplied value is `400 systemMaintained`, null and equal
   values included, from every writer but a `PlatformWriter` that holds the field.
+
+## Owner scope and the guest principal (spec p2/25)
+
+Three collection attributes narrow what a caller holding a grant may touch: `ownerField`,
+`ownerScope` (`ALL`, `PORTAL`) and `ownerScopeReads`. They compile into the tenant's bundle
+beside object and field grants, so a write of them alone moves the revision and the outbox.
+`core-metadata::owner_rules` is their validator: the owner field is `createdBy` or a `LOOKUP` to
+`users`, and it can be neither deactivated nor deleted while it is named
+(`INVALID_OWNER_FIELD`, `INVALID_OWNER_SCOPE`).
+
+- **The decision.** `compiler::decide` takes the `Subject` (user type, held permissions, guest)
+  and the `OwnerRule` and answers a row condition or all rows, per action. `ALL` scopes every
+  caller; `PORTAL` scopes only `PORTAL` callers and guests, and `VIEW_ALL_DATA` or
+  `MODIFY_ALL_DATA` do not lift it for them. For anyone else each permission lifts its own action.
+  The user type comes from the principal row; a value outside the closed set refuses the principal.
+- **Reads** carry the condition in `ReadScope`, so counts, includes, aggregates and realtime images
+  see only the scoped rows. A row with no owner is outside every scope.
+- **Writes.** The pipeline's owner stage stamps a `LOOKUP` owner on create (`OWNER_MISMATCH` for
+  another value) and refuses a scoped caller's change (`OWNER_IMMUTABLE`). `core_query::scope::in_scope`
+  runs before `If-Match`, so a foreign row answers the `404` of a missing row on get, update and
+  delete. A write outside the caller's read scope is a receipt: type and id, no `ETag`.
+- **Cascades.** `BundleCascadeAuthority` judges every row of a delete's cascade set. One row
+  outside the caller's delete scope, or a child collection without a delete grant, refuses the
+  whole delete with the `403` that names only the root. A foreign parent answers as a missing one.
+
+**Guests** are the built-in `Guest` profile, held by no person. A tenant has guests only while
+`Guest` holds a grant: `guest_enabled` follows the compiled bundle, and `PolicyDocument.guest`
+carries that to the edge, which forwards a `tid`-only assertion on `guest` routes. Today only the
+routes the package marks `guest` qualify: `core.api` stays `required` until spec p2/18's ledger
+carries the budgets (C23), so no production route admits a guest yet.
+
+- **Preflight.** `guest_preflight` decides from the installed bundle, before any transaction:
+  `Admit`, `Refuse` (`401`, the edge's `Missing Authorization header`, for any refusal, so a probe
+  learns nothing), or `Closed`. A head above the installed bundle is `503` at once, with no wait.
+  A guest refusal never takes the security lock.
+- **Grants.** `GuestRules` limits `Guest` to read and create on non-system collections, and refuses
+  it as a user's profile. `Portal User` and `Guest` are built-in names (`BUILT_IN_PROFILE_NAME_TAKEN`).
+- **Names.** A guest's hidden and absent names are one set: reads answer `grammar::guest_names`'
+  single pass, one `INVALID_QUERY` per parameter, sorted; writes answer `field_gate::guest_names`'
+  one sorted `unknownAttribute` list. A required field `Guest` cannot write closes the create with
+  a `400` and no pointer. Audit columns and owner fields are hidden from guests (C25).
+- **Concurrency.** Guest requests count against `GUEST_KEY`, a separate limit from the tenant's.

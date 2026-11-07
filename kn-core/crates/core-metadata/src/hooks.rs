@@ -93,6 +93,8 @@ pub struct HookContext<'a> {
     /// Request-local verified user evidence. A user hook checks its identity against actor;
     /// missing/mismatched evidence is never a reason to elevate or bypass metadata guards.
     pub user_authorization: Option<&'a dyn UserAuthorization>,
+    /// The caller's admissions; `None` for every other writer.
+    pub admissions: Option<&'a crate::Admissions>,
     /// The request id, the events' `correlationId`.
     pub correlation_id: Option<&'a str>,
     /// The request's client, for an effect hook's audit event.

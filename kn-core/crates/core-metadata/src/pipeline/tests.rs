@@ -850,8 +850,8 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
         fn tenant(&self) -> kn_db::TenantId {
             self.tenant
         }
-        fn user(&self) -> Uuid {
-            self.user
+        fn user(&self) -> crate::AuthSubject {
+            crate::AuthSubject::User(self.user)
         }
         fn platform_admin(&self) -> bool {
             self.admin
@@ -893,14 +893,17 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
         let context = pipeline.context(pipeline.registry().get("tools").unwrap(), &request);
         let evidence = context.user_authorization.unwrap();
         assert_eq!(evidence.tenant(), tenant);
-        assert_eq!(evidence.user(), user);
+        assert_eq!(evidence.user(), crate::AuthSubject::User(user));
         assert_eq!(evidence.platform_admin(), admin);
         assert!(
             context.actor.is_api_caller(),
             "verified evidence never promotes the actor"
         );
         tokio::task::yield_now().await;
-        assert_eq!(context.user_authorization.unwrap().user(), user);
+        assert_eq!(
+            context.user_authorization.unwrap().user(),
+            crate::AuthSubject::User(user)
+        );
     };
     tokio::join!(
         check(first_pipeline, first, true),

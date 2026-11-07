@@ -43,7 +43,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::actor::{Actor, PlatformWriter, UserAuthorization};
-use crate::admission::{self, Admissions, Write};
+use crate::admission::{self, Admissions, CreateScope, Write};
 use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks};
@@ -52,6 +52,11 @@ use crate::personal;
 use crate::quota::{self, QuotaRules};
 use crate::store::{self, Record, Tx};
 use crate::validate::{self, Lookups, Mode};
+
+/// A scoped creator supplied another owner (spec p2/25 R8).
+pub const OWNER_MISMATCH: &str = "OWNER_MISMATCH";
+/// A scoped caller changed or cleared a `LOOKUP` owner (spec p2/25 R9).
+pub const OWNER_IMMUTABLE: &str = "OWNER_IMMUTABLE";
 
 /// The code of an attribute the collection does not have (spec p2/08 C16).
 pub const UNKNOWN_ATTRIBUTE: &str = "unknownAttribute";
@@ -446,6 +451,11 @@ impl Pipeline {
         &self.emitter
     }
 
+    /// The request's verified evidence, on a request-local clone.
+    pub fn user_evidence(&self) -> Option<&dyn UserAuthorization> {
+        self.user_authorization.as_deref()
+    }
+
     fn context<'a>(&'a self, collection: &'a Collection, request: &Request<'a>) -> HookContext<'a> {
         HookContext {
             collection,
@@ -456,6 +466,7 @@ impl Pipeline {
             registry: &self.registry,
             emitter: &self.emitter,
             pipeline: self,
+            admissions: request.admissions,
         }
     }
 
@@ -508,6 +519,77 @@ impl Pipeline {
         if closed { Err(refused()) } else { Ok(()) }
     }
 
+    /// Stage 5b (spec p2/25 → Create): a `LOOKUP` owner. A scoped creator owns what they create:
+    /// an omitted value is stamped, before validation so a required owner is satisfied, and a
+    /// different one refused. A caller with narrowed `edit` cannot change or clear it. A `createdBy`
+    /// owner has nothing to do here: stage 9 stamps it and `screen` drops a supplied value. Trusted
+    /// actors skip the stage.
+    fn owner_stage(
+        request: &Request<'_>,
+        collection: &Collection,
+        stored: Option<&Record>,
+        body: &mut Record,
+    ) -> Result<(), WriteError> {
+        let lookup = |name: &str| collection.field(name).is_some_and(|field| !field.audit);
+        let Some(owner) = collection.spec.owner.as_ref().filter(|owner| lookup(&owner.field)) else {
+            return Ok(());
+        };
+        let same = |value: &Value, user: Uuid| {
+            value
+                .as_str()
+                .and_then(|text| Uuid::try_parse(text).ok())
+                .is_some_and(|id| id == user)
+        };
+        let mismatch = || {
+            WriteError::Validation(vec![FieldError::new(
+                &owner.field,
+                OWNER_MISMATCH,
+                "The owner of a new record must be its creator",
+            )])
+        };
+        let (user, entry) = match request.actor {
+            Actor::User { user_id, .. } => {
+                let entry = request.admissions.and_then(|a| a.entry(collection.name()));
+                (*user_id, entry)
+            }
+            // The name pass answers first, since a `LOOKUP` to `users` is hidden from a guest.
+            Actor::Guest { .. } if body.get(&owner.field).is_some_and(|value| !value.is_null()) => {
+                return Err(mismatch());
+            }
+            Actor::Guest { .. } | Actor::PlatformAdmin { .. } | Actor::Platform(_) => return Ok(()),
+        };
+        let entry = entry.ok_or_else(|| {
+            let action = if stored.is_some() { "edit" } else { "create" };
+            WriteError::Forbidden(admission::forbidden_detail(action, collection.name()))
+        })?;
+        match stored {
+            None if entry.owner().create == CreateScope::Owned => match body.get(&owner.field) {
+                None | Some(Value::Null) => {
+                    body.insert(owner.field.clone(), Value::String(user.to_string()));
+                }
+                Some(value) if same(value, user) => {}
+                Some(_) => return Err(mismatch()),
+            },
+            Some(stored) if entry.owner().edit_narrowed && !entry.clears(&owner.field) => {
+                if let Some(sent) = body.get(&owner.field)
+                    && !stored
+                        .get(&owner.field)
+                        .and_then(Value::as_str)
+                        .and_then(|text| Uuid::try_parse(text).ok())
+                        .is_some_and(|id| same(sent, id))
+                {
+                    return Err(WriteError::Validation(vec![FieldError::new(
+                        &owner.field,
+                        OWNER_IMMUTABLE,
+                        "A caller scoped to their own records cannot change the owner",
+                    )]));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     /// The backstop of the stored-value closure (spec p2/24 §1): a field error at a field the
     /// caller may not write, which would answer from that field, is the uniform `403`.
     fn redacted(&self, request: &Request<'_>, collection: &Collection, write: Write, error: WriteError) -> WriteError {
@@ -525,7 +607,7 @@ impl Pipeline {
         };
         let restricted = errors
             .iter()
-            .any(|e| e.field.as_deref().is_some_and(|field| entry.restricts(field)));
+            .any(|e| e.field.as_deref().is_some_and(|field| entry.hides_errors_at(field)));
         if !restricted {
             return error;
         }
@@ -800,6 +882,8 @@ impl Pipeline {
             .await?;
         personal::refuse_named_owner(collection, &body)?;
         let mut body = self.screen(tx, request, collection, body, None)?;
+        // 5b.
+        Self::owner_stage(request, collection, None, &mut body)?;
         // 6.
         self.coerce_and_normalize(request, collection, None, &mut body)
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
@@ -926,6 +1010,8 @@ impl Pipeline {
             .await?;
         personal::refuse_named_owner(collection, &body)?;
         let mut body = self.screen(tx, request, collection, body, Some(&before))?;
+        // 5b.
+        Self::owner_stage(request, collection, Some(&before), &mut body)?;
         // 6.
         self.coerce_and_normalize(request, collection, Some(&before), &mut body)
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;

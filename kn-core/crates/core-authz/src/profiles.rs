@@ -39,6 +39,8 @@ pub const FIELD_GRANTS_OPEN: &str = "field-grants-open";
 
 /// The hook name of the built-in guard.
 pub const BUILT_IN: &str = "built-in-profiles";
+/// The hook name of the rules of the built-in `Guest` profile (spec p2/25 C10, C12, C15).
+pub const GUEST_RULES: &str = "guest-rules";
 /// The hook name of the system grant validator.
 pub const GRANTABLE: &str = "grantable-permission";
 /// The hook name of the delete steps that remove a target's grants.
@@ -86,6 +88,8 @@ pub fn bind(builder: HooksBuilder) -> HooksBuilder {
         .validator(SYSTEM_GRANTS, GRANTABLE, Arc::new(Grantable))
         .validator(SYSTEM_GRANTS, UNIQUE_NATURAL_KEY, unique.clone())
         .validator(OBJECT_GRANTS, UNIQUE_NATURAL_KEY, unique.clone())
+        .validator(OBJECT_GRANTS, GUEST_RULES, Arc::new(GuestRules))
+        .validator(USERS, GUEST_RULES, Arc::new(GuestRules))
         .validator(FIELD_GRANTS, UNIQUE_NATURAL_KEY, unique)
         .validator(FIELD_GRANTS, FIELD_GRANTS_OPEN, Arc::new(FieldGrantsOpen))
         .delete_guard(COLLECTIONS, GRANTS_FOLLOW, follow.clone())
@@ -321,6 +325,74 @@ impl ValidatorHook for FieldGrantsOpen {
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         // A definition's flag, not a stored field value of a record.
         Vec::new()
+    }
+}
+
+/// Whether profile `$2` is the tenant's built-in `Guest`.
+const IS_GUEST: &str =
+    "SELECT EXISTS (SELECT 1 FROM profile WHERE tenant_id = $1 AND id = $2 AND name = 'Guest' AND is_system IS TRUE)";
+/// Whether collection `$2` is a system collection.
+const IS_SYSTEM_COLLECTION: &str =
+    "SELECT coalesce(system_collection, false) FROM collection WHERE tenant_id = $1 AND id = $2";
+
+/// `Guest` is not a profile a person holds, and its object grants are `canRead` and `canCreate` on
+/// data collections (spec p2/25 C10, C12, C15). The compiler ignores a row that skipped this.
+#[derive(Debug)]
+pub struct GuestRules;
+
+impl ValidatorHook for GuestRules {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let Some(profile) = id_of(after, "profileId") else {
+                return Ok(Vec::new());
+            };
+            let tenant = tenant_of(tx)?;
+            let query = sqlx::query_scalar::<_, bool>(IS_GUEST).bind(tenant).bind(profile);
+            if !on_conn!(tx, |conn| query.fetch_one(conn).await).map_err(WriteError::Database)? {
+                return Ok(Vec::new());
+            }
+            if context.collection.name() == USERS {
+                let message = "Guest is not a profile a person can hold".to_owned();
+                return Ok(vec![FieldError::new("profileId", VALIDATION_FAILED, message)]);
+            }
+            let mut errors = Vec::new();
+            if let Some(collection) = id_of(after, "collectionId") {
+                let query = sqlx::query_scalar::<_, bool>(IS_SYSTEM_COLLECTION)
+                    .bind(tenant)
+                    .bind(collection);
+                let system = on_conn!(tx, |conn| query.fetch_optional(conn).await).map_err(WriteError::Database)?;
+                if system == Some(true) {
+                    let message = "Guest cannot be granted a system collection".to_owned();
+                    errors.push(FieldError::new("collectionId", VALIDATION_FAILED, message));
+                }
+            }
+            for field in ["canEdit", "canDelete"] {
+                if after.get(field).and_then(Value::as_bool) == Some(true) {
+                    let message = format!("Guest cannot hold {field}");
+                    errors.push(FieldError::new(field, VALIDATION_FAILED, message));
+                }
+            }
+            Ok(errors)
+        }
+        .boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        let mut reads = StoredRead::each(&Trigger::Field("profileId".into()), PROFILES, &["isSystem", "name"]);
+        if collection.name() != USERS {
+            reads.extend(StoredRead::each(
+                &Trigger::Field("collectionId".into()),
+                COLLECTIONS,
+                &["systemCollection"],
+            ));
+        }
+        reads
     }
 }
 

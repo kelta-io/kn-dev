@@ -38,6 +38,12 @@ impl QueryError {
         }
     }
 
+    /// The `400` of a parameter naming anything a guest may not read: one detail, whatever the
+    /// name's reason, so an anonymous caller cannot learn field names (spec p2/25 → Guest answers).
+    pub fn guest_name(parameter: &str) -> Self {
+        Self::new(parameter, "The parameter names something that cannot be used here")
+    }
+
     /// The same error, naming `field`.
     #[must_use]
     pub fn at(mut self, field: &str) -> Self {

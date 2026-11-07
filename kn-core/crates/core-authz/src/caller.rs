@@ -126,7 +126,7 @@ impl Authenticator {
     pub async fn signed_in(&self, head: &RequestHead) -> Result<Caller, Refusal> {
         let request_head = head;
         let (tenant, assertion) = self.tenant(head)?;
-        let user = assertion.subject.ok_or(Refusal::Unauthorized)?;
+        let user = assertion.subject.ok_or(Refusal::NoCredential)?;
         if let (Some(authorization), Some(settings)) = (&self.authorization, &self.settings) {
             let wait = settings
                 .platform()

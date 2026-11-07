@@ -1447,6 +1447,61 @@
       }
     },
     {
+      "key": "quota.guest-api-calls-per-day",
+      "label": "Guest API calls per day",
+      "description": "Anonymous API calls per UTC day, counted by the edge apart from quota.api-calls-per-day. Empty (null) keeps guests out: it is never no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "quota.guest-records-per-day",
+      "label": "Guest records per day",
+      "description": "Anonymous create attempts per UTC day, counted by the edge; a failed attempt spends it. Empty (null) keeps guests out: it is never no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "quota.guest-max-concurrent",
+      "label": "Guest requests in flight",
+      "description": "How many anonymous requests of one tenant one process serves at once, counted in the edge and again in core.",
+      "category": "quota",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 4,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
       "key": "tenancy.request-concurrency",
       "label": "Requests in flight per tenant",
       "description": "How many API requests of one tenant one core process serves at once; one more answers 503 TENANT_CONCURRENCY_LIMIT with Retry-After: 1.",

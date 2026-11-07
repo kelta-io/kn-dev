@@ -223,7 +223,11 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
         .with_authorization(authorization.clone())
         .with_settings(settings.clone());
-    let engine = Engine::new(pipeline.clone(), collections.clone()).with_metadata_source(authorization.clone());
+    let engine = Engine::new(pipeline.clone(), collections.clone())
+        .with_metadata_source(authorization.clone())
+        .with_cascade_authority(Arc::new(core_authz::records::BundleCascadeAuthority(
+            authorization.clone(),
+        )));
     let realtime = realtime::service(
         RecordGate::new(auth.clone(), db.clone())
             .with_authorization(authorization.clone(), settings.clone())

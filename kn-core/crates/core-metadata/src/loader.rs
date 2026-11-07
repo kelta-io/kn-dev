@@ -36,6 +36,9 @@ use crate::store::{self, Record, Tx, on_conn};
 /// The `migrate` step's name.
 pub const STEP: &str = "load-core-metadata-package";
 
+/// The built-in profile names no tenant row may hold (spec p2/25 → Built-in profiles).
+const BUILT_IN_ONLY: [&str; 2] = ["Portal User", "Guest"];
+
 /// The transaction label of a tenant install (and of every check and state write of the step).
 const INSTALL: &str = "package-install";
 
@@ -515,6 +518,23 @@ impl Loader {
             tx.ui_input_shared().await?;
         }
         tx.security_metadata_exclusive(tenant).await?;
+        // The built-in rows take these names: a tenant's own row of either name is the operator's
+        // to rename (spec p2/25 → Built-in profiles), never silently adopted as a built-in.
+        let taken: Option<String> = sqlx::query_scalar(
+            "SELECT name FROM profile WHERE tenant_id = $1 AND name = ANY($2) AND is_system IS NOT TRUE \
+             ORDER BY name LIMIT 1",
+        )
+        .bind(tenant.as_uuid())
+        .bind(BUILT_IN_ONLY.map(str::to_owned).to_vec())
+        .fetch_optional(tx.conn())
+        .await?;
+        if let Some(name) = taken {
+            return Err(WriteError::Conflict {
+                code: "BUILT_IN_PROFILE_NAME_TAKEN",
+                detail: format!("A tenant profile is named '{name}', the name of a built-in profile"),
+                meta: serde_json::Map::new(),
+            });
+        }
         sqlx::query("SELECT pg_advisory_xact_lock($1)")
             .bind(0x6b6e_5f61_646d_696e_i64)
             .execute(tx.conn())

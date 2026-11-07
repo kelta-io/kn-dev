@@ -8,10 +8,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr as _;
 
 use cedar_policy::{
-    Authorizer, Context, Decision, Entities, Entity, EntityId, EntityTypeName, EntityUid, Policy, PolicyId, PolicySet,
-    Request, RestrictedExpression, Schema, ValidationMode, Validator,
+    Authorizer, Context, Decision as CedarDecision, Entities, Entity, EntityId, EntityTypeName, EntityUid, Policy,
+    PolicyId, PolicySet, Request, RestrictedExpression, Schema, ValidationMode, Validator,
 };
 use core_identity_data::me::{MANAGE_TENANTS, Principal};
+pub use core_metadata::CreateScope;
+use core_model::OwnerScope;
 use kn_db::TenantId;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -49,6 +51,18 @@ pub struct FieldRow {
     pub active: bool,
 }
 
+/// The owner scope of a collection (spec p2/25 R1): what the `owner:` policies are generated
+/// from, and what a lowered [`Decision::Conditions`] is built from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnerRule {
+    /// The field holding the owner: `createdBy`, or a `LOOKUP` to `users`.
+    pub field: String,
+    /// Who is scoped.
+    pub scope: OwnerScope,
+    /// Whether reads are scoped too (`ownerScopeReads`).
+    pub reads: bool,
+}
+
 /// One authorization-relevant resolved collection identity and metadata.
 #[derive(Clone, Debug)]
 pub struct CollectionInput {
@@ -56,6 +70,13 @@ pub struct CollectionInput {
     pub id: Uuid,
     /// Authorization metadata, read with the grants in one repeatable tenant snapshot.
     pub access: CollectionAccess,
+    /// The owner scope; `None` when the collection is not owner-scoped.
+    pub owner: Option<OwnerRule>,
+    /// `kind: config`: a portal caller never writes one (spec p2/25 C20).
+    pub config: bool,
+    /// A stored owner configuration that cannot hold (spec p2/25 C17): every action is forbidden
+    /// on this collection alone, and the rest of the tenant keeps working.
+    pub closed: bool,
 }
 
 /// Complete pure compiler input. The loader must read all of these plus the revision in one
@@ -77,6 +98,53 @@ pub struct Input {
     pub fields: BTreeMap<Uuid, Value>,
     /// The `field` rows of the same transaction, what a field grant resolves through.
     pub field_rows: Vec<FieldRow>,
+    /// The tenant's built-in `Guest` profile (spec p2/25), a key of `profiles`.
+    pub guest_profile: Option<Uuid>,
+}
+
+/// Who a record decision is for (spec p2/25 → Caller and principal).
+#[derive(Clone, Copy, Debug)]
+pub enum Subject<'a> {
+    /// A signed-in user.
+    User(&'a Principal),
+    /// An anonymous visitor of a tenant, with the bundle's Guest profile.
+    Guest,
+}
+
+/// The row condition of a narrowed action: the owner field equals the caller. A null owner matches
+/// no caller (spec p2/25 R7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnerCondition {
+    /// The owner field's name.
+    pub field: String,
+    /// The caller.
+    pub owner: Uuid,
+}
+
+/// One record action's decision (spec p2/25 → One decision for all four actions).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Decision {
+    /// No row.
+    Deny,
+    /// Every row; a `create` says whether it must be owned.
+    All(CreateScope),
+    /// Only the rows matching the condition.
+    Conditions(OwnerCondition),
+}
+
+impl Decision {
+    /// Whether the caller may do this on at least some rows.
+    pub fn allows(&self) -> bool {
+        !matches!(self, Self::Deny)
+    }
+
+    /// The condition of a narrowed action.
+    pub fn condition(&self) -> Option<&OwnerCondition> {
+        match self {
+            Self::Conditions(condition) => Some(condition),
+            Self::Deny | Self::All(_) => None,
+        }
+    }
 }
 
 /// A compiler, entity/request construction or Cedar diagnostic failure. Callers deny and log
@@ -102,7 +170,33 @@ pub struct Compiled {
     entities: Entities,
     profiles: BTreeSet<Uuid>,
     resources: BTreeMap<Uuid, String>,
+    /// The owner rule of each owner-scoped collection.
+    owners: BTreeMap<Uuid, OwnerRule>,
+    /// The `config` collections, which a request's resource entity must repeat.
+    config: BTreeSet<Uuid>,
+    /// The profiles holding a catalog permission with `create` in `dataActions` (spec p2/25 R2).
+    create_exempt: BTreeSet<Uuid>,
+    /// The tenant's Guest profile.
+    guest: Option<Uuid>,
+    guest_grants: bool,
 }
+
+/// What a request's resource entity says of its row's owner.
+#[derive(Clone, Copy, Debug)]
+enum RowOwner {
+    /// The collection as a whole: `owner` is unknown, so an owner forbid stays a residual.
+    Unknown,
+    /// One row (the differential oracle): this owner, or none.
+    #[cfg(test)]
+    Row(Option<Uuid>),
+}
+
+/// The one identity of a tenant's Guest principal.
+const GUEST_ID: &str = "guest";
+/// The user types a principal may have (spec p2/25 R13, C8). Any other denies.
+const USER_TYPES: [&str; 3] = ["INTERNAL", "PORTAL", "SERVICE"];
+/// The type a portal member has.
+const PORTAL: &str = "PORTAL";
 
 /// The Cedar action of reading a field (spec p2/24).
 const FIELD_READ: &str = "field.read";
@@ -160,6 +254,26 @@ fn action_attribute(action: Action, admin: bool) -> &'static str {
     }
 }
 
+/// The `Profile` attribute of the collections step 3 of p2/14 alone grants (spec p2/25 C20).
+fn absent_attribute(action: Action) -> &'static str {
+    match action {
+        Action::Read => "absentRead",
+        Action::Create => "absentCreate",
+        Action::Edit => "absentEdit",
+        Action::Delete => "absentDelete",
+    }
+}
+
+/// The `Profile` attribute saying a catalog permission exempts it from an owner scope (R2, C7).
+fn exempt_attribute(action: Action) -> &'static str {
+    match action {
+        Action::Read => "ownerExemptRead",
+        Action::Create => "ownerExemptCreate",
+        Action::Edit => "ownerExemptEdit",
+        Action::Delete => "ownerExemptDelete",
+    }
+}
+
 fn entity_type(attributes: Value) -> Value {
     json!({"shape": {"type": "Record", "attributes": attributes}})
 }
@@ -182,6 +296,11 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
                 json!({"type": "Set", "element": {"type": "String"}}),
             );
         }
+        profile_attributes.insert(
+            absent_attribute(action).to_owned(),
+            json!({"type": "Set", "element": {"type": "String"}}),
+        );
+        profile_attributes.insert(exempt_attribute(action).to_owned(), json!({"type": "Boolean"}));
     }
     for name in ["hiddenFields", "readOnlyFields"] {
         profile_attributes.insert(name.to_owned(), json!({"type": "Set", "element": {"type": "String"}}));
@@ -195,13 +314,26 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
         "tenant": {"type": "Entity", "name": "Tenant"},
         "profile": {"type": "Entity", "name": "Profile"},
         "platformAdmin": {"type": "Boolean"},
+        "callerType": {"type": "String"},
     }));
     user["memberOfTypes"] = json!(["Group"]);
     types.insert("User".into(), user);
+    types.insert(
+        "Guest".into(),
+        entity_type(json!({
+            "tenant": {"type": "Entity", "name": "Tenant"},
+            "profile": {"type": "Entity", "name": "Profile"},
+        })),
+    );
     for name in &resources {
         types.insert(
             name.clone(),
-            entity_type(json!({"tenant": {"type": "Entity", "name": "Tenant"}, "id": {"type": "String"}})),
+            entity_type(json!({
+                "tenant": {"type": "Entity", "name": "Tenant"},
+                "id": {"type": "String"},
+                "owner": {"type": "Entity", "name": "User", "required": false},
+                "config": {"type": "Boolean"},
+            })),
         );
     }
     let mut actions: serde_json::Map<String, Value> = Action::ALL
@@ -209,7 +341,7 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
         .map(|action| {
             (
                 action.word().to_owned(),
-                json!({"appliesTo": {"principalTypes": ["User"],
+                json!({"appliesTo": {"principalTypes": ["User", "Guest"],
             "resourceTypes": resources, "context": {"type": "Record", "attributes": {}}}}),
             )
         })
@@ -217,7 +349,7 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
     for action in [FIELD_READ, FIELD_WRITE] {
         actions.insert(
             action.to_owned(),
-            json!({"appliesTo": {"principalTypes": ["User"],
+            json!({"appliesTo": {"principalTypes": ["User", "Guest"],
             "resourceTypes": ["Field"], "context": {"type": "Record", "attributes": {}}}}),
         );
     }
@@ -264,6 +396,43 @@ pub(crate) fn grants_action(
     }
 }
 
+/// Whether only step 3 of p2/14, an absent permission list, grants `action`: the part a `PORTAL`
+/// caller does not get (spec p2/25 C20). A positive object grant still applies.
+fn absent_only(profile: &ProfileInput, collection: &CollectionInput, action: Action) -> bool {
+    let list = if action == Action::Read {
+        &collection.access.read_permission
+    } else {
+        &collection.access.write_permission
+    };
+    collection.access.system
+        && list.is_none()
+        && !(collection.access.read_only && action != Action::Read)
+        && !profile
+            .objects
+            .get(&collection.id)
+            .is_some_and(|grant| grant.allows(action))
+}
+
+/// The Guest decision (spec p2/25 → Built-in profiles), steps 1 to 4: a read-only collection forbids
+/// writes, a system collection denies, a positive grant allows `read` and `create` only, and
+/// nothing else allows. A grant of another kind that reached the row is ignored here (C10, C15).
+pub(crate) fn guest_grants(profile: &ProfileInput, collection: &CollectionInput, action: Action) -> bool {
+    !collection.access.system
+        && matches!(action, Action::Read | Action::Create)
+        && !(collection.access.read_only && action != Action::Read)
+        && profile
+            .objects
+            .get(&collection.id)
+            .is_some_and(|grant| grant.allows(action))
+}
+
+/// Whether `profile` holds a catalog permission with `action` in its `dataActions` (spec p2/25 C7).
+fn owner_exempt(profile: &ProfileInput, catalog: &[CatalogEntry], action: Action) -> bool {
+    catalog
+        .iter()
+        .any(|entry| profile.permissions.contains(&entry.name) && entry.data_actions.contains(&action))
+}
+
 fn fingerprint(
     input: &Input,
     collections: &[&CollectionInput],
@@ -279,7 +448,9 @@ fn fingerprint(
         .map(|c| {
             json!({"id": c.id, "name": c.access.name,
         "system": c.access.system, "readOnly": c.access.read_only,
-        "readPermission": c.access.read_permission, "writePermission": c.access.write_permission})
+        "readPermission": c.access.read_permission, "writePermission": c.access.write_permission,
+        "config": c.config, "closed": c.closed,
+        "owner": c.owner.as_ref().map(|o| json!({"field": o.field, "scope": format!("{:?}", o.scope), "reads": o.reads}))})
         })
         .collect();
     let catalog: Vec<Value> = catalog
@@ -290,7 +461,7 @@ fn fingerprint(
         })
         .collect();
     let bytes = serde_json::to_vec(&json!({"tenant": input.tenant.as_uuid(), "profiles": profiles,
-        "catalog": catalog, "collections": collections, "fields": input.fields}))
+        "catalog": catalog, "collections": collections, "fields": input.fields, "guestProfile": input.guest_profile}))
     .map_err(refuse)?;
     Ok(InputHash(Sha256::digest(bytes).into()))
 }
@@ -325,6 +496,135 @@ fn field_policies(policies: &mut PolicySet, input: &Input) -> Result<(), Refused
             json!({
                 "effect": effect, "principal": {"op": "All"}, "action": actions,
                 "resource": field_is, "conditions": [{"kind": "when", "body": condition}],
+            }),
+        )
+        .map_err(refuse)?;
+        policies.add(policy).map_err(refuse)?;
+    }
+    Ok(())
+}
+
+/// The `when` of an owner forbid (spec p2/25 → Owner template): `PORTAL` callers always, and under
+/// `ALL` any other caller without the action's exemption (R2, R16).
+fn owner_scoped(scope: OwnerScope, action: Action) -> Value {
+    let principal = json!({"Var": "principal"});
+    let portal = eq(attr(principal.clone(), "callerType"), json!({"Value": PORTAL}));
+    match scope {
+        OwnerScope::Portal => portal,
+        OwnerScope::All => {
+            let exempt = attr(attr(principal, "profile"), exempt_attribute(action));
+            json!({"||": {"left": portal, "right": {"!": {"arg": exempt}}}})
+        }
+    }
+}
+
+/// The owner forbids of one collection, its guest forbid and, for an invalid configuration, its
+/// closure. Each is added by [`PolicyId`], the id a residual is matched against.
+fn owner_policies(policies: &mut PolicySet, collection: &CollectionInput, kind: &str) -> Result<(), Refused> {
+    let resource = json!({"op": "is", "entity_type": kind});
+    let action_is = |action: Action| json!({"op": "==", "entity": entity_ref("Action", action.word())});
+    let mut add = |id: String, policy: Value| -> Result<(), Refused> {
+        let policy = Policy::from_json(Some(PolicyId::new(id)), policy).map_err(refuse)?;
+        policies.add(policy).map_err(refuse)
+    };
+    if collection.closed {
+        let actions: Vec<Value> = Action::ALL
+            .into_iter()
+            .map(|action| entity_ref("Action", action.word()))
+            .collect();
+        return add(
+            format!("closed:{}", collection.id),
+            json!({
+                "effect": "forbid", "principal": {"op": "All"},
+                "action": {"op": "in", "entities": actions},
+                "resource": resource, "conditions": [],
+            }),
+        );
+    }
+    let Some(owner) = &collection.owner else {
+        return Ok(());
+    };
+    let principal = json!({"Var": "principal"});
+    let target = json!({"Var": "resource"});
+    let mine = and(
+        json!({"has": {"left": target.clone(), "attr": "owner"}}),
+        eq(attr(target, "owner"), principal),
+    );
+    for action in [Action::Read, Action::Edit, Action::Delete] {
+        if action == Action::Read && !owner.reads {
+            continue;
+        }
+        add(
+            owner_policy(collection.id, action),
+            json!({
+                "effect": "forbid", "principal": {"op": "is", "entity_type": "User"},
+                "action": action_is(action), "resource": resource,
+                "conditions": [
+                    {"kind": "when", "body": owner_scoped(owner.scope, action)},
+                    {"kind": "unless", "body": mine},
+                ],
+            }),
+        )?;
+    }
+    if owner.reads {
+        add(
+            format!("guest:{}:read", collection.id),
+            json!({
+                "effect": "forbid", "principal": {"op": "is", "entity_type": "Guest"},
+                "action": action_is(Action::Read), "resource": resource, "conditions": [],
+            }),
+        )?;
+    }
+    Ok(())
+}
+
+/// The id of a collection's owner forbid for `action`.
+fn owner_policy(collection: Uuid, action: Action) -> String {
+    format!("owner:{collection}:{}", action.word())
+}
+
+/// The permits `guest-read` and `guest-create`, and one forbid per write action for `PORTAL`
+/// callers on `kind: config` (spec p2/25 C20).
+fn caller_policies(policies: &mut PolicySet, input: &Input) -> Result<(), Refused> {
+    let principal = json!({"Var": "principal"});
+    let resource = json!({"Var": "resource"});
+    let profile = attr(principal.clone(), "profile");
+    let tenant = json!({"Value": {"__entity": entity_ref("Tenant", input.tenant)}});
+    let binding = and(
+        and(
+            eq(attr(principal.clone(), "tenant"), tenant),
+            eq(attr(profile.clone(), "tenant"), attr(principal.clone(), "tenant")),
+        ),
+        eq(attr(resource.clone(), "tenant"), attr(principal.clone(), "tenant")),
+    );
+    for action in [Action::Read, Action::Create] {
+        let granted = json!({"contains": {
+            "left": attr(profile.clone(), action_attribute(action, false)),
+            "right": attr(resource.clone(), "id"),
+        }});
+        let policy = Policy::from_json(
+            Some(PolicyId::new(format!("guest-{}", action.word()))),
+            json!({
+                "effect": "permit", "principal": {"op": "is", "entity_type": "Guest"},
+                "action": {"op": "==", "entity": entity_ref("Action", action.word())},
+                "resource": {"op": "All"},
+                "conditions": [{"kind": "when", "body": and(binding.clone(), granted)}],
+            }),
+        )
+        .map_err(refuse)?;
+        policies.add(policy).map_err(refuse)?;
+    }
+    for action in [Action::Create, Action::Edit, Action::Delete] {
+        let portal_config = and(
+            eq(attr(principal.clone(), "callerType"), json!({"Value": PORTAL})),
+            attr(resource.clone(), "config"),
+        );
+        let policy = Policy::from_json(
+            Some(PolicyId::new(format!("portal-no-config-{}", action.word()))),
+            json!({
+                "effect": "forbid", "principal": {"op": "is", "entity_type": "User"},
+                "action": {"op": "==", "entity": entity_ref("Action", action.word())},
+                "resource": {"op": "All"}, "conditions": [{"kind": "when", "body": portal_config}],
             }),
         )
         .map_err(refuse)?;
@@ -377,6 +677,7 @@ impl Compiled {
         let mut policies = PolicySet::new();
         // Four constant policies; trusted profile entities carry collection-identity sets.
         // This keeps decision cost independent of the number of profile/collection grants.
+        // Only an owner-scoped collection adds policies of its own (spec p2/25).
         for action in Action::ALL {
             let principal = json!({"Var": "principal"});
             let resource = json!({"Var": "resource"});
@@ -398,12 +699,21 @@ impl Compiled {
                     "right": attr(resource.clone(), "id"),
                 }})
             };
-            let grant = json!({"||": {"left": contains(false),
-                "right": and(attr(principal, "platformAdmin"), contains(true))}});
+            let absent = and(
+                json!({"!=": {"left": attr(principal.clone(), "callerType"), "right": {"Value": PORTAL}}}),
+                json!({"contains": {
+                    "left": attr(profile.clone(), absent_attribute(action)),
+                    "right": attr(resource.clone(), "id"),
+                }}),
+            );
+            let grant = json!({"||": {
+                "left": {"||": {"left": contains(false), "right": absent}},
+                "right": and(attr(principal, "platformAdmin"), contains(true)),
+            }});
             let policy = Policy::from_json(
                 Some(PolicyId::new(format!("record-{}", action.word()))),
                 json!({
-                    "effect": "permit", "principal": {"op": "All"},
+                    "effect": "permit", "principal": {"op": "is", "entity_type": "User"},
                     "action": {"op": "==", "entity": entity_ref("Action", action.word())},
                     "resource": {"op": "All"}, "conditions": [{"kind": "when", "body": and(binding, grant)}],
                 }),
@@ -412,6 +722,13 @@ impl Compiled {
             policies.add(policy).map_err(refuse)?;
         }
         field_policies(&mut policies, input)?;
+        caller_policies(&mut policies, input)?;
+        for collection in &collections {
+            let kind = resources
+                .get(&collection.id)
+                .ok_or_else(|| refuse("missing resource type"))?;
+            owner_policies(&mut policies, collection, kind)?;
+        }
         let validation = Validator::new(schema.clone()).validate(&policies, ValidationMode::Strict);
         if !validation.validation_passed() {
             return Err(refuse(
@@ -429,16 +746,20 @@ impl Compiled {
         };
         for (id, profile) in &input.profiles {
             let mut attributes = tenant_attr();
+            let guest = input.guest_profile == Some(*id);
             for action in Action::ALL {
                 for admin in [false, true] {
                     let identities = collections
                         .iter()
                         .filter(|collection| {
+                            if guest {
+                                return !admin && guest_grants(profile, collection, action);
+                            }
                             let normal = grants_action(profile, &input.catalog, collection, action, false);
                             if admin {
                                 !normal && grants_action(profile, &input.catalog, collection, action, true)
                             } else {
-                                normal
+                                normal && !absent_only(profile, collection, action)
                             }
                         })
                         .map(|collection| RestrictedExpression::new_string(collection.id.to_string()));
@@ -447,6 +768,22 @@ impl Compiled {
                         RestrictedExpression::new_set(identities),
                     );
                 }
+                let absent = collections
+                    .iter()
+                    .filter(|collection| {
+                        !guest
+                            && grants_action(profile, &input.catalog, collection, action, false)
+                            && absent_only(profile, collection, action)
+                    })
+                    .map(|collection| RestrictedExpression::new_string(collection.id.to_string()));
+                attributes.insert(
+                    absent_attribute(action).to_owned(),
+                    RestrictedExpression::new_set(absent),
+                );
+                attributes.insert(
+                    exempt_attribute(action).to_owned(),
+                    RestrictedExpression::new_bool(owner_exempt(profile, &input.catalog, action)),
+                );
             }
             for (name, set) in [
                 ("hiddenFields", &profile.hidden_fields),
@@ -457,10 +794,23 @@ impl Compiled {
             }
             entities.push(Entity::new(uid("Profile", id)?, attributes, Default::default()).map_err(refuse)?);
         }
+        let config: BTreeSet<Uuid> = collections.iter().filter(|c| c.config).map(|c| c.id).collect();
         for (id, kind) in &resources {
             let mut attributes = tenant_attr();
             attributes.insert("id".to_owned(), RestrictedExpression::new_string(id.to_string()));
+            attributes.insert("config".to_owned(), RestrictedExpression::new_bool(config.contains(id)));
             entities.push(Entity::new(uid(kind, id)?, attributes, Default::default()).map_err(refuse)?);
+        }
+        if let Some(profile) = input.guest_profile {
+            if !input.profiles.contains_key(&profile) {
+                return Err(refuse("the Guest profile is not a profile of this input"));
+            }
+            let mut attributes = tenant_attr();
+            attributes.insert(
+                "profile".to_owned(),
+                RestrictedExpression::new_entity_uid(uid("Profile", profile)?),
+            );
+            entities.push(Entity::new(uid("Guest", GUEST_ID)?, attributes, Default::default()).map_err(refuse)?);
         }
         for row in &input.field_rows {
             let mut attributes = tenant_attr();
@@ -476,6 +826,28 @@ impl Compiled {
             entities,
             profiles: input.profiles.keys().copied().collect(),
             resources,
+            owners: collections
+                .iter()
+                .filter(|c| !c.closed)
+                .filter_map(|c| c.owner.clone().map(|rule| (c.id, rule)))
+                .collect(),
+            config,
+            create_exempt: input
+                .profiles
+                .iter()
+                .filter(|(_, profile)| owner_exempt(profile, &input.catalog, Action::Create))
+                .map(|(id, _)| *id)
+                .collect(),
+            guest: input.guest_profile,
+            guest_grants: input
+                .guest_profile
+                .and_then(|id| input.profiles.get(&id))
+                .is_some_and(|profile| {
+                    collections.iter().any(|collection| {
+                        guest_grants(profile, collection, Action::Read)
+                            || guest_grants(profile, collection, Action::Create)
+                    })
+                }),
         })
     }
 
@@ -484,35 +856,38 @@ impl Compiled {
         self.metadata
     }
 
-    /// Constructs a fully bound request from authenticated principal facts. No caller-selected
-    /// profile, tenant or permission name is accepted; cached permission names are ignored.
-    fn request(
-        &self,
-        principal: &Principal,
-        collection: Uuid,
-        action: Action,
-    ) -> Result<Option<(Request, Entities)>, Refused> {
+    /// The tenant's Guest profile.
+    pub fn guest_profile(&self) -> Option<Uuid> {
+        self.guest
+    }
+
+    /// `guest.enabled` (spec p2/25 → Edge admission): the Guest profile holds a positive read or
+    /// create on a data collection. The grant fact only; the budgets are the edge's per request.
+    pub fn guest_enabled(&self) -> bool {
+        self.guest_grants
+    }
+
+    /// A request's `User` entity, from authenticated principal facts. `None` for a principal the
+    /// bundle does not bind: another tenant's, an unknown profile, or the Guest profile, which no
+    /// user holds (spec p2/25 C12) however the row got there.
+    fn user(&self, principal: &Principal) -> Result<Option<(EntityUid, Uuid, Entity)>, Refused> {
         let Some(profile) = principal.profile_id else {
             tracing::debug!(reason = "no-profile", "authorization request not built; denied");
             return Ok(None);
         };
-        if principal.tenant_id != self.tenant || principal.status != "ACTIVE" || !self.profiles.contains(&profile) {
+        if principal.tenant_id != self.tenant
+            || !self.profiles.contains(&profile)
+            || self.guest == Some(profile)
+            || !USER_TYPES.contains(&principal.user_type.as_str())
+        {
             tracing::debug!(
                 reason = "principal-not-in-bundle",
                 same_tenant = principal.tenant_id == self.tenant,
-                active = principal.status == "ACTIVE",
                 profile_known = self.profiles.contains(&profile),
                 "authorization request not built; denied"
             );
             return Ok(None);
         }
-        let Some(kind) = self.resources.get(&collection) else {
-            tracing::debug!(
-                reason = "collection-not-in-bundle",
-                "authorization request not built; denied"
-            );
-            return Ok(None);
-        };
         let user_uid = uid("User", principal.user_id)?;
         let user = Entity::new(
             user_uid.clone(),
@@ -529,33 +904,118 @@ impl Compiled {
                     "platformAdmin".to_owned(),
                     RestrictedExpression::new_bool(principal.platform_admin),
                 ),
+                (
+                    "callerType".to_owned(),
+                    RestrictedExpression::new_string(principal.user_type.clone()),
+                ),
             ]
             .into_iter()
             .collect(),
             Default::default(),
         )
         .map_err(refuse)?;
+        Ok(Some((user_uid, profile, user)))
+    }
+
+    /// One copied compile-time entity. Every one was strictly validated at compilation.
+    fn required(&self, kind: &str, id: String) -> Result<Entity, Refused> {
+        self.entities
+            .get(&uid(kind, id)?)
+            .cloned()
+            .ok_or_else(|| refuse("missing bound request entity"))
+    }
+
+    /// The resource entity of a request: the compiled one, with `owner` set on an owner-scoped
+    /// collection. Omitting the attribute would give a concrete deny, not a residual.
+    fn resource(&self, kind: &str, collection: Uuid, owner: RowOwner) -> Result<Entity, Refused> {
+        if !self.owners.contains_key(&collection) {
+            return self.required(kind, collection.to_string());
+        }
+        let mut attributes: std::collections::HashMap<String, RestrictedExpression> = [
+            (
+                "tenant".to_owned(),
+                RestrictedExpression::new_entity_uid(uid("Tenant", self.tenant)?),
+            ),
+            (
+                "id".to_owned(),
+                RestrictedExpression::new_string(collection.to_string()),
+            ),
+            (
+                "config".to_owned(),
+                RestrictedExpression::new_bool(self.config.contains(&collection)),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        match owner {
+            RowOwner::Unknown => {
+                let unknown = RestrictedExpression::new_unknown("owner");
+                attributes.insert("owner".to_owned(), unknown);
+            }
+            #[cfg(test)]
+            RowOwner::Row(Some(id)) => {
+                let user = RestrictedExpression::new_entity_uid(uid("User", id)?);
+                attributes.insert("owner".to_owned(), user);
+            }
+            #[cfg(test)]
+            RowOwner::Row(None) => {}
+        }
+        Entity::new(uid(kind, collection)?, attributes, Default::default()).map_err(refuse)
+    }
+
+    /// Constructs a fully bound request from authenticated facts. No caller-selected profile,
+    /// tenant or permission name is accepted; cached permission names are ignored.
+    fn request(
+        &self,
+        subject: Subject<'_>,
+        collection: Uuid,
+        action: Action,
+        owner: RowOwner,
+    ) -> Result<Option<(Request, Entities)>, Refused> {
+        let (subject_uid, profile, subject_entity) = match subject {
+            Subject::User(principal) => {
+                if principal.status != "ACTIVE" {
+                    tracing::debug!(reason = "inactive", "authorization request not built; denied");
+                    return Ok(None);
+                }
+                let Some(user) = self.user(principal)? else {
+                    return Ok(None);
+                };
+                user
+            }
+            Subject::Guest => {
+                let Some(profile) = self.guest else {
+                    return Ok(None);
+                };
+                (
+                    uid("Guest", GUEST_ID)?,
+                    profile,
+                    self.required("Guest", GUEST_ID.to_owned())?,
+                )
+            }
+        };
+        let Some(kind) = self.resources.get(&collection) else {
+            tracing::debug!(
+                reason = "collection-not-in-bundle",
+                "authorization request not built; denied"
+            );
+            return Ok(None);
+        };
         // Constant policies reference only this authenticated profile, tenant and resource.
         // Grant sets contain collection identities as strings, so unrelated tenant entities
-        // are unnecessary. Every copied entity was strictly validated at compilation.
-        let required = |kind: &str, id: String| -> Result<Entity, Refused> {
-            self.entities
-                .get(&uid(kind, id)?)
-                .cloned()
-                .ok_or_else(|| refuse("missing bound request entity"))
-        };
+        // are unnecessary.
         let entities = Entities::from_entities(
             [
-                required("Tenant", self.tenant.to_string())?,
-                required("Profile", profile.to_string())?,
-                required(kind, collection.to_string())?,
-                user,
+                self.required("Tenant", self.tenant.to_string())?,
+                self.required("Profile", profile.to_string())?,
+                self.resource(kind, collection, owner)?,
+                subject_entity,
             ],
             Some(&self.schema),
         )
         .map_err(refuse)?;
         let request = Request::new(
-            user_uid,
+            subject_uid,
             uid("Action", action.word())?,
             uid(kind, collection)?,
             Context::empty(),
@@ -568,45 +1028,14 @@ impl Compiled {
     /// Direct Cedar evaluation of a field action: the oracle of a [`crate::field_access`] table
     /// (spec p2/24 N10). Request paths read the table; this checks it.
     pub fn field_allowed(&self, principal: &Principal, field: Uuid, write: bool) -> Result<bool, Refused> {
-        let Some(profile) = principal.profile_id else {
+        let Some((user_uid, profile, user)) = self.user(principal)? else {
             return Ok(false);
-        };
-        if principal.tenant_id != self.tenant || !self.profiles.contains(&profile) {
-            return Ok(false);
-        }
-        let user_uid = uid("User", principal.user_id)?;
-        let user = Entity::new(
-            user_uid.clone(),
-            [
-                (
-                    "tenant".to_owned(),
-                    RestrictedExpression::new_entity_uid(uid("Tenant", self.tenant)?),
-                ),
-                (
-                    "profile".to_owned(),
-                    RestrictedExpression::new_entity_uid(uid("Profile", profile)?),
-                ),
-                (
-                    "platformAdmin".to_owned(),
-                    RestrictedExpression::new_bool(principal.platform_admin),
-                ),
-            ]
-            .into_iter()
-            .collect(),
-            Default::default(),
-        )
-        .map_err(refuse)?;
-        let required = |kind: &str, id: String| -> Result<Entity, Refused> {
-            self.entities
-                .get(&uid(kind, id)?)
-                .cloned()
-                .ok_or_else(|| refuse("missing bound request entity"))
         };
         let entities = Entities::from_entities(
             [
-                required("Tenant", self.tenant.to_string())?,
-                required("Profile", profile.to_string())?,
-                required("Field", field.to_string())?,
+                self.required("Tenant", self.tenant.to_string())?,
+                self.required("Profile", profile.to_string())?,
+                self.required("Field", field.to_string())?,
                 user,
             ],
             Some(&self.schema),
@@ -625,37 +1054,104 @@ impl Compiled {
         if let Some(error) = response.diagnostics().errors().next() {
             return Err(refuse(error));
         }
-        Ok(response.decision() == Decision::Allow)
+        Ok(response.decision() == CedarDecision::Allow)
     }
 
-    /// Direct Cedar decision; any diagnostic error denies through an error result, including
-    /// an apparent Allow caused by Cedar skipping an erroring policy.
-    pub fn allowed(&self, principal: &Principal, collection: Uuid, action: Action) -> Result<bool, Refused> {
-        let Some((request, entities)) = self.request(principal, collection, action)? else {
+    /// One record action's decision (spec p2/25 → One decision for all four actions), evaluated
+    /// partially with `owner` unknown. Each step is checked in this order: with no grant, the run
+    /// gives `Some(Deny)` with the owner forbid still a nontrivial residual, so a rule reading
+    /// residuals first would admit that caller. A diagnostic error is a refusal, so denied and
+    /// diagnosed, including an apparent Allow caused by Cedar skipping an erroring policy.
+    pub fn decide(&self, subject: Subject<'_>, collection: Uuid, action: Action) -> Result<Decision, Refused> {
+        let Some((request, entities)) = self.request(subject, collection, action, RowOwner::Unknown)? else {
+            return Ok(Decision::Deny);
+        };
+        let response = Authorizer::new().is_authorized_partial(&request, &self.policies, &entities);
+        if response.definitely_errored().next().is_some() {
+            return Err(refuse("erroring record policy"));
+        }
+        let residuals: Vec<PolicyId> = response
+            .nontrivial_residuals()
+            .map(|policy| policy.id().clone())
+            .collect();
+        match response.decision() {
+            Some(CedarDecision::Deny) => Ok(Decision::Deny),
+            Some(CedarDecision::Allow) if residuals.is_empty() => {
+                Ok(Decision::All(self.create_scope(subject, collection, action)))
+            }
+            None if self.permitted(&response, action) => {
+                let Subject::User(principal) = subject else {
+                    return Err(refuse("a nonconstant guest policy"));
+                };
+                let wanted = PolicyId::new(owner_policy(collection, action));
+                let rule = self.owners.get(&collection);
+                match (residuals.as_slice(), rule) {
+                    ([id], Some(rule)) if *id == wanted => Ok(Decision::Conditions(OwnerCondition {
+                        field: rule.field.clone(),
+                        owner: principal.user_id,
+                    })),
+                    _ => Err(refuse("a residual of another policy")),
+                }
+            }
+            _ => Err(refuse("nonconstant record policy")),
+        }
+    }
+
+    /// Whether the partial run definitely satisfied this action's record or guest permit.
+    fn permitted(&self, response: &cedar_policy::PartialResponse, action: Action) -> bool {
+        let record = PolicyId::new(format!("record-{}", action.word()));
+        let guest = PolicyId::new(format!("guest-{}", action.word()));
+        response
+            .definitely_satisfied()
+            .any(|policy| *policy.id() == record || *policy.id() == guest)
+    }
+
+    /// `Owned` when the collection is owner-scoped and `subject` is scoped for `create` (R2): a
+    /// `PORTAL` caller always, under `ALL` anyone else without the exemption. A guest stamps nothing.
+    fn create_scope(&self, subject: Subject<'_>, collection: Uuid, action: Action) -> CreateScope {
+        let (Action::Create, Subject::User(principal), Some(rule)) = (action, subject, self.owners.get(&collection))
+        else {
+            return CreateScope::Free;
+        };
+        let portal = principal.user_type == PORTAL;
+        let exempt = principal.profile_id.is_some_and(|id| self.create_exempt.contains(&id));
+        match rule.scope {
+            OwnerScope::Portal if portal => CreateScope::Owned,
+            OwnerScope::All if portal || !exempt => CreateScope::Owned,
+            OwnerScope::Portal | OwnerScope::All => CreateScope::Free,
+        }
+    }
+
+    /// Whether a user may do `action` on at least some rows of `collection`.
+    #[cfg(test)]
+    fn allowed(&self, principal: &Principal, collection: Uuid, action: Action) -> Result<bool, Refused> {
+        self.decide(Subject::User(principal), collection, action)
+            .map(|decided| decided.allows())
+    }
+
+    /// [`Self::allowed`] for `read`.
+    #[cfg(test)]
+    fn read_allowed(&self, principal: &Principal, collection: Uuid) -> Result<bool, Refused> {
+        self.allowed(principal, collection, Action::Read)
+    }
+
+    /// The concrete decision on one row (the differential oracle of [`Self::decide`]).
+    #[cfg(test)]
+    fn row_allowed(
+        &self,
+        subject: Subject<'_>,
+        collection: Uuid,
+        action: Action,
+        owner: Option<Uuid>,
+    ) -> Result<bool, Refused> {
+        let Some((request, entities)) = self.request(subject, collection, action, RowOwner::Row(owner))? else {
             return Ok(false);
         };
         let response = Authorizer::new().is_authorized(&request, &self.policies, &entities);
         if let Some(error) = response.diagnostics().errors().next() {
             return Err(refuse(error));
         }
-        Ok(response.decision() == Decision::Allow)
-    }
-
-    /// Constant partial evaluation seam for ReadScope. All current inputs are known before
-    /// the query. Residuals and diagnostic errors never become an all-row scope.
-    pub fn read_allowed(&self, principal: &Principal, collection: Uuid) -> Result<bool, Refused> {
-        let Some((request, entities)) = self.request(principal, collection, Action::Read)? else {
-            return Ok(false);
-        };
-        let response = Authorizer::new().is_authorized_partial(&request, &self.policies, &entities);
-        if response.nontrivial_residuals().next().is_some() || response.definitely_errored().next().is_some() {
-            return Err(refuse("nonconstant or erroring read policy"));
-        }
-        let response = response.concretize();
-        if let Some(error) = response.diagnostics().errors().next() {
-            return Err(refuse(error));
-        }
-        Ok(response.decision() == Decision::Allow)
+        Ok(response.decision() == CedarDecision::Allow)
     }
 }
 
@@ -692,6 +1188,9 @@ mod tests {
                 read_permission: permissions.clone(),
                 write_permission: permissions,
             },
+            owner: None,
+            config: false,
+            closed: false,
         }
     }
 
@@ -713,6 +1212,7 @@ mod tests {
             collections: vec![collection],
             fields: BTreeMap::new(),
             field_rows: Vec::new(),
+            guest_profile: None,
         }
     }
 
@@ -779,7 +1279,7 @@ mod tests {
             let compiled = Compiled::compile(&input).unwrap();
             assert_eq!(
                 compiled.policies.policies().count(),
-                7,
+                12,
                 "policy count is independent of grant matrix size"
             );
             for (profile_id, profile) in &input.profiles {
@@ -925,7 +1425,10 @@ mod tests {
         assert!(compiled.allowed(&principal, collection, Action::Read).is_err());
         assert!(compiled.read_allowed(&principal, collection).is_err());
         let compiled = Compiled::compile(&input).unwrap();
-        let (request, _) = compiled.request(&principal, collection, Action::Read).unwrap().unwrap();
+        let (request, _) = compiled
+            .request(Subject::User(&principal), collection, Action::Read, RowOwner::Unknown)
+            .unwrap()
+            .unwrap();
         let residual =
             Authorizer::new().is_authorized_partial(&request, &compiled.policies, &Entities::empty().partial());
         assert!(residual.nontrivial_residuals().next().is_some());
@@ -944,5 +1447,355 @@ mod tests {
                 .is_err()
         );
         assert!(compiled.read_allowed(&principal, input.collections[0].id).is_err());
+    }
+
+    /// One owner-scoped collection, with `profiles` over it.
+    fn owned(scope: OwnerScope, reads: bool, config: bool) -> (Input, Uuid) {
+        let mut input = basic();
+        input.profiles.clear();
+        let id = input.collections[0].id;
+        input.collections[0].config = config;
+        input.collections[0].owner = Some(OwnerRule {
+            field: "createdBy".into(),
+            scope,
+            reads,
+        });
+        input.catalog = vec![
+            CatalogEntry {
+                name: "VIEW_ALL_DATA".into(),
+                platform_only: false,
+                data_actions: BTreeSet::from([Action::Read]),
+                copies: Vec::new(),
+            },
+            CatalogEntry {
+                name: "MODIFY_ALL_DATA".into(),
+                platform_only: false,
+                data_actions: BTreeSet::from([Action::Create, Action::Edit, Action::Delete]),
+                copies: Vec::new(),
+            },
+        ];
+        (input, id)
+    }
+
+    fn crud(on: bool) -> Crud {
+        Crud {
+            create: on,
+            read: on,
+            edit: on,
+            delete: on,
+        }
+    }
+
+    fn profile(collection: Uuid, granted: bool, permissions: &[&str]) -> ProfileInput {
+        let mut profile = ProfileInput {
+            permissions: permissions.iter().map(|name| (*name).to_owned()).collect(),
+            ..ProfileInput::default()
+        };
+        profile.objects.insert(collection, crud(granted));
+        profile
+    }
+
+    fn typed(mut principal: Principal, user_type: &str) -> Principal {
+        principal.user_type = user_type.into();
+        principal
+    }
+
+    /// C1: every principal kind, grant state, action, scope, owner state and row: the lowered
+    /// condition agrees with the concrete Cedar decision with the owner set.
+    #[test]
+    fn owner_lowering_equals_concrete_decision() {
+        for scope in [OwnerScope::Portal, OwnerScope::All] {
+            for reads in [true, false] {
+                for held in [&[][..], &["VIEW_ALL_DATA"][..], &["MODIFY_ALL_DATA"][..]] {
+                    for granted in [false, true] {
+                        let (mut input, id) = owned(scope, reads, false);
+                        let member = Uuid::now_v7();
+                        input.profiles.insert(member, profile(id, granted, held));
+                        let compiled = Compiled::compile(&input).unwrap();
+                        for user_type in USER_TYPES {
+                            let caller = typed(principal(input.tenant, Some(member)), user_type);
+                            let subject = Subject::User(&caller);
+                            for action in Action::ALL {
+                                let decided = compiled.decide(subject, id, action).unwrap();
+                                for row in [Some(caller.user_id), Some(Uuid::now_v7()), None] {
+                                    let lowered = match &decided {
+                                        Decision::Deny => false,
+                                        Decision::All(_) => true,
+                                        Decision::Conditions(condition) => {
+                                            assert_eq!(condition.field, "createdBy");
+                                            row == Some(condition.owner)
+                                        }
+                                    };
+                                    assert_eq!(
+                                        lowered,
+                                        compiled.row_allowed(subject, id, action, row).unwrap(),
+                                        "{scope:?} reads={reads} held={held:?} granted={granted} \
+                                         {user_type} {action:?} {row:?}"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// C1, R8: `CreateScope` follows R2 for each caller type.
+    #[test]
+    fn create_scope_follows_r2() {
+        for (scope, user_type, held, expected) in [
+            (OwnerScope::Portal, "PORTAL", &[][..], CreateScope::Owned),
+            (
+                OwnerScope::Portal,
+                "PORTAL",
+                &["MODIFY_ALL_DATA"][..],
+                CreateScope::Owned,
+            ),
+            (OwnerScope::Portal, "INTERNAL", &[][..], CreateScope::Free),
+            (OwnerScope::All, "PORTAL", &["MODIFY_ALL_DATA"][..], CreateScope::Owned),
+            (OwnerScope::All, "INTERNAL", &[][..], CreateScope::Owned),
+            (OwnerScope::All, "SERVICE", &[][..], CreateScope::Owned),
+            (OwnerScope::All, "INTERNAL", &["MODIFY_ALL_DATA"][..], CreateScope::Free),
+            (OwnerScope::All, "INTERNAL", &["VIEW_ALL_DATA"][..], CreateScope::Owned),
+        ] {
+            let (mut input, id) = owned(scope, true, false);
+            let member = Uuid::now_v7();
+            input.profiles.insert(member, profile(id, true, held));
+            let compiled = Compiled::compile(&input).unwrap();
+            let caller = typed(principal(input.tenant, Some(member)), user_type);
+            assert_eq!(
+                compiled.decide(Subject::User(&caller), id, Action::Create).unwrap(),
+                Decision::All(expected),
+                "{scope:?} {user_type} {held:?}"
+            );
+        }
+    }
+
+    /// C1: with no grant the run gives a deny with the owner forbid still a residual.
+    #[test]
+    fn no_grant_with_an_owner_residual_denies() {
+        let (mut input, id) = owned(OwnerScope::All, true, false);
+        let member = Uuid::now_v7();
+        input.profiles.insert(member, profile(id, false, &[]));
+        let compiled = Compiled::compile(&input).unwrap();
+        let caller = principal(input.tenant, Some(member));
+        assert_eq!(
+            compiled.decide(Subject::User(&caller), id, Action::Read).unwrap(),
+            Decision::Deny
+        );
+    }
+
+    /// C1: a policy id is the [`PolicyId`], not an annotation, and any other residual is refused,
+    /// so a nonconstant policy cannot yield an all-row scope.
+    #[test]
+    fn a_residual_with_any_other_policy_id_is_refused() {
+        let (mut input, id) = owned(OwnerScope::All, true, false);
+        let member = Uuid::now_v7();
+        input.profiles.insert(member, profile(id, true, &[]));
+        let mut compiled = Compiled::compile(&input).unwrap();
+        let caller = principal(input.tenant, Some(member));
+        let wanted = PolicyId::new(owner_policy(id, Action::Read));
+        assert!(compiled.policies.policy(&wanted).is_some());
+        assert!(matches!(
+            compiled.decide(Subject::User(&caller), id, Action::Read).unwrap(),
+            Decision::Conditions(_)
+        ));
+        let kind = compiled.resources[&id].clone();
+        let other = Policy::from_json(
+            Some(PolicyId::new("another")),
+            json!({
+                "effect": "forbid", "principal": {"op": "is", "entity_type": "User"},
+                "action": {"op": "==", "entity": entity_ref("Action", "read")},
+                "resource": {"op": "is", "entity_type": kind},
+                "conditions": [{"kind": "when", "body": {"has": {"left": {"Var": "resource"}, "attr": "owner"}}},
+                    {"kind": "when", "body": eq(attr(json!({"Var": "resource"}), "owner"), json!({"Var": "principal"}))}],
+            }),
+        )
+        .unwrap();
+        compiled.policies.add(other).unwrap();
+        assert!(compiled.decide(Subject::User(&caller), id, Action::Read).is_err());
+    }
+
+    /// C7: the exemption is the catalog's `dataActions`, not a name.
+    #[test]
+    fn exemption_follows_data_actions() {
+        let (mut input, id) = owned(OwnerScope::All, true, false);
+        let (renamed, emptied) = (Uuid::now_v7(), Uuid::now_v7());
+        input.catalog.push(CatalogEntry {
+            name: "SEE_EVERYTHING".into(),
+            platform_only: false,
+            data_actions: BTreeSet::from([Action::Read]),
+            copies: Vec::new(),
+        });
+        input.catalog[0].data_actions.clear();
+        input.profiles.insert(renamed, profile(id, true, &["SEE_EVERYTHING"]));
+        input.profiles.insert(emptied, profile(id, true, &["VIEW_ALL_DATA"]));
+        let compiled = Compiled::compile(&input).unwrap();
+        let (a, b) = (
+            principal(input.tenant, Some(renamed)),
+            principal(input.tenant, Some(emptied)),
+        );
+        assert!(matches!(
+            compiled.decide(Subject::User(&a), id, Action::Read).unwrap(),
+            Decision::All(_)
+        ));
+        assert!(matches!(
+            compiled.decide(Subject::User(&b), id, Action::Read).unwrap(),
+            Decision::Conditions(_)
+        ));
+    }
+
+    /// C20: no portal write on a `config` collection, with a permission and a positive grant; a
+    /// positive read grant still reads.
+    #[test]
+    fn portal_write_on_config_is_forbidden() {
+        let mut input = basic();
+        input.profiles.clear();
+        let id = input.collections[0].id;
+        input.collections[0].access.system = true;
+        input.collections[0].config = true;
+        let member = Uuid::now_v7();
+        input.profiles.insert(member, profile(id, true, &[]));
+        let compiled = Compiled::compile(&input).unwrap();
+        let portal = typed(principal(input.tenant, Some(member)), "PORTAL");
+        let internal = principal(input.tenant, Some(member));
+        for action in [Action::Create, Action::Edit, Action::Delete] {
+            assert_eq!(
+                compiled.decide(Subject::User(&portal), id, action).unwrap(),
+                Decision::Deny
+            );
+            assert!(compiled.decide(Subject::User(&internal), id, action).unwrap().allows());
+        }
+        assert!(
+            compiled
+                .decide(Subject::User(&portal), id, Action::Read)
+                .unwrap()
+                .allows()
+        );
+    }
+
+    /// C20: an absent permission list does not reach a portal caller.
+    #[test]
+    fn portal_gets_no_absent_list_access() {
+        let mut input = basic();
+        input.profiles.clear();
+        let id = input.collections[0].id;
+        input.collections[0].access.system = true;
+        let member = Uuid::now_v7();
+        input.profiles.insert(member, ProfileInput::default());
+        let compiled = Compiled::compile(&input).unwrap();
+        let portal = typed(principal(input.tenant, Some(member)), "PORTAL");
+        let internal = principal(input.tenant, Some(member));
+        assert_eq!(
+            compiled.decide(Subject::User(&portal), id, Action::Read).unwrap(),
+            Decision::Deny
+        );
+        assert!(
+            compiled
+                .decide(Subject::User(&internal), id, Action::Read)
+                .unwrap()
+                .allows()
+        );
+    }
+
+    /// The Guest decision: a bundle with `Guest` compiles strictly, the record permits apply to
+    /// `User` only, and a guest is read and create on data collections alone (C9, C10, C15).
+    #[test]
+    fn guest_schema_validates_strictly() {
+        let mut input = basic();
+        input.profiles.clear();
+        let open = input.collections[0].id;
+        let scoped = collection(Uuid::now_v7(), false, false, None);
+        let closed_reads = collection(Uuid::now_v7(), false, false, None);
+        let system = collection(Uuid::now_v7(), true, false, None);
+        let read_only = collection(Uuid::now_v7(), false, true, None);
+        let ids = [scoped.id, closed_reads.id, system.id, read_only.id];
+        input.collections.extend([scoped, closed_reads, system, read_only]);
+        for (collection, reads) in input.collections[1..3].iter_mut().zip([true, false]) {
+            collection.owner = Some(OwnerRule {
+                field: "createdBy".into(),
+                scope: OwnerScope::Portal,
+                reads,
+            });
+        }
+        let guest = Uuid::now_v7();
+        let mut grants = ProfileInput::default();
+        for id in std::iter::once(open).chain(ids) {
+            grants.objects.insert(id, crud(true));
+        }
+        input.profiles.insert(guest, grants);
+        input.guest_profile = Some(guest);
+        let compiled = Compiled::compile(&input).unwrap();
+        let can = |id, action| compiled.decide(Subject::Guest, id, action).unwrap().allows();
+        assert!(can(open, Action::Read) && can(open, Action::Create));
+        assert!(!can(open, Action::Edit) && !can(open, Action::Delete), "C15");
+        assert!(!can(ids[0], Action::Read) && can(ids[0], Action::Create), "C9");
+        assert!(can(ids[1], Action::Read), "reads open");
+        assert!(!can(ids[2], Action::Read) && !can(ids[2], Action::Create), "C10");
+        assert!(can(ids[3], Action::Read) && !can(ids[3], Action::Create), "read-only");
+    }
+
+    /// C12: a user holding the Guest profile is refused like an unknown profile.
+    #[test]
+    fn user_on_guest_profile_is_refused() {
+        let mut input = basic();
+        input.profiles.clear();
+        let id = input.collections[0].id;
+        let guest = Uuid::now_v7();
+        input.profiles.insert(guest, profile(id, true, &[]));
+        input.guest_profile = Some(guest);
+        let compiled = Compiled::compile(&input).unwrap();
+        let caller = principal(input.tenant, Some(guest));
+        assert_eq!(
+            compiled.decide(Subject::User(&caller), id, Action::Read).unwrap(),
+            Decision::Deny
+        );
+    }
+
+    /// C8: an unknown user type denies.
+    #[test]
+    fn unknown_user_type_denies() {
+        let mut input = basic();
+        let id = input.collections[0].id;
+        let member = *input.profiles.keys().next().unwrap();
+        input.profiles.get_mut(&member).unwrap().objects.insert(id, crud(true));
+        let compiled = Compiled::compile(&input).unwrap();
+        let caller = typed(principal(input.tenant, Some(member)), "ROBOT");
+        assert_eq!(
+            compiled.decide(Subject::User(&caller), id, Action::Read).unwrap(),
+            Decision::Deny
+        );
+    }
+
+    /// C17: an invalid owner configuration closes that collection alone, for everyone.
+    #[test]
+    fn invalid_owner_config_closes_only_that_collection() {
+        let mut input = basic();
+        input.profiles.clear();
+        let closed = input.collections[0].id;
+        input.collections[0].closed = true;
+        let open = collection(Uuid::now_v7(), false, false, None);
+        let open_id = open.id;
+        input.collections.push(open);
+        let member = Uuid::now_v7();
+        let mut grants = profile(closed, true, &[]);
+        grants.objects.insert(open_id, crud(true));
+        input.profiles.insert(member, grants);
+        let compiled = Compiled::compile(&input).unwrap();
+        let mut caller = principal(input.tenant, Some(member));
+        caller.platform_admin = true;
+        for action in Action::ALL {
+            assert_eq!(
+                compiled.decide(Subject::User(&caller), closed, action).unwrap(),
+                Decision::Deny
+            );
+            assert!(
+                compiled
+                    .decide(Subject::User(&caller), open_id, action)
+                    .unwrap()
+                    .allows()
+            );
+        }
     }
 }

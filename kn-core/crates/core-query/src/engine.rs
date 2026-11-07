@@ -22,7 +22,7 @@ use crate::cascade;
 use crate::constraint::{self, Kind};
 use crate::error::EngineError;
 use crate::get::{self, Lookup};
-use crate::grammar::ListQuery;
+use crate::grammar::{Condition, ListQuery};
 use crate::include;
 use crate::pagination::Page;
 use crate::scope::ReadScope;
@@ -80,6 +80,8 @@ pub struct DeleteOptions<'a> {
     pub confirmed: bool,
     /// `query.cascade.max-records` (C22).
     pub cascade_max: u64,
+    /// The caller's row scope for `delete` (spec p2/25 → Writes); empty for every row.
+    pub conditions: &'a [Condition],
 }
 
 /// One complete tenant metadata snapshot, published atomically with authorization policies.
@@ -111,6 +113,7 @@ pub struct Engine {
     pipeline: Pipeline,
     users: UserCollections,
     authorized_metadata: Option<Arc<dyn CollectionSnapshotSource>>,
+    cascade: Option<Arc<dyn cascade::CascadeAuthority>>,
 }
 
 /// The ETag of a record (R29): `"` + base64url without padding of `updatedAt` as served + `"`.
@@ -357,7 +360,16 @@ impl Engine {
             pipeline,
             users,
             authorized_metadata: None,
+            cascade: None,
         }
+    }
+
+    /// Uses `authority` to judge an API caller's cascades (spec p2/25 → Cascades). `main()` wires
+    /// it; an engine without one denies them.
+    #[must_use]
+    pub fn with_cascade_authority(mut self, authority: Arc<dyn cascade::CascadeAuthority>) -> Self {
+        self.cascade = Some(authority);
+        self
     }
 
     /// Uses the authorization controller's immutable served metadata. The service wires this
@@ -686,8 +698,10 @@ impl Engine {
         Ok(written)
     }
 
-    /// `PATCH` and `PUT` (R4, R21): locks the record, checks `if_match` against it (R30, C5),
-    /// then runs the stages.
+    /// `PATCH` and `PUT` (R4, R21): locks the record, checks it against `conditions`, the caller's
+    /// row scope for `edit`, so a foreign row answers as a missing one whatever `if_match` says
+    /// (spec p2/25 C4), then `if_match` (R30, C5), then runs the stages.
+    #[allow(clippy::too_many_arguments)]
     pub async fn update(
         &self,
         tx: &mut TenantTx<'_>,
@@ -696,10 +710,11 @@ impl Engine {
         raw: &str,
         body: Record,
         if_match: Option<&str>,
+        conditions: &[Condition],
     ) -> Result<Written, EngineError> {
         let id = record_id(collection, raw)?;
         let sent = body.clone();
-        let precondition = |stored: &Record| match_etag(stored, if_match);
+        let precondition = |stored: &Record| scoped_etag(stored, conditions, if_match);
         let mut written = self
             .pipeline
             .update_if(&mut Tx::Tenant(tx), request, collection, id, body, &precondition)
@@ -805,6 +820,7 @@ impl Engine {
             if_match,
             confirmed,
             cascade_max,
+            conditions,
         } = options;
         let id = record_id(collection, raw)?;
         let none = Record::new();
@@ -812,9 +828,21 @@ impl Engine {
             .await
             .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?
             .ok_or_else(|| not_found(collection, raw))?;
-        match_etag(&stored, if_match).map_err(EngineError::Write)?;
-        let mut pending = cascade::run(&self.pipeline, tx, request, collection, id, cascade_max).await?;
-        let precondition = |stored: &Record| match_etag(stored, if_match);
+        // Before `If-Match` and the cascade: neither `412` nor `CASCADE_TOO_LARGE` may answer for
+        // a row outside the caller's scope (spec p2/25 C4).
+        scoped_etag(&stored, conditions, if_match)
+            .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?;
+        let mut pending = cascade::run(
+            &self.pipeline,
+            self.cascade.as_deref(),
+            tx,
+            request,
+            collection,
+            id,
+            cascade_max,
+        )
+        .await?;
+        let precondition = |stored: &Record| scoped_etag(stored, conditions, if_match);
         let mut written = self
             .pipeline
             .delete_if(&mut Tx::Tenant(tx), request, collection, id, confirmed, &precondition)
@@ -825,6 +853,14 @@ impl Engine {
         written.record = served(collection, written.record);
         Ok(written)
     }
+}
+
+/// The row scope, then `If-Match`, in that order (spec p2/25 C4).
+fn scoped_etag(stored: &Record, conditions: &[Condition], if_match: Option<&str>) -> Result<(), WriteError> {
+    if !crate::scope::in_scope(stored, conditions) {
+        return Err(WriteError::NotFound);
+    }
+    match_etag(stored, if_match)
 }
 
 /// R30: an `If-Match` that is absent, blank or `*` checks nothing; any other value must be the

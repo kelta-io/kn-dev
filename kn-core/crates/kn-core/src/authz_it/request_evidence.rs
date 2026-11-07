@@ -17,8 +17,8 @@ impl UserAuthorization for Forged {
     fn tenant(&self) -> TenantId {
         self.tenant
     }
-    fn user(&self) -> Uuid {
-        self.user
+    fn user(&self) -> core_metadata::AuthSubject {
+        core_metadata::AuthSubject::User(self.user)
     }
     fn platform_admin(&self) -> bool {
         true

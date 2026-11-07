@@ -14,6 +14,25 @@ use core_model::{AuthorizationVersion, Collection};
 
 use crate::error::WriteError;
 
+/// Whether a create must be owned by its caller (spec p2/25 R2, R8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CreateScope {
+    /// The caller is scoped for `create` on an owner-scoped collection.
+    Owned,
+    /// The caller may create rows owned by anyone, or the collection has no owner.
+    #[default]
+    Free,
+}
+
+/// What stage 5b reads of the caller's owner decisions (spec p2/25 → Create).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OwnerAdmission {
+    /// The `create` decision's scope.
+    pub create: CreateScope,
+    /// The `edit` decision is narrowed to the caller's own rows.
+    pub edit_narrowed: bool,
+}
+
 /// How one caller may write one collection.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WriteAdmission {
@@ -32,6 +51,10 @@ pub struct WriteAdmission {
     delete_closed: bool,
     /// References a cascade clears (`Admissions::with_cascade`): exempt from `restricted`.
     exempt: BTreeSet<String>,
+    /// The ids a cascade deletes: a cleared reference is exempt only while it points at one.
+    deleted: BTreeSet<String>,
+    /// The caller's owner decisions on this collection.
+    owner: OwnerAdmission,
 }
 
 /// What [`WriteAdmission::new`] takes.
@@ -49,6 +72,8 @@ pub struct AdmissionFacts {
     pub create_closed: bool,
     /// Deletes closed.
     pub delete_closed: bool,
+    /// The owner decisions.
+    pub owner: OwnerAdmission,
 }
 
 /// The write a name pass judges.
@@ -74,6 +99,8 @@ impl WriteAdmission {
             create_closed: facts.create_closed,
             delete_closed: facts.delete_closed,
             exempt: BTreeSet::new(),
+            deleted: BTreeSet::new(),
+            owner: facts.owner,
         }
     }
 
@@ -93,6 +120,40 @@ impl WriteAdmission {
     /// Whether `name` is a field the caller may not write.
     pub fn restricts(&self, name: &str) -> bool {
         self.restricted.contains(name) && !self.exempt.contains(name)
+    }
+
+    /// Whether a field error at `name` would name a field the caller may not write. A cascade's
+    /// exemption admits the clear, not the error (spec p2/25 → Cascades).
+    pub fn hides_errors_at(&self, name: &str) -> bool {
+        self.restricted.contains(name)
+    }
+
+    /// The caller's owner decisions.
+    pub fn owner(&self) -> OwnerAdmission {
+        self.owner
+    }
+
+    /// Whether `name` is a reference this request's cascade clears.
+    pub fn clears(&self, name: &str) -> bool {
+        self.exempt.contains(name)
+    }
+
+    /// Whether `body` only clears references `stored` still points into the deleted set (spec
+    /// p2/25 → Cascades): the one update of a row outside the caller's edit scope a delete implies.
+    pub fn is_cascade_clear(
+        &self,
+        stored: &serde_json::Map<String, serde_json::Value>,
+        body: &serde_json::Map<String, serde_json::Value>,
+    ) -> bool {
+        !body.is_empty()
+            && body.iter().all(|(name, value)| {
+                value.is_null()
+                    && self.exempt.contains(name)
+                    && stored
+                        .get(name)
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|id| self.deleted.contains(id))
+            })
     }
 
     /// Whether `name` is hidden from the caller.
@@ -207,9 +268,10 @@ impl Admissions {
 
     /// The admissions of a cascade into `collection`: its entry from the bundle if the request
     /// has none, keeping the closure's flags, with exactly `fields`, the references the plan
-    /// clears, exempt. Clearing a hidden reference is the consequence of an admitted delete;
-    /// failing it would turn a delete into a field oracle. Scan-pinned to `cascade.rs`.
-    pub fn with_cascade(&self, collection: &str, fields: &[String]) -> Result<Self, WriteError> {
+    /// clears, exempt, while the stored value still points at one of `deleted`. Clearing a hidden
+    /// reference is the consequence of an admitted delete; failing it would turn a delete into a
+    /// field oracle. Scan-pinned to `cascade.rs`.
+    pub fn with_cascade(&self, collection: &str, fields: &[String], deleted: &[String]) -> Result<Self, WriteError> {
         let mut next = self.clone();
         #[cfg(any(test, feature = "testing"))]
         if self.open {
@@ -224,6 +286,7 @@ impl Admissions {
                 .ok_or_else(|| WriteError::Forbidden(forbidden_detail("edit", collection)))?,
         };
         entry.exempt.extend(fields.iter().cloned());
+        entry.deleted.extend(deleted.iter().cloned());
         next.entries.insert(collection.to_owned(), entry);
         Ok(next)
     }
@@ -260,7 +323,7 @@ mod tests {
     #[test]
     fn a_cascade_exempts_exactly_the_planned_references() {
         let admissions = Admissions::from_access_stage(None, None).with("child", entry());
-        let cascaded = admissions.with_cascade("child", &["secret".to_owned()]).unwrap();
+        let cascaded = admissions.with_cascade("child", &["secret".to_owned()], &[]).unwrap();
         let child = cascaded.entry("child").unwrap();
         assert!(!child.restricts("secret"));
         assert!(child.restricts("fixed"));
@@ -271,7 +334,7 @@ mod tests {
     fn a_cascade_with_no_entry_and_no_source_is_refused() {
         let admissions = Admissions::from_access_stage(None, None);
         assert!(matches!(
-            admissions.with_cascade("child", &[]),
+            admissions.with_cascade("child", &[], &[]),
             Err(WriteError::Forbidden(_))
         ));
     }
