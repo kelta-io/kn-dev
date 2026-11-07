@@ -1,7 +1,11 @@
 # P2.25 — Owner scope, caller context, guest access
 
-> **Status:** 🔵 Approved (Craig's merge of kelta-io/kn-dev#335, 2026-11-06); building. Independent
-> adversarial spec review: see § 9. Nothing here is runtime evidence.
+> **Status:** 🟡 Built except the open rows below (2026-11-07). Owner scope, caller context, and
+> the guest code in kn-core and kn-edge are merged with their native tests. Open on spec p2/18,
+> revised with the guest budget (kelta-io/kn-dev#349) and not yet built: the `core.api` route's
+> flip to `guest`, C23's ledger cases, and every black-box guest case, which cannot pass on a real
+> stack until the flip. No stand-in ledger was built: a finite budget answers `503`. The owner and
+> portal cases ran natively only; see § 10.
 > **Security slice:** kn-core `crates/core-authz/**`, kn-edge admission, kn-protocol authorization
 > contracts, kn-sdk-rust `kn-routes`. The Phase 2 merge exception does not waive spec review.
 > **Repos:** kn-core, kn-edge, kn-sdk-rust, kn-protocol, kn-dev · **Extractor:** spec session
@@ -812,3 +816,34 @@ before building.
 | Cascades did not order the re-read and the cleared-set check, or say what happens to a hidden field's error | Cascades |
 | p2/30 § 7 named no `ROLLUP` key, and § 8 had no follow-up to 27 | p2/30 § 7, § 8 |
 | No test for a collection-delete race, overlapping names in Phase 7, or a hidden required field with a default | p2/30 § 6; § 6 here |
+
+## 10. Build record
+
+Built by kelta-io/kn-protocol#102 and #106, kelta-io/kn-sdk-rust#54, kelta-io/kn-edge#43 and
+kelta-io/kn-core#123 and #125.
+
+- **Open on spec p2/18:** `core.api` stays `required`, so guests reach nothing in production.
+  `guest::GuestLedger` replaces `guest::NoLedger` in kn-edge's `Edge::from_config`, with its own
+  bounded call (rule 8). Open test rows: `::budget_spent_is_429_and_members_are_unaffected`,
+  `::a_failed_create_spends_the_record_budget`, `::budgets_then_grant_and_grant_then_budgets_both_open`,
+  `::clearing_a_budget_closes_guests_at_once`. Until then the `forSlice('p2/25')` guest cases stay
+  drafts.
+- **Deploy order changed.** kn-sdk-rust v0.19.0 changed the policy schema text, and an edge refuses
+  a document with another text, closing every tenant. Edge and core move to v0.19.0 together, not
+  edge first.
+- **Test map names.** The native fixtures are in kn-core `authz_it/owner_guest.rs`, without the
+  `guest::`, `pipeline::`, `cascade::` prefixes of § 6. `::the_policy_id_is_the_PolicyId` and
+  `::a_nonconstant_policy…` are one test, `a_residual_with_any_other_policy_id_is_refused`.
+  `::only_references_still_pointing_at_the_set_are_cleared` is
+  `a_repointed_reference_asks_the_authority_nothing`. `::an_own_row_over_the_cap_has_no_counts_when_narrowed`
+  is part of `foreign_delete_is_404_before_if_match_and_cascade`, `::an_all_all_caller_keeps_the_field_error`
+  of `a_narrowed_required_lookup_refuses_root_only`, and the undecidable delete of
+  `realtime::owner_scope_on_images` stays in `core-realtime`'s `check` unit tests (a live event
+  always carries images).
+- **Stale `If-Match` is `409`.** Where this spec says `412`, the code answers
+  `409 STALE_WRITE`, the record routes' existing answer (spec p1/08); the order the rows pin
+  holds, and the tests assert `409`.
+- **Edge choices beyond the text:** order after the gate is null budget (`401`), unknown budget
+  (`503`), concurrency cap (`429`), ledger debit, so a capped request spends nothing; one budget
+  null and another unknown answers `401`; a Cedar error on a guest answers `401`; `create` for the
+  ledger is `method == POST`, which spec p2/18 may refine.

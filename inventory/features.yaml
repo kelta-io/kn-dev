@@ -1218,7 +1218,7 @@
     `MODIFY_FIELD` in SchemaMigrationEngine looks like a permission but is a migration step type.
     planned: slice p2/04
     Phase 2 plan (specs/p2/README.md → Cut or merged): the `profile-templates` catalog is not built: built-in profiles ship in core's package and tenant templates are bundles (slices p2/04, p2/36).
-    Spec p2/04 → The `permissions` catalog: a read-only config collection packages write (name, label, description, category, order, `platformOnly`, `dataActions`); core ships 16 entries (15 grantable, `MANAGE_TENANTS` platform-only); package check 10 and the grant validator read it; `VIEW_ALL_DATA` / `MODIFY_ALL_DATA` grant data actions through `dataActions`, not code. The eighth profile, Portal User, comes with slice p2/25.
+    Spec p2/04 → The `permissions` catalog: a read-only config collection packages write (name, label, description, category, order, `platformOnly`, `dataActions`); core ships 16 entries (15 grantable, `MANAGE_TENANTS` platform-only); package check 10 and the grant validator read it; `VIEW_ALL_DATA` / `MODIFY_ALL_DATA` grant data actions through `dataActions`, not code. Slice p2/25 adds the eighth and ninth, Portal User and Guest.
     Slice p2/04 built 2026-11-02 (kn-core#44 v0.22.0, #51 v0.25.2): the `permissions` collection and core's 16 entries, check 10 and `check_catalog` on the catalog, `dataActions` in the access model; `permissionName` is a reference by key (`x-kn-ref`, spec p2/08), so an entry a grant names cannot be deleted. `permission-catalog.spec.ts` passed on a local stack (spec p2/04 §9).
 
 - id: core.authz.groups
@@ -1435,7 +1435,7 @@
     - "kn-dev:acceptance/authz/tests/owner-scope.spec.ts"
   notes: |
     finding: raw-JDBC member repositories are not owner-scoped; connected-app identities are admitted as internal tier.
-    planned: slice p2/25
+    Slice p2/25 built 2026-11-07 (kelta-io/kn-core): `ownerField`, `ownerScope`, `ownerScopeReads` compile into the bundle; row conditions on reads, writes and cascades.
 
 - id: core.authz.record-shares
   name: "Record sharing (user and group grants)"
@@ -1536,7 +1536,8 @@
   notes: |
     Guest read is how public media and public pages work; gateway resolves the guest profile per tenant.
     planned: authz/ — anonymous request gets only the guest profile's grants
-    planned: slice p2/25
+    Slice p2/25: the built-in Guest, core's preflight and kn-edge's `guest` mode are built (kelta-io/kn-edge#43).
+    deferred: `core.api` stays `required`, so guests reach nothing until spec p2/18's ledger — slice p2/18
 
 - id: core.authz.caller-context
   name: "Caller identity plumbing (INTERNAL / PORTAL / SERVICE)"
@@ -1559,7 +1560,7 @@
     - "kn-dev:acceptance/authz/tests/caller-context.spec.ts"
   notes: |
     PATs carry the owner's type; machine identities bind no CallerContext.
-    planned: slice p2/25
+    Slice p2/25 built 2026-11-07 (kelta-io/kn-core): the caller's type comes from the row; `PORTAL` scoping and the built-in Portal User.
 
 - id: core.identity-data.users
   name: "Users: list, create, edit, deactivate"

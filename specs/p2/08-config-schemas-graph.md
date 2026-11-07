@@ -81,7 +81,7 @@ from other attributes).
 **Not declared in Phase 1, on purpose** (each is declared by the slice that adds its target):
 `profile-system-permissions.permissionName` and `ui-routes.permissions[]` → the `permissions`
 catalog (slice 04); the `component` branch of `ui-routes.target` → the `components` catalog
-(slice 09; route params, 29); `collections.ownerField` (a field of the same collection by name: slice 25 declares it
+(slice 09; route params, 29); `collections.ownerField` (a field of the same collection by name: slice 25 checks it with a hook, not a ref; it was to declare it
 with `within: "self"` when owner scope lands).
 
 ### The item form
@@ -519,9 +519,9 @@ The validator cases send bodies through the record API (`/api/<type>`); `collect
 - **Slice 36 (bundles):** `bundle:<name>` package keys in `package_resource`; the item form is
   the bundle's content format.
 - **Slice 37 (git workflow):** "managed by git" governs writes to the listed config types.
-- **Slice 25 (owner scope):** declares `collections.ownerField` as an `x-kn-ref` to `fields`,
-  `by: "key"`, `within: "self"` (a field of the same collection, by name), so the owner field
-  cannot be deleted while it is one.
+- **Slice 25 (owner scope):** `collections.ownerField` is not an `x-kn-ref` (spec p2/25 →
+  Metadata): `createdBy` has no field row for G1 to find. kn-core's `owner_rules` keeps the owner
+  field from being deleted, retyped or deactivated while it is one.
 - **Phase 3 (vault):** the `credentials` config type; secret references are `x-kn-ref` to it.
 
 ## 2. Behavior to keep
