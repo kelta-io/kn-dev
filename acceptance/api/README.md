@@ -739,6 +739,6 @@ Raw write helpers and `wait=false` keep immediate-visibility assertions unchange
 
 ## Slice p2/21 executable specification
 
-`tests/field-protection.spec.ts` holds draft cases gated with `forSlice('p2/21')`, from
-[the spec](../../specs/p2/21-field-protection.md). They typecheck and list; none has run against
-an implementation.
+`tests/field-protection.spec.ts` holds the cases gated with `forSlice('p2/21')`, from
+[the spec](../../specs/p2/21-field-protection.md). They passed on a local all-in-one stack with
+`kn` patched to the kn-core branch; no gate run is implied.

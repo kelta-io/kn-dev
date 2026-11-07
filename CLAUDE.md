@@ -922,6 +922,15 @@ kn-core enforces field grants from the tenant's Cedar bundle on every read and w
 N1–N20 are in kn-core. `Actor::Platform` takes a `PlatformWriter`, so a repo moving its kn-core pin
 past this slice uses a named writer: kn-identity's bootstrap uses `PlatformWriter::BOOTSTRAP`.
 
+### Field protection (P2/21)
+
+kn-core seals `encrypted` fields with the ring `FieldKeys`, read from `KELTA_ENCRYPTION_KEY` and
+the optional `KELTA_ENCRYPTION_KEY_PREVIOUS` (runbook kn-core `docs/runbooks/field-keys.md`). A
+repo moving its kn-core pin past this slice passes the ring to `kn_core::service`. `kn` builds it
+in `config_from`, so a bad previous key exits `78`, and embeds `ProtectionCommand` as
+`kn protection key-id|status|rewrap|clear`, through `kn_core::protection::protection_with`. Until
+`kn`'s pin moves, those commands exist only in kn-core's own binary: spec p2/21 → Status.
+
 ### View-runtime contracts (P2/29)
 
 `acceptance/ui-runtime/` holds the view admission, validation and browser cases. The slice is

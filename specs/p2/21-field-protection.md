@@ -1,6 +1,6 @@
 # P2.21 — Field protection
 
-> **Status:** ⚪ Draft: product decisions Q1–Q4 recorded 2026-11-06; technical contract and test matrix complete against current source; independent security review recorded in Annex D; awaiting Craig's approval. Craig's merge of this PR is the approval. Not implemented: do not build from it until merged.
+> **Status:** 🟡 Built in kn-protocol (#119), kn-sdk-rust (#57, v0.21.0), kn-core (#130) and kn-sdk-web (#56); the shell takes the form with its next `@kn/blocks` pin. Product decisions Q1–Q4 recorded 2026-11-06. Every internal test of §6 passes, and all 35 black-box cases passed on a local all-in-one test stack on 2026-11-07, with `kn` patched to the kn-core branch, SDK v0.21.0 and kn-edge `a9c7193`. Open: `kn` is not yet pinned to this Core, so `kn::tests::protection_commands_are_declared`, the `kn protection` commands in a released image and the split topology wait for that cohort bump (§6). No gate run is implied.
 > **Repos:** kn-protocol, kn-core, kn-sdk-rust (`kn-db`), kn-dev (`kn`, acceptance); consumers kn-sdk-web, kn-shell.
 > **Extractor:** root, 2026-11-03; completed 2026-11-06. These sessions read reference Java or its spike: a distinct session implements this slice.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Vectors: spike g at `ef88109646df22b979fea913a0791732a4f6e0df`.
@@ -135,8 +135,13 @@ No product question remains open.
 
 ## 6. Test map
 
-Black-box cases are drafts under `forSlice('p2/21')`: they typecheck and list, and have not run.
-The rest are internal tests the implementer writes; `core-protection` is the new crate.
+Black-box cases run under `forSlice('p2/21')`; the rest are internal tests. `core-protection` is
+the new crate. Tests that need a tenant and a database live in `kn_core::records_it::protection`.
+`kn::tests::protection_commands_are_declared` lands with the `kn` pin past this slice: `kn` then
+passes the ring to `kn_core::service` and embeds `ProtectionCommand` (kn-dev `CLAUDE.md` → Field
+protection). The metric is asserted through its shared warning line: the SDK has no metrics
+reader. `secret_has_no_serialize` is a doctest plus a named test. On the first live run a protected
+`decimal` field answered 500; `a_decimal_field_reads_back_as_its_plain_twin` now holds it.
 
 | Rule | Test | Where |
 |---|---|---|
@@ -144,26 +149,26 @@ The rest are internal tests the implementer writes; `core-protection` is the new
 | R2 | `› every encryptable type reads back as its plain twin does`, `› null, omitted and empty stay distinct`, `› a currency and its companion read back as a plain currency does` | `acceptance/api` |
 | R2 | `core_protection::codec::tests::vectors`, `::refuses_wrong_length_and_trailing_bytes` | kn-core unit |
 | R3, R18, C3 | `core_protection::envelope::tests::frozen_vectors` (14 positive, 17 negative of `specs/p2/fixtures/21-field-envelope-v1-vectors.json`), `::nonces_are_fresh`, `::key_domains_differ_from_identity` | kn-core unit |
-| R3, C11 | `core_query::it::an_unreadable_value_is_left_out_and_named_in_meta` (altered tag, altered `kid`, unknown `kid`, on get, list, include and a write response), `::one_unreadable_row_does_not_fail_the_page`, `::a_write_overwrites_an_unreadable_value`, `::a_record_with_an_unreadable_value_deletes`, `::an_unserved_or_sparse_excluded_field_is_not_named`, `::each_failed_open_counts_its_reason`, `::a_failed_seal_commits_nothing` | kn-core integration |
-| R18 | `core_query::it::a_ciphertext_copied_to_another_record_field_or_tenant_does_not_open` (SQL copy between slots and tenants) | kn-core integration |
-| R3 | `core_query::it::the_table_and_outbox_rows_hold_no_plaintext` | kn-core integration |
+| R3, C11 | `kn_core::records_it::protection::an_unreadable_value_is_left_out_and_named_in_meta` (altered tag, altered `kid`, unknown `kid`, on get, list, include and a write response), `::one_unreadable_row_does_not_fail_the_page`, `::a_write_overwrites_an_unreadable_value`, `::a_record_with_an_unreadable_value_deletes`, `::an_unserved_or_sparse_excluded_field_is_not_named`, `::each_failed_open_counts_its_reason`, `::a_failed_seal_commits_nothing` | kn-core integration |
+| R18 | `kn_core::records_it::protection::a_ciphertext_copied_to_another_record_field_or_tenant_does_not_open` (SQL copy between slots and tenants) | kn-core integration |
+| R3 | `kn_core::records_it::protection::the_table_and_outbox_rows_hold_no_plaintext` | kn-core integration |
 | R4 | `core_protection::legacy::tests::enc_v1_vectors` (positives, `java_lenient_inputs`, `invalid`), `::tenant_field_vectors` (both master lengths, Unicode, empty, wrong tenant, tamper), `::diagnostics_hold_no_key_or_plaintext`, `::vector_files_match_their_sha256` | kn-core unit |
 | R4 | `field-protection.spec.ts › a value shaped like a legacy ciphertext is stored as plain input` | `acceptance/api` |
-| R5, R17 | `core_protection::tests::secret_has_no_serialize` (compile-fail), `::debug_and_errors_hold_no_sentinel`; `core_metadata::store::tests::a_read_never_selects_a_protected_column`; `core_metadata::pipeline::tests::a_store_error_never_names_a_value`; `kn_core::it::log_capture_holds_no_sentinel` | kn-core unit, integration |
-| R6 | `field-protection.spec.ts › a secret is accepted and never served on any record read`; `acceptance/authz` `field-protection.spec.ts › a caller without READ gets no encrypted value from a write response`; `core_api::records::it::a_row_scoped_reader_gets_no_encrypted_value_from_a_write_response`; `core_query::it::included_resources_project_protected_fields`; `core_metadata::history::tests::a_snapshot_is_projected_at_read`, `::diff_of_a_now_server_only_field_is_empty`; `kn_core::realtime::it::a_protected_field_never_reaches_a_socket` | `acceptance/api`, kn-core |
+| R5, R17 | `core_protection::tests::secret_has_no_serialize` (compile-fail), `::debug_and_errors_hold_no_sentinel`; `core_metadata::store::tests::a_read_never_selects_a_protected_column`; `core_metadata::pipeline::tests::a_store_error_never_names_a_value`; `kn_core::records_it::protection::log_capture_holds_no_sentinel` | kn-core unit, integration |
+| R6 | `field-protection.spec.ts › a secret is accepted and never served on any record read`; `acceptance/authz` `field-protection.spec.ts › a caller without READ gets no encrypted value from a write response`; `kn_core::records_it::protection::a_row_scoped_reader_gets_no_encrypted_value_from_a_write_response`; `kn_core::records_it::protection::included_resources_project_protected_fields`; `core_metadata::history::tests::a_snapshot_is_projected_at_read`, `::diff_of_a_now_server_only_field_is_empty`; `kn_core::realtime::it::a_protected_field_never_reaches_a_socket` | `acceptance/api`, kn-core |
 | R7, C6 | `field-protection-events.spec.ts › no event carries a protected value, and an update of only protected fields names them` | `acceptance/platform` |
-| R7 | `core_query::engine::tests::sent_and_hooks_never_see_a_protected_value`; `core_metadata::pipeline::tests::a_body_naming_a_protected_field_is_internal` (through `create_with` and `update_if`), `::a_platform_write_of_a_package_server_only_field_is_not_internal`, `::a_protected_only_update_emits_one_event`, `::an_identical_resend_emits_an_event`, `core_outbox::tests::withheld_fields_leave_every_image` | kn-core unit |
+| R7 | `kn_core::records_it::protection::sent_and_hooks_never_see_a_protected_value`; `kn_core::records_it::protection::a_body_naming_a_protected_field_is_internal` (through `create_with` and `update_if`), `::a_platform_write_of_a_package_server_only_field_is_not_internal`, `::a_protected_only_update_emits_one_event`, `::an_identical_resend_emits_an_event`, `core_outbox::tests::withheld_fields_leave_every_image` | kn-core unit |
 | R7, R11 | `field-protection.spec.ts › every resend of a secret counts as a write, so an update is no equality oracle` | `acceptance/api` |
 | R8 | `› an encrypted field answers sparse reads and refuses every query over its content`, `› queries treat a secret as an unknown field` | `acceptance/api` |
 | R8 | `core_query::grammar::tests::a_row_condition_on_a_protected_field_is_refused`, `core_query::get::tests::a_protected_display_field_is_no_lookup` | kn-core unit |
 | R9, C7 | `› encryption and the secret class are fixed at creation`, `› pii and sensitive can change after creation and show in the definition` | `acceptance/api` |
 | R10 | `› a tenant cannot set serverOnly, so a secret has no public override`, `› a field definition refuses an unencrypted secret`; `core_metadata::checks::tests::package_secret_is_refused` | `acceptance/api`, kn-core unit |
-| R11, C4 | `› a secret is marked write-only in the definition and has no default or example`; `core_metadata::pipeline::tests::a_package_server_only_value_is_still_dropped`; `core_query::it::a_secret_clears_with_null_unless_required` | `acceptance/api`, kn-core unit |
-| R12 | `› a secret must be supplied on create and survives an unrelated edit`; `core_query::it::an_omitted_secret_keeps_its_ciphertext_bytes`; `core_metadata::history::tests::revert_writes_no_protected_field` | `acceptance/api`, kn-core |
-| R13, C9, C10 | `› a field definition refuses …` (14 cases), `› a reference field cannot be encrypted`, `› a protected field cannot become the display field or join a unique constraint`, `› a later edit cannot add what a protected field refuses`; `core_metadata::fields::tests::custom_type_of_a_refused_storage_is_refused` (`uuid`, `many`, a `uuid` companion), `core_metadata::define::tests::the_wizard_refuses_a_protected_display_field` | `acceptance/api`, kn-core unit |
+| R11, C4 | `› a secret is marked write-only in the definition and has no default or example`; `core_metadata::pipeline::tests::a_package_server_only_value_is_still_dropped`; `kn_core::records_it::protection::a_secret_clears_with_null_unless_required` | `acceptance/api`, kn-core unit |
+| R12 | `› a secret must be supplied on create and survives an unrelated edit`; `kn_core::records_it::protection::an_omitted_secret_keeps_its_ciphertext_bytes`; `core_metadata::history::tests::revert_writes_no_protected_field` | `acceptance/api`, kn-core |
+| R13, C9, C10 | `› a field definition refuses …` (14 cases), `› a reference field cannot be encrypted`, `› a protected field cannot become the display field or join a unique constraint`, `› a later edit cannot add what a protected field refuses`; `core_metadata::protection::tests::custom_type_of_a_refused_storage_is_refused` (`uuid`, `many`, a `uuid` companion), `kn_core::records_it::protection::the_wizard_refuses_a_protected_display_field` | `acceptance/api`, kn-core unit |
 | R14 | `core_metadata::checks::tests::encrypted_on_a_system_collection_is_refused`; `core_storage::plan::tests::a_companion_of_an_encrypted_field_is_bytea`; `› an encrypted field answers sparse reads …` (companion filter) | kn-core unit, `acceptance/api` |
 | R15, C8 | `› a field definition refuses a searchable sensitive field`, `› pii and sensitive can change …` | `acceptance/api` |
-| R16 | `› a formula cannot read a secret, directly or through another formula`; `core_metadata::formulas::tests::a_transitive_secret_dependency_is_refused`, `core_query::it::a_formula_reads_an_encrypted_input`, `core_api::formulas::tests::a_failed_open_suppresses_a_dependent_formula_and_merges_meta` | `acceptance/api`, kn-core |
+| R16 | `› a formula cannot read a secret, directly or through another formula`; `core_metadata::formulas::tests::a_transitive_secret_dependency_is_refused`, `kn_core::records_it::protection::a_formula_reads_an_encrypted_input`, `kn_core::records_it::protection::a_failed_open_suppresses_a_dependent_formula_and_merges_meta` | `acceptance/api`, kn-core |
 | R17 | `kn_core::config::tests::previous_keys_parse_and_refuse` (malformed, duplicate, equal to current, over the limit: exit `78`, value not printed); `kn::tests::protection_commands_are_declared` | kn-core, kn-dev |
 | R19 | `kn_core::protection::it::rewrap_reseals_without_touching_updated_at_events_or_versions`, `::rewrap_resumes_after_a_crash`, `::a_rerun_takes_a_row_locked_during_rewrap`, `::rewrap_ends_with_an_unlocked_count`, `::rewrap_passes_rows_it_cannot_open_and_reports_them`, `::rewrap_covers_inactive_fields_and_companions`, `::rewrap_reports_each_row_with_its_reason`, `::rewrap_refuses_a_kid_other_than_the_current_key`, `::commands_reach_a_decommissioned_tenant`, `::status_exits_1_while_a_row_is_on_an_old_key`, `::status_shows_known_false_for_a_key_outside_the_ring`, `::status_shows_a_malformed_row_with_a_null_key_id`, `::recovery_from_a_wrong_key_loses_no_field_value`, `::key_id_matches_the_envelope_kid`, `::a_rewrap_refusal_prints_no_kid`, `::clear_refuses_a_value_that_opens`, `::clear_refuses_a_plain_field`, `::clear_loses_to_a_concurrent_write`, `::clear_needs_the_exact_unmatched_kid`, `::clear_reaches_a_decommissioned_tenant_and_an_inactive_field`, `::clear_empties_a_required_field`, `::a_ring_entry_reads_while_current_writes` | kn-core integration |
 | All | Gate: exact-source candidate on both topologies, twice fresh, with the secret scan on a stack holding protected values | kn-dev gate (p2/39) |
@@ -302,8 +307,8 @@ handed to the pipeline and the engine.
 1. **Split, at the entry of `Engine::create`/`update`, before `sent = body.clone()`** (`engine.rs:639,661`).
    Each protected field's value moves from the body into a `Secret` map, and an API caller's
    package `serverOnly` value is discarded there, by a new `package_server_only()`; a tenant
-   secret is not in that list. Only names stay: the hooks' context gains `protected_supplied`,
-   for 24's write admission. The map is a typed argument of `Pipeline::create_with` and `update_if`,
+   secret is not in that list. Only names stay: the split keeps the supplied names for 24's write
+   admission, which reads them from the engine; the hooks' context gained no field for them. The map is a typed argument of `Pipeline::create_with` and `update_if`,
    the two every write passes through (`create` and `update` delegate to them), and both answer
    `Internal` for a body naming a protected field, so a direct caller fails closed. Today's direct
    callers (cascade, settings, collections, provision, define) carry none.
