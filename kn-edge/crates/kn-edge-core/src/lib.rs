@@ -40,6 +40,7 @@
 //! adds the startup tasks of spec p1/10 (Startup, readiness and shutdown) and the background
 //! tasks to a `kn_service::Service`.
 
+pub mod admission;
 pub mod assertion;
 pub mod audit;
 pub mod authz;

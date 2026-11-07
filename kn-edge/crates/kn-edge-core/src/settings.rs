@@ -30,12 +30,15 @@ pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-def
 pub const PACKAGE_JSON: &str = include_str!("../package/package.json");
 /// The definitions' owner.
 pub const OWNER: &str = "module:kn-edge";
-/// The prefixes the edge reads from core's layers: its own keys, the guest budgets kn-core owns
-/// (`quota.`, kn-dev spec p2/25), plus the lifecycle, cache, telemetry and config-subscription
-/// knobs every process reads (spec p1/04).
-pub const PREFIXES: [&str; 7] = [
+/// The prefixes the edge reads from core's layers: its own keys, the budgets kn-core owns
+/// (`quota.`, kn-dev spec p2/25, p2/18), the login budget kn-identity owns, the tier a tenant
+/// falls back to (spec p2/18), plus the lifecycle, cache, telemetry and config-subscription knobs
+/// every process reads (spec p1/04).
+pub const PREFIXES: [&str; 9] = [
     "edge.",
     "quota.",
+    "identity.rate-limit.",
+    "tenancy.default-tier",
     "service.",
     "cache.",
     "telemetry.",

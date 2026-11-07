@@ -9,7 +9,7 @@
     missing_docs
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -27,6 +27,7 @@ use http::{HeaderMap, HeaderName, HeaderValue, Version};
 use jiff::Timestamp;
 use kn_config::Secret;
 use kn_db::TenantId;
+use kn_rate::wire::{Admission, Context, ContextCreate, Decision, DecisionKind, LimitingKey, Phase, Verdict};
 use kn_routes::Route;
 use kn_settings::{
     Definition, LayerSource, Layers, PlatformValue, Registry, Scope, Settings, SettingsError, TenantLayer,
@@ -39,7 +40,7 @@ use uuid::Uuid;
 use crate::audit::reporter::{AuditReport, ReportError};
 use crate::authz::PolicyDoc;
 use crate::bootstrap::{IssuerBase, ProxyProtocol, PublicScheme, UpstreamUrl, Upstreams};
-use crate::clients::{CallError, CoreApi, KeySource};
+use crate::clients::{CallError, CoreApi, KeySource, RateError};
 use crate::guest::{self, GuestDebit, GuestLedger, LedgerAnswer};
 use crate::pat::{LastUsed, PatDoc};
 use crate::pipeline::{Edge, EdgeOptions, RequestHead};
@@ -168,9 +169,58 @@ pub async fn silent_listener() -> TestServer {
     TestServer { addr, task }
 }
 
+/// The edge's compiled definitions and the two foreign keys the rate policies read, which core's
+/// registry serves beside them.
+fn served_definitions() -> Vec<Definition> {
+    let login: Definition = serde_json::from_value(json!({
+        "key": "identity.rate-limit.login-page-per-minute", "label": "login", "category": "security",
+        "schema": {"type": ["integer", "null"], "minimum": 1, "maximum": 1_000_000}, "default": null,
+        "allowedScopes": ["platform"], "exposure": "platform", "owner": "kn-identity"
+    }))
+    .unwrap();
+    let per_day: Definition = serde_json::from_value(json!({
+        "key": "quota.api-calls-per-day", "label": "calls", "category": "quota",
+        "schema": {"type": ["integer", "null"], "minimum": 0}, "default": null,
+        "allowedScopes": ["platform", "tenant"], "exposure": "admin", "owner": "core"
+    }))
+    .unwrap();
+    settings::definitions().into_iter().chain([login, per_day]).collect()
+}
+
+/// kn-core's three guest budget definitions.
+fn guest_definitions() -> [Definition; 3] {
+    let record = |key: &str, schema: Value, default: Value| {
+        json!({"key": key, "label": key, "category": "quota", "schema": schema, "default": default,
+            "allowedScopes": ["platform", "tenant"], "exposure": "admin", "protected": true,
+            "owner": "core"})
+    };
+    let daily = json!({"type": ["integer", "null"], "minimum": 0});
+    [
+        record(guest::CALLS_PER_DAY, daily.clone(), Value::Null),
+        record(guest::RECORDS_PER_DAY, daily, Value::Null),
+        record(
+            guest::MAX_CONCURRENT,
+            json!({"type": "integer", "minimum": 1, "maximum": 1024}),
+            json!(4),
+        ),
+    ]
+    .map(|record| serde_json::from_value::<Definition>(record).unwrap())
+}
+
+/// Platform values with the guest budgets defined and nothing set.
+pub fn guest_default_values() -> Values {
+    let registry = Registry::from_layers(Layers {
+        definitions: served_definitions().into_iter().chain(guest_definitions()).collect(),
+        tiers: Vec::new(),
+        values: Vec::new(),
+        tenant: None,
+    });
+    Values::of_view(View::new(Arc::new(registry), None))
+}
+
 fn registry_with(values: &[(&str, Value)]) -> Registry {
     Registry::from_layers(Layers {
-        definitions: settings::definitions(),
+        definitions: served_definitions(),
         tiers: Vec::new(),
         values: values
             .iter()
@@ -408,8 +458,31 @@ struct CoreState {
 
 type PrincipalPause = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
 
+/// What the fake ledger answers the next admission.
+#[derive(Clone, Copy, Debug)]
+pub enum RateReply {
+    /// A denial on `key`; `retry_after_ms` absent is a budget of zero.
+    Deny {
+        key: LimitingKey,
+        burst: u64,
+        retry_after_ms: Option<u64>,
+    },
+    /// `503`.
+    Unavailable,
+    /// An allow that echoes another sequence.
+    WrongEcho,
+}
+
+#[derive(Default)]
+struct RateFake {
+    contexts: usize,
+    admits: Vec<Admission>,
+    script: VecDeque<RateReply>,
+}
+
 /// A fake of core's internal API.
 pub struct FakeCore {
+    rate: Mutex<RateFake>,
     state: Mutex<CoreState>,
     fail: AtomicBool,
     failing: Mutex<HashSet<&'static str>>,
@@ -432,6 +505,7 @@ pub struct FakeCore {
 impl Default for FakeCore {
     fn default() -> Self {
         Self {
+            rate: Mutex::default(),
             state: Mutex::new(CoreState {
                 tenants: HashMap::new(),
                 routes: route_feed(1),
@@ -712,7 +786,76 @@ impl FakeCore {
     }
 }
 
+impl FakeCore {
+    /// The admissions asked for, in order.
+    pub fn rate_admits(&self) -> Vec<Admission> {
+        self.rate.lock().unwrap().admits.clone()
+    }
+
+    /// The contexts created.
+    pub fn rate_contexts(&self) -> usize {
+        self.rate.lock().unwrap().contexts
+    }
+
+    /// The next admission answers `reply`; with none scripted it allows.
+    pub fn rate_reply(&self, reply: RateReply) {
+        self.rate.lock().unwrap().script.push_back(reply);
+    }
+}
+
 impl CoreApi for FakeCore {
+    fn rate_context_create<'a>(
+        &'a self,
+        _body: &'a ContextCreate,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<Context, RateError>> {
+        self.rate.lock().unwrap().contexts += 1;
+        async { Ok(Context::new(Uuid::now_v7(), Uuid::now_v7())) }.boxed()
+    }
+
+    fn rate_admit<'a>(&'a self, body: &'a Admission, _timeout: Duration) -> BoxFuture<'a, Result<Decision, RateError>> {
+        let mut rate = self.rate.lock().unwrap();
+        rate.admits.push(body.clone());
+        let reply = rate.script.pop_front();
+        drop(rate);
+        let phase = match body {
+            Admission::Preauth(_) => Phase::Preauth,
+            Admission::Postauth(_) | Admission::Guest(_) => Phase::Postauth,
+        };
+        let mut decision = Decision {
+            kind: DecisionKind::Kind,
+            context_id: body.context_id(),
+            sequence: body.sequence(),
+            policy_revision: body.policy_revision().to_owned(),
+            decision: Verdict::Allow,
+            limiting_key: LimitingKey::None,
+            burst: Some(100),
+            remaining: Some(99),
+            retry_after_ms: None,
+            phase,
+            realm: body.realm(),
+        };
+        match reply {
+            Some(RateReply::Deny {
+                key,
+                burst,
+                retry_after_ms,
+            }) => {
+                decision.decision = Verdict::Deny;
+                decision.limiting_key = key;
+                decision.burst = Some(burst);
+                decision.remaining = Some(0);
+                decision.retry_after_ms = retry_after_ms;
+            }
+            Some(RateReply::Unavailable) => {
+                return async { Err(RateError::Refused("storage".to_owned())) }.boxed();
+            }
+            Some(RateReply::WrongEcho) => decision.sequence += 1,
+            None => {}
+        }
+        async move { Ok(decision) }.boxed()
+    }
+
     fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CallError>> {
         self.tenant_calls.fetch_add(1, Ordering::SeqCst);
         let answer = self
@@ -953,25 +1096,7 @@ pub struct FakeLayers {
 impl FakeLayers {
     /// Adds kn-core's three guest budget definitions to the served registry.
     pub fn define_guest_budgets(&self) {
-        let record = |key: &str, schema: Value, default: Value| {
-            json!({"key": key, "label": key, "category": "quota", "schema": schema, "default": default,
-                "allowedScopes": ["platform", "tenant"], "exposure": "admin", "protected": true,
-                "owner": "core"})
-        };
-        let daily = json!({"type": ["integer", "null"], "minimum": 0});
-        let records = [
-            record(guest::CALLS_PER_DAY, daily.clone(), Value::Null),
-            record(guest::RECORDS_PER_DAY, daily, Value::Null),
-            record(
-                guest::MAX_CONCURRENT,
-                json!({"type": "integer", "minimum": 0}),
-                json!(4),
-            ),
-        ];
-        self.definitions
-            .lock()
-            .unwrap()
-            .extend(records.map(|record| serde_json::from_value::<Definition>(record).unwrap()));
+        self.definitions.lock().unwrap().extend(guest_definitions());
     }
 
     pub fn set_platform_value(&self, key: &str, value: Value) {
@@ -1003,7 +1128,7 @@ impl FakeLayers {
 impl LayerSource for FakeLayers {
     fn platform(&self) -> BoxFuture<'_, Result<Layers, SettingsError>> {
         let answer = self.down().map(|()| Layers {
-            definitions: settings::definitions()
+            definitions: served_definitions()
                 .into_iter()
                 .chain(self.definitions.lock().unwrap().iter().cloned())
                 .collect(),
@@ -1094,6 +1219,7 @@ pub struct EdgeBuilder {
     pub user: Uuid,
     issuer_base: String,
     shell: bool,
+    guest_through_admission: bool,
     proxy_protocol: ProxyProtocol,
     signing_key: String,
     upstreams: Option<Upstreams>,
@@ -1115,6 +1241,7 @@ impl EdgeBuilder {
             user,
             issuer_base: "https://auth.example.test".to_owned(),
             shell: true,
+            guest_through_admission: false,
             proxy_protocol: ProxyProtocol::Off,
             signing_key: signing_key_pem(),
             upstreams: None,
@@ -1130,6 +1257,12 @@ impl EdgeBuilder {
     /// No `KN_SHELL_URL`.
     pub fn without_shell(mut self) -> Self {
         self.shell = false;
+        self
+    }
+
+    /// Guests debit through the real admission client, not [`FakeLedger`].
+    pub fn guest_through_admission(mut self) -> Self {
+        self.guest_through_admission = true;
         self
     }
 
@@ -1174,7 +1307,7 @@ impl EdgeBuilder {
             settings: Settings::new(self.layers.clone(), settings::fallback_registry()),
             core: self.core.clone(),
             keys: self.keys.clone(),
-            guest_ledger: self.ledger.clone(),
+            guest_ledger: (!self.guest_through_admission).then(|| self.ledger.clone() as Arc<dyn GuestLedger>),
         }
     }
 

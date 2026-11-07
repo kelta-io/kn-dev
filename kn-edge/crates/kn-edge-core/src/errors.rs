@@ -95,6 +95,9 @@ pub enum EdgeError {
     /// `429 RATE_LIMIT_EXCEEDED` with `Retry-After: 1`: a spent guest budget, or the guest
     /// concurrency cap (kn-dev spec p2/25, spec 18's answer).
     RateLimitExceeded,
+    /// `429 RATE_LIMIT_EXCEEDED` from a finite budget (kn-dev spec p2/18, Admission item 8): the
+    /// denying key's burst, `Remaining: 0` and a rounded-up wait. A budget of zero has no wait.
+    RateLimited(crate::admission::Denial),
     /// `503 RATE_LIMIT_UNAVAILABLE` with `Retry-After: 1`: a guest budget is unknown, or no
     /// ledger could debit it (kn-dev spec p2/25, spec 18's answer).
     RateLimitUnavailable,
@@ -129,7 +132,7 @@ impl EdgeError {
             EdgeError::UriTooLong(_) => StatusCode::URI_TOO_LONG,
             EdgeError::HeadersTooLarge(_) => StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
             EdgeError::UpstreamUnavailable => StatusCode::BAD_GATEWAY,
-            EdgeError::RateLimitExceeded => StatusCode::TOO_MANY_REQUESTS,
+            EdgeError::RateLimitExceeded | EdgeError::RateLimited(_) => StatusCode::TOO_MANY_REQUESTS,
             EdgeError::ServiceUnavailable { .. } | EdgeError::RateLimitUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             EdgeError::UpstreamTimeout => StatusCode::GATEWAY_TIMEOUT,
         }
@@ -159,7 +162,7 @@ impl EdgeError {
             EdgeError::HeadersTooLarge(_) => "REQUEST_HEADERS_TOO_LARGE",
             EdgeError::UpstreamUnavailable => "UPSTREAM_UNAVAILABLE",
             EdgeError::ServiceUnavailable { .. } => "SERVICE_UNAVAILABLE",
-            EdgeError::RateLimitExceeded => "RATE_LIMIT_EXCEEDED",
+            EdgeError::RateLimitExceeded | EdgeError::RateLimited(_) => "RATE_LIMIT_EXCEEDED",
             EdgeError::RateLimitUnavailable => "RATE_LIMIT_UNAVAILABLE",
             EdgeError::UpstreamTimeout => "UPSTREAM_TIMEOUT",
         }
@@ -194,7 +197,7 @@ impl EdgeError {
             EdgeError::UpstreamUnavailable | EdgeError::ServiceUnavailable { .. } | EdgeError::RateLimitUnavailable => {
                 "The service is unavailable".into()
             }
-            EdgeError::RateLimitExceeded => "Too many requests".into(),
+            EdgeError::RateLimitExceeded | EdgeError::RateLimited(_) => "Too many requests".into(),
             EdgeError::UpstreamTimeout => "The service did not answer in time".into(),
         }
     }
@@ -309,6 +312,9 @@ pub fn render(error: &EdgeError, request_id: &str, path: &str, json_api: bool) -
     }
     if matches!(error, EdgeError::RateLimitExceeded | EdgeError::RateLimitUnavailable) {
         headers.insert(RETRY_AFTER, HeaderValue::from(1));
+    }
+    if let EdgeError::RateLimited(denial) = error {
+        crate::admission::denial_headers(denial, jiff::Timestamp::now().as_second(), &mut headers);
     }
     Reply {
         status,

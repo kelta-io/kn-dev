@@ -33,6 +33,7 @@ kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.19.0" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.19.0" }
 kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.19.0" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.19.0" }
+kn-rate = { git = "https://github.com/kelta-io/kn-sdk-rust", rev = "375986f6dd13372cc8fea895e4fd31a58f895de6" }
 kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.19.0" }
 kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.19.0" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.19.0" }

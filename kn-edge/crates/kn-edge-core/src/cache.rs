@@ -234,6 +234,14 @@ where
         inner.flights.clear();
     }
 
+    /// Whether `key` holds an entry that has not expired.
+    pub fn contains(&self, key: &K) -> bool {
+        self.lock()
+            .entries
+            .get(key)
+            .is_some_and(|entry| entry.until > Instant::now())
+    }
+
     /// The number of entries, expired ones included until they are next read.
     pub fn len(&self) -> usize {
         self.lock().entries.len()

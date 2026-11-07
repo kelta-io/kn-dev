@@ -132,6 +132,24 @@ pub struct Pats {
     core: Arc<dyn CoreApi>,
     cache: Arc<TtlCache<(Uuid, String), PatDoc, CallError>>,
     used: Arc<Mutex<HashSet<UsedToken>>>,
+    claims: Arc<Mutex<HashSet<(Uuid, String)>>>,
+}
+
+/// One request's claim on a cold lookup: concurrent requests for the same token join its single
+/// flight, so only the claimant spends `pat-ip` (kn-dev spec p2/18 → Refused PATs).
+#[derive(Debug)]
+pub struct LookupClaim {
+    claims: Arc<Mutex<HashSet<(Uuid, String)>>>,
+    key: (Uuid, String),
+}
+
+impl Drop for LookupClaim {
+    fn drop(&mut self) {
+        self.claims
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.key);
+    }
 }
 
 impl std::fmt::Debug for Pats {
@@ -147,7 +165,24 @@ impl Pats {
             core,
             cache: Arc::new(TtlCache::new()),
             used: Arc::new(Mutex::new(HashSet::new())),
+            claims: Arc::new(Mutex::new(HashSet::new())),
         }
+    }
+
+    /// A claim on the lookup of `sha256` in `tenant`; `None` when it is cached or already claimed.
+    pub fn claim_lookup(&self, tenant: Uuid, sha256: &str) -> Option<LookupClaim> {
+        let key = (tenant, sha256.to_owned());
+        if self.cache.contains(&key) {
+            return None;
+        }
+        let mut claims = self.claims.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !claims.insert(key.clone()) {
+            return None;
+        }
+        Some(LookupClaim {
+            claims: self.claims.clone(),
+            key,
+        })
     }
 
     /// Step 3: the token of `sha256` in `tenant`, from the cache or core. `values` are the

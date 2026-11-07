@@ -24,7 +24,8 @@ paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2
 | `upgrade`, `credential`, `forward` | `ws` routes: step 7a's WebSocket upgrade check (`400` before the credential); the credential from `Authorization` or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (`Offered`, never in `Debug`); the forwarded handshake (`Upgrade`/`Connection` set again, the protocols without the bearer entry, no `Sec-WebSocket-Extensions`) | kn-dev p2/02 E2–E10; [`docs/routes.md`](docs/routes.md) → `ws` routes |
 | `usage` | API-call usage (kn-dev spec p2/06): each forwarded `/{slug}/api/**` request counts for its tenant and UTC day; the `quota usage` task reports the counts in batches to `POST /internal/quota-usage`; [`docs/operations.md`](docs/operations.md) → Quota usage | kn-dev p2/06 → Usage |
 | `pat` | step 10 for a personal access token (kn-dev spec p2/01): shape, the `pat.<sha256>` marker first, the `(tenantId, sha256)` cache over `GET /internal/pats/{tenantId}/{sha256}` (`404` cached briefly, a failed call `503` and never cached), expiry, the batched last-used reports (`POST /internal/pats/last-used`); [`docs/operations.md`](docs/operations.md) → Personal access tokens | kn-dev p2/01 → Edge |
-| `guest` | guest admission's budgets (kn-dev spec p2/25): the strict `quota.guest-*` reads, the per-tenant in-flight slots, and `GuestLedger`, spec 18's seam (`NoLedger` until 18 lands); [`docs/operations.md`](docs/operations.md) → Guest admission | kn-dev p2/25 → Budget |
+| `admission` | rate admission (kn-dev spec p2/18): the context supervisor, sequences, the deny memo, the five-echo reply check and the rate headers; [`docs/operations.md`](docs/operations.md) → Rate admission | kn-dev p2/18 |
+| `guest` | guest admission's budgets (kn-dev spec p2/25): the strict `quota.guest-*` reads, the per-tenant in-flight slots, and `GuestLedger`, implemented by `admission::LedgerGuests`; [`docs/operations.md`](docs/operations.md) → Guest admission | kn-dev p2/25 → Budget |
 | `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc` or `pat`; `Policies::check_as`) | Principal; Route check |
 | `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc` or `pat`; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` route also `cexp`/`cjti`, the token's `exp`/`jti`); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
@@ -309,9 +310,8 @@ through `settled` or `confirm_behind`, since anonymous callers could then hold c
 and drive `authz-head`. `Entry::guest_last_known` survives closures, so `503` and `401` stay
 apart. The document's `guest` is optional until a later release; core sends it only after this
 edge is deployed. `core.api` stays `required` until spec 18's ledger exists, so this branch is
-dormant. Spec 18 implements `guest::GuestLedger` and replaces `guest::NoLedger` in
-`Edge::from_config`; a finite budget answers `503` until then. `RATE_LIMIT_EXCEEDED` and
-`RATE_LIMIT_UNAVAILABLE` are spec 18's codes; kn-protocol `errors.yaml` gains them with 18.
+dormant. Spec 18's `admission::LedgerGuests` implements `guest::GuestLedger`. `RATE_LIMIT_EXCEEDED`
+and `RATE_LIMIT_UNAVAILABLE` are spec 18's codes.
 
 ## P2/11 security audit log
 
@@ -320,3 +320,14 @@ part is the `cip` claim and the `access.denied` reporter; core's `POST /internal
 stores what it sends (kn-core vendors this package's `edge.audit.*` settings). kn-audit's builder
 validates each event, and `audit::tests::details_schema_matches_catalog` holds the edge to the
 catalog. The `authz.denied` line stays, one per denial: it is telemetry beside the coalesced event.
+
+## P2/18 rate admission
+
+The durable ledger is in kn-core; the edge only asks it. `Edge::preauth` runs before `learn`, and
+`Edge::postauth` after the credential on an API target; a guest route debits through
+`admission::LedgerGuests` after taking its slot. An unlimited policy makes no call, holds no
+context and reads no clock. Strict readers answer `503 RATE_LIMIT_UNAVAILABLE` for a value they
+cannot read: core must ship its definitions before an edge that reads them. There are no retries:
+a reply that misses any of the five echoes is `503`. The context supervisor is a background task,
+so readiness does not wait for a context and a finite path answers `503` until it holds one.
+`testing::FakeCore::rate_reply` scripts the ledger; `admission/it.rs` is the pipeline's test map.

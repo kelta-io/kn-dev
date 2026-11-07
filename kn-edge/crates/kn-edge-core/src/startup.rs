@@ -72,12 +72,14 @@ pub const JWKS_REFRESH_TASK: &str = "jwks refresh";
 pub const REVOCATION_FOLLOWER: &str = "revocation follower";
 /// The background task that reports the PATs the edge admitted (kn-dev spec p2/01).
 pub const PAT_LAST_USED: &str = "pat last-used";
+/// The rate admission context's supervisor (kn-dev spec p2/18).
+const RATE_ADMISSION: &str = "rate admission context";
 /// The background task that reports the API calls the edge forwarded (kn-dev spec p2/06).
 pub const QUOTA_USAGE: &str = "quota usage";
 /// The background task that reports the edge's denials (kn-dev spec p2/11).
 pub const AUDIT_REPORTS: &str = "audit reports";
 /// Every background task.
-pub const BEFORE_READY_TASKS: [&str; 1] = [CONFIG_EVENTS];
+pub const BEFORE_READY_TASKS: [&str; 2] = [CONFIG_EVENTS, RATE_ADMISSION];
 /// Tasks started after readiness.
 pub const BACKGROUND_TASKS: [&str; 6] = [
     PRINCIPAL_INVALIDATIONS,
@@ -458,6 +460,16 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
             }
         })
     };
+    let rate_admission = {
+        let edge = edge.clone();
+        BackgroundTask::restartable(RATE_ADMISSION, move |cancel| {
+            let admission = edge.admission().clone();
+            async move {
+                admission.supervise(cancel).await;
+                Ok(())
+            }
+        })
+    };
     let audit_reports = {
         let edge = edge.clone();
         BackgroundTask::restartable(AUDIT_REPORTS, move |cancel| {
@@ -515,6 +527,7 @@ pub fn register(service: Service, edge: &Edge, nats: &Nats) -> Service {
         .startup_task(policies)
         .startup_task(proxy)
         .before_ready_task(config_events)
+        .before_ready_task(rate_admission)
         .background_task(invalidations)
         .background_task(jwks_refresh)
         .background_task(follower)

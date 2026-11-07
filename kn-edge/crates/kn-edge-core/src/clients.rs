@@ -7,6 +7,10 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 use kn_config::{Live, Secret};
+use kn_rate::wire::{
+    ADMIT_PATH, Admission, CLOSE_PATH, CONTEXTS_PATH, CloseThrough, Context, ContextCreate, ContextRenew, Decision,
+    RENEW_PATH,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use url::Url;
@@ -19,6 +23,9 @@ use crate::pat::{LastUsed, PatDoc};
 use crate::principal::Principal;
 use crate::tenant::{TenantDoc, TenantList};
 use crate::usage::UsageReport;
+
+/// The largest rate admission reply (kn-protocol `rate-admission.yaml`).
+const RATE_REPLY_BYTES: usize = 2 * 1024;
 
 /// Core's internal API as the edge uses it. [`CoreClient`] is the real one; tests use fakes.
 pub trait CoreApi: Send + Sync {
@@ -71,6 +78,59 @@ pub trait CoreApi: Send + Sync {
     fn quota_usage<'a>(&'a self, report: &'a UsageReport) -> BoxFuture<'a, Result<(), CallError>>;
     /// `POST /internal/audit-events`: one batch of denials (kn-dev spec p2/11 → Edge reports).
     fn audit_events<'a>(&'a self, report: &'a AuditReport) -> BoxFuture<'a, Result<(), ReportError>>;
+    /// `POST /internal/rate-admission/contexts` (kn-dev spec p2/18), bounded by `timeout`.
+    fn rate_context_create<'a>(
+        &'a self,
+        _body: &'a ContextCreate,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<Context, RateError>> {
+        Box::pin(async { Err(RateError::Call(no_rate_client())) })
+    }
+    /// `POST /internal/rate-admission/contexts/renew`.
+    fn rate_context_renew<'a>(
+        &'a self,
+        _body: &'a ContextRenew,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<Context, RateError>> {
+        Box::pin(async { Err(RateError::Call(no_rate_client())) })
+    }
+    /// `POST /internal/rate-admission/close-through`.
+    fn rate_close_through<'a>(
+        &'a self,
+        _body: &'a CloseThrough,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), RateError>> {
+        Box::pin(async { Err(RateError::Call(no_rate_client())) })
+    }
+    /// `POST /internal/rate-admission`: one bundle.
+    fn rate_admit<'a>(
+        &'a self,
+        _body: &'a Admission,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<Decision, RateError>> {
+        Box::pin(async { Err(RateError::Call(no_rate_client())) })
+    }
+}
+
+fn no_rate_client() -> CallError {
+    CallError::Unavailable("rate admission not implemented by Core client".into())
+}
+
+/// Why a rate admission call gave no answer.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RateError {
+    /// Core refused the call and named why (a `503`'s `reason`, a `400`'s problem).
+    #[error("refused: {0}")]
+    Refused(String),
+    /// No usable answer.
+    #[error(transparent)]
+    Call(#[from] CallError),
+}
+
+/// The closed reason of a refusal.
+#[derive(serde::Deserialize)]
+struct RateRefusal {
+    reason: String,
 }
 
 /// kn-identity's key set as the edge uses it. [`IdentityClient`] is the real one.
@@ -176,6 +236,53 @@ impl InternalClient {
 }
 
 impl InternalClient {
+    /// One rate admission call: `POST path` under its own deadline, reading at most the reply's
+    /// bound. No retry: a sequence is spent whatever happened to it.
+    async fn rate_post<B: Serialize + Sync, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+        timeout: Duration,
+    ) -> Result<Option<T>, RateError> {
+        let unavailable = |problem: String| RateError::Call(CallError::Unavailable(format!("{path}: {problem}")));
+        let url = self
+            .base
+            .join(path)
+            .map_err(|_| unavailable("not a valid path".into()))?;
+        let body = serde_json::to_vec(body).map_err(|e| unavailable(e.to_string()))?;
+        let call = async {
+            let response = self
+                .http
+                .post(url)
+                .header("authorization", format!("Bearer {}", self.token.expose()))
+                .header("content-type", "application/json")
+                .body(body)
+                .send()
+                .await
+                .map_err(|e| unavailable(without_url(&e)))?;
+            let status = response.status();
+            let bytes = response.bytes().await.map_err(|e| unavailable(without_url(&e)))?;
+            if bytes.len() > RATE_REPLY_BYTES {
+                return Err(unavailable("the reply is too large".into()));
+            }
+            if status == reqwest::StatusCode::NO_CONTENT {
+                return Ok(None);
+            }
+            if status.is_success() {
+                return serde_json::from_slice(&bytes)
+                    .map(Some)
+                    .map_err(|_| unavailable("the reply breaks its schema".into()));
+            }
+            match serde_json::from_slice::<RateRefusal>(&bytes) {
+                Ok(refusal) => Err(RateError::Refused(refusal.reason)),
+                Err(_) => Err(unavailable(format!("answered {status}"))),
+            }
+        };
+        tokio::time::timeout(timeout, call)
+            .await
+            .unwrap_or_else(|_| Err(unavailable(format!("no answer within {} ms", timeout.as_millis()))))
+    }
+
     /// `POST path` with a JSON body; any `2xx` is success.
     pub async fn post_json<B: Serialize + Sync>(&self, path: &str, body: &B) -> Result<(), CallError> {
         let status = self.post_status(path, body).await?;
@@ -313,6 +420,52 @@ impl CoreApi for CoreClient {
 
     fn quota_usage<'a>(&'a self, report: &'a UsageReport) -> BoxFuture<'a, Result<(), CallError>> {
         Box::pin(async move { self.0.post_json("/internal/quota-usage", report).await })
+    }
+
+    fn rate_context_create<'a>(
+        &'a self,
+        body: &'a ContextCreate,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Context, RateError>> {
+        Box::pin(async move {
+            self.0
+                .rate_post(CONTEXTS_PATH, body, timeout)
+                .await?
+                .ok_or_else(|| RateError::Call(no_rate_client()))
+        })
+    }
+
+    fn rate_context_renew<'a>(
+        &'a self,
+        body: &'a ContextRenew,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<Context, RateError>> {
+        Box::pin(async move {
+            self.0
+                .rate_post(RENEW_PATH, body, timeout)
+                .await?
+                .ok_or_else(|| RateError::Call(no_rate_client()))
+        })
+    }
+
+    fn rate_close_through<'a>(
+        &'a self,
+        body: &'a CloseThrough,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), RateError>> {
+        Box::pin(async move {
+            let _: Option<serde_json::Value> = self.0.rate_post(CLOSE_PATH, body, timeout).await?;
+            Ok(())
+        })
+    }
+
+    fn rate_admit<'a>(&'a self, body: &'a Admission, timeout: Duration) -> BoxFuture<'a, Result<Decision, RateError>> {
+        Box::pin(async move {
+            self.0
+                .rate_post(ADMIT_PATH, body, timeout)
+                .await?
+                .ok_or_else(|| RateError::Call(no_rate_client()))
+        })
     }
 
     fn audit_events<'a>(&'a self, report: &'a AuditReport) -> BoxFuture<'a, Result<(), ReportError>> {

@@ -224,10 +224,8 @@ count for the current UTC day. A refused request does not count.
 
 ## Guest admission
 
-A request with no `Authorization` header on a `guest` route (kn-dev spec p2/25). No route is
-`guest` until spec 18's budgets exist: kn-core's `core.api` row stays `required`, and that row is
-the switch. A request with the header is checked as on a `required` route; a bad credential is
-`401`, never a guest.
+A request with no `Authorization` header on a `guest` route (kn-dev spec p2/25). A request with the header is
+checked as on a `required` route; a bad credential is `401`, never a guest.
 
 In this order, the first that answers ends the request:
 
@@ -246,9 +244,8 @@ wait and no `authz-head` call, so a guest grant can take the settle budget to ap
 the safe direction. A tenant whose settings layer cannot be read answers `503` before any of
 this, as on every route.
 
-**Until spec 18 lands there is no ledger.** `Edge::from_config` wires `guest::NoLedger`, so a
-tenant with a grant and finite budgets answers `503` at step 6: no guest is admitted without a
-debit. The edge reads the `quota.` prefix from core's layers for these keys; kn-core owns the
+Budgets debit through the rate admission ledger (below): a finite budget needs the clock provider.
+The edge reads the `quota.` prefix from core's layers for these keys; kn-core owns the
 definitions, and all three are protected. A guest request does not count toward
 `quota.api-calls-per-day`.
 
@@ -314,3 +311,18 @@ synchronous policy decision. One bounded refresh may obtain the current profile;
 another raced invalidation refuses the request. Authenticated `profileId` comes only from
 Core's principal feed. Tenant policy installation/current-grant enforcement remains a separate
 pending increment; object grants do not bypass existing platform or PAT route checks.
+
+## Rate admission
+
+Spec: kn-dev `specs/p2/18-rate-limits.md`. Every budget defaults to unlimited, and an unlimited
+path never calls core.
+
+- A finite policy needs the clock provider and `kn rate-admission install`; until then that path
+  answers `503 RATE_LIMIT_UNAVAILABLE` with `Retry-After: 1`. Readiness and unlimited paths are not
+  affected. `kn rate-admission check` shows the state, and `kn rate-admission clear` writes `null`
+  over a finite value with only the database.
+- A denial is `429 RATE_LIMIT_EXCEEDED` with `X-RateLimit-Limit`, `X-RateLimit-Remaining` and, when
+  the wait is finite, `Retry-After` and `X-RateLimit-Reset`. A budget of zero has no retry header.
+- The guest in-flight cap answers `429` with `Retry-After: 1` and no rate headers.
+- `edge.rate-limit.admission-timeout-ms` bounds each call. A timed-out call is `503`; what it
+  committed stays spent.

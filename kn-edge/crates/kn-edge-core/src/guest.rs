@@ -6,18 +6,20 @@
 //! `null` closes guests (`401`), and unknown is never treated as a value (`503`). Past them, the
 //! in-flight cap and one [`GuestLedger`] debit.
 //!
-//! Spec 18's ledger does not exist yet, so production runs [`NoLedger`] and a finite budget
-//! answers `503`: no guest is admitted without a debit. kn-core's `core.api` route stays
-//! `required` until 18 lands, so none of this runs in production before then.
+//! Production debits through spec 18's ledger ([`crate::admission::LedgerGuests`]). [`NoLedger`]
+//! is the seam's closed default: a finite budget answers `503`, so no guest is admitted without a
+//! debit.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
+use kn_rate::GuestPolicy;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::admission::{Denial, TenantRequest};
 use crate::settings::Values;
 
 /// `quota.guest-api-calls-per-day`: debited per admitted guest request.
@@ -26,8 +28,6 @@ pub const CALLS_PER_DAY: &str = "quota.guest-api-calls-per-day";
 pub const RECORDS_PER_DAY: &str = "quota.guest-records-per-day";
 /// `quota.guest-max-concurrent`: in-flight guest requests, per tenant, per process.
 pub const MAX_CONCURRENT: &str = "quota.guest-max-concurrent";
-/// [`MAX_CONCURRENT`]'s default; kn-core owns the definition.
-const DEFAULT_MAX_CONCURRENT: u64 = 4;
 
 /// The fixed `User` entity id of a guest. It is never a UUID, so it matches no user.
 pub const ENTITY_ID: &str = "guest";
@@ -73,14 +73,16 @@ pub fn budget(values: &Values, key: &str) -> Budget {
     Budget::Limit(limit)
 }
 
-/// `quota.guest-max-concurrent` of this tenant: its default when the value cannot be read, which
-/// is still a finite cap.
-pub fn max_concurrent(values: &Values) -> u64 {
-    values.view().u64_or(MAX_CONCURRENT, DEFAULT_MAX_CONCURRENT)
+/// `quota.guest-max-concurrent` of this tenant, strictly: a value outside its schema is unknown
+/// (spec 18 → `unknown_guest_max_concurrent_or_burst_is_503`), and `null` or `0` never opens.
+pub fn max_concurrent(values: &Values) -> Option<u64> {
+    let view = values.view();
+    let effective = view.effective(MAX_CONCURRENT).ok()?;
+    effective.value.as_u64().filter(|cap| (1..=1024).contains(cap))
 }
 
 /// One admitted guest request, for the ledger to debit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuestDebit {
     /// The tenant.
     pub tenant: Uuid,
@@ -90,6 +92,10 @@ pub struct GuestDebit {
     pub records_per_day: u64,
     /// A create attempt, which also spends the record budget: a failed attempt spends it too.
     pub create: bool,
+    /// The tenant's guest policy as this view reads it.
+    pub policy: GuestPolicy,
+    /// The request, for the ledger's call.
+    pub request: TenantRequest,
 }
 
 /// What the ledger answered.
@@ -97,8 +103,8 @@ pub struct GuestDebit {
 pub enum LedgerAnswer {
     /// Every budget this request spends was debited: forward it.
     Debited,
-    /// Proven exhaustion: `429`.
-    Spent,
+    /// Proven exhaustion: `429`, reporting the denying key.
+    Spent(Denial),
     /// Unavailable or ambiguous: `503`.
     Unavailable,
 }
@@ -332,15 +338,11 @@ mod tests {
         let claims = assertion_claims(&plan);
         assert_eq!(claims["tid"], fixture.builder.tenant.to_string());
         assert!(claims.get("sub").is_none() && claims.get("amr").is_none(), "{claims}");
-        assert_eq!(
-            fixture.builder.ledger.debits(),
-            vec![GuestDebit {
-                tenant: fixture.builder.tenant,
-                calls_per_day: 100,
-                records_per_day: 10,
-                create: false,
-            }]
-        );
+        let debits = fixture.builder.ledger.debits();
+        assert_eq!(debits.len(), 1);
+        assert_eq!(debits[0].tenant, fixture.builder.tenant);
+        assert_eq!((debits[0].calls_per_day, debits[0].records_per_day), (100, 10));
+        assert!(!debits[0].create);
         let _create = fixture.plan("POST").await;
         assert!(fixture.builder.ledger.debits()[1].create, "a POST is a create attempt");
     }
@@ -547,13 +549,22 @@ mod tests {
 
     #[tokio::test]
     async fn a_finite_budget_with_no_ledger_is_503() {
+        let tenant = Uuid::now_v7();
+        let policy = GuestPolicy::read(tenant, &json!(1), &json!(1), &json!(60)).unwrap();
         assert_eq!(
             NoLedger
                 .debit(GuestDebit {
-                    tenant: Uuid::now_v7(),
+                    tenant,
                     calls_per_day: 1,
                     records_per_day: 1,
                     create: false,
+                    policy,
+                    request: TenantRequest {
+                        tenant,
+                        method: "GET".to_owned(),
+                        surface: kn_rate::Surface::App,
+                        path: "/api/orders".to_owned(),
+                    },
                 })
                 .await,
             LedgerAnswer::Unavailable
@@ -567,11 +578,17 @@ mod tests {
     #[tokio::test]
     async fn a_spent_budget_is_429() {
         let fixture = Fixture::new(true).await;
-        fixture.builder.ledger.answer(LedgerAnswer::Spent);
+        fixture.builder.ledger.answer(LedgerAnswer::Spent(Denial {
+            key: kn_rate::wire::LimitingKey::GuestCalls,
+            burst: 5,
+            retry_after_ms: Some(1500),
+        }));
         let answer = fixture.reply().await;
         assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(code(&answer), "RATE_LIMIT_EXCEEDED");
-        assert_eq!(answer.headers[RETRY_AFTER], "1");
+        assert_eq!(answer.headers[RETRY_AFTER], "2");
+        assert_eq!(answer.headers["x-ratelimit-limit"], "5");
+        assert_eq!(answer.headers["x-ratelimit-remaining"], "0");
     }
 
     #[tokio::test]
@@ -602,9 +619,42 @@ mod tests {
         assert_eq!(fixture.edge.guest_slots().in_flight(tenant), 1);
     }
 
+    #[tokio::test]
+    async fn cap_429_has_retry_after_1_and_no_rate_headers() {
+        let fixture = Fixture::new(true).await;
+        fixture.budget_value(MAX_CONCURRENT, json!(1));
+        let fixture = fixture.rebuilt().await;
+        let held = fixture.plan("GET").await;
+        let answer = fixture.reply().await;
+        assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(answer.headers[RETRY_AFTER], "1");
+        assert!(answer.headers.get("x-ratelimit-limit").is_none());
+        assert!(answer.headers.get("x-ratelimit-remaining").is_none());
+        assert_eq!(
+            fixture.builder.ledger.debits().len(),
+            1,
+            "the slot comes before the ledger"
+        );
+        drop(held);
+        fixture.plan("GET").await;
+    }
+
+    #[test]
+    fn guest_max_concurrent_refuses_null_and_zero() {
+        for value in [Value::Null, json!(0), json!(1025), json!("4")] {
+            let values = testing::tenant_values_with(&[], &[(MAX_CONCURRENT, value)]);
+            assert_eq!(max_concurrent(&values), None);
+        }
+    }
+
     #[test]
     fn the_cap_defaults_to_four_and_is_per_tenant() {
-        assert_eq!(max_concurrent(&testing::tenant_values_with(&[], &[])), 4);
+        assert_eq!(max_concurrent(&testing::guest_default_values()), Some(4));
+        assert_eq!(
+            max_concurrent(&testing::tenant_values_with(&[], &[])),
+            None,
+            "an undefined cap is unknown"
+        );
         let slots = GuestSlots::default();
         let (one, two) = (Uuid::now_v7(), Uuid::now_v7());
         let held = slots.acquire(one, 1).unwrap();

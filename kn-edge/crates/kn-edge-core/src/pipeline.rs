@@ -26,11 +26,12 @@ use jiff::Timestamp;
 use kn_config::Secret;
 use kn_db::TenantId;
 use kn_nats::config::ConfigDispatcher;
-use kn_routes::{Auth, Cors, Handler, Kind, Method, Route, Service, Target};
+use kn_routes::{Auth, Base, Cors, Handler, Kind, Method, Route, Service, Target};
 use kn_service::{REQUEST_ID_HEADER, RequestId};
 use kn_settings::{CONFIG_NAMES, HttpLayers, Settings};
 use uuid::Uuid;
 
+use crate::admission::{self, Allowance, Answer as RateAnswer, PreauthRequest, RateAdmission, TenantRequest};
 use crate::assertion::{AMR_OIDC, AMR_PAT, Claims, Signer};
 use crate::audit::coalesce::Denial;
 use crate::audit::reporter::{ReportLimits, Reporter};
@@ -49,7 +50,7 @@ pub use crate::limits::UpstreamTimeouts;
 use crate::metrics::metrics;
 use crate::pat::{self, Pats};
 use crate::principal::{PLATFORM_ADMINS, PROFILE_SYSTEM_PERMISSIONS, Principals};
-use crate::registry::{self, EDGE_ROUTES, Found, RouteRegistry};
+use crate::registry::{self, CompiledRoute, CompiledTable, EDGE_ROUTES, Found, RouteRegistry};
 use crate::revocation::Revocations;
 use crate::routing::{self, Scope};
 use crate::settings::{
@@ -63,6 +64,7 @@ use crate::trace::ClientTrace;
 use crate::upgrade::{self, UpgradeRefusal};
 use crate::usage::ApiCalls;
 use crate::{audit, forward, framing, health, limits, strip, trace};
+use kn_rate::Surface;
 
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
@@ -405,8 +407,9 @@ pub struct EdgeOptions {
     pub core: Arc<dyn CoreApi>,
     /// kn-identity's key set.
     pub keys: Arc<dyn KeySource>,
-    /// The guest budgets' ledger ([`guest::NoLedger`] until spec 18 lands one).
-    pub guest_ledger: Arc<dyn GuestLedger>,
+    /// The guest budgets' ledger: `None` debits through [`Edge::admission`], and a test passes a
+    /// fake.
+    pub guest_ledger: Option<Arc<dyn GuestLedger>>,
 }
 
 struct Inner {
@@ -428,6 +431,12 @@ struct Inner {
     revocations: Revocations,
     guest_ledger: Arc<dyn GuestLedger>,
     guest_slots: GuestSlots,
+    admission: Arc<RateAdmission>,
+}
+
+/// A path relative to its surface, as the rate policies match it.
+fn relative_path(rest: &[&str]) -> String {
+    format!("/{}", rest.join("/"))
 }
 
 /// What a denial records of the request, beyond the route check's answer.
@@ -497,6 +506,10 @@ impl Edge {
     pub fn new(options: EdgeOptions) -> Result<Self, String> {
         let signer = Signer::from_pem(&options.signing_key)?;
         let settings = EdgeSettings::new(options.settings, &options.issuer);
+        let admission = RateAdmission::new(options.core.clone(), settings.clone());
+        let guest_ledger = options
+            .guest_ledger
+            .unwrap_or_else(|| Arc::new(admission::LedgerGuests(admission.clone())));
         Ok(Self {
             inner: Arc::new(Inner {
                 tenants: Tenants::new(options.core.clone()),
@@ -509,8 +522,9 @@ impl Edge {
                 principals: Principals::new(options.core),
                 jwks: Jwks::new(options.keys),
                 revocations: Revocations::new(),
-                guest_ledger: options.guest_ledger,
+                guest_ledger,
                 guest_slots: GuestSlots::default(),
+                admission,
                 issuer: options.issuer,
                 public_scheme: options.public_scheme,
                 proxy_protocol: options.proxy_protocol,
@@ -574,7 +588,7 @@ impl Edge {
                 config.internal_token.clone(),
                 timeout,
             )),
-            guest_ledger: Arc::new(guest::NoLedger),
+            guest_ledger: None,
         })
     }
 
@@ -645,6 +659,11 @@ impl Edge {
     /// The PAT cache and the last-used window (kn-dev spec p2/01).
     pub fn pats(&self) -> &Pats {
         &self.inner.pats
+    }
+
+    /// The rate admission client (kn-dev spec p2/18).
+    pub fn admission(&self) -> &Arc<RateAdmission> {
+        &self.inner.admission
     }
 
     /// The in-flight guest requests (kn-dev spec p2/25).
@@ -749,6 +768,7 @@ impl Edge {
                 edge.inner.principals.on_config(&delivery);
                 // `reloaded` (every NATS reconnect) drops the PAT cache too (kn-dev spec p2/01).
                 edge.inner.pats.on_config(&delivery);
+                edge.inner.admission.clear_memo();
                 async { Ok(()) }
             });
         }
@@ -991,6 +1011,24 @@ impl Edge {
             .and_then(|v| routing::normalize_host(v, scheme));
         let location = routing::locate(&table, &self.inner.issuer, host.as_deref(), method, &path);
         answer.meta_path.clone_from(&location.meta_path);
+        // The preauth bundle (spec p2/18, Admission item 1): after `locate` and an in-memory route
+        // find, before `learn` and any tenant work. An unlimited policy makes no call.
+        let pat_claim = match self
+            .preauth(
+                head,
+                &headers,
+                &table,
+                &location,
+                method,
+                path.path(),
+                client,
+                &platform,
+            )
+            .await
+        {
+            Ok(claim) => claim,
+            Err(error) => return self.refuse(&answer, &error),
+        };
         let not_found = EdgeError::NotFound {
             method: head.method.clone(),
             path: location.meta_path.clone(),
@@ -1098,10 +1136,21 @@ impl Edge {
                 Err(error) => return self.refuse(&answer, &error),
             }
         };
+        drop(pat_claim);
+        // The postauth bundle (spec p2/18, Admission item 2): a verified member's tenant work.
+        let mut allowance = None;
+        if let (Some(verified), Some((_, doc))) = (&verified, &tenant)
+            && is_api_target(&head.target)
+        {
+            match self.postauth(doc.id, verified.user, &values, &head.method, &rest).await {
+                Ok(granted) => allowance = granted,
+                Err(error) => return self.refuse(&answer, &error),
+            }
+        }
         // A `guest` route with no credential: guest admission, then the budgets (kn-dev spec
         // p2/25). A sent credential was checked above, as on a `required` route.
         let guest_slot = if route.auth == Auth::Guest && verified.is_none() && !upstream_preflight {
-            match self.admit_guest(route, tenant.as_ref(), &values, method).await {
+            match self.admit_guest(route, tenant.as_ref(), &values, method, &rest).await {
                 Ok(slot) => Some(Arc::new(slot)),
                 Err(error) => return self.refuse(&answer, &error),
             }
@@ -1183,6 +1232,9 @@ impl Edge {
         if answer.draining {
             response.set.insert(CONNECTION, HeaderValue::from_static("close"));
         }
+        if let Some(allowance) = &allowance {
+            admission::allowance_headers(allowance, Timestamp::now().as_second(), &mut response.set);
+        }
         // A guest request spends the guest budget, never the tenant's (kn-dev spec p2/25, C23).
         if let Some((_, doc)) = &tenant
             && is_api_target(&head.target)
@@ -1223,6 +1275,7 @@ impl Edge {
         tenant: Option<&(String, TenantDoc)>,
         values: &Values,
         method: Method,
+        rest: &[&str],
     ) -> Result<GuestSlot, EdgeError> {
         let id = tenant.map(|(_, doc)| doc.id);
         let no_credential = || {
@@ -1247,7 +1300,20 @@ impl Edge {
             (Budget::Limit(calls), Budget::Limit(records)) => (calls, records),
             _ => return Err(EdgeError::RateLimitUnavailable),
         };
-        let cap = guest::max_concurrent(values);
+        let view = values.view();
+        let raw = |key: &str| view.effective(key).map(|effective| effective.value.clone());
+        let (Ok(calls), Ok(records), Ok(burst)) = (
+            raw(kn_rate::policy::GUEST_CALLS_PER_DAY),
+            raw(kn_rate::policy::GUEST_RECORDS_PER_DAY),
+            raw(kn_rate::policy::GUEST_BURST_SECONDS),
+        ) else {
+            return Err(EdgeError::RateLimitUnavailable);
+        };
+        let policy =
+            kn_rate::GuestPolicy::read(id, &calls, &records, &burst).map_err(|_| EdgeError::RateLimitUnavailable)?;
+        let Some(cap) = guest::max_concurrent(values) else {
+            return Err(EdgeError::RateLimitUnavailable);
+        };
         let Some(slot) = self.inner.guest_slots.acquire(id, cap) else {
             return Err(EdgeError::RateLimitExceeded);
         };
@@ -1256,11 +1322,158 @@ impl Edge {
             calls_per_day,
             records_per_day,
             create: method == Method::Post,
+            policy,
+            request: TenantRequest {
+                tenant: id,
+                method: method.as_str().to_owned(),
+                surface: Surface::App,
+                path: relative_path(rest),
+            },
         };
         match self.inner.guest_ledger.debit(debit).await {
             LedgerAnswer::Debited => Ok(slot),
-            LedgerAnswer::Spent => Err(EdgeError::RateLimitExceeded),
+            LedgerAnswer::Spent(denial) => Err(EdgeError::RateLimited(denial)),
             LedgerAnswer::Unavailable => Err(EdgeError::RateLimitUnavailable),
+        }
+    }
+
+    /// The preauth bundle. The answer holds the PAT lookup's claim, when this request spent it.
+    #[allow(clippy::too_many_arguments)]
+    async fn preauth(
+        &self,
+        head: &RequestHead,
+        headers: &HeaderMap,
+        table: &CompiledTable,
+        location: &routing::Location,
+        method: Method,
+        path: &str,
+        client: IpAddr,
+        platform: &Values,
+    ) -> Result<Option<pat::LookupClaim>, EdgeError> {
+        let (base, with_root, tenant_scoped) = match &location.scope {
+            Scope::NotFound => return Ok(None),
+            Scope::Tenantless { base, with_root } => (*base, *with_root, false),
+            Scope::Tenant { base, .. } => (*base, false, true),
+        };
+        let view = platform.view();
+        let raw = |key: &str| view.effective(key).map(|effective| effective.value.clone());
+        let [rules, exempt, login, lookups, burst] = kn_rate::policy::IP_KEYS.map(raw);
+        let (Ok(rules), Ok(exempt), Ok(login), Ok(lookups), Ok(burst)) = (rules, exempt, login, lookups, burst) else {
+            return Err(EdgeError::RateLimitUnavailable);
+        };
+        let policy = kn_rate::IpPolicy::read(&rules, &exempt, &login, &lookups, &burst)
+            .map_err(|_| EdgeError::RateLimitUnavailable)?;
+        if policy.is_unlimited() {
+            return Ok(None);
+        }
+        let rest: Vec<&str> = location.rest.iter().map(String::as_str).collect();
+        let found = match table.find(base, tenant_scoped, with_root, &rest, method) {
+            Found::Route(route) => Some(route),
+            _ => None,
+        };
+        // A preflight the route's own `route.cors` answers locally spends nothing.
+        if found.is_some_and(|route| route.route.cors == Cors::Edge) && cors::is_preflight(&head.method, headers) {
+            return Ok(None);
+        }
+        let surface = if base == Base::Issuer {
+            Surface::Issuer
+        } else {
+            Surface::App
+        };
+        let login_get = surface == Surface::Issuer
+            && matches!(head.method.as_str(), "GET" | "HEAD")
+            && rest.as_slice() == ["login"];
+        let claim = found.and_then(|route| self.pat_claim(route, location, headers));
+        let facts = PreauthRequest {
+            method: head.method.clone(),
+            surface,
+            path: relative_path(&rest),
+            origin_path: path.to_owned(),
+            client_ip: client.to_string(),
+            login_get,
+            pat_lookup: claim.is_some(),
+        };
+        let keys = kn_rate::preauth_keys(
+            &policy,
+            &kn_rate::PreauthFacts {
+                method: &facts.method,
+                surface,
+                path: &facts.path,
+                origin_path: &facts.origin_path,
+                client,
+                login_get,
+                pat_lookup: facts.pat_lookup,
+            },
+        );
+        if keys.is_empty() {
+            return Ok(claim);
+        }
+        match self.inner.admission.preauth(&keys, &policy.revision(), &facts).await {
+            RateAnswer::Allow(_) => Ok(claim),
+            RateAnswer::Deny(denial) => Err(EdgeError::RateLimited(denial)),
+            RateAnswer::Unavailable => Err(EdgeError::RateLimitUnavailable),
+        }
+    }
+
+    /// The claim of a PAT lookup this request would make: a PAT on a route that authenticates, in
+    /// a tenant the registry knows, not cached and not already being looked up. A cached token
+    /// or a refusal without a lookup spends nothing (spec p2/18 → Refused PATs).
+    fn pat_claim(
+        &self,
+        route: &CompiledRoute,
+        location: &routing::Location,
+        headers: &HeaderMap,
+    ) -> Option<pat::LookupClaim> {
+        if route.route.auth == Auth::Public || route.route.kind == Kind::Ws {
+            return None;
+        }
+        let Scope::Tenant { slug, .. } = &location.scope else {
+            return None;
+        };
+        let token = headers.get(AUTHORIZATION).and_then(bearer)?;
+        if !token.starts_with(pat::TOKEN_PREFIX) || !pat::is_shape(token) {
+            return None;
+        }
+        let tenant = self.inner.tenants.routable(slug)?;
+        self.inner.pats.claim_lookup(tenant.id, &pat::sha256_hex(token))
+    }
+
+    /// The postauth bundle: both keys or neither. `None` on an unlimited tenant.
+    async fn postauth(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        values: &Values,
+        method: &str,
+        rest: &[&str],
+    ) -> Result<Option<Allowance>, EdgeError> {
+        let view = values.view();
+        let raw = |key: &str| view.effective(key).map(|effective| effective.value.clone());
+        let [per_day, share, burst] = kn_rate::policy::TENANT_KEYS.map(raw);
+        let (Ok(per_day), Ok(share), Ok(burst)) = (per_day, share, burst) else {
+            return Err(EdgeError::RateLimitUnavailable);
+        };
+        let policy = kn_rate::TenantPolicy::read(tenant, &per_day, &share, &burst)
+            .map_err(|_| EdgeError::RateLimitUnavailable)?;
+        if !policy.is_finite() {
+            return Ok(None);
+        }
+        let keys = kn_rate::tenant_keys(&policy, user);
+        let request = TenantRequest {
+            tenant,
+            method: method.to_owned(),
+            surface: Surface::App,
+            path: relative_path(rest),
+        };
+        match self
+            .inner
+            .admission
+            .postauth(&keys, &policy.revision(), &request, user)
+            .await
+        {
+            RateAnswer::Allow(allowance) => Ok(Some(allowance)),
+            RateAnswer::Deny(denial) => Err(EdgeError::RateLimited(denial)),
+            RateAnswer::Unavailable => Err(EdgeError::RateLimitUnavailable),
         }
     }
 
