@@ -27,8 +27,8 @@ info:
     other value is 400), `filter[recordUUID][eq]`, `filter[actorUUID][eq]`, `filter[since]` and
     `filter[until]` (RFC 3339 instants; `since` inclusive, `until` exclusive), `filter[before]`. Without
     `filter[until]` the bound is the request's time; without `filter[since]` it is `until`
-    minus the setting `config.editor.history.default-range-seconds`. A range longer than
-    `config.editor.history.max-range-seconds`, or `since` not before `until`, is 400.
+    minus the setting `history.audit.default-range-seconds`. A range longer than
+    `history.audit.max-range-seconds`, or `since` not before `until`, is 400.
     `page[size]` follows `query.page-size.default` and `query.page-size.max-http` like every
     list. A `filter[before]` from other filters, malformed or of another version is 400.
 servers:
