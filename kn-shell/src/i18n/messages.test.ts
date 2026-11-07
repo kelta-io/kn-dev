@@ -6,7 +6,7 @@ import { API_TOKEN_MESSAGES } from '../account/ApiTokens.tsx';
 import { LOGIN_ERROR_CODES, loginErrorMessageKey } from '../auth/login.ts';
 import type { BootErrorReason } from '../boot/machine.ts';
 import { DENSITIES } from '../theme/apply.ts';
-import { createMessageCatalog, MESSAGES, shellMessages } from './messages.ts';
+import { createMessageCatalog, MESSAGES, messageResolver, shellMessages } from './messages.ts';
 
 // Vitest runs from the package root.
 const SRC = join(process.cwd(), 'src');
@@ -119,6 +119,24 @@ describe('i18n/messages', () => {
     // Read at each call: a key added after the translate was made is found.
     expect(t('b.two')).toBe('Two');
     expect(t('a.one')).toBe('One');
+  });
+
+  it('replace overwrites, so a data catalog wins over bundle defaults (kn-dev spec p2/41)', () => {
+    const catalog = createMessageCatalog({ 'a.one': 'One' });
+    const t = createTranslate(catalog.messages, 'en');
+    catalog.replace({ 'a.one': 'Data', 'b.two': { one: '{count} item', other: '{count} items' } });
+    catalog.add({ 'a.one': 'Bundle default' });
+    expect(t('a.one')).toBe('Data');
+    expect(t('b.two', { count: 2 })).toBe('2 items');
+  });
+
+  it('a view resolves $message from the catalog; a missing key is undefined, never HTML', () => {
+    const catalog = createMessageCatalog({ 'a.hello': 'Hello {name}, {missing}' });
+    const resolve = messageResolver(catalog.messages);
+    expect(resolve('a.hello', { name: '<b>Ada</b>' })).toBe('Hello <b>Ada</b>, {missing}');
+    expect(resolve('a.absent', {})).toBeUndefined();
+    catalog.replace({ 'a.absent': 'Now here' });
+    expect(resolve('a.absent', {})).toBe('Now here');
   });
 
   it('a later source wins on a shared key', () => {

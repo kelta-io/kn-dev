@@ -11,6 +11,8 @@ import { backoffDelay, type ManifestSink } from '../realtime/client.ts';
 const RECHECK_DEFAULT_SECONDS = 60;
 const RECHECK_MIN_SECONDS = 5;
 const RECHECK_MAX_SECONDS = 3600;
+/** The ceiling while the setup host is mounted (kn-dev spec p2/41 R11). */
+const SETUP_RECHECK_CEILING_MS = 300_000;
 
 /** The recheck interval of the client setting; a value outside its bounds is the default. */
 export function recheckMs(settings: Readonly<Record<string, unknown>>): number {
@@ -76,6 +78,10 @@ export class ManifestWatcher implements ManifestSink {
 
   /** The setup host mounted or left. */
   setupHost(mounted: boolean): void {
+    if (mounted !== this.setupMounted) {
+      // The interval changes with the host: start it again.
+      this.clearRecheck();
+    }
     this.setupMounted = mounted;
     this.arm();
   }
@@ -133,18 +139,25 @@ export class ManifestWatcher implements ManifestSink {
     this.attempt += 1;
   }
 
-  /** The timer runs only while the socket is down or the setup host is mounted. */
+  /**
+   * The timer runs only while the socket is down or the setup host is mounted. While the setup
+   * host is mounted the interval is at most 300 seconds (kn-dev spec p2/41 R11).
+   */
   private arm(): void {
     if (this.stopped || (this.socketUp && !this.setupMounted)) {
       this.clearRecheck();
       return;
     }
     if (this.recheckTimer === null) {
-      this.recheckTimer = this.deps.setTimeout(() => {
-        this.recheckTimer = null;
-        void this.check();
-        this.arm();
-      }, this.deps.recheckMs());
+      const interval = this.deps.recheckMs();
+      this.recheckTimer = this.deps.setTimeout(
+        () => {
+          this.recheckTimer = null;
+          void this.check();
+          this.arm();
+        },
+        this.setupMounted ? Math.min(interval, SETUP_RECHECK_CEILING_MS) : interval,
+      );
     }
   }
 

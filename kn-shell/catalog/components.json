@@ -754,6 +754,49 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Opens the app home.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "The logo is named by the workspace; the mark by the product.",
+        "pattern": "link"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "The theme's logo, or the product mark, with the workspace name; it links to the app home.",
+      "displayName": "Brand",
+      "events": [],
+      "icon": "image",
+      "key": "kn.brand",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The theme's logo.",
+            "id": "brand-logo"
+          },
+          {
+            "description": "The product mark.",
+            "id": "brand-mark"
+          }
+        ],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves through the links.",
             "keys": "Tab"
           }
@@ -1553,6 +1596,62 @@
       "slots": [],
       "testIds": {
         "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Opens the palette; arrows move, Enter opens, Escape closes.",
+            "keys": "Ctrl+K, Cmd+K"
+          }
+        ],
+        "notes": "A dialog holding a combobox and its listbox.",
+        "pattern": "combobox"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "The search button and the palette over the pages, a region's items and favorites.",
+      "displayName": "Command palette",
+      "events": [],
+      "icon": "search",
+      "key": "kn.command-palette",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "region": {
+            "default": "setup",
+            "description": "The p2/22 menu region whose items it shows.",
+            "enum": [
+              "setup",
+              "user",
+              "app"
+            ],
+            "title": "Region",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The palette dialog.",
+            "id": "command-palette"
+          },
+          {
+            "description": "Its search input.",
+            "id": "palette-input"
+          }
+        ],
         "root": null
       },
       "version": "1.0.0"
@@ -3874,6 +3973,35 @@
     {
       "a11y": {
         "keyboard": [],
+        "notes": "The main landmark (id main), the target of \"Skip to content\".",
+        "pattern": "region"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Where the setup page renders, then the shell overlay rows. Only in core.chrome.setup, exactly once, never hidden.",
+      "displayName": "Page outlet",
+      "events": [],
+      "icon": "square",
+      "key": "kn.outlet",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
         "notes": "A plain container; the page header holds the h1.",
         "pattern": "none"
       },
@@ -6004,6 +6132,64 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Opens the home route.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "A labelled breadcrumb navigation; the current page is marked.",
+        "pattern": "navigation"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "The home route's title, then the current page's title.",
+      "displayName": "Breadcrumb",
+      "events": [],
+      "icon": "chevron-right",
+      "key": "kn.setup-breadcrumb",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "homeLabel": {
+            "description": "The first crumb's text; empty uses the home route's title.",
+            "maxLength": 200,
+            "title": "Home label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "homeRoute": {
+            "description": "The route the first crumb opens.",
+            "title": "Home route",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "required": [
+          "homeRoute"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves focus to the search.",
             "keys": "/"
           }
@@ -6052,6 +6238,134 @@
           }
         ],
         "root": "setup-home-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "The first stop is \"Skip to content\".",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A banner header and a labelled navigation landmark; the outlet holds the main landmark.",
+        "pattern": "region"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "The setup chrome: skip links, the header, the navigation sidebar and the main area.",
+      "displayName": "Setup frame",
+      "events": [],
+      "icon": "layout",
+      "key": "kn.setup-frame",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "navigationLabel": {
+            "description": "Names the sidebar's navigation landmark.",
+            "maxLength": 200,
+            "title": "Navigation label",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "slots": [
+        {
+          "description": "The header bar: brand, links, breadcrumb, user menu.",
+          "multiple": true,
+          "name": "header"
+        },
+        {
+          "description": "The main area: it holds the outlet.",
+          "multiple": true,
+          "name": "main"
+        },
+        {
+          "description": "The navigation sidebar; empty hides it.",
+          "multiple": true,
+          "name": "sidebar"
+        }
+      ],
+      "testIds": {
+        "parts": [],
+        "root": "setup-frame"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Opens a link or toggles a group.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "Groups are disclosure buttons; the current page is marked.",
+        "pattern": "navigation"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "A menu region's items as links and groups, or its last-resort item.",
+      "displayName": "Menu",
+      "events": [],
+      "icon": "menu",
+      "key": "kn.setup-menu",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "layout": {
+            "default": "sidebar",
+            "enum": [
+              "sidebar",
+              "bar"
+            ],
+            "title": "Layout",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "region": {
+            "default": "setup",
+            "description": "The p2/22 menu region whose items it shows.",
+            "enum": [
+              "setup",
+              "user",
+              "app"
+            ],
+            "title": "Region",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "region"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "A link item.",
+            "id": "nav-item-{key}"
+          },
+          {
+            "description": "A group.",
+            "id": "nav-group-{key}"
+          }
+        ],
+        "root": null
       },
       "version": "1.0.0"
     },
@@ -6208,6 +6522,46 @@
           "name": "tab4"
         }
       ],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "Each assigned item carries its own semantics.",
+        "pattern": "none"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "The slot assignments of area setup for one chrome slot, each in its own error boundary.",
+      "displayName": "Shell slot",
+      "events": [],
+      "icon": "puzzle",
+      "key": "kn.shell-slot",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "slot": {
+            "default": "shell.header",
+            "enum": [
+              "shell.header",
+              "shell.overlay"
+            ],
+            "title": "Slot",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "slots": [],
       "testIds": {
         "parts": [],
         "root": null
@@ -7348,6 +7702,49 @@
       ],
       "testIds": {
         "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Opens the menu; arrows move, Escape closes.",
+            "keys": "Enter, Space"
+          }
+        ],
+        "notes": "A menu button and its menu.",
+        "pattern": "menu"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "The signed-in user's menu: the user region's items, with sign-out always present.",
+      "displayName": "User menu",
+      "events": [],
+      "icon": "user",
+      "key": "kn.user-menu",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Opens the menu.",
+            "id": "user-menu-button"
+          },
+          {
+            "description": "Signs out.",
+            "id": "user-menu-sign-out"
+          }
+        ],
         "root": null
       },
       "version": "1.0.0"

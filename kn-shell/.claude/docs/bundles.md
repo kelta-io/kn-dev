@@ -30,6 +30,50 @@ categories they reference. A member's table has no setup route, so the router ne
 loader for a setup key and the browser never requests `/ui/setup/`. The shell's router also
 shows not-found for a row the caller may not open (C3).
 
+The shell also refuses at run time (kn-dev spec p2/41 → How admin code stays out, item 5), for a
+SQL edit or a race: `bundleKeysOf` returns nothing and `chromeOf` gives no bundle chrome for a row
+whose `area` is not `setup`; `ViewPage` hands the block loader only to a setup row, and the view
+runtime resolves a `bundle: setup` key only under a setup route (elsewhere the node shows
+`view-node-<id>-unsupported` and requests nothing); `/app/views/:view` refuses a render of area
+`setup`.
+
+A setup view also loads the record actions its props name (`kn.record-detail`'s `actions`, such as
+`core.users.invite`): every string in a node's props whose key the bundle exposes as kind
+`action` loads through the same loader, its messages join the catalog, and `ViewPage` adds it to
+the blocks provider's `recordActions` (`src/router/recordActions.tsx`, shared with a bundled row),
+so the detail's "More actions" shows it. Only a setup row has the loader, so no other row loads one.
+
+## The setup chrome (kn-dev spec p2/41)
+
+The `setup` chrome expose (`src/SetupChrome.tsx`) is a host: it records hub visits, registers the
+bundle's default messages and renders `@kn/shell-api`'s `SetupHost`, the shell's lazy chunk
+`src/pages/SetupHost.tsx`. The host reads `GET /api/ui/messages` (the data catalog: `replace`
+writes over the shell's catalog, so data wins over a bundle default) and the view
+`core.chrome.setup` through the ordinary render route, both before the first setup render, then
+mounts the view around the router's outlet with the chrome blocks of `src/chrome/` (`kn.setup-frame`,
+`kn.brand`, `kn.setup-breadcrumb`, `kn.command-palette`, `kn.shell-slot`, `kn.user-menu`,
+`kn.setup-menu`, `kn.outlet`) and stays mounted across setup navigation.
+
+- `kn.outlet` renders `SetupOutlet` (`src/chrome/setupOutlet.tsx`): `main#main` with the page,
+  then `shell.overlay` rows. It registers with the host; after the view's first commit the host
+  needs exactly one registration.
+- **Fallback frame** (`src/chrome/SetupFallbackFrame.tsx`, `setup-fallback-frame`): the chrome
+  view missing at the first read, unpublished, unparsable, unreadable (503, timeout, network),
+  its blocks failing to load, or no single outlet. Skip links, the brand, p2/22's last-resort
+  items, the user menu, `open-safe-mode` for an eligible caller, and the outlet. It retries the
+  view at each tick. A 404 after the view was open shows not-found (a revocation closes).
+- **Liveness** (R11): the chrome view re-admits at each `ui.manifest.recheck-seconds` tick (a moved
+  `contentHash` swaps the tree), the page view does the same through its own gate, the manifest
+  watcher's timer runs while a setup row is current (at most 300 seconds), and a moved
+  `messagesVersion` re-reads the catalog. A failed first catalog read shows `view-error` with Retry.
+- **Safe mode** (`src/boot/safeMode.ts`, `src/chrome/safeMode.tsx`): `?safe-mode=1` or the
+  `open-safe-mode` link; boot posts `/api/ui/safe/entries` first and enters only if it succeeds;
+  `sessionStorage` `kelta_safe_mode` = `<slug>:<user id>`, cleared by another tenant or principal;
+  every re-read goes to `/api/ui/safe/{manifest,views/{name},messages}`; views have no watch;
+  `safe-mode-banner` (`role="status"`, Exit) above every page.
+- Tests: `mfe/setup/src/testing.tsx` serves the seeded chrome (`test/fixtures/ui-views-chrome.json`)
+  and an empty catalog by default; `mfe/setup/src/chrome/host.test.tsx` covers the host.
+
 ## Build
 
 `pnpm run build`: `scripts/catalog.mjs --check` (the component catalog's S1, S2, S4: kn-dev spec
@@ -44,11 +88,12 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
   actions and its chrome, never a page (B10). The router can still render a `component` target,
   for the shell's own pages.
 - A new block, chrome or record action: add it to `mfe/setup/exposes.json` (a block's entry is
-  `src/blocks/index.ts`, through `defineBlock`); the key is the view node's type (`kn.*`), the
+  `src/blocks/index.ts`, a chrome view's block's `src/chrome/index.ts`, through `defineBlock`); the key is the view node's type (`kn.*`), the
   record action key (`core.*`) or the chrome name. A block or action also gets a descriptor in
   `mfe/setup/src/descriptors/` (placement `view` or `record-action`, kn-dev spec p2/09, with
   `authorPermission` when placing it needs one) and joins that directory's `index.ts`; then
-  `pnpm run catalog` regenerates `catalog/components.json` and `src/blocks/compiled.json`.
+  `pnpm run catalog` regenerates `catalog/components.json` and `src/blocks/compiled.json`. A
+  block's key must not be taken by `@kn/ui` or `@kn/blocks` (S1).
 - Its messages go in `mfe/setup/messages/en.json`; block code calls `t()` and never renders a
   literal a user sees (B11). The loader adds a block's messages, an action carries `messages`.
 - Route names, collection names and choices are props: no seeded route or routed collection

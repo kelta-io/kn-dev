@@ -3,7 +3,7 @@
 // adds its own at run time (`messageCatalog`, spec p2/09a). A plural message is chosen with
 // `Intl.PluralRules` from `count`.
 import { blocksMessages } from '@kn/blocks';
-import { type Messages, uiMessages } from '@kn/ui';
+import { createTranslate, type Messages, uiMessages } from '@kn/ui';
 import { authMessages } from '../auth/messages.ts';
 import { bootMessages } from '../boot/messages.ts';
 
@@ -30,6 +30,10 @@ export const shellMessages = {
   'shell.search.failed': 'Records could not be searched',
   'shell.search.none': 'No results',
   'shell.error.title': 'This page could not be shown',
+  'shell.safeMode.banner': 'Safe mode: these admin screens are the packaged defaults, not your changes.',
+  'shell.safeMode.exit': 'Exit safe mode',
+  'shell.safeMode.open': 'Open safe mode',
+  'shell.setupFrame.navigation': 'Setup',
 
   'shell.login.title': 'Sign in to {workspace}',
 
@@ -120,12 +124,15 @@ export const MESSAGES: Messages = {
 };
 
 /**
- * The catalog the app's `I18nProvider` reads: `MESSAGES`, plus what bundles add. `@kn/ui`'s
- * translate reads a key when it is called, so a message added before its first use is found.
+ * The catalog the app's `I18nProvider` reads: `MESSAGES`, plus what bundles add, plus the data
+ * catalog (`GET /api/ui/messages`, kn-dev spec p2/41 → Copy). `@kn/ui`'s translate reads a key when
+ * it is called, so a message added before its first use is found. `add` never overwrites a key;
+ * `replace` does, since a data catalog is the tenant's copy and wins over a bundle's defaults.
  */
 export function createMessageCatalog(base: Messages = MESSAGES): {
   readonly messages: Messages;
   add(messages: Messages): void;
+  replace(messages: Messages): void;
 } {
   const messages: Record<string, Messages[string]> = { ...base };
   return {
@@ -137,5 +144,36 @@ export function createMessageCatalog(base: Messages = MESSAGES): {
         }
       }
     },
+    replace: (more) => {
+      for (const [key, message] of Object.entries(more)) {
+        messages[key] = message;
+      }
+    },
+  };
+}
+
+/**
+ * A view's `$message` resolver over a catalog (kn-dev spec p2/41 → Copy → In a view): the text of
+ * `key` with its `{placeholders}` filled, or undefined for a key the catalog lacks, which the view
+ * runtime renders as the key, visibly. An unknown placeholder stays as written. Text, never HTML.
+ */
+export function messageResolver(
+  messages: Messages,
+  locale = 'en',
+): (key: string, values: Readonly<Record<string, unknown>>) => string | undefined {
+  const translate = createTranslate(messages, locale);
+  return (key, values) => {
+    if (!Object.hasOwn(messages, key)) {
+      return undefined;
+    }
+    const vars: Record<string, string | number> = {};
+    for (const [name, value] of Object.entries(values)) {
+      if (typeof value === 'number') {
+        vars[name] = value;
+      } else if (typeof value === 'string' || typeof value === 'boolean') {
+        vars[name] = String(value);
+      }
+    }
+    return translate(key, vars);
   };
 }

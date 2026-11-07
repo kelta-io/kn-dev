@@ -5,56 +5,33 @@
 // The workspace is one sign-in session: a new sign-in loads the page.
 import {
   type AdmittedView,
-  createViewRegistry,
-  readView,
   ViewError,
   ViewLoading,
   ViewNotFound,
   type ViewRegistry,
-  type ViewRegistryEntry,
   ViewRuntime,
 } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
-import { type ReactNode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { useMatches, useParams } from 'react-router';
+import { SafeModeLink } from '../chrome/safeMode.tsx';
 import { useViewWatch } from '../realtime/provider.tsx';
 import { recheckMs, ViewGate } from '../realtime/viewGate.ts';
 import { type PageProps, text } from '../router/params.ts';
+import { WithRecordActions } from '../router/recordActions.tsx';
 import type { ViewBlockLoader, ViewTargetProps } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 import { BundleUnavailable } from './status.tsx';
+import { useViewBlocks } from './viewBlocks.ts';
+import { readUiView } from './viewReads.ts';
 
 const RECHECK_SETTING = 'ui.manifest.recheck-seconds';
 
-/** Every node type of a definition's tree, at any depth of any slot. */
-function nodeTypes(nodes: unknown, found: Set<string> = new Set()): Set<string> {
-  if (!Array.isArray(nodes)) {
-    return found;
-  }
-  for (const node of nodes as readonly { readonly type?: unknown; readonly slots?: unknown }[]) {
-    if (typeof node.type === 'string') {
-      found.add(node.type);
-    }
-    for (const slot of Object.values((node.slots ?? {}) as Readonly<Record<string, unknown>>)) {
-      nodeTypes(slot, found);
-    }
-  }
-  return found;
-}
-
-/** A block as its bundle exposes it: its registry entry, and the messages it brings. */
-type LoadedBlock = ViewRegistryEntry & { readonly messages?: Readonly<Record<string, string>> };
-
-type BlockLoad =
-  | { readonly state: 'loading' }
-  | { readonly state: 'failed' }
-  | { readonly state: 'ready'; readonly registry: ViewRegistry };
-
 /**
  * The registry of a setup view: the compiled table plus the blocks its tree names, each through the
- * bundle loader by hash (spec p2/41). A key no bundle exposes as a block stays out, so the node
- * shows the runtime's placeholder and requests nothing.
+ * bundle loader by hash (spec p2/41), and the record actions its props name, added to the blocks
+ * provider. A failed load shows `bundle-unavailable` with a retry.
  */
 function SetupViewBlocks({
   view,
@@ -65,53 +42,14 @@ function SetupViewBlocks({
   readonly blocks: ViewBlockLoader;
   readonly children: (registry: ViewRegistry) => ReactNode;
 }): ReactNode {
-  const { addMessages } = useShell();
-  const keys = useMemo(
-    () =>
-      [...nodeTypes(view.definition.nodes)]
-        .filter((key) => blocks.kindOf(key) === 'block')
-        .sort()
-        .join(' '),
-    [view, blocks],
-  );
-  const [load, setLoad] = useState<BlockLoad>({ state: 'loading' });
-  const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => {
-    setLoad({ state: 'loading' });
-    setAttempt((value) => value + 1);
-  }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is what Retry changes.
-  useEffect(() => {
-    let live = true;
-    const wanted = keys === '' ? [] : keys.split(' ');
-    Promise.all(wanted.map((key) => blocks.load(key) as Promise<LoadedBlock>)).then(
-      (entries) => {
-        if (live) {
-          for (const entry of entries) {
-            if (entry.messages !== undefined) {
-              addMessages(entry.messages);
-            }
-          }
-          setLoad({ state: 'ready', registry: createViewRegistry(entries) });
-        }
-      },
-      () => {
-        if (live) {
-          setLoad({ state: 'failed' });
-        }
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [keys, blocks, addMessages, attempt]);
+  const load = useViewBlocks(view, blocks);
   switch (load.state) {
     case 'loading':
       return <ViewLoading />;
     case 'failed':
-      return <BundleUnavailable onRetry={retry} />;
+      return <BundleUnavailable onRetry={load.retry} />;
     case 'ready':
-      return children(load.registry);
+      return <WithRecordActions actions={load.actions}>{children(load.registry)}</WithRecordActions>;
   }
 }
 
@@ -137,15 +75,16 @@ function ViewHost({
 }: ViewHostProps): ReactNode {
   const api = useApi();
   const watch = useViewWatch();
-  const { settings } = useShell();
+  const { settings, safeMode, messageText } = useShell();
   // A setup view's drafts, by node id. Outside the tree, so a close does not lose them.
   const [drafts] = useState(() => new Map<string, Readonly<Record<string, unknown>>>());
   const [gate] = useState(
     () =>
       new ViewGate({
         view: name,
-        read: (signal) => readView(api, name, { signal }),
-        watch,
+        read: (signal) => readUiView(api, name, safeMode, signal),
+        // Safe mode's views are package content: no watch, a re-admission at each tick (p2/41).
+        watch: safeMode ? null : watch,
         setupRoute,
         refuseSetup,
         recheckMs: recheckMs(settings[RECHECK_SETTING]),
@@ -164,16 +103,29 @@ function ViewHost({
     case 'loading':
       return <ViewLoading />;
     case 'not-found':
-      return notFound === undefined ? <ViewNotFound /> : notFound;
+      return notFound === undefined ? (
+        <>
+          <ViewNotFound />
+          <SafeModeLink />
+        </>
+      ) : (
+        notFound
+      );
     case 'error':
-      return <ViewError onRetry={gate.retry} />;
+      return (
+        <>
+          <ViewError onRetry={gate.retry} />
+          <SafeModeLink />
+        </>
+      );
     case 'open': {
       const runtime = (registry?: ViewRegistry) => (
         <ViewRuntime
           view={state.view}
           routeParams={routeParams}
           principalKey={principalKey}
-          setupRoute={state.view.area === 'setup'}
+          setupRoute={setupRoute && state.view.area === 'setup'}
+          message={messageText}
           {...(registry === undefined ? {} : { registry })}
           {...(state.view.area === 'setup'
             ? {

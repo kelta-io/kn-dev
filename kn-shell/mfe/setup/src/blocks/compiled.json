@@ -41,6 +41,17 @@
   },
   {
     "events": [],
+    "key": "kn.brand",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.builder-canvas",
     "props": {
       "additionalProperties": false,
@@ -140,6 +151,27 @@
     "props": {
       "additionalProperties": false,
       "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.command-palette",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "region": {
+          "default": "setup",
+          "enum": [
+            "setup",
+            "user",
+            "app"
+          ],
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "slots": [],
@@ -345,6 +377,17 @@
   },
   {
     "events": [],
+    "key": "kn.outlet",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.profile-header",
     "props": {
       "additionalProperties": false,
@@ -423,10 +466,95 @@
   },
   {
     "events": [],
+    "key": "kn.setup-breadcrumb",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "homeLabel": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "homeRoute": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "homeRoute"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.setup-directory",
     "props": {
       "additionalProperties": false,
       "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.setup-frame",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "navigationLabel": {
+          "maxLength": 200,
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "type": "object"
+    },
+    "slots": [
+      {
+        "multiple": true,
+        "name": "header"
+      },
+      {
+        "multiple": true,
+        "name": "main"
+      },
+      {
+        "multiple": true,
+        "name": "sidebar"
+      }
+    ],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.setup-menu",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "layout": {
+          "default": "sidebar",
+          "enum": [
+            "sidebar",
+            "bar"
+          ],
+          "type": "string"
+        },
+        "region": {
+          "default": "setup",
+          "enum": [
+            "setup",
+            "user",
+            "app"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "region"
+      ],
       "type": "object"
     },
     "slots": [],
@@ -536,6 +664,26 @@
   },
   {
     "events": [],
+    "key": "kn.shell-slot",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "default": "shell.header",
+          "enum": [
+            "shell.header",
+            "shell.overlay"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.tenants",
     "props": {
       "additionalProperties": false,
@@ -566,6 +714,17 @@
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.user-menu",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
       "type": "object"
     },
     "slots": [],

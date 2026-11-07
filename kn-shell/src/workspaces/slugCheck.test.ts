@@ -8,7 +8,7 @@ function api(answer: () => unknown) {
     calls.push(path);
     return { status: 200, data: answer() as T, etag: null, requestId: null };
   };
-  const client: BootApi = { get, getLink: get };
+  const client: BootApi = { get, getLink: get, post: get };
   return { apiFor: vi.fn((_slug: string) => client), calls };
 }
 

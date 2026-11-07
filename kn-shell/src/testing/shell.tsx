@@ -27,7 +27,7 @@ import {
 } from '../boot/loads.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
-import { createMessageCatalog } from '../i18n/messages.ts';
+import { createMessageCatalog, messageResolver } from '../i18n/messages.ts';
 import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
 import { NotFound } from '../pages/status.tsx';
 import { type BundleKeys, buildRoutes, NO_BUNDLES, type PageRegistry } from '../router/build.tsx';
@@ -142,6 +142,46 @@ export const list = (data: readonly unknown[], path = '/api/records', total = da
     links: { self, first: self, last: self, prev: null, next: null },
   });
 };
+
+/** `view-render.v1`'s effective limits, generous enough for any test tree. */
+const VIEW_LIMITS = {
+  maxBytes: 262144,
+  maxNodes: 500,
+  maxDepth: 32,
+  maxSources: 12,
+  maxActions: 64,
+  maxSourceConcurrency: 4,
+  maxSourcePageSize: 200,
+  maxBindingSegments: 16,
+  sourceTimeoutMs: 5000,
+  maxActionsPerEvent: 8,
+};
+
+/** A `view-renders` answer of `name` (spec p2/29 → Render), its `contentHash` from `hash`. */
+export function viewRender(name: string, area: 'app' | 'setup', definition: unknown, hash = 'a'): Response {
+  return jsonApi(200, {
+    data: {
+      type: 'view-renders',
+      id: name,
+      attributes: { contractVersion: 1, viewVersion: 1, area, contentHash: hash.repeat(64).slice(0, 64), definition },
+      meta: {
+        viewStamp: {
+          subjectId: 'subject',
+          tenantId: 'tenant',
+          authzRevision: '1',
+          catalogGeneration: '1',
+          limitGeneration: '1',
+          globalGeneration: '1',
+        },
+        effectiveLimits: VIEW_LIMITS,
+      },
+    },
+  });
+}
+
+/** A `ui-message-catalogs` answer (kn-dev spec p2/41 → Copy → Delivery). */
+export const messageCatalog = (messages: Readonly<Record<string, unknown>> = {}, locale = 'en'): Response =>
+  jsonApi(200, { data: { type: 'ui-message-catalogs', id: locale, attributes: { locale, messages } } });
 
 export const apiError = (status: number, code: string, detail = code, pointer?: string): Response =>
   jsonApi(status, {
@@ -278,6 +318,12 @@ export interface ShellOptions {
   readonly email?: string | null;
   /** Around the router, where `Workspace` puts the realtime provider. */
   readonly wrap?: (children: ReactNode) => ReactNode;
+  /** The tab is in safe mode (kn-dev spec p2/41). */
+  readonly safeMode?: boolean;
+  /** The manifest's `safeModeAvailable`. */
+  readonly safeModeAvailable?: boolean;
+  /** The manifest's `messagesVersion`. */
+  readonly messagesVersion?: string | null;
 }
 
 /** A `MediaQueryList` that never changes. */
@@ -340,6 +386,13 @@ export function testShell(options: ShellOptions = {}) {
     localStorage: storage,
     navigation,
     addMessages: catalog.add,
+    replaceMessages: catalog.replace,
+    messageText: messageResolver(catalog.messages),
+    messagesVersion: options.messagesVersion ?? null,
+    safeMode: options.safeMode ?? false,
+    safeModeAvailable: options.safeModeAvailable ?? false,
+    enterSafeMode: vi.fn(),
+    exitSafeMode: vi.fn(),
     now: () => Date.now(),
     signOut,
   };

@@ -105,6 +105,25 @@ describe('router/manifest', () => {
     expect(clock.pending()).toEqual([]);
   });
 
+  it('while the setup host is mounted the interval stops at 300 seconds (kn-dev spec p2/41 R11)', () => {
+    const clock = new ManualClock();
+    const watcher = new ManifestWatcher({
+      version: 'v1',
+      read: async () => null,
+      apply: vi.fn(),
+      recheckMs: () => 3_600_000,
+      setTimeout: clock.setTimeout,
+      clearTimeout: clock.clearTimeout,
+      random: () => 0.5,
+    });
+    watcher.start();
+    expect(clock.pending()).toEqual([3_600_000]);
+    watcher.setupHost(true);
+    expect(clock.pending()).toEqual([300_000]);
+    watcher.setupHost(false);
+    expect(clock.pending()).toEqual([3_600_000]);
+  });
+
   it('stop ends the timers, and nothing reads after it', async () => {
     const { clock, reader, watcher } = setup(async () => null);
     watcher.stop();

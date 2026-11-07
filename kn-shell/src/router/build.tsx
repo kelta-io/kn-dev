@@ -8,8 +8,8 @@
 // a chrome a bundle exposes is a layout route that loads it, and a row whose page or one of whose
 // `params` keys a bundle exposes loads those first. A failed load shows `bundle-unavailable` in
 // place; every other route is unaffected.
-import { type BlocksContextValue, BlocksProvider, type RecordAction, useBlocks } from '@kn/blocks';
-import { type ComponentType, type ReactNode, useCallback, useEffect, useState } from 'react';
+import type { RecordAction } from '@kn/blocks';
+import { type ComponentType, createContext, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Navigate, type RouteObject, useLocation, useParams } from 'react-router';
 import type { ExposeKind } from '../boot/bundles.ts';
 import type { UiRouteRow } from '../boot/loads.ts';
@@ -20,6 +20,7 @@ import { useManifestRecheck } from './manifest.ts';
 import type { RouteHandle } from './navigation.ts';
 import type { PageProps } from './params.ts';
 import { isRebuilt } from './rebuild.ts';
+import { WithRecordActions } from './recordActions.tsx';
 import { mayOpen, type RouteTable } from './table.ts';
 import { parseTarget, type RouteTarget, resolveBindings, VIEW_PAGE, type ViewTargetProps } from './targets.ts';
 
@@ -55,11 +56,23 @@ export interface BuildOptions {
   readonly shellPath: ReactNode;
 }
 
-/** The layout group of a row: a shell chrome, a chrome a bundle exposes, else `app`. */
-function chromeOf(row: UiRouteRow, bundles: BundleKeys): string {
+/** Only a setup row may name bundle code (kn-dev spec p2/41 → How admin code stays out, item 5). */
+const isSetupRow = (row: UiRouteRow): boolean => row.area === 'setup';
+
+/**
+ * The layout group of a row: a shell chrome, a chrome a bundle exposes, else `app`. A row of any
+ * other area than `setup` never gets a bundle's chrome, whatever a SQL edit wrote (p2/41).
+ */
+export function chromeOf(row: UiRouteRow, bundles: BundleKeys): string {
   const chrome = row.chrome ?? 'app';
-  return chrome === 'app' || chrome === 'none' || bundles.kindOf(chrome) === 'chrome' ? chrome : 'app';
+  if (chrome === 'app' || chrome === 'none') {
+    return chrome;
+  }
+  return isSetupRow(row) && bundles.kindOf(chrome) === 'chrome' ? chrome : 'app';
 }
+
+/** The bundles' keys, for a bundle's chrome that loads its own blocks (the setup host). */
+export const BundleKeysContext = createContext<BundleKeys>(NO_BUNDLES);
 
 /** Every string at any depth of `value`. */
 function strings(value: unknown, out: string[] = []): string[] {
@@ -79,9 +92,14 @@ function strings(value: unknown, out: string[] = []): string[] {
 
 /**
  * The bundle keys a row needs (spec → Router integration): its `chrome`, its `target.ref` and any
- * string at any depth of its `target.params`, each when a bundle exposes it.
+ * string at any depth of its `target.params`, each when a bundle exposes it. A row whose `area` is
+ * not `setup` needs none: the shell refuses at run time what the server should already have refused
+ * (kn-dev spec p2/41 → How admin code stays out, item 5).
  */
 export function bundleKeysOf(row: UiRouteRow, bundles: BundleKeys): string[] {
+  if (!isSetupRow(row)) {
+    return [];
+  }
   const target = parseTarget(row.target);
   const ref = target.kind === 'external' ? '' : target.ref;
   const candidates = [row.chrome ?? '', ref, ...(target.kind === 'component' ? strings(target.params) : [])];
@@ -122,37 +140,16 @@ function BundleChrome({ chrome, bundles }: { readonly chrome: string; readonly b
   const loaded = useLoad(load);
   if (loaded.state === 'ready') {
     const Chrome = loaded.value;
-    return <Chrome />;
+    return (
+      <BundleKeysContext.Provider value={bundles}>
+        <Chrome />
+      </BundleKeysContext.Provider>
+    );
   }
   return (
     <BareChromeFrame>
       {loaded.state === 'loading' ? <Loading /> : <BundleUnavailable onRetry={loaded.retry} />}
     </BareChromeFrame>
-  );
-}
-
-/** The record actions a row's bundles add, above its page. */
-function WithActions({
-  actions,
-  children,
-}: {
-  readonly actions: Readonly<Record<string, RecordAction>>;
-  readonly children: ReactNode;
-}): ReactNode {
-  const blocks: BlocksContextValue = useBlocks();
-  if (Object.keys(actions).length === 0) {
-    return children;
-  }
-  return (
-    <BlocksProvider
-      navigation={blocks.navigation}
-      permissions={blocks.permissions}
-      recordActions={{ ...blocks.recordActions, ...actions }}
-      fallbacks={blocks.fallbacks}
-      settings={blocks.settings}
-    >
-      {children}
-    </BlocksProvider>
   );
 }
 
@@ -205,9 +202,9 @@ function BundledRowLoad({
     return <BundleUnavailable onRetry={loaded.retry} />;
   }
   return (
-    <WithActions actions={loaded.value.actions}>
+    <WithRecordActions actions={loaded.value.actions}>
       <RowPage row={row} params={params} Page={loaded.value.Page} componentKey={componentKey} />
-    </WithActions>
+    </WithRecordActions>
   );
 }
 
@@ -309,7 +306,10 @@ function rowRoute(row: UiRouteRow, registry: PageRegistry, bundles: BundleKeys):
   if (target.kind === 'external') {
     return { id: row.name, handle, ...where, element: <ExternalPage row={row} url={target.url} /> };
   }
-  const bundled = target.kind === 'component' && bundles.kindOf(target.ref) === 'page';
+  const bundled =
+    target.kind === 'component' &&
+    bundleKeysOf(row, bundles).includes(target.ref) &&
+    bundles.kindOf(target.ref) === 'page';
   const load =
     target.kind !== 'component'
       ? undefined

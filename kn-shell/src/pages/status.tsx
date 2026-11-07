@@ -5,6 +5,7 @@ import { Button, ErrorMessage, Page, PageHeader, Skeleton, useT, VisuallyHidden 
 import { type ReactNode, useEffect, useRef } from 'react';
 import type { BootErrorReason } from '../boot/machine.ts';
 import { shellPaths } from '../boot/tenant.ts';
+import { SafeModeLink } from '../chrome/safeMode.tsx';
 import { useShellNavigation } from '../router/navigation.ts';
 
 /** A page outside the router (boot states): the one `main` landmark. */
@@ -100,6 +101,7 @@ export function NotFound({ what = 'page' }: { readonly what?: NotFoundWhat }): R
           </RouteLink>
         </p>
       ) : null}
+      <SafeModeLink />
     </Page>
   );
 }

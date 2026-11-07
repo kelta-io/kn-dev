@@ -2,17 +2,49 @@
 // through, built from the `ShellValue` and the router's hooks. No token, refresh or session object
 // is in it; only the explicit setup issuer commands are exposed.
 import { type ShellApi, ShellApiProvider } from '@kn/shell-api';
-import { type ReactNode, useMemo } from 'react';
+import { lazy, type ReactNode, Suspense, useMemo } from 'react';
+import { lazyWithReload } from '../boot/chunk.ts';
 import { MenuItems, useRegionItems } from '../chrome/MenuItems.tsx';
-import { Brand, Main, SkipLinks } from '../chrome/parts.tsx';
+import { BareChromeFrame, Brand, Main, SkipLinks } from '../chrome/parts.tsx';
+import { ChromeOutlet } from '../chrome/setupOutlet.tsx';
 import { UserMenu } from '../chrome/UserMenu.tsx';
+import { Loading } from '../pages/status.tsx';
 import { CommandPalette } from '../palette/CommandPalette.tsx';
 import { useCurrentRow, useShellNavigation } from '../router/navigation.ts';
 import { ChromeSlots } from '../slots/slots.tsx';
 import { useCollections } from './collections.ts';
 import { type ShellValue, useShell } from './context.tsx';
 
-const PARTS: ShellApi['parts'] = { Brand, Main, SkipLinks, UserMenu, MenuItems, CommandPalette, ChromeSlots };
+// The host reads views, so it is a lazy chunk with the view runtime: a member's entry never holds it.
+const LazySetupHost = lazy(
+  lazyWithReload(async () => ({ default: (await import('../pages/SetupHost.tsx')).SetupHost })),
+);
+
+function SetupHost(): ReactNode {
+  return (
+    <Suspense
+      fallback={
+        <BareChromeFrame>
+          <Loading />
+        </BareChromeFrame>
+      }
+    >
+      <LazySetupHost />
+    </Suspense>
+  );
+}
+
+const PARTS: ShellApi['parts'] = {
+  Brand,
+  Main,
+  SkipLinks,
+  UserMenu,
+  MenuItems,
+  CommandPalette,
+  ChromeSlots,
+  SetupHost,
+  SetupOutlet: ChromeOutlet,
+};
 
 export function createShellApi(shell: ShellValue): ShellApi {
   const { issuer } = shell;

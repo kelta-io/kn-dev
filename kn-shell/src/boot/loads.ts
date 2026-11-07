@@ -6,6 +6,7 @@
 import type { UiMenuItems } from '@kn/sdk';
 import { toTheme, type UiTheme } from '../theme/apply.ts';
 import type { BootApi, ResourcePage } from './ports.ts';
+import { uiPaths } from './safeMode.ts';
 
 /** The caller: the `principals` resource of `GET /api/me` (spec p2/40 → Non-resource endpoints). */
 export interface Principal {
@@ -88,6 +89,12 @@ export interface SignedInLoads {
   readonly slotAssignments: readonly UiSlotRow[];
   /** The `ui-themes` row the caller's `ui.theme.active` names (kn-dev spec p2/23), or null. */
   readonly theme: UiTheme | null;
+  /** The hash of the caller's message catalog (kn-dev spec p2/41): it moves with any copy change. */
+  readonly messagesVersion: string | null;
+  /** The caller may enter safe mode (kn-dev spec p2/41 → Safe mode). */
+  readonly safeModeAvailable: boolean;
+  /** This tab is in safe mode: every re-read goes to the safe routes. */
+  readonly safeMode: boolean;
 }
 
 /** A list never has more pages than this; a longer chain is a defect, not a reason to spin. */
@@ -237,6 +244,8 @@ export function readUiManifest(document: unknown): {
   readonly favorites: UiMenuRow | null;
   readonly slotAssignments: UiSlotRow[];
   readonly theme: UiTheme | null;
+  readonly messagesVersion: string | null;
+  readonly safeModeAvailable: boolean;
 } {
   const doc = record(document);
   const included = new Map<string, Resource>();
@@ -262,8 +271,9 @@ export function readUiManifest(document: unknown): {
   };
   const favorite = one('favorites', 'ui-menus');
   const theme = one('theme', 'ui-themes');
+  const attributes = record(record(doc.data).attributes);
   return {
-    version: str(record(record(doc.data).attributes).version) ?? '',
+    version: str(attributes.version) ?? '',
     routes: related('routes', 'ui-routes').map(toRouteRow).filter(notNull),
     setupCategories: related('setupCategories', 'ui-setup-categories').map(toCategoryRow).filter(notNull),
     menus: related('menus', 'ui-menus').map(toMenuRow).filter(notNull),
@@ -271,6 +281,8 @@ export function readUiManifest(document: unknown): {
     slotAssignments: related('slotAssignments', 'ui-slot-assignments').map(toSlotRow).filter(notNull),
     // A malformed theme is the built-in one: the shell applies a theme whole or not at all.
     theme: theme === undefined ? null : toTheme(theme.attributes),
+    messagesVersion: str(attributes.messagesVersion),
+    safeModeAvailable: attributes.safeModeAvailable === true,
   };
 }
 
@@ -307,30 +319,35 @@ export function readMe(document: unknown): {
   };
 }
 
-/** Every load of step 6; rejects with the first failure (the client's `ApiError`). */
-export async function loadSignedIn(api: BootApi, signal?: AbortSignal): Promise<SignedInLoads> {
+/**
+ * Every load of step 6; rejects with the first failure (the client's `ApiError`). In safe mode the
+ * manifest is the package's (`/api/ui/safe/manifest`, kn-dev spec p2/41).
+ */
+export async function loadSignedIn(api: BootApi, signal?: AbortSignal, safeMode = false): Promise<SignedInLoads> {
   const options = signal === undefined ? {} : { signal };
   const [me, settings, manifest] = await Promise.all([
     api.get<unknown>('/api/me', { ...options, query: { include: 'permissions' } }),
     allResources(api, '/api/me/settings', signal),
-    api.get<unknown>('/api/ui/manifest', options),
+    api.get<unknown>(uiPaths(safeMode).manifest, options),
   ]);
   return {
     ...readMe(me.data),
     settings: toSettings(settings),
     ...readUiManifest(manifest.data),
+    safeMode,
   };
 }
 
 /** What a changed manifest replaces in the signed-in loads. */
-export type ManifestChange = Omit<SignedInLoads, 'settings'>;
+export type ManifestChange = Omit<SignedInLoads, 'settings' | 'safeMode'>;
 
 /**
  * A later read of the manifest (spec p2/33 R27): null when its `version` is `known`, else the
- * document with the caller's permissions, since a row the caller gained needs both.
+ * document with the caller's permissions, since a row the caller gained needs both. Safe mode reads
+ * the package's manifest, so the tenant's broken table never comes back (kn-dev spec p2/41).
  */
-export async function reloadManifest(api: BootApi, known: string): Promise<ManifestChange | null> {
-  const manifest = readUiManifest((await api.get<unknown>('/api/ui/manifest')).data);
+export async function reloadManifest(api: BootApi, known: string, safeMode = false): Promise<ManifestChange | null> {
+  const manifest = readUiManifest((await api.get<unknown>(uiPaths(safeMode).manifest)).data);
   if (manifest.version === known) {
     return null;
   }

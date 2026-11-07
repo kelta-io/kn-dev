@@ -37,6 +37,20 @@ export interface ShellValue {
   readonly navigation: PageNavigation;
   /** Adds a bundle's messages to the app's catalog (spec p2/09a; a key already there stays). */
   readonly addMessages: (messages: Messages) => void;
+  /** Writes the data catalog over the app's (kn-dev spec p2/41 → Copy): its keys win. */
+  readonly replaceMessages: (messages: Messages) => void;
+  /** A view's `$message` resolver over the app's catalog; undefined for a missing key. */
+  readonly messageText: (key: string, values: Readonly<Record<string, unknown>>) => string | undefined;
+  /** The manifest's hash of the caller's catalog: a move means the catalog changed. */
+  readonly messagesVersion: string | null;
+  /** This tab is in safe mode (kn-dev spec p2/41 → Safe mode): every re-read goes to the safe routes. */
+  readonly safeMode: boolean;
+  /** The manifest says the caller may enter safe mode. */
+  readonly safeModeAvailable: boolean;
+  /** Loads the current page in safe mode (boot posts the entry first). */
+  readonly enterSafeMode: () => void;
+  /** Leaves safe mode for this tab and loads the current page normally. */
+  readonly exitSafeMode: () => void;
   readonly now: () => number;
   readonly signOut: () => void;
 }

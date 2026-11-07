@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExposeKind } from '../boot/bundles.ts';
 import type { UiRouteRow } from '../boot/loads.ts';
 import { list, renderShell, SEED_ROUTES } from '../testing/shell.tsx';
-import { type BundleKeys, buildRoutes, bundleKeysOf, NO_BUNDLES, type PageRegistry } from './build.tsx';
+import { type BundleKeys, buildRoutes, bundleKeysOf, chromeOf, NO_BUNDLES, type PageRegistry } from './build.tsx';
 import { PAGE_REGISTRY } from './registry.ts';
 import { createRouteTable } from './table.ts';
 
@@ -290,12 +290,33 @@ describe('router/build', () => {
           row({
             name: 'x',
             path: '/x',
+            area: 'setup',
             chrome: 'b.chrome',
             target: { kind: 'component', ref: 'b.page', params: { deep: [{ actions: ['b.action', 'other'] }] } },
           }),
           bundles,
         ),
       ).toEqual(['b.chrome', 'b.page', 'b.action']);
+    });
+
+    // kn-dev spec p2/41 → How admin code stays out of a non-admin browser, item 5.
+    it('bundle_keys_empty_outside_setup', async () => {
+      const fake = fakeBundles(kinds, { 'b.chrome': Opened2, 'b.page': Opened });
+      const appRow = row({
+        name: 'x',
+        path: '/x',
+        area: 'app',
+        chrome: 'b.chrome',
+        target: { kind: 'component', ref: 'b.page', params: { actions: ['b.action'] } },
+      });
+      expect(bundleKeysOf(appRow, fake.bundles)).toEqual([]);
+      expect(bundleKeysOf({ ...appRow, area: null }, fake.bundles)).toEqual([]);
+      expect(chromeOf(appRow, fake.bundles)).toBe('app');
+      expect(chromeOf({ ...appRow, area: 'setup' }, fake.bundles)).toBe('b.chrome');
+      renderShell('/x', { rows: [appRow], bundles: fake.bundles });
+      expect(await screen.findByTestId('unknown-component')).toHaveTextContent('b.page');
+      expect(screen.queryByTestId('bundle-chrome')).toBeNull();
+      expect(fake.load).not.toHaveBeenCalled();
     });
 
     it('an end-user route needs no bundle', () => {
@@ -320,7 +341,15 @@ describe('router/build', () => {
     it("a bundle's chrome and page render the route", async () => {
       const fake = fakeBundles(kinds, { 'b.chrome': Opened2, 'b.page': Opened });
       renderShell('/x', {
-        rows: [row({ name: 'x', path: '/x', chrome: 'b.chrome', target: { kind: 'component', ref: 'b.page' } })],
+        rows: [
+          row({
+            name: 'x',
+            path: '/x',
+            area: 'setup',
+            chrome: 'b.chrome',
+            target: { kind: 'component', ref: 'b.page' },
+          }),
+        ],
         bundles: fake.bundles,
       });
       expect(await screen.findByRole('heading', { name: 'Opened' })).toBeVisible();
@@ -340,7 +369,7 @@ describe('router/build', () => {
       const { user } = renderShell('/x', {
         rows: [
           row({ name: 'core.app.home', path: '/app/home', target: { kind: 'component', ref: 'test.page' } }),
-          row({ name: 'x', path: '/x', target: { kind: 'component', ref: 'b.page' } }),
+          row({ name: 'x', path: '/x', area: 'setup', target: { kind: 'component', ref: 'b.page' } }),
         ],
         registry: TEST_REGISTRY,
         bundles: fake.bundles,
@@ -363,7 +392,15 @@ describe('router/build', () => {
     it('a failed chrome load shows the notice in the none chrome, without a home link it lacks', async () => {
       const fake = fakeBundles(kinds, {}, new Set(['b.chrome']));
       renderShell('/x', {
-        rows: [row({ name: 'x', path: '/x', chrome: 'b.chrome', target: { kind: 'component', ref: 'test.page' } })],
+        rows: [
+          row({
+            name: 'x',
+            path: '/x',
+            area: 'setup',
+            chrome: 'b.chrome',
+            target: { kind: 'component', ref: 'test.page' },
+          }),
+        ],
         registry: TEST_REGISTRY,
         bundles: fake.bundles,
       });
@@ -386,6 +423,7 @@ describe('router/build', () => {
           row({
             name: 'x',
             path: '/x',
+            area: 'setup',
             target: { kind: 'component', ref: 'test.actions', params: { actions: ['b.action'] } },
           }),
         ],

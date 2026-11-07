@@ -14,6 +14,14 @@ import { rememberWorkspace } from '../workspaces/recent.ts';
 import { loadShellConfig, type ShellConfig } from './config.ts';
 import { loadSignedIn, type SignedInLoads, timeoutSetting } from './loads.ts';
 import { type ApiFactory, type BootApi, isApiErrorLike } from './ports.ts';
+import {
+  enterSafeMode,
+  forgetSafeMode,
+  keepSafeMode,
+  rememberSafeMode,
+  safeModeRequested,
+  storedSafeModeFor,
+} from './safeMode.ts';
 import { parseLocation, shellPaths } from './tenant.ts';
 import { lookupWorkspace } from './workspace.ts';
 
@@ -103,6 +111,47 @@ async function refreshAtBoot(config: ShellConfig, slug: string, seen: number, de
   }
 }
 
+/** A safe-mode read the server refused: the caller is not eligible (any more). */
+const refusedSafeRead = (error: unknown): boolean =>
+  isApiErrorLike(error) && error.status === 404 && error.code !== 'TENANT_NOT_FOUND';
+
+/**
+ * Step 6 with safe mode (kn-dev spec p2/41 → Safe mode). `?safe-mode=1` enters it, after the
+ * server took the entry (`POST /api/ui/safe/entries`, audited); a refused entry boots normally.
+ * A tab already in safe mode stays in it only for the same workspace and principal, and only while
+ * the server still answers the safe manifest; anything else clears it and boots normally.
+ */
+async function signedInLoads(api: BootApi, slug: string, deps: BootDeps, signal?: AbortSignal): Promise<SignedInLoads> {
+  const requested = safeModeRequested(deps.location.search);
+  const safe = requested ? await enterSafeMode(api, signal) : storedSafeModeFor(deps.sessionStorage, slug);
+  if (!safe) {
+    if (requested) {
+      forgetSafeMode(deps.sessionStorage);
+    }
+    return loadSignedIn(api, signal);
+  }
+  let loads: SignedInLoads;
+  try {
+    loads = await loadSignedIn(api, signal, true);
+  } catch (error) {
+    if (!refusedSafeRead(error)) {
+      throw error;
+    }
+    forgetSafeMode(deps.sessionStorage);
+    return loadSignedIn(api, signal);
+  }
+  const userId = loads.principal.userId;
+  if (requested && userId !== null) {
+    rememberSafeMode(deps.sessionStorage, slug, userId);
+    return loads;
+  }
+  if (!requested && keepSafeMode(deps.sessionStorage, slug, userId)) {
+    return loads;
+  }
+  forgetSafeMode(deps.sessionStorage);
+  return loadSignedIn(api, signal);
+}
+
 /** Runs boot from the current location to a state the shell renders. */
 export async function runBoot(deps: BootDeps, signal?: AbortSignal): Promise<BootState> {
   // 1. Config.
@@ -185,7 +234,7 @@ export async function runBoot(deps: BootDeps, signal?: AbortSignal): Promise<Boo
   const api = deps.apiFor(slug, apiSession);
   let loads: SignedInLoads;
   try {
-    loads = await loadSignedIn(api, signal);
+    loads = await signedInLoads(api, slug, deps, signal);
   } catch (error) {
     if (!isApiErrorLike(error)) {
       return bootError('unexpected');

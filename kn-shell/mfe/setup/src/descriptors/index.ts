@@ -11,6 +11,7 @@ import {
   viewBuilderDescriptor,
   viewNewDescriptor,
 } from './builder.ts';
+import { CHROME_DESCRIPTORS } from './chrome.ts';
 import {
   configAuditDescriptor,
   configDictionaryDescriptor,
@@ -49,6 +50,7 @@ import { usersResetPasswordDescriptor } from './users-reset-password.ts';
 import { usersSignInLinkDescriptor } from './users-sign-in-link.ts';
 
 export const DESCRIPTORS: readonly ComponentDescriptor[] = [
+  ...CHROME_DESCRIPTORS,
   builderCanvasDescriptor,
   builderDiagnosticsDescriptor,
   builderInspectorDescriptor,

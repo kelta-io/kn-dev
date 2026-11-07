@@ -126,6 +126,13 @@ export interface ChromeParts {
   readonly MenuItems: ComponentType<MenuItemsProps>;
   readonly CommandPalette: ComponentType<{ readonly items: UiMenuItems }>;
   readonly ChromeSlots: ComponentType<ChromeSlotsProps>;
+  /**
+   * The setup host (kn-dev spec p2/41 → The setup chrome): reads the copy catalog and the chrome
+   * view `core.chrome.setup`, mounts it around the router's page, falls back to a compiled frame.
+   */
+  readonly SetupHost: ComponentType;
+  /** The router's page in the `main` landmark, then `shell.overlay` rows: the `kn.outlet` block. */
+  readonly SetupOutlet: ComponentType;
 }
 
 /** The value the shell provides. Hook members are called as hooks (the same order every render). */
@@ -241,6 +248,18 @@ export function CommandPalette({ items }: { readonly items: UiMenuItems }): Reac
 export function ChromeSlots(props: ChromeSlotsProps): ReactNode {
   const { ChromeSlots: Part } = useShellApi('ChromeSlots').parts;
   return <Part {...props} />;
+}
+
+/** A setup chrome's host: the chrome view around the page, or the fallback frame. */
+export function SetupHost(): ReactNode {
+  const { SetupHost: Part } = useShellApi('SetupHost').parts;
+  return <Part />;
+}
+
+/** The setup chrome's outlet: where the router's page renders. */
+export function SetupOutlet(): ReactNode {
+  const { SetupOutlet: Part } = useShellApi('SetupOutlet').parts;
+  return <Part />;
 }
 
 export function useRegionItems(region: MenuRegion, area: MenuArea): UiMenuItems {

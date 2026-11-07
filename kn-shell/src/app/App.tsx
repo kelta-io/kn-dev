@@ -1,6 +1,6 @@
 // The app (spec p1/11 → Boot): the boot state machine's state, rendered. Messages, toasts and a
 // polite live region sit above every state; the static start-up notice goes once React renders.
-import { I18nProvider, LiveRegion, type Messages, Toaster, useT } from '@kn/ui';
+import { I18nProvider, LiveRegion, Toaster, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useState } from 'react';
 import { signOut } from '../auth/logout.ts';
 import { shellPaths } from '../boot/tenant.ts';
@@ -11,15 +11,9 @@ import { Chooser } from '../pages/Chooser.tsx';
 import { LoginPage } from '../pages/LoginPage.tsx';
 import { BarePage, BootstrapError, Loading, WorkspaceUnavailable } from '../pages/status.tsx';
 import type { AppDeps } from './deps.ts';
-import { Workspace } from './Workspace.tsx';
+import { type MessageCatalog, Workspace } from './Workspace.tsx';
 
-function BootView({
-  deps,
-  addMessages,
-}: {
-  readonly deps: AppDeps;
-  readonly addMessages: (messages: Messages) => void;
-}): ReactNode {
+function BootView({ deps, catalog }: { readonly deps: AppDeps; readonly catalog: MessageCatalog }): ReactNode {
   const t = useT();
   const { state, retry } = useBoot(deps);
   let view: ReactNode;
@@ -65,7 +59,7 @@ function BootView({
       );
       break;
     case 'ready':
-      view = <Workspace state={state} deps={deps} addMessages={addMessages} />;
+      view = <Workspace state={state} deps={deps} catalog={catalog} />;
       break;
   }
   return (
@@ -84,7 +78,7 @@ export function App({ deps }: { readonly deps: AppDeps }): ReactNode {
   }, [deps]);
   return (
     <I18nProvider messages={catalog.messages}>
-      <BootView deps={deps} addMessages={catalog.add} />
+      <BootView deps={deps} catalog={catalog} />
       <Toaster />
     </I18nProvider>
   );

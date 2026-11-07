@@ -4,7 +4,6 @@
 // place (spec p2/33 R29).
 import { createApiClient } from '@kn/sdk';
 import { ApiProvider } from '@kn/sdk/react';
-import type { Messages } from '@kn/ui';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createBrowserRouter } from 'react-router';
@@ -19,8 +18,11 @@ import { BUNDLE_MAP, SHARED_MODULES } from '../boot/bundleMap.ts';
 import { createBundleLoader } from '../boot/bundles.ts';
 import { reloadManifest } from '../boot/loads.ts';
 import type { BootState } from '../boot/machine.ts';
+import { forgetSafeMode, withSafeModeParam } from '../boot/safeMode.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
+import { SafeModeBanner } from '../chrome/safeMode.tsx';
+import { type createMessageCatalog, messageResolver } from '../i18n/messages.ts';
 import { realtimeUrl } from '../realtime/client.ts';
 import { RealtimeProvider } from '../realtime/provider.tsx';
 import { type BuildOptions, type BundleKeys, buildRoutes } from '../router/build.tsx';
@@ -49,14 +51,22 @@ function ShellPathReload({ navigation }: { readonly navigation: PageNavigation }
   return null;
 }
 
+/** The app's message catalog: bundles add to it, the data catalog replaces in it. */
+export type MessageCatalog = ReturnType<typeof createMessageCatalog>;
+
+/** The current page under the workspace with the safe-mode parameter set or removed. */
+function safeModeUrl(on: boolean): string {
+  return `${window.location.pathname}${withSafeModeParam(window.location.search, on)}${window.location.hash}`;
+}
+
 export function Workspace({
   state,
   deps,
-  addMessages,
+  catalog,
 }: {
   readonly state: ReadyState;
   readonly deps: AppDeps;
-  readonly addMessages: (messages: Messages) => void;
+  readonly catalog: MessageCatalog;
 }): ReactNode {
   const { config, workspace, session } = state;
   const slug = workspace.slug;
@@ -83,7 +93,7 @@ export function Workspace({
     () =>
       new ManifestWatcher({
         version: state.loads.version,
-        read: (known) => reloadManifest(client, known),
+        read: (known) => reloadManifest(client, known, state.loads.safeMode),
         apply: (change) => setLoads((current) => ({ ...current, ...change })),
         recheckMs: () => recheckMs(state.loads.settings),
         setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
@@ -127,11 +137,21 @@ export function Workspace({
       apiFor: deps.apiFor,
       localStorage: deps.localStorage,
       navigation: deps.navigation,
-      addMessages,
+      addMessages: catalog.add,
+      replaceMessages: catalog.replace,
+      messageText: messageResolver(catalog.messages),
+      messagesVersion: loads.messagesVersion,
+      safeMode: loads.safeMode,
+      safeModeAvailable: loads.safeModeAvailable,
+      enterSafeMode: () => deps.navigation.assign(safeModeUrl(true)),
+      exitSafeMode: () => {
+        forgetSafeMode(deps.sessionStorage);
+        deps.navigation.assign(safeModeUrl(false));
+      },
       now: deps.now,
       signOut: () => void signOut(config, slug, deps),
     }),
-    [config, workspace, loads, slug, deps, session, addMessages],
+    [config, workspace, loads, slug, deps, session, catalog],
   );
 
   // One loader per workspace: its manifests and modules are kept for the page's life (spec p2/09a).
@@ -179,6 +199,7 @@ export function Workspace({
                 manifest={watcher}
               >
                 <ManifestContext.Provider value={watcher}>
+                  {shell.safeMode ? <SafeModeBanner /> : null}
                   <RouterProvider router={router} />
                 </ManifestContext.Provider>
               </RealtimeProvider>

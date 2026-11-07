@@ -1,3 +1,4 @@
+import { useBlocks } from '@kn/blocks';
 import { act, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -218,6 +219,17 @@ function SampleBlock(): ReactNode {
   return <p data-testid="sample-block">From the bundle</p>;
 }
 
+function NoDialog(): ReactNode {
+  return null;
+}
+
+/** Lists the record actions the blocks provider holds for the keys its `actions` prop names. */
+function ActionsBlock({ props }: { readonly props: Readonly<Record<string, unknown>> }): ReactNode {
+  const { recordActions } = useBlocks();
+  const names = (props.actions as readonly string[]).filter((key) => recordActions[key] !== undefined);
+  return <p data-testid="actions-block">{names.join(' ')}</p>;
+}
+
 describe('setup blocks', () => {
   const block = {
     key: 'kn.sample-block',
@@ -283,6 +295,44 @@ describe('setup blocks', () => {
     expect(loads).toEqual([]);
   });
 
+  it('a setup view loads the record actions its props name, for the blocks provider', async () => {
+    const actionsBlock = {
+      ...block,
+      key: 'kn.actions-block',
+      props: {
+        type: 'object',
+        properties: { actions: { type: 'array', items: { type: 'string' } } },
+        additionalProperties: false,
+      },
+      Component: ActionsBlock,
+    };
+    const action = {
+      key: 'core.users.invite',
+      labelKey: 'core.sample.invite',
+      Dialog: NoDialog,
+      messages: { 'core.sample.invite': 'Invite' },
+    };
+    const loads: string[] = [];
+    const keys = {
+      kindOf: (key: string) =>
+        key === actionsBlock.key ? ('block' as const) : key.startsWith('core.users.') ? ('action' as const) : undefined,
+      load: (key: string) => {
+        loads.push(key);
+        return Promise.resolve(key === actionsBlock.key ? actionsBlock : action);
+      },
+    };
+    const nodes = [
+      component('block', 'kn.actions-block', { actions: ['core.users.invite', 'core.users.unknown', 'nope'] }),
+    ];
+    renderShell('/setup/sample/one', {
+      rows: [...SEED_ROUTES, setupRow],
+      bundles: keys,
+      api: { ...SCHEMA_API, 'GET /api/ui-views/core.sample/render': () => render('core.sample', 'setup', nodes) },
+    });
+    expect(await screen.findByTestId('actions-block')).toHaveTextContent('core.users.invite core.users.unknown');
+    expect([...loads].sort()).toEqual(['core.users.invite', 'core.users.unknown', 'kn.actions-block']);
+  });
+
   it('a block that fails to load offers a retry, which loads it', async () => {
     let fail = true;
     const { keys } = bundles(() => (fail ? Promise.reject(new Error('gone')) : Promise.resolve(block)));
@@ -346,5 +396,43 @@ describe('setup drafts', () => {
     await waitFor(() => expect(screen.getByTestId('field-kind')).toHaveValue(''));
     await act(() => router.navigate('/setup/sample/one'));
     await waitFor(() => expect(screen.getByTestId('field-kind')).toHaveValue(''));
+  });
+});
+
+describe('safe mode and the safe-mode link (kn-dev spec p2/41)', () => {
+  it('a broken setup view shows view-error with the safe-mode link for an eligible caller', async () => {
+    renderShell('/setup/sample/one', {
+      rows: [...SEED_ROUTES, setupRow],
+      safeModeAvailable: true,
+      api: { 'GET /api/ui-views/core.sample/render': () => apiError(503, 'VIEW_UNAVAILABLE') },
+    });
+    expect(await screen.findByTestId('view-error')).toBeInTheDocument();
+    expect(screen.getByTestId('open-safe-mode')).toBeInTheDocument();
+  });
+
+  it('no link for a caller the manifest does not call eligible, nor inside safe mode', async () => {
+    renderShell('/setup/sample/one', {
+      rows: [...SEED_ROUTES, setupRow],
+      api: { 'GET /api/ui-views/core.sample/render': () => apiError(503, 'VIEW_UNAVAILABLE') },
+    });
+    expect(await screen.findByTestId('view-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('open-safe-mode')).not.toBeInTheDocument();
+  });
+
+  it('safe mode reads the package view, with no watch, and paints it', async () => {
+    const { sockets, wrap } = realtime();
+    const { requests } = renderShell('/setup/sample/one', {
+      rows: [...SEED_ROUTES, setupRow],
+      safeMode: true,
+      safeModeAvailable: true,
+      wrap,
+      api: { 'GET /api/ui/safe/views/core.sample': () => render('core.sample', 'setup', HEADING) },
+    });
+    expect(await screen.findByRole('heading', { name: 'Sample view' })).toBeInTheDocument();
+    expect(requests.map((request) => request.path)).not.toContain('/api/ui-views/core.sample/render');
+    expect(
+      sockets.flatMap((socket) => socket.sent as { type: string }[]).filter((f) => f.type === 'view.subscribe'),
+    ).toEqual([]);
+    expect(screen.queryByTestId('open-safe-mode')).not.toBeInTheDocument();
   });
 });

@@ -193,5 +193,45 @@
     "kind": "block",
     "entry": "src/blocks/index.ts",
     "export": "themeEditorBlock"
+  },
+  "kn.setup-frame": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "setupFrameBlock"
+  },
+  "kn.brand": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "brandBlock"
+  },
+  "kn.setup-breadcrumb": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "breadcrumbBlock"
+  },
+  "kn.shell-slot": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "shellSlotBlock"
+  },
+  "kn.user-menu": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "userMenuBlock"
+  },
+  "kn.setup-menu": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "menuBlock"
+  },
+  "kn.command-palette": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "commandPaletteBlock"
+  },
+  "kn.outlet": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "outletBlock"
   }
 }

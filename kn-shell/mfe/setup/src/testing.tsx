@@ -3,8 +3,18 @@
 // them from the build. Never imported by bundle code.
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { useMessages } from '@kn/shell-api';
+import { configure } from '@testing-library/react';
 import type { ComponentType, ReactNode } from 'react';
-import { type BundleKeys, renderShell, renderWithShell, SEED_ROUTES } from '../../../src/testing/shell.tsx';
+import { beforeAll } from 'vitest';
+import {
+  type BundleKeys,
+  messageCatalog,
+  renderShell,
+  renderWithShell,
+  SEED_ROUTES,
+  viewRender,
+} from '../../../src/testing/shell.tsx';
+import chromeFixture from '../../../test/fixtures/ui-views-chrome.json';
 import exposes from '../exposes.json';
 import { SETUP_MESSAGES } from './i18n.ts';
 
@@ -12,6 +22,7 @@ const MODULES: Readonly<Record<string, () => Promise<Readonly<Record<string, unk
   'src/SetupChrome.tsx': () => import('./SetupChrome.tsx'),
   'src/core/actions.ts': () => import('./core/actions.ts'),
   'src/blocks/index.ts': () => import('./blocks/index.ts'),
+  'src/chrome/index.ts': () => import('./chrome/index.ts'),
 };
 
 type Expose = {
@@ -34,9 +45,26 @@ export const SETUP_BUNDLE: BundleKeys = {
   },
 };
 
-/** Renders the signed-in shell at `path` with the setup bundle. */
+// The host and the chrome's blocks are lazy chunks: load them once per file, so a test's waits
+// measure the page, not the first import. A setup screen waits for the host's two reads and its
+// blocks before the page: give the queries room on a loaded runner.
+configure({ asyncUtilTimeout: 3_000 });
+beforeAll(async () => {
+  await Promise.all([import('../../../src/pages/SetupHost.tsx'), import('./chrome/index.ts')]);
+});
+
+/** kn-core's seeded setup chrome view (kn-dev spec p2/41), as the fixture copies it. */
+export const SETUP_CHROME_DEFINITION: unknown = chromeFixture.records[0]?.definition;
+
+/** The setup host's reads: the seeded chrome view and an empty data catalog. A test's own win. */
+export const SETUP_HOST_API = {
+  'GET /api/ui-views/core.chrome.setup/render': () => viewRender('core.chrome.setup', 'setup', SETUP_CHROME_DEFINITION),
+  'GET /api/ui/messages': () => messageCatalog(),
+};
+
+/** Renders the signed-in shell at `path` with the setup bundle and its host's reads. */
 export function renderSetup(path: string, options: Parameters<typeof renderShell>[1] = {}) {
-  return renderShell(path, { bundles: SETUP_BUNDLE, ...options });
+  return renderShell(path, { bundles: SETUP_BUNDLE, ...options, api: { ...SETUP_HOST_API, ...options.api } });
 }
 
 /** What a test may set of a block's `ViewComponentProps`; the rest gets the runtime's defaults. */

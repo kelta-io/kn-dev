@@ -17,6 +17,8 @@ export interface BootApi {
     options?: { signal?: AbortSignal; query?: Readonly<Record<string, string>> },
   ): Promise<BootApiResponse<T>>;
   getLink<T>(link: string, options?: { signal?: AbortSignal }): Promise<BootApiResponse<T>>;
+  /** Only safe mode's entry posts during boot (kn-dev spec p2/41). */
+  post<T>(path: `/api/${string}`, body: unknown, options?: { signal?: AbortSignal }): Promise<BootApiResponse<T>>;
 }
 
 /** The API client of a workspace; `session` absent before sign-in (no token, no 401 handler). */

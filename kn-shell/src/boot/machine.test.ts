@@ -155,7 +155,11 @@ function fakeApiFactory(routes: Record<string, Route>) {
         return { status: answer.status, data: answer.body as T, etag: null, requestId: null };
       }
     };
-    return { get: (path, options) => send(path, options?.query), getLink: (link) => send(link) };
+    return {
+      get: (path, options) => send(path, options?.query),
+      getLink: (link) => send(link),
+      post: (path) => send(`POST ${path}`),
+    };
   };
   return { apiFor, calls };
 }
@@ -452,5 +456,68 @@ describe('boot', () => {
       kind: 'bootstrap-error',
       reason: 'insecure',
     });
+  });
+});
+
+describe('safe mode at boot (kn-dev spec p2/41 → Safe mode)', () => {
+  const safeRoutes = (entry: Route = () => ({ status: 201, body: { data: { type: 'ui-safe-entries' } } })) => {
+    const routes = signedInRoutes();
+    return {
+      ...routes,
+      'POST /api/ui/safe/entries': entry,
+      '/api/ui/safe/manifest': routes['/api/ui/manifest'] as Route,
+    };
+  };
+
+  it('?safe-mode=1 posts the entry first, then reads the safe manifest and remembers the principal', async () => {
+    const t = make({ path: `/${SLUG}/setup?safe-mode=1`, routes: safeRoutes() });
+    signIn(t.localStorage);
+    const state = await runBoot(t.deps);
+    expect(state.kind).toBe('ready');
+    if (state.kind !== 'ready') return;
+    expect(state.loads.safeMode).toBe(true);
+    const paths = t.calls.map((call) => call.path);
+    expect(paths.indexOf('POST /api/ui/safe/entries')).toBeLessThan(paths.indexOf('/api/ui/safe/manifest'));
+    expect(paths).not.toContain('/api/ui/manifest');
+    expect(t.sessionStorage.getItem('kelta_safe_mode')).toBe(`${SLUG}:u1`);
+  });
+
+  it('a refused entry does not enter: the tenant manifest, nothing stored', async () => {
+    const t = make({ path: `/${SLUG}/setup?safe-mode=1`, routes: safeRoutes(() => fail(404, 'NOT_FOUND')) });
+    signIn(t.localStorage);
+    const state = await runBoot(t.deps);
+    expect(state.kind === 'ready' && state.loads.safeMode).toBe(false);
+    expect(t.calls.map((call) => call.path)).toContain('/api/ui/manifest');
+    expect(t.calls.map((call) => call.path)).not.toContain('/api/ui/safe/manifest');
+    expect(t.sessionStorage.getItem('kelta_safe_mode')).toBeNull();
+  });
+
+  it('a later load in the tab stays in safe mode for the same principal, without a new entry', async () => {
+    const t = make({ path: `/${SLUG}/setup`, routes: safeRoutes() });
+    signIn(t.localStorage);
+    t.sessionStorage.setItem('kelta_safe_mode', `${SLUG}:u1`);
+    const state = await runBoot(t.deps);
+    expect(state.kind === 'ready' && state.loads.safeMode).toBe(true);
+    expect(t.calls.map((call) => call.path)).not.toContain('POST /api/ui/safe/entries');
+  });
+
+  it('another principal in the tab clears it and boots on the tenant manifest', async () => {
+    const t = make({ path: `/${SLUG}/setup`, routes: safeRoutes() });
+    signIn(t.localStorage);
+    t.sessionStorage.setItem('kelta_safe_mode', `${SLUG}:someone-else`);
+    const state = await runBoot(t.deps);
+    expect(state.kind === 'ready' && state.loads.safeMode).toBe(false);
+    expect(t.calls.map((call) => call.path)).toContain('/api/ui/manifest');
+    expect(t.sessionStorage.getItem('kelta_safe_mode')).toBeNull();
+  });
+
+  it('a caller no longer eligible (404 on the safe manifest) boots normally', async () => {
+    const routes = { ...safeRoutes(), '/api/ui/safe/manifest': () => fail(404, 'NOT_FOUND') };
+    const t = make({ path: `/${SLUG}/setup`, routes });
+    signIn(t.localStorage);
+    t.sessionStorage.setItem('kelta_safe_mode', `${SLUG}:u1`);
+    const state = await runBoot(t.deps);
+    expect(state.kind === 'ready' && state.loads.safeMode).toBe(false);
+    expect(t.sessionStorage.getItem('kelta_safe_mode')).toBeNull();
   });
 });

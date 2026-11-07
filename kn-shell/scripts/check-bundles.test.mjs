@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import {
-  B12_PENDING,
   catalogKeys,
   checkBundles,
   checkSetupSource,
@@ -286,7 +285,6 @@ describe('setup source checks (kn-dev spec p2/41)', () => {
       [],
     );
     assert.deepEqual(checks({ files: [block("null /* opens 'core.setup' */")] }), []);
-    assert.ok(B12_PENDING.has('mfe/setup/src/SetupChrome.tsx'));
   });
 
   it('R18: a bound value rendered into href or src', () => {

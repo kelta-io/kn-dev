@@ -302,12 +302,6 @@ export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET, sentinel
   return { failures, endUserBytes: bytes };
 }
 
-/**
- * Setup files B12 does not judge yet: the setup chrome names `core.setup` and `core.app.home`
- * until spec p2/41's chrome blocks take their route names from props (that slice's chrome half).
- */
-export const B12_PENDING = new Set(['mfe/setup/src/SetupChrome.tsx']);
-
 /** The one setup file that may name system resource types: the API's own vocabulary (B12). */
 const B12_ALLOWED = 'mfe/setup/src/api.ts';
 
@@ -385,7 +379,7 @@ export function checkSetupSource({ exposes, files: sources, messages, known = ne
       }
     }
     // B12: no seeded route name or routed collection name as a literal: those are props.
-    if (path !== B12_ALLOWED && !B12_PENDING.has(path)) {
+    if (path !== B12_ALLOWED) {
       for (const match of text.matchAll(/(["'`])([^"'`\n$]+)\1/g)) {
         if (seeded.has(match[2])) {
           fail('B12', `${at(match.index)}: '${match[2]}' is a seeded route or collection name; take it from a prop`);
