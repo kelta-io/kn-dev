@@ -1,6 +1,6 @@
 # P2.29 — Authorized declarative view runtime
 
-> **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed, 2026-11-03; implemented; acceptance passes on a local all-in-one stack (§8). Not Built: no gate run, and the G01–G20 proof is partial (§8).
+> **Status:** Q1/Q2/Q3 approved by Craig, 2026-11-03; independent SPEC security review closed, 2026-11-03; implemented; acceptance passes on local all-in-one and split stacks (§8). Not Built: no gate run, and the G01–G20 proof is partial (§8).
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev.
 > **Security annex:** [current-read, cross-scope inputs, writer order and realtime proof map](29-security-contract.md), independent SPEC review closed; runtime proof pending.
 > **Amended by [p2/41](41-admin-as-views.md) (2026-11-06):** admin screens are views. It adds `area`, setup access in admission, `view` targets in the setup area with literal `params`, the `$message` binding, and blocks with `bundle: setup` in a `view` placement. Views of area `setup` take narrower watch rules (annex §5). Its security review covers these additions; the review closed above predates them.
@@ -493,6 +493,17 @@ the live read and uniform refusal, not mixed-version deployment or full-resync r
 
 All 40 `forSlice('p2/29')` cases of `acceptance/ui-runtime/` passed, twice in a row, on 2026-11-06:
 the all-in-one test stack from Core `8c08bed`, kn-sdk-rust `57835d1` and kn-shell `a85535a`, in a
-local build (kn-identity, kn-edge and kn-notify patched onto those sources). That is local
-evidence, not a gate run: the split topology has not run, and no pinned candidate exists. Built
-needs the gate and the rest of G01–G20.
+local build (kn-identity, kn-edge and kn-notify patched onto those sources).
+
+The same 40 cases passed, twice in a row, on 2026-11-06 on the split test stack with its two
+`kn-core` replicas, from locally built images of the merged pins: Core `8c08bed`, kn-identity
+`03ddfb9`, kn-edge `1efca5b`, kn-notify `72bdf81`, kn-shell `a85535a` and `kn` at kn-dev #345,
+each on kn-sdk-rust `57835d1`. Fixtures ran from a fresh stack. During the run, authorization
+convergence closed requests and then cleared: 110 of 2,047 calls to Core's tenant policy feed
+answered `503`, the edge denied one `core.api` route check on an unusable tenant policy snapshot,
+and view admission answered `503` (never `404`) six times. No error or warning appeared after the
+cases finished. These windows are the fail-closed `503` the security contract requires, but no
+test bounds their length.
+
+Both runs are local evidence, not a gate run: no pinned candidate exists. Built needs the gate
+and the rest of G01–G20.
