@@ -69,12 +69,14 @@ pub fn key(value: &str) -> bool {
                     .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
         })
 }
-/// The public collection-name grammar used for opaque record linkage.
+/// The public collection-name grammar used for opaque record linkage: kn-core's `^[a-z][a-z0-9_-]*$`.
 pub fn collection(value: &str) -> bool {
     let mut bytes = value.bytes();
     value.len() <= 100
         && bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
-        && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && bytes.all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_'
+        })
 }
 fn field(name: &str, code: &str, text: &str) -> ApiError {
     WriteError::Validation(vec![FieldError::new(name, code, text)]).into()
@@ -384,6 +386,15 @@ mod tests {
     use serde_json::json;
     fn body(attrs: Value) -> Vec<u8> {
         serde_json::to_vec(&json!({"data":{"type":"email-messages","attributes":attrs}})).unwrap()
+    }
+    #[test]
+    fn collection_names_follow_core_grammar() {
+        for name in ["users", "note_parts", "acc-p230", "a1"] {
+            assert!(collection(name), "{name}");
+        }
+        for name in ["", "Users", "1a", "_a", "a.b", "a/b", &"a".repeat(101)] {
+            assert!(!collection(name), "{name}");
+        }
     }
     #[test]
     fn request_fields_cannot_override_reserved_context_or_use_header_injection() {
