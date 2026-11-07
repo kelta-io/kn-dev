@@ -636,8 +636,9 @@ amended text.
      its cascaded children), except referrers that are themselves in the set:
      `UPDATE … SET <col> = NULL, updated_at = …, updated_by = … RETURNING` the served columns
      (C19). `updated_at` follows C6; `updated_by` is the actor's user id, `NULL` for a trusted
-     actor. The clear skips the validator: a required `LOOKUP` whose target is deleted becomes
-     `null`, as today.
+     actor. (Corrected by spec p2/25 C26.) The built clear goes through the pipeline: a required
+     `LOOKUP` whose target is deleted refuses the delete with the field error, and a narrowed
+     caller gets the root-only `403`.
   4. **Delete** the record. The database cascade deletes the collected children; the foreign
      keys stay as the backstop.
   5. **Events.** Enqueue `record.deleted` for the record and each collected child, payload per

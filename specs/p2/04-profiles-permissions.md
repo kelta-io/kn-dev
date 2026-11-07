@@ -71,7 +71,7 @@ their cases) and `acceptance/ui/tests/admin/profiles.spec.ts`.
 | permission | A system permission: a name such as `API_ACCESS`, held by a profile or, for `MANAGE_TENANTS` only, by the platform-admin grant (spec p1/06 C10). |
 | catalog entry | One record of the `permissions` collection: a permission's name and what the platform knows about it (→ The `permissions` catalog). |
 | grantable | A catalog entry whose `platformOnly` is false: a profile may hold it. |
-| built-in profile | A profile with `isSystem` true. The core package ships seven (R2). |
+| built-in profile | A profile with `isSystem` true. The core package ships seven (R2); slice p2/25 adds Portal User and Guest, nine in all. |
 | custom profile | A profile a tenant made (`isSystem` false). |
 | grant | A row of one of the three grant collections. A system grant says the profile holds a permission; an object grant gives the profile record actions on one collection; a field grant gives one field a visibility for the profile. |
 | record actions | `read`, `create`, `edit`, `delete`: today's vocabulary (spec p1/08 → the permission hook's `403` detail). |

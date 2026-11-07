@@ -191,7 +191,7 @@ The JSON Schema is `kn-protocol/schemas/internal/edge-route.v1.json` (§7).
 | `path` | string | The pattern after the base and the slug. Segments are literals or `*` (one segment); a final `**` matches any rest, none included. `/` alone matches only the empty rest. |
 | `methods` | array of methods, or absent | Absent: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`. |
 | `target` | `{service}` or `{handler}` | `service`: an upstream name; (review 2026-11-01, finding 9) an enum of the schema (Phase 1: `kn-core`, `kn-identity`, (spec 11 review 2026-11-01, X20) `kn-shell`; the module host widens it in Phase 3). `handler`: an edge-local handler, also an enum (`robots`, `not-found`; (spec 11 review 2026-11-01) `root` is gone with `/`). |
-| `auth` | `public` \| `optional` \| `required` | Credentials. |
+| `auth` | `public` \| `optional` \| `required` \| `guest` (spec p2/25) | Credentials. |
 | `permission` | string or absent | The system permission a principal needs (Route check). Not allowed on a `public` route. |
 | `tags` | array of strings | Inputs to the route policies (Phase 1: `admin`). |
 | `kind` | `http` \| `sse` \| `ws` | Timeout defaults and streaming. `ws` is refused in Phase 1 (Pingora → M2). |
@@ -340,6 +340,7 @@ edge serves no top-level segment outside this set (spec 06's request).
 | `public` | Forward with a `tid`-only assertion. | Not read by the edge. Forwarded only when `forwardCredentials`, else removed. |
 | `optional` | Forward with a `tid`-only assertion. | Verified like `required`. A bad credential answers `401`; it never falls back to anonymous. |
 | `required` | `401` `Missing Authorization header`. | Verified; then the principal and the route check. |
+| `guest` | Guest admission (spec p2/25 → Edge admission). | As `required`. A bad credential is `401`, never guest. |
 
 The scheme must be `Bearer` (case-insensitive, RFC 9110 §11.1). Any other scheme answers `401`
 `Invalid Authorization header format. Expected 'Bearer <token>'`
@@ -1252,7 +1253,7 @@ the KV watch on `KN_REVOCATIONS`.
 
 | Item | Why | Reference |
 |---|---|---|
-| Guest admission of anonymous callers | Phase 2 (`core.authz.guest-access`); Phase 1 answers `401`. | `G/auth/JwtAuthenticationFilter.java:207-243` |
+| Guest admission of anonymous callers | Built in kn-edge by spec p2/25; `core.api` stays `required` until spec p2/18's ledger exists, so no route admits a guest yet. | `G/auth/JwtAuthenticationFilter.java:207-243` |
 | The three public-path lists, the telehealth paths in them | Route data (`auth` per route); a module declares its own public routes (inventory `edge.jwt-auth` finding). | `GY:214`, `:220`, `:236` |
 | Static collection checks and the AI and tenant write rules | Core's object permissions (Phase 2) and the AI module; core checks the platform grant itself (spec 06). | `G/service/RouteConfigService.java:347-369`; `G/authz/RouteAuthorizationFilter.java:294-366` |
 | The own-tenant and anonymous rewrites of `/api/tenants` | Core does it (spec 06 R7, R8). | `G/authz/RouteAuthorizationFilter.java:483-555` |

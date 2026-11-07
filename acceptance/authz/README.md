@@ -72,10 +72,11 @@ on a local stack on 2026-11-06 (`KN_SLICES=p2/24`). The fixtures that need real 
 (N1–N20) are native kn-core tests. Run the suite with the config's one worker: a second worker's
 grant edit closes the tenant's snapshot, and a concurrent claim link answers `503`.
 
-P2.25's owner-scope, caller and guest cases and P2.30's history cases are draft contracts, not
-runtime evidence (specs `25-owner-scope-caller-guest.md`, `30-record-history.md`). Portal callers
-are admin-minted PATs (design call 8); `support/owner.ts` holds their helpers. The guest cases run
-serially: guest admission is per tenant, and they turn it on and off.
+P2.25's owner-scope and caller cases are built; its guest cases stay draft contracts until spec
+p2/18's ledger lets `core.api` become a `guest` route, and P2.30's history cases are draft too (specs
+`25-owner-scope-caller-guest.md`, `30-record-history.md`). Portal callers are admin-minted PATs
+(design call 8); `support/owner.ts` holds their helpers. The guest cases run serially: guest
+admission is per tenant, and they turn it on and off.
 
 ## Slice p2/14 executable specification
 

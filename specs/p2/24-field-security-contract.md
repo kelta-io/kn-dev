@@ -172,7 +172,7 @@ the set declared on its enum variant; `screen` checks the set.
 | Writer (location) | Today | Under this spec | Maintained fields it may write |
 |---|---|---|---|
 | Record routes (`core-api/records.rs`: create, update, revert, delete) | `Actor::User` | `Actor::User` + `WriteAdmission` | none |
-| Cascade (`core-query/cascade.rs:174,183`) | caller's `Request` | stays `Actor::User` with the caller's `Admissions` and stamp, so object checks, quota and attribution are unchanged (p2/14: a parent delete does not authorize a gated child write). `cascade::run` calls `admissions.with_cascade(collection, fields)`, which creates the child's entry from the bundle if the request has none, keeps its closure flags, and exempts exactly the references the plan clears, and nothing else. A child delete closed by §1 refuses the whole delete with the uniform `403`; scan-pinned to `cascade.rs` | none |
+| Cascade (`core-query/cascade.rs:174,183`) | caller's `Request` | stays `Actor::User` with the caller's `Admissions` and stamp, so object checks, quota and attribution are unchanged (p2/14: a parent delete does not authorize a gated child write). `cascade::run` calls `admissions.with_cascade(collection, fields, deleted)`, which exempts a row condition as well as the cleared fields and takes the deleted set (spec p2/25 → Cascades), creates the child's entry from the bundle if the request has none, keeps its closure flags, and exempts exactly the references the plan clears, and nothing else. A child delete closed by §1 refuses the whole delete with the uniform `403`; scan-pinned to `cascade.rs` | none |
 | Definition route (`core-authz/collections.rs:206` to `define.rs:533,542,572`) | `Actor::User` | `Request::caller`; the route calls the access stage for `collections` and `fields` with the `for_caller` evidence (`api.rs:161`) to get its entries; §6 | none; `platform_set` hooks fill after the screen |
 | Audit field rows, reference deletes (`collections.rs:284`, `guards/references.rs:500`, `definitions.rs:36`) | `Platform("definitions")` | `PlatformWriter::DEFINITIONS` (core-metadata) | `fields.columnName`, `collections.path`, `collections.currentVersion`, `collections.systemCollection` |
 | Grant cleanup (`core-authz/profiles.rs:45,319`) | `Platform("profile-grants")` | `PlatformWriter::GRANT_CLEANUP` (core-authz) | none |
@@ -222,7 +222,8 @@ admitted before it, beyond the linearization point stated below.
 - **P5, read-your-writes.** p2/14 promises that every authenticated request reads the durable
   head and decides on a bundle at least that new, but it is built only in `caller.rs::signed_in`
   (line 153). `RecordGate::caller` reads the principal and never the head, so a record read on
-  another replica can serve the old grants until NATS delivers. **This slice builds it**, in
+  another replica can serve the old grants until NATS delivers (a no-subject identity skips P5: spec
+  p2/25 → Guest answers). **This slice builds it**, in
   `RecordGate::identify`, before step 4 opens the request's transaction, as `caller.rs` commits
   before it waits: the rebuild uses the same pool, so waiting inside a transaction would pin
   connections for every tenant. It reads `authz_revision.revision` and calls `at_least` with
@@ -546,7 +547,7 @@ Black-box cases are in `acceptance/authz/tests/field-security.spec.ts` under
 | N6 | Refused write | no history, outbox row or storage-quota change | native |
 | N7 | Rename preserving UUID, delete, recreate old name with a new UUID; `NULL` row | no leak, no revert | native (user fields have no history) |
 | N8 | Source scans for `PlatformWriter`, `ReadScope`, `Request::caller` (access stage only), `closed_route`, `with_cascade`; no `Deserialize`; `Actor::User` write with no entry; `closed_route` on a `fieldGrants: true` collection | only owners use them; both refused | native |
-| N9 | Cascade clears a hidden reference with child edit granted; again without it | first commits, attributed to the caller; second refused by the object check, as today | native |
+| N9 | Cascade clears a hidden reference with child edit granted; again without it | first commits, attributed to the caller; second refused by the object check with the root-only `403` (spec p2/25 C16) | native |
 | N10 | Every (profile, collection, field) | `FieldAccess` equals direct Cedar | native |
 | N11 | Source scan of direct `store::` reads, raw SQL reads of system collections, and public routes reaching `/internal` reads | equal to the checked list of §2 (`/api/me`, definition routes and closed routes included) | native, each repo |
 | N12 | Server-only and secret ceilings | no `FieldAccess` serves one; `Secret<T>` stays unserializable | native + p2/21 |
