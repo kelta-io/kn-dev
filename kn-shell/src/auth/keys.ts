@@ -3,6 +3,8 @@
 
 /** `localStorage`: the workspace's session. */
 export const sessionKey = (slug: string): string => `kelta_auth_tokens:${slug}`;
+/** `localStorage`: the workspace's last theme, painted before mount (kn-dev spec p2/23), cleared by sign-out. */
+export const themeKey = (slug: string): string => `kelta_theme:${slug}`;
 /** `localStorage`: the recent records of the workspace, cleared by sign-out. */
 export const recentRecordsKey = (slug: string): string => `kelta:recent-records:${slug}`;
 /** `sessionStorage`: the sign-in transaction of this tab. */

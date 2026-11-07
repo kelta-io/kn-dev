@@ -39,6 +39,8 @@ import { RouteError, ShellRoot } from '../router/ShellRoot.tsx';
 import { createRouteTable } from '../router/table.ts';
 import { ShellProvider, type ShellValue } from '../shell/context.tsx';
 import { ShellApiBridge } from '../shell/shellApi.tsx';
+import type { UiTheme } from '../theme/apply.ts';
+import { ThemeProvider } from '../theme/provider.tsx';
 import { CONFIG, MemoryStorage, ORIGIN, recordingNavigation, SLUG } from './fakes.ts';
 
 const notNull = <T,>(value: T | null): value is T => value !== null;
@@ -147,10 +149,78 @@ export const apiError = (status: number, code: string, detail = code, pointer?: 
   });
 
 /**
+ * The caller's own setting values as kn-core serves them (`/api/me/setting-values`, kn-dev spec
+ * p2/23): `GET ?filter[key]=`, `POST` (201, or 409 `CONFLICT` with `meta.id` when the key has a
+ * value), `PATCH /{id}` (`value` only) and `DELETE /{id}`. `values` is the store, by key.
+ */
+export function ownSettingValues(initial: Readonly<Record<string, unknown>> = {}) {
+  const values = new Map<string, { readonly id: string; value: unknown }>();
+  let next = 0;
+  const add = (key: string, value: unknown) => {
+    next += 1;
+    const entry = { id: `00000000-0000-7000-8000-${String(next).padStart(12, '0')}`, value };
+    values.set(key, entry);
+    return entry;
+  };
+  for (const [key, value] of Object.entries(initial)) {
+    add(key, value);
+  }
+  const path = '/api/me/setting-values';
+  const resource = (key: string, entry: { readonly id: string; value: unknown }) => ({
+    type: 'setting-values',
+    id: entry.id,
+    attributes: { key, value: entry.value },
+    links: { self: `/${SLUG}${path}/${entry.id}` },
+  });
+  const byId = (id: string | undefined) => [...values.entries()].find(([, entry]) => entry.id === id);
+  const idOf = (request: ApiRequest) => request.path.slice(path.length + 1);
+  const routes: Record<string, ApiHandler> = {
+    [`GET ${path}`]: (request) => {
+      const key = request.query.get('filter[key]');
+      return list(
+        [...values.entries()].filter(([name]) => key === null || name === key).map(([name, e]) => resource(name, e)),
+        path,
+      );
+    },
+    [`POST ${path}`]: (request) => {
+      const attributes = (request.body as { data: { attributes: { key: string; value: unknown } } }).data.attributes;
+      const stored = values.get(attributes.key);
+      if (stored !== undefined) {
+        return jsonApi(409, {
+          errors: [{ status: '409', code: 'CONFLICT', detail: 'stored', meta: { requestId: 'r', id: stored.id } }],
+        });
+      }
+      return jsonApi(201, { data: resource(attributes.key, add(attributes.key, attributes.value)) });
+    },
+  };
+  // `PATCH` and `DELETE` of one value: the fake API routes by exact path, so the handlers are
+  // looked up by id at call time.
+  const one =
+    (method: 'PATCH' | 'DELETE'): ApiHandler =>
+    (request) => {
+      const found = byId(idOf(request));
+      if (found === undefined) {
+        return apiError(404, 'NOT_FOUND');
+      }
+      const [key, entry] = found;
+      if (method === 'DELETE') {
+        values.delete(key);
+        return jsonApi(204);
+      }
+      entry.value = (request.body as { data: { attributes: { value: unknown } } }).data.attributes.value;
+      return jsonApi(200, { data: resource(key, entry) });
+    };
+  return { values, routes, patch: one('PATCH'), remove: one('DELETE'), prefix: `${path}/` };
+}
+
+/**
  * A fake API by `METHOD /api/path` (e.g. `GET /api/collections`); every request is recorded.
  * An unrouted request answers 404 `NOT_FOUND`.
  */
-export function fakeApi(routes: Readonly<Record<string, ApiHandler>> = {}) {
+export function fakeApi(
+  routes: Readonly<Record<string, ApiHandler>> = {},
+  own: ReturnType<typeof ownSettingValues> = ownSettingValues(),
+) {
   const requests: ApiRequest[] = [];
   const prefix = `/${SLUG}`;
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -164,7 +234,11 @@ export function fakeApi(routes: Readonly<Record<string, ApiHandler>> = {}) {
       body: text === '' ? undefined : JSON.parse(text),
     };
     requests.push(request);
-    const handler = routes[`${request.method} ${path}`];
+    const handler =
+      routes[`${request.method} ${path}`] ??
+      own.routes[`${request.method} ${path}`] ??
+      (path.startsWith(own.prefix) && request.method === 'PATCH' ? own.patch : undefined) ??
+      (path.startsWith(own.prefix) && request.method === 'DELETE' ? own.remove : undefined);
     return handler === undefined ? apiError(404, 'NOT_FOUND') : handler(request);
   });
   const client = createApiClient({
@@ -174,7 +248,7 @@ export function fakeApi(routes: Readonly<Record<string, ApiHandler>> = {}) {
     fetch: fetchImpl as unknown as typeof fetch,
     sleep: () => Promise.resolve(),
   });
-  return { client, requests };
+  return { client, requests, own };
 }
 
 export const answer = (status: number, body?: unknown, requestId: string | null = null): IssuerAnswer => ({
@@ -193,11 +267,31 @@ export interface ShellOptions {
   readonly system?: Readonly<Record<string, boolean>>;
   readonly objectPermissions?: PrincipalPermissions['objectPermissions'];
   readonly settings?: Readonly<Record<string, unknown>>;
+  /** The caller's stored own values (`/api/me/setting-values`), by key. */
+  readonly ownValues?: Readonly<Record<string, unknown>>;
+  /** The manifest's theme (kn-dev spec p2/23), null by default. */
+  readonly theme?: UiTheme | null;
+  /** The browser's `matchMedia`; by default nothing prefers dark. */
+  readonly matchMedia?: (query: string) => MediaQueryList;
   readonly issuer?: Partial<IssuerClient>;
   readonly localStorage?: MemoryStorage;
   readonly email?: string | null;
   /** Around the router, where `Workspace` puts the realtime provider. */
   readonly wrap?: (children: ReactNode) => ReactNode;
+}
+
+/** A `MediaQueryList` that never changes. */
+export function staticMedia(query: string, matches: boolean): MediaQueryList {
+  return {
+    matches,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  };
 }
 
 /** A `ShellValue` with recorded moves, the fake API's client and a QueryClient. */
@@ -212,7 +306,7 @@ export function testShell(options: ShellOptions = {}) {
     resetUserPassword: vi.fn(async () => answer(500)),
     ...options.issuer,
   };
-  const api = fakeApi(options.api);
+  const api = fakeApi(options.api, ownSettingValues(options.ownValues));
   const catalog = createMessageCatalog();
   const shell: ShellValue = {
     config: CONFIG,
@@ -259,6 +353,13 @@ export function testShell(options: ShellOptions = {}) {
     messages: catalog.messages,
     requests: api.requests,
     client: api.client,
+    ownValues: api.own.values,
+    theme: options.theme ?? null,
+    themeEnv: {
+      storage,
+      root: document.documentElement,
+      matchMedia: options.matchMedia ?? ((query: string) => staticMedia(query, false)),
+    },
     queryClient,
   };
 }
@@ -276,7 +377,14 @@ function Providers({
       <ShellProvider value={harness.shell}>
         <ShellApiBridge>
           <ApiProvider client={harness.client}>
-            <QueryClientProvider client={harness.queryClient}>{children}</QueryClientProvider>
+            <ThemeProvider
+              slug={harness.shell.workspace.slug}
+              theme={harness.theme}
+              settings={harness.shell.settings}
+              env={harness.themeEnv}
+            >
+              <QueryClientProvider client={harness.queryClient}>{children}</QueryClientProvider>
+            </ThemeProvider>
           </ApiProvider>
         </ShellApiBridge>
       </ShellProvider>

@@ -19,6 +19,7 @@ import {
   recentRecordsKey,
   returnToKey,
   sessionKey,
+  themeKey,
   transactionKey,
 } from './keys.ts';
 import { type SignOutDeps, signOut, submitEndSessionForm } from './logout.ts';
@@ -47,6 +48,8 @@ function make(routes = discoveryRoute()) {
     issuer: 'https://auth.example.com/other-co',
   });
   localStorage.setItem(recentRecordsKey(SLUG), '[]');
+  localStorage.setItem(themeKey(SLUG), '{}');
+  localStorage.setItem(themeKey('other-co'), '{}');
   localStorage.setItem('kelta_recent_tenants', '[]');
   for (const key of [transactionKey(SLUG), loginAttemptsKey(SLUG), returnToKey(SLUG), CALLBACK_PROCESSED_KEY]) {
     sessionStorage.setItem(key, 'x');
@@ -70,8 +73,10 @@ describe('sign-out', () => {
     await signOut(CONFIG, SLUG, deps);
     expect(localStorage.getItem(sessionKey(SLUG))).toBeNull();
     expect(localStorage.getItem(recentRecordsKey(SLUG))).toBeNull();
+    expect(localStorage.getItem(themeKey(SLUG))).toBeNull();
     // Other workspaces and the remembered workspaces stay.
     expect(localStorage.getItem(sessionKey('other-co'))).not.toBeNull();
+    expect(localStorage.getItem(themeKey('other-co'))).toBe('{}');
     expect(localStorage.getItem('kelta_recent_tenants')).toBe('[]');
     expect(sessionStorage.keys()).toEqual([justLoggedOutKey(SLUG)]);
     expect(submit).toHaveBeenCalledOnce();

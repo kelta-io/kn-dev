@@ -230,6 +230,8 @@ describe('boot', () => {
     expect(state.loads.routes.map((r) => r.name)).toEqual(['core.app.home', 'core.setup']);
     expect(state.loads.routes[1]?.permissions).toEqual(['VIEW_SETUP']);
     expect(state.loads.setupCategories.map((c) => c.name)).toEqual(['dataModel']);
+    // A manifest without a theme is the built-in one (kn-dev spec p2/23).
+    expect(state.loads.theme).toBeNull();
     expect(state.loads.permissions.systemPermissions).toEqual({ VIEW_SETUP: true });
     expect(state.loads.principal).toEqual({
       userId: 'u1',

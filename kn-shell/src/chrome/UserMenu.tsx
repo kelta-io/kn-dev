@@ -1,7 +1,8 @@
 // The user menu (spec p1/11 → Workspaces; R14, R15, R31; spec p2/22 → Regions): the `user` row's
 // items, filtered for the caller by the manifest. An action is shell mechanism: API tokens shows
 // when its route exists and `pat.self-service-enabled` is on, or the caller holds a token
-// (kn-dev spec p2/01), and `shell.density` shows nothing until slice 23 adds the density setting.
+// (kn-dev spec p2/01); `shell.theme-mode` and `shell.density` are radio groups whose choice
+// applies at once and is written as the caller's own value (kn-dev spec p2/23 → Shell, R2, R7).
 
 import { useApi } from '@kn/sdk/react';
 import {
@@ -19,7 +20,8 @@ import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { useShellNavigation } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
-import { useThemeMode } from '../theme/mode.ts';
+import { DENSITIES } from '../theme/apply.ts';
+import { useTheme } from '../theme/provider.tsx';
 import { useRegionItems } from './MenuItems.tsx';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
 
@@ -49,7 +51,7 @@ export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNod
   const t = useT();
   const shell = useShell();
   const navigation = useShellNavigation();
-  const [mode, setMode] = useThemeMode();
+  const look = useTheme();
   const [switching, setSwitching] = useState(false);
   const who = shell.email ?? shell.workspace.name;
   const apiTokens = useApiTokensEntry();
@@ -92,7 +94,34 @@ export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNod
     const action = row.action === undefined ? null : (actions[row.action] ?? null);
     return action === null ? [] : [{ ...action, key: row.key, testId: `user-menu-${row.key}`, ...icon }];
   });
-  const themed = rows.some((row) => row.action === 'shell.theme-mode');
+  // The radio groups, in the order of their rows, after the items.
+  const groups = rows.flatMap((row): ReactNode[] => {
+    if (row.action === 'shell.theme-mode') {
+      return [
+        <MenuChoice
+          key={row.key}
+          label={t('shell.menu.theme')}
+          value={look.mode}
+          values={THEME_MODES}
+          onChoose={look.chooseMode}
+          option={(value) => ({ label: t(`shell.theme.${value}`), testId: `theme-mode-${value}` })}
+        />,
+      ];
+    }
+    if (row.action === 'shell.density') {
+      return [
+        <MenuChoice
+          key={row.key}
+          label={t('shell.menu.density')}
+          value={look.density}
+          values={DENSITIES}
+          onChoose={look.chooseDensity}
+          option={(value) => ({ label: t(`shell.density.${value}`), testId: `density-${value}` })}
+        />,
+      ];
+    }
+    return [];
+  });
 
   return (
     <>
@@ -111,28 +140,41 @@ export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNod
           </Button>
         }
       >
-        {themed ? (
-          <>
-            <MenuSeparator />
-            <MenuLabel>{t('shell.menu.theme')}</MenuLabel>
-            <MenuRadioGroup
-              value={mode}
-              onValueChange={(value) => {
-                const chosen = THEME_MODES.find((candidate) => candidate === value);
-                if (chosen !== undefined) {
-                  setMode(chosen);
-                }
-              }}
-              options={THEME_MODES.map((value) => ({
-                value,
-                label: t(`shell.theme.${value}`),
-                testId: `theme-${value}`,
-              }))}
-            />
-          </>
-        ) : null}
+        {groups}
       </Menu>
       <WorkspaceSwitcher open={switching} onOpenChange={setSwitching} />
+    </>
+  );
+}
+
+/** One labelled radio group of the menu; a value outside `values` changes nothing. */
+function MenuChoice<V extends string>({
+  label,
+  value,
+  values,
+  onChoose,
+  option,
+}: {
+  readonly label: string;
+  readonly value: V;
+  readonly values: readonly V[];
+  readonly onChoose: (value: V) => void;
+  readonly option: (value: V) => { readonly label: string; readonly testId: string };
+}): ReactNode {
+  return (
+    <>
+      <MenuSeparator />
+      <MenuLabel>{label}</MenuLabel>
+      <MenuRadioGroup
+        value={value}
+        onValueChange={(next) => {
+          const chosen = values.find((candidate) => candidate === next);
+          if (chosen !== undefined) {
+            onChoose(chosen);
+          }
+        }}
+        options={values.map((candidate) => ({ value: candidate, ...option(candidate) }))}
+      />
     </>
   );
 }

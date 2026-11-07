@@ -1,6 +1,19 @@
 import { screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { type ApiHandler, list, renderShell, SEED_ROUTES } from '../testing/shell.tsx';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  ALL_SEED_PERMISSIONS,
+  type ApiHandler,
+  list,
+  renderShell,
+  SEED_CATEGORIES,
+  SEED_ROUTES,
+  seedMenus,
+} from '../testing/shell.tsx';
+import { THEME } from '../testing/theme.ts';
+
+afterEach(() => {
+  delete document.documentElement.dataset.theme;
+});
 
 async function openMenu(
   rows = SEED_ROUTES,
@@ -55,5 +68,50 @@ describe('user menu', () => {
   it('offers no API tokens without the route', async () => {
     await openMenu(SEED_ROUTES.filter((row) => row.name !== 'core.account.tokens'));
     expect(screen.queryByTestId('user-menu-tokens')).toBeNull();
+  });
+
+  it('choosing a mode applies it at once and writes the caller’s own value (spec p2/23 R2)', async () => {
+    const view = await openMenu();
+    await view.user.click(screen.getByTestId('theme-mode-dark'));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    await waitFor(() => expect(view.ownValues.get('ui.theme.mode')?.value).toBe('dark'));
+    await view.user.click(await screen.findByTestId('user-menu-button'));
+    expect(await screen.findByTestId('theme-mode-dark')).toHaveAttribute('aria-checked', 'true');
+    await view.user.click(screen.getByTestId('theme-mode-system'));
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    await waitFor(() => expect(view.ownValues.get('ui.theme.mode')?.value).toBe('system'));
+  });
+
+  it('the mode shown is the server value, else the theme default', async () => {
+    renderShell('/app/home', {
+      theme: { ...THEME, defaultMode: 'light' },
+      api: { 'GET /api/collections': () => list([]) },
+    });
+    expect(document.documentElement.dataset.theme).toBe('light');
+  });
+
+  it('density offers compact, normal and comfortable and writes the choice (spec p2/23 R7)', async () => {
+    const view = await openMenu(SEED_ROUTES, { 'ui.density': 'normal' });
+    expect(screen.getByTestId('density-normal')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('density-compact')).toBeVisible();
+    await view.user.click(screen.getByTestId('density-comfortable'));
+    expect(document.documentElement.dataset.density).toBe('comfortable');
+    await waitFor(() => expect(view.ownValues.get('ui.density')?.value).toBe('comfortable'));
+  });
+
+  it('a tenant that removes the theme and density rows removes the groups', async () => {
+    const menus = seedMenus(SEED_ROUTES, SEED_CATEGORIES, ALL_SEED_PERMISSIONS).map((menu) =>
+      menu.region === 'user'
+        ? {
+            ...menu,
+            items: menu.items.filter((item) => item.action !== 'shell.theme-mode' && item.action !== 'shell.density'),
+          }
+        : menu,
+    );
+    const view = renderShell('/app/home', { menus, api: { 'GET /api/collections': () => list([]) } });
+    await view.user.click(await screen.findByTestId('user-menu-button'));
+    await screen.findByTestId('user-menu-sign-out');
+    expect(screen.queryByTestId('theme-mode-dark')).toBeNull();
+    expect(screen.queryByTestId('density-compact')).toBeNull();
   });
 });

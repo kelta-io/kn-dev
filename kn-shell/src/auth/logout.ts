@@ -9,6 +9,7 @@ import {
   removeKey,
   returnToKey,
   sessionKey,
+  themeKey,
   transactionKey,
   writeKey,
 } from './keys.ts';
@@ -29,6 +30,7 @@ export interface SignOutDeps extends OidcDeps {
 export function clearWorkspaceKeys(slug: string, local: Storage, session: Storage): void {
   removeKey(local, sessionKey(slug));
   removeKey(local, recentRecordsKey(slug));
+  removeKey(local, themeKey(slug));
   removeKey(session, transactionKey(slug));
   removeKey(session, loginAttemptsKey(slug));
   removeKey(session, returnToKey(slug));

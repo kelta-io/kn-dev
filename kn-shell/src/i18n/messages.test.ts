@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { API_TOKEN_MESSAGES } from '../account/ApiTokens.tsx';
 import { LOGIN_ERROR_CODES, loginErrorMessageKey } from '../auth/login.ts';
 import type { BootErrorReason } from '../boot/machine.ts';
+import { DENSITIES } from '../theme/apply.ts';
 import { createMessageCatalog, MESSAGES, shellMessages } from './messages.ts';
 
 // Vitest runs from the package root.
@@ -59,6 +60,7 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'shell.notFound.': ['page', 'record', 'collection'],
   'shell.password.': ['currentPassword', 'newPassword', 'confirmPassword'],
   'shell.theme.': THEME_MODES,
+  'shell.density.': DENSITIES,
 };
 
 describe('i18n/messages', () => {

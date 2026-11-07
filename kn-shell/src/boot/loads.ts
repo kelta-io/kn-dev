@@ -4,6 +4,7 @@
 // `GET /api/ui/manifest`, which holds only the routes the caller may open; the settings list
 // follows `links.next` under the client's link rule.
 import type { UiMenuItems } from '@kn/sdk';
+import { toTheme, type UiTheme } from '../theme/apply.ts';
 import type { BootApi, ResourcePage } from './ports.ts';
 
 /** The caller: the `principals` resource of `GET /api/me` (spec p2/40 → Non-resource endpoints). */
@@ -85,6 +86,8 @@ export interface SignedInLoads {
   readonly favorites: UiMenuRow | null;
   /** The rows that apply to this caller, in the manifest's order. */
   readonly slotAssignments: readonly UiSlotRow[];
+  /** The `ui-themes` row the caller's `ui.theme.active` names (kn-dev spec p2/23), or null. */
+  readonly theme: UiTheme | null;
 }
 
 /** A list never has more pages than this; a longer chain is a defect, not a reason to spin. */
@@ -233,6 +236,7 @@ export function readUiManifest(document: unknown): {
   readonly menus: UiMenuRow[];
   readonly favorites: UiMenuRow | null;
   readonly slotAssignments: UiSlotRow[];
+  readonly theme: UiTheme | null;
 } {
   const doc = record(document);
   const included = new Map<string, Resource>();
@@ -252,8 +256,12 @@ export function readUiManifest(document: unknown): {
       return resource === undefined ? [] : [resource];
     });
   };
-  const single = record(record(record(record(doc.data).relationships).favorites).data);
-  const favorite = included.get(`ui-menus:${str(single.id)}`);
+  const one = (name: string, type: string): Resource | undefined => {
+    const identifier = record(record(record(record(doc.data).relationships)[name]).data);
+    return included.get(`${type}:${str(identifier.id)}`);
+  };
+  const favorite = one('favorites', 'ui-menus');
+  const theme = one('theme', 'ui-themes');
   return {
     version: str(record(record(doc.data).attributes).version) ?? '',
     routes: related('routes', 'ui-routes').map(toRouteRow).filter(notNull),
@@ -261,6 +269,8 @@ export function readUiManifest(document: unknown): {
     menus: related('menus', 'ui-menus').map(toMenuRow).filter(notNull),
     favorites: favorite === undefined ? null : toMenuRow(favorite),
     slotAssignments: related('slotAssignments', 'ui-slot-assignments').map(toSlotRow).filter(notNull),
+    // A malformed theme is the built-in one: the shell applies a theme whole or not at all.
+    theme: theme === undefined ? null : toTheme(theme.attributes),
   };
 }
 

@@ -62,6 +62,10 @@ export const shellMessages = {
   'shell.theme.light': 'Light',
   'shell.theme.dark': 'Dark',
   'shell.theme.system': 'System',
+  'shell.menu.density': 'Density',
+  'shell.density.compact': 'Compact',
+  'shell.density.normal': 'Normal',
+  'shell.density.comfortable': 'Comfortable',
 
   'shell.denied.title': 'Access Denied',
   'shell.denied.description': 'You do not have permission to open this page.',

@@ -1,6 +1,6 @@
 // A signed-in workspace (boot step 7, Ready): the session upkeep, the workspace's API client and
-// QueryClient, what every page reads from the shell, and the router built from its `ui-routes`
-// under the basename `/{slug}`. The router is created once: a changed manifest swaps its routes in
+// QueryClient, what every page reads from the shell, the theme (kn-dev spec p2/23), and the router
+// built from its `ui-routes` under the basename `/{slug}`. The router is created once: a changed manifest swaps its routes in
 // place (spec p2/33 R29).
 import { createApiClient } from '@kn/sdk';
 import { ApiProvider } from '@kn/sdk/react';
@@ -32,6 +32,7 @@ import { createRouteTable } from '../router/table.ts';
 import { holds, ShellProvider, type ShellValue } from '../shell/context.tsx';
 import { toSdkPermissions } from '../shell/permissions.ts';
 import { ShellApiBridge } from '../shell/shellApi.tsx';
+import { ThemeProvider } from '../theme/provider.tsx';
 import type { AppDeps } from './deps.ts';
 import { createQueryClient } from './queryClient.ts';
 
@@ -167,20 +168,22 @@ export function Workspace({
     <ShellProvider value={shell}>
       <ShellApiBridge>
         <ApiProvider client={client}>
-          <QueryClientProvider client={queryClient}>
-            <RealtimeProvider
-              slug={slug}
-              url={realtimeUrl(deps.origin, slug)}
-              enabled={holds(shell.permissions, API_ACCESS)}
-              token={session}
-              tokenChanges={tokenFeed.subscribe}
-              manifest={watcher}
-            >
-              <ManifestContext.Provider value={watcher}>
-                <RouterProvider router={router} />
-              </ManifestContext.Provider>
-            </RealtimeProvider>
-          </QueryClientProvider>
+          <ThemeProvider slug={slug} theme={loads.theme} settings={loads.settings}>
+            <QueryClientProvider client={queryClient}>
+              <RealtimeProvider
+                slug={slug}
+                url={realtimeUrl(deps.origin, slug)}
+                enabled={holds(shell.permissions, API_ACCESS)}
+                token={session}
+                tokenChanges={tokenFeed.subscribe}
+                manifest={watcher}
+              >
+                <ManifestContext.Provider value={watcher}>
+                  <RouterProvider router={router} />
+                </ManifestContext.Provider>
+              </RealtimeProvider>
+            </QueryClientProvider>
+          </ThemeProvider>
         </ApiProvider>
       </ShellApiBridge>
     </ShellProvider>

@@ -1,0 +1,53 @@
+import { DARK, LIGHT } from '@kn/ui';
+import { describe, expect, it } from 'vitest';
+import { readUiManifest } from './loads.ts';
+
+const manifest = (theme: unknown, included: unknown[] = []) => ({
+  data: {
+    type: 'ui-manifests',
+    id: 'u1',
+    attributes: { version: 'v1' },
+    relationships: {
+      routes: { data: [] },
+      setupCategories: { data: [] },
+      menus: { data: [] },
+      favorites: { data: null },
+      slotAssignments: { data: [] },
+      theme: { data: theme },
+    },
+  },
+  included,
+});
+
+const attributes = {
+  name: 'brand',
+  tokens: { light: LIGHT, dark: DARK },
+  logo: { light: 'https://images.example.com/logo.png' },
+  density: 'normal',
+  defaultMode: 'light',
+};
+
+describe('boot/loads › the manifest theme (kn-dev spec p2/23)', () => {
+  it('reads the to-one theme from included', () => {
+    const doc = manifest({ type: 'ui-themes', id: 't1' }, [{ type: 'ui-themes', id: 't1', attributes }]);
+    expect(readUiManifest(doc).theme).toEqual({
+      name: 'brand',
+      tokens: { light: LIGHT, dark: DARK },
+      logo: { light: 'https://images.example.com/logo.png', dark: 'https://images.example.com/logo.png' },
+      density: 'normal',
+      defaultMode: 'light',
+    });
+  });
+
+  it('null, a missing resource or a malformed one is the built-in theme', () => {
+    expect(readUiManifest(manifest(null)).theme).toBeNull();
+    expect(readUiManifest(manifest({ type: 'ui-themes', id: 't1' })).theme).toBeNull();
+    const bad = { ...attributes, tokens: { light: { bg: '#fff' }, dark: DARK } };
+    expect(
+      readUiManifest(manifest({ type: 'ui-themes', id: 't1' }, [{ type: 'ui-themes', id: 't1', attributes: bad }]))
+        .theme,
+    ).toBeNull();
+    // A manifest from before the relationship existed.
+    expect(readUiManifest({ data: { relationships: {} } }).theme).toBeNull();
+  });
+});

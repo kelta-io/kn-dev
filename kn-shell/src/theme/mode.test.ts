@@ -1,8 +1,8 @@
 import { THEME_MODE_KEY } from '@kn/ui';
-import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { MemoryStorage } from '../testing/fakes.ts';
-import { applyStoredThemeMode, type ThemeModeDeps, useThemeMode } from './mode.ts';
+import { THEME } from '../testing/theme.ts';
+import { applyStoredThemeMode, effectiveMode, prefersDark, resolveMode, type ThemeModeDeps } from './mode.ts';
 
 function deps(stored?: string): ThemeModeDeps {
   const storage = new MemoryStorage();
@@ -13,7 +13,7 @@ function deps(stored?: string): ThemeModeDeps {
 }
 
 describe('theme/mode', () => {
-  it('system, light and dark; choice kept', () => {
+  it('the cached mode is applied first: system, light or dark', () => {
     // Nothing stored: system, which leaves the choice to prefers-color-scheme.
     const system = deps();
     expect(applyStoredThemeMode(system)).toBe('system');
@@ -26,25 +26,35 @@ describe('theme/mode', () => {
     const dark = deps('dark');
     expect(applyStoredThemeMode(dark)).toBe('dark');
     expect(dark.root.dataset.theme).toBe('dark');
-
-    // A choice is applied at once and kept for the next page.
-    const page = deps();
-    const { result } = renderHook(() => useThemeMode(() => page));
-    expect(result.current[0]).toBe('system');
-    act(() => result.current[1]('dark'));
-    expect(result.current[0]).toBe('dark');
-    expect(page.root.dataset.theme).toBe('dark');
-    expect(page.storage?.getItem(THEME_MODE_KEY)).toBe('dark');
-    act(() => result.current[1]('system'));
-    expect(page.root.dataset.theme).toBeUndefined();
-
-    const next = { ...page, root: document.createElement('html') };
-    expect(applyStoredThemeMode(next)).toBe('system');
   });
 
   it('an unknown stored value is system', () => {
     const page = deps('sepia');
     expect(applyStoredThemeMode(page)).toBe('system');
     expect(page.root.dataset.theme).toBeUndefined();
+  });
+
+  it('the effective mode is the user value, else the theme default, else system', () => {
+    expect(effectiveMode('dark', { ...THEME, defaultMode: 'light' })).toBe('dark');
+    expect(effectiveMode(null, { ...THEME, defaultMode: 'light' })).toBe('light');
+    expect(effectiveMode(undefined, null)).toBe('system');
+    // A value outside the schema is no value.
+    expect(effectiveMode('sepia', { ...THEME, defaultMode: 'dark' })).toBe('dark');
+  });
+
+  it('system resolves by prefers-color-scheme', () => {
+    expect(resolveMode('system', true)).toBe('dark');
+    expect(resolveMode('system', false)).toBe('light');
+    expect(resolveMode('light', true)).toBe('light');
+    expect(resolveMode('dark', false)).toBe('dark');
+    const media = (matches: boolean) => (query: string) => ({ matches, media: query }) as MediaQueryList;
+    expect(prefersDark(media(true))).toBe(true);
+    expect(prefersDark(media(false))).toBe(false);
+    expect(prefersDark(undefined)).toBe(false);
+    expect(
+      prefersDark(() => {
+        throw new Error('no media');
+      }),
+    ).toBe(false);
   });
 });

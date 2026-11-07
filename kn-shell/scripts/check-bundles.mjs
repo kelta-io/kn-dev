@@ -21,8 +21,11 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
  * `blocks.view.*` messages from `@kn/blocks`; the runtime and `shell.view` are a lazy chunk outside
  * the walk. Spec p2/35 raised it to 787,741 plus 4%: sharing the view runtime with the setup
  * bundle splits it from `ViewPage`, which moves code between chunks; the builder itself is setup code.
+ * Spec p2/23 raised it to 819,343 plus 4%: the theme provider (the manifest's theme, the user's
+ * mode and density from `/api/me/settings`, and their writes), the first-paint cache read in
+ * `main.tsx`, and the user menu's mode and density choices and the brand logo.
  */
-export const END_USER_JS_BUDGET = 819_251;
+export const END_USER_JS_BUDGET = 852_117;
 
 /**
  * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a
