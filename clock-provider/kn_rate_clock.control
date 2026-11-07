@@ -1,0 +1,7 @@
+# The clock of rate admission (kn-dev spec p2/18-clock-source-contract).
+comment = 'A monotonic database-host clock for rate admission'
+default_version = '1.0'
+module_pathname = '$libdir/kn_rate_clock'
+relocatable = false
+schema = kn_infra
+trusted = false
