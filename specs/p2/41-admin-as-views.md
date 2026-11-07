@@ -65,7 +65,7 @@ the menu ids).
   `MANAGE_LISTVIEWS`, `VIEW_CREDENTIALS` and `MANAGE_APPROVALS` (seeded on Standard User and similar
   profiles). Two package checks hold it: every catalog row states the field, and no seeded profile with
   `API_ACCESS` and without `VIEW_SETUP` holds a setup-grade permission. A setup row must list
-  at least one, and only those (`route_setup_permission`). The manifest and setup access read the
+  at least one, and only those (`routeSetupPermission`). The manifest and setup access read the
   flag from the embedded catalog and ignore any other name on a setup row, so neither an author nor
   a SQL edit can open admin code to a member: `API_ACCESS` on `core.users` is refused on a write,
   and so is `MANAGE_LISTVIEWS`; a row holding only such names is dropped on a read. This one line is deliberately not configurable,

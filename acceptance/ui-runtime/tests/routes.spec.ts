@@ -75,9 +75,9 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
 
   test('external targets accept only safe absolute urls', async ({ request }) => {
     for (const url of ['javascript:alert(1)', 'data:text/html,x', '//example.com/x', 'https://user:secret@example.com/', '/relative', `https://example.com/${'a'.repeat(2048)}`]) {
-      expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}`, external(url))), 'route_external_invalid', 'target');
+      expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}`, external(url))), 'routeExternalInvalid', 'target');
     }
-    expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}/:id`, external('https://example.com/'))), 'route_external_invalid', 'target');
+    expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}/:id`, external('https://example.com/'))), 'routeExternalInvalid', 'target');
     for (const url of ['https://example.com/', 'mailto:team@example.com', 'tel:+15550100']) {
       await makeRoute(request, owned, routeRow(`/${segment()}`, external(url)));
     }
@@ -107,14 +107,14 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     const path = `/${segment()}`;
     await makeRoute(request, owned, routeRow(`${path}/:a`, target));
     const cases: [ReturnType<typeof routeRow>, string, string][] = [
-      [routeRow('/api/x', target), 'route_path_reserved', 'path'],
-      [routeRow('/internal/x', target), 'route_path_reserved', 'path'],
-      [routeRow('/actuator', target), 'route_path_reserved', 'path'],
-      [routeRow(`${path}/:b`, target), 'route_path_collision', 'path'],
-      [routeRow(`/${segment()}`, target, { name: 'core.acc-mine' }), 'route_name_reserved', 'name'],
-      [routeRow(`/${segment()}`, { kind: 'view', ref: key() }), 'route_target_unavailable', 'target'],
-      [routeRow(`/${segment()}`, { kind: 'redirect', ref: 'core.app.record' }), 'route_param_unbound', 'target'],
-      [routeRow(`/${segment()}`, target, { permissions: ['NOT_A_PERMISSION'] }), 'route_permission_unknown', 'permissions'],
+      [routeRow('/api/x', target), 'routePathReserved', 'path'],
+      [routeRow('/internal/x', target), 'routePathReserved', 'path'],
+      [routeRow('/actuator', target), 'routePathReserved', 'path'],
+      [routeRow(`${path}/:b`, target), 'routePathCollision', 'path'],
+      [routeRow(`/${segment()}`, target, { name: 'core.acc-mine' }), 'routeNameReserved', 'name'],
+      [routeRow(`/${segment()}`, { kind: 'view', ref: key() }), 'routeTargetUnavailable', 'target'],
+      [routeRow(`/${segment()}`, { kind: 'redirect', ref: 'core.app.record' }), 'routeParamUnbound', 'target'],
+      [routeRow(`/${segment()}`, target, { permissions: ['NOT_A_PERMISSION'] }), 'routePermissionUnknown', 'permissions'],
     ];
     for (const [row, code, attribute] of cases) {
       expectFieldError(await write(request, 'ui-routes', row), code, attribute);
@@ -147,7 +147,7 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
       for (const change of [{ target: viewTarget(view.name) }, { permissions: ['CUSTOMIZE_APPLICATION'] }, { chrome: 'none' }, { enabled: false }]) {
         expect((await update(request, 'ui-routes', users.id, change)).status, Object.keys(change)[0]).toBe(200);
       }
-      expectFieldError(await update(request, 'ui-routes', users.id, { permissions: [] }), 'route_setup_permission', 'permissions');
+      expectFieldError(await update(request, 'ui-routes', users.id, { permissions: [] }), 'routeSetupPermission', 'permissions');
     } finally {
       expect((await update(request, 'ui-routes', users.id, { target, permissions, chrome, enabled: true })).status).toBe(200);
     }
@@ -162,18 +162,18 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     expect(routeNames(seen)).not.toContain(app.name);
     expect(rowsOf(seen, 'ui-routes').every(row => row.area === 'portal')).toBe(true);
     expect(routeNames(await manifest(request))).not.toContain(portal.name);
-    expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}`, viewTarget(view.name), { area: 'public' })), 'route_area_unknown', 'area');
+    expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}`, viewTarget(view.name), { area: 'public' })), 'routeAreaUnknown', 'area');
   });
 
   test('a member route cannot pull setup code', async ({ request }) => {
     const component = { kind: 'component', ref: 'kn.record-list', params: { collection: 'users' } };
     const reply = await write(request, 'ui-routes', routeRow(`/${segment()}`, component, { chrome: 'setup' }));
-    expectFieldError(reply, 'route_setup_code', 'chrome');
+    expectFieldError(reply, 'routeSetupCode', 'chrome');
     const code = await write(request, 'ui-routes', routeRow(`/${segment()}`, { kind: 'component', ref: 'core.setup-hub' }));
-    expectFieldError(code, 'route_setup_code', 'target');
+    expectFieldError(code, 'routeSetupCode', 'target');
     const block = { kind: 'component', id: 'hub', type: 'core.setup-hub', componentVersion: '1.0.0', props: {}, slots: {}, events: {} };
     const view = await makeView(request, owned, definition([block]), { area: 'setup' });
-    expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}`, viewTarget(view.name))), 'route_setup_code', 'target');
+    expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}`, viewTarget(view.name))), 'routeSetupCode', 'target');
     const plain = await makeView(request, owned);
     const refused = await update(request, 'ui-views', plain.id, { definition: definition([block]) });
     expect(refused.status).toBe(422);
