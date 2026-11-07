@@ -1,7 +1,7 @@
 # P2.26 — Validation rules
 
-> **Status:** ⚪ Draft, decisions recorded (Craig, 2026-11-06), awaiting Craig's merge.
-> **Repos:** kn-core, kn-protocol, kn-sdk-web · **Extractor session:** Phase 2 extraction, 2026-11-06 · **Implementer session:** separate session required
+> **Status:** 🟡 Built in kn-core, kn-sdk-web and kn-shell (§9). All 14 API cases and the 3 UI cases passed on a local all-in-one stack. No gate run is implied.
+> **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-shell · **Extractor session:** Phase 2 extraction, 2026-11-06 · **Implementer session:** p2/26 session of 2026-11-07; not the extractor.
 > **Reference:** `kelta-io/kelta` at `2fe937b2c8a1649e5d80c64e7c352473b20c64f9` — trust the code at that SHA over any doc.
 
 ## 1. Scope
@@ -217,12 +217,12 @@ FROM validation_rule vr JOIN collection c ON c.id = vr.collection_id GROUP BY 1;
 | R9 | `acceptance/api/tests/rollups.spec.ts › a rule reads the current rollup, and the body cannot bypass it` (p2/27); `› a rule reads a formula field` | Kelta Next suite |
 | R10 | `› rules of another tenant never apply` | Kelta Next suite |
 | R11 | `› a rule name is unique in its collection, and rules go with the collection` | Kelta Next suite |
-| R12, C6 | `core-metadata::rules::every_pipeline_path_runs_rules`, `::platform_actor_skips_rules`, `core-query::cascade::lookup_clear_skips_rules` | `kn-core` unit tests |
+| R12, C6 | `core-metadata::rules::every_pipeline_path_runs_rules`, `::platform_actor_skips_rules`, `kn-core::records_it::rules::lookup_clear_skips_rules` | `kn-core` unit tests |
 | R13, C7 | `› the definition lists client rules and hides rules over unreadable fields` | Kelta Next suite |
 | R13 | `acceptance/ui/tests/end-user/validation-rules.spec.ts › a form reports a client rule before it submits`, `› a rule that is not client-enforced is reported from the server` | Kelta Next suite |
 | R14 | `acceptance/ui/tests/admin/validation-rules.spec.ts › an admin adds a rule and a record write obeys it` | Kelta Next suite |
 | C3, Q1 | `› a rule that fails at run time refuses the write` | Kelta Next suite |
-| C5 | `core-metadata::rules::a_rule_write_makes_a_stale_pod_retry`; `core-query::a_stale_definition_runs_the_new_rule` | `kn-core` unit tests |
+| C5 | `kn-core::records_it::rules::a_rule_write_makes_a_stale_pod_retry`, `::a_deleted_rule_refuses_nothing_on_a_stale_pod` | `kn-core` unit tests |
 | C8 | `› a collection cannot pass its rule limit` | Kelta Next suite |
 | C9 | `core-metadata::rules::null_result_passes`, plus p2/16's frozen vectors | `kn-core` unit tests |
 | Stage order | `core-metadata::pipeline::rules_run_between_validators_and_quota` | `kn-core` unit test |
@@ -254,3 +254,20 @@ kn-core `CLAUDE.md` package map, `docs/errors.md`, `docs/system-collections.md`,
 `acceptance/ui/README.md`; `inventory/features.yaml` row `core.metadata.validation-rules`; this
 status line and the `specs/p2/README.md` row. Spec p1/08 `§4` already defers
 `VALIDATION_RULE_FAILED` to this slice.
+
+## 9. As built (2026-11-07)
+
+Calls the spec left open, or changed by the build:
+
+- A duplicate rule name answers `409`, the platform's unique-constraint code, not `400`.
+- Compiled rules are memoized by collection id and definition version, compiled under hard limits, evaluated under live limits. `now` is read at stage 8a; a retry takes a new instant.
+- A `WARNING` that fails at run time does not block: it reports "The rule could not run: …".
+- A rule reading a hidden field closes that caller's write by `evaluateOn` (`403`). The client definition drops rules that read or point at hidden fields. A warning's `field` is stripped when hidden, and a restricted rule error becomes a uniform `403`.
+- `validation-rules` is an authz compiler input. Rule writes take the DDL lock; the limit counts inactive rules; the setting has tenant scope only.
+- A field change that breaks a rule answers `FORMULA_INVALID` at `fieldType` or `active`, with fixed diagnostics and no read of the rule's text.
+- A system-collection target answers `VALIDATION_FAILED` at `collectionId`. A rule's `name` is mutable.
+- `formulaTimeZone` is served only on `GET /api/collection-definitions/{name}`.
+- A stale pod's `400` or `422` re-checks and retries.
+- The browser shows WARNINGs as toasts, deduped by rule name. A `422` with a pointer classifies as field errors.
+- The widget is `formula.boolean`: `FormulaEditor` with the return type locked, in kn-shell's Validation rules tab through `JsonSchemaForm`. The UI case labels its condition input `Expression`, the editor's label.
+- Accepted risk: a client rule reading a formula or rollup evaluates a loaded value, which may be stale; the server still decides.

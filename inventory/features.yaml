@@ -1128,7 +1128,7 @@
     - "kn-dev:acceptance/api/tests/rollups.spec.ts"
     - "kn-dev:acceptance/ui/tests/admin/rollup-auto-number-fields.spec.ts"
   notes: |
-    planned: slice p2/27
+    Slice p2/27 delivers rollups: stored, exact when the child's write commits.
 
 - id: core.formula.auto-number
   name: "Auto-number fields"
@@ -1147,7 +1147,7 @@
     - "kn-dev:acceptance/ui/tests/admin/rollup-auto-number-fields.spec.ts"
   notes: |
     finding: zero e2e coverage of auto-number (ROADMAP acceptance-oracle gap list).
-    planned: platform/ — auto-number sequence on create, per tenant
+    Slice p2/27 delivers auto-numbers: a per-field counter row in the record's transaction.
     planned: slice p2/27
 
 - id: core.authz.profiles

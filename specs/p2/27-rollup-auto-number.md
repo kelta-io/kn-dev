@@ -1,7 +1,7 @@
 # P2.27 — Rollup summary and auto-number fields
 
-> **Status:** ⚪ Draft, decisions recorded (Craig, 2026-11-06), awaiting Craig's merge.
-> **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-sdk-rust (`DdlOp`) · **Extractor session:** Phase 2 extraction, 2026-11-06 · **Implementer session:** separate session required
+> **Status:** 🟡 Built in kn-protocol, kn-sdk-rust, kn-core, kn-sdk-web and kn-shell (§9). Every API case and the UI case passed on a local all-in-one stack. The p2/08 graph edges of a rollup are open (§9). No gate run is implied.
+> **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-shell, kn-sdk-rust (`DdlOp`) · **Extractor session:** Phase 2 extraction, 2026-11-06 · **Implementer session:** p2/26 session of 2026-11-07; not the extractor.
 > **Reference:** `kelta-io/kelta` at `2fe937b2c8a1649e5d80c64e7c352473b20c64f9` — trust the code at that SHA over any doc.
 
 ## 1. Scope
@@ -316,18 +316,18 @@ option (`evaluateOn: ROLLUP_CHANGE`) later, without changing this design.
 | C8 | `› a rollup change keeps the parent's ETag` | Kelta Next suite |
 | Backfill | `› adding a rollup fills existing parents`, `› changing a rollup recomputes it` | Kelta Next suite |
 | Cascade | `› deleting a parent leaves survivors exact` | Kelta Next suite |
-| Internal | `core-metadata::rollups::rollup_survives_overlapping_children`, `::stale_pod_child_write_after_backfill`, `::parents_lock_in_sorted_order`, `::unchanged_value_writes_and_emits_nothing`, `::update_of_unrelated_field_does_no_work` | `kn-core` tests (real PostgreSQL) |
-| Internal | `core-metadata::rollups::overflow_refuses_the_child_write` | `kn-core` test |
-| Internal | `core-query::cascade::deleted_parent_is_not_recomputed`, `::surviving_parent_is_recomputed_once` | `kn-core` tests |
-| Internal | `kn_db::ddl::lock_table_share_is_bounded_by_the_lock_timeout` | `kn-sdk-rust` test |
-| Internal | `core-authz::read_scope::rollup_needs_its_sources` | `kn-core` unit test (security path) |
+| Internal | `kn-core::records_it::rollups::rollup_survives_overlapping_children`, `::stale_pod_child_write_after_backfill`, `::parents_lock_in_sorted_order`, `::unchanged_value_writes_and_emits_nothing`, `::update_of_unrelated_field_does_no_work` | `kn-core` tests (real PostgreSQL) |
+| Internal | `kn-core::records_it::rollups::overflow_refuses_the_child_write` | `kn-core` test |
+| Internal | `kn-core::records_it::rollups::deleted_parent_is_not_recomputed`, `::surviving_parent_is_recomputed_once` | `kn-core` tests |
+| Internal | `kn_db::tests::lock_table_share_is_bounded_by_the_lock_timeout` | `kn-sdk-rust` test |
+| Internal | `core-authz::field_access::tests::rollup_needs_its_sources` | `kn-core` unit test (security path) |
 | R8, R9, R11, C14 | `acceptance/api/tests/auto-number.spec.ts › numbers follow prefix, padding and start, and survive an update` | Kelta Next suite |
 | R10, C9 | `› concurrent creates get distinct, contiguous numbers`, `› tenants count separately` | Kelta Next suite |
 | C9, C10 | `› a refused write takes no number` | Kelta Next suite |
 | R12 | `› adding the field leaves existing records unnumbered` | Kelta Next suite |
 | C12 | `› a caller cannot supply or change a number` | Kelta Next suite |
 | C4 | `› a definition that does not fit is refused` (auto-number) | Kelta Next suite |
-| C11, C13 | `core-metadata::auto_number::missing_counter_refuses_the_write`, `::unique_index_backstops_an_import`, `::field_delete_removes_its_counter`, `::rename_keeps_the_count`, `::platform_write_may_supply_a_number` | `kn-core` tests |
+| C11, C13 | `kn-core::records_it::rollups::missing_counter_refuses_the_write`, `::unique_index_backstops_an_import`, `::field_delete_removes_its_counter`, `::rename_keeps_the_count`, `::platform_write_may_supply_a_number` | `kn-core` tests |
 | Editor | `acceptance/ui/tests/admin/rollup-auto-number-fields.spec.ts › an admin adds a rollup and an auto-number field and sees them work` | Kelta Next suite |
 
 ## 7. Contracts touched
@@ -360,3 +360,21 @@ kn-core `CLAUDE.md` package map, `docs/field-types.md`, `docs/errors.md`, `docs/
 inventory rows `core.formula.rollup-summary`, `core.formula.auto-number`; this status line and the
 `specs/p2/README.md` row. p2/30 and spec p8/01 read this spec's seam notes: rollup-only changes make
 no record version, and `auto_number_counter` is data-side.
+
+## 9. As built (2026-11-07)
+
+Calls the spec left open, or changed by the build:
+
+- Aggregate and write are separate statements after the locks; the `UPDATE` skips an unchanged value with `IS DISTINCT FROM`.
+- `ROLLUP_SUMMARY*` and `AUTO_NUMBER` type keys are code constants, as `FORMULA` is, in kn-core and in kn-shell's field dialog.
+- A filter refuses multi-valued fields and `containsAny`/`containsAll`; its values are validated and stored as sent. `COUNT` with a `field` is refused.
+- Sources of a rollup cannot be deleted or deactivated: direct guards on `fields` and `collections` answer `409 IN_USE`. So a child collection cannot be deleted first, and a parent is blocked by its child: the rollup field goes first.
+- **Open:** p2/08 graph edges of a rollup are not published. The guards above do the job for deletes, but the config tree's ordering does not see the dependency.
+- Auto-number field ids are read by SQL at stage 9. The `0` default of `COUNT` and `SUM` comes from definition conversion.
+- A stale pod reads a collection's rollups from the database on its `Fresh::Database` retry (`definition::rollups_reading`): the registry's copy would miss a rollup another pod just added.
+- The read-scope check is static: a reader with READ on the child and its fields sees the stored value, which counts rows an owner scope hides from that reader.
+- kn-core pins kn-sdk-rust `e74dc13` by `rev`, since `v0.21.0` predates `LockTableShare`. The pin carries unrelated SDK changes.
+- The field dialog has no filter control; a stored filter survives an edit. The wizard hides rollup types: the parent does not exist yet.
+- Test names live in `kn-core::records_it::rollups`: only the core service wires the migrations and hooks together.
+- p2/30: `ROLLUP_SUMMARY*` entries need `platformDerived: true` once p2/30's field-types attribute reaches kn-core main, whichever PR lands second.
+- `› concurrent children all count` resends a write the tenant's concurrency limit answered `503`: such a write stores nothing.

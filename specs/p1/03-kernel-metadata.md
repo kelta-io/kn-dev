@@ -1487,7 +1487,7 @@ other than the key itself that slice 07 accepts
 | `MULTI_PICKLIST` | `TEXT[]` | `string` (`many: true`) | array of strings in the value set (`picklist` error) | — | `multi_picklist` | `multi_picklist` | 2 |
 | `CURRENCY` | `NUMERIC(18,2)` + `<col>_currency_code VARCHAR(3)` | `decimal` (`precision: 18`, `scale: 2`) + companion `string` (`maxLength: 3`) | any number | numeric string | `currency` | `currency` | 2 |
 | `PERCENT` | `NUMERIC(8,4)` | `decimal` (`precision: 8`, `scale: 4`) | any number | numeric string | `percent` | `percent` | 2 |
-| `AUTO_NUMBER` | `VARCHAR(100)` | `string` (`maxLength: 100`), system-maintained | string or number | — | `auto_number` | `auto_number` | 2 |
+| `AUTO_NUMBER` | `VARCHAR(100)` + unique index | `string` (`maxLength: 100`), system-maintained; `autoNumber` config (spec p2/27) | not writable | — | `text` | `auto_number` | 2 |
 | `PHONE` | `VARCHAR(40)` | `string` (`maxLength: 40`), pattern `^[+]?[0-9() \-.ext]+$` | matching string or empty | — | `phone` | `phone` | 2 |
 | `EMAIL` | `VARCHAR(320)` | `string` (`maxLength: 320`), pattern `^[^@\s]+@[^@\s]+\.[^@\s]+$` | matching string or empty | — | `email` | `email` | 2 |
 | `URL` | `VARCHAR(2048)` | `string` (`maxLength: 2048`), pattern `^(https?\|ftp)://.*` | matching string or empty | — | `url` | `url` | 2 |
@@ -1496,7 +1496,8 @@ other than the key itself that slice 07 accepts
 | `EXTERNAL_ID` | `VARCHAR(255)` + unique index | `string` (`maxLength: 255`), unique | string | — | `external_id` | `external_id` | 2 |
 | `GEOLOCATION` | `DOUBLE PRECISION` (latitude) + `<col>_longitude DOUBLE PRECISION` | `float` + companion `float` | object or array | — | `geolocation` | `geolocation` | 2 |
 | `FORMULA` | none | none (computed; result type from `returnType`) | anything (not stored) | — | `formula` | `formula` | 2 |
-| `ROLLUP_SUMMARY` | none | none (computed) | anything (not stored) | — | `rollup_summary` | `rollup_summary` | 2 |
+| `ROLLUP_SUMMARY` | `NUMERIC(28,10)` (spec p2/27) | `decimal`, system-maintained | not writable | — | `number` | `rollup_summary` | 2 |
+| `ROLLUP_SUMMARY_DATE`, `ROLLUP_SUMMARY_DATETIME` | `DATE`, `TIMESTAMPTZ` (spec p2/27) | `date`, `datetime`, system-maintained | not writable | — | `date`, `datetime` | `rollup_summary_date`, `rollup_summary_datetime` | 2 |
 | `VECTOR` | `vector(n)`, `n` 1–16000, default 1536 | `vector` (`dimension`) | array of numbers | — | `string` | `vector` | 2 |
 
 Notes:

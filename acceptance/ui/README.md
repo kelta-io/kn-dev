@@ -300,12 +300,11 @@ profile and invites portal users; Phase 1 creates a user and gives them a one-ti
   `serious` and `critical`. Moderate findings show in the report.
 
 
-## P2/26 and P2/27 draft UI cases
+## P2/26 and P2/27 UI cases
 
 `tests/end-user/validation-rules.spec.ts`, `tests/admin/validation-rules.spec.ts` and
-`tests/admin/rollup-auto-number-fields.spec.ts` are draft cases for specs p2/26 and p2/27. They
-typecheck and list, and skip until their slice is built. The test ids of the rollup and
-auto-number controls are proposals the implementer may change with the control.
+`tests/admin/rollup-auto-number-fields.spec.ts` cover specs p2/26 and p2/27. They passed on a local
+all-in-one stack with kn-shell's Validation rules tab and field dialog controls; no gate run is implied.
 
 ## P2/16 formula UI acceptance
 
