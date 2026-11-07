@@ -34,6 +34,10 @@
           "maxLength": 100,
           "type": "string"
         },
+        "fieldGrants": {
+          "description": "False: a field grant on this collection is refused `400 fieldGrantsClosed`, because a route\nreads or writes its rows with no read scope to enforce one (spec p2/24). Absent: true.",
+          "type": "boolean"
+        },
         "fields": {
           "description": "The fields, in order; the four audit fields are implicit (R2).",
           "items": {
@@ -755,6 +759,7 @@
       "description": "The component vocabulary generated from UI descriptors (spec p2/09). Only packages write it; every API caller may read it.",
       "displayField": "displayName",
       "displayName": "Components",
+      "fieldGrants": false,
       "fields": [
         {
           "description": "The natural key, as a route's `target.ref`, a record action key and (slice 29) a view node's `type` name it. The first segment names who owns the component: `kn.` kn-sdk-web's catalog, `shell.` the shell, `core.` core's pages (whose code is the setup bundle's or the shell's), `<module id>.` a module (Phase 4). Immutable.",
@@ -6849,6 +6854,7 @@
       "description": "Shared ordered picklist options, resolved by tenant natural key.",
       "displayField": "displayName",
       "displayName": "Global picklists",
+      "fieldGrants": false,
       "fields": [
         {
           "name": "name",
@@ -6934,6 +6940,7 @@
     {
       "description": "A tenant's value of one setting (spec p1/04). Phase 1 holds tenant values only.",
       "displayName": "Setting values",
+      "fieldGrants": false,
       "fields": [
         {
           "description": "Where the value applies. Phase 1: tenant.",
@@ -7329,6 +7336,7 @@
       "description": "The system permissions (spec p2/04 → The permissions catalog): what a profile may hold, what the profile editor shows for it and what it grants on data collections. Only packages write it.",
       "displayField": "displayName",
       "displayName": "Permissions",
+      "fieldGrants": false,
       "fields": [
         {
           "description": "The permission's name, as profiles, routes and collections' permission lists name it.",
@@ -7382,6 +7390,12 @@
           "default": [],
           "description": "The record actions (read, create, edit, delete) holding the permission grants on every data collection.",
           "name": "dataActions",
+          "type": "JSON"
+        },
+        {
+          "default": [],
+          "description": "Qualified fields (`<collection>.<field>`) whose values this permission's route serves as stored copies. A profile with any of them HIDDEN loses the permission (kn-dev spec p2/24 → Copies). Refused on a permission a collection names in readPermission or writePermission.",
+          "name": "copies",
           "type": "JSON"
         }
       ],
@@ -7593,6 +7607,7 @@
     {
       "description": "A system permission a profile holds (spec p2/04 → Grants): the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.",
       "displayName": "Profile system permissions",
+      "fieldGrants": false,
       "fields": [
         {
           "description": "The profile that holds the permission.",
@@ -7763,6 +7778,7 @@
     {
       "description": "The record actions a profile has on one collection (spec p2/04 → Grants). Each flag is false unless set; at most one row per profile and collection.",
       "displayName": "Profile object permissions",
+      "fieldGrants": false,
       "fields": [
         {
           "description": "The profile.",
@@ -7837,6 +7853,7 @@
     {
       "description": "One field's visibility for a profile (spec p2/04 → Grants): VISIBLE (read and write), READ_ONLY or HIDDEN. At most one row per profile and field.",
       "displayName": "Profile field permissions",
+      "fieldGrants": false,
       "fields": [
         {
           "description": "The profile.",
@@ -7896,6 +7913,7 @@
       "description": "The setup hub's categories (spec p1/11 → Setup hub). Read-only in Phase 1: the core package seeds them; later slices add theirs with their routes.",
       "displayField": "displayName",
       "displayName": "UI setup categories",
+      "fieldGrants": false,
       "fields": [
         {
           "description": "The natural key that a route row names in setupCategory.",
@@ -7990,6 +8008,7 @@
       "description": "The shell's routes (spec p1/11 → ui-routes): each row is a path under the workspace, the chrome around it and what it renders. Read-only in Phase 1: the core package seeds them; Phase 2's routes slice adds editing.",
       "displayField": "name",
       "displayName": "UI routes",
+      "fieldGrants": false,
       "fields": [
         {
           "description": "The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.).",

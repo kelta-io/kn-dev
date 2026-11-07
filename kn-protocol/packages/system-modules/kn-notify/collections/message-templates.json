@@ -3,6 +3,7 @@
   "displayName": "Message templates",
   "description": "Tenant email templates; packaged defaults may be overridden with version history.",
   "table": "message_template",
+  "fieldGrants": false,
   "naturalKey": [
     "key",
     "locale"
