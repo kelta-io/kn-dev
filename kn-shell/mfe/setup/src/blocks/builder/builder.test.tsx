@@ -6,7 +6,7 @@ import { I18nProvider } from '@kn/ui';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Profiler, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SETUP_MESSAGES } from '../../messages.ts';
+import { SETUP_MESSAGES } from '../../i18n.ts';
 import { Canvas } from './Canvas.tsx';
 import { BuilderContext } from './context.tsx';
 import type { ComponentNode } from './model.ts';

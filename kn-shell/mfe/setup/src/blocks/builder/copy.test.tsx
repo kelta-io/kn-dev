@@ -5,7 +5,7 @@ import { I18nProvider } from '@kn/ui';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
-import { SETUP_MESSAGES } from '../../messages.ts';
+import { SETUP_MESSAGES } from '../../i18n.ts';
 import { BINDING_KINDS, BindingEditor, emptyBinding, isMessage } from './Binding.tsx';
 import { Canvas } from './Canvas.tsx';
 import { BuilderContext } from './context.tsx';

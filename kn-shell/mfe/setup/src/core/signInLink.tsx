@@ -1,13 +1,16 @@
 // "Create sign-in link" (`core.users.sign-in-link`; spec p1/11 → Users, C19): a record action on
-// a user. It mints one claim link (`POST {issuer}/claim-links`, spec 09a) when the dialog opens
-// and shows it with its expiry and Copy. The link lives only in this dialog's state: it is never
-// stored, logged or sent anywhere else, and closing the dialog discards it.
+// a user. The dialog names the user as the server returned them (spec p2/41 R19); the user's click
+// on Create link mints one claim link (`POST {issuer}/claim-links`, spec 09a), never the dialog's
+// mount, and the dialog shows it with its expiry and Copy. The link lives only in this dialog's
+// React state (R17): it is never stored, logged, bound or sent anywhere else, and closing the
+// dialog discards it.
 import { type IssuerAnswer, type RecordActionProps, useIssuer, useMessages } from '@kn/shell-api';
 import { Button, Dialog, ErrorMessage, Icon, Skeleton, toast, useT } from '@kn/ui';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { SETUP_MESSAGES } from '../messages.ts';
+import { type ReactNode, useRef, useState } from 'react';
+import { SETUP_MESSAGES } from '../i18n.ts';
 
 type Minted =
+  | { readonly kind: 'idle' }
   | { readonly kind: 'minting' }
   | { readonly kind: 'link'; readonly url: string; readonly expiresAt: string | null }
   | { readonly kind: 'has-password' }
@@ -48,19 +51,24 @@ export function SignInLinkDialog({ record, close }: RecordActionProps): ReactNod
   useMessages(SETUP_MESSAGES);
   const t = useT();
   const issuer = useIssuer();
-  const [minted, setMinted] = useState<Minted>({ kind: 'minting' });
-  // One mint per dialog: Strict Mode runs the effect twice, and each mint makes a new link.
+  const [minted, setMinted] = useState<Minted>({ kind: 'idle' });
+  // One mint per dialog: each mint makes a new link.
   const started = useRef(false);
-  useEffect(() => {
+  const mint = (): void => {
     if (started.current) {
       return;
     }
     started.current = true;
+    setMinted({ kind: 'minting' });
     issuer.mintClaimLink(record.id).then(
       (answer) => setMinted(readMint(answer)),
       () => setMinted({ kind: 'failed', detail: t('core.signInLink.unavailable'), requestId: null }),
     );
-  }, [issuer, record.id, t]);
+  };
+  const attributes = record.attributes ?? {};
+  const target = [attributes.email, attributes.name, attributes.displayName].find(
+    (value): value is string => typeof value === 'string' && value !== '',
+  );
 
   const copy = (url: string): void => {
     void navigator.clipboard?.writeText(url).then(
@@ -86,7 +94,16 @@ export function SignInLinkDialog({ record, close }: RecordActionProps): ReactNod
         </Button>
       }
     >
-      {minted.kind === 'minting' ? (
+      <p data-testid="confirm-dialog-target" className="break-words font-medium font-mono text-fg text-sm">
+        {target ?? record.id}
+      </p>
+      {minted.kind === 'idle' ? (
+        <div>
+          <Button onClick={mint} testId="sign-in-link-create">
+            {t('core.signInLink.create')}
+          </Button>
+        </div>
+      ) : minted.kind === 'minting' ? (
         <div aria-busy="true">
           <Skeleton className="h-10 w-full" />
         </div>

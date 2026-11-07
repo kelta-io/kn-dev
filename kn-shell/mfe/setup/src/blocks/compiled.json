@@ -1,6 +1,46 @@
 [
   {
     "events": [],
+    "key": "kn.admin-changes",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "sets": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "configType": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string"
+              },
+              "values": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "configType"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "sets"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.builder-canvas",
     "props": {
       "additionalProperties": false,
@@ -38,6 +78,99 @@
     "props": {
       "additionalProperties": false,
       "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.collection-basics",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.collection-cards",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "recordsRoute": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "recordsRoute"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.collection-header",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "editRoute": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.collection-review",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.component-spec",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "section": {
+          "default": "summary",
+          "enum": [
+            "summary",
+            "props",
+            "events",
+            "slots",
+            "testIds",
+            "a11y"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
       "type": "object"
     },
     "slots": [],
@@ -121,6 +254,116 @@
   },
   {
     "events": [],
+    "key": "kn.dependants-list",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "configType": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "key": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "recordsRoute": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "configType"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.field-list-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "mode": {
+          "default": "record",
+          "enum": [
+            "record",
+            "draft"
+          ],
+          "type": "string"
+        },
+        "rules": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.grant-matrix",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "default": "record",
+          "enum": [
+            "record",
+            "draft"
+          ],
+          "type": "string"
+        },
+        "profile": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "scope": {
+          "default": "system",
+          "enum": [
+            "system",
+            "object",
+            "field"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.profile-header",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.quotas",
     "props": {
       "additionalProperties": false,
@@ -154,6 +397,17 @@
   },
   {
     "events": [],
+    "key": "kn.search-settings",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.settings",
     "props": {
       "additionalProperties": false,
@@ -162,6 +416,62 @@
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.setup-directory",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.setup-stats",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "stats": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "type": "string"
+              },
+              "filter": {
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ]
+                },
+                "type": "object"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "collection"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "type": "array"
+        }
+      },
+      "required": [
+        "stats"
+      ],
       "type": "object"
     },
     "slots": [],
@@ -237,6 +547,63 @@
   },
   {
     "events": [],
+    "key": "kn.theme-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "listRoute": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "recordRoute": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.user-tokens",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "defaultExpiry": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "expiryChoices": {
+          "items": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "user": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "user"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.view-builder",
     "props": {
       "additionalProperties": false,
@@ -281,6 +648,68 @@
       "type": "object"
     },
     "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.wizard",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelRoute": {
+          "type": "string"
+        },
+        "doneRoute": {
+          "type": "string"
+        },
+        "relatedRoute": {
+          "type": "string"
+        },
+        "submit": {
+          "enum": [
+            "core.collections.create"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "submit"
+      ],
+      "type": "object"
+    },
+    "slots": [
+      {
+        "multiple": true,
+        "name": "steps"
+      }
+    ],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.wizard-step",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "requiresCreate": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "slots": [
+      {
+        "multiple": true,
+        "name": "children"
+      }
+    ],
     "version": "1.0.0"
   }
 ]

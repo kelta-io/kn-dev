@@ -2,8 +2,9 @@ import type { JsonApiResource } from '@kn/sdk';
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { apiError, jsonApi, list, renderWithShell } from '../../../../src/testing/shell.tsx';
+import { renderBlock } from '../testing.tsx';
 import { userApiTokensAction } from './actions.ts';
-import { UserApiTokensDialog } from './userApiTokens.tsx';
+import { UserApiTokensDialog, UserTokensBlock } from './userApiTokens.tsx';
 
 const USER: JsonApiResource = {
   type: 'users',
@@ -25,6 +26,74 @@ const resource = (id: string, name: string, extra: Record<string, unknown> = {})
     createdAt: '2026-11-01T10:00:00Z',
     ...extra,
   },
+});
+
+describe('kn.user-tokens', () => {
+  // R17: a new token's value reaches the screen and the clipboard, never an event, a store or a URL.
+  it('secret_has_no_output_path', async () => {
+    const on = { created: vi.fn(), change: vi.fn() };
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
+    const { user, storage } = renderBlock(
+      UserTokensBlock,
+      { user: USER.id, expiryChoices: [30, 90] },
+      {
+        on,
+        api: {
+          [`GET ${BASE}`]: () => list([]),
+          [`POST ${BASE}`]: () => jsonApi(201, { data: resource('t2', 'deploy', { token: TOKEN }) }),
+        },
+      },
+    );
+    await user.click(await screen.findByTestId('create-user-api-token-button'));
+    await user.type(screen.getByTestId('user-api-token-name'), 'deploy');
+    await user.click(screen.getByTestId('create-user-api-token-submit'));
+    expect(await screen.findByTestId('user-api-token-value')).toHaveValue(TOKEN);
+    expect(on.created).not.toHaveBeenCalled();
+    expect(on.change).not.toHaveBeenCalled();
+    expect(JSON.stringify({ ...storage })).not.toContain(TOKEN);
+    for (const store of [window.localStorage, window.sessionStorage]) {
+      expect(JSON.stringify({ ...store })).not.toContain(TOKEN);
+    }
+    expect(window.location.href).not.toContain(TOKEN);
+    for (const call of [...replace.mock.calls, ...push.mock.calls]) {
+      expect(JSON.stringify(call)).not.toContain(TOKEN);
+    }
+    replace.mockRestore();
+    push.mockRestore();
+  });
+
+  // R17: nothing is minted until the admin submits the create form.
+  it('mint_runs_only_on_click', async () => {
+    const mint = vi.fn(() => jsonApi(201, { data: resource('t2', 'deploy', { token: TOKEN }) }));
+    const { user } = renderBlock(
+      UserTokensBlock,
+      { user: USER.id, expiryChoices: [30] },
+      { api: { [`GET ${BASE}`]: () => list([]), [`POST ${BASE}`]: mint } },
+    );
+    await screen.findByTestId('user-api-tokens-empty');
+    await user.click(screen.getByTestId('create-user-api-token-button'));
+    await user.type(screen.getByTestId('user-api-token-name'), 'deploy');
+    expect(mint).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('create-user-api-token-submit'));
+    await screen.findByTestId('user-api-token-value');
+    expect(mint).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the expiry choices the view gives, and none without them', async () => {
+    const { user, unmount } = renderBlock(
+      UserTokensBlock,
+      { user: USER.id, expiryChoices: [7, 30] },
+      { api: { [`GET ${BASE}`]: () => list([]) } },
+    );
+    await user.click(await screen.findByTestId('create-user-api-token-button'));
+    const options = [...(screen.getByTestId('user-api-token-expiry') as HTMLSelectElement).options];
+    expect(options.map((option) => option.value)).toEqual(['7', '30']);
+    unmount();
+    const second = renderBlock(UserTokensBlock, { user: USER.id }, { api: { [`GET ${BASE}`]: () => list([]) } });
+    await second.user.click(await screen.findByTestId('create-user-api-token-button'));
+    expect(screen.queryByTestId('user-api-token-expiry')).toBeNull();
+  });
 });
 
 describe('core.users.api-tokens', () => {

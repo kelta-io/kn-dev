@@ -14,12 +14,12 @@ interface Resource {
 
 /** What each picker offers. */
 interface Options {
-  readonly components: readonly string[];
+  readonly componentKeys: readonly string[];
   readonly views: readonly string[];
   readonly routes: readonly string[];
 }
 
-const NO_OPTIONS: Options = { components: [], views: [], routes: [] };
+const NO_OPTIONS: Options = { componentKeys: [], views: [], routes: [] };
 const AREAS = ['app', 'portal', 'setup'] as const;
 const CHROMES = ['app', 'none', 'setup'] as const;
 
@@ -46,7 +46,7 @@ export function RouteForm({ props }: ViewComponentProps): ReactNode {
       ([components, views, routes]) => {
         if (live) {
           setOptions({
-            components: components
+            componentKeys: components
               .filter((row) => (row.attributes?.placements as readonly string[] | undefined)?.includes('route'))
               .map((row) => String(row.attributes?.key ?? ''))
               .filter((key) => key !== ''),
@@ -170,7 +170,7 @@ export function RouteForm({ props }: ViewComponentProps): ReactNode {
           </NativeSelect>
         )}
       </Field>
-      {draft.kind === 'component' ? picker('components', t('core.routes.component')) : null}
+      {draft.kind === 'component' ? picker('componentKeys', t('core.routes.component')) : null}
       {draft.kind === 'view' ? picker('views', t('core.routes.view')) : null}
       {draft.kind === 'redirect' ? picker('routes', t('core.routes.route')) : null}
       {draft.kind === 'external' ? (

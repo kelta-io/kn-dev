@@ -1,5 +1,6 @@
 // The build checks of the shell and its bundles (spec p2/09a → Build, CI and release; B1–B8, B7 is
-// Biome's; B9 is kn-dev spec p2/09's S3). `pnpm run build` runs it after both builds, on `dist/` and the graphs the builds wrote
+// Biome's; B9 is kn-dev spec p2/09's S3; B10–B12 and R18 are kn-dev spec p2/41's source checks of
+// the setup bundle, `checkSetupSource`). `pnpm run build` runs it after both builds, on `dist/` and the graphs the builds wrote
 // to `.kn-build/`; `scripts/check-bundles.test.mjs` gives each check a failing fixture.
 //
 //   node scripts/check-bundles.mjs [dist] [.kn-build] [catalog/components.json]
@@ -301,12 +302,137 @@ export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET, sentinel
   return { failures, endUserBytes: bytes };
 }
 
+/**
+ * Setup files B12 does not judge yet: the setup chrome names `core.setup` and `core.app.home`
+ * until spec p2/41's chrome blocks take their route names from props (that slice's chrome half).
+ */
+export const B12_PENDING = new Set(['mfe/setup/src/SetupChrome.tsx']);
+
+/** The one setup file that may name system resource types: the API's own vocabulary (B12). */
+const B12_ALLOWED = 'mfe/setup/src/api.ts';
+
+/** `text` without comments, keeping line breaks and string literals (a URL's `//` stays). */
+export function withoutComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\/|(["'`])(?:\\.|(?!\1)[^\\\n])*\1|\/\/[^\n]*/g, (match, quote) =>
+    quote === undefined ? match.replace(/[^\n]/g, ' ') : match,
+  );
+}
+
+/** Every message key a catalog source declares: `'key': …` at the start of a line. */
+export function catalogKeys(text) {
+  return [...text.matchAll(/^\s*'([a-z][\w.-]*)'\s*:/gm)].map((match) => match[1]);
+}
+
+/** The route names and the routed collection names of a seeded `ui-routes` record file (B12). */
+export function seededNames(routes) {
+  const names = new Set();
+  const visit = (value) => {
+    if (Array.isArray(value)) {
+      value.forEach(visit);
+    } else if (value !== null && typeof value === 'object') {
+      for (const [key, inner] of Object.entries(value)) {
+        if (key === 'collection' && typeof inner === 'string') names.add(inner);
+        visit(inner);
+      }
+    }
+  };
+  for (const row of routes.records ?? []) {
+    names.add(row.name);
+    visit(row.target?.params ?? {});
+  }
+  return names;
+}
+
+const USER_TEXT_ATTRIBUTE = /\s(aria-label|title|placeholder|alt)=(["'])([^"']*[A-Za-z][^"']*)\2/g;
+const JSX_TEXT = />\s*([A-Za-z][A-Za-z0-9 ,.!?'’:;-]*?)\s*<\//g;
+const JSX_STRING = /[>}]\s*\{\s*(["'])([^"']*[A-Za-z][^"']*)\1\s*\}/g;
+const URL_ATTRIBUTE = /\s(href|src)=\{([^}]*)\}/g;
+
+/**
+ * The setup bundle's source checks (kn-dev spec p2/41): `exposes` is `mfe/setup/exposes.json`,
+ * `files` each non-test source file of `mfe/setup/src` (`{path, text}`, the path from the repo
+ * root), `messages` the bundle's `en.json`, `known` every key the shell's catalogs give, and
+ * `seeded` the seeded route and routed collection names.
+ */
+export function checkSetupSource({ exposes, files: sources, messages, known = new Set(), seeded = new Set() }) {
+  const failures = [];
+  const fail = (check, message) => failures.push(`${check}: ${message}`);
+  // B10: a setup screen is a view of blocks: the bundle exposes no page.
+  for (const [key, expose] of Object.entries(exposes)) {
+    if (expose.kind === 'page') {
+      fail('B10', `${key} is exposed as a page; a setup screen is a view of blocks`);
+    }
+  }
+  const own = new Set(Object.keys(messages));
+  for (const { path, text: raw } of sources) {
+    const text = withoutComments(raw);
+    const at = (index) => `${path}:${text.slice(0, index).split('\n').length}`;
+    // B11: no user-visible literal, and every key the code names has a message.
+    if (path.endsWith('.tsx')) {
+      for (const match of text.matchAll(USER_TEXT_ATTRIBUTE)) {
+        fail('B11', `${at(match.index)}: ${match[1]}="${match[3]}" is a literal; use t()`);
+      }
+      for (const match of text.matchAll(JSX_TEXT)) {
+        fail('B11', `${at(match.index)}: the text "${match[1]}" is a literal; use t()`);
+      }
+      for (const match of text.matchAll(JSX_STRING)) {
+        fail('B11', `${at(match.index)}: the text "${match[2]}" is a literal; use t()`);
+      }
+    }
+    for (const match of text.matchAll(/\b(?:t|labelKey:)\(?\s*'([a-z][\w.-]*)'/g)) {
+      if (!own.has(match[1]) && !known.has(match[1])) {
+        fail('B11', `${at(match.index)}: the key ${match[1]} is in neither en.json nor the shell's catalogs`);
+      }
+    }
+    // B12: no seeded route name or routed collection name as a literal: those are props.
+    if (path !== B12_ALLOWED && !B12_PENDING.has(path)) {
+      for (const match of text.matchAll(/(["'`])([^"'`\n$]+)\1/g)) {
+        if (seeded.has(match[2])) {
+          fail('B12', `${at(match.index)}: '${match[2]}' is a seeded route or collection name; take it from a prop`);
+        }
+      }
+    }
+    // R18: a URL attribute is a literal or the route table's own `navigation.href(…)`, never a bound value.
+    if (path.endsWith('.tsx')) {
+      for (const match of text.matchAll(URL_ATTRIBUTE)) {
+        if (!/^\s*navigation\.href\(/.test(match[2])) {
+          fail('R18', `${at(match.index)}: ${match[1]}={${match[2].trim()}} may render a bound value as a URL`);
+        }
+      }
+    }
+  }
+  return failures;
+}
+
+/** The setup sources of the repo at `root`, as `checkSetupSource` reads them. */
+export function setupSources(root) {
+  const src = join(root, 'mfe/setup/src');
+  const read = (path) => readFileSync(join(root, path), 'utf8');
+  const shellCatalogs = [
+    'src/i18n/messages.ts',
+    'src/auth/messages.ts',
+    'src/boot/messages.ts',
+    'node_modules/@kn/ui/src/messages.ts',
+    'node_modules/@kn/blocks/src/messages.ts',
+  ];
+  return {
+    exposes: readJson(join(root, 'mfe/setup/exposes.json')),
+    messages: readJson(join(root, 'mfe/setup/messages/en.json')),
+    known: new Set(shellCatalogs.flatMap((path) => catalogKeys(read(path)))),
+    seeded: seededNames(readJson(join(root, 'test/fixtures/ui-routes.json'))),
+    files: files(src)
+      .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path) && path !== 'testing.tsx')
+      .map((path) => ({ path: `mfe/setup/src/${path}`, text: read(`mfe/setup/src/${path}`) })),
+  };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dist = process.argv[2] ?? 'dist';
   const info = process.argv[3] ?? '.kn-build';
   const catalogFile = process.argv[4] ?? 'catalog/components.json';
   const sentinels = existsSync(catalogFile) ? descriptorSentinels(readJson(catalogFile)) : [];
-  const { failures, endUserBytes } = checkBundles({ dist, info, sentinels });
+  const { failures: built, endUserBytes } = checkBundles({ dist, info, sentinels });
+  const failures = [...built, ...checkSetupSource(setupSources(process.cwd()))];
   for (const failure of failures) {
     console.error(`check-bundles: ${failure}`);
   }
@@ -314,6 +440,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   console.log(
-    `check-bundles: B1–B6, B8, B9 pass; the end-user graph is ${endUserBytes} of ${END_USER_JS_BUDGET} bytes`,
+    `check-bundles: B1–B6, B8–B12 and R18 pass; the end-user graph is ${endUserBytes} of ${END_USER_JS_BUDGET} bytes`,
   );
 }

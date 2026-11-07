@@ -1,5 +1,6 @@
-import type { ComponentDescriptor } from '@kn/sdk';
-export const usersInviteDescriptor: ComponentDescriptor = {
+import type { SetupDescriptor } from './types.ts';
+export const usersInviteDescriptor: SetupDescriptor = {
+  authorPermission: 'MANAGE_USERS',
   key: 'core.users.invite',
   displayName: 'Invite user',
   description: 'Queues a first-password invitation after explicit confirmation; never displays a secret URL.',

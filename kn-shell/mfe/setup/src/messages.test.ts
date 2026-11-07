@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createTranslate } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../../../src/i18n/messages.ts';
-import { SETUP_MESSAGES } from './messages.ts';
+import { SETUP_MESSAGES } from './i18n.ts';
 
 const SRC = join(process.cwd(), 'mfe', 'setup', 'src');
 
@@ -65,6 +65,25 @@ describe('setup messages', () => {
 
   it("the bundle's keys are its own: none is also a shell message", () => {
     expect(Object.keys(SETUP_MESSAGES).filter((key) => Object.hasOwn(MESSAGES, key))).toEqual([]);
+  });
+
+  it('en.json is the canonical file: a flat map, sorted keys, two-space indent, a final newline', () => {
+    const file = join(process.cwd(), 'mfe', 'setup', 'messages', 'en.json');
+    const text = readFileSync(file, 'utf8');
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    const sorted = Object.fromEntries(
+      Object.keys(parsed)
+        .sort()
+        .map((key) => [key, parsed[key]]),
+    );
+    expect(text).toBe(`${JSON.stringify(sorted, null, 2)}\n`);
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value !== 'string') {
+        // A plural message: `one` and `other`, nothing else.
+        expect([key, Object.keys(value as object).sort()]).toEqual([key, ['one', 'other']]);
+      }
+    }
+    expect(SETUP_MESSAGES).toEqual(parsed);
   });
 
   it('plural forms use Intl.PluralRules', () => {

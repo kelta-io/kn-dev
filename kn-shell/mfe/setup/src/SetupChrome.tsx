@@ -18,7 +18,7 @@ import {
 } from '@kn/shell-api';
 import { Breadcrumb, type BreadcrumbItem, Icon, useT } from '@kn/ui';
 import { type ReactNode, useEffect } from 'react';
-import { SETUP_MESSAGES } from './messages.ts';
+import { SETUP_MESSAGES } from './i18n.ts';
 import { recordSetupVisit } from './shortcuts.ts';
 
 const SETUP_ROUTE = 'core.setup';

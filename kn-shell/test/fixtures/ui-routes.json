@@ -227,20 +227,8 @@
       "area": "setup",
       "chrome": "setup",
       "target": {
-        "kind": "component",
-        "ref": "core.setup-hub",
-        "params": {
-          "stats": [
-            {
-              "label": "Collections",
-              "collection": "collections"
-            },
-            {
-              "label": "Users",
-              "collection": "users"
-            }
-          ]
-        }
+        "kind": "view",
+        "ref": "core.setup"
       },
       "title": "Setup",
       "icon": "settings",
@@ -319,8 +307,8 @@
       "area": "setup",
       "chrome": "setup",
       "target": {
-        "kind": "component",
-        "ref": "core.collection-wizard"
+        "kind": "view",
+        "ref": "core.collections.new"
       },
       "title": "New collection",
       "permissions": ["CUSTOMIZE_APPLICATION"],
@@ -333,8 +321,8 @@
       "area": "setup",
       "chrome": "setup",
       "target": {
-        "kind": "component",
-        "ref": "core.collection-detail",
+        "kind": "view",
+        "ref": "core.collections.detail",
         "params": {
           "id": {
             "$route": "id"
@@ -385,8 +373,8 @@
       "area": "setup",
       "chrome": "setup",
       "target": {
-        "kind": "component",
-        "ref": "core.resource-browser"
+        "kind": "view",
+        "ref": "core.resources"
       },
       "title": "Resource browser",
       "description": "Browse and edit the records of every collection, system ones included",
@@ -402,7 +390,7 @@
       "area": "setup",
       "chrome": "setup",
       "target": {
-        "kind": "component",
+        "kind": "view",
         "ref": "core.search-settings"
       },
       "title": "Search",
@@ -653,8 +641,8 @@
       "area": "setup",
       "chrome": "setup",
       "target": {
-        "kind": "component",
-        "ref": "core.profile-editor",
+        "kind": "view",
+        "ref": "core.profiles.detail",
         "params": {
           "id": {
             "$route": "id"
@@ -705,8 +693,8 @@
       "area": "setup",
       "chrome": "setup",
       "target": {
-        "kind": "component",
-        "ref": "core.component-detail",
+        "kind": "view",
+        "ref": "core.components.detail",
         "params": {
           "id": {
             "$route": "id"

@@ -1,7 +1,8 @@
-import type { ComponentDescriptor } from '@kn/sdk';
+import type { SetupDescriptor } from './types.ts';
 
 /** `core.users.sign-in-link`: A record action on a user: mints a one-time sign-in link the admin hands over. */
-export const usersSignInLinkDescriptor: ComponentDescriptor = {
+export const usersSignInLinkDescriptor: SetupDescriptor = {
+  authorPermission: 'MANAGE_USERS',
   key: 'core.users.sign-in-link',
   displayName: 'Create sign-in link',
   description: 'A record action on a user: mints a one-time sign-in link the admin hands over.',

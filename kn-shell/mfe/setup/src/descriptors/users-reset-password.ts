@@ -1,5 +1,6 @@
-import type { ComponentDescriptor } from '@kn/sdk';
-export const usersResetPasswordDescriptor: ComponentDescriptor = {
+import type { SetupDescriptor } from './types.ts';
+export const usersResetPasswordDescriptor: SetupDescriptor = {
+  authorPermission: 'MANAGE_USERS',
   key: 'core.users.reset-password',
   displayName: 'Reset password',
   description: 'Confirms session revocation and queues a single-use password reset; never displays a secret URL.',

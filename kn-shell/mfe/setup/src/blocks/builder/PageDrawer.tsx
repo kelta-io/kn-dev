@@ -4,6 +4,7 @@ import { type FormSchema, JsonSchemaForm } from '@kn/blocks';
 import type { ViewDefinition } from '@kn/sdk';
 import { Dialog, useT } from '@kn/ui';
 import type { ReactNode } from 'react';
+import { COLLECTIONS } from '../../api.ts';
 import { useBuilder, useBuilderStore } from './context.tsx';
 
 const PAGE_SCHEMA = (t: (key: string) => string): FormSchema => ({
@@ -48,7 +49,7 @@ const SOURCES_SCHEMA = (t: (key: string) => string): FormSchema => ({
           collection: {
             type: 'string',
             title: t('core.builder.collection'),
-            'x-kn-ref': { type: 'collections' },
+            'x-kn-ref': { type: COLLECTIONS },
             'x-kn-order': 2,
           },
           select: { type: 'array', title: t('core.builder.fields'), items: { type: 'string' }, 'x-kn-order': 3 },

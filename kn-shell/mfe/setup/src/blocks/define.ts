@@ -2,7 +2,7 @@
 // which `scripts/catalog.mjs` generates from the descriptors. Runtime code never reads a descriptor.
 import type { ViewComponentProps, ViewRegistryEntry } from '@kn/blocks/view-runtime';
 import type { ComponentType } from 'react';
-import { SETUP_MESSAGES } from '../messages.ts';
+import { SETUP_MESSAGES } from '../i18n.ts';
 import compiled from './compiled.json' with { type: 'json' };
 
 type Contract = Omit<ViewRegistryEntry, 'Component' | 'bundle' | 'role' | 'children'>;

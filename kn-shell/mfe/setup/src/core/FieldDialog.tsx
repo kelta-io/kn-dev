@@ -8,7 +8,7 @@ import type { JsonValue } from '@kn/sdk';
 import { useCollections, useMessages } from '@kn/shell-api';
 import { Button, Checkbox, Dialog, ErrorMessage, Field, Input, Label, NativeSelect, useT } from '@kn/ui';
 import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
-import { SETUP_MESSAGES } from '../messages.ts';
+import { SETUP_MESSAGES } from '../i18n.ts';
 import { FormulaSamples } from './FormulaSamples.tsx';
 import {
   autoNumberOf,

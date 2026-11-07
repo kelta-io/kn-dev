@@ -1,5 +1,5 @@
 /**
- * The descriptors of the setup bundle's pages and record actions (spec p2/09 → kn-shell). `scripts/catalog.mjs` merges them with @kn/ui's and @kn/blocks'
+ * The descriptors of the setup bundle's blocks and record actions (spec p2/09 → kn-shell). `scripts/catalog.mjs` merges them with @kn/ui's and @kn/blocks'
  * catalogs into catalog/components.json; runtime code never imports this directory (S3).
  */
 import type { ComponentDescriptor } from '@kn/sdk';
@@ -11,9 +11,6 @@ import {
   viewBuilderDescriptor,
   viewNewDescriptor,
 } from './builder.ts';
-import { collectionDetailDescriptor } from './collection-detail.ts';
-import { collectionWizardDescriptor } from './collection-wizard.ts';
-import { componentDetailDescriptor } from './component-detail.ts';
 import {
   configAuditDescriptor,
   configDictionaryDescriptor,
@@ -22,11 +19,30 @@ import {
   settingsDescriptor,
   tenantsDescriptor,
 } from './config.ts';
-import { profileEditorDescriptor } from './profile-editor.ts';
-import { resourceBrowserDescriptor } from './resource-browser.ts';
+import {
+  adminChangesDescriptor,
+  collectionBasicsDescriptor,
+  collectionCardsDescriptor,
+  collectionHeaderDescriptor,
+  collectionReviewDescriptor,
+  collectionsCreateDescriptor,
+  collectionsDeleteDescriptor,
+  componentSpecDescriptor,
+  dependantsListDescriptor,
+  fieldListEditorDescriptor,
+  grantMatrixDescriptor,
+  profileHeaderDescriptor,
+  profilesCopyDescriptor,
+  profilesEditDescriptor,
+  searchSettingsDescriptor,
+  setupDirectoryDescriptor,
+  setupStatsDescriptor,
+  themeEditorDescriptor,
+  userTokensDescriptor,
+  wizardDescriptor,
+  wizardStepDescriptor,
+} from './pages.ts';
 import { routeFormDescriptor, setupTabsDescriptor } from './routes.ts';
-import { searchSettingsDescriptor } from './search-settings.ts';
-import { setupHubDescriptor } from './setup-hub.ts';
 import { usersApiTokensDescriptor } from './users-api-tokens.ts';
 import { usersInviteDescriptor } from './users-invite.ts';
 import { usersResetPasswordDescriptor } from './users-reset-password.ts';
@@ -47,15 +63,30 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   quotasDescriptor,
   settingsDescriptor,
   tenantsDescriptor,
-  collectionDetailDescriptor,
-  collectionWizardDescriptor,
-  componentDetailDescriptor,
-  profileEditorDescriptor,
-  resourceBrowserDescriptor,
-  searchSettingsDescriptor,
-  setupHubDescriptor,
   usersApiTokensDescriptor,
   usersSignInLinkDescriptor,
   usersInviteDescriptor,
   usersResetPasswordDescriptor,
+  // Spec p2/41: the setup pages as blocks and record actions.
+  setupStatsDescriptor,
+  setupDirectoryDescriptor,
+  wizardDescriptor,
+  wizardStepDescriptor,
+  collectionBasicsDescriptor,
+  collectionHeaderDescriptor,
+  fieldListEditorDescriptor,
+  grantMatrixDescriptor,
+  collectionReviewDescriptor,
+  profileHeaderDescriptor,
+  componentSpecDescriptor,
+  dependantsListDescriptor,
+  collectionCardsDescriptor,
+  searchSettingsDescriptor,
+  userTokensDescriptor,
+  adminChangesDescriptor,
+  themeEditorDescriptor,
+  collectionsCreateDescriptor,
+  collectionsDeleteDescriptor,
+  profilesEditDescriptor,
+  profilesCopyDescriptor,
 ];

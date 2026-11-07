@@ -4,41 +4,6 @@
     "entry": "src/SetupChrome.tsx",
     "export": "SetupChrome"
   },
-  "core.setup-hub": {
-    "kind": "page",
-    "entry": "src/SetupHub.tsx",
-    "export": "SetupHub"
-  },
-  "core.collection-wizard": {
-    "kind": "page",
-    "entry": "src/core/wizard/CollectionWizard.tsx",
-    "export": "CollectionWizard"
-  },
-  "core.collection-detail": {
-    "kind": "page",
-    "entry": "src/core/CollectionDetail.tsx",
-    "export": "CollectionDetail"
-  },
-  "core.profile-editor": {
-    "kind": "page",
-    "entry": "src/core/profiles/ProfileEditor.tsx",
-    "export": "ProfileEditor"
-  },
-  "core.component-detail": {
-    "kind": "page",
-    "entry": "src/core/ComponentDetail.tsx",
-    "export": "ComponentDetail"
-  },
-  "core.resource-browser": {
-    "kind": "page",
-    "entry": "src/core/ResourceBrowser.tsx",
-    "export": "ResourceBrowser"
-  },
-  "core.search-settings": {
-    "kind": "page",
-    "entry": "src/core/SearchSettings.tsx",
-    "export": "SearchSettings"
-  },
   "core.users.sign-in-link": {
     "kind": "action",
     "entry": "src/core/actions.ts",
@@ -128,5 +93,105 @@
     "kind": "block",
     "entry": "src/blocks/index.ts",
     "export": "tenantsBlock"
+  },
+  "core.collections.delete": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "collectionDeleteAction"
+  },
+  "core.profiles.edit": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "profileEditAction"
+  },
+  "core.profiles.copy": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "profileCopyAction"
+  },
+  "kn.setup-stats": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "setupStatsBlock"
+  },
+  "kn.setup-directory": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "setupDirectoryBlock"
+  },
+  "kn.wizard": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "wizardBlock"
+  },
+  "kn.wizard-step": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "wizardStepBlock"
+  },
+  "kn.collection-basics": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "collectionBasicsBlock"
+  },
+  "kn.collection-header": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "collectionHeaderBlock"
+  },
+  "kn.field-list-editor": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "fieldListEditorBlock"
+  },
+  "kn.grant-matrix": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "grantMatrixBlock"
+  },
+  "kn.collection-review": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "collectionReviewBlock"
+  },
+  "kn.profile-header": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "profileHeaderBlock"
+  },
+  "kn.component-spec": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "componentSpecBlock"
+  },
+  "kn.dependants-list": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "dependantsListBlock"
+  },
+  "kn.collection-cards": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "collectionCardsBlock"
+  },
+  "kn.search-settings": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "searchSettingsBlock"
+  },
+  "kn.user-tokens": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "userTokensBlock"
+  },
+  "kn.admin-changes": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "adminChangesBlock"
+  },
+  "kn.theme-editor": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "themeEditorBlock"
   }
 }

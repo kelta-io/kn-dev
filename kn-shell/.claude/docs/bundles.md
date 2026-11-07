@@ -40,12 +40,22 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
 
 ## Adding to a bundle
 
-- A new page, chrome or record action: add it to `mfe/setup/exposes.json`; the key is the route
-  target's component ref (`core.*`) or the chrome name. A page or action also gets a descriptor
-  in `mfe/setup/src/descriptors/` (placement `route` or `record-action`, kn-dev spec p2/09) and
-  joins that directory's `index.ts`; then `pnpm run catalog` regenerates `catalog/components.json`.
-- Its messages go in `mfe/setup/src/messages.ts`; a page calls `useMessages(SETUP_MESSAGES)`, an
-  action carries `messages`.
+- A setup screen is a view of blocks (kn-dev spec p2/41): the bundle exposes blocks, record
+  actions and its chrome, never a page (B10). The router can still render a `component` target,
+  for the shell's own pages.
+- A new block, chrome or record action: add it to `mfe/setup/exposes.json` (a block's entry is
+  `src/blocks/index.ts`, through `defineBlock`); the key is the view node's type (`kn.*`), the
+  record action key (`core.*`) or the chrome name. A block or action also gets a descriptor in
+  `mfe/setup/src/descriptors/` (placement `view` or `record-action`, kn-dev spec p2/09, with
+  `authorPermission` when placing it needs one) and joins that directory's `index.ts`; then
+  `pnpm run catalog` regenerates `catalog/components.json` and `src/blocks/compiled.json`.
+- Its messages go in `mfe/setup/messages/en.json`; block code calls `t()` and never renders a
+  literal a user sees (B11). The loader adds a block's messages, an action carries `messages`.
+- Route names, collection names and choices are props: no seeded route or routed collection
+  name is a literal in `mfe/setup/src` (B12; `api.ts` holds the system resource types the
+  blocks' own API calls name). A URL attribute is a literal or `navigation.href(…)`, never a
+  bound value (R18). `scripts/check-bundles.mjs`'s `checkSetupSource` runs B10–B12 and R18 on
+  the source in `pnpm run build`; `scripts/check-bundles.test.mjs` gives each a failing fixture.
 - A new shared import: if the specifier is on the shared list, the facade grows by itself. A new
   specifier is a change to `packages/mfe-vite/src/shared.ts` (a security path).
 

@@ -16,6 +16,7 @@ import { recordKeys, useApi, useDeleteRecord, useFieldTypes } from '@kn/sdk/reac
 import { Badge, Button, Dialog, ErrorMessage, Icon, Section, Skeleton, useT } from '@kn/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
+import { COLLECTIONS } from '../api.ts';
 import { formulaSchema, toDraft } from './fields.ts';
 
 const RULES = 'validation-rules';
@@ -161,7 +162,7 @@ export function ValidationRules({
           `/api/${RULES}`,
           resourceBody(RULES, {
             attributes: editor.value,
-            relationships: { collectionId: { type: 'collections', id: collectionId } },
+            relationships: { collectionId: { type: COLLECTIONS, id: collectionId } },
           }),
         );
       } else {

@@ -1,8 +1,8 @@
 import type { FieldTypesAttributes } from '@kn/sdk';
 import type { FieldTypeEntry } from '@kn/sdk/react';
 import { describe, expect, it } from 'vitest';
+import { defineBody, EMPTY_BASICS } from '../blocks/pages/wizard/steps.ts';
 import { checkDraft, EMPTY_FIELD, formulaOf, formulaSchema, toDraft } from './fields.ts';
-import { defineBody, EMPTY_BASICS } from './wizard/steps.ts';
 
 const TYPES = new Map<string, FieldTypeEntry>([
   [

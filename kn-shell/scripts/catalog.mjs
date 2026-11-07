@@ -25,11 +25,14 @@ export const PLACEMENT_OF_KIND = { page: 'route', action: 'record-action', block
 
 const KEY = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+/** component.v1 `authorPermission` (spec p2/41 R16): a permission name an author must hold. */
+const PERMISSION = /^[A-Z][A-Z0-9_]*$/;
 const PROP_NAME = /^[a-z][a-zA-Z0-9]*$/;
 const RESERVED = new Set(['links', 'relationships']);
 const PLACEMENTS = new Set(['route', 'record-action', 'view', 'slot']);
 const DESCRIPTOR_KEYS = new Set([
   'a11y',
+  'authorPermission',
   'bundle',
   'category',
   'codeExport',
@@ -168,6 +171,9 @@ export function entryProblems(entry) {
     if (!DESCRIPTOR_KEYS.has(name)) fail(`${name} is not a component.v1 attribute`);
   }
   if (!KEY.test(key) || key.length > 100) fail('the key breaks the key grammar');
+  if (entry.authorPermission !== undefined && !PERMISSION.test(String(entry.authorPermission))) {
+    fail(`authorPermission ${String(entry.authorPermission)} is not a permission name`);
+  }
   if (!SEMVER.test(String(entry.version))) fail(`version ${String(entry.version)} is not MAJOR.MINOR.PATCH`);
   const placements = Array.isArray(entry.placements) ? entry.placements : [];
   if (!Array.isArray(entry.placements) || new Set(placements).size !== placements.length) {

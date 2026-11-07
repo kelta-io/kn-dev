@@ -2,7 +2,7 @@
 import { type IssuerAnswer, type RecordActionProps, useIssuer, useMessages } from '@kn/shell-api';
 import { Button, Dialog, ErrorMessage, useT } from '@kn/ui';
 import { type ReactNode, useRef, useState } from 'react';
-import { SETUP_MESSAGES } from '../messages.ts';
+import { SETUP_MESSAGES } from '../i18n.ts';
 
 type Command = 'user-invitations' | 'admin-password-resets';
 type Outcome = 'confirm' | 'pending' | 'queued' | 'failed';

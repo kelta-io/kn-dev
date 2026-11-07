@@ -4,7 +4,9 @@
 // relationship (spec p2/40 D6); it is read from `relationships`, or from `attributes` before p2/40.
 import type { JsonApiResource } from '@kn/sdk';
 
-export const PROFILES = 'profiles';
+export { PROFILES } from '../../api.ts';
+
+import { COLLECTIONS, PROFILES } from '../../api.ts';
 export const SYSTEM_GRANTS = 'profile-system-permissions';
 export const OBJECT_GRANTS = 'profile-object-permissions';
 export const FIELD_GRANTS = 'profile-field-permissions';
@@ -182,7 +184,7 @@ export function objectWrites(
             { ...flags },
             {
               profileId: { type: PROFILES, id: profile },
-              collectionId: { type: 'collections', id: collection },
+              collectionId: { type: COLLECTIONS, id: collection },
             },
           ),
         });
@@ -296,7 +298,7 @@ export function copyWrites(
           { ...flagsOf(row.attributes) },
           {
             profileId,
-            collectionId: { type: 'collections', id: refOf(row, 'collectionId') },
+            collectionId: { type: COLLECTIONS, id: refOf(row, 'collectionId') },
           },
         ),
       }),
@@ -330,7 +332,7 @@ export function wizardGrantWrites(
       body: grantBody(
         OBJECT_GRANTS,
         { ...flags },
-        { profileId: { type: PROFILES, id: profile }, collectionId: { type: 'collections', id: collection } },
+        { profileId: { type: PROFILES, id: profile }, collectionId: { type: COLLECTIONS, id: collection } },
       ),
     }));
 }

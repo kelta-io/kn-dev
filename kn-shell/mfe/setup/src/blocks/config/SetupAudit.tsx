@@ -116,10 +116,14 @@ export function SetupAudit({ props }: ViewComponentProps): ReactNode {
           {(aria) => <Input {...aria} value={draft.actorId} onChange={set('actorId')} />}
         </Field>
         <Field id="audit-since" label={t('core.audit.since')}>
-          {(aria) => <Input {...aria} placeholder="2026-01-01T00:00:00Z" value={draft.since} onChange={set('since')} />}
+          {(aria) => (
+            <Input {...aria} placeholder={t('core.audit.sinceExample')} value={draft.since} onChange={set('since')} />
+          )}
         </Field>
         <Field id="audit-until" label={t('core.audit.until')}>
-          {(aria) => <Input {...aria} placeholder="2026-01-02T00:00:00Z" value={draft.until} onChange={set('until')} />}
+          {(aria) => (
+            <Input {...aria} placeholder={t('core.audit.untilExample')} value={draft.until} onChange={set('until')} />
+          )}
         </Field>
         <div className="flex items-end">
           <Button type="submit">{t('core.audit.apply')}</Button>

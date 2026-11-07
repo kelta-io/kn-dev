@@ -2,7 +2,7 @@ import type { FormulaEnvironmentFieldSchema, JsonValue } from '@kn/sdk';
 import { useMessages } from '@kn/shell-api';
 import { Field, Textarea, useT } from '@kn/ui';
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { SETUP_MESSAGES } from '../messages.ts';
+import { SETUP_MESSAGES } from '../i18n.ts';
 
 /** Compare decimal wire values without passing their coefficient through Number. */
 function decimalToken(text: string): string {

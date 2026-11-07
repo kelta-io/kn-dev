@@ -6,7 +6,17 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { checkBundles, descriptorSentinels, packageOfModule, scripts } from './check-bundles.mjs';
+import {
+  B12_PENDING,
+  catalogKeys,
+  checkBundles,
+  checkSetupSource,
+  descriptorSentinels,
+  packageOfModule,
+  scripts,
+  seededNames,
+  withoutComments,
+} from './check-bundles.mjs';
 
 const sri = (text) => `sha256-${createHash('sha256').update(text).digest('base64')}`;
 const temp = mkdtempSync(join(tmpdir(), 'kn-check-bundles-'));
@@ -228,5 +238,72 @@ describe('check-bundles', () => {
         [false, 'module'],
       ],
     );
+  });
+});
+
+describe('setup source checks (kn-dev spec p2/41)', () => {
+  const block = (body) => ({
+    path: 'mfe/setup/src/blocks/pages/demo/Demo.tsx',
+    text: `export function Demo({ props }) {\n  const t = useT();\n  return ${body};\n}\n`,
+  });
+  const source = (overrides = {}) => ({
+    exposes: { 'kn.demo': { kind: 'block', entry: 'src/blocks/index.ts', export: 'demoBlock' } },
+    files: [block("<p title={t('core.demo.title')}>{t('core.demo.title')}</p>")],
+    messages: { 'core.demo.title': 'Demo' },
+    known: new Set(['ui.error.retry']),
+    seeded: new Set(['core.setup', 'collections']),
+    ...overrides,
+  });
+  const checks = (overrides) => [...new Set(checkSetupSource(source(overrides)).map((f) => f.split(':')[0]))];
+
+  it('passes clean setup code', () => {
+    assert.deepEqual(checkSetupSource(source()), []);
+  });
+
+  it('B10: a page in exposes.json', () => {
+    assert.deepEqual(
+      checks({ exposes: { 'core.setup-hub': { kind: 'page', entry: 'src/SetupHub.tsx', export: 'SetupHub' } } }),
+      ['B10'],
+    );
+  });
+
+  it('B11: a literal a user sees, or a key with no message', () => {
+    assert.deepEqual(checks({ files: [block('<Input aria-label="Search" />')] }), ['B11']);
+    assert.deepEqual(checks({ files: [block('<Input placeholder="Type here" />')] }), ['B11']);
+    assert.deepEqual(checks({ files: [block('<p>Nothing here</p>')] }), ['B11']);
+    assert.deepEqual(checks({ files: [block("<p>{'Nothing here'}</p>")] }), ['B11']);
+    assert.deepEqual(checks({ files: [block("<p>{t('core.demo.missing')}</p>")] }), ['B11']);
+    // The shell's own catalogs count, and a comment is not code.
+    assert.deepEqual(checks({ files: [block("<p>{t('ui.error.retry')}</p> // <b>Not text</b>")] }), []);
+  });
+
+  it('B12: a seeded route or routed collection name as a literal', () => {
+    assert.deepEqual(checks({ files: [block('<RouteLink route="x" params={{ to: \'core.setup\' }} />')] }), ['B12']);
+    assert.deepEqual(checks({ files: [block("useRecord('collections', props.id)")] }), ['B12']);
+    // The API's own vocabulary lives in api.ts, and a comment may name a route.
+    assert.deepEqual(
+      checks({ files: [{ path: 'mfe/setup/src/api.ts', text: "export const COLLECTIONS = 'collections';\n" }] }),
+      [],
+    );
+    assert.deepEqual(checks({ files: [block("null /* opens 'core.setup' */")] }), []);
+    assert.ok(B12_PENDING.has('mfe/setup/src/SetupChrome.tsx'));
+  });
+
+  it('R18: a bound value rendered into href or src', () => {
+    assert.deepEqual(checks({ files: [block("<a href={props.url}>{t('core.demo.title')}</a>")] }), ['R18']);
+    assert.deepEqual(checks({ files: [block('<img alt="" src={String(props.logo)} />')] }), ['R18']);
+    assert.deepEqual(checks({ files: [block("<a href={navigation.href(route)}>{t('core.demo.title')}</a>")] }), []);
+  });
+
+  it('reads catalogs, seeded names and comments as the checks need', () => {
+    assert.deepEqual(catalogKeys("export const m = {\n  'a.b': 'x',\n  'c.d-e': { one: 'y' },\n};\n"), [
+      'a.b',
+      'c.d-e',
+    ]);
+    assert.deepEqual(
+      [...seededNames({ records: [{ name: 'core.x', target: { params: { routes: [{ collection: 'users' }] } } }] })],
+      ['core.x', 'users'],
+    );
+    assert.equal(withoutComments("a // b\n'http://x' /* c */"), "a     \n'http://x'        ");
   });
 });

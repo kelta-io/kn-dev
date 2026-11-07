@@ -3,7 +3,9 @@
 // them when it loads the action, before the record page shows its label.
 import type { RecordAction } from '@kn/shell-api';
 import type { Messages } from '@kn/ui';
-import { SETUP_MESSAGES } from '../messages.ts';
+import { CollectionDeleteDialog } from '../blocks/pages/collections/actions.tsx';
+import { ProfileCopyAction, ProfileEditAction } from '../blocks/pages/profiles/actions.tsx';
+import { SETUP_MESSAGES } from '../i18n.ts';
 import { SignInLinkDialog } from './signInLink.tsx';
 import { UserApiTokensDialog } from './userApiTokens.tsx';
 import { UserInvitationDialog, UserPasswordResetDialog } from './userDelivery.tsx';
@@ -37,5 +39,36 @@ export const userPasswordResetAction: RecordAction & { readonly messages: Messag
   labelKey: 'core.userDelivery.resetAction',
   visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
   Dialog: UserPasswordResetDialog,
+  messages: SETUP_MESSAGES,
+};
+
+// The setup screens' record actions (spec p2/41), placed by `actions` on `kn.record-detail`. The
+// server stays the authority; `visible` only hides what the caller's grants refuse.
+
+/** `core.collections.delete`: the confirmed delete of a collection, forced after a cascade warning. */
+export const collectionDeleteAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.collections.delete',
+  labelKey: 'core.collection.delete',
+  visible: ({ permissions }) => permissions.systemPermissions.CUSTOMIZE_APPLICATION === true,
+  Dialog: CollectionDeleteDialog,
+  messages: SETUP_MESSAGES,
+};
+
+/** `core.profiles.edit`: a profile's name and description; a built-in profile is not edited. */
+export const profileEditAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.profiles.edit',
+  labelKey: 'core.profiles.editAction',
+  visible: ({ permissions, record }) =>
+    permissions.systemPermissions.MANAGE_USERS === true && record.attributes.isSystem !== true,
+  Dialog: ProfileEditAction,
+  messages: SETUP_MESSAGES,
+};
+
+/** `core.profiles.copy`: a new profile with this one's grants, then its record route. */
+export const profileCopyAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.profiles.copy',
+  labelKey: 'core.profiles.copy',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
+  Dialog: ProfileCopyAction,
   messages: SETUP_MESSAGES,
 };

@@ -1,7 +1,8 @@
-import type { ComponentDescriptor } from '@kn/sdk';
+import type { SetupDescriptor } from './types.ts';
 
 /** `core.users.api-tokens`: A record action on a user: lists, creates and revokes that user's personal access tokens. */
-export const usersApiTokensDescriptor: ComponentDescriptor = {
+export const usersApiTokensDescriptor: SetupDescriptor = {
+  authorPermission: 'MANAGE_USERS',
   key: 'core.users.api-tokens',
   displayName: "User's API tokens",
   description: "A record action on a user: lists, creates and revokes that user's personal access tokens.",

@@ -9,8 +9,8 @@ describe('setup navigation', () => {
       system: { VIEW_SETUP: true },
       api: { 'GET /api/collections': () => list([], '/api/collections', 0) },
     });
-    await screen.findByTestId('setup-home-page');
-    const navigation = screen.getByRole('navigation', { name: 'Setup' });
+    // `core.setup` is a view now (spec p2/41): the chrome renders around it whatever the view does.
+    const navigation = await screen.findByRole('navigation', { name: 'Setup' });
     expect(within(navigation).getByRole('link', { name: 'Setup' })).toHaveAttribute('aria-current', 'page');
     const expected = SEED_ROUTES.filter((row) => row.setupCategory !== null && row.permissions.includes('VIEW_SETUP'));
     for (const row of expected) {
@@ -36,8 +36,7 @@ describe('setup navigation', () => {
         { ...row, name: 'tenant.app', slot: 'shell.header', area: 'app', target: action('App item') },
       ],
     });
-    await screen.findByTestId('setup-home-page');
-    expect(screen.getByRole('link', { name: 'Setup item' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Setup item' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Setup overlay' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'App item' })).not.toBeInTheDocument();
   });
