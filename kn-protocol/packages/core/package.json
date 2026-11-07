@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "id": "core",
   "settingNamespaces": [
+    "bundle",
     "config",
     "export"
   ]

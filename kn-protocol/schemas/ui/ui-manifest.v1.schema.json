@@ -64,6 +64,10 @@
               "pattern": "^[0-9a-f]{64}$",
               "description": "Lowercase hex SHA-256 of the canonical JSON (`schemas/config/README.md` → Canonical serialization) of the `messages` attribute this caller's `GET /api/ui/messages` would answer (kn-dev spec p2/41 → Copy, Liveness). Part of the stamped document, so `version` moves with any change of the caller's copy; a shell that sees it move re-reads the catalog."
             },
+            "managedByGit": {
+              "enum": ["off", "warn", "block"],
+              "description": "The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). Setup pages show `block` as read-only with a banner naming the repository's job and `warn` as a banner. Presentation only: the write hook is the control. Absent means `off`."
+            },
             "safeModeAvailable": {
               "type": "boolean",
               "description": "True when the caller may enter safe mode in this tenant: current `CUSTOMIZE_APPLICATION`, or an effective platform-admin grant here (kn-dev spec p2/41 → Recovery, Q3). The shell shows the \"Open safe mode\" link on not-found, `view-error` and the fallback frame only when it is true. Presentation only: the `/api/ui/safe/**` routes decide eligibility again."

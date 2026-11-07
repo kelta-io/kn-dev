@@ -10,6 +10,70 @@
  */
 export type ConfigExport = unknown;
 
+/**
+ * `bundle.json`. Closed (R2).
+ *
+ * Source: `schemas/config/bundle.v1.schema.json#/$defs/Manifest`.
+ */
+export type BundleManifest = {
+  formatVersion: 1;
+  name: string;
+  version: string;
+  title: string;
+  description?: string;
+  requires: {
+    /** A semver requirement as Cargo reads one (comma-separated comparators `=`, `>`, `>=`, `<`, `<=`, `~`, `^`, `*`) against the running Core package version. Unmet is `422 BUNDLE_REQUIREMENT_UNMET` (R10). */
+    platform?: string;
+    /** Each must be installed at this version or newer (`package_install` key `bundle:<name>`). There is no automatic install of a dependency. */
+    bundles?: {
+      name: string;
+      version: string;
+    }[];
+  };
+};
+
+/**
+ * One file `seed/<collection>/k~<encoded key>.json`, the key encoded as p2/20 encodes item keys (R13).
+ *
+ * Source: `schemas/config/bundle.v1.schema.json#/$defs/SeedFile`.
+ */
+export type BundleSeedFile = {
+  key: string;
+  /** The record's attributes, as the record API takes them, without `id` or a reference field. */
+  attributes: Record<string, unknown>;
+  /** Reference fields, each naming another seed record. */
+  relationships?: { [key: string]: {
+    collection: string;
+    key: string;
+  } };
+};
+
+/**
+ * A seed file as a client sends it: its collection, from the file's directory, plus the file's members.
+ *
+ * Source: `schemas/config/bundle.v1.schema.json#/$defs/SeedRecord`.
+ */
+export type BundleSeedRecord = {
+  collection: string;
+  key: string;
+  attributes: Record<string, unknown>;
+  relationships?: { [key: string]: {
+    collection: string;
+    key: string;
+  } };
+};
+
+/**
+ * The `bundle` member of a plan, apply or approval request (R6). Its request is always `merge` (p2/31 R2), and its tree must be sealed (R5).
+ *
+ * Source: `schemas/config/bundle.v1.schema.json#/$defs/BundleRequest`.
+ */
+export type BundleRequest = {
+  manifest: BundleManifest;
+  /** Absent or empty skips the seed records (`--no-seed`, an unchecked box, R18). Each `(collection, key)` once. */
+  seed?: BundleSeedRecord[];
+};
+
 /** Source: `schemas/config/config-graph.v1.schema.json#/$defs/typeName`. */
 export type ConfigTypeName = string;
 
@@ -1959,6 +2023,8 @@ export type UiManifestManifest = {
     version: string;
     /** Lowercase hex SHA-256 of the canonical JSON (`schemas/config/README.md` → Canonical serialization) of the `messages` attribute this caller's `GET /api/ui/messages` would answer (kn-dev spec p2/41 → Copy, Liveness). Part of the stamped document, so `version` moves with any change of the caller's copy; a shell that sees it move re-reads the catalog. */
     messagesVersion: string;
+    /** The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). Setup pages show `block` as read-only with a banner naming the repository's job and `warn` as a banner. Presentation only: the write hook is the control. Absent means `off`. */
+    managedByGit?: "off" | "warn" | "block";
     /** True when the caller may enter safe mode in this tenant: current `CUSTOMIZE_APPLICATION`, or an effective platform-admin grant here (kn-dev spec p2/41 → Recovery, Q3). The shell shows the "Open safe mode" link on not-found, `view-error` and the fallback frame only when it is true. Presentation only: the `/api/ui/safe/**` routes decide eligibility again. */
     safeModeAvailable: boolean;
     [key: string]: unknown;

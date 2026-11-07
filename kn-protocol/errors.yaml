@@ -216,6 +216,24 @@ codes:
     detail: "The apply did not reach the tree"
     since: p2/31
     description: "R37: rolled back. `meta.type` and `meta.key` name the first difference."
+  - code: BUNDLE_REQUIREMENT_UNMET
+    status: 422
+    title: Unprocessable Content
+    detail: "A requirement of the bundle is not met"
+    since: p2/36
+    description: "R10, at plan: the platform range or a required bundle (missing or older). `meta.requirement` names it; nothing installs a dependency."
+  - code: BUNDLE_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The bundle's seed records are not consistent"
+    since: p2/36
+    description: "R13: a seed record twice, of a collection that is not a tenant collection, or naming a seed record the bundle lacks. `meta.problems` lists each."
+  - code: CONFIG_MANAGED_BY_GIT
+    status: 403
+    title: Forbidden
+    detail: "Git manages this tenant's configuration"
+    since: p2/37
+    description: "R13, R15: under `config.managed-by-git` `block`, a direct config write by a user and any bundle are refused. Apply and platform administrators are exempt."
   - code: PRECONDITION_REQUIRED
     status: 428
     title: Precondition Required

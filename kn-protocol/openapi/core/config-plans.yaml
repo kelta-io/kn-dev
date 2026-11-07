@@ -9,6 +9,12 @@ info:
     active non-portal VIEW_SETUP plus the underlying read of every compared item; apply and
     approval add CUSTOMIZE_APPLICATION. A plan is not stored: the client keeps it and sends the
     tree back.
+
+    Kn-dev spec p2/36: a request may carry a `bundle` (manifest and seed records, unpacked by the
+    client; the server never receives an archive). Its plan decides each item by provenance, and
+    its apply writes the seed records after the config commits, in a transaction of their own.
+    Kn-dev spec p2/37: `GET /api/admin/config/state` reports `config.managed-by-git` and the
+    changes made since the last apply. Under `block` a bundle is `403 CONFIG_MANAGED_BY_GIT`.
 servers:
   - url: /{tenantSlug}
     variables:
@@ -79,7 +85,8 @@ paths:
       description: |
         Needs the plan's digest. A refusal, conflict, timeout or crash leaves the tenant as it was,
         DDL included. An empty plan writes nothing and answers 200 with `meta.outcome`
-        `no-changes`.
+        `no-changes`. A bundle apply answers 201 with `meta.outcome` `applied` or `seed-failed`:
+        the config committed either way, and a repeat of the same bundle finishes the seed records.
       requestBody:
         required: true
         content:
@@ -133,6 +140,28 @@ paths:
         '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/admin/config/state:
+    get:
+      operationId: getConfigState
+      x-kn-caller: admin
+      summary: Whether git manages the configuration, and what changed since the last apply.
+      description: |
+        A singleton (kn-dev spec p2/37 R19, R20), served to VIEW_SETUP. `changesSinceApply` counts
+        history rows of config types written other than by an apply since the newest applied
+        row; it computes no tree.
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/ConfigStateDocument' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
         '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
         '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
   /api/admin/config/approvals:

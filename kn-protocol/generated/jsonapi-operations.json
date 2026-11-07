@@ -203,6 +203,19 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/config/state",
+      "operationId": "getConfigState",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-plans.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/config/types",
       "operationId": "listConfigTypes",
       "caller": "admin",

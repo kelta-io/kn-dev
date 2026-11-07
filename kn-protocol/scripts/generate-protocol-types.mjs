@@ -42,6 +42,10 @@ for (const name of ['list-views', 'ui-menus', 'ui-routes', 'ui-setup-categories'
 /** Exported types: name, source file, JSON pointer into it ('' = the whole file). */
 const TYPES = [
   ['ConfigExport', 'schemas/config/config-export.v1.schema.json', ''],
+  ['BundleManifest', 'schemas/config/bundle.v1.schema.json', '/$defs/Manifest'],
+  ['BundleSeedFile', 'schemas/config/bundle.v1.schema.json', '/$defs/SeedFile'],
+  ['BundleSeedRecord', 'schemas/config/bundle.v1.schema.json', '/$defs/SeedRecord'],
+  ['BundleRequest', 'schemas/config/bundle.v1.schema.json', '/$defs/BundleRequest'],
   ['ConfigTypeName', 'schemas/config/config-graph.v1.schema.json', '/$defs/typeName'],
   ['ConfigNaturalKey', 'schemas/config/config-graph.v1.schema.json', '/$defs/key'],
   ['ConfigProvenance', 'schemas/config/config-graph.v1.schema.json', '/$defs/provenance'],

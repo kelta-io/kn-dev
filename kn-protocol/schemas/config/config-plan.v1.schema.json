@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/config-plan.v1.schema.json",
   "title": "Configuration plan, apply and approval v1",
-  "description": "Kn-dev spec p2/31. A plan compares a config tree with a tenant's live configuration and writes nothing; an apply runs the planned steps in one transaction through the write pipeline; an approval records that a signed-in person approved one plan digest for a PAT apply. Digest framing is normative in schemas/config/README.md \u2192 Plan and base digests.",
+  "description": "Kn-dev spec p2/31. A plan compares a config tree with a tenant's live configuration and writes nothing; an apply runs the planned steps in one transaction through the write pipeline; an approval records that a signed-in person approved one plan digest for a PAT apply. Digest framing is normative in schemas/config/README.md \u2192 Plan and base digests. Kn-dev spec p2/36 adds the `bundle` member and its provenance actions; p2/37 the `config-states` singleton.",
   "$ref": "#/$defs/PlanDocument",
   "$defs": {
     "JsonApi": {
@@ -84,6 +84,10 @@
             "$ref": "#/$defs/TreeFile"
           },
           "description": "The tree as files. Only this representation is parsed before admission (R3)."
+        },
+        "bundle": {
+          "$ref": "bundle.v1.schema.json#/$defs/BundleRequest",
+          "description": "A bundle install or upgrade (kn-dev spec p2/36 R6): the request is `merge`, the tree must be sealed, and each item is decided by provenance against rows of `bundle:<name>`."
         }
       },
       "description": "A sealed tree (one holding `config-tree.json`) derives `mode` from its selection; a `mode` that disagrees is `400 INVALID_PAYLOAD`. An authored tree must name it. `environment` defaults to `default`."
@@ -124,6 +128,10 @@
           "type": "boolean",
           "default": false,
           "description": "The plan's own flag, repeated so the coordinator knows its lock footprint before it reads. A value that disagrees with the recomputed plan is `409 PLAN_STALE`."
+        },
+        "bundle": {
+          "$ref": "bundle.v1.schema.json#/$defs/BundleRequest",
+          "description": "A bundle install or upgrade (kn-dev spec p2/36 R6): the request is `merge`, the tree must be sealed, and each item is decided by provenance against rows of `bundle:<name>`."
         }
       }
     },
@@ -154,6 +162,10 @@
         "planDigest": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "bundle": {
+          "$ref": "bundle.v1.schema.json#/$defs/BundleRequest",
+          "description": "A bundle install or upgrade (kn-dev spec p2/36 R6): the request is `merge`, the tree must be sealed, and each item is decided by provenance against rows of `bundle:<name>`."
         }
       }
     },
@@ -247,8 +259,13 @@
         "update",
         "replace",
         "delete",
-        "reset"
-      ]
+        "reset",
+        "adopt",
+        "keep-modified",
+        "keep-deleted",
+        "orphan"
+      ],
+      "description": "p2/31's five, plus a bundle plan's provenance decisions (kn-dev spec p2/36 R6, R7): `adopt` (present without provenance: only its provenance row is written, and it is listed for a human to see), `orphan` (the installed version had it, the new one lacks it and it is kept: its provenance row is dropped, so the row becomes the tenant's), and `keep-modified` and `keep-deleted` (the tenant changed or deleted it: nothing is written). The two `keep-` actions never make a plan non-empty."
     },
     "Change": {
       "type": "object",
@@ -440,7 +457,8 @@
           "$ref": "#/$defs/Mode"
         },
         "empty": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "No step writes and, for a bundle plan, no seed record is to create or record and `install` is false (p2/36 R16)."
         },
         "destructive": {
           "type": "boolean",
@@ -477,6 +495,9 @@
             "$ref": "#/$defs/ItemReference"
           },
           "description": "Outside the digest: steps this caller could not apply (R49)."
+        },
+        "bundle": {
+          "$ref": "bundle.v1.schema.json#/$defs/PlanBundle"
         }
       }
     },
@@ -544,6 +565,22 @@
         "reset": {
           "type": "integer",
           "minimum": 0
+        },
+        "adopt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "keep-modified": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "keep-deleted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "orphan": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -588,8 +625,10 @@
         "outcome": {
           "enum": [
             "applied",
+            "partial",
             "failed"
-          ]
+          ],
+          "description": "`partial`: a bundle's config applied and its seed records failed (p2/36 R16); a repeat of the same bundle finishes the job."
         },
         "errorCode": {
           "type": [
@@ -639,6 +678,30 @@
             "null"
           ],
           "format": "date-time"
+        },
+        "bundle": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "version"
+              ],
+              "properties": {
+                "name": {
+                  "$ref": "bundle.v1.schema.json#/$defs/BundleName"
+                },
+                "version": {
+                  "$ref": "bundle.v1.schema.json#/$defs/SemVer"
+                }
+              }
+            }
+          ],
+          "description": "The bundle this apply installed (p2/36 C6), or null."
         }
       },
       "description": "One row of the apply log (R39). No item value and no file content."
@@ -682,7 +745,38 @@
           "$ref": "#/$defs/ApplyResource"
         },
         "meta": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "outcome": {
+              "enum": [
+                "applied",
+                "seed-failed"
+              ],
+              "description": "Present on a bundle apply. `seed-failed`: the config committed and the seed records did not; the log row is `partial` and `error` says why (p2/36 R16)."
+            },
+            "seed": {
+              "$ref": "#/$defs/SeedResult"
+            },
+            "error": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "detail"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 4000
+                }
+              }
+            }
+          }
         },
         "links": {
           "type": "object"
@@ -796,6 +890,124 @@
           }
         }
       }
+    },
+    "SeedResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "created",
+        "recorded"
+      ],
+      "properties": {
+        "created": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recorded": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Present rows whose provenance was written (R17)."
+        }
+      }
+    },
+    "ConfigStateAttributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "lastApply",
+        "changesSinceApply"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "off",
+            "warn",
+            "block"
+          ],
+          "description": "The tenant's `config.managed-by-git`."
+        },
+        "lastApply": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "finishedAt"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "finishedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "planDigest": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            }
+          ],
+          "description": "The newest `config-applies` row with outcome `applied` or `partial`; null before the first (p2/37 R19, R20)."
+        },
+        "changesSinceApply": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "History rows of config types whose `change_source` is not `APPLY`, since `lastApply`; null with it. Counted, never a computed tree."
+        }
+      }
+    },
+    "ConfigStateDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "jsonapi": {
+          "$ref": "#/$defs/JsonApi"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "attributes"
+          ],
+          "properties": {
+            "type": {
+              "const": "config-states"
+            },
+            "id": {
+              "const": "current"
+            },
+            "attributes": {
+              "$ref": "#/$defs/ConfigStateAttributes"
+            },
+            "links": {
+              "type": "object"
+            }
+          }
+        },
+        "meta": {
+          "type": "object"
+        },
+        "links": {
+          "type": "object"
+        }
+      },
+      "description": "`GET /api/admin/config/state`: a singleton (kn-dev spec p2/37 R19)."
     }
   }
 }

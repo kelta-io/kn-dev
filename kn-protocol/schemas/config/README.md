@@ -111,6 +111,31 @@ compact JSON of one object: nothing frames the two, the domain ends in NUL.
 
 `31-plan-digest-vectors.json` fixes the framing.
 
+## Bundles
+
+Kn-dev spec p2/36; `bundle.v1.schema.json`, `36-bundle-vectors.json`.
+
+- **Container** (R1, R4): a gzip-compressed POSIX ustar, `*.kn-bundle.tgz`, of regular files only:
+  `bundle.json`, `tree/<sealed config tree>` (with `tree/config-tree.json`) and
+  `seed/<collection>/k~<seed key>.json`. A reader refuses any other entry type (symlink, hard
+  link, device, FIFO), an absolute path, a `..` or `.` segment, a duplicate, and a path outside
+  those three, and stops while it reads once the unpacked bytes pass `bundle.max-unpacked-bytes`
+  or the entries pass `bundle.max-files`, so a gzip bomb ends early. Directory entries are
+  accepted and ignored.
+- **Pack** (R21): entries sorted by unsigned UTF-8 path bytes; one 512-byte ustar header each
+  (name, or prefix and name split at a `/` past 100 bytes; mode `0000644`, uid and gid `0000000`,
+  mtime `00000000000`, type `0`, magic `ustar\0`, version `00`, empty link, user and group
+  names, device numbers `0000000`, the checksum as six octal digits, NUL, space), the content
+  padded to 512, then two zero blocks. gzip with no name, mtime 0, XFL 0 and OS 255.
+  `bundle.json` and seed files are canonical pretty JSON with a final newline. One input gives one
+  tar and, per writer, one file hash: the vectors fix the uncompressed tar's SHA-256, since two
+  deflate implementations need not agree byte for byte.
+- **Bundle digest** (`kn-config-bundle\0v1\0`): the canonical compact JSON of `{manifest,
+  seed}`, `seed` the request's records sorted by `collection`, then `key` (empty without seeds).
+  A bundle plan adds it to the plan digest as `bundleDigest`.
+- **Seed id** (R17): the RFC 9562 UUIDv5 of namespace `f8264738-a946-42b9-87f1-c5c6fdb2c4e4` and
+  the UTF-8 bytes `<bundle name> NUL <collection> NUL <seed key>`.
+
 ## Canonical serialization
 
 Keys sorted by Unicode code point at every level (not by UTF-16 unit), arrays in order, strings
