@@ -73,7 +73,7 @@ impl TypesCell {
 }
 
 /// A signed-in caller who may read the config: not a portal user, holding `VIEW_SETUP`.
-async fn reader(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiError> {
+pub(crate) async fn reader(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiError> {
     let caller = state.auth.signed_in(head).await?;
     if caller.principal.user_type == "PORTAL" || !caller.principal.has(VIEW_SETUP) {
         return Err(ApiError::forbidden(VIEW_SETUP_REQUIRED));
@@ -85,7 +85,7 @@ fn type_not_found(name: &str) -> ApiError {
     ApiError::not_found(format!("Config type '{name}' not found"))
 }
 
-fn invalid_query(parameter: &str, detail: impl Into<String>) -> ApiError {
+pub(crate) fn invalid_query(parameter: &str, detail: impl Into<String>) -> ApiError {
     ApiError::from(
         kn_jsonapi::ErrorObject::new(StatusCode::BAD_REQUEST, INVALID_QUERY, detail)
             .with_source(Source::Parameter(parameter.to_owned())),
@@ -97,7 +97,7 @@ fn internal(e: &kn_jsonapi::DocumentError) -> ApiError {
 }
 
 /// The value of `filter[<name>]` or `filter[<name>][eq]`; any other filter is `400`.
-fn filters<'q>(query: &'q QueryParams, allowed: &[&str]) -> Result<Vec<(&'q str, &'q str)>, ApiError> {
+pub(crate) fn filters<'q>(query: &'q QueryParams, allowed: &[&str]) -> Result<Vec<(&'q str, &'q str)>, ApiError> {
     let mut found = Vec::new();
     for (name, value) in query.filters() {
         let field = name

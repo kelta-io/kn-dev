@@ -404,6 +404,38 @@
       "exposure": "platform"
     },
     {
+      "key": "history.audit.default-range-seconds",
+      "label": "Setup audit default range",
+      "description": "Seconds of history the setup audit trail shows when a request names no start; at most history.audit.max-range-seconds.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2678400
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "history.audit.max-range-seconds",
+      "label": "Setup audit largest range",
+      "description": "The longest range in seconds one setup audit trail request may ask for.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 31622400
+      },
+      "default": 2678400,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "api.request-timeout-seconds",
       "label": "Request deadline",
       "description": "How long a record request may run; past it the transaction rolls back and the answer is 503 QUERY_TIMEOUT. Below the 30 s shutdown deadline.",

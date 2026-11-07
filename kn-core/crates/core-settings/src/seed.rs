@@ -129,6 +129,14 @@ mod tests {
         // Spec p1/08 → Contracts touched.
         ("query.filter.in-max-values", r#"200"#, "P", "platform", false),
         ("query.cascade.max-records", r#"10000"#, "P T N", "platform", false),
+        (
+            "history.audit.default-range-seconds",
+            r#"86400"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("history.audit.max-range-seconds", r#"2678400"#, "P", "platform", false),
         // Spec p2/03 → Limits.
         ("query.include.max-depth", r#"3"#, "P", "platform", false),
         ("query.include.max-paths", r#"10"#, "P", "platform", false),

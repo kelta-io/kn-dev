@@ -1048,6 +1048,152 @@
         "CUSTOMIZE_APPLICATION"
       ],
       "enabled": true
+    },
+    {
+      "name": "core.config",
+      "path": "/config/:collection",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-editor"
+      },
+      "title": "Config",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.config.new",
+      "path": "/config/:collection/new",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-editor",
+        "params": {
+          "mode": "new"
+        }
+      },
+      "title": "New config item",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.config.record",
+      "path": "/config/:collection/:id",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-editor"
+      },
+      "title": "Config item",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.config-dictionary",
+      "path": "/config-dictionary",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-dictionary"
+      },
+      "title": "Data dictionary",
+      "description": "Config types, and what each item depends on",
+      "icon": "book",
+      "setupCategory": "dataModel",
+      "sortOrder": 30,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.setup-audit",
+      "path": "/setup-audit",
+      "target": {
+        "kind": "view",
+        "ref": "core.setup-audit"
+      },
+      "title": "Setup audit trail",
+      "description": "Every change to the configuration",
+      "icon": "history",
+      "setupCategory": "administration",
+      "sortOrder": 40,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.settings",
+      "path": "/settings",
+      "target": {
+        "kind": "view",
+        "ref": "core.settings"
+      },
+      "title": "Settings",
+      "description": "Settings in effect and this workspace's values",
+      "icon": "sliders",
+      "setupCategory": "administration",
+      "sortOrder": 50,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.quotas",
+      "path": "/quotas",
+      "target": {
+        "kind": "view",
+        "ref": "core.quotas"
+      },
+      "title": "Quotas",
+      "description": "Usage against each limit",
+      "icon": "gauge",
+      "setupCategory": "administration",
+      "sortOrder": 60,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.tenants",
+      "path": "/tenants",
+      "target": {
+        "kind": "view",
+        "ref": "core.tenants"
+      },
+      "title": "Tenants",
+      "description": "Every tenant of the platform",
+      "icon": "building",
+      "setupCategory": "administration",
+      "sortOrder": 70,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "MANAGE_TENANTS"
+      ],
+      "enabled": true
     }
   ]
 }

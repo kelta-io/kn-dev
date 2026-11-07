@@ -117,6 +117,25 @@ INVALID_QUERY` with `source.parameter`. A caller who is not a platform admin doe
 values of `platform`-exposure settings, nor their nodes and edges. An item's `links.self` is the
 items list filtered to its key (there is no single-item route).
 
+## Setup audit and config history (p2/19)
+
+`GET /{slug}/api/admin/config/audit` (`core_authz::config_audit`, kn-protocol
+`openapi/core/config-audit.yaml`) is the setup audit trail: a read of `record_version` across the
+config types the caller has Cedar READ on for every row, newest first by (`created_at`, `id`).
+Personal types (`personalField`, such as `ui-menus`) are left out. Filters:
+`filter[configType][eq]`, `filter[recordUUID][eq]`, `filter[actorUUID][eq]`, `filter[since]`,
+`filter[until]` (RFC 3339; the range defaults to the last `history.audit.default-range-seconds`
+and may not exceed `history.audit.max-range-seconds`). Pages are a live keyset: the `next`
+link carries `filter[before]`, an opaque position bound to the filters and the resolved range (a
+tampered or moved one is `400`); `page[number]` is `400`. `changedFields` lists only tracked
+fields the caller's field security does not hide. `Cache-Control: private, no-store`.
+
+History routes of a config type (`/api/{type}/{id}/_history`, `…/_history/{n}`, `…/_diff`,
+`/api/{type}/_history`) need `VIEW_SETUP` from a non-portal user besides the type's READ (spec
+p2/19 annex §5, option A): otherwise `403 FORBIDDEN`, detail "Reading the config needs the
+VIEW_SETUP permission". Config edits go through the generic record API, which validates,
+authorizes and versions every write.
+
 ## Validation rules (p2/26)
 
 `validation-rules` is a config type of `MASTER_DETAIL` rows under a user collection, keyed

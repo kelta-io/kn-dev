@@ -166,6 +166,20 @@ are not related lists.
 ## Seeded views
 
 `metadata/system/records/ui-views.json` seeds the setup views that routes target by name:
-`core.views`, `core.views.new` and `core.views.edit` (spec p2/35). A seeded view is an ordinary
+`core.views`, `core.views.new` and `core.views.edit` (spec p2/35), and spec p2/19's
+generated admin screens: `core.config-editor`, `core.setup-audit`, `core.config-dictionary`,
+`core.settings`, `core.quotas` and `core.tenants`. A seeded view is an ordinary
 `ui-views` row: the builder edits it as it edits any other. `core-views`
 `seeded_views_are_valid` checks each one against the seeded catalog and routes.
+
+### Generated config editors (spec p2/19)
+
+One view serves every config type: the routes `core.config` (`/config/:collection`),
+`core.config.new` (`/config/:collection/new`, target params `{mode: "new"}`) and
+`core.config.record` (`/config/:collection/:id`) all target `core.config-editor`, whose
+`kn.config-editor` binds `configType` to `{$route: "collection"}`, `id` to `{$route: "id"}` and
+`mode` to `{$route: "mode"}`. The path parameter is `collection` because the record blocks
+navigate with `{collection, id}`. A new config type gets its editor with no new route: the data
+dictionary (`/config-dictionary`) links every type to `core.config`. The other screens are
+`/setup-audit`, `/settings`, `/quotas` (`VIEW_SETUP`) and `/tenants` (`MANAGE_TENANTS`; the
+tenant API itself needs a platform admin).

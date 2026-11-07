@@ -2813,5 +2813,6 @@ mod message_templates;
 mod identity_security;
 
 mod menus;
+mod setup_audit;
 mod slots;
 mod views;

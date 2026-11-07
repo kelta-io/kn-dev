@@ -143,6 +143,173 @@
           }
         ]
       }
+    },
+    {
+      "name": "core.config-editor",
+      "displayName": "Config editor",
+      "description": "One config type's items, form and history. Every config route shows it.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              },
+              "mode": {
+                "$route": "mode"
+              },
+              "listRoute": "core.config",
+              "recordRoute": "core.config.record",
+              "newRoute": "core.config.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.setup-audit",
+      "displayName": "Setup audit trail",
+      "description": "Every change to the configuration, newest first.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "audit",
+            "type": "kn.config-audit",
+            "componentVersion": "1.0.0",
+            "props": {
+              "pageSize": 25
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.config-dictionary",
+      "displayName": "Data dictionary",
+      "description": "Config types and their dependencies.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "dictionary",
+            "type": "kn.config-dictionary",
+            "componentVersion": "1.0.0",
+            "props": {
+              "editorRoute": "core.config"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.settings",
+      "displayName": "Settings",
+      "description": "Settings in effect here and this workspace's own values.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "settings",
+            "type": "kn.settings",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.quotas",
+      "displayName": "Quotas",
+      "description": "Usage against each limit.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "quotas",
+            "type": "kn.quotas",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.tenants",
+      "displayName": "Tenants",
+      "description": "Every tenant of the platform.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tenants",
+            "type": "kn.tenants",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
     }
   ]
 }

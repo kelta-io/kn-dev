@@ -606,6 +606,17 @@ impl Gate for RecordGate {
         Ok(matches!(caller, RecordCaller::User(principal) if principal.has(permission)))
     }
 
+    fn setup_history(&self, caller: &RecordCaller) -> Result<bool, ApiError> {
+        // Spec p2/19 annex §5, option A: a portal user never reads setup history, whatever its
+        // profile holds; anyone else needs `VIEW_SETUP` now.
+        match caller {
+            RecordCaller::User(principal) if principal.user_type != "PORTAL" => {
+                self.permission_result(caller, core_settings::authz::VIEW_SETUP)
+            }
+            _ => Ok(false),
+        }
+    }
+
     fn subject(&self, identity: &Identity) -> Option<Uuid> {
         identity.user.map(|user| user.id)
     }

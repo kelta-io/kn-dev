@@ -2267,6 +2267,195 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Every change to the config this admin may read, newest first, filtered by type, item, actor and time.",
+          "displayName": "Setup audit trail",
+          "events": [],
+          "icon": "history",
+          "key": "kn.config-audit",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "pageSize": {
+                "default": 25,
+                "enum": [
+                  1,
+                  10,
+                  25,
+                  50,
+                  100
+                ],
+                "title": "Page size",
+                "type": "integer",
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The config types, and what each item depends on and what depends on it.",
+          "displayName": "Data dictionary",
+          "events": [],
+          "icon": "book",
+          "key": "kn.config-dictionary",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "editorRoute": {
+                "description": "Each type links here, with the type as the route's `collection` parameter.",
+                "title": "Editor route",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the list, the fields and the history.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Generated from the type schema: labelled fields, errors at their fields, a confirmed revert.",
+            "pattern": "form"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Lists, creates and edits the items of one config type from the type's schema, with each item's history.",
+          "displayName": "Config editor",
+          "events": [],
+          "icon": "settings",
+          "key": "kn.config-editor",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "configType": {
+                "description": "The config type; a route binds it to its path parameter.",
+                "title": "Config type",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "id": {
+                "description": "The item's id; empty lists the type.",
+                "title": "Item",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "listRoute": {
+                "title": "List route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "mode": {
+                "description": "`new` shows the create form.",
+                "title": "Mode",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 2
+              },
+              "newRoute": {
+                "title": "New item route",
+                "type": "string",
+                "x-kn-order": 5,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "recordRoute": {
+                "title": "Item route",
+                "type": "string",
+                "x-kn-order": 4,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "configType",
+              "listRoute",
+              "recordRoute"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves between Cancel and confirm; focus starts on Cancel.",
                 "keys": "Tab"
               },
@@ -3997,6 +4186,40 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Each quota's usage, limit, state and source; unknown usage is never shown as zero.",
+          "displayName": "Quotas",
+          "events": [],
+          "icon": "gauge",
+          "key": "kn.quotas",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Cycles Close, Keep editing and Reload latest.",
                 "keys": "Tab"
               },
@@ -5597,6 +5820,47 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Each setting's effective value and source, and this tenant's override, edited by its schema.",
+          "displayName": "Settings",
+          "events": [],
+          "icon": "sliders",
+          "key": "kn.settings",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "description": "Shows only the settings of this category; empty shows all.",
+                "title": "Category",
+                "type": "string",
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Move and select.",
                 "keys": "Left, Right"
               },
@@ -6327,6 +6591,40 @@
               "name": "children"
             }
           ],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the filters, rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Lists, creates and edits tenants and moves their status; a disruptive move is confirmed.",
+          "displayName": "Tenants",
+          "events": [],
+          "icon": "building",
+          "key": "kn.tenants",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
           "testIds": {
             "parts": [],
             "root": null
@@ -10572,6 +10870,152 @@
             "ref": "core.views.edit"
           },
           "title": "View builder"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.config",
+          "path": "/config/:collection",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.config-editor"
+          },
+          "title": "Config"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.config.new",
+          "path": "/config/:collection/new",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "mode": "new"
+            },
+            "ref": "core.config-editor"
+          },
+          "title": "New config item"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.config.record",
+          "path": "/config/:collection/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.config-editor"
+          },
+          "title": "Config item"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Config types, and what each item depends on",
+          "enabled": true,
+          "icon": "book",
+          "name": "core.config-dictionary",
+          "path": "/config-dictionary",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 30,
+          "target": {
+            "kind": "view",
+            "ref": "core.config-dictionary"
+          },
+          "title": "Data dictionary"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Every change to the configuration",
+          "enabled": true,
+          "icon": "history",
+          "name": "core.setup-audit",
+          "path": "/setup-audit",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 40,
+          "target": {
+            "kind": "view",
+            "ref": "core.setup-audit"
+          },
+          "title": "Setup audit trail"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Settings in effect and this workspace's values",
+          "enabled": true,
+          "icon": "sliders",
+          "name": "core.settings",
+          "path": "/settings",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 50,
+          "target": {
+            "kind": "view",
+            "ref": "core.settings"
+          },
+          "title": "Settings"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Usage against each limit",
+          "enabled": true,
+          "icon": "gauge",
+          "name": "core.quotas",
+          "path": "/quotas",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 60,
+          "target": {
+            "kind": "view",
+            "ref": "core.quotas"
+          },
+          "title": "Quotas"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Every tenant of the platform",
+          "enabled": true,
+          "icon": "building",
+          "name": "core.tenants",
+          "path": "/tenants",
+          "permissions": [
+            "MANAGE_TENANTS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 70,
+          "target": {
+            "kind": "view",
+            "ref": "core.tenants"
+          },
+          "title": "Tenants"
         }
       ]
     },
@@ -11114,6 +11558,173 @@
           "displayName": "View builder",
           "name": "core.views.edit",
           "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": {
+                    "$route": "collection"
+                  },
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.config",
+                  "mode": {
+                    "$route": "mode"
+                  },
+                  "newRoute": "core.config.new",
+                  "recordRoute": "core.config.record"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One config type's items, form and history. Every config route shows it.",
+          "displayName": "Config editor",
+          "name": "core.config-editor",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "audit",
+                "kind": "component",
+                "props": {
+                  "pageSize": 25
+                },
+                "slots": {},
+                "type": "kn.config-audit"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every change to the configuration, newest first.",
+          "displayName": "Setup audit trail",
+          "name": "core.setup-audit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "dictionary",
+                "kind": "component",
+                "props": {
+                  "editorRoute": "core.config"
+                },
+                "slots": {},
+                "type": "kn.config-dictionary"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Config types and their dependencies.",
+          "displayName": "Data dictionary",
+          "name": "core.config-dictionary",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "settings",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.settings"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Settings in effect here and this workspace's own values.",
+          "displayName": "Settings",
+          "name": "core.settings",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "quotas",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.quotas"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Usage against each limit.",
+          "displayName": "Quotas",
+          "name": "core.quotas",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tenants",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.tenants"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every tenant of the platform.",
+          "displayName": "Tenants",
+          "name": "core.tenants",
+          "published": true
         }
       ]
     },
@@ -11651,6 +12262,38 @@
           "schema": {
             "maximum": 12,
             "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "query",
+          "default": 86400,
+          "description": "Seconds of history the setup audit trail shows when a request names no start; at most history.audit.max-range-seconds.",
+          "exposure": "platform",
+          "key": "history.audit.default-range-seconds",
+          "label": "Setup audit default range",
+          "schema": {
+            "maximum": 2678400,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "query",
+          "default": 2678400,
+          "description": "The longest range in seconds one setup audit trail request may ask for.",
+          "exposure": "platform",
+          "key": "history.audit.max-range-seconds",
+          "label": "Setup audit largest range",
+          "schema": {
+            "maximum": 31622400,
+            "minimum": 1,
             "type": "integer"
           }
         },

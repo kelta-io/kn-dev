@@ -65,6 +65,11 @@ pub const CASCADE_MAX_RECORDS: &str = "query.cascade.max-records";
 pub const REQUEST_TIMEOUT_SECONDS: &str = "api.request-timeout-seconds";
 /// `api.retry-after-seconds` (finding 16).
 pub const RETRY_AFTER_SECONDS: &str = "api.retry-after-seconds";
+/// The system permission a setup screen needs (spec p1/04); a config type's history needs it too
+/// (spec p2/19 annex §5).
+pub const VIEW_SETUP: &str = "VIEW_SETUP";
+/// The `403` detail of a config type's history without [`VIEW_SETUP`].
+pub const SETUP_HISTORY_REQUIRED: &str = "Reading the config needs the VIEW_SETUP permission";
 /// `api.authz-refresh-wait-ms`: how long a request waits for its tenant's authorization to
 /// converge after a config change (a rebuild in progress, or a bundle that moved between the
 /// caller's evidence and the collection) before it answers `503`; `0` answers at once.
@@ -236,6 +241,13 @@ pub trait Gate: Send + Sync + 'static {
     /// Keeps temporary authorization unavailability distinct from a current permission deny.
     fn permission_result(&self, caller: &Self::Caller, permission: &str) -> Result<bool, ApiError> {
         Ok(self.holds(caller, permission))
+    }
+
+    /// Whether the caller may read setup history now (spec p2/19 annex §5, option A): a config
+    /// type's history routes need `VIEW_SETUP` besides the collection's read. The default asks
+    /// [`Self::permission_result`]; core-authz also refuses a portal user.
+    fn setup_history(&self, caller: &Self::Caller) -> Result<bool, ApiError> {
+        self.permission_result(caller, VIEW_SETUP)
     }
 
     /// The client address the verified identity carries, for an audit event; never a header's.
@@ -468,6 +480,11 @@ impl Op {
             }
             _ => GuestRoute::Records(self.operation()),
         }
+    }
+
+    /// Whether this is one of the history routes.
+    fn is_history(&self) -> bool {
+        self.guest_route() == GuestRoute::History
     }
 
     /// The access stage's operation: the history reads are reads of the record, a revert is
@@ -1094,6 +1111,11 @@ async fn perform<G: Gate>(
             .and_then(|admissions| admissions.entry(collection.name()))
             .ok_or_else(|| ApiError::forbidden(op.operation().action(), collection.name()))
     };
+    // Option A (spec p2/19 annex §5): a config type's history is setup history, read only by a
+    // caller who may read the setup now, besides the collection's read the access stage checked.
+    if op.is_history() && core_metadata::schema::is_config_type(collection) && !state.gate.setup_history(caller)? {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "FORBIDDEN", SETUP_HISTORY_REQUIRED).into());
+    }
     // A definition row outside the caller's view is not writable either (spec p2/24 §6).
     let definition = |id: Option<&str>, sent: Option<&core_metadata::store::Record>| {
         let refused = id.is_some_and(|id| scope.excludes(id))

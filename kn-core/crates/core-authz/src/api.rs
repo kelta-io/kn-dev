@@ -54,7 +54,7 @@ use uuid::Uuid;
 use crate::caller::{Authenticator, Caller};
 use crate::error::{ApiError, created, document, enveloped};
 use crate::grant::{self, Grants};
-use crate::{collections, config_api, config_export};
+use crate::{collections, config_api, config_audit, config_export};
 
 /// The detail of the platform tenant API's `403`.
 pub const PLATFORM_ADMIN_REQUIRED: &str = "Platform admin required";
@@ -358,6 +358,11 @@ where
             "/{slug}/api/admin/config/graph",
             &config_api::GRAPH,
             enveloped(config_api::graph),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/audit",
+            &config_audit::POLICY,
+            enveloped(config_audit::list),
         )
         .post_api(
             "/{slug}/api/admin/config/exports",
