@@ -93,11 +93,7 @@ async fn version_in_same_transaction(pool: PgPoolOptions, connect: PgConnectOpti
     let f = Fixture::new(pool, connect).await;
     let db = f.tdb.db();
     let actor = f.user();
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let mut tx = begin(&db, f.tenant).await;
     let written = f
         .pipeline

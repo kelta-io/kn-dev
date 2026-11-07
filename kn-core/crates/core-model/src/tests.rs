@@ -44,6 +44,21 @@ fn every_collection_is_served_at_api_name() {
     }
 }
 
+/// Spec p2/24: the render, manifest and `/api/me` routes read these with no read scope, so a field
+/// grant could not hold there and must be refused.
+#[test]
+fn view_definitions_take_no_field_grants() {
+    let registry = SystemCollectionRegistry::build(
+        package::core_without_platform(),
+        Vec::new(),
+        &[],
+        DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    assert!(!registry.get("ui-views").unwrap().spec.field_grants);
+    assert!(!registry.get("ui-menus").unwrap().spec.field_grants);
+}
+
 #[test]
 fn formula_source_configuration_is_closed_and_return_type_is_logical() {
     let source = serde_json::json!({"expression":"Amount + 1","returnType":"NUMBER"});

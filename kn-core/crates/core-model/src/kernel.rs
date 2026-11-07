@@ -126,6 +126,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         description: None,
         table: table.to_owned(),
         read_only: false,
+        field_grants: true,
         tenancy: Tenancy::Tenant,
         kind,
         display_field: None,
@@ -167,6 +168,7 @@ fn tenants() -> CollectionSpec {
     CollectionSpec {
         tenancy: Tenancy::SelfScoped,
         read_only: true,
+        field_grants: false,
         immutable_fields: vec!["slug".into()],
         display_field: Some("slug".into()),
         natural_key: Some(vec!["slug".into()]),
@@ -292,6 +294,8 @@ fn profiles() -> CollectionSpec {
         // by core-authz's `profiles` hooks instead (C5).
         display_field: Some("name".into()),
         write_permission: names(&USERS_WRITE),
+        // Administrative grant editing stays outside record restrictions (spec p2/24 Q2).
+        field_grants: false,
         ..collection(
             PROFILES,
             "Profiles",
@@ -517,6 +521,8 @@ fn field_types() -> CollectionSpec {
         display_field: Some("displayName".into()),
         natural_key: Some(vec!["key".into()]),
         write_permission: names(&CUSTOMIZE),
+        // A catalog other code merges into definitions (spec p2/24 → Field-governed collections).
+        field_grants: false,
         ..collection(
             FIELD_TYPES,
             "Field Types",

@@ -7,10 +7,13 @@
 use std::sync::Arc;
 
 use core_metadata::audit;
-use core_metadata::hooks::{DeleteGuard, EffectHook, HookContext, HooksBuilder, NormalizeHook, ValidatorHook};
+use core_metadata::hooks::{
+    DeleteGuard, EffectHook, HookContext, HooksBuilder, NormalizeHook, StoredRead, Trigger, ValidatorHook,
+};
 use core_metadata::messages::render;
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{Actor, FieldError, WriteError};
+use core_model::Collection;
 use core_outbox::Event;
 use futures::future::BoxFuture;
 use kn_audit::Target;
@@ -174,6 +177,11 @@ impl NormalizeHook for LoginNames {
         }
         Ok(())
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Rewrites the sent values only.
+        Vec::new()
+    }
 }
 
 /// Another user of the tenant whose username equals `$2` ignoring case, or whose email equals
@@ -232,6 +240,15 @@ impl ValidatorHook for LoginNames {
             Ok(errors)
         })
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `written` compares each with its stored value; `USERNAME_TAKEN` and
+        // `EMAIL_TAKEN_AS_USERNAME` test the other users' usernames and emails.
+        let fields = ["username", "email"];
+        let mut reads = StoredRead::each(&Trigger::Field("username".into()), USERS, &fields);
+        reads.extend(StoredRead::each(&Trigger::Field("email".into()), USERS, &fields));
+        reads
+    }
 }
 
 /// `ANONYMIZED` is set only by the anonymization feature (a platform writer): a caller that
@@ -269,6 +286,13 @@ impl ValidatorHook for AnonymizedStatus {
             Ok(Vec::new())
         })
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        vec![
+            StoredRead::new(Trigger::AnyUpdate, USERS, "status"),
+            StoredRead::new(Trigger::Field("email".into()), USERS, "email"),
+        ]
+    }
 }
 
 /// A `SERVICE` user (imported, Phase 4) belongs to its module: only a platform writer changes it
@@ -294,6 +318,10 @@ impl ValidatorHook for ServiceUsers {
             }
             Ok(Vec::new())
         })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        vec![StoredRead::new(Trigger::AnyUpdate, USERS, "userType")]
     }
 }
 
@@ -349,6 +377,11 @@ impl DeleteGuard for NoDelete {
             };
             Err(WriteError::Forbidden(detail.to_owned()))
         })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // The refusal's detail tells a `SERVICE` user from another.
+        vec![StoredRead::new(Trigger::Delete, USERS, "userType")]
     }
 }
 

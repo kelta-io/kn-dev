@@ -331,6 +331,7 @@ Immutable: `name`.
 | `sortOrder` | `INTEGER` | `sort_order` |  | Order inside the category; null sorts last, then by name. |
 | `platformOnly` | `BOOLEAN` | `platform_only` | default `false` | True: no profile may hold it; only the platform-admin grant carries it. |
 | `dataActions` | `JSON` | `data_actions` | default `[]` | The record actions (read, create, edit, delete) holding the permission grants on every data collection. |
+| `copies` | `JSON` | `copies` | default `[]` | Qualified fields (`<collection>.<field>`) whose values this permission's route serves as stored copies. A profile with any of them HIDDEN loses the permission (kn-dev spec p2/24 → Copies). Refused on a permission a collection names in readPermission or writePermission. |
 
 ## `profile-system-permissions`
 

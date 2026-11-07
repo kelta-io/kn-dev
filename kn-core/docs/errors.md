@@ -120,3 +120,12 @@ The record block rules (spec p2/34) add the diagnostics `VIEW_FIELD_UNKNOWN`,
 A stored definition over the current limit, or a broken admission proof, answers `503`. A caller
 without `API_ACCESS` gets `403`, and an unauthenticated one `401`, before any view is looked at.
 
+## Field security (spec p2/24)
+
+- A write naming a restricted field: `403 FORBIDDEN`, one error per sorted `source.pointer`, detail
+  `Insufficient permissions for <action> on <collection>`, no value. `If-Match` from a caller who
+  cannot read `updatedAt` has `source.header: If-Match`.
+- `409 UNIQUE_VIOLATION` on a key with a restricted member names no field and no value, and has no
+  `source.pointer`.
+- `CASCADE_TOO_LARGE` leaves out `meta.counts` when the plan crosses a hidden reference.
+- `IN_USE` leaves out a dependant reached through a hidden field, and then its counted detail.

@@ -9,6 +9,8 @@ use kn_db::{Db, DbError, TenantId, TenantTx};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::field_access::copies_lost;
+
 /// The label of the grant reads.
 pub const GRANT_TX: &str = "platform-admin-grant";
 
@@ -37,6 +39,55 @@ type UserRow = (
     Option<String>,
 );
 
+/// The granted permissions that serve a stored copy of a field: `copies` of the catalog.
+const COPYING: &str = "SELECT name, copies FROM permission \
+     WHERE tenant_id = $1 AND name = ANY($2) AND jsonb_array_length(copies) > 0";
+
+/// Every active field by qualified name, and whether `$2` holds it `HIDDEN`.
+const QUALIFIED: &str = "SELECT c.name || '.' || f.name, EXISTS (SELECT 1 FROM profile_field_permission g \
+     WHERE g.tenant_id = f.tenant_id AND g.profile_id = $2 AND g.field_id = f.id AND g.visibility = 'HIDDEN') \
+     FROM field f JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+     WHERE f.tenant_id = $1 AND coalesce(f.active, true)";
+
+/// The permissions of `held` this profile loses through copies (spec p2/24 → Copies), read from
+/// the stored grants in the request's transaction: the first request after a grant commits is
+/// refused even with the relay stalled. [`copies_lost`] is the compile's predicate too.
+async fn lost_copies(
+    tx: &mut TenantTx<'_>,
+    profile: Uuid,
+    held: &BTreeMap<String, bool>,
+) -> Result<Vec<String>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let names: Vec<String> = held.keys().cloned().collect();
+    let copying: Vec<(String, serde_json::Value)> = sqlx::query_as(COPYING)
+        .bind(tenant)
+        .bind(&names)
+        .fetch_all(tx.conn())
+        .await?;
+    if copying.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(String, bool)> = sqlx::query_as(QUALIFIED)
+        .bind(tenant)
+        .bind(profile)
+        .fetch_all(tx.conn())
+        .await?;
+    let hidden = rows
+        .iter()
+        .filter(|(_, hidden)| *hidden)
+        .map(|(name, _)| name.clone())
+        .collect();
+    let known = rows.into_iter().map(|(name, _)| name).collect();
+    Ok(copying
+        .into_iter()
+        .filter(|(_, copies)| {
+            let copies: Vec<String> = serde_json::from_value(copies.clone()).unwrap_or_else(|_| vec![String::new()]);
+            copies_lost(&copies, &known, &hidden)
+        })
+        .map(|(name, _)| name)
+        .collect())
+}
+
 /// Reads `user` in `tx`'s tenant; `platform_admin` is the grant read by [`grant_held`]. `None`
 /// when the user is missing, whatever its status: the caller decides what a status means.
 pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Result<Option<Principal>, sqlx::Error> {
@@ -58,6 +109,9 @@ pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Re
             .await?;
         // C10: a profile row never confers the grant.
         system_permissions.extend(rows.into_iter().filter(|(name, _)| name != MANAGE_TENANTS));
+        for lost in lost_copies(tx, profile, &system_permissions).await? {
+            system_permissions.remove(&lost);
+        }
     }
     Ok(Some(Principal {
         tenant_id: tenant,

@@ -186,8 +186,9 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         .map_err(|problems| problems.join("; "))?;
     // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
     let quotas = Quotas::new(db.clone(), settings.clone());
-    let pipeline =
-        Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone()).with_quota(Arc::new(quotas.clone()));
+    let hooks = Arc::new(hooks);
+    authorization.bind_hooks(hooks.clone());
+    let pipeline = Pipeline::new(registry.clone(), hooks, emitter.clone()).with_quota(Arc::new(quotas.clone()));
     let provisioner = Provisioner::new(
         pipeline.clone(),
         Loader::new(registry.clone(), emitter),
@@ -225,7 +226,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let engine = Engine::new(pipeline.clone(), collections.clone()).with_metadata_source(authorization.clone());
     let realtime = realtime::service(
         RecordGate::new(auth.clone(), db.clone())
-            .with_authorization(authorization.clone())
+            .with_authorization(authorization.clone(), settings.clone())
             .with_security_preparation(preparation.clone()),
         engine.clone(),
         db.clone(),
@@ -290,7 +291,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         },
         RecordsState::new(
             RecordGate::new(auth.clone(), db.clone())
-                .with_authorization(authorization.clone())
+                .with_authorization(authorization.clone(), settings.clone())
                 .with_security_preparation(preparation.clone()),
             engine,
             db.clone(),

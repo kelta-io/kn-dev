@@ -1,0 +1,232 @@
+//! Source scans of spec p2/24 N8 and N11: who owns each writer, and every direct read of stored
+//! rows outside the read scope. A failure here is a review prompt: add a new consumer to the
+//! contract's §2 first, then to these lists.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            walk(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn is_test(relative: &str) -> bool {
+    let name = relative.rsplit('/').next().unwrap_or_default();
+    ["tests.rs", "it.rs", "testing.rs", "scans.rs"].contains(&name)
+        || name.ends_with("_it.rs")
+        || relative.contains("_it/")
+        || relative.contains("/it/")
+        || relative.contains("/tests/")
+}
+
+/// The production sources as `<crate>/src/<path>` and their text, without a unit test module.
+fn sources() -> Vec<(String, String)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize().unwrap();
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(&crates).unwrap() {
+        let src = entry.unwrap().path().join("src");
+        if src.is_dir() {
+            walk(&src, &mut found);
+        }
+    }
+    found
+        .into_iter()
+        .map(|path| {
+            let relative = path.strip_prefix(&crates).unwrap().display().to_string();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let text = text
+                .split("#[cfg(test)]\nmod tests {")
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+            (relative, text)
+        })
+        .filter(|(relative, _)| !is_test(relative))
+        .collect()
+}
+
+fn users_of(needles: &[&str]) -> BTreeSet<String> {
+    sources()
+        .into_iter()
+        .filter(|(_, text)| needles.iter().any(|needle| text.contains(needle)))
+        .map(|(relative, _)| relative)
+        .collect()
+}
+
+fn set(files: &[&str]) -> BTreeSet<String> {
+    files.iter().map(|file| (*file).to_owned()).collect()
+}
+
+#[test]
+fn platform_writers_are_used_only_by_their_owners() {
+    for (writer, owners) in [
+        (
+            concat!("PlatformWriter::", "DEFINITIONS"),
+            &[
+                "core-metadata/src/collections.rs",
+                "core-metadata/src/definitions.rs",
+                "core-metadata/src/guards/references.rs",
+            ][..],
+        ),
+        (
+            concat!("PlatformWriter::", "GRANT_CLEANUP"),
+            &["core-authz/src/profiles.rs"],
+        ),
+        (concat!("PlatformWriter::", "BOOTSTRAP"), &["core-authz/src/grant.rs"]),
+        (concat!("PlatformWriter::", "MIGRATE"), &["core-metadata/src/actor.rs"]),
+        (
+            concat!("PlatformWriter::", "PACKAGE_INSTALL"),
+            &["core-metadata/src/actor.rs"],
+        ),
+        (
+            concat!("PlatformWriter::", "CONVERTER"),
+            &["core-metadata/src/actor.rs"],
+        ),
+    ] {
+        assert_eq!(users_of(&[writer]), set(owners), "{writer}");
+    }
+}
+
+/// A writer is never read from a request: no `Deserialize` on the type or its purpose.
+#[test]
+fn a_platform_writer_has_no_deserialize() {
+    let (_, actor) = sources()
+        .into_iter()
+        .find(|(relative, _)| relative == "core-metadata/src/actor.rs")
+        .unwrap();
+    let code = actor.lines().filter(|line| !line.trim_start().starts_with("//"));
+    assert!(!code.into_iter().any(|line| line.contains("Deserialize")));
+}
+
+#[test]
+fn request_caller_is_used_only_by_the_access_stage() {
+    assert_eq!(
+        users_of(&[concat!("Request::", "caller(")]),
+        set(&[
+            "core-api/src/records.rs",
+            "core-authz/src/collections.rs",
+            "core-authz/src/personal.rs",
+            "core-settings/src/service.rs",
+        ])
+    );
+}
+
+#[test]
+fn closed_routes_and_cascades_have_one_owner_each() {
+    assert_eq!(
+        users_of(&[concat!("Admissions::", "closed_route(")]),
+        set(&["core-authz/src/personal.rs", "core-settings/src/service.rs"])
+    );
+    assert_eq!(
+        users_of(&[concat!(".with_", "cascade(")]),
+        set(&["core-query/src/cascade.rs"])
+    );
+}
+
+/// N11: every production file that reads stored rows with `store::`, each named by the contract's
+/// §2 as a scoped, closed or definition path.
+#[test]
+fn direct_store_reads_are_the_checked_list() {
+    let reads = [
+        concat!("store::", "find("),
+        concat!("store::", "find_by("),
+        concat!("store::", "list("),
+    ];
+    assert_eq!(
+        users_of(&reads),
+        set(&[
+            "core-api/src/formula_checks.rs",
+            "core-authz/src/api.rs",
+            "core-authz/src/collections.rs",
+            "core-authz/src/profiles.rs",
+            "core-metadata/src/collection_schema.rs",
+            "core-metadata/src/collections.rs",
+            "core-metadata/src/config.rs",
+            "core-metadata/src/define.rs",
+            "core-metadata/src/definitions.rs",
+            "core-metadata/src/fields.rs",
+            "core-metadata/src/guards.rs",
+            "core-metadata/src/guards/references.rs",
+            "core-metadata/src/history.rs",
+            "core-metadata/src/loader.rs",
+            "core-metadata/src/menus.rs",
+            "core-metadata/src/picklists.rs",
+            "core-metadata/src/pipeline.rs",
+            "core-query/src/engine.rs",
+            "core-settings/src/service.rs",
+            "core-tenancy/src/provision.rs",
+        ])
+    );
+}
+
+/// N11: every production file with raw SQL. None of them serves a field through `/api` outside
+/// the rows of §2; a new file is a new consumer to review.
+#[test]
+fn raw_sql_reads_are_the_checked_list() {
+    let raw = [
+        concat!("sqlx::", "query"),
+        concat!("query_", "as("),
+        concat!("query_", "scalar("),
+    ];
+    assert_eq!(
+        users_of(&raw),
+        set(&[
+            "core-authz/src/access.rs",
+            "core-authz/src/api.rs",
+            "core-authz/src/audit_log.rs",
+            "core-authz/src/caller.rs",
+            "core-authz/src/config_export.rs",
+            "core-authz/src/grant.rs",
+            "core-authz/src/identity_policy.rs",
+            "core-authz/src/identity_security.rs",
+            "core-authz/src/loader.rs",
+            "core-authz/src/pats.rs",
+            "core-authz/src/principal.rs",
+            "core-authz/src/profiles.rs",
+            "core-authz/src/records.rs",
+            "core-authz/src/runtime.rs",
+            "core-authz/src/users.rs",
+            "core-authz/src/views.rs",
+            "core-events/src/authz.rs",
+            "core-events/src/invitations.rs",
+            "core-identity-data/src/pats.rs",
+            "core-identity-data/src/security.rs",
+            "core-identity-data/src/signin.rs",
+            "core-identity-data/src/users.rs",
+            "core-metadata/src/checks.rs",
+            "core-metadata/src/config.rs",
+            "core-metadata/src/field_types.rs",
+            "core-metadata/src/fields.rs",
+            "core-metadata/src/history.rs",
+            "core-metadata/src/loader.rs",
+            "core-metadata/src/menus.rs",
+            "core-metadata/src/message_templates.rs",
+            "core-metadata/src/store.rs",
+            "core-metadata/src/unique_constraints.rs",
+            "core-query/src/engine.rs",
+            "core-settings/src/hooks.rs",
+            "core-settings/src/layers.rs",
+            "core-settings/src/quota.rs",
+            "core-settings/src/service.rs",
+            "core-settings/src/tiers.rs",
+            "core-storage/src/definition.rs",
+            "core-storage/src/engine.rs",
+            "core-tenancy/src/provision.rs",
+            "core-tenancy/src/registry.rs",
+            "kn-core/src/audit/capacity.rs",
+            "kn-core/src/audit/intake.rs",
+            "kn-core/src/audit/receipts.rs",
+            "kn-core/src/audit_writer.rs",
+            "kn-core/src/audit_writer/dead.rs",
+            "kn-core/src/edge.rs",
+            "kn-core/src/edge/internal.rs",
+            "kn-core/src/startup.rs",
+        ])
+    );
+}

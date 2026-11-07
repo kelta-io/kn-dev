@@ -171,6 +171,75 @@ pub struct Definition {
     pub fields: Vec<Record>,
 }
 
+/// What one caller's view of a definition leaves out (spec p2/24 D2).
+#[derive(Clone, Debug, Default)]
+pub struct DefinitionView {
+    /// Field names hidden from the caller.
+    pub hidden: std::collections::BTreeSet<String>,
+    /// Field names shown as `readOnly: true`.
+    pub read_only: std::collections::BTreeSet<String>,
+}
+
+/// `value` without `hidden` names under any `properties` or in any `required` list, and without
+/// the mapping of a picklist they control.
+fn without_names(value: &mut Value, hidden: &std::collections::BTreeSet<String>) {
+    match value {
+        Value::Object(map) => {
+            if let Some(Value::Object(properties)) = map.get_mut("properties") {
+                properties.retain(|name, _| !hidden.contains(name));
+            }
+            if let Some(Value::Array(required)) = map.get_mut("required") {
+                required.retain(|name| name.as_str().is_none_or(|name| !hidden.contains(name)));
+            }
+            if let Some(Value::Object(dependency)) = map.get_mut("x-kn-picklist").and_then(|p| p.get_mut("dependency"))
+                && dependency
+                    .get("field")
+                    .and_then(Value::as_str)
+                    .is_some_and(|controller| hidden.contains(controller))
+            {
+                dependency.remove("mapping");
+            }
+            map.values_mut().for_each(|value| without_names(value, hidden));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|value| without_names(value, hidden)),
+        _ => {}
+    }
+}
+
+/// The `collection-definitions` attributes as `view` shows them: hidden names leave `fields`,
+/// `schema` and its `required` list, a dependent picklist's mapping leaves with a hidden
+/// controller, and `schemaHash` is computed over that view (p2/10).
+pub fn project(attributes: &mut Value, view: &DefinitionView) {
+    if let Some(Value::Array(fields)) = attributes.get_mut("fields") {
+        let hidden = |field: &Value| {
+            field
+                .get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|name| view.hidden.contains(name))
+        };
+        fields.retain(|field| !hidden(field));
+        for field in fields.iter_mut() {
+            let name = field.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let controller = field.pointer("/picklist/dependency/field").and_then(Value::as_str);
+            if controller.is_some_and(|controller| view.hidden.contains(controller))
+                && let Some(Value::Object(dependency)) = field.pointer_mut("/picklist/dependency")
+            {
+                dependency.remove("mapping");
+            }
+            if view.read_only.contains(&name)
+                && let Value::Object(field) = field
+            {
+                field.insert("readOnly".to_owned(), json!(true));
+            }
+        }
+    }
+    if let Some(schema) = attributes.get_mut("schema") {
+        without_names(schema, &view.hidden);
+        let hash = schema::schema_hash(schema);
+        attributes["schemaHash"] = json!(hash);
+    }
+}
+
 impl Definition {
     /// The collection's name.
     pub fn name(&self) -> &str {

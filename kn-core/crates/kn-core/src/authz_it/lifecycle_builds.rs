@@ -23,7 +23,7 @@ fn dispatcher(h: &Harness, authorization: &Arc<TenantAuthorization>) -> ConfigDi
     let engine =
         core_query::Engine::new(h.pipeline.clone(), collections.clone()).with_metadata_source(authorization.clone());
     let realtime = crate::realtime::service(
-        core_authz::RecordGate::new(auth, h.db.clone()).with_authorization(authorization.clone()),
+        core_authz::RecordGate::new(auth, h.db.clone()).with_authorization(authorization.clone(), settings.clone()),
         engine,
         h.db.clone(),
         settings.clone(),
@@ -288,7 +288,7 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
             );
         }
         assert_eq!(
-            replica.permissions(&cached, Default::default()).unwrap()["objectPermissions"]["users"],
+            replica.permissions(&cached).unwrap()["objectPermissions"]["users"],
             json!({"canCreate": false, "canRead": false, "canEdit": false, "canDelete": false})
         );
         assert_eq!(
@@ -471,11 +471,7 @@ async fn real_pipeline_input_write_advances_head_and_rolls_back_atomically(
     let h = Harness::new(pool, connect).await;
     let scope = h.scope(&h.b).await;
     let profiles = h.registry.get("profiles").unwrap();
-    let request = Request {
-        actor: &PLATFORM,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&PLATFORM, None, None);
     let revision = |db: Db, scope: TenantScope| async move {
         let mut tx = db.begin_tenant_read(&scope).await.unwrap();
         let head: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")

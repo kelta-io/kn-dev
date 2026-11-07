@@ -155,6 +155,14 @@ fn field(
     Ok(field)
 }
 
+/// The parameters of an aggregate that name fields, beside `filter`: what
+/// [`crate::grammar::hidden_names`] scans.
+pub fn naming_parameters() -> Vec<&'static str> {
+    let mut names = vec!["groupBy"];
+    names.extend(Measure::ALL.iter().map(|measure| measure.parameter()));
+    names
+}
+
 /// Parses an aggregate request on `collection` read through `scope`. A repeated parameter keeps
 /// its last value (as the list's `sort` does).
 pub fn parse(

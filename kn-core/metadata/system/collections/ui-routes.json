@@ -3,6 +3,7 @@
   "displayName": "UI routes",
   "description": "The shell's routes (spec p1/11 → ui-routes): each row is a path under the workspace, the chrome around it and what it renders. Read-only in Phase 1: the core package seeds them; Phase 2's routes slice adds editing.",
   "table": "ui_route",
+  "fieldGrants": false,
   "readOnly": true,
   "displayField": "name",
   "writePermission": [

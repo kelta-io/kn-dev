@@ -429,12 +429,8 @@ async fn edition_change_drops_snapshot(pool: PgPoolOptions, connect: PgConnectOp
 
     let pipeline = pipeline(&f.db, &f.registry, &f.settings).await;
     let tenants = f.registry.get("tenants").unwrap();
-    let actor = Actor::Platform("provisioning");
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
+    let request = Request::testing(&actor, None, None);
     let edition = |code: &str| {
         let mut body = Record::new();
         body.insert("edition".into(), json!(code));
@@ -505,12 +501,8 @@ async fn maximum_length_tier_code_is_assignable(pool: PgPoolOptions, connect: Pg
     assert_eq!(status, StatusCode::BAD_REQUEST, "65-character codes remain invalid");
 
     let pipeline = pipeline(&f.db, &f.registry, &f.settings).await;
-    let actor = Actor::Platform("provisioning");
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
+    let request = Request::testing(&actor, None, None);
     let mut record = Record::new();
     record.insert("edition".into(), json!(code));
     let mut tx = f.db.begin_tenant(&f.a).await.unwrap();
@@ -1046,7 +1038,7 @@ async fn tenant_and_user_defaults_follow_settings(pool: PgPoolOptions, connect: 
     let fixture = Fixture::new(pool, connect).await;
     let f = &fixture;
     let hooks = crate::wiring::hooks(&f.registry, &f.settings, &crate::testing::grants_on(&f.db)).unwrap();
-    let actor = Actor::Platform("provisioning");
+    let actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 
     let edition = || async {
         let mut tx = f.db.begin_platform("test").await.unwrap();
@@ -1128,11 +1120,7 @@ async fn generic_setting_values_writes_are_checked(pool: PgPoolOptions, connect:
     let pipeline = pipeline(&f.db, &f.registry, &f.settings).await;
     let collection = f.registry.get(kn_settings::SETTING_VALUES).unwrap();
     let actor = f.user_of(&f.a);
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let create = |scope: &str, key: &str, value: Value| {
         let mut body = Record::new();
         body.insert("scope".into(), json!(scope));
@@ -1177,11 +1165,7 @@ async fn generic_setting_values_accept_null_where_the_schema_does(pool: PgPoolOp
     let pipeline = pipeline(&f.db, &f.registry, &f.settings).await;
     let collection = f.registry.get(kn_settings::SETTING_VALUES).unwrap();
     let actor = f.user_of(&f.a);
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let body = |key: &str, value: Option<Value>| {
         let mut body = Record::new();
         body.insert("scope".into(), json!("tenant"));

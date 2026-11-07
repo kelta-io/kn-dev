@@ -2,9 +2,10 @@
 
 use crate::{
     FieldError, Record, Tx, WriteError,
-    hooks::{HookContext, HooksBuilder, ValidatorHook},
+    hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook},
 };
 use core_catalogs::json_schema;
+use core_model::Collection;
 use futures::{FutureExt as _, future::BoxFuture};
 use serde_json::{Map, Value};
 use std::{collections::BTreeSet, sync::Arc};
@@ -370,6 +371,15 @@ impl ValidatorHook for Rules {
             ))
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // An update checks the merged row, and an error names what it found in a stored part.
+        StoredRead::each(
+            &Trigger::AnyUpdate,
+            COLLECTION,
+            &["key", "variables", "subject", "html", "text"],
+        )
     }
 }
 

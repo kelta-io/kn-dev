@@ -249,15 +249,13 @@ async fn names_resolve_to_relationships() {
     );
 }
 
-/// Access contract, item 4: a relationship outside the read scope's field set is unknown.
+/// Spec p2/24 §7 read step 3, superseding p2/03 item 4: a relationship outside the read scope's
+/// field set is refused, naming the parameter and no field.
 #[tokio::test]
-async fn relationship_outside_field_set_is_unknown() {
+async fn relationship_outside_field_set_is_forbidden() {
     let narrow = ReadScope::testing_all().testing_fields(&["name"]);
     let error = planned("region", &mut Fixture::open(), &narrow).await.unwrap_err();
-    assert_eq!(
-        error.detail,
-        "Unknown relationship 'region' on 'accounts' in include path 'region'"
-    );
+    assert_eq!(error.detail, "Insufficient permissions for read on accounts");
     // A to-many whose child field the caller may not see.
     let mut targets = Fixture::open();
     targets
@@ -266,7 +264,7 @@ async fn relationship_outside_field_set_is_unknown() {
     let all = ReadScope::testing_all();
     assert!(planned("contacts", &mut targets, &all).await.is_err());
     // Inside the field set, both resolve.
-    let wide = ReadScope::testing_all().testing_fields(&["name", "region"]);
+    let wide = ReadScope::testing_all().testing_fields(&["name", "region", "contacts"]);
     assert!(planned("region,contacts", &mut Fixture::open(), &wide).await.is_ok());
 }
 

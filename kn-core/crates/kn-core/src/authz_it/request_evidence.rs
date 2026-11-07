@@ -46,11 +46,7 @@ async fn create_user(h: &Harness, pipeline: &Pipeline, actor: &Actor, email: &st
     let result = pipeline
         .create(
             &mut Tx::Tenant(&mut tx),
-            &Request {
-                actor,
-                correlation_id: None,
-                client: None,
-            },
+            &Request::testing(actor, None, None),
             h.registry.get(USERS).unwrap(),
             record(json!({"email": email})),
         )
@@ -83,7 +79,7 @@ async fn request_evidence_rejects_forgery_mismatch_and_concurrent_cross_user_reu
         tenants,
         h.db.clone(),
     );
-    let gate = RecordGate::new(authenticator, h.db.clone()).with_authorization(authorization.clone());
+    let gate = RecordGate::new(authenticator, h.db.clone()).with_authorization(authorization.clone(), settings.clone());
     let member = h.user(&h.b, "evidence-member@example.test", "Standard User").await;
     let admin_evidence = evidence(&h, &gate, &h.b, h.b.admin).await;
     let member_evidence = evidence(&h, &gate, &h.b, member).await;
@@ -146,11 +142,7 @@ async fn request_evidence_rejects_forgery_mismatch_and_concurrent_cross_user_reu
     let result = api
         .create(
             &mut Tx::Tenant(&mut tx),
-            &Request {
-                actor: &actor,
-                correlation_id: None,
-                client: None,
-            },
+            &Request::testing(&actor, None, None),
             &read_only,
             record(json!({"email": "readonly@example.test"})),
         )

@@ -20,6 +20,7 @@ use core_metadata::config::{ConfigTypes, PlatformRows};
 use core_metadata::export::{self, Bounds, ExportError};
 use core_metadata::graph::NodeId;
 use core_metadata::store::{Record, Tx};
+use core_model::kernel::FIELDS;
 use core_settings::api::RequestHead;
 use core_settings::authz::VIEW_SETUP;
 use kn_db::{ExportPreparingRead, TenantTx};
@@ -374,6 +375,16 @@ async fn build(
     let unknown = |kind: &str| ApiError::invalid(format!("'{kind}' is not a config type"));
     if let Some(kind) = request.excludes.iter().find(|kind| types.get(kind).is_none()) {
         return Err(unknown(kind));
+    }
+    // Spec p2/24 D3: a definition removed from the caller's view is a denied item, and an export
+    // is whole or refused.
+    if let Some(authorization) = &state.authorization {
+        let view = authorization
+            .definition_view(&caller.principal, FIELDS)
+            .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
+        if !view.complete && !view.removed_rows.is_empty() {
+            return Err(incomplete(format!("The caller cannot read all of {FIELDS}")));
+        }
     }
     let inputs = access::load(tx, state.pipeline.registry(), &principal).await?;
     for root in request.roots.iter().flatten() {

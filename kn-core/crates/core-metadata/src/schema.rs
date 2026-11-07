@@ -379,7 +379,7 @@ pub struct Ref {
 }
 
 impl Ref {
-    fn parse(value: &Value) -> Option<Self> {
+    pub(crate) fn parse(value: &Value) -> Option<Self> {
         let map = value.as_object()?;
         Some(Self {
             target: map.get("type")?.as_str()?.to_owned(),
@@ -397,6 +397,47 @@ impl Ref {
                 .map(str::to_owned),
         })
     }
+}
+
+/// Every `x-kn-ref` that `schema` (a generated type schema) declares, by the root attribute that
+/// holds it, at any depth and through embedded schemas: what an item of the type may reference,
+/// without reading an item. An `x-kn-schema-from` schema comes from a row, so it is not here.
+pub(crate) fn declared_references(schema: &Value) -> Vec<(String, Ref)> {
+    /// `node`, in the document `base`, and what its `$ref`s lead to.
+    fn collect<'s>(node: &'s Value, base: &'s Value, seen: &mut BTreeSet<*const Value>, out: &mut Vec<Ref>) {
+        match node {
+            Value::Object(map) => {
+                out.extend(map.get("x-kn-ref").and_then(Ref::parse));
+                let target = map
+                    .get("$ref")
+                    .and_then(Value::as_str)
+                    .and_then(|id| match id.strip_prefix('#') {
+                        Some(pointer) => base.pointer(pointer).map(|node| (node, base)),
+                        None => protocol::schema_node(id).map(|(root, node)| (node, &root.document)),
+                    });
+                if let Some((target, document)) = target
+                    && seen.insert(target)
+                {
+                    collect(target, document, seen, out);
+                }
+                map.values().for_each(|value| collect(value, base, seen, out));
+            }
+            Value::Array(items) => items.iter().for_each(|value| collect(value, base, seen, out)),
+            _ => {}
+        }
+    }
+    let mut declared = Vec::new();
+    for (attribute, property) in schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        let mut references = Vec::new();
+        collect(property, schema, &mut BTreeSet::new(), &mut references);
+        declared.extend(references.into_iter().map(|reference| (attribute.clone(), reference)));
+    }
+    declared
 }
 
 /// `x-kn-schema-from`.

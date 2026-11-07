@@ -3,6 +3,7 @@
   "displayName": "UI menus",
   "description": "A menu and its whole tree (spec p2/22): shared rows drive the chrome's regions, and a row with an owner is that user's favorites. Members read menus only through the manifest, filtered for them; this collection is the authors' surface.",
   "table": "ui_menu",
+  "fieldGrants": false,
   "naturalKey": [
     "name"
   ],

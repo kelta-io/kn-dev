@@ -51,6 +51,7 @@ use crate::api::AuthzState;
 use crate::caller::Caller;
 use crate::error::{ApiError, created, document};
 use crate::records::{admits, forbidden_detail, needed};
+use crate::runtime::CallerDefinitions;
 
 /// The detail of a body that is not JSON (spec p1/08 R20).
 pub const NOT_JSON: &str = "Request body is missing or could not be parsed as JSON";
@@ -207,12 +208,33 @@ async fn define_once(state: AuthzState, head: RequestHead, slug: String, bytes: 
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
     };
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
+    let registry = state.pipeline.registry();
+    let (Some(collections_type), Some(fields_type)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
+        return Err(ApiError::internal(&"the collections or fields collection is missing"));
     };
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    // The access stage's entries for both collections, and P6: this write bumps the revision, so
+    // it compares under its exclusive lock, before the write.
+    let admissions = match &state.authorization {
+        Some(authorization) => {
+            let evidence = crate::records::verified_evidence(authorization, &caller.principal)
+                .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
+            let stamp = evidence.authorization_version();
+            // The export footprint precedes the metadata lock (p2/20).
+            tx.export_write_guard(kn_db::ExportGuardMode::RowExclusive).await?;
+            tx.security_metadata_exclusive(caller.tenant.id).await?;
+            if crate::runtime::write_fence(&mut tx, stamp).await.is_err() {
+                return Err(ApiError::busy(&"authorization revision changed"));
+            }
+            authorization
+                .admissions_of(&caller.principal, stamp, &[collections_type, fields_type])
+                .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?
+        }
+        None => core_metadata::Admissions::from_access_stage(None, None)
+            .with(COLLECTIONS, crate::field_access::FieldAccess::default().admission(true))
+            .with(FIELDS, crate::field_access::FieldAccess::default().admission(true)),
+    };
+    let request = Request::caller(&actor, &admissions, None, None);
     let defined = match define::define(&state.pipeline, &mut Tx::Tenant(&mut tx), &request, &body).await {
         Ok(defined) => defined,
         Err(error) => {
@@ -254,17 +276,60 @@ async fn define_once(state: AuthzState, head: RequestHead, slug: String, bytes: 
     };
     let links = LinkBuilder::new(&slug);
     let internal = |e: kn_jsonapi::DocumentError| ApiError::internal(&e);
-    let collection = resource(collections, &defined.collection, &links).map_err(internal)?;
+    // R11: the response is projected through the caller's `collections` and `fields` scopes.
+    let view = caller_view(&state, &caller, &name)?;
+    let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
+    let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());
+    let collection = row_resource(collections, &defined.collection, collection_scope, &links).map_err(internal)?;
     let included = defined
         .fields
         .iter()
-        .map(|f| resource(fields, f, &links))
+        .map(|f| row_resource(fields, f, field_scope, &links))
         .collect::<Result<Vec<_>, _>>()
         .map_err(internal)?;
     let field_ids: Vec<String> = included.iter().map(id_of).collect();
     let data = definition_resource(schema, &id_of(&collection), &field_ids, &links)?;
     let document_ = Document::resource(data).include(std::iter::once(collection).chain(included));
     Ok(created(document_.to_value()))
+}
+
+/// A definition row as `readable` allows: `None` for every served field, the governance tier's.
+fn row_resource(
+    collection: &Collection,
+    record: &core_metadata::store::Record,
+    readable: Option<&BTreeSet<String>>,
+    links: &LinkBuilder,
+) -> Result<Value, kn_jsonapi::DocumentError> {
+    match readable {
+        Some(readable) => core_metadata::resource::resource_with(
+            collection,
+            links,
+            |name| readable.contains(name),
+            |name| record.get(name).cloned(),
+        ),
+        None => resource(collection, record, links),
+    }
+}
+
+/// `caller`'s view of `name`'s definition (spec p2/24 D2): `None` when no bundle applies, which
+/// is framework wiring and shows the complete definition.
+fn caller_view(state: &AuthzState, caller: &Caller, name: &str) -> Result<Option<CallerDefinitions>, ApiError> {
+    let Some(authorization) = &state.authorization else {
+        return Ok(None);
+    };
+    let view = authorization
+        .definition_view(&caller.principal, name)
+        .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
+    Ok((!view.complete).then_some(view))
+}
+
+/// Whether `row` of `fields` is one D3 removes from this view.
+fn removed(view: Option<&CallerDefinitions>, row: &core_metadata::store::Record) -> bool {
+    let id = row
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| uuid::Uuid::try_parse(id).ok());
+    view.zip(id).is_some_and(|(view, id)| view.removed_rows.contains(&id))
 }
 
 /// `GET /{slug}/api/collection-definitions/{name}`.
@@ -351,8 +416,15 @@ async fn definition_once(
     }
     let links = LinkBuilder::new(&slug);
     let internal = |e: kn_jsonapi::DocumentError| ApiError::internal(&e);
+    let view = caller_view(&state, &caller, &name)?;
+    let mut schema = schema;
+    if let Some(view) = &view {
+        core_metadata::collection_schema::project(&mut schema, &view.view);
+    }
+    let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
+    let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());
     let collection = collection
-        .map(|c| resource(collections, &c, &links))
+        .map(|c| row_resource(collections, &c, collection_scope, &links))
         .transpose()
         .map_err(internal)?;
     let schema_fields: Vec<&str> = schema
@@ -366,7 +438,8 @@ async fn definition_once(
     let field_resources = schema_fields
         .iter()
         .filter_map(|n| rows.iter().find(|r| r.get("name").and_then(Value::as_str) == Some(*n)))
-        .map(|r| resource(fields, r, &links))
+        .filter(|r| !removed(view.as_ref(), r))
+        .map(|r| row_resource(fields, r, field_scope, &links))
         .collect::<Result<Vec<_>, _>>()
         .map_err(internal)?;
     let field_ids: Vec<String> = field_resources.iter().map(id_of).collect();
@@ -603,15 +676,24 @@ async fn definitions_once(
     let mut data = Vec::new();
     let mut included = Vec::new();
     for definition in all.into_iter().skip(skip).take(take) {
-        let collection = resource(collections, &definition.collection, &links).map_err(internal)?;
+        let view = caller_view(&state, &caller, definition.name())?;
+        let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
+        let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());
+        let collection =
+            row_resource(collections, &definition.collection, collection_scope, &links).map_err(internal)?;
         let field_resources = definition
             .fields
             .iter()
-            .map(|r| resource(fields, r, &links))
+            .filter(|r| !removed(view.as_ref(), r))
+            .map(|r| row_resource(fields, r, field_scope, &links))
             .collect::<Result<Vec<_>, _>>()
             .map_err(internal)?;
         let field_ids: Vec<String> = field_resources.iter().map(id_of).collect();
-        let resource_ = definition_resource(definition.attributes, &id_of(&collection), &field_ids, &links)?;
+        let mut attributes = definition.attributes;
+        if let Some(view) = &view {
+            core_metadata::collection_schema::project(&mut attributes, &view.view);
+        }
+        let resource_ = definition_resource(attributes, &id_of(&collection), &field_ids, &links)?;
         data.push(match &wanted {
             Some(names) => sparse(resource_, names),
             None => resource_,

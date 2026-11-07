@@ -169,6 +169,9 @@ mod tests {
                     ProfileInput {
                         permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
                         objects: BTreeMap::new(),
+                        field_grants: BTreeMap::new(),
+                        hidden_fields: BTreeSet::new(),
+                        read_only_fields: BTreeSet::new(),
                     },
                 )]),
                 catalog: ["API_ACCESS", "SYNTHETIC_ROUTE"]
@@ -177,6 +180,7 @@ mod tests {
                         name: name.into(),
                         platform_only: false,
                         data_actions: BTreeSet::new(),
+                        copies: Vec::new(),
                     })
                     .collect(),
                 collections: vec![CollectionInput {
@@ -190,6 +194,7 @@ mod tests {
                     },
                 }],
                 fields: BTreeMap::new(),
+                field_rows: Vec::new(),
             },
             profile,
         )

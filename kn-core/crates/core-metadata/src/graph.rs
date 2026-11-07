@@ -181,6 +181,15 @@ impl Graph {
         &self.edges
     }
 
+    /// The graph without the edges `drop` answers for: a reference hidden from the reader.
+    #[must_use]
+    pub fn without_edges(&self, drop: &dyn Fn(&Edge) -> bool) -> Self {
+        Self {
+            nodes: self.nodes.clone(),
+            edges: self.edges.iter().filter(|edge| !drop(edge)).cloned().collect(),
+        }
+    }
+
     /// The graph restricted to `keep`'s nodes and the edges whose source it keeps (an edge to a
     /// dropped node is dropped too: the reader does not see that node).
     #[must_use]

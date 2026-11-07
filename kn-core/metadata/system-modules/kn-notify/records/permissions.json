@@ -17,7 +17,8 @@
       "category": "Email",
       "sortOrder": 20,
       "platformOnly": false,
-      "dataActions": []
+      "dataActions": [],
+      "copies": ["users.email", "users.firstName"]
     }
   ]
 }

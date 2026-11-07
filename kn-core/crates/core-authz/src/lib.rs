@@ -36,6 +36,7 @@ pub mod compiler;
 pub mod config_api;
 pub mod config_export;
 pub mod error;
+pub mod field_access;
 pub mod grant;
 pub mod internal;
 pub mod loader;

@@ -11,8 +11,8 @@ use kn_db::{Db, TenantScope};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::access::{Action, CatalogEntry, CollectionAccess, Crud};
-use crate::compiler::{CollectionInput, Input, ProfileInput, Refused};
+use crate::access::{Action, CatalogEntry, CollectionAccess, Crud, Visibility};
+use crate::compiler::{CollectionInput, FieldRow, Input, ProfileInput, Refused};
 use crate::snapshot::Generation;
 
 /// Complete compiler inputs plus the user registry metadata read in that identical snapshot.
@@ -36,15 +36,19 @@ fn refused(error: impl std::fmt::Display) -> Refused {
 const REVISION: &str = "SELECT revision FROM authz_revision WHERE tenant_id = $1";
 const PROFILES: &str = "SELECT id FROM profile WHERE tenant_id = $1 ORDER BY id";
 const SYSTEM: &str = "SELECT profile_id, permission_name FROM profile_system_permission WHERE tenant_id = $1 ORDER BY profile_id, permission_name";
-const CATALOG: &str = "SELECT name, platform_only, data_actions FROM permission WHERE tenant_id = $1 ORDER BY name";
+const CATALOG: &str = "SELECT name, platform_only, data_actions, coalesce(copies, '[]'::jsonb) FROM permission WHERE tenant_id = $1 ORDER BY name";
 const COLLECTIONS: &str = "SELECT id, name, coalesce(system_collection, false) FROM collection WHERE tenant_id = $1 AND coalesce(active, true) ORDER BY id";
 const OBJECTS: &str = "SELECT g.profile_id, g.collection_id, g.can_create, g.can_read, g.can_edit, g.can_delete \
     FROM profile_object_permission g JOIN collection c ON c.tenant_id = g.tenant_id AND c.id = g.collection_id \
     WHERE g.tenant_id = $1 AND coalesce(c.active, true) ORDER BY g.profile_id, g.collection_id";
+const FIELD_GRANTS: &str = "SELECT g.profile_id, g.field_id, g.visibility \
+    FROM profile_field_permission g JOIN field f ON f.tenant_id = g.tenant_id AND f.id = g.field_id \
+    WHERE g.tenant_id = $1 AND coalesce(f.active, true) ORDER BY g.profile_id, g.field_id";
 const FIELDS: &str = "SELECT f.id, f.collection_id, f.name, jsonb_build_object(\
     'name', f.name, 'collectionId', f.collection_id, 'type', f.type, 'active', coalesce(f.active, true), \
     'column', f.column_name, 'required', coalesce(f.required, false), 'immutable', coalesce(f.immutable, false), \
     'systemMaintained', coalesce(f.system_maintained, false), 'referenceTarget', f.reference_target, \
+    'picklist', f.picklist, \
     'referenceCollectionId', f.reference_collection_id, 'relationshipName', f.relationship_name, 'inverseName', f.inverse_name) \
     FROM field f WHERE f.tenant_id = $1 ORDER BY f.id";
 
@@ -108,13 +112,13 @@ where
         .into_iter()
         .map(|id| (id, ProfileInput::default()))
         .collect();
-    let catalog_rows: Vec<(String, bool, Value)> = sqlx::query_as(CATALOG)
+    let catalog_rows: Vec<(String, bool, Value, Value)> = sqlx::query_as(CATALOG)
         .bind(id)
         .fetch_all(tx.conn())
         .await
         .map_err(refused)?;
     let mut catalog = Vec::new();
-    for (name, platform_only, actions) in catalog_rows {
+    for (name, platform_only, actions, copies) in catalog_rows {
         let actions = actions
             .as_array()
             .ok_or_else(|| refused("catalog dataActions is not an array"))?;
@@ -127,10 +131,12 @@ where
                     .ok_or_else(|| refused("catalog contains an unknown data action"))
             })
             .collect::<Result<_, _>>()?;
+        let copies = serde_json::from_value(copies).map_err(refused)?;
         catalog.push(CatalogEntry {
             name,
             platform_only,
             data_actions,
+            copies,
         });
     }
     let system: Vec<(Uuid, String)> = sqlx::query_as(SYSTEM)
@@ -164,6 +170,20 @@ where
                     delete,
                 },
             );
+    }
+    let field_grants: Vec<(Uuid, Uuid, String)> = sqlx::query_as(FIELD_GRANTS)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    for (profile, field, visibility) in field_grants {
+        // An unknown stored visibility is the tightest: it never reads as VISIBLE.
+        let visibility = Visibility::parse(&visibility).unwrap_or(Visibility::Hidden);
+        profiles
+            .get_mut(&profile)
+            .ok_or_else(|| refused("unknown field-grant profile"))?
+            .field_grants
+            .insert(field, visibility);
     }
     let user_collections = definition::load_all(&mut tx).await.map_err(refused)?;
     let data: BTreeMap<Uuid, &UserCollection> = user_collections.iter().map(|c| (c.id, c)).collect();
@@ -202,7 +222,14 @@ where
         .await
         .map_err(refused)?;
     let mut fields = BTreeMap::new();
+    let mut rows = Vec::with_capacity(field_rows.len());
     for (id, collection, name, metadata) in field_rows {
+        rows.push(FieldRow {
+            id,
+            collection,
+            active: metadata.pointer("/active").and_then(Value::as_bool).unwrap_or(true),
+            name: name.clone(),
+        });
         let descriptor = served
             .get(&collection)
             .and_then(|c| c.fields.iter().find(|f| f.name() == name))
@@ -222,6 +249,7 @@ where
             catalog,
             collections,
             fields,
+            field_rows: rows,
         },
         user_collections,
     })

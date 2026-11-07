@@ -15,11 +15,12 @@
 
 use std::sync::Arc;
 
-use core_metadata::hooks::{DeleteGuard, HookContext, HooksBuilder, ValidatorHook};
+use core_metadata::hooks::{DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use core_metadata::natural_key::{NaturalKeyUnique, UNIQUE_NATURAL_KEY};
 use core_metadata::store::{Record, Tx};
-use core_metadata::{Actor, FieldError, Request, WriteError};
-use core_model::kernel::{COLLECTIONS, FIELDS, PROFILES};
+use core_metadata::{Actor, FieldError, PlatformWriter, Request, WriteError};
+use core_model::Collection;
+use core_model::kernel::{COLLECTIONS, FIELDS, PROFILES, USERS};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_outbox::PendingReceipt;
@@ -33,6 +34,9 @@ pub const OBJECT_GRANTS: &str = "profile-object-permissions";
 /// The field grants.
 pub const FIELD_GRANTS: &str = "profile-field-permissions";
 
+/// The hook refusing a field grant on a collection that takes none.
+pub const FIELD_GRANTS_OPEN: &str = "field-grants-open";
+
 /// The hook name of the built-in guard.
 pub const BUILT_IN: &str = "built-in-profiles";
 /// The hook name of the system grant validator.
@@ -42,7 +46,7 @@ pub const GRANTS_FOLLOW: &str = "grants-follow-their-target";
 
 /// The writer of the grants a profile's, collection's or field's delete removes: a platform
 /// writer, as for a deleted collection's fields (spec p1/07 C16).
-pub const GRANT_CLEANUP: Actor = Actor::Platform("profile-grants");
+pub const GRANT_CLEANUP: Actor = Actor::Platform(PlatformWriter::GRANT_CLEANUP);
 
 /// The detail of the built-in guard's refusal of a change.
 pub fn built_in_detail(name: &str) -> String {
@@ -83,6 +87,7 @@ pub fn bind(builder: HooksBuilder) -> HooksBuilder {
         .validator(SYSTEM_GRANTS, UNIQUE_NATURAL_KEY, unique.clone())
         .validator(OBJECT_GRANTS, UNIQUE_NATURAL_KEY, unique.clone())
         .validator(FIELD_GRANTS, UNIQUE_NATURAL_KEY, unique)
+        .validator(FIELD_GRANTS, FIELD_GRANTS_OPEN, Arc::new(FieldGrantsOpen))
         .delete_guard(COLLECTIONS, GRANTS_FOLLOW, follow.clone())
         .delete_guard(FIELDS, GRANTS_FOLLOW, follow)
 }
@@ -193,6 +198,27 @@ impl ValidatorHook for BuiltInProfiles {
         }
         .boxed()
     }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        if collection.name() == PROFILES {
+            // A built-in row refuses a change, and the refusal echoes its stored name.
+            return ["name", "description"]
+                .iter()
+                .flat_map(|field| {
+                    StoredRead::each(
+                        &Trigger::Field((*field).to_owned()),
+                        PROFILES,
+                        &["isSystem", "name", field],
+                    )
+                })
+                .collect();
+        }
+        // A system grant: its profile decides, the stored row's on update.
+        let mut reads = StoredRead::each(&Trigger::Field("profileId".into()), PROFILES, &["isSystem", "name"]);
+        reads.extend(StoredRead::each(&Trigger::AnyUpdate, PROFILES, &["isSystem", "name"]));
+        reads.push(StoredRead::new(Trigger::AnyUpdate, collection.name(), "profileId"));
+        reads
+    }
 }
 
 /// Whether users of the transaction's tenant hold profile `$2`.
@@ -233,10 +259,70 @@ impl DeleteGuard for BuiltInProfiles {
         }
         .boxed()
     }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        let mut reads = StoredRead::each(&Trigger::Delete, PROFILES, &["isSystem", "name"]);
+        reads.push(if collection.name() == PROFILES {
+            // R7: `HELD_BY_USERS`.
+            StoredRead::new(Trigger::Delete, USERS, "profileId")
+        } else {
+            StoredRead::new(Trigger::Delete, collection.name(), "profileId")
+        });
+        reads
+    }
 }
 
 /// Whether the tenant's catalog has `$2`, and whether it is `platformOnly`.
 const CATALOG_ENTRY: &str = "SELECT platform_only FROM permission WHERE tenant_id = $1 AND name = $2";
+
+/// The collection of field `$2`, in the transaction's tenant.
+const FIELD_COLLECTION: &str = "SELECT c.name FROM field f \
+     JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+     WHERE f.tenant_id = $1 AND f.id = $2";
+
+/// `fieldGrantsClosed` (spec p2/24 R13): a field grant has an evaluator only where a collection is
+/// read through a read scope, so a collection with `fieldGrants: false` takes none. A restriction
+/// with no evaluator closes the capability, and closes it at grant time.
+#[derive(Debug, Default)]
+pub struct FieldGrantsOpen;
+
+impl ValidatorHook for FieldGrantsOpen {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let Some(field) = text(after, "fieldId").and_then(|id| Uuid::try_parse(id).ok()) else {
+                return Ok(Vec::new());
+            };
+            let tenant = tenant_of(tx)?;
+            let query = sqlx::query_scalar::<_, String>(FIELD_COLLECTION)
+                .bind(tenant)
+                .bind(field);
+            let name = on_conn!(tx, |conn| query.fetch_optional(conn).await).map_err(WriteError::Database)?;
+            let closed = name
+                .as_deref()
+                .and_then(|name| context.registry.get(name))
+                .filter(|collection| !collection.spec.field_grants);
+            Ok(closed
+                .map(|collection| {
+                    let message = format!("Collection '{}' takes no field grants", collection.name());
+                    FieldError::new("fieldId", "fieldGrantsClosed", message)
+                })
+                .into_iter()
+                .collect())
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // A definition's flag, not a stored field value of a record.
+        Vec::new()
+    }
+}
 
 /// The system grant validator (C14).
 #[derive(Debug, Default)]
@@ -269,6 +355,15 @@ impl ValidatorHook for Grantable {
             Ok(vec![FieldError::new("permissionName", VALIDATION_FAILED, message)])
         }
         .boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        // `after` holds the stored name on an update that does not send it, and the answer echoes it.
+        let catalog = ["name", "platformOnly"];
+        let mut reads = StoredRead::each(&Trigger::Field("permissionName".into()), "permissions", &catalog);
+        reads.extend(StoredRead::each(&Trigger::AnyUpdate, "permissions", &catalog));
+        reads.push(StoredRead::new(Trigger::AnyUpdate, collection.name(), "permissionName"));
+        reads
     }
 }
 
@@ -316,11 +411,7 @@ impl DeleteGuard for GrantsFollow {
             let tenant = tenant_of(tx)?;
             let query = sqlx::query_as::<_, (String, Uuid)>(sql).bind(tenant).bind(id);
             let grants = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
-            let request = Request {
-                actor: &GRANT_CLEANUP,
-                correlation_id: context.correlation_id,
-                client: None,
-            };
+            let request = Request::platform(PlatformWriter::GRANT_CLEANUP, context.correlation_id, None);
             let mut pending = Vec::new();
             for (collection, grant) in grants {
                 let collection = context
@@ -337,5 +428,10 @@ impl DeleteGuard for GrantsFollow {
             Ok(pending)
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `check` always passes, and `prepare` deletes without answering the caller.
+        Vec::new()
     }
 }

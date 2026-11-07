@@ -45,7 +45,7 @@ use crate::testing::migrated;
 mod golden;
 mod include;
 
-const PROVISIONING: Actor = Actor::Platform("provisioning");
+const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";
 const JSON_API: &str = "application/vnd.api+json";
 
@@ -160,6 +160,15 @@ struct TestGate {
 impl Gate for TestGate {
     type Identity = TenantScope;
     type Caller = (TenantId, Uuid);
+
+    fn admissions(
+        &self,
+        _caller: &Self::Caller,
+        _collection: &Collection,
+        _operation: Operation,
+    ) -> Result<core_metadata::Admissions, ApiError> {
+        Ok(core_metadata::Admissions::testing_open())
+    }
 
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<TenantScope, ApiError>> {
         Box::pin(async move {
@@ -435,11 +444,7 @@ impl Harness {
     /// `_define` of collection `name` with `fields`, committed; `echo` as in [`Self::commit`].
     async fn define(&self, name: &str, display_field: Option<&str>, fields: Value, echo: bool) -> Uuid {
         let actor = self.actor();
-        let request = Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         let mut attributes = json!({"name": name, "displayName": name, "fields": fields});
         if let Some(field) = display_field {
             attributes["displayField"] = json!(field);
@@ -457,11 +462,7 @@ impl Harness {
     /// A system record of `kind` written through the pipeline, committed without the echo.
     async fn system_write(&self, kind: &str, id: Option<Uuid>, body: Value) {
         let actor = self.actor();
-        let request = Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         let collection = self.pipeline.registry().get(kind).unwrap();
         let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
         let written = match id {
@@ -483,11 +484,7 @@ impl Harness {
     /// [`Self::commit`].
     async fn system_update(&self, kind: &str, id: Uuid, body: Value, echo: bool) {
         let actor = self.actor();
-        let request = Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         let collection = self.pipeline.registry().get(kind).unwrap();
         let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
         let written = self
@@ -1103,11 +1100,7 @@ async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgCo
     let h = Harness::new(pool, connect).await;
     h.define("gadgets", Some("name"), gadget_fields(), true).await;
     let actor = h.actor();
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let mut first = h.db.begin_tenant(&h.scope).await.unwrap();
     let gadgets = h
         .engine
@@ -1127,11 +1120,7 @@ async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgCo
             tenant_id: scope.id(),
             user_id: Uuid::now_v7(),
         };
-        let request = Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         let mut tx = db.begin_tenant(&scope).await.unwrap();
         let result = engine
             .create(&mut tx, &request, &collection, record(json!({"name": "twin"})))
@@ -1535,7 +1524,11 @@ async fn history_routes_read_diff_and_revert(pool: PgPoolOptions, connect: PgCon
         .call(Method::POST, &format!("{path}/_revert"), Some(revert_to(1)))
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    assert_eq!(h.steps(), ["caller", "access collections edit"]);
+    // Spec p2/24 R11: the response is a read, so the access stage answers for it too.
+    assert_eq!(
+        h.steps(),
+        ["caller", "access collections edit", "access collections read"]
+    );
     // Spec p2/40 → `_revert`: a `metadata-reverts` resource, the record included with its ETag.
     assert_eq!(body["data"]["type"], "metadata-reverts");
     assert_eq!(*related(&body["data"], "record"), json!(defined.to_string()));
@@ -1690,11 +1683,7 @@ async fn migrate_reports_a_colliding_collection(pool: PgPoolOptions, connect: Pg
 /// `_define` of `name` with `fields` and `uniqueConstraints` `keys`, committed with the echo.
 async fn define_keyed(h: &Harness, name: &str, fields: Value, keys: Value) {
     let actor = h.actor();
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let body = json!({"data": {"type": define::RESOURCE_TYPE, "attributes": {
         "name": name, "displayName": name, "fields": fields, "uniqueConstraints": keys
     }}});

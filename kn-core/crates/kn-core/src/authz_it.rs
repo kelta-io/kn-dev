@@ -36,7 +36,7 @@ use crate::tenancy::CoreSegments;
 use crate::testing::INTERNAL_TOKEN as TOKEN;
 use crate::testing::{NatsHost, Running, migrated, nats, private_nats};
 
-const PLATFORM: Actor = Actor::Platform("test");
+const PLATFORM: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 
 /// One provisioned tenant.
 #[derive(Clone, Debug)]
@@ -275,11 +275,7 @@ impl Harness {
                 .await
                 .unwrap();
         }
-        let request = Request {
-            actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(actor, None, None);
         let users = self.registry.get(USERS).unwrap();
         let written = match id {
             None => {
@@ -1861,7 +1857,8 @@ async fn define_needs_the_collections_write_permission(pool: PgPoolOptions, conn
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let profile = resource_id(&body);
-    for permission in ["API_ACCESS", "MODIFY_ALL_DATA"] {
+    // Spec p2/24 §7: a caller without READ pays the stored-value closure, and can add READ.
+    for permission in ["API_ACCESS", "MODIFY_ALL_DATA", "VIEW_ALL_DATA", "VIEW_SETUP"] {
         let (status, body) = h
             .post(
                 &h.b,
@@ -2163,11 +2160,7 @@ async fn every_write_path_checks_the_permission(pool: PgPoolOptions, connect: Pg
     let collections = h.registry.get(core_model::kernel::COLLECTIONS).unwrap();
     for (actor, refused) in [(&as_member, true), (&PLATFORM, false)] {
         let mut tx = h.db.begin_tenant(&scope).await.unwrap();
-        let request = Request {
-            actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(actor, None, None);
         let written = h
             .pipeline
             .create(
@@ -2531,7 +2524,14 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     assert_eq!(objects["profiles"], read);
     assert_eq!(
         body["data"]["attributes"]["fieldPermissions"],
-        json!({"accounts": {"secret": "HIDDEN"}})
+        json!({
+            "accounts": {"secret": "HIDDEN"},
+            // Closure-derived (spec p2/24 §1): the checks read `global-picklists`, `ui-views` and
+            // `ui-menus`, which need VIEW_SETUP.
+            "fields": {"picklist": "READ_ONLY"},
+            "permissions": {"name": "READ_ONLY"},
+            "ui-routes": {"name": "READ_ONLY", "target": "READ_ONLY"},
+        })
     );
 
     // The admin: every action on a data collection, read only on the catalog, no field grant.
@@ -2777,6 +2777,9 @@ mod revisions;
 mod tenant_documents;
 
 mod request_evidence;
+
+mod field_security;
+
 mod runtime_faults;
 
 mod config_export;

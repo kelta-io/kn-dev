@@ -11,9 +11,12 @@
 
 use std::sync::Arc;
 
-use core_metadata::hooks::{DefaultsHook, HookContext, HooksBuilder, NormalizeHook, ValidatorHook};
+use core_metadata::hooks::{
+    DefaultsHook, HookContext, HooksBuilder, NormalizeHook, StoredRead, Trigger, ValidatorHook,
+};
 use core_metadata::store::{Record, Tx};
 use core_metadata::{FieldError, WriteError};
+use core_model::Collection;
 use futures::future::BoxFuture;
 use kn_db::TenantId;
 use kn_settings::{DEFAULT_TIER_KEY, SETTING_VALUES, Scope, Settings, TENANTS, View};
@@ -113,6 +116,11 @@ impl NormalizeHook for EditionCode {
         body.insert("edition".into(), Value::String(code));
         Ok(())
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Reads the sent value and the tier catalog, a platform resource.
+        Vec::new()
+    }
 }
 
 struct EditionDefault(Arc<Settings>);
@@ -132,6 +140,11 @@ impl DefaultsHook for EditionDefault {
             }
             Ok(())
         })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Reads a platform setting, no field of a collection.
+        Vec::new()
     }
 }
 
@@ -158,6 +171,12 @@ impl ValidatorHook for EditionValidator {
                 format!("{edition} names no tier"),
             )])
         })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `after` holds the stored edition on an update that does not send it, and the answer
+        // echoes it.
+        vec![StoredRead::new(Trigger::AnyUpdate, TENANTS, "edition")]
     }
 }
 
@@ -187,6 +206,13 @@ impl DefaultsHook for UserDefaults {
             }
             Ok(())
         })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // A create that names no locale or time zone takes the tenant's effective default through
+        // the settings view, not a record's field: the value is a default every user of the
+        // tenant is given, and it does not vary with a stored field of a row the caller names.
+        Vec::new()
     }
 }
 
@@ -253,5 +279,14 @@ impl ValidatorHook for ValueValidator {
                 Err(failure) => field_errors(&failure),
             })
         })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // An update checks the merged row; a check can read inherited and sibling values.
+        let mut reads = StoredRead::each(&Trigger::AnyUpdate, SETTING_VALUES, &["key", "scope", "value"]);
+        reads.push(StoredRead::new(Trigger::Field("value".into()), SETTING_VALUES, "value"));
+        reads.push(StoredRead::new(Trigger::Field("value".into()), TENANTS, "edition"));
+        reads.push(StoredRead::new(Trigger::AnyUpdate, TENANTS, "edition"));
+        reads
     }
 }

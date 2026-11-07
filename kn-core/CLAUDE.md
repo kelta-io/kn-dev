@@ -313,8 +313,9 @@ Deep dive: [`.claude/docs/tenancy.md`](.claude/docs/tenancy.md). Spec p1/06.
   read-only stage.
 - **Who calls:** only from the verified assertion (`Authenticator::signed_in`); never from a
   header. The platform-admin flag is re-read from `platform_admin` per request.
-- **A trusted write** (`Actor::PlatformAdmin`, `Actor::Platform`) skips the read-only and
-  system-maintained stages; every other stage runs. Build `Actor::User` and
+- **A trusted write** (`Actor::PlatformAdmin`, `Actor::Platform`) skips the read-only stage;
+  every other stage runs. Only a `PlatformWriter` that holds a field may supply a
+  system-maintained value (spec p2/24 Q3). Build `Actor::User` and
   `Actor::PlatformAdmin` only from a verified assertion.
 
 ## Personal access tokens
@@ -641,3 +642,16 @@ persisted edition and effective tier resolution, plus rejection of a65-character
 The vendored kn-edge settings catalog includes the P2/14 bounded tenant-policy catch-up
 retry delay from Protocol75/Edge29. Core must seed it so operators can change it through
 the ordinary platform settings API; Edge fallback alone does not establish configurability.
+
+## Field security (spec p2/24)
+
+`docs/authorization.md` → Field security is the map. When adding code:
+
+- A new hook declares `reads()`; an empty answer is a reviewed statement, and the snapshot
+  `every_bound_hook_declares_its_reads` shows it.
+- An API write enters the pipeline through `Request::caller` with the access stage's `Admissions`;
+  a new owner joins `core-authz/src/field_access/scans.rs`. So does a new direct `store::` read or
+  raw SQL file: add the consumer to the contract's §2 first.
+- A new platform write takes a `PlatformWriter` constant, never a label.
+- A collection whose rows a route serves without a read scope sets `fieldGrants: false`.
+- Test sites use `Request::testing` and `Admissions::testing_open` (feature `testing`).

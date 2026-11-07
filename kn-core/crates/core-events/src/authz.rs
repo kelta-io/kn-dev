@@ -24,6 +24,7 @@ pub fn compiler_input(collection: &str) -> bool {
         "profiles"
             | "profile-system-permissions"
             | "profile-object-permissions"
+            | "profile-field-permissions"
             | "permissions"
             | "collections"
             | "fields"

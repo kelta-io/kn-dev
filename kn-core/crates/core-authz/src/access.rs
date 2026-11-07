@@ -120,6 +120,8 @@ pub struct CatalogEntry {
     pub platform_only: bool,
     /// What holding it grants on every data collection.
     pub data_actions: BTreeSet<Action>,
+    /// Qualified fields its route serves as stored copies (spec p2/24 → Copies).
+    pub copies: Vec<String>,
 }
 
 /// One served collection as the model reads it.
@@ -157,6 +159,16 @@ impl Visibility {
             "HIDDEN" => Some(Visibility::Hidden),
             _ => None,
         }
+    }
+
+    /// Whether this restricts more than `other`.
+    pub fn tighter_than(self, other: Visibility) -> bool {
+        let rank = |visibility| match visibility {
+            Visibility::Visible => 0,
+            Visibility::ReadOnly => 1,
+            Visibility::Hidden => 2,
+        };
+        rank(self) > rank(other)
     }
 
     /// The stored and reported value.
@@ -307,6 +319,7 @@ pub async fn load(
         .map(|(name, platform_only, actions)| CatalogEntry {
             name,
             platform_only,
+            copies: Vec::new(),
             data_actions: actions
                 .as_array()
                 .into_iter()
@@ -421,6 +434,7 @@ mod tests {
             name: name.into(),
             platform_only,
             data_actions: actions.iter().copied().collect(),
+            copies: Vec::new(),
         }
     }
 

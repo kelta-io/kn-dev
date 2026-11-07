@@ -49,6 +49,8 @@ struct Payload {
     previous_data: Option<Image>,
     #[serde(default)]
     payload_omitted: bool,
+    #[serde(default)]
+    changed_fields: Vec<String>,
 }
 
 /// One record event, as the check needs it.
@@ -66,6 +68,8 @@ pub(crate) struct RecordEvent {
     pub(crate) data: Option<Image>,
     /// `previousData`; `None` in a slim event and when not an update.
     pub(crate) previous: Option<Image>,
+    /// `changedFields`, present in a slim event too (spec p2/24 §5.5).
+    pub(crate) changed: Vec<String>,
 }
 
 /// Decodes a record event; `None` (logged) when it is not one.
@@ -84,6 +88,7 @@ pub(crate) fn decode(payload: &[u8]) -> Option<RecordEvent> {
         data,
         previous_data,
         payload_omitted,
+        changed_fields: changed,
     } = envelope.payload;
     let change = Change::parse(&change_type)?;
     let (data, previous) = if payload_omitted {
@@ -98,6 +103,7 @@ pub(crate) fn decode(payload: &[u8]) -> Option<RecordEvent> {
         change,
         data,
         previous,
+        changed,
     })
 }
 

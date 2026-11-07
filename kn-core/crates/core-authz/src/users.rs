@@ -15,9 +15,10 @@
 use std::sync::Arc;
 
 use core_identity_data::users::PRINCIPAL_FIELDS;
-use core_metadata::hooks::{Access, AccessHook, HookContext, HooksBuilder};
+use core_metadata::hooks::{Access, AccessHook, HookContext, HooksBuilder, StoredRead, Trigger};
 use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, WriteError};
+use core_model::Collection;
 use core_model::kernel::USERS;
 use futures::future::BoxFuture;
 use serde_json::Value;
@@ -174,6 +175,15 @@ impl AccessHook for GrantHolders {
             }
             Ok(())
         })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `changes_principal` compares each sent field with its stored value, and `leaves_active`
+        // is a `status` write. Who holds a grant is no field of a collection.
+        PRINCIPAL_FIELDS
+            .iter()
+            .map(|field| StoredRead::new(Trigger::Field((*field).to_owned()), USERS, field))
+            .collect()
     }
 }
 

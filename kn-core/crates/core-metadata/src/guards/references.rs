@@ -12,20 +12,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
-use core_model::{Collection, SystemCollectionRegistry};
+use core_model::{Collection, OnDelete, SystemCollectionRegistry};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_outbox::PendingReceipt;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::config::{self, ConfigTypes, KeyCache, PlatformRows, Snapshot};
+use crate::actor::PlatformWriter;
+use crate::config::{self, CORE_PACKAGE, ConfigTypes, KeyCache, PlatformRows, Snapshot};
 use crate::definitions::DEFINITIONS;
 use crate::error::{FieldError, WriteError};
 use crate::graph::{Edge, Graph, NodeId};
-use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, ValidatorHook};
+use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use crate::pipeline::Request;
-use crate::schema::{Annotation, Found, SchemaFrom};
+use crate::schema::{Annotation, Found, Ref, SchemaFrom};
 use crate::store::{self, Record, Tx};
 
 /// The hook name in the binding snapshot.
@@ -48,6 +49,8 @@ const DETAIL_DEPENDANTS: usize = 5;
 pub struct ReferenceGuard {
     platform: Arc<dyn PlatformRows>,
     types: OnceLock<Arc<ConfigTypes>>,
+    /// What each config type's guards read, from the schemas of the registry they bind to.
+    reads: OnceLock<BTreeMap<String, Vec<StoredRead>>>,
 }
 
 impl std::fmt::Debug for ReferenceGuard {
@@ -62,6 +65,7 @@ impl ReferenceGuard {
         Arc::new(Self {
             platform,
             types: OnceLock::new(),
+            reads: OnceLock::new(),
         })
     }
 
@@ -82,6 +86,7 @@ impl ReferenceGuard {
         builder: HooksBuilder,
         registry: &SystemCollectionRegistry,
     ) -> HooksBuilder {
+        self.reads.get_or_init(|| declared_reads(registry));
         Self::config_types(registry)
             .iter()
             .fold(builder, |b, name| b.delete_guard(name, NAME, self.clone()))
@@ -94,9 +99,22 @@ impl ReferenceGuard {
         builder: HooksBuilder,
         registry: &SystemCollectionRegistry,
     ) -> HooksBuilder {
+        self.reads.get_or_init(|| declared_reads(registry));
         Self::config_types(registry)
             .iter()
             .fold(builder, |b, name| b.validator(name, NAME, self.clone()))
+    }
+
+    /// What the guards bound to `collection` read on the triggers `wanted` keeps.
+    fn reads_of(&self, collection: &Collection, wanted: fn(&Trigger) -> bool) -> Vec<StoredRead> {
+        self.reads
+            .get()
+            .and_then(|reads| reads.get(collection.name()))
+            .into_iter()
+            .flatten()
+            .filter(|read| wanted(&read.trigger))
+            .cloned()
+            .collect()
     }
 
     fn types(&self, context: &HookContext<'_>) -> Arc<ConfigTypes> {
@@ -165,6 +183,207 @@ impl ReferenceGuard {
         let source = config::source(self.platform.as_ref(), &item);
         Ok(config::walk(types, collection.name(), &form, &source))
     }
+}
+
+/// Stored fields: (collection, field).
+type Stored = BTreeSet<(String, String)>;
+
+/// What an item's natural key reads: the key's fields and, for a reference part, its target's.
+fn key_fields(registry: &SystemCollectionRegistry, name: &str) -> Stored {
+    let mut stored = Stored::new();
+    let mut pending = vec![name.to_owned()];
+    let mut seen = BTreeSet::new();
+    while let Some(kind) = pending.pop() {
+        let Some(collection) = registry.get(&kind).filter(|_| seen.insert(kind.clone())) else {
+            continue;
+        };
+        for part in collection.natural_key() {
+            pending.extend(collection.field(&part).and_then(|f| f.target()).map(str::to_owned));
+            stored.insert((kind.clone(), part));
+        }
+    }
+    stored
+}
+
+/// What the generated schemas of a registry's config types say about their references.
+struct DeclaredTypes<'r> {
+    registry: &'r SystemCollectionRegistry,
+    /// Every reference of each type, by the attribute that holds it.
+    references: BTreeMap<String, Vec<(String, Ref)>>,
+    /// The attributes each type requires.
+    required: BTreeMap<String, BTreeSet<String>>,
+    /// The types each type's required attributes may reference.
+    required_targets: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl<'r> DeclaredTypes<'r> {
+    fn new(registry: &'r SystemCollectionRegistry) -> Self {
+        let mut types = Self {
+            registry,
+            references: BTreeMap::new(),
+            required: BTreeMap::new(),
+            required_targets: BTreeMap::new(),
+        };
+        for collection in registry
+            .collections()
+            .iter()
+            .filter(|c| crate::schema::is_config_type(c))
+        {
+            let schema = crate::schema::config_type_schema(collection, CORE_PACKAGE);
+            let name = collection.name().to_owned();
+            let required = schema.get("required").and_then(Value::as_array).into_iter().flatten();
+            types.required.insert(
+                name.clone(),
+                required.filter_map(Value::as_str).map(str::to_owned).collect(),
+            );
+            types
+                .required_targets
+                .insert(name.clone(), config::required_targets(&schema));
+            types
+                .references
+                .insert(name, crate::schema::declared_references(&schema));
+        }
+        types
+    }
+
+    /// Every item reference between config types: (type, attribute, reference).
+    fn item_references(&self) -> impl Iterator<Item = (&str, &str, &Ref)> {
+        self.references
+            .iter()
+            .flat_map(|(kind, references)| references.iter().map(move |(a, r)| (kind.as_str(), a.as_str(), r)))
+            .filter(|(_, _, reference)| !reference.platform && self.references.contains_key(&reference.target))
+    }
+
+    /// The natural key of an item of `kind`, and `attribute`, which holds a reference.
+    fn dependant(&self, kind: &str, attribute: &str) -> Stored {
+        let mut stored = key_fields(self.registry, kind);
+        stored.insert((kind.to_owned(), attribute.to_owned()));
+        stored
+    }
+
+    /// G1: a by-key reference is tested on every write of it and, from the merged row, on every
+    /// update; its error echoes the value, which a scope composes with the owner's key.
+    fn g1(&self, name: &str, reads: &mut Vec<StoredRead>) {
+        for (attribute, reference) in self.references.get(name).into_iter().flatten() {
+            if reference.by_id {
+                continue;
+            }
+            let target = if !reference.platform && self.references.contains_key(&reference.target) {
+                key_fields(self.registry, &reference.target)
+            } else {
+                Stored::new()
+            };
+            add(reads, &Trigger::Field(attribute.clone()), &target);
+            let mut update = target;
+            update.insert((name.to_owned(), attribute.clone()));
+            if reference.within_self {
+                update.extend(key_fields(self.registry, name));
+            }
+            if let Some(owner) = &reference.within_attribute {
+                update.insert((name.to_owned(), owner.clone()));
+                let owner = self
+                    .registry
+                    .get(name)
+                    .and_then(|c| c.field(owner))
+                    .and_then(|f| f.target());
+                update.extend(owner.into_iter().flat_map(|t| key_fields(self.registry, t)));
+            }
+            add(reads, &Trigger::AnyUpdate, &update);
+        }
+    }
+
+    /// K1 and G4: writing a part of the key compares it with the other items' keys, and a rename
+    /// names the old key and the items that hold it by key.
+    fn key_writes(&self, name: &str, reads: &mut Vec<StoredRead>) {
+        let mut stored = key_fields(self.registry, name);
+        for (kind, attribute, reference) in self.item_references() {
+            if reference.target == name && !reference.by_id {
+                stored.extend(self.dependant(kind, attribute));
+            }
+        }
+        for part in self
+            .registry
+            .get(name)
+            .map(Collection::natural_key)
+            .into_iter()
+            .flatten()
+        {
+            add(reads, &Trigger::Field(part), &stored);
+        }
+    }
+
+    /// G5: a required reference of a type on a cycle follows required references, and the error
+    /// names the items of the cycle.
+    fn cycles(&self, name: &str, reads: &mut Vec<StoredRead>) {
+        if !config::reaches(&self.required_targets, name, name) {
+            return;
+        }
+        let required = |kind: &str, attribute: &str| self.required.get(kind).is_some_and(|r| r.contains(attribute));
+        let mut stored = Stored::new();
+        for (kind, attribute, _) in self.item_references() {
+            if (kind == name || config::reaches(&self.required_targets, name, kind)) && required(kind, attribute) {
+                stored.extend(self.dependant(kind, attribute));
+            }
+        }
+        for (kind, attribute, _) in self.item_references() {
+            if kind == name && required(kind, attribute) {
+                add(reads, &Trigger::Field(attribute.to_owned()), &stored);
+            }
+        }
+    }
+
+    /// G2: a delete reads the cascade edges into the item and the `restrict` edges into the
+    /// cascade set, and its refusal names the item and those dependants.
+    fn delete(&self, name: &str, reads: &mut Vec<StoredRead>) {
+        let mut stored = key_fields(self.registry, name);
+        let mut set = BTreeSet::from([name.to_owned()]);
+        loop {
+            let more: Vec<String> = self
+                .item_references()
+                .filter(|(kind, _, r)| {
+                    r.on_delete == OnDelete::Cascade && set.contains(&r.target) && !set.contains(*kind)
+                })
+                .map(|(kind, _, _)| kind.to_owned())
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            set.extend(more);
+        }
+        for (kind, attribute, reference) in self.item_references() {
+            if set.contains(&reference.target) {
+                match reference.on_delete {
+                    OnDelete::Cascade => {
+                        stored.insert((kind.to_owned(), attribute.to_owned()));
+                    }
+                    OnDelete::Restrict => stored.extend(self.dependant(kind, attribute)),
+                }
+            }
+        }
+        add(reads, &Trigger::Delete, &stored);
+    }
+}
+
+fn add(reads: &mut Vec<StoredRead>, trigger: &Trigger, stored: &Stored) {
+    reads.extend(stored.iter().map(|(c, f)| StoredRead::new(trigger.clone(), c, f)));
+}
+
+/// What the guards of each config type of `registry` read (spec p2/24 §1). An item's references
+/// are known from the generated schemas, so these are the same for every tenant.
+fn declared_reads(registry: &SystemCollectionRegistry) -> BTreeMap<String, Vec<StoredRead>> {
+    let types = DeclaredTypes::new(registry);
+    types
+        .references
+        .keys()
+        .map(|name| {
+            let mut reads = Vec::new();
+            types.g1(name, &mut reads);
+            types.key_writes(name, &mut reads);
+            types.cycles(name, &mut reads);
+            types.delete(name, &mut reads);
+            (name.clone(), reads)
+        })
+        .collect()
 }
 
 /// The item targets of the `x-kn-schema-from` annotations of `found`: (type, value, by id).
@@ -456,6 +675,10 @@ impl ValidatorHook for ReferenceGuard {
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         self.validate_write(context, tx, before, after).boxed()
     }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        self.reads_of(collection, |trigger| *trigger != Trigger::Delete)
+    }
 }
 
 impl DeleteGuard for ReferenceGuard {
@@ -485,6 +708,10 @@ impl DeleteGuard for ReferenceGuard {
         .boxed()
     }
 
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        self.reads_of(collection, |trigger| *trigger == Trigger::Delete)
+    }
+
     fn prepare<'a>(
         &'a self,
         context: HookContext<'a>,
@@ -498,11 +725,7 @@ impl DeleteGuard for ReferenceGuard {
             let Some((snapshot, node, set)) = self.cascade(&context, tx, record).await? else {
                 return Ok(Vec::new());
             };
-            let request = Request {
-                actor: &DEFINITIONS,
-                correlation_id: context.correlation_id,
-                client: None,
-            };
+            let request = Request::platform(PlatformWriter::DEFINITIONS, context.correlation_id, None);
             let mut pending = Vec::new();
             // Dependants first: the reverse of the graph's order.
             let order: Vec<NodeId> = snapshot.graph.order();

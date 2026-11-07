@@ -7,6 +7,7 @@
 pub mod body;
 pub mod error;
 pub mod etag;
+pub mod field_gate;
 pub mod jsonapi;
 pub mod records;
 pub mod routes;

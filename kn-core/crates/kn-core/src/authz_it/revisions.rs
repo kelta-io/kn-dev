@@ -191,6 +191,7 @@ async fn package_platform_variant_covers_every_compiler_input(pool: PgPoolOption
         "profiles",
         "profile-system-permissions",
         "profile-object-permissions",
+        "profile-field-permissions",
         "permissions",
         "collections",
         "fields",
@@ -217,5 +218,5 @@ async fn package_platform_variant_covers_every_compiler_input(pool: PgPoolOption
         f.emitter.outbox().commit_platform(tx, vec![receipt]).await.unwrap();
         assert_eq!(f.revision().await, index as i64 + 1);
     }
-    assert_eq!(f.events().await.len(), 8);
+    assert_eq!(f.events().await.len(), 9);
 }

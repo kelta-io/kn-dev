@@ -44,13 +44,12 @@ pub fn version(
     links: &LinkBuilder,
 ) -> Result<Value, DocumentError> {
     let changed_by = version.changed_by.map(|id| Identifier::new("users", id.to_string()));
-    Resource::new("record-versions", version.id.to_string())
+    let mut resource = Resource::new("record-versions", version.id.to_string())
         .attribute("versionNumber", version.version_number)
         .attribute("changeType", version.change_type.clone())
         .attribute("changeSource", version.change_source.clone())
         .attribute("changedFields", json!(version.changed_fields))
         .attribute("snapshot", Value::Object(version.snapshot.clone()))
-        .attribute("createdAt", version.created_at.clone())
         .relationship(
             "collection",
             Relationship::to_one(Some(Identifier::new("collections", version.collection_id.to_string()))),
@@ -59,14 +58,20 @@ pub fn version(
             "record",
             Relationship::to_one(Some(Identifier::new(collection.name(), version.record_id.to_string()))),
         )
-        .relationship("changedBy", Relationship::to_one(changed_by))
         .self_link(links.path(&[
             collection.name(),
             record_id,
             "_history",
             &version.version_number.to_string(),
-        ]))
-        .build()
+        ]));
+    // Spec p2/24 §5.4: these two follow `updatedAt` and `updatedBy`.
+    if !version.created_at.is_empty() {
+        resource = resource.attribute("createdAt", version.created_at.clone());
+    }
+    if !version.changed_by_hidden {
+        resource = resource.relationship("changedBy", Relationship::to_one(changed_by));
+    }
+    resource.build()
 }
 
 /// A diff as a `metadata-diffs` resource (kn-protocol metadata-diff.v1): its id is
@@ -205,6 +210,16 @@ pub fn list_resources(
         "meta": { "page": page_meta(page.number, page.size, total, pages, page.requested) },
         "links": LinkBuilder::page_links(&path, params, page.number, page.size, pages),
     })
+}
+
+/// A write's answer to a caller without READ on it (spec p2/24 R11): `type`, `id` and
+/// `links.self`; operation receipts join under `meta`.
+pub fn receipt(
+    collection: &Collection,
+    record: &core_metadata::store::Record,
+    links: &LinkBuilder,
+) -> Result<Value, kn_jsonapi::DocumentError> {
+    core_metadata::resource::resource_with(collection, links, |_| false, |name| record.get(name).cloned())
 }
 
 #[cfg(test)]

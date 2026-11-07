@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::error::QueryError;
 use crate::operator::{ACCEPTED, Operator};
+use crate::scope::ReadScope;
 
 /// A field a query may name: a served field, or `id`.
 #[derive(Clone, Debug, PartialEq)]
@@ -435,6 +436,37 @@ pub fn filters(
         }
     }
     groups.iter().map(|g| condition(g, collection, in_max)).collect()
+}
+
+/// Step 3 of a read (spec p2/24 §7): the sent parameters that name a field `scope` hides, one
+/// `403` each, sorted. It runs before the grammar, because a typed value error on a hidden field
+/// would disclose its type. `names` lists the query's other naming parameters (`sort`, `groupBy`,
+/// a measure) with the names each sends. A filter key of the wrong shape needs no definition,
+/// so it stays the `400` it was.
+pub fn hidden_names(
+    params: &[(String, String)],
+    collection: &Collection,
+    scope: &ReadScope,
+    naming: &[&str],
+) -> Result<Vec<QueryError>, QueryError> {
+    let mut hidden = BTreeSet::new();
+    for (key, value) in params {
+        if key == "filter" || key.starts_with("filter[") {
+            let (field, _) = filter_key(key).ok_or_else(|| QueryError::new(key, MALFORMED))?;
+            if scope.hides(collection, field) {
+                hidden.insert(key.clone());
+            }
+        } else if naming.contains(&key.as_str()) {
+            let name = |name: &str| name.strip_prefix('-').unwrap_or(name).to_owned();
+            if split_list(value).any(|sent| scope.hides(collection, &name(sent))) {
+                hidden.insert(key.clone());
+            }
+        }
+    }
+    Ok(hidden
+        .into_iter()
+        .map(|parameter| QueryError::hidden(&parameter, collection.name()))
+        .collect())
 }
 
 /// Parses a list request's parameters (decoded, in order, repeats kept) for `collection`.

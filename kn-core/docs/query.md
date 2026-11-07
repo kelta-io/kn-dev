@@ -64,6 +64,8 @@ Every record request runs these steps in order; the first that fails answers:
    the database when the registry has not caught up (`404` otherwise);
 6. read-only (`READ_ONLY_COLLECTION`, writes only);
 7. the access stage of the gate (`403 FORBIDDEN`), before anything in the request is parsed;
+   then the name scan of spec p2/24: a hidden field in `filter`, `sort`, a group, a measure or
+   `include` is `403`, one error per parameter, ahead of the grammar's `400` (`docs/authorization.md`);
 8. the content type of a write (`415`);
 9. the body or the query parameters (`400`);
 10. the operation (for an update or delete: the record, then `If-Match`, then validation);

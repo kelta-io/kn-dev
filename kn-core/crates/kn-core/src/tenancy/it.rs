@@ -33,7 +33,7 @@ use super::{CoreSegments, tenants_on_segments, warn_edge_segments};
 use crate::testing::migrated;
 
 /// The platform writer that provisions.
-const PROVISIONING: Actor = Actor::Platform("provisioning");
+const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 
 /// Every table with a `tenant_id` column, and how many of its rows belong to a tenant other than
 /// `$1` (static SQL: `query_to_xml` runs the count per table).
@@ -166,11 +166,7 @@ impl Fixture {
 
     async fn create_user(&self, scope: &TenantScope, actor: &Actor, body: Value) -> Result<Record, WriteError> {
         let mut tx = self.db.begin_tenant(scope).await.unwrap();
-        let request = Request {
-            actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(actor, None, None);
         let users = self.registry.get(USERS).unwrap();
         match self
             .pipeline
@@ -206,11 +202,7 @@ impl Fixture {
             .execute(tx.conn())
             .await
             .unwrap();
-        let request = Request {
-            actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(actor, None, None);
         let users = self.registry.get(USERS).unwrap();
         match self
             .pipeline
@@ -720,11 +712,7 @@ async fn each_listed_field_enqueues_principal_inval(pool: PgPoolOptions, connect
         .execute(tx.conn())
         .await
         .unwrap();
-    let request = Request {
-        actor: &PROVISIONING,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&PROVISIONING, None, None);
     f.pipeline
         .update(
             &mut Tx::PlatformFor(&mut tx, scope.id()),
@@ -898,11 +886,7 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
 
     // C12 through the pipeline: an INTERNAL user is deactivated, not deleted.
     let mut tx = f.db.begin_tenant(&scope).await.unwrap();
-    let request = Request {
-        actor: &caller,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&caller, None, None);
     let refused = f
         .pipeline
         .delete(&mut Tx::Tenant(&mut tx), &request, users, admin, true)

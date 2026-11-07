@@ -28,6 +28,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use core_events::ConfigDispatcher;
+use core_metadata::admission::{Admissions, Write};
 use core_metadata::{Actor, Request};
 use core_model::Collection;
 use core_query::{
@@ -48,7 +49,7 @@ use uuid::Uuid;
 
 use crate::body::Target;
 use crate::error::{ApiError, Context};
-use crate::{body, etag, jsonapi};
+use crate::{body, etag, field_gate, jsonapi};
 
 /// `query.page-size.default`.
 pub const PAGE_SIZE_DEFAULT: &str = "query.page-size.default";
@@ -170,6 +171,41 @@ pub trait Gate: Send + Sync + 'static {
         collection: &'a Collection,
         operation: Operation,
     ) -> BoxFuture<'a, Result<ReadScope, ApiError>>;
+
+    /// The caller's write admissions for `collection` (spec p2/24 → Where admission runs), from
+    /// the bundle of the access stage. Required: a write has no default allow.
+    fn admissions(
+        &self,
+        caller: &Self::Caller,
+        collection: &Collection,
+        operation: Operation,
+    ) -> Result<core_metadata::Admissions, ApiError>;
+
+    /// P7 (spec p2/24 §4): a write transaction's first statement, a shared lock on the caller's
+    /// row, so a profile move waits for this write. Framework gates have no such row.
+    fn lock_caller<'a>(
+        &'a self,
+        _identity: &'a Self::Identity,
+        _tx: &'a mut TenantTx<'_>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// P6 (spec p2/24 §4): that `tx`'s durable revision is still the one the write was admitted
+    /// at, holding it shared until commit. `503 DATABASE_BUSY` otherwise.
+    fn fence<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _stamp: Option<core_model::AuthorizationVersion>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Whether the caller is outside the governance tier and `change` writes a definition the
+    /// bundle removed from its view (spec p2/24 §6). Framework gates have no field table.
+    fn definition_refused(&self, _caller: &Self::Caller, _change: &crate::field_gate::DefinitionChange<'_>) -> bool {
+        false
+    }
 
     /// Whether the caller holds the system permission `permission` (the realtime socket's
     /// `API_ACCESS` re-check, spec p2/02 → Scope changes).
@@ -653,6 +689,9 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     } else {
         (state.db.begin_tenant_read(&scope).await.map_err(db_error)?, None)
     };
+    if operation.is_write() {
+        state.gate.lock_caller(identity, &mut tx).await?;
+    }
     let Admitted {
         caller,
         resolved,
@@ -669,6 +708,16 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     .await?;
     let collection = &resolved.collection;
     let actor = state.gate.actor(&caller);
+    let admissions = if operation.is_write() {
+        Some(state.gate.admissions(&caller, collection, operation)?)
+    } else {
+        None
+    };
+    // P6: a transaction that will bump the revision compares now, under its exclusive lock.
+    let stamp = admissions.as_ref().and_then(Admissions::stamp);
+    if tx.has_security_metadata_guard() {
+        state.gate.fence(&mut tx, stamp).await?;
+    }
     // Evidence lives only in this attempt's private engine/pipeline clone. Nested writes
     // inherit it; the global state and other concurrent callers never retain it.
     let source_evidence = prepared_evidence.clone();
@@ -691,7 +740,17 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         op,
     };
     // 8 to 10.
-    let done = match perform(&request_call, &mut tx, collection, &caller, actor.as_ref(), &scope).await {
+    let done = match perform(
+        &request_call,
+        &mut tx,
+        collection,
+        &caller,
+        actor.as_ref(),
+        admissions.as_ref(),
+        &scope,
+    )
+    .await
+    {
         Ok(done) => done,
         Err(failure) => return Err(explain(state, &mut tx, &resolved, failure).await),
     };
@@ -704,9 +763,11 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         }
         Done::Write(written) => written,
     };
-    // A successful write can belong to a caller with no read grant. Derive formula
-    // disclosure independently, including the read scope's row restrictions, before commit.
-    let formula_scope = if !matches!(op, Op::Delete(_)) && collection.fields.iter().any(|field| field.entry.computed) {
+    // Spec p2/24 R11: a write response is projected like a read, by the caller's read scope, and
+    // never echoes the stored row. Without READ on the written row it is a receipt.
+    let read_scope = if matches!(op, Op::Delete(_)) {
+        None
+    } else {
         match state.gate.access(&caller, &mut tx, collection, Operation::Read).await {
             Ok(read_scope) => {
                 let id = written
@@ -714,30 +775,31 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
                     .get("id")
                     .and_then(serde_json::Value::as_str)
                     .ok_or_else(|| ApiError::internal(&"written record has no identity"))?;
-                match state.engine.get(&mut tx, collection, id, &read_scope).await {
-                    Ok(_) => Some(read_scope),
-                    Err(EngineError::RecordNotFound { .. }) => None,
-                    Err(error) => return Err(error.into()),
+                if read_scope.is_all() {
+                    Some(read_scope)
+                } else {
+                    match state.engine.get(&mut tx, collection, id, &read_scope).await {
+                        Ok(_) => Some(read_scope),
+                        Err(EngineError::RecordNotFound { .. }) => None,
+                        Err(error) => return Err(error.into()),
+                    }
                 }
             }
             Err(error) if error.status() == StatusCode::FORBIDDEN => None,
             Err(error) => return Err(error.into()),
         }
-    } else {
-        None
     };
     let mut data = if matches!(op, Op::Delete(_)) {
         None
+    } else if let Some(read_scope) = &read_scope {
+        Some(crate::formulas::Projection::new(collection, call.formula)?.resource(
+            &written.record,
+            None,
+            read_scope,
+            &ctx.links,
+        )?)
     } else {
-        Some(
-            crate::formulas::Projection::new(collection, call.formula)?.resource_with_formula_scope(
-                &written.record,
-                None,
-                &scope,
-                formula_scope.as_ref(),
-                &ctx.links,
-            )?,
-        )
+        Some(jsonapi::receipt(collection, &written.record, &ctx.links).map_err(document_error)?)
     };
     state.engine.check_definition(&mut tx, &resolved).await?;
     request_state
@@ -746,6 +808,10 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         .check_security_commit(&mut tx)
         .await
         .map_err(ApiError::from)?;
+    // P6: every other write holds the revision shared up to its commit.
+    if !tx.has_security_metadata_guard() {
+        state.gate.fence(&mut tx, stamp).await?;
+    }
     // Finalize the canonical source trigger only after all effects/definition checks. No
     // security mutation follows this point; source generation and 201 receipt are identical.
     if matches!(op, Op::Create(_)) && collection.name() == "users" {
@@ -820,7 +886,11 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     let Some(data) = data else {
         return Ok(ctx.no_content());
     };
-    let tag = etag::header_of(&written.record);
+    // R12: an `ETag` is `updatedAt`, so it follows that field's visibility.
+    let tag = read_scope
+        .as_ref()
+        .filter(|scope| scope.admits_field("updatedAt"))
+        .and_then(|_| etag::header_of(&written.record));
     if let Op::Revert(id, bytes) = op {
         // Spec p2/40 A14: the request created a `metadata-reverts` resource; the reverted record
         // is included, its ETag in `meta.etag`. It has no read URL, so no `Location` (A23).
@@ -863,12 +933,21 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
 }
 
 /// Steps 8 to 10 in `tx`: the content type, the body or the query, and the operation.
+/// The caller's redaction of a refused write, when the write has an admission entry.
+fn redacted(error: EngineError, entry: Option<&core_metadata::WriteAdmission>) -> EngineError {
+    match entry {
+        Some(entry) => field_gate::redact(error, entry),
+        None => error,
+    }
+}
+
 async fn perform<G: Gate>(
     call: &Call<'_, G>,
     tx: &mut TenantTx<'_>,
     collection: &Collection,
     caller: &G::Caller,
     actor: Option<&Actor>,
+    admissions: Option<&Admissions>,
     scope: &ReadScope,
 ) -> Result<Done, Failure> {
     let Call {
@@ -888,22 +967,45 @@ async fn perform<G: Gate>(
     let ip = state.gate.client_ip(identity);
     let client = (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent));
     // A write needs an actor; a read does not.
-    let request = || {
-        actor
-            .map(|actor| Request {
-                actor,
-                correlation_id: Some(ctx.request_id.as_str()),
-                client: client.as_ref(),
-            })
-            .ok_or_else(ApiError::unauthorized)
+    let request = || match (actor, admissions) {
+        (Some(actor), Some(admissions)) => Ok(Request::caller(
+            actor,
+            admissions,
+            Some(ctx.request_id.as_str()),
+            client.as_ref(),
+        )),
+        _ => Err(ApiError::unauthorized()),
+    };
+    // The caller's entry for this collection: a write has one, or fails closed.
+    let entry = || {
+        admissions
+            .and_then(|admissions| admissions.entry(collection.name()))
+            .ok_or_else(|| ApiError::forbidden(op.operation().action(), collection.name()))
+    };
+    // A definition row outside the caller's view is not writable either (spec p2/24 §6).
+    let definition = |id: Option<&str>, sent: Option<&core_metadata::store::Record>| {
+        let refused = id.is_some_and(|id| scope.excludes(id))
+            || state.gate.definition_refused(
+                caller,
+                &field_gate::DefinitionChange {
+                    collection: collection.name(),
+                    id,
+                    sent,
+                },
+            );
+        if refused {
+            Err(ApiError::forbidden(op.operation().action(), collection.name()))
+        } else {
+            Ok(())
+        }
     };
     let written = match op {
         Op::List => {
             // 9.
             let in_max = usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX);
-            let mut query = grammar::parse(&params, collection, in_max).map_err(ApiError::from)?;
             // Spec p2/03: the include paths, resolved before any query runs.
-            let included = Includes::plan(call, tx, collection, caller, scope, &params).await?;
+            let included = scanned(call, tx, collection, caller, scope, &params, &["sort"]).await?;
+            let mut query = grammar::parse(&params, collection, in_max).map_err(ApiError::from)?;
             // The read decision's scope narrows the list (spec p2/02).
             query.filters.extend(scope.conditions().iter().cloned());
             let limits = PageLimits {
@@ -912,7 +1014,7 @@ async fn perform<G: Gate>(
             };
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
             // 10.
-            let listed = state.engine.list(tx, collection, &query, &page).await?;
+            let listed = state.engine.list(tx, &scope.view(collection), &query, &page).await?;
             let projection = crate::formulas::Projection::new(collection, call.formula)?;
             let resources = listed
                 .records
@@ -928,8 +1030,8 @@ async fn perform<G: Gate>(
             return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::Get(id) => {
+            let included = scanned(call, tx, collection, caller, scope, &params, &[]).await?;
             let fields = grammar::get_params(&params, collection).map_err(ApiError::from)?;
-            let included = Includes::plan(call, tx, collection, caller, scope, &params).await?;
             let record = state.engine.get(tx, collection, id, scope).await?;
             let data = crate::formulas::Projection::new(collection, call.formula)?.resource(
                 &record,
@@ -944,6 +1046,7 @@ async fn perform<G: Gate>(
                     .await?;
             }
             let mut response = ctx.document(StatusCode::OK, &document);
+            // A record read without `updatedAt` has no tag (R12): its column was not selected.
             if let Some(tag) = etag::header_of(&record) {
                 response.headers_mut().insert(header::ETAG, tag);
             }
@@ -954,6 +1057,11 @@ async fn perform<G: Gate>(
                 in_max: usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX),
                 max_group_by: usize::try_from(view.u64_or(aggregate::MAX_GROUP_BY, 3)).unwrap_or(usize::MAX),
             };
+            let naming = aggregate::naming_parameters();
+            let hidden = grammar::hidden_names(&params, collection, scope, &naming).map_err(ApiError::from)?;
+            if let Some(refused) = ApiError::all(hidden.into_iter().map(ApiError::from).collect()) {
+                return Err(refused.into());
+            }
             let query = aggregate::parse(&params, collection, scope, limits)?;
             let max_groups = view.u64_or(aggregate::MAX_GROUPS, 1000);
             let avg_scale = u32::try_from(view.u64_or(aggregate::AVG_SCALE, 6)).unwrap_or(6);
@@ -967,7 +1075,7 @@ async fn perform<G: Gate>(
             return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::History(id) => {
-            let versions = state.engine.history(tx, collection, id).await?;
+            let versions = state.engine.history(tx, collection, id, scope).await?;
             let data = versions
                 .iter()
                 .map(|v| jsonapi::version(collection, id, v, &ctx.links))
@@ -977,7 +1085,7 @@ async fn perform<G: Gate>(
         }
         Op::Version(id, raw) => {
             let version = match raw.parse::<i64>() {
-                Ok(n) if n >= 1 => state.engine.version(tx, collection, id, n).await?,
+                Ok(n) if n >= 1 => state.engine.version(tx, collection, id, n, scope).await?,
                 _ => {
                     return Err(EngineError::VersionNotFound {
                         collection: collection.name().to_owned(),
@@ -996,35 +1104,57 @@ async fn perform<G: Gate>(
                 DiffTarget::Current => unreachable!("fromVersion never takes current"),
             };
             let to = diff_version(&params, "toVersion", true)?;
-            let changes = state.engine.diff(tx, collection, id, from, to).await?;
+            let changes = state.engine.diff(tx, collection, id, from, to, scope).await?;
             let data = jsonapi::diff(collection, id, from, to, &changes, &ctx.links).map_err(document_error)?;
             return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
         }
         Op::Create(bytes) => {
             // 8.
-            let sent = body::sent(bytes, Target::Create(collection.name()), collection)?;
+            let target = Target::Create(collection.name());
+            field_gate::names(bytes, target, collection, &*entry()?, Write::Create, &head.headers)?;
+            let sent = body::sent(bytes, target, collection)?;
+            definition(None, Some(&sent.attributes))?;
             let relationships = body::reference_fields(collection);
             state
                 .engine
                 .create(tx, &request()?, collection, sent.attributes)
                 .await
+                .map_err(|e| redacted(e, entry().ok().as_deref()))
                 .map_err(|e| Failure::from(e).at_relationships(&relationships))?
         }
         Op::Update(id, bytes) => {
-            let sent = body::sent(bytes, Target::Update(collection.name(), id), collection)?;
+            let target = Target::Update(collection.name(), id);
+            field_gate::names(bytes, target, collection, &*entry()?, Write::Update, &head.headers)?;
+            let sent = body::sent(bytes, target, collection)?;
+            definition(Some(id), Some(&sent.attributes))?;
             let relationships = body::reference_fields(collection);
             let if_match = etag::if_match(&head.headers);
             state
                 .engine
                 .update(tx, &request()?, collection, id, sent.attributes, if_match.as_deref())
                 .await
+                .map_err(|e| redacted(e, entry().ok().as_deref()))
                 .map_err(|e| Failure::from(e).at_relationships(&relationships))?
         }
         Op::Revert(id, bytes) => {
             let version = body::revert_version(bytes)?;
-            state.engine.revert(tx, &request()?, collection, id, version).await?
+            // §5.4: `newVersion` would show whether a snapshot equals the current row, and the
+            // check uses the definition and the grants, never the stored values.
+            let admission = entry()?;
+            let restricted = core_metadata::history::revert_fields(collection).any(|f| admission.restricts(f.name()));
+            if !admission.can_read() || restricted {
+                return Err(ApiError::forbidden(op.operation().action(), collection.name()).into());
+            }
+            field_gate::preconditions(&admission, &head.headers, "edit", collection)?;
+            definition(Some(id), None)?;
+            state
+                .engine
+                .revert(tx, &request()?, collection, id, version, scope)
+                .await?
         }
         Op::Delete(id) => {
+            field_gate::preconditions(&*entry()?, &head.headers, "delete", collection)?;
+            definition(Some(id), None)?;
             let if_match = etag::if_match(&head.headers);
             let options = DeleteOptions {
                 if_match: if_match.as_deref(),
@@ -1037,6 +1167,34 @@ async fn perform<G: Gate>(
     Ok(Done::Write(written))
 }
 
+/// Step 3 of a read (spec p2/24 §7): every sent parameter that names a hidden field, `naming`
+/// listing those beside `filter`, and the include paths. A hidden name beats any `400`.
+async fn scanned<G: Gate>(
+    call: &Call<'_, G>,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+    caller: &G::Caller,
+    scope: &ReadScope,
+    params: &[(String, String)],
+    naming: &[&str],
+) -> Result<Option<Includes>, Failure> {
+    let hidden = grammar::hidden_names(params, collection, scope, naming).map_err(ApiError::from)?;
+    let mut refused: Vec<ApiError> = hidden.into_iter().map(ApiError::from).collect();
+    let included = match Includes::plan(call, tx, collection, caller, scope, params).await {
+        Ok(included) => Some(included),
+        Err(Failure::Api(error)) if error.status() == StatusCode::FORBIDDEN => {
+            refused.push(error);
+            None
+        }
+        Err(other) if refused.is_empty() => return Err(other),
+        Err(_) => None,
+    };
+    if let Some(refused) = ApiError::all(refused) {
+        return Err(refused.into());
+    }
+    Ok(included.flatten())
+}
+
 /// The collections and read scopes include paths reach (spec p2/03 → Include contract, step
 /// 3): the request's resolution (step 5) and access stage (step 7) in its transaction. A
 /// collection the caller may not read is denied (`None`), never the request's `403` (D4).
@@ -1045,6 +1203,7 @@ struct RequestTargets<'r, 't, 'c, G: Gate> {
     engine: &'r Engine,
     tx: &'t mut TenantTx<'c>,
     caller: &'r G::Caller,
+    stamp: Option<core_model::AuthorizationVersion>,
 }
 
 impl<G: Gate> include::Targets for RequestTargets<'_, '_, '_, G> {
@@ -1063,6 +1222,10 @@ impl<G: Gate> include::Targets for RequestTargets<'_, '_, '_, G> {
                 .access(self.caller, self.tx, &collection, Operation::Read)
                 .await
             {
+                // P4: one bundle per request; a level from another is a replica converging.
+                Ok(scope) if scope.stamp() != self.stamp => {
+                    return Err(ApiError::busy("authorization changed during the request").into());
+                }
                 Ok(scope) => Some(scope),
                 Err(error) if matches!(error.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => None,
                 Err(error) => return Err(error.into()),
@@ -1104,6 +1267,7 @@ impl Includes {
             engine: &call.state.engine,
             tx,
             caller,
+            stamp: scope.stamp(),
         };
         let plan = include::plan(collection, scope, &paths, &mut targets).await?;
         let fieldsets = include::fieldsets(params, collection, &plan)?;

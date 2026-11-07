@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::access::Action;
 use crate::compiler::{Compiled, Input, Refused};
+use crate::field_access::{self, FieldAccess, FieldTable};
 use crate::snapshot::{Generation, MetadataVersion, RecoveryTicket, Snapshots};
 use crate::tenant_edge::PolicyDocument;
 
@@ -22,6 +23,53 @@ struct Bundle {
     metadata: Arc<MetadataSnapshot>,
     edge: PolicyDocument,
     served: BTreeMap<String, (Uuid, core_model::Collection)>,
+    fields: Arc<FieldTable>,
+}
+
+/// One evaluation of the object action and the field decision, in one snapshot (spec p2/24 P3).
+#[derive(Clone, Debug)]
+pub struct FieldDecision {
+    /// The object decision.
+    pub allowed: bool,
+    /// The caller's access to the collection.
+    pub access: FieldAccess,
+    /// Collection READ, by the same bundle.
+    pub read: bool,
+    /// The `fields` rows removed from this caller's reads (D3). Empty on every other collection.
+    pub removed_rows: Vec<Uuid>,
+    /// Whether the caller is in the governance tier.
+    pub governance: bool,
+    /// The collection's field identities the caller may read.
+    pub readable_identities: std::collections::BTreeSet<Uuid>,
+}
+
+/// What a caller's definition reads leave out (spec p2/24 §6).
+#[derive(Clone, Debug)]
+pub struct CallerDefinitions {
+    /// The governance tier: nothing is left out.
+    pub complete: bool,
+    /// The named collection's view.
+    pub view: core_metadata::collection_schema::DefinitionView,
+    /// The `fields` rows removed from the caller's reads.
+    pub removed_rows: std::collections::BTreeSet<Uuid>,
+    /// What the caller reads of a `collections` row.
+    pub collections: Option<std::collections::BTreeSet<String>>,
+    /// What the caller reads of a `fields` row.
+    pub fields: Option<std::collections::BTreeSet<String>>,
+}
+
+/// The bundle's table for one profile: a cascade's child entries (spec p2/24 → Writer ownership).
+#[derive(Debug)]
+struct BundleAdmissions {
+    table: Arc<FieldTable>,
+    profile: Option<Uuid>,
+}
+
+impl core_metadata::AdmissionSource for BundleAdmissions {
+    fn entry(&self, collection: &str) -> Option<core_metadata::WriteAdmission> {
+        let fields = self.table.profile(self.profile?)?;
+        Some(fields.access(collection).admission(fields.reads(collection)))
+    }
 }
 
 /// The same gate owns policies, grants, and the exact served metadata. No request can fill
@@ -31,6 +79,9 @@ pub struct TenantAuthorization {
     db: Db,
     nats: kn_nats::Nats,
     registry: SystemCollectionRegistry,
+    /// The hooks' declared stored reads (spec p2/24 §1). Bound after construction, because the
+    /// hooks hold this value; a production build refuses to compile without them.
+    hooks: std::sync::OnceLock<Arc<core_metadata::hooks::Hooks>>,
     snapshots: Snapshots<Bundle>,
     deliveries: kn_nats::config::ConfigRegistry<()>,
     /// True while [`Self::load_all`] runs: a delivery that finds the follower closed then leaves
@@ -80,6 +131,23 @@ impl ViewTicket {
     }
 }
 
+/// P6 (spec p2/24 §4): holds the tenant's revision shared up to the commit. `FOR SHARE`, not `FOR
+/// KEY SHARE`: a bump is a non-key update and must conflict. `Err` names the mismatch, which the
+/// request answers as the retryable `503`.
+pub async fn write_fence(tx: &mut kn_db::TenantTx<'_>, stamp: AuthorizationVersion) -> Result<(), String> {
+    let tenant = tx.tenant().as_uuid();
+    let head: i64 = sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1 FOR SHARE")
+        .bind(tenant)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(|e| e.to_string())?;
+    if u64::try_from(head).ok() == Some(stamp.generation) {
+        Ok(())
+    } else {
+        Err("authorization revision changed before commit".to_owned())
+    }
+}
+
 impl TenantAuthorization {
     /// Explicit service wiring; construction begins closed until follower resynchronization.
     pub fn new(db: Db, registry: SystemCollectionRegistry, nats: kn_nats::Nats) -> Self {
@@ -87,6 +155,7 @@ impl TenantAuthorization {
             db,
             nats,
             registry,
+            hooks: std::sync::OnceLock::new(),
             snapshots: Snapshots::default(),
             deliveries: kn_nats::config::ConfigRegistry::new(()),
             resyncing: std::sync::atomic::AtomicBool::new(false),
@@ -195,12 +264,13 @@ impl TenantAuthorization {
 
     /// Names followed explicitly by service wiring. Only the first name handles a full
     /// reload, because the shared dispatcher delivers reload to every registered handler.
-    pub const INPUT_NAMES: [&'static str; 10] = [
+    pub const INPUT_NAMES: [&'static str; 11] = [
         "authz-generations",
         "tenants",
         "profiles",
         "profile-system-permissions",
         "profile-object-permissions",
+        "profile-field-permissions",
         "permissions",
         "collections",
         "fields",
@@ -390,7 +460,10 @@ impl TenantAuthorization {
         if !loaded.status.is_routable() {
             return Ok(false);
         }
-        let compiled = Compiled::compile(&loaded.input)?;
+        let mut input = loaded.input;
+        let closure = self.closure(&loaded.served)?;
+        let fields = Arc::new(field_access::compile(&mut input, &loaded.served, &closure)?);
+        let compiled = Compiled::compile(&input)?;
         let version = compiled.metadata();
         let metadata = Arc::new(MetadataSnapshot {
             version: AuthorizationVersion {
@@ -408,21 +481,45 @@ impl TenantAuthorization {
         for collection in served.values_mut().filter(|c| c.origin == core_model::Origin::User) {
             collection.to_many = metadata.to_many(collection.name());
         }
-        let edge = PolicyDocument::compile(&loaded.input, version)?;
+        let edge = PolicyDocument::compile(&input, version)?;
         Ok(self.snapshots.publish_complete(
             ticket,
             version,
             Bundle {
                 compiled,
-                input: loaded.input,
+                input,
                 metadata,
                 edge,
+                fields,
                 served: served
                     .into_iter()
                     .map(|(id, collection)| (collection.name().to_owned(), (id, collection)))
                     .collect(),
             },
         ))
+    }
+
+    /// Binds the hooks whose declared reads every bundle compiles (once, in `main()`).
+    pub fn bind_hooks(&self, hooks: Arc<core_metadata::hooks::Hooks>) {
+        let _ = self.hooks.set(hooks);
+    }
+
+    /// Each served collection's declared stored reads (spec p2/24 §1).
+    fn closure(
+        &self,
+        served: &BTreeMap<Uuid, core_model::Collection>,
+    ) -> Result<BTreeMap<String, Vec<core_metadata::hooks::StoredRead>>, Refused> {
+        let Some(hooks) = self.hooks.get() else {
+            // A test that exercises no hook reads compiles with none declared.
+            #[cfg(any(test, feature = "testing"))]
+            return Ok(BTreeMap::new());
+            #[cfg(not(any(test, feature = "testing")))]
+            return Err(Refused("no hooks bound to the authorization compile".to_owned()));
+        };
+        Ok(served
+            .values()
+            .map(|collection| (collection.name().to_owned(), hooks.reads(collection)))
+            .collect())
     }
 
     /// A decision is covered by the invalidation read lock and checks the immutable stamp
@@ -434,8 +531,133 @@ impl TenantAuthorization {
         collection: &core_model::Collection,
         action: Action,
     ) -> Option<bool> {
+        self.field_decision(principal, stamp, collection, action)
+            .map(|decided| decided.allowed)
+    }
+
+    /// The write admissions of one collection, from the bundle `stamp` names; `None` while that
+    /// bundle is not the usable one.
+    pub fn admissions(
+        &self,
+        principal: &Principal,
+        stamp: AuthorizationVersion,
+        collection: &core_model::Collection,
+    ) -> Option<core_metadata::Admissions> {
+        let decided = self.field_decision(principal, stamp, collection, Action::Read)?;
+        let entry = decided.access.admission(decided.allowed);
+        let table = self.table(principal.tenant_id)?;
+        let source = Arc::new(BundleAdmissions {
+            table,
+            profile: principal.profile_id,
+        });
+        Some(core_metadata::Admissions::from_access_stage(Some(stamp), Some(source)).with(collection.name(), entry))
+    }
+
+    /// The admissions of a request that writes several collections under one stamp: the
+    /// definition route's `collections` and `fields` (spec p2/24 → Writer ownership).
+    pub fn admissions_of(
+        &self,
+        principal: &Principal,
+        stamp: AuthorizationVersion,
+        collections: &[&core_model::Collection],
+    ) -> Option<core_metadata::Admissions> {
+        let table = self.table(principal.tenant_id)?;
+        let source = Arc::new(BundleAdmissions {
+            table,
+            profile: principal.profile_id,
+        });
+        let mut admissions = core_metadata::Admissions::from_access_stage(Some(stamp), Some(source));
+        for collection in collections {
+            let decided = self.field_decision(principal, stamp, collection, Action::Read)?;
+            admissions = admissions.with(collection.name(), decided.access.admission(decided.allowed));
+        }
+        Some(admissions)
+    }
+
+    /// One caller's view of definitions (spec p2/24 D2, D3, D4), from the bundle of `stamp`.
+    /// `None` while that bundle is not usable; a view with `complete` set leaves nothing out.
+    pub fn definition_view(&self, principal: &Principal, name: &str) -> Option<CallerDefinitions> {
+        self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
+            let fields = principal.profile_id.and_then(|id| bundle.fields.profile(id));
+            let complete = fields.is_none_or(|fields| fields.governance());
+            let access = fields.map(|fields| fields.access(name)).unwrap_or_default();
+            let named = |wanted: crate::access::Visibility| {
+                access
+                    .restricted()
+                    .iter()
+                    .filter(|(_, visibility)| **visibility == wanted)
+                    .map(|(name, _)| name.clone())
+                    .collect()
+            };
+            let readable = |kind: &str| -> Option<std::collections::BTreeSet<String>> {
+                let (_, collection) = bundle.served.get(kind)?;
+                let access = fields.map(|fields| fields.access(kind)).unwrap_or_default();
+                Some(access.readable(collection))
+            };
+            CallerDefinitions {
+                complete,
+                view: core_metadata::collection_schema::DefinitionView {
+                    hidden: named(crate::access::Visibility::Hidden),
+                    read_only: named(crate::access::Visibility::ReadOnly),
+                },
+                removed_rows: fields.map(|fields| fields.removed_rows().clone()).unwrap_or_default(),
+                collections: readable(core_model::kernel::COLLECTIONS),
+                fields: readable(core_model::kernel::FIELDS),
+            }
+        })
+    }
+
+    /// The hidden names of every collection for this caller, outside the governance tier.
+    pub fn hidden_by_collection(&self, principal: &Principal) -> Option<BTreeMap<String, Vec<String>>> {
+        self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
+            let Some(fields) = principal.profile_id.and_then(|id| bundle.fields.profile(id)) else {
+                return BTreeMap::new();
+            };
+            if fields.governance() {
+                return BTreeMap::new();
+            }
+            bundle
+                .served
+                .keys()
+                .filter_map(|name| {
+                    let access = fields.access(name);
+                    let hidden: Vec<String> = access
+                        .restricted()
+                        .iter()
+                        .filter(|(_, visibility)| **visibility == crate::access::Visibility::Hidden)
+                        .map(|(name, _)| name.clone())
+                        .collect();
+                    (!hidden.is_empty()).then(|| (name.clone(), hidden))
+                })
+                .collect()
+        })
+    }
+
+    /// The tenant's usable field table.
+    fn table(&self, tenant: TenantId) -> Option<Arc<FieldTable>> {
+        self.snapshots.with_usable(tenant, |bundle, _| bundle.fields.clone())
+    }
+
+    /// The object decision and the field decision of one evaluation: the same closure, the same
+    /// stamp checks (spec p2/24 P3), so a request cannot pair a current policy with a stale
+    /// definition. `None` is the existing retry.
+    pub fn field_decision(
+        &self,
+        principal: &Principal,
+        stamp: AuthorizationVersion,
+        collection: &core_model::Collection,
+        action: Action,
+    ) -> Option<FieldDecision> {
+        let denied = FieldDecision {
+            allowed: false,
+            access: FieldAccess::default(),
+            read: false,
+            removed_rows: Vec::new(),
+            governance: false,
+            readable_identities: Default::default(),
+        };
         let Some(generation) = i64::try_from(stamp.generation).ok().and_then(Generation::new) else {
-            return Some(false);
+            return Some(denied);
         };
         let metadata = MetadataVersion {
             generation,
@@ -453,23 +675,44 @@ impl TenantAuthorization {
                 if !same_metadata(expected, collection) {
                     return None;
                 }
-                let decided = if matches!(action, Action::Read) {
-                    bundle.compiled.read_allowed(principal, *id)
-                } else {
-                    bundle.compiled.allowed(principal, *id, action)
-                };
                 // A refusal denies, but never silently: it is not a policy that said no.
-                Some(decided.unwrap_or_else(|error| {
-                    tracing::error!(
-                        target: "security",
-                        event = "authz.error",
-                        tenant = %principal.tenant_id,
-                        collection = collection.name(),
-                        diagnostics = %error,
-                        "authorization decision errored; denied"
-                    );
-                    false
-                }))
+                let settled = |decided: Result<bool, Refused>| {
+                    decided.unwrap_or_else(|error| {
+                        tracing::error!(
+                            target: "security",
+                            event = "authz.error",
+                            tenant = %principal.tenant_id,
+                            collection = collection.name(),
+                            diagnostics = %error,
+                            "authorization decision errored; denied"
+                        );
+                        false
+                    })
+                };
+                let read = settled(bundle.compiled.read_allowed(principal, *id));
+                let allowed = if matches!(action, Action::Read) {
+                    read
+                } else {
+                    settled(bundle.compiled.allowed(principal, *id, action))
+                };
+                let fields = principal.profile_id.and_then(|profile| bundle.fields.profile(profile));
+                let governance = fields.is_some_and(|fields| fields.governance());
+                let removed_rows = fields
+                    .filter(|_| collection.name() == core_model::kernel::FIELDS)
+                    .map(|fields| fields.removed_rows().iter().copied().collect())
+                    .unwrap_or_default();
+                let access = fields
+                    .map(|fields| fields.access(collection.name()))
+                    .unwrap_or_default();
+                let readable_identities = bundle.fields.readable_identities(collection.name(), &access);
+                Some(FieldDecision {
+                    allowed,
+                    access,
+                    read,
+                    removed_rows,
+                    governance,
+                    readable_identities,
+                })
             })
             .flatten()
     }
@@ -584,13 +827,61 @@ impl TenantAuthorization {
             .flatten()
     }
 
-    /// Current system/object maps are decisions from this same usable compiled bundle.
-    /// Field grant reporting retains p2/04's display contract until the separate FLS slice.
-    pub fn permissions(
+    /// Whether a definition write would touch what the bundle removed from this caller's view
+    /// (spec p2/24 §6). The governance tier is never refused. Fails closed while no bundle is
+    /// usable, though the request's access stage has just used one.
+    pub fn definition_refused(
         &self,
         principal: &Principal,
-        fields: serde_json::Map<String, serde_json::Value>,
-    ) -> Option<serde_json::Value> {
+        collection: &str,
+        id: Option<&str>,
+        sent: Option<&core_metadata::store::Record>,
+    ) -> bool {
+        self.snapshots
+            .with_usable(principal.tenant_id, |bundle, _| {
+                let Some(fields) = principal.profile_id.and_then(|id| bundle.fields.profile(id)) else {
+                    return true;
+                };
+                if fields.governance() {
+                    return false;
+                }
+                let served = |id: Uuid| bundle.served.values().find(|(row, _)| *row == id).map(|(_, c)| c);
+                let row = id.and_then(|id| Uuid::try_parse(id).ok());
+                match collection {
+                    core_model::kernel::FIELDS => {
+                        let owner = row
+                            .and_then(|row| bundle.input.field_rows.iter().find(|field| field.id == row))
+                            .map(|field| field.collection)
+                            .or_else(|| {
+                                sent.and_then(|sent| sent.get("collectionId"))
+                                    .and_then(serde_json::Value::as_str)
+                                    .and_then(|id| Uuid::try_parse(id).ok())
+                            })
+                            .and_then(served);
+                        owner.is_some_and(|owner| field_access::dependency_refused(fields, owner, sent))
+                    }
+                    core_model::kernel::COLLECTIONS => row
+                        .and_then(served)
+                        .is_some_and(|target| field_access::keys_refused(fields, target, sent)),
+                    "global-picklists" => {
+                        sent.is_none_or(|sent| sent.contains_key("values"))
+                            && fields.removed_rows().iter().any(|row| {
+                                bundle
+                                    .input
+                                    .fields
+                                    .get(row)
+                                    .is_some_and(|field| field.pointer("/picklist/global").is_some())
+                            })
+                    }
+                    _ => false,
+                }
+            })
+            .unwrap_or(true)
+    }
+
+    /// Current system/object maps and the field map are decisions from this same usable compiled
+    /// bundle: what `/api/me/permissions` reports is what requests enforce.
+    pub fn permissions(&self, principal: &Principal) -> Option<serde_json::Value> {
         self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
             let mut current = principal.clone();
             current.system_permissions = principal
@@ -599,7 +890,8 @@ impl TenantAuthorization {
                 .map(|profile| profile.permissions.iter().map(|name| (name.clone(), true)).collect())
                 .unwrap_or_default();
             let mut objects = serde_json::Map::new();
-            let mut fields = fields;
+            let mut fields = serde_json::Map::new();
+            let table = principal.profile_id.and_then(|id| bundle.fields.profile(id));
             for collection in &bundle.input.collections {
                 let allowed = |action| {
                     bundle
@@ -618,8 +910,19 @@ impl TenantAuthorization {
                     }
                     .to_json(),
                 );
-                if !read {
-                    fields.remove(&collection.access.name);
+                let Some(served) = bundle.served.get(&collection.access.name).map(|(_, c)| c) else {
+                    continue;
+                };
+                let restricted: serde_json::Map<_, _> = table
+                    .map(|table| table.access(&collection.access.name))
+                    .unwrap_or_default()
+                    .restricted()
+                    .iter()
+                    .filter(|(name, _)| served.field(name).is_some())
+                    .map(|(name, visibility)| (name.clone(), visibility.as_str().into()))
+                    .collect();
+                if read && !restricted.is_empty() {
+                    fields.insert(collection.access.name.clone(), restricted.into());
                 }
             }
             let grantable: Vec<_> = bundle

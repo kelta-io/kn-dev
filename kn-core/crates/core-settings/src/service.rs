@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use core_events::{ConfigChange, ConfigChanged, ConfigDispatcher, emit_platform_config_changed};
 use core_metadata::store::{self, Record, Tx};
-use core_metadata::{Actor, FieldError, Pipeline, Request, WriteError};
+use core_metadata::{Actor, Admissions, FieldError, Pipeline, Request, WriteError};
 use kn_db::{Db, ExportGuardMode, TenantScope};
 use kn_nats::EventContext;
 use kn_outbox::{EventScope, OutboxReceipt};
@@ -450,12 +450,9 @@ impl SettingsService {
         key: &str,
         value: Value,
     ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
-        let request = Request {
-            actor,
-            correlation_id: request_id,
-            client: None,
-        };
         let collection = self.collection()?;
+        let admissions = Admissions::closed_route(collection)?;
+        let request = Request::caller(actor, &admissions, request_id, None);
         let mut tx = self.inner.db.begin_tenant(scope).await?;
         let existing = self.find_tenant_value(&mut Tx::Tenant(&mut tx), key).await?;
         let written = match existing.and_then(|r| record_id(&r)) {
@@ -501,12 +498,9 @@ impl SettingsService {
         scope: &TenantScope,
         key: &str,
     ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
-        let request = Request {
-            actor,
-            correlation_id: request_id,
-            client: None,
-        };
         let collection = self.collection()?;
+        let admissions = Admissions::closed_route(collection)?;
+        let request = Request::caller(actor, &admissions, request_id, None);
         let mut tx = self.inner.db.begin_tenant(scope).await?;
         let Some(id) = self
             .find_tenant_value(&mut Tx::Tenant(&mut tx), key)

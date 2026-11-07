@@ -38,6 +38,108 @@ pub trait UserAuthorization: std::any::Any + std::fmt::Debug + Send + Sync {
     }
 }
 
+/// One platform write purpose. Private: [`PlatformWriter`]'s constants are the only values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Purpose {
+    Definitions,
+    GrantCleanup,
+    Bootstrap,
+    Migrate,
+    PackageInstall,
+    Converter,
+    #[cfg(any(test, feature = "testing"))]
+    Testing,
+}
+
+/// A platform write purpose (spec p2/24 → Writer ownership). A closed set: it has no
+/// `Deserialize`, and no crate can invent a purpose. Which crate may use which constant is
+/// pinned by `platform_writer_is_used_only_by_its_owners`. Every purpose still runs storage,
+/// coercion, validation, history and outbox.
+///
+/// ```compile_fail
+/// use core_metadata::actor::PlatformWriter;
+/// fn serialize(value: &PlatformWriter) { let _ = serde_json::to_value(value); }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlatformWriter(Purpose);
+
+/// The definition writers' maintained fields (`collections`, `fields`).
+const DEFINITION_FIELDS: &[(&str, &str)] = &[
+    ("fields", "columnName"),
+    ("collections", "path"),
+    ("collections", "currentVersion"),
+    ("collections", "systemCollection"),
+];
+
+/// A package's maintained fields: the definition fields and `profiles.isSystem`.
+const PACKAGE_FIELDS: &[(&str, &str)] = &[
+    ("fields", "columnName"),
+    ("collections", "path"),
+    ("collections", "currentVersion"),
+    ("collections", "systemCollection"),
+    ("profiles", "isSystem"),
+];
+
+impl PlatformWriter {
+    /// Audit field rows and reference deletes of a definition write (core-metadata).
+    pub const DEFINITIONS: Self = Self(Purpose::Definitions);
+    /// The grants a deleted profile, collection or field leaves (core-authz).
+    pub const GRANT_CLEANUP: Self = Self(Purpose::GrantCleanup);
+    /// The first platform admin (core-authz).
+    pub const BOOTSTRAP: Self = Self(Purpose::Bootstrap);
+    /// `migrate` (core-metadata).
+    pub const MIGRATE: Self = Self(Purpose::Migrate);
+    /// A package install outside `migrate` (core-metadata).
+    pub const PACKAGE_INSTALL: Self = Self(Purpose::PackageInstall);
+    /// The Phase 7 converter's import.
+    pub const CONVERTER: Self = Self(Purpose::Converter);
+    /// A test's platform writes.
+    #[cfg(any(test, feature = "testing"))]
+    pub const TESTING: Self = Self(Purpose::Testing);
+
+    /// The purpose's label, for logs.
+    pub fn label(self) -> &'static str {
+        match self.0 {
+            Purpose::Definitions => "definitions",
+            Purpose::GrantCleanup => "profile-grants",
+            Purpose::Bootstrap => "bootstrap",
+            Purpose::Migrate => "migrate",
+            Purpose::PackageInstall => "package-install",
+            Purpose::Converter => "converter",
+            #[cfg(any(test, feature = "testing"))]
+            Purpose::Testing => "testing",
+        }
+    }
+
+    /// The purpose as a `'static` actor, for [`crate::Request::platform`].
+    pub(crate) fn actor(self) -> &'static Actor {
+        match self.0 {
+            Purpose::Definitions => &Actor::Platform(Self::DEFINITIONS),
+            Purpose::GrantCleanup => &Actor::Platform(Self::GRANT_CLEANUP),
+            Purpose::Bootstrap => &Actor::Platform(Self::BOOTSTRAP),
+            Purpose::Migrate => &Actor::Platform(Self::MIGRATE),
+            Purpose::PackageInstall => &Actor::Platform(Self::PACKAGE_INSTALL),
+            Purpose::Converter => &Actor::Platform(Self::CONVERTER),
+            #[cfg(any(test, feature = "testing"))]
+            Purpose::Testing => &Actor::Platform(Self::TESTING),
+        }
+    }
+
+    /// Whether this purpose declares system-maintained `field` of `collection`.
+    pub fn maintains(self, collection: &str, field: &str) -> bool {
+        let declared: &[(&str, &str)] = match self.0 {
+            Purpose::Definitions => DEFINITION_FIELDS,
+            Purpose::Migrate | Purpose::PackageInstall => PACKAGE_FIELDS,
+            Purpose::GrantCleanup | Purpose::Bootstrap => &[],
+            // The converter's own validated set lands with it (Phase 7).
+            Purpose::Converter => &[],
+            #[cfg(any(test, feature = "testing"))]
+            Purpose::Testing => return true,
+        };
+        declared.contains(&(collection, field))
+    }
+}
+
 /// The caller of a write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Actor {
@@ -56,18 +158,15 @@ pub enum Actor {
         /// The administrator's own tenant.
         home_tenant_id: TenantId,
     },
-    /// A platform writer: `migrate`, `package-install`, `converter`, `provisioning`,
-    /// `login-recording`.
-    Platform(&'static str),
+    /// A typed platform writer (spec p2/24 → Writer ownership): no HTTP body can mint one.
+    Platform(PlatformWriter),
 }
 
 impl Actor {
-    /// The label of `migrate`'s writes.
-    pub const MIGRATE: Actor = Actor::Platform("migrate");
-    /// The label of a package install outside `migrate` (provisioning, Phase 6 modules).
-    pub const PACKAGE_INSTALL: Actor = Actor::Platform("package-install");
-    /// The label of the Phase 7 converter's import.
-    pub const CONVERTER_LABEL: &'static str = "converter";
+    /// `migrate`'s writes.
+    pub const MIGRATE: Actor = Actor::Platform(PlatformWriter::MIGRATE);
+    /// A package install outside `migrate` (provisioning, Phase 6 modules).
+    pub const PACKAGE_INSTALL: Actor = Actor::Platform(PlatformWriter::PACKAGE_INSTALL);
 
     /// The user id stamped into `createdBy`, `updatedBy` and `changed_by`, and set as the
     /// envelope's `userId`: only a [`Actor::User`] of `tenant` itself. Every other actor stamps
@@ -79,12 +178,19 @@ impl Actor {
         }
     }
 
-    /// An API caller (spec p1/06 Terms, Q2): read-only collections, server-only and
-    /// system-maintained fields and the system-definition guards apply to it (R4–R6, C23). A
-    /// trusted writer (`PlatformAdmin` on the platform tenant API, a platform writer) may write
-    /// them; every other stage still runs.
+    /// An API caller (spec p1/06 Terms, Q2): read-only collections, server-only fields and the
+    /// system-definition guards apply to it (R4–R6, C23). A trusted writer (`PlatformAdmin` on the
+    /// platform tenant API, a platform writer) may write them; every other stage still runs.
+    /// System-maintained fields bind every actor but a platform writer holding the field
+    /// ([`Actor::may_maintain`]).
     pub fn is_api_caller(&self) -> bool {
         matches!(self, Actor::User { .. })
+    }
+
+    /// Whether this actor may supply a value of system-maintained `field` of `collection`
+    /// (spec p2/24 Q3): only a platform writer that declares it.
+    pub fn may_maintain(&self, collection: &str, field: &str) -> bool {
+        matches!(self, Actor::Platform(writer) if writer.maintains(collection, field))
     }
 
     /// The history's `change_source`: `API` for a user, `IMPORT` for the converter, `SYSTEM`
@@ -92,7 +198,7 @@ impl Actor {
     pub fn change_source(&self) -> ChangeSource {
         match self {
             Actor::User { .. } => ChangeSource::Api,
-            Actor::Platform(label) if *label == Self::CONVERTER_LABEL => ChangeSource::Import,
+            Actor::Platform(PlatformWriter::CONVERTER) => ChangeSource::Import,
             _ => ChangeSource::System,
         }
     }
@@ -127,7 +233,7 @@ mod tests {
         assert_eq!(admin.change_source(), ChangeSource::System);
         assert_eq!(Actor::MIGRATE.change_source(), ChangeSource::System);
         assert_eq!(
-            Actor::Platform(Actor::CONVERTER_LABEL).change_source(),
+            Actor::Platform(PlatformWriter::CONVERTER).change_source(),
             ChangeSource::Import
         );
         assert!(user.is_api_caller() && !admin.is_api_caller() && !Actor::MIGRATE.is_api_caller());

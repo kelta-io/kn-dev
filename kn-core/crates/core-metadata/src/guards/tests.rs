@@ -17,7 +17,7 @@ use crate::Written;
 use crate::config::{self, ConfigTypes, NoPlatformRows};
 use crate::error::{FieldError, WriteError};
 use crate::graph::NodeId;
-use crate::hooks::{HookContext, HooksBuilder, ValidatorHook};
+use crate::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use crate::store::{Record, Tx};
 use crate::testing::{Fixture, TEST_FILES, begin, count, registry_of};
 
@@ -51,6 +51,11 @@ impl ValidatorHook for NextEnum {
                 Vec::new()
             })
         })
+    }
+
+    fn reads(&self, _collection: &core_model::Collection) -> Vec<StoredRead> {
+        // A test hook: it checks the merged `next`, and no test closes on it.
+        Vec::new()
     }
 }
 
@@ -249,6 +254,27 @@ async fn rename_of_a_by_key_target_is_refused(pool: PgPoolOptions, connect: PgCo
     }
     f.update(&f.user(), "links", b, json!({"back": "root"})).await.unwrap();
     f.update(&f.user(), "links", a, json!({"name": "a2"})).await.unwrap();
+}
+
+/// Spec p2/24 §1: G5 reads the required references of the types on a cycle. No type of the core
+/// package is on one, so its snapshot does not show this.
+#[test]
+fn a_required_cycle_declares_its_reads() {
+    let mut files: Vec<(&str, &str)> = TEST_FILES.to_vec();
+    files.push(("collections/links.json", LINKS));
+    let registry = registry_of(&files, Vec::new());
+    let guard = ReferenceGuard::new(Arc::new(NoPlatformRows));
+    let hooks = guard
+        .bind_validators(crate::Hooks::builder(), &registry)
+        .build(&|_| true)
+        .unwrap();
+    let reads = hooks.reads(registry.get("links").unwrap());
+    let next = Trigger::Field("next".into());
+    assert!(
+        reads.contains(&StoredRead::new(next.clone(), "links", "next")),
+        "{reads:?}"
+    );
+    assert!(reads.contains(&StoredRead::new(next, "links", "name")), "{reads:?}");
 }
 
 /// G5: a write that closes a cycle of required references is refused at the property that

@@ -49,7 +49,7 @@ use crate::collections::Scopes;
 use crate::tenancy::CoreSegments;
 use crate::testing::{NatsHost, Running, migrated, nats, private_nats};
 
-const PLATFORM: Actor = Actor::Platform("test");
+const PLATFORM: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const JSON_API: &str = "application/vnd.api+json";
 /// How long a test waits for a message it expects.
 const WAIT: Duration = Duration::from_secs(10);
@@ -319,11 +319,7 @@ impl Harness {
                 .execute(tx.conn())
                 .await
                 .unwrap();
-            let request = Request {
-                actor,
-                correlation_id: None,
-                client: None,
-            };
+            let request = Request::testing(actor, None, None);
             let collection = self.registry.get(kind).unwrap();
             let written = self
                 .pipeline
@@ -345,11 +341,7 @@ impl Harness {
         }
         let scope = self.scope(tenant).await;
         let mut tx = self.db.begin_tenant(&scope).await.unwrap();
-        let request = Request {
-            actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(actor, None, None);
         let collection = self.registry.get(kind).unwrap();
         let written = match id {
             None => self
@@ -714,11 +706,7 @@ async fn rolled_back_write_sends_nothing(pool: PgPoolOptions, connect: PgConnect
         .await
         .unwrap()
         .collection;
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let written = h
         .pipeline
         .create(
@@ -1058,6 +1046,15 @@ struct NarrowGate {
 impl Gate for NarrowGate {
     type Identity = <RecordGate as Gate>::Identity;
     type Caller = <RecordGate as Gate>::Caller;
+
+    fn admissions(
+        &self,
+        caller: &Self::Caller,
+        collection: &Collection,
+        operation: Operation,
+    ) -> Result<core_metadata::Admissions, ApiError> {
+        self.inner.admissions(caller, collection, operation)
+    }
 
     fn identify<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<Self::Identity, ApiError>> {
         self.inner.identify(head)

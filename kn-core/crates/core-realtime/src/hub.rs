@@ -622,6 +622,18 @@ where
         let mut reread = Vec::new();
         for (_, targets) in by_user {
             let first = &targets[0];
+            let subscription = &first.subscription;
+            if !check::field_admits(
+                &subscription.scope,
+                &subscription.collection,
+                event.change,
+                &event.changed,
+            ) {
+                for _ in &targets {
+                    inner.metrics.filtered(Filtered::NoAccess);
+                }
+                continue;
+            }
             match check::check(&first.subscription.scope, event.change, images) {
                 Verdict::Deliver => deliver.extend(targets),
                 Verdict::NoAccess => {

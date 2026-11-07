@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::*;
 use crate::actor::Actor;
 use crate::history::{self, RecordAccess};
+use crate::pipeline::Request;
 use crate::testing::{Fixture, begin, install, scope, tenant};
 
 struct Anyone;
@@ -102,11 +103,7 @@ async fn every_statement_carries_the_tenant(pool: PgPoolOptions, connect: PgConn
         .record);
     let other = {
         let actor = Actor::MIGRATE;
-        let request = crate::Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         let mut tx = begin(&db, other_tenant).await;
         let result = f
             .pipeline

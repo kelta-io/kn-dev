@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use core_model::Collection;
 use core_model::ui_routes::UI_ROUTES;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -17,7 +18,7 @@ use uuid::Uuid;
 
 use crate::error::{FieldError, WriteError};
 use crate::guards::references::{IN_USE, UNIQUE_VIOLATION};
-use crate::hooks::{DefaultsHook, DeleteGuard, HookContext, HooksBuilder, ValidatorHook};
+use crate::hooks::{DefaultsHook, DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use crate::personal;
 use crate::store::{self, Record, Tx};
 
@@ -500,6 +501,11 @@ impl DefaultsHook for Rules {
         }
         .boxed()
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Fills a create from the route it came through, no stored field.
+        Vec::new()
+    }
 }
 
 impl ValidatorHook for Rules {
@@ -561,6 +567,12 @@ impl ValidatorHook for Rules {
         }
         .boxed()
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `after` holds the stored row on an update that does not send them, and `before` the
+        // region. The route catalog takes no field grants and every member has it in the manifest.
+        StoredRead::each(&Trigger::AnyUpdate, UI_MENUS, &["items", "name", "ownerId", "region"])
+    }
 }
 
 impl DeleteGuard for Rules {
@@ -585,6 +597,10 @@ impl DeleteGuard for Rules {
             Ok(())
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        StoredRead::each(&Trigger::Delete, UI_MENUS, &["ownerId", "region"])
     }
 }
 

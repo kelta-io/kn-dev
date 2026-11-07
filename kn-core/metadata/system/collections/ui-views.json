@@ -3,6 +3,7 @@
   "displayName": "UI views",
   "description": "Declarative tenant views (spec p2/29): a versioned, permission-checked tree of catalog components, sources and actions. Members read one admitted view through GET /api/ui-views/{name}/render; this collection is the authors' surface.",
   "table": "ui_view",
+  "fieldGrants": false,
   "naturalKey": [
     "name"
   ],

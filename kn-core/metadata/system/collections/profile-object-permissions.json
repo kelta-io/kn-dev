@@ -3,6 +3,7 @@
   "displayName": "Profile object permissions",
   "description": "The record actions a profile has on one collection (spec p2/04 → Grants). Each flag is false unless set; at most one row per profile and collection.",
   "table": "profile_object_permission",
+  "fieldGrants": false,
   "naturalKey": [
     "profileId",
     "collectionId"

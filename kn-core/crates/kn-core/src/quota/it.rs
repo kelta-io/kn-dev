@@ -103,11 +103,7 @@ impl Fixture {
             user_id: Uuid::now_v7(),
             home_tenant_id: tenant.id(),
         };
-        let request = Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         let collection = self.registry.get(USERS).unwrap();
         let body = json!({"email": format!("user{n}@example.test"), "userType": "INTERNAL", "status": "ACTIVE"});
         let mut tx = self.db.begin_tenant(tenant).await.unwrap();

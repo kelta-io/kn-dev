@@ -8,6 +8,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+fn field_grants_default() -> bool {
+    true
+}
+
 fn is_false(b: &bool) -> bool {
     !*b
 }
@@ -390,6 +394,10 @@ pub struct CollectionSpec {
     /// Every API write is refused (R4); platform writers still write.
     #[serde(default, skip_serializing_if = "is_false")]
     pub read_only: bool,
+    /// False: a field grant on this collection is refused `400 fieldGrantsClosed`, because a route
+    /// reads or writes its rows with no read scope to enforce one (spec p2/24). Absent: true.
+    #[serde(default = "field_grants_default", skip_serializing_if = "is_true")]
+    pub field_grants: bool,
     /// `tenant`, or `self` for the kernel `tenants` only.
     #[serde(default, skip_serializing_if = "Tenancy::is_default")]
     pub tenancy: Tenancy,

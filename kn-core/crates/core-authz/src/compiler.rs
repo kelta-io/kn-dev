@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use crate::access::{Action, CatalogEntry, CollectionAccess, Crud};
+use crate::access::{Action, CatalogEntry, CollectionAccess, Crud, Visibility};
 use crate::snapshot::{Generation, InputHash, MetadataVersion};
 
 /// A profile's compiler inputs; user membership and platform-admin status are separate
@@ -28,6 +28,25 @@ pub struct ProfileInput {
     pub permissions: BTreeSet<String>,
     /// Collection identity to its four independent object flags.
     pub objects: BTreeMap<Uuid, Crud>,
+    /// Field identity to its grant, on active fields.
+    pub field_grants: BTreeMap<Uuid, Visibility>,
+    /// Hidden field identities, written by `field_access::compile` (spec p2/24).
+    pub hidden_fields: BTreeSet<Uuid>,
+    /// Read-only field identities, closure-derived ones included, written by the same.
+    pub read_only_fields: BTreeSet<Uuid>,
+}
+
+/// One `field` row, as the field compile reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldRow {
+    /// The field's identity, what a grant names.
+    pub id: Uuid,
+    /// Its collection's identity.
+    pub collection: Uuid,
+    /// Its name.
+    pub name: String,
+    /// Whether it is active.
+    pub active: bool,
 }
 
 /// One authorization-relevant resolved collection identity and metadata.
@@ -56,6 +75,8 @@ pub struct Input {
     /// Canonical authorization-relevant field metadata from the same transaction. This
     /// binds registry publication without exposing unused field/record values to Cedar.
     pub fields: BTreeMap<Uuid, Value>,
+    /// The `field` rows of the same transaction, what a field grant resolves through.
+    pub field_rows: Vec<FieldRow>,
 }
 
 /// A compiler, entity/request construction or Cedar diagnostic failure. Callers deny and log
@@ -82,6 +103,11 @@ pub struct Compiled {
     profiles: BTreeSet<Uuid>,
     resources: BTreeMap<Uuid, String>,
 }
+
+/// The Cedar action of reading a field (spec p2/24).
+const FIELD_READ: &str = "field.read";
+/// The Cedar action of writing a field.
+const FIELD_WRITE: &str = "field.write";
 
 fn refuse(error: impl std::fmt::Display) -> Refused {
     Refused(error.to_string().chars().take(1024).collect())
@@ -157,7 +183,14 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
             );
         }
     }
+    for name in ["hiddenFields", "readOnlyFields"] {
+        profile_attributes.insert(name.to_owned(), json!({"type": "Set", "element": {"type": "String"}}));
+    }
     types.insert("Profile".into(), entity_type(Value::Object(profile_attributes)));
+    types.insert(
+        "Field".into(),
+        entity_type(json!({"tenant": {"type": "Entity", "name": "Tenant"}, "id": {"type": "String"}})),
+    );
     let mut user = entity_type(json!({
         "tenant": {"type": "Entity", "name": "Tenant"},
         "profile": {"type": "Entity", "name": "Profile"},
@@ -171,7 +204,7 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
             entity_type(json!({"tenant": {"type": "Entity", "name": "Tenant"}, "id": {"type": "String"}})),
         );
     }
-    let actions: serde_json::Map<String, Value> = Action::ALL
+    let mut actions: serde_json::Map<String, Value> = Action::ALL
         .into_iter()
         .map(|action| {
             (
@@ -181,12 +214,19 @@ fn schema(resources: impl Iterator<Item = String>) -> Result<Schema, Refused> {
             )
         })
         .collect();
+    for action in [FIELD_READ, FIELD_WRITE] {
+        actions.insert(
+            action.to_owned(),
+            json!({"appliesTo": {"principalTypes": ["User"],
+            "resourceTypes": ["Field"], "context": {"type": "Record", "attributes": {}}}}),
+        );
+    }
     Schema::from_json_value(json!({"": {"entityTypes": types, "actions": actions}})).map_err(refuse)
 }
 
 // This is policy generation logic, not a second request-time authorization path. False
 // object flags add no grant; read-only prevents its identity entering any write set.
-fn grants_action(
+pub(crate) fn grants_action(
     profile: &ProfileInput,
     catalog: &[CatalogEntry],
     collection: &CollectionInput,
@@ -232,6 +272,7 @@ fn fingerprint(
     let profiles: Vec<Value> = input.profiles.iter().map(|(id, profile)| json!({
         "id": id, "permissions": profile.permissions,
         "objects": profile.objects.iter().map(|(id, crud)| json!({"id": id, "actions": crud.to_json()})).collect::<Vec<_>>(),
+        "fieldGrants": profile.field_grants.iter().map(|(id, visibility)| json!({"id": id, "visibility": visibility.as_str()})).collect::<Vec<_>>(),
     })).collect();
     let collections: Vec<Value> = collections
         .iter()
@@ -244,7 +285,7 @@ fn fingerprint(
     let catalog: Vec<Value> = catalog
         .iter()
         .map(|entry| {
-            json!({"name": entry.name, "platformOnly": entry.platform_only,
+            json!({"name": entry.name, "platformOnly": entry.platform_only, "copies": entry.copies,
         "dataActions": entry.data_actions.iter().map(|action| action.word()).collect::<Vec<_>>()})
         })
         .collect();
@@ -252,6 +293,44 @@ fn fingerprint(
         "catalog": catalog, "collections": collections, "fields": input.fields}))
     .map_err(refuse)?;
     Ok(InputHash(Sha256::digest(bytes).into()))
+}
+
+/// The three constant field policies (spec p2/24 §8): a default permit of both actions, and a
+/// forbid per restriction. Trusted profile entities carry field identities, never values.
+fn field_policies(policies: &mut PolicySet, input: &Input) -> Result<(), Refused> {
+    let principal = json!({"Var": "principal"});
+    let resource = json!({"Var": "resource"});
+    let profile = attr(principal.clone(), "profile");
+    let set =
+        |name: &str| json!({"contains": {"left": attr(profile.clone(), name), "right": attr(resource.clone(), "id")}});
+    let binding = and(
+        eq(
+            attr(principal.clone(), "tenant"),
+            json!({"Value": {"__entity": entity_ref("Tenant", input.tenant)}}),
+        ),
+        eq(attr(resource.clone(), "tenant"), attr(principal, "tenant")),
+    );
+    let field_is = json!({"op": "is", "entity_type": "Field"});
+    let action = |word: &str| json!({"op": "==", "entity": entity_ref("Action", word)});
+    let both = json!({"op": "in", "entities": [entity_ref("Action", FIELD_READ), entity_ref("Action", FIELD_WRITE)]});
+    let hidden = set("hiddenFields");
+    let restricted = json!({"||": {"left": hidden.clone(), "right": set("readOnlyFields")}});
+    for (name, effect, actions, condition) in [
+        ("field-default", "permit", both, binding),
+        ("field-read-hidden", "forbid", action(FIELD_READ), hidden),
+        ("field-write-restricted", "forbid", action(FIELD_WRITE), restricted),
+    ] {
+        let policy = Policy::from_json(
+            Some(PolicyId::new(name)),
+            json!({
+                "effect": effect, "principal": {"op": "All"}, "action": actions,
+                "resource": field_is, "conditions": [{"kind": "when", "body": condition}],
+            }),
+        )
+        .map_err(refuse)?;
+        policies.add(policy).map_err(refuse)?;
+    }
+    Ok(())
 }
 
 impl Compiled {
@@ -332,6 +411,7 @@ impl Compiled {
             .map_err(refuse)?;
             policies.add(policy).map_err(refuse)?;
         }
+        field_policies(&mut policies, input)?;
         let validation = Validator::new(schema.clone()).validate(&policies, ValidationMode::Strict);
         if !validation.validation_passed() {
             return Err(refuse(
@@ -368,12 +448,24 @@ impl Compiled {
                     );
                 }
             }
+            for (name, set) in [
+                ("hiddenFields", &profile.hidden_fields),
+                ("readOnlyFields", &profile.read_only_fields),
+            ] {
+                let identities = set.iter().map(|id| RestrictedExpression::new_string(id.to_string()));
+                attributes.insert(name.to_owned(), RestrictedExpression::new_set(identities));
+            }
             entities.push(Entity::new(uid("Profile", id)?, attributes, Default::default()).map_err(refuse)?);
         }
         for (id, kind) in &resources {
             let mut attributes = tenant_attr();
             attributes.insert("id".to_owned(), RestrictedExpression::new_string(id.to_string()));
             entities.push(Entity::new(uid(kind, id)?, attributes, Default::default()).map_err(refuse)?);
+        }
+        for row in &input.field_rows {
+            let mut attributes = tenant_attr();
+            attributes.insert("id".to_owned(), RestrictedExpression::new_string(row.id.to_string()));
+            entities.push(Entity::new(uid("Field", row.id)?, attributes, Default::default()).map_err(refuse)?);
         }
         let entities = Entities::from_entities(entities, Some(&schema)).map_err(refuse)?;
         Ok(Self {
@@ -473,6 +565,69 @@ impl Compiled {
         Ok(Some((request, entities)))
     }
 
+    /// Direct Cedar evaluation of a field action: the oracle of a [`crate::field_access`] table
+    /// (spec p2/24 N10). Request paths read the table; this checks it.
+    pub fn field_allowed(&self, principal: &Principal, field: Uuid, write: bool) -> Result<bool, Refused> {
+        let Some(profile) = principal.profile_id else {
+            return Ok(false);
+        };
+        if principal.tenant_id != self.tenant || !self.profiles.contains(&profile) {
+            return Ok(false);
+        }
+        let user_uid = uid("User", principal.user_id)?;
+        let user = Entity::new(
+            user_uid.clone(),
+            [
+                (
+                    "tenant".to_owned(),
+                    RestrictedExpression::new_entity_uid(uid("Tenant", self.tenant)?),
+                ),
+                (
+                    "profile".to_owned(),
+                    RestrictedExpression::new_entity_uid(uid("Profile", profile)?),
+                ),
+                (
+                    "platformAdmin".to_owned(),
+                    RestrictedExpression::new_bool(principal.platform_admin),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            Default::default(),
+        )
+        .map_err(refuse)?;
+        let required = |kind: &str, id: String| -> Result<Entity, Refused> {
+            self.entities
+                .get(&uid(kind, id)?)
+                .cloned()
+                .ok_or_else(|| refuse("missing bound request entity"))
+        };
+        let entities = Entities::from_entities(
+            [
+                required("Tenant", self.tenant.to_string())?,
+                required("Profile", profile.to_string())?,
+                required("Field", field.to_string())?,
+                user,
+            ],
+            Some(&self.schema),
+        )
+        .map_err(refuse)?;
+        let action = if write { FIELD_WRITE } else { FIELD_READ };
+        let request = Request::new(
+            user_uid,
+            uid("Action", action)?,
+            uid("Field", field)?,
+            Context::empty(),
+            Some(&self.schema),
+        )
+        .map_err(refuse)?;
+        let response = Authorizer::new().is_authorized(&request, &self.policies, &entities);
+        if let Some(error) = response.diagnostics().errors().next() {
+            return Err(refuse(error));
+        }
+        Ok(response.decision() == Decision::Allow)
+    }
+
     /// Direct Cedar decision; any diagnostic error denies through an error result, including
     /// an apparent Allow caused by Cedar skipping an erroring policy.
     pub fn allowed(&self, principal: &Principal, collection: Uuid, action: Action) -> Result<bool, Refused> {
@@ -557,6 +712,7 @@ mod tests {
             catalog: Vec::new(),
             collections: vec![collection],
             fields: BTreeMap::new(),
+            field_rows: Vec::new(),
         }
     }
 
@@ -593,6 +749,9 @@ mod tests {
                     ProfileInput {
                         permissions,
                         objects: input.collections.iter().map(|c| (c.id, crud)).collect(),
+                        field_grants: BTreeMap::new(),
+                        hidden_fields: BTreeSet::new(),
+                        read_only_fields: BTreeSet::new(),
                     },
                 );
             }
@@ -608,17 +767,19 @@ mod tests {
                         .filter(|(bit, _)| actions & (1 << bit) != 0)
                         .map(|(_, action)| action)
                         .collect(),
+                    copies: Vec::new(),
                 },
                 CatalogEntry {
                     name: "SYSTEM".into(),
                     platform_only: false,
                     data_actions: BTreeSet::new(),
+                    copies: Vec::new(),
                 },
             ];
             let compiled = Compiled::compile(&input).unwrap();
             assert_eq!(
                 compiled.policies.policies().count(),
-                4,
+                7,
                 "policy count is independent of grant matrix size"
             );
             for (profile_id, profile) in &input.profiles {
@@ -687,6 +848,7 @@ mod tests {
             name: MANAGE_TENANTS.into(),
             platform_only: true,
             data_actions: BTreeSet::new(),
+            copies: Vec::new(),
         });
         let compiled = Compiled::compile(&input).unwrap();
         let mut principal = principal(input.tenant, Some(profile));

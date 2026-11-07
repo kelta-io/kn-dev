@@ -155,8 +155,10 @@ pub async fn write_version(
     let changed = json!(version.changed_fields).to_string();
     let query = sqlx::query_scalar(
         "INSERT INTO record_version (id, tenant_id, collection_id, record_id, version_number, change_type, \
-                                     change_source, changed_by, changed_fields, snapshot) \
-         SELECT $1, $2, $3, $4, COALESCE(MAX(version_number), 0) + 1, $5, $6, $7, $8::jsonb, $9::jsonb \
+                                     change_source, changed_by, changed_fields, snapshot, field_ids) \
+         SELECT $1, $2, $3, $4, COALESCE(MAX(version_number), 0) + 1, $5, $6, $7, $8::jsonb, $9::jsonb, \
+                (SELECT jsonb_object_agg(f.name, f.id) FROM field f \
+                 WHERE f.tenant_id = $2 AND f.collection_id = $3) \
          FROM record_version WHERE tenant_id = $2 AND collection_id = $3 AND record_id = $4 \
          RETURNING version_number",
     )
@@ -196,8 +198,14 @@ pub struct Version {
     pub changed_fields: Vec<String>,
     /// The record after the change (before it, for a delete).
     pub snapshot: Map<String, Value>,
-    /// When the version was written (RFC 3339).
+    /// When the version was written (RFC 3339); empty once projected away.
     pub created_at: String,
+    /// Name to field identity at write time; `None` on a row written before the map existed.
+    #[serde(skip)]
+    pub field_ids: Option<Map<String, Value>>,
+    /// `changedBy` was projected away, not `null`.
+    #[serde(skip)]
+    pub changed_by_hidden: bool,
 }
 
 /// Who may read a record's history: a read of the record itself (C15). Slice p1/08 implements
@@ -205,6 +213,30 @@ pub struct Version {
 pub trait RecordAccess: Sync {
     /// Whether the caller may read record `id` of `collection`.
     fn can_read(&self, collection: &Collection, id: Uuid) -> bool;
+
+    /// Whether `name`, under the name-to-identity map of the version that holds it, is shown to
+    /// the caller (spec p2/24 §5.4). `None` is a row written before the map existed.
+    fn shows(&self, _field_ids: Option<&Map<String, Value>>, _name: &str) -> bool {
+        true
+    }
+
+    /// Whether `name` of the current record is shown (a diff's `to=current` side).
+    fn shows_current(&self, _name: &str) -> bool {
+        true
+    }
+
+    /// Whether this caller sees less than every key (spec p2/24 §5.4).
+    fn restricts(&self) -> bool {
+        false
+    }
+
+    /// Takes from a definition row's snapshot what only the governance tier reads: `formula` and
+    /// `picklist` of a `fields` row, since an old version may name a hidden field.
+    fn strip(&self, _collection: &Collection, _snapshot: &mut Map<String, Value>) {}
+
+    /// Projects a version's own members: `createdAt` follows `updatedAt`, `changedBy` follows
+    /// `updatedBy`.
+    fn project(&self, _version: &mut Version) {}
 }
 
 type VersionRow = (
@@ -218,6 +250,7 @@ type VersionRow = (
     String,
     String,
     String,
+    Option<String>,
 );
 
 fn to_version(row: VersionRow) -> Result<Version, WriteError> {
@@ -232,6 +265,7 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
         changed,
         snapshot,
         created_at,
+        field_ids,
     ) = row;
     Ok(Version {
         id,
@@ -244,6 +278,11 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
         changed_fields: serde_json::from_str(&changed).map_err(|e| WriteError::Internal(e.to_string()))?,
         snapshot: serde_json::from_str(&snapshot).map_err(|e| WriteError::Internal(e.to_string()))?,
         created_at,
+        field_ids: field_ids
+            .map(|ids| serde_json::from_str(&ids))
+            .transpose()
+            .map_err(|e| WriteError::Internal(e.to_string()))?,
+        changed_by_hidden: false,
     })
 }
 
@@ -260,7 +299,7 @@ async fn versions(
     let query = sqlx::query_as::<_, VersionRow>(
         "SELECT v.id, v.collection_id, v.record_id, v.version_number::bigint, v.change_type, v.change_source, \
                 v.changed_by, v.changed_fields::text, v.snapshot::text, \
-                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), v.field_ids::text \
          FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
          WHERE v.tenant_id = $1 AND c.name = $2 AND v.record_id = $3 \
            AND ($4::bigint IS NULL OR v.version_number = $4) \
@@ -291,15 +330,31 @@ pub async fn list(
     access: &dyn RecordAccess,
 ) -> Result<Vec<Version>, WriteError> {
     authorize(access, collection, record_id)?;
-    let found = versions(tx, collection, record_id, None).await?;
+    let mut found = versions(tx, collection, record_id, None).await?;
     if found.is_empty() {
         return Err(WriteError::NotFound);
     }
+    found
+        .iter_mut()
+        .for_each(|version| project(access, collection, version));
     Ok(found)
 }
 
 /// `GET /api/{collection}/{id}/_history/{version}`.
 pub async fn get(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    record_id: Uuid,
+    number: i64,
+    access: &dyn RecordAccess,
+) -> Result<Version, WriteError> {
+    let mut found = stored(tx, collection, record_id, number, access).await?;
+    project(access, collection, &mut found);
+    Ok(found)
+}
+
+/// One stored version of a record the caller may read, unprojected.
+async fn stored(
     tx: &mut Tx<'_, '_>,
     collection: &Collection,
     record_id: Uuid,
@@ -312,6 +367,17 @@ pub async fn get(
         .into_iter()
         .next()
         .ok_or(WriteError::NotFound)
+}
+
+/// A version as `access` may see it: a key by the identity it had at write time, so a name reused
+/// by a new field cannot unlock the old one's values.
+fn project(access: &dyn RecordAccess, collection: &Collection, version: &mut Version) {
+    let ids = version.field_ids.take();
+    version.snapshot.retain(|name, _| access.shows(ids.as_ref(), name));
+    version.changed_fields.retain(|name| access.shows(ids.as_ref(), name));
+    access.strip(collection, &mut version.snapshot);
+    access.project(version);
+    version.field_ids = ids;
 }
 
 /// One changed attribute of a diff.
@@ -336,17 +402,25 @@ pub async fn diff(
     to: Option<i64>,
     access: &dyn RecordAccess,
 ) -> Result<Vec<Change>, WriteError> {
+    let restricted = access.restricts();
     let from = get(tx, collection, record_id, from, access).await?.snapshot;
     let to = match to {
         Some(n) => get(tx, collection, record_id, n, access).await?.snapshot,
-        None => snapshot(
-            collection,
-            &store::find(tx, collection, record_id, false)
-                .await?
-                .ok_or(WriteError::NotFound)?,
-        ),
+        None => {
+            let mut current = snapshot(
+                collection,
+                &store::find(tx, collection, record_id, false)
+                    .await?
+                    .ok_or(WriteError::NotFound)?,
+            );
+            current.retain(|name, _| access.shows_current(name));
+            access.strip(collection, &mut current);
+            current
+        }
     };
     Ok(tracked_fields(collection)
+        // A key one side omits is omitted from the diff: its absence is not a change.
+        .filter(|f| !restricted || (from.contains_key(*f) && to.contains_key(*f)))
         .filter_map(|f| {
             let a = from.get(f).cloned().unwrap_or(Value::Null);
             let b = to.get(f).cloned().unwrap_or(Value::Null);
@@ -362,12 +436,18 @@ pub async fn diff(
 /// The body a revert writes: the snapshot's attributes the collection still has, without
 /// audit, server-only, system-maintained and immutable fields.
 pub fn revert_body(collection: &Collection, snapshot: &Map<String, Value>) -> Record {
+    revert_fields(collection)
+        .filter_map(|f| snapshot.get(f.name()).map(|v| (f.name().to_owned(), v.clone())))
+        .collect()
+}
+
+/// The fields a revert of `collection` may write: the set a caller must be unrestricted on (spec
+/// p2/24 §5.4), decided from the definition, never from stored values.
+pub fn revert_fields(collection: &Collection) -> impl Iterator<Item = &core_model::Field> {
     collection
         .fields
         .iter()
         .filter(|f| !f.audit && !f.spec.server_only && !f.spec.system_maintained && !collection.is_immutable(f.name()))
-        .filter_map(|f| snapshot.get(f.name()).map(|v| (f.name().to_owned(), v.clone())))
-        .collect()
 }
 
 #[cfg(test)]

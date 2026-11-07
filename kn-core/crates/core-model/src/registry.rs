@@ -513,6 +513,7 @@ impl SystemCollectionRegistry {
                 description: None,
                 table: resource.table.clone(),
                 read_only: true,
+                field_grants: false,
                 tenancy: Tenancy::Tenant,
                 kind: Kind::Config,
                 display_field: None,
@@ -1273,6 +1274,18 @@ fn is_permission_name(s: &str) -> bool {
 /// distinct system-permission names the package knows ([`known_permissions`]).
 fn check_permissions(specs: &[(&CollectionSpec, Origin)], package: &Package, problems: &mut Vec<String>) {
     let known = known_permissions(package);
+    let copying: BTreeSet<&str> = package
+        .records_of(PERMISSIONS)
+        .into_iter()
+        .flat_map(|file| file.records.iter())
+        .filter(|record| {
+            record
+                .get("copies")
+                .and_then(Value::as_array)
+                .is_some_and(|c| !c.is_empty())
+        })
+        .filter_map(|record| record.get("name").and_then(Value::as_str))
+        .collect();
     for (spec, _) in specs {
         for (attribute, names) in [
             ("readPermission", &spec.read_permission),
@@ -1294,6 +1307,12 @@ fn check_permissions(specs: &[(&CollectionSpec, Origin)], package: &Package, pro
                 } else if !known.contains(name) {
                     problems.push(format!(
                         "collection {}: {attribute} {name} is not a known system permission",
+                        spec.name
+                    ));
+                } else if copying.contains(name.as_str()) {
+                    // Spec p2/24 → Copies: losing a copying permission must lose only its copies.
+                    problems.push(format!(
+                        "collection {}: {attribute} {name} lists copies, so it cannot gate a collection",
                         spec.name
                     ));
                 }

@@ -14,6 +14,8 @@ pub struct QueryError {
     pub parameter: String,
     /// `meta.field`: the field the error is about, when it names one (spec p2/40 C15).
     pub field: Option<String>,
+    /// Whether this is a hidden name's `403 FORBIDDEN` (spec p2/24 §7), not a `400`.
+    pub forbidden: bool,
 }
 
 impl QueryError {
@@ -23,6 +25,16 @@ impl QueryError {
             detail: detail.into(),
             parameter: parameter.to_owned(),
             field: None,
+            forbidden: false,
+        }
+    }
+
+    /// The `403` of `parameter`, which names a field hidden from the caller. It carries no name
+    /// beyond the parameter as sent, and no value.
+    pub fn hidden(parameter: &str, collection: &str) -> Self {
+        Self {
+            forbidden: true,
+            ..Self::new(parameter, format!("Insufficient permissions for read on {collection}"))
         }
     }
 

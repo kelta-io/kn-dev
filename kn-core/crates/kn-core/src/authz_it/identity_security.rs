@@ -866,16 +866,12 @@ async fn warm_admission_denies_profile_reassignment_and_delayed_api_access_revoc
             .unwrap();
     writer.security_metadata_exclusive(h.b.id).await.unwrap();
     let access:Uuid=sqlx::query_scalar("SELECT id FROM profile_system_permission WHERE tenant_id=$1 AND profile_id=$2 AND permission_name='API_ACCESS'").bind(h.b.uuid()).bind(original).fetch_one(writer.conn()).await.unwrap();
-    let actor = Actor::Platform("test-security-revoke");
+    let actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
     let write = h
         .pipeline
         .delete(
             &mut Tx::PlatformFor(&mut writer, h.b.id),
-            &Request {
-                actor: &actor,
-                correlation_id: None,
-                client: None,
-            },
+            &Request::testing(&actor, None, None),
             h.registry.get("profile-system-permissions").unwrap(),
             access,
             true,
@@ -1056,6 +1052,7 @@ async fn actual_prepared_user_write_rejects_late_footprint_and_rolls_back_prior_
         h.nats.clone(),
     ));
     authorization.load_all().await.unwrap();
+    let settings = crate::settings::over(&h.db, &tenants);
     let auth = core_authz::caller::Authenticator::new(
         kn_service::assertion::Verifier::new(h.running.signer.keys(), crate::AUDIENCE),
         tenants,
@@ -1063,7 +1060,7 @@ async fn actual_prepared_user_write_rejects_late_footprint_and_rolls_back_prior_
     )
     .with_authorization(authorization.clone());
     let gate = core_authz::RecordGate::new(auth, h.db.clone())
-        .with_authorization(authorization)
+        .with_authorization(authorization, settings)
         .with_security_preparation(Arc::new(h.db.security_preparation_for_testing()));
     let target = h.b.admin.to_string();
     let path = format!("/{}/api/users/{target}", h.b.slug);
@@ -1096,11 +1093,7 @@ async fn actual_prepared_user_write_rejects_late_footprint_and_rolls_back_prior_
         tenant_id: h.b.id,
         user_id: h.b.admin,
     };
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     pipeline
         .update(
             &mut Tx::Tenant(&mut tx),
@@ -1238,6 +1231,7 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
         h.nats.clone(),
     ));
     authorization.load_all().await.unwrap();
+    let settings = crate::settings::over(&h.db, &tenants);
     let auth = core_authz::caller::Authenticator::new(
         kn_service::assertion::Verifier::new(h.running.signer.keys(), crate::AUDIENCE),
         tenants,
@@ -1245,7 +1239,7 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
     )
     .with_authorization(authorization.clone());
     let gate = core_authz::RecordGate::new(auth, h.db.clone())
-        .with_authorization(authorization)
+        .with_authorization(authorization, settings)
         .with_security_preparation(Arc::new(h.db.security_preparation_for_testing()));
     let path = format!("/{}/api/users", h.a.slug);
     let mut head = core_settings::api::RequestHead {
@@ -1280,11 +1274,7 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
     let written = pipeline
         .create(
             &mut Tx::Tenant(&mut tx),
-            &Request {
-                actor: &actor,
-                correlation_id: None,
-                client: None,
-            },
+            &Request::testing(&actor, None, None),
             h.registry.get(USERS).unwrap(),
             record(json!({"email":"bound-source@example.test"})),
         )

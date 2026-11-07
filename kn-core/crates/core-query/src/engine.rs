@@ -131,13 +131,49 @@ pub fn served(collection: &Collection, mut record: Record) -> Record {
     record
 }
 
-/// The object check of a history read: the gate's access stage (spec p1/08 step 7) admitted the
-/// request for the collection, and Phase 1 has no per-record checks (Cedar, Phase 2).
-struct Admitted;
+/// The read scope of a history read (spec p2/24 §5.4): a row outside it answers as a missing
+/// record, and a key shows by the identity it had at write time.
+struct Scoped<'s>(&'s ReadScope);
 
-impl RecordAccess for Admitted {
-    fn can_read(&self, _collection: &Collection, _id: Uuid) -> bool {
-        true
+impl RecordAccess for Scoped<'_> {
+    fn can_read(&self, _collection: &Collection, id: Uuid) -> bool {
+        !self.0.excludes(&id.to_string())
+    }
+
+    fn shows(&self, field_ids: Option<&serde_json::Map<String, Value>>, name: &str) -> bool {
+        if name == "id" || !self.0.restricts_identities() {
+            return true;
+        }
+        field_ids
+            .and_then(|ids| ids.get(name))
+            .and_then(Value::as_str)
+            .and_then(|id| Uuid::try_parse(id).ok())
+            .is_some_and(|id| self.0.admits_identity(id))
+    }
+
+    fn shows_current(&self, name: &str) -> bool {
+        self.0.admits_field(name)
+    }
+
+    fn restricts(&self) -> bool {
+        self.0.restricts_identities()
+    }
+
+    fn strip(&self, collection: &Collection, snapshot: &mut serde_json::Map<String, Value>) {
+        if collection.name() == core_model::kernel::FIELDS && !self.0.governance() {
+            snapshot.remove("formula");
+            snapshot.remove("picklist");
+        }
+    }
+
+    fn project(&self, version: &mut Version) {
+        if !self.0.admits_field("updatedAt") {
+            version.created_at = String::new();
+        }
+        if !self.0.admits_field("updatedBy") {
+            version.changed_by = None;
+            version.changed_by_hidden = true;
+        }
     }
 }
 
@@ -286,9 +322,10 @@ impl include::Fetch for IncludeFetch<'_, '_> {
                 return Ok(Vec::new());
             };
             let source = Source::of(self.tx, collection).map_err(|e| read_error(collection, e))?;
-            let select = sql::related(&source, collection, query.column, &query.ids, scope, query.limit);
+            let view = scope.view(collection);
+            let select = sql::related(&source, &view, query.column, &query.ids, scope, query.limit);
             let found = rows(self.tx, &select).await.map_err(|e| read_error(collection, e))?;
-            decode(collection, &found)
+            decode(&view, &found)
         })
     }
 }
@@ -582,14 +619,17 @@ impl Engine {
         scope: &ReadScope,
     ) -> Result<Record, EngineError> {
         let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
-        let mut select = match get::lookup(collection, raw) {
-            Lookup::Id(id) => sql::by_id(&source, collection, id),
-            Lookup::DisplayField(field, value) => sql::by_field(&source, collection, &field, &value),
+        // Spec p2/24 R14: through the scope's view, a hidden display field matches nothing, so
+        // a guessed value answers as a missing record, and no hidden column is selected.
+        let view = scope.view(collection);
+        let mut select = match get::lookup(&view, raw) {
+            Lookup::Id(id) => sql::by_id(&source, &view, id),
+            Lookup::DisplayField(field, value) => sql::by_field(&source, &view, &field, &value),
             Lookup::Nothing => return Err(not_found(collection, raw)),
         };
         sql::narrow(&mut select, scope);
         let found = rows(tx, &select).await.map_err(|e| read_error(collection, e))?;
-        decode(collection, &found)?
+        decode(&view, &found)?
             .into_iter()
             .next()
             .ok_or_else(|| not_found(collection, raw))
@@ -677,9 +717,10 @@ impl Engine {
         tx: &mut TenantTx<'_>,
         collection: &Collection,
         raw: &str,
+        scope: &ReadScope,
     ) -> Result<Vec<Version>, EngineError> {
         let id = record_id(collection, raw)?;
-        history::list(&mut Tx::Tenant(tx), collection, id, &Admitted)
+        history::list(&mut Tx::Tenant(tx), collection, id, &Scoped(scope))
             .await
             .map_err(|e| history_error(collection, raw, None, e))
     }
@@ -691,9 +732,10 @@ impl Engine {
         collection: &Collection,
         raw: &str,
         version: i64,
+        scope: &ReadScope,
     ) -> Result<Version, EngineError> {
         let id = record_id(collection, raw)?;
-        history::get(&mut Tx::Tenant(tx), collection, id, version, &Admitted)
+        history::get(&mut Tx::Tenant(tx), collection, id, version, &Scoped(scope))
             .await
             .map_err(|e| history_error(collection, raw, Some(version), e))
     }
@@ -707,17 +749,18 @@ impl Engine {
         raw: &str,
         from: i64,
         to: DiffTarget,
+        scope: &ReadScope,
     ) -> Result<Vec<Change>, EngineError> {
-        self.version(tx, collection, raw, from).await?;
+        self.version(tx, collection, raw, from, scope).await?;
         let to = match to {
             DiffTarget::Version(n) => {
-                self.version(tx, collection, raw, n).await?;
+                self.version(tx, collection, raw, n, scope).await?;
                 Some(n)
             }
             DiffTarget::Current => None,
         };
         let id = record_id(collection, raw)?;
-        history::diff(&mut Tx::Tenant(tx), collection, id, from, to, &Admitted)
+        history::diff(&mut Tx::Tenant(tx), collection, id, from, to, &Scoped(scope))
             .await
             .map_err(|e| history_error(collection, raw, None, e))
     }
@@ -732,13 +775,14 @@ impl Engine {
         collection: &Collection,
         raw: &str,
         version: i64,
+        scope: &ReadScope,
     ) -> Result<Written, EngineError> {
-        let target = self.version(tx, collection, raw, version).await?;
+        let target = self.version(tx, collection, raw, version, scope).await?;
         let sent = history::revert_body(collection, &target.snapshot);
         let id = record_id(collection, raw)?;
         let mut written = self
             .pipeline
-            .revert(&mut Tx::Tenant(tx), request, collection, id, version, &Admitted)
+            .revert(&mut Tx::Tenant(tx), request, collection, id, version, &Scoped(scope))
             .await
             .map_err(|e| write_error(collection, Write::Update, &sent, Some(raw), e))?;
         written.record = served(collection, written.record);

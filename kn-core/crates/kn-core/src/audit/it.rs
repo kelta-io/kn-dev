@@ -105,7 +105,12 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
         admin_last_name: None,
     };
     let done = provisioner
-        .provision(&mut tx, &WriteActor::Platform("test"), None, new)
+        .provision(
+            &mut tx,
+            &WriteActor::Platform(core_metadata::PlatformWriter::TESTING),
+            None,
+            new,
+        )
         .await
         .unwrap();
     let id = TenantId::parse(done.tenant["id"].as_str().unwrap()).unwrap();

@@ -16,11 +16,11 @@ use axum::response::{IntoResponse as _, Response};
 use core_formula::ValueType;
 use core_metadata::collection_schema;
 use core_metadata::formulas::CollectionFormulas;
-use core_metadata::hooks::{HookContext, HooksBuilder, ValidatorHook};
+use core_metadata::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use core_metadata::store::{Record, Tx};
 use core_metadata::{FieldError, ViewCeilings, WriteError};
-use core_model::SystemCollectionRegistry;
 use core_model::canonical::{sha256_hex, to_canonical_string};
+use core_model::{Collection, SystemCollectionRegistry};
 use core_settings::api::RequestHead;
 use core_views::{Area, Catalog, CollectionField, Descriptor, Input, Limits, Report, Severity, record_collections};
 use futures::FutureExt;
@@ -869,6 +869,12 @@ impl ValidatorHook for ViewDefinition {
         }
         .boxed()
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `after` holds the stored definition, `published` and `area` on an update that does not
+        // send them, and the diagnostics echo the definition. The limits are in every render.
+        StoredRead::each(&Trigger::AnyUpdate, UI_VIEWS, &["definition", "published", "area"])
+    }
 }
 
 /// `setting-values`: a tenant request above the ceiling is refused when the write holds the
@@ -905,6 +911,11 @@ impl ValidatorHook for LimitRequest {
             Ok(Vec::new())
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `after` holds the stored key and value on an update that does not send them.
+        StoredRead::each(&Trigger::AnyUpdate, "setting-values", &["key", "value"])
     }
 }
 

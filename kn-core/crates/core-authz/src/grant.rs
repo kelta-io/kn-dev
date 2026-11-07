@@ -461,7 +461,7 @@ pub async fn grant_platform_admin(
             pending: Vec::new(),
         });
     }
-    let actor = Actor::Platform("bootstrap");
+    let actor = Actor::Platform(core_metadata::PlatformWriter::BOOTSTRAP);
     let id = Uuid::now_v7();
     let _created: i64 = sqlx::query_scalar(INSERT)
         .bind(id)

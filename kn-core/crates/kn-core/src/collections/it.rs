@@ -35,7 +35,7 @@ use super::Scopes;
 use crate::tenancy::CoreSegments;
 use crate::testing::migrated;
 
-const PROVISIONING: Actor = Actor::Platform("provisioning");
+const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 
 /// `metadata.ddl.lock-timeout-ms` at 200 ms.
 const SHORT_LOCK_TIMEOUT: &str = "DELETE FROM setting_platform_value WHERE key = 'metadata.ddl.lock-timeout-ms'; \
@@ -164,11 +164,7 @@ impl Fixture {
             user_id: user,
         };
         let mut tx = self.db.begin_tenant(scope).await.unwrap();
-        let request = Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         let collection = self.registry.get(kind).unwrap();
         match self
             .pipeline
@@ -193,11 +189,7 @@ impl Fixture {
     async fn update(&self, kind: &str, id: Uuid, body: Value) -> Result<Record, WriteError> {
         let actor = self.api();
         let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
-        let request = Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         let collection = self.registry.get(kind).unwrap();
         match self
             .pipeline
@@ -218,11 +210,7 @@ impl Fixture {
     async fn delete(&self, kind: &str, id: Uuid, confirmed: bool) -> Result<(), WriteError> {
         let actor = self.api();
         let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
-        let request = Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         let collection = self.registry.get(kind).unwrap();
         match self
             .pipeline
@@ -244,11 +232,7 @@ impl Fixture {
     async fn define(&self, body: Value) -> Result<Defined, WriteError> {
         let actor = self.api();
         let mut tx = self.db.begin_tenant(&self.scope).await.unwrap();
-        let request = Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         match define::define(&self.pipeline, &mut Tx::Tenant(&mut tx), &request, &body).await {
             Ok(mut defined) => {
                 let pending = std::mem::take(&mut defined.pending);
@@ -536,11 +520,7 @@ async fn drop_table_in_delete_transaction(pool: PgPoolOptions, connect: PgConnec
     f.field(id, "title", "STRING").await.unwrap();
 
     let actor = f.api();
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let collections = f.registry.get(COLLECTIONS).unwrap();
     let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
     f.pipeline
@@ -965,11 +945,7 @@ async fn concurrent_field_adds_serialize(pool: PgPoolOptions, connect: PgConnect
         async move {
             tokio::time::sleep(wait).await;
             let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
-            let request = Request {
-                actor,
-                correlation_id: None,
-                client: None,
-            };
+            let request = Request::testing(actor, None, None);
             let body = record(json!({"collectionId": id.to_string(), "name": name, "fieldType": "STRING"}));
             let written = f
                 .pipeline
@@ -1001,11 +977,7 @@ async fn a_create_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     let old = f.collection("old").await;
     let other = f.collection("other").await;
     let actor = f.api();
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let collections = f.registry.get(COLLECTIONS).unwrap();
     let fields = f.registry.get(FIELDS).unwrap();
     // Takes the DDL lock (a field add), then drops a table while it holds it.
@@ -1054,11 +1026,7 @@ async fn a_delete_never_deadlocks_with_a_drop(pool: PgPoolOptions, connect: PgCo
     let gone = f.collection("gone").await;
     let other = f.collection("other").await;
     let actor = f.api();
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let collections = f.registry.get(COLLECTIONS).unwrap();
     let fields = f.registry.get(FIELDS).unwrap();
     // Takes the DDL lock (a field add), then drops a table while it holds it.
@@ -1104,11 +1072,7 @@ async fn a_field_add_never_deadlocks_with_its_collection_delete(pool: PgPoolOpti
     let f = Fixture::new(pool, connect).await;
     let doomed = f.collection("doomed").await;
     let actor = f.api();
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let collections = f.registry.get(COLLECTIONS).unwrap();
     let fields = f.registry.get(FIELDS).unwrap();
     // Locks the collection's row, as a delete's first stage does, then deletes it.

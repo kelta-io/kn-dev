@@ -71,7 +71,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 use crate::hooks::Hooks;
 use crate::loader::Loader;
-use crate::pipeline::Pipeline;
+use crate::pipeline::{Pipeline, Request};
 use crate::store::Tx;
 
 /// `tools` (config kind): one field per write rule the pipeline knows.
@@ -402,11 +402,7 @@ impl Fixture {
     ) -> Result<crate::Written, crate::WriteError> {
         let db = self.tdb.db();
         let mut tx = begin(&db, self.tenant).await;
-        let request = crate::Request {
-            actor,
-            correlation_id: Some("req-1"),
-            client: None,
-        };
+        let request = Request::testing(actor, Some("req-1"), None);
         let result = self
             .pipeline
             .create(
@@ -429,11 +425,7 @@ impl Fixture {
     ) -> Result<crate::Written, crate::WriteError> {
         let db = self.tdb.db();
         let mut tx = begin(&db, self.tenant).await;
-        let request = crate::Request {
-            actor,
-            correlation_id: Some("req-2"),
-            client: None,
-        };
+        let request = Request::testing(actor, Some("req-2"), None);
         let result = self
             .pipeline
             .update(
@@ -457,11 +449,7 @@ impl Fixture {
     ) -> Result<crate::Written, crate::WriteError> {
         let db = self.tdb.db();
         let mut tx = begin(&db, self.tenant).await;
-        let request = crate::Request {
-            actor,
-            correlation_id: Some("req-3"),
-            client: None,
-        };
+        let request = Request::testing(actor, Some("req-3"), None);
         let result = self
             .pipeline
             .delete(

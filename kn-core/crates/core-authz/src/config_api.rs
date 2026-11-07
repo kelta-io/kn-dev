@@ -25,6 +25,7 @@ use axum::response::Response;
 use core_metadata::config::{self, ConfigType, ConfigTypes, Item, Snapshot};
 use core_metadata::graph::{Direction, Edge, Graph, NodeId};
 use core_metadata::store::Tx;
+use core_model::kernel::FIELDS;
 use core_settings::api::RequestHead;
 use core_settings::authz::VIEW_SETUP;
 use kn_jsonapi::{INVALID_QUERY, LinkBuilder, Policy, QueryParams, Resource, Source, page_meta};
@@ -131,7 +132,66 @@ async fn snapshot(state: &AuthzState, caller: &Caller, types: &ConfigTypes) -> R
         }
     };
     tx.commit().await?;
-    Ok(visible(state, caller, loaded))
+    field_visible(state, caller, visible(state, caller, loaded))
+}
+
+/// The snapshot as the caller's field grants allow (spec p2/24 D4): item attributes under the
+/// type's scope, `fields` items as D3, and no edge through a hidden reference. Field values of
+/// data rows never reach config. The governance tier sees complete items.
+fn field_visible(state: &AuthzState, caller: &Caller, mut snapshot: Snapshot) -> Result<Snapshot, ApiError> {
+    let Some(authorization) = &state.authorization else {
+        return Ok(snapshot);
+    };
+    let unavailable = || ApiError::busy(&"authorization snapshot unavailable");
+    let hidden = authorization
+        .hidden_by_collection(&caller.principal)
+        .ok_or_else(unavailable)?;
+    let view = authorization
+        .definition_view(&caller.principal, FIELDS)
+        .ok_or_else(unavailable)?;
+    if view.complete {
+        return Ok(snapshot);
+    }
+    let removed: BTreeSet<NodeId> = snapshot
+        .of_type(FIELDS)
+        .filter(|item| view.removed_rows.contains(&item.id))
+        .map(|item| item.node.clone())
+        .collect();
+    snapshot.items.retain(|node, _| !removed.contains(node));
+    snapshot.graph = snapshot.graph.retain(&|node| !removed.contains(node));
+    for item in snapshot.items.values_mut() {
+        for name in hidden.get(&item.node.kind).into_iter().flatten() {
+            item.record.remove(name);
+            item.content.remove(name);
+        }
+    }
+    snapshot.graph = snapshot.graph.without_edges(&|edge| {
+        let field = edge.path.trim_start_matches('/').split('/').next().unwrap_or_default();
+        hidden
+            .get(&edge.from.kind)
+            .is_some_and(|names| names.iter().any(|name| name == field))
+    });
+    Ok(snapshot)
+}
+
+/// A type whose natural key is hidden from the caller is closed `403` (spec p2/24 D4): an item is
+/// addressed by that key, so no item of it can be shown.
+fn closed_type(state: &AuthzState, caller: &Caller, collection: &core_model::Collection) -> Result<(), ApiError> {
+    let Some(authorization) = &state.authorization else {
+        return Ok(());
+    };
+    let hidden = authorization
+        .hidden_by_collection(&caller.principal)
+        .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
+    let names = hidden.get(collection.name());
+    let closed = collection
+        .natural_key()
+        .iter()
+        .any(|key| names.is_some_and(|names| names.iter().any(|name| name == key)));
+    if closed {
+        return Err(ApiError::forbidden(VIEW_SETUP_REQUIRED));
+    }
+    Ok(())
 }
 
 /// The snapshot without what the record API hides from `caller`: values of settings whose
@@ -339,6 +399,9 @@ pub(crate) async fn list_items(
     let types = state.config_types.get(&state);
     if types.get(&name).is_none() {
         return Err(type_not_found(&name));
+    }
+    if let Some(collection) = state.pipeline.registry().get(&name) {
+        closed_type(&state, &caller, collection)?;
     }
     let wanted = filters(&query, &["key", "provenance", "inTree"])?;
     let mut in_tree = None;

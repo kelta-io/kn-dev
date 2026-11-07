@@ -254,7 +254,7 @@ async fn service_user_cannot_hold_a_token(pool: PgPoolOptions, connect: PgConnec
     )
     .await;
     let mut tx = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
-    let actor = Actor::Platform("test");
+    let actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
     let refused = pats::mint(
         &mut tx,
         &audit_of(&h),
@@ -503,7 +503,7 @@ async fn pat_lookup_reads_only_the_named_tenant(pool: PgPoolOptions, connect: Pg
     let at = jiff::Timestamp::now();
     assert_eq!(pats::stamp_last_used(&mut tx, at, &[digest]).await.unwrap(), 0);
     let mut marker_tx = MarkerTx::Tenant(&mut tx);
-    let actor = Actor::Platform("test");
+    let actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
     let other = pats::revoke(
         &mut marker_tx,
         h.emitter.outbox(),

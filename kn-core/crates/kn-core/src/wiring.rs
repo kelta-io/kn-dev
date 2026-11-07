@@ -185,9 +185,9 @@ mod tests {
     use std::sync::Arc;
 
     use core_metadata::error::{FieldError, WriteError};
-    use core_metadata::hooks::{HookContext, ValidatorHook};
+    use core_metadata::hooks::{HookContext, StoredRead, Trigger, ValidatorHook};
     use core_metadata::store::{Record, Tx};
-    use core_model::FieldSpec;
+    use core_model::{Collection, FieldSpec};
     use futures::future::BoxFuture;
 
     use super::*;
@@ -209,6 +209,11 @@ mod tests {
             _after: &'a Record,
         ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
             Box::pin(async { Ok(Vec::new()) })
+        }
+
+        fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+            // A test hook: it reads nothing.
+            Vec::new()
         }
     }
 
@@ -274,6 +279,54 @@ mod tests {
     async fn bindings() {
         let hooks = hooks(&registry().unwrap(), &settings(), &crate::testing::lazy_grants()).unwrap();
         insta::assert_snapshot!(hooks.bindings().join("\n"));
+    }
+
+    /// Spec p2/24 §1: every collection's declarations name real fields, and the spec's examples
+    /// come out as it states them. The snapshot makes a change to any declaration a reviewed one.
+    #[tokio::test]
+    async fn every_bound_hook_declares_its_reads() {
+        let registry = registry().unwrap();
+        let hooks = hooks(&registry, &settings(), &crate::testing::lazy_grants()).unwrap();
+        let mut lines = Vec::new();
+        for collection in registry.collections() {
+            for read in hooks.reads(collection) {
+                let stored = registry
+                    .get(&read.collection)
+                    .unwrap_or_else(|| panic!("{}: no collection {}", collection.name(), read.collection));
+                assert!(
+                    stored.field(&read.field).is_some(),
+                    "{}: no field {}.{}",
+                    collection.name(),
+                    read.collection,
+                    read.field
+                );
+                let trigger = match &read.trigger {
+                    Trigger::Field(field) => {
+                        assert!(
+                            collection.field(field).is_some(),
+                            "{}: no field {field} to trigger on",
+                            collection.name()
+                        );
+                        format!("write {field}")
+                    }
+                    other => format!("{other:?}"),
+                };
+                lines.push(format!(
+                    "{} on {trigger}: {}.{}",
+                    collection.name(),
+                    read.collection,
+                    read.field
+                ));
+            }
+        }
+        let users = hooks.reads(registry.get("users").unwrap());
+        let reads = |trigger: Trigger, field: &str| users.contains(&StoredRead::new(trigger, "users", field));
+        assert!(reads(Trigger::Field("username".into()), "email"), "USERNAME_TAKEN");
+        for field in ["status", "userType"] {
+            assert!(reads(Trigger::AnyUpdate, field), "{field} closes updates");
+            assert!(!reads(Trigger::AnyCreate, field), "{field} leaves creates open");
+        }
+        insta::assert_snapshot!(lines.join("\n"));
     }
 
     /// C21: a name that is neither a collection nor a platform resource refuses startup.

@@ -456,13 +456,8 @@ async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkB
     tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
     let legacy = crate::access::permissions(&caller.principal, &inputs, registry);
     let permissions = if let Some(authorization) = &state.authorization {
-        let fields = legacy
-            .get("fieldPermissions")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
         authorization
-            .permissions(&caller.principal, fields)
+            .permissions(&caller.principal)
             .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?
     } else {
         legacy
@@ -1059,11 +1054,7 @@ async fn update_tenant(
         );
     }
     let mut tx = prepared.narrow().await?;
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: caller.client.as_ref(),
-    };
+    let request = Request::platform_admin(&actor, None, caller.client.as_ref());
     let mut written = match state
         .pipeline
         .update(&mut Tx::Tenant(&mut tx), &request, collection, uuid, body)

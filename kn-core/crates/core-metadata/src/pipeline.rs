@@ -3,6 +3,8 @@
 //! and package installs call it as a platform actor. User collections run the same stages minus
 //! history and `ConfigChanged` (their `kind` is `data`).
 //!
+//! 0. Field admission (`Actor::User`, spec p2/24): the access stage's entry for the collection
+//!    refuses the whole write on one member it does not admit, before any stage below runs.
 //! 1. Read-only (API callers).
 //! 2. Server-only attributes dropped (API callers).
 //! 3. Tenant column (C22).
@@ -40,7 +42,8 @@ use kn_outbox::{EventScope, PendingReceipt};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::actor::{Actor, UserAuthorization};
+use crate::actor::{Actor, PlatformWriter, UserAuthorization};
+use crate::admission::{self, Admissions, Write};
 use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks};
@@ -53,16 +56,105 @@ use crate::validate::{self, Lookups, Mode};
 /// The code of an attribute the collection does not have (spec p2/08 C16).
 pub const UNKNOWN_ATTRIBUTE: &str = "unknownAttribute";
 
-/// What the pipeline needs to know about the request.
+/// What the pipeline needs to know about the request. Three constructors, one per kind of
+/// writer (spec p2/24 → The model): [`Request::caller`] for a record session, with its
+/// [`Admissions`]; [`Request::platform`] for a typed platform writer; and
+/// [`Request::platform_admin`] for tenant administration, which is not a record session.
 #[derive(Clone, Copy, Debug)]
 pub struct Request<'a> {
     /// Who writes.
     pub actor: &'a Actor,
+    /// The caller's field admission; `None` for every other writer. An `Actor::User` without
+    /// one is refused, so a forgotten path fails closed.
+    admissions: Option<&'a Admissions>,
     /// The request id (`meta.requestId`), the events' `correlationId`.
     pub correlation_id: Option<&'a str>,
     /// The request's client, for the audit event of this write (spec p2/11); `None` for work with
     /// no request.
     pub client: Option<&'a kn_audit::Client>,
+}
+
+impl<'a> Request<'a> {
+    /// Whether this request's API caller may not see `field` of `collection`.
+    pub fn hides(&self, collection: &str, field: &str) -> bool {
+        self.actor.is_api_caller()
+            && self
+                .admissions
+                .and_then(|admissions| admissions.entry(collection))
+                .is_some_and(|entry| entry.hides(field))
+    }
+
+    /// A caller's write: `actor` admitted by `admissions`. Scan-pinned to the access stage's
+    /// callers (`request_caller_is_used_only_by_the_access_stage`).
+    pub fn caller(
+        actor: &'a Actor,
+        admissions: &'a Admissions,
+        correlation_id: Option<&'a str>,
+        client: Option<&'a kn_audit::Client>,
+    ) -> Self {
+        Self {
+            actor,
+            admissions: Some(admissions),
+            correlation_id,
+            client,
+        }
+    }
+
+    /// A typed platform writer's write.
+    pub fn platform(
+        writer: PlatformWriter,
+        correlation_id: Option<&'a str>,
+        client: Option<&'a kn_audit::Client>,
+    ) -> Self {
+        Self {
+            actor: writer.actor(),
+            admissions: None,
+            correlation_id,
+            client,
+        }
+    }
+
+    /// Tenant administration, provisioning included: not a record session, so no field admission
+    /// applies (Q2); system-maintained fields still bind it (Q3). An `Actor::User` here has no
+    /// admission and is refused.
+    pub fn platform_admin(
+        actor: &'a Actor,
+        correlation_id: Option<&'a str>,
+        client: Option<&'a kn_audit::Client>,
+    ) -> Self {
+        Self {
+            actor,
+            admissions: None,
+            correlation_id,
+            client,
+        }
+    }
+
+    /// The same request under `admissions`: a cascade's child write.
+    #[must_use]
+    pub fn under(self, admissions: &'a Admissions) -> Self {
+        Self {
+            admissions: Some(admissions),
+            ..self
+        }
+    }
+
+    /// The caller's admissions.
+    pub fn admissions(&self) -> Option<&'a Admissions> {
+        self.admissions
+    }
+
+    /// A test's write by any actor, its admissions open.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn testing(actor: &'a Actor, correlation_id: Option<&'a str>, client: Option<&'a kn_audit::Client>) -> Self {
+        static OPEN: std::sync::LazyLock<Admissions> = std::sync::LazyLock::new(Admissions::testing_open);
+        Self {
+            actor,
+            admissions: Some(&OPEN),
+            correlation_id,
+            client,
+        }
+    }
 }
 
 /// Evidence minted only after this pipeline creates the exact tenant record. It cannot be
@@ -395,6 +487,83 @@ impl Pipeline {
         Ok(())
     }
 
+    /// A caller's write admission (spec p2/24 → Where admission runs): an `Actor::User` needs an
+    /// entry for `collection`, whose closure flags may close the write. The record routes answer
+    /// these first with their pointers; this is the assertion a path that skipped them meets.
+    fn admit(&self, request: &Request<'_>, collection: &Collection, write: Option<Write>) -> Result<(), WriteError> {
+        if !request.actor.is_api_caller() {
+            return Ok(());
+        }
+        let action = match write {
+            Some(Write::Create) => "create",
+            Some(Write::Update) => "edit",
+            None => "delete",
+        };
+        let refused = || WriteError::Forbidden(admission::forbidden_detail(action, collection.name()));
+        let entry = request
+            .admissions
+            .and_then(|admissions| admissions.entry(collection.name()))
+            .ok_or_else(refused)?;
+        let closed = write.map_or_else(|| entry.closes_delete(), |write| entry.closes(write));
+        if closed { Err(refused()) } else { Ok(()) }
+    }
+
+    /// The backstop of the stored-value closure (spec p2/24 §1): a field error at a field the
+    /// caller may not write, which would answer from that field, is the uniform `403`.
+    fn redacted(&self, request: &Request<'_>, collection: &Collection, write: Write, error: WriteError) -> WriteError {
+        let error = Self::without_hidden_dependants(request, error);
+        let WriteError::Validation(errors) = &error else {
+            return error;
+        };
+        let entry = request
+            .actor
+            .is_api_caller()
+            .then(|| request.admissions.and_then(|a| a.entry(collection.name())))
+            .flatten();
+        let Some(entry) = entry else {
+            return error;
+        };
+        let restricted = errors
+            .iter()
+            .any(|e| e.field.as_deref().is_some_and(|field| entry.restricts(field)));
+        if !restricted {
+            return error;
+        }
+        let action = if write == Write::Create { "create" } else { "edit" };
+        WriteError::Forbidden(admission::forbidden_detail(action, collection.name()))
+    }
+
+    /// §2: a reference refusal gives names and paths only, and a dependant reached through a field
+    /// hidden from the caller is left out, with the detail and the count that would show it.
+    fn without_hidden_dependants(request: &Request<'_>, error: WriteError) -> WriteError {
+        let WriteError::Conflict { code, detail, mut meta } = error else {
+            return error;
+        };
+        let hidden = |dependant: &Value| {
+            let kind = dependant.get("type").and_then(Value::as_str).unwrap_or_default();
+            let path = dependant.get("path").and_then(Value::as_str).unwrap_or_default();
+            let name = path.trim_start_matches('/').split('/').next().unwrap_or_default();
+            request.hides(kind, name)
+        };
+        let crossed = code == crate::guards::references::IN_USE
+            && meta
+                .get("dependants")
+                .and_then(Value::as_array)
+                .is_some_and(|dependants| dependants.iter().any(hidden));
+        if !crossed {
+            return WriteError::Conflict { code, detail, meta };
+        }
+        if let Some(Value::Array(dependants)) = meta.get_mut("dependants") {
+            dependants.retain(|dependant| !hidden(dependant));
+        }
+        meta.remove("dependantCount");
+        WriteError::Conflict {
+            code,
+            detail: "The record is in use; change or delete what uses it first".to_owned(),
+            meta,
+        }
+    }
+
     /// Stages 1 to 5 shared by create and update: what remains of `body` to write.
     fn screen(
         &self,
@@ -405,6 +574,21 @@ impl Pipeline {
         stored: Option<&Record>,
     ) -> Result<Record, WriteError> {
         let api = request.actor.is_api_caller();
+        // The assertion of the name pass: it says "not restricted", not "in the writable set", so
+        // computed, unknown, maintained and server-only keys still reach their own rules below.
+        if api {
+            let write = if stored.is_some() { "edit" } else { "create" };
+            let entry = request.admissions.and_then(|a| a.entry(collection.name()));
+            let restricted = entry
+                .as_ref()
+                .is_none_or(|entry| body.keys().any(|name| entry.restricts(name)));
+            if restricted {
+                return Err(WriteError::Forbidden(admission::forbidden_detail(
+                    write,
+                    collection.name(),
+                )));
+            }
+        }
         let computed: Vec<FieldError> = body
             .keys()
             .filter(|name| collection.field(name).is_some_and(|field| field.entry.computed))
@@ -469,32 +653,24 @@ impl Pipeline {
                 },
             )
         };
-        // 4. (R6)
-        if api {
-            let mut refused = Vec::new();
-            for field in collection.fields.iter().filter(|f| f.spec.system_maintained) {
-                let name = field.name();
-                let Some(value) = body.get(name) else { continue };
-                let same = match stored {
-                    None => value.is_null(),
-                    Some(stored) => normalized(name, value) == *stored.get(name).unwrap_or(&Value::Null),
-                };
-                if same {
-                    body.remove(name);
-                } else {
-                    refused.push(FieldError::new(
-                        name,
+        // 4. (R6; spec p2/24 Q3): any supplied value is refused, null and equal included, so no
+        // stored comparison runs. Only a platform writer declaring the field may supply one.
+        let mut refused = Vec::new();
+        for field in collection.fields.iter().filter(|f| f.spec.system_maintained) {
+            let name = field.name();
+            if body.contains_key(name) && !request.actor.may_maintain(collection.name(), name) {
+                refused.push(FieldError::new(
+                    name,
+                    "systemMaintained",
+                    render(
                         "systemMaintained",
-                        render(
-                            "systemMaintained",
-                            &[("field", name), ("collection", collection.name())],
-                        ),
-                    ));
-                }
+                        &[("field", name), ("collection", collection.name())],
+                    ),
+                ));
             }
-            if !refused.is_empty() {
-                return Err(WriteError::Validation(refused));
-            }
+        }
+        if !refused.is_empty() {
+            return Err(WriteError::Validation(refused));
         }
         // 5. (R7, C8): one rule for collection- and field-level immutability.
         if let Some(stored) = stored {
@@ -619,12 +795,14 @@ impl Pipeline {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
+        self.admit(request, collection, Some(Write::Create))?;
         self.access(tx, request, collection, Access::Create, None, Some(&body))
             .await?;
         personal::refuse_named_owner(collection, &body)?;
         let mut body = self.screen(tx, request, collection, body, None)?;
         // 6.
-        self.coerce_and_normalize(request, collection, None, &mut body)?;
+        self.coerce_and_normalize(request, collection, None, &mut body)
+            .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
         for (_, hook) in &self.hooks.of(collection.name()).defaults {
             let context = self.context(collection, request);
             hook.fill(context, tx, &mut body).await?;
@@ -639,7 +817,9 @@ impl Pipeline {
         if let (Some(owner), Some(field)) = (self.personal_owner, collection.spec.personal_field.as_deref()) {
             body.insert(field.to_owned(), Value::String(owner.to_string()));
         }
-        self.check(tx, request, collection, &body, Mode::Create, None).await?;
+        self.check(tx, request, collection, &body, Mode::Create, None)
+            .await
+            .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
         // 8b.
         self.quota(tx, request, collection, None, &body).await?;
         // 9.
@@ -740,15 +920,18 @@ impl Pipeline {
             .ok_or(WriteError::NotFound)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
         precondition(&before)?;
+        self.admit(request, collection, Some(Write::Update))?;
         // 1a.
         self.access(tx, request, collection, Access::Update, Some(&before), Some(&body))
             .await?;
         personal::refuse_named_owner(collection, &body)?;
         let mut body = self.screen(tx, request, collection, body, Some(&before))?;
         // 6.
-        self.coerce_and_normalize(request, collection, Some(&before), &mut body)?;
+        self.coerce_and_normalize(request, collection, Some(&before), &mut body)
+            .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         self.check(tx, request, collection, &body, Mode::Update, Some(&before))
-            .await?;
+            .await
+            .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         // 8b.
         self.quota(tx, request, collection, Some(&before), &body).await?;
         // 9.
@@ -839,13 +1022,17 @@ impl Pipeline {
             .ok_or(WriteError::NotFound)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
         precondition(&before)?;
+        self.admit(request, collection, None)?;
         // 1a.
         self.access(tx, request, collection, Access::Delete, Some(&before), None)
             .await?;
         let hooks = self.hooks.of(collection.name());
         for (_, guard) in &hooks.delete_guards {
             let context = self.context(collection, request);
-            guard.check(context, tx, &before, confirmed).await?;
+            guard
+                .check(context, tx, &before, confirmed)
+                .await
+                .map_err(|e| Self::without_hidden_dependants(request, e))?;
         }
         let mut prepared = Vec::new();
         for (_, guard) in &hooks.delete_guards {

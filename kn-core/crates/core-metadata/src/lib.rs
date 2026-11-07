@@ -4,6 +4,7 @@
 //! Spec p1/07 adds the rules of the collections a tenant defines ([`definitions`]).
 
 pub mod actor;
+pub mod admission;
 pub mod audit;
 pub mod checks;
 pub mod collection_schema;
@@ -38,7 +39,8 @@ pub mod validate;
 #[cfg(test)]
 mod testing;
 
-pub use actor::{Actor, UserAuthorization, ViewCeilings};
+pub use actor::{Actor, PlatformWriter, UserAuthorization, ViewCeilings};
+pub use admission::{AdmissionFacts, AdmissionSource, Admissions, WriteAdmission};
 pub use error::{FieldError, WriteError};
 pub use hooks::{HookContext, Hooks, HooksBuilder};
 pub use pipeline::{Pipeline, Precondition, Request, Written};

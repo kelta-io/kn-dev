@@ -214,3 +214,38 @@ with a test-only full-build counter; real Pipeline revision/outbox commit and ro
 obsolete-ticket/higher-head/loss/partial/metadata guards; and missing-head/current-status SQL
 reads. Native PostgreSQL/NATS CI is required; formatting or metadata inspection alone is not
 runtime acceptance evidence.
+
+## Field security (spec p2/24)
+
+Field grants (`profile-field-permissions`, `VISIBLE`, `READ_ONLY`, `HIDDEN`) compile into the same
+per-tenant Cedar bundle as object grants. `core-authz::field_access` computes one `FieldAccess` per
+profile and collection in that compile; Cedar's `field.read` and `field.write` policies are fed the
+same sets, and a test compares them for every field. An absent grant is `VISIBLE`. A companion
+column follows its parent, and a computed field is hidden with any field of its static closure.
+
+- **Stored-value closure.** Every hook declares `reads()`. A declared stored field the caller
+  cannot see, or whose collection it cannot read, closes the hook's trigger for that caller: a
+  field becomes `READ_ONLY`, and `AnyCreate`, `AnyUpdate` and `Delete` close that operation with
+  the uniform `403`. `/api/me/permissions` reports derived restrictions as `READ_ONLY`, so a caller
+  without VIEW_SETUP sees `fields.picklist` as read-only. A caller with MODIFY_ALL_DATA and no
+  READ pays this cost and can add READ.
+- **Reads.** `ReadScope` carries the field set and the row conditions. Hidden columns are not
+  selected. Naming a hidden field in `filter`, `sort`, a group, a measure or `include` is
+  `403`, before the grammar runs; `fields[...]` intersects. `_history`, `_diff` and `_version`
+  project by field identity (`record_version.field_ids`), and write responses are projected reads,
+  or a receipt for a caller without READ.
+- **Writes.** The name pass in `core-api::field_gate` refuses the whole write, one error per
+  restricted path. `Request::caller` is the one way an API write enters the pipeline, and an
+  `Actor::User` with no admission entry is refused there. `PlatformWriter` is a closed set of
+  constants; `field_access::scans` checks who uses each.
+- **Definitions.** Disclosure tiers D1 to D5: outside the governance tier (any `writePermission` of
+  `profile-field-permissions`), hidden fields leave schemas, `fields` rows and config reads. A
+  config export is refused whole while a definition is withheld.
+- **Cohesion.** Each write stamps the bundle's revision and compares it at the fence: under the
+  exclusive lock on the bumping path, otherwise before commit with `FOR SHARE`. A mismatch is `503`
+  and the retry runs under the new bundle.
+- **Copies.** A catalog entry's `copies` lists qualified fields its route serves as stored copies;
+  `HIDDEN` on one loses the permission, in `principal::read` at once and in the compile. A copying
+  permission cannot gate a collection.
+- **System-maintained fields.** Every supplied value is `400 systemMaintained`, null and equal
+  values included, from every writer but a `PlatformWriter` that holds the field.

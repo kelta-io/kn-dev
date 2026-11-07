@@ -10,6 +10,7 @@
 //! is [`Verdict::Undecidable`]: a create or update is re-read as the subscriber; a delete is not
 //! delivered (D9).
 
+use core_model::Collection;
 use core_query::ReadScope;
 use core_query::eval::{Image, matches};
 
@@ -68,6 +69,26 @@ pub enum Verdict {
 
 fn on(scope: &ReadScope, image: Option<&Image>) -> Option<bool> {
     matches(scope.conditions(), image?)
+}
+
+/// The field rule (spec p2/24 §5.5), ahead of [`check`], whose early return looks at rows only:
+/// an `UPDATED` reaches a subscriber with a restriction on the collection only when `changed`
+/// holds a name that subscriber reads and that is neither an audit attribute nor server-only. A
+/// name the definitions no longer hold counts as not readable.
+pub fn field_admits(scope: &ReadScope, collection: &Collection, change: Change, changed: &[String]) -> bool {
+    if change != Change::Updated {
+        return true;
+    }
+    let restricted = collection
+        .fields
+        .iter()
+        .any(|field| !field.spec.server_only && !scope.admits_field(field.name()));
+    !restricted
+        || changed.iter().any(|name| {
+            collection
+                .field(name)
+                .is_some_and(|field| !field.audit && !field.spec.server_only && scope.admits_field(name))
+        })
 }
 
 /// The check of the table above.

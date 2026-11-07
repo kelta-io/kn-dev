@@ -51,6 +51,7 @@ message-templates delete-guard reference-guard
 permissions validator reference-guard
 permissions delete-guard reference-guard
 profile-field-permissions validator unique-natural-key
+profile-field-permissions validator field-grants-open
 profile-field-permissions validator reference-guard
 profile-field-permissions delete-guard reference-guard
 profile-object-permissions validator unique-natural-key

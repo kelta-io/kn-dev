@@ -3,6 +3,7 @@
   "displayName": "Global picklists",
   "description": "Shared ordered picklist options, resolved by tenant natural key.",
   "table": "global_picklist",
+  "fieldGrants": false,
   "displayField": "displayName",
   "naturalKey": [
     "name"

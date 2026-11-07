@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use core_model::Collection;
 use core_model::kernel::{COLLECTIONS, FIELDS};
 use core_storage::{StorageError, engine};
 use futures::future::BoxFuture;
@@ -24,7 +25,7 @@ use uuid::Uuid;
 
 use crate::actor::Actor;
 use crate::error::{FieldError, VALIDATION_FAILED, WriteError};
-use crate::hooks::{Access, AccessHook, HookContext, HooksBuilder};
+use crate::hooks::{Access, AccessHook, HookContext, HooksBuilder, StoredRead};
 use crate::store::{self, Record, Tx};
 
 /// The hook name in the binding snapshot.
@@ -33,7 +34,7 @@ pub const NAME: &str = "user-definitions";
 /// The writer of the rows a definition write implies: a new collection's audit fields and a
 /// deleted collection's fields. A platform writer: these rows are the platform's template, not
 /// the caller's (spec p1/07 C16).
-pub const DEFINITIONS: Actor = Actor::Platform("definitions");
+pub const DEFINITIONS: Actor = Actor::Platform(crate::PlatformWriter::DEFINITIONS);
 
 /// `503` `SCHEMA_BUSY` (DDL engine contract).
 pub const SCHEMA_BUSY: &str = "SCHEMA_BUSY";
@@ -102,6 +103,11 @@ impl AccessHook for DdlLockFirst {
                 .await
                 .map_err(|e| storage_error(e, "", None))
         })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Takes locks: a missing parent changes nothing, and no stored value answers the caller.
+        Vec::new()
     }
 }
 

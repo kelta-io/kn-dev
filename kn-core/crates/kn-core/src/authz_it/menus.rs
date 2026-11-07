@@ -433,11 +433,7 @@ async fn personal_dependants_do_not_restrict(pool: PgPoolOptions, connect: PgCon
             .await
             .unwrap()
             .remove(0);
-        let request = Request {
-            actor: &PLATFORM,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&PLATFORM, None, None);
         let done = h.pipeline.delete(&mut t, &request, routes, id_of(&row), false).await;
         tx.rollback().await.unwrap();
         done.map(|_| ())

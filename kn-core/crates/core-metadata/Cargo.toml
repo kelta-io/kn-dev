@@ -10,6 +10,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# `Request::testing`, `Admissions::testing_open` and `PlatformWriter::TESTING` for other crates' tests.
+testing = []
+
 [dependencies]
 kn-audit.workspace = true
 core-catalogs.workspace = true

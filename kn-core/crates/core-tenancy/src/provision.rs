@@ -202,11 +202,7 @@ impl Provisioner {
             .into());
         }
         let id = TenantId::generate();
-        let request = Request {
-            actor,
-            correlation_id,
-            client,
-        };
+        let request = Request::platform_admin(actor, correlation_id, client);
         let collection = |name: &str| {
             registry
                 .get(name)

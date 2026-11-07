@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use core_catalogs::{FieldTypeEntry, StorageType};
+use core_model::Collection;
 use core_model::kernel::FIELD_TYPES;
 use core_storage::definition::TENANT_TYPE_PREFIX;
 use futures::FutureExt as _;
@@ -21,7 +22,7 @@ use uuid::Uuid;
 
 use crate::definitions::{invalid, text, uuid};
 use crate::error::{FieldError, WriteError};
-use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, ValidatorHook};
+use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use crate::store::{Record, Tx, on_conn};
 
 /// The hook name in the binding snapshot.
@@ -211,6 +212,12 @@ impl ValidatorHook for FieldTypeRules {
         }
         .boxed()
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // An update checks the merged row, and the refusal of a packaged row echoes its key. The
+        // owning package comes from provenance, no field of a collection.
+        StoredRead::each(&Trigger::AnyUpdate, FIELD_TYPES, &ENTRY_ATTRIBUTES)
+    }
 }
 
 impl DeleteGuard for FieldTypeRules {
@@ -234,6 +241,11 @@ impl DeleteGuard for FieldTypeRules {
             Ok(())
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // The refusal of a packaged row echoes its key.
+        vec![StoredRead::new(Trigger::Delete, FIELD_TYPES, "key")]
     }
 }
 

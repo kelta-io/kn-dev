@@ -17,7 +17,8 @@
 
 use std::sync::Arc;
 
-use core_model::kernel::FIELDS;
+use core_model::Collection;
+use core_model::kernel::{COLLECTIONS, FIELD_TYPES, FIELDS};
 use core_model::spec::{FieldSpec, audit_fields};
 use core_storage::{definition, engine, plan};
 use futures::FutureExt as _;
@@ -26,12 +27,15 @@ use kn_outbox::PendingReceipt;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::actor::PlatformWriter;
 use crate::definitions::{
-    Config, DEFINITIONS, RESERVED_COLLECTION_NAME, invalid, is_user_collection, storage_error, tenant_tx, text, uuid,
+    Config, RESERVED_COLLECTION_NAME, invalid, is_user_collection, storage_error, tenant_tx, text, uuid,
 };
 use crate::error::{FieldError, WriteError};
 use crate::history;
-use crate::hooks::{DeleteEffect, DeleteGuard, EffectHook, HookContext, NormalizeHook, ValidatorHook};
+use crate::hooks::{
+    DeleteEffect, DeleteGuard, EffectHook, HookContext, NormalizeHook, StoredRead, Trigger, ValidatorHook,
+};
 use crate::messages::render;
 use crate::pipeline::Request;
 use crate::store::{Record, Tx};
@@ -180,6 +184,24 @@ impl NormalizeHook for CollectionRules {
             Err(WriteError::Validation(errors))
         }
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // The row's kind decides which rules run. `name` is compared and echoed; `path` and
+        // `currentVersion` are compared with the sent value.
+        let mut reads = StoredRead::each(
+            &Trigger::Field(unique_constraints::ATTRIBUTE.into()),
+            COLLECTIONS,
+            &["systemCollection"],
+        );
+        for field in ["name", "path", "currentVersion"] {
+            reads.extend(StoredRead::each(
+                &Trigger::Field(field.into()),
+                COLLECTIONS,
+                &["systemCollection", field],
+            ));
+        }
+        reads
+    }
 }
 
 impl ValidatorHook for CollectionRules {
@@ -229,6 +251,29 @@ impl ValidatorHook for CollectionRules {
             Ok(errors)
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        let unique = Trigger::Field(unique_constraints::ATTRIBUTE.into());
+        let display = Trigger::Field("displayFieldId".into());
+        let mut reads = StoredRead::each(
+            &unique,
+            COLLECTIONS,
+            &["systemCollection", "name", unique_constraints::ATTRIBUTE],
+        );
+        reads.extend(StoredRead::each(
+            &unique,
+            FIELDS,
+            &["collectionId", "name", "fieldType", "columnName"],
+        ));
+        reads.extend(StoredRead::each(&unique, FIELD_TYPES, &["key", "storageType"]));
+        reads.extend(StoredRead::each(
+            &display,
+            COLLECTIONS,
+            &["systemCollection", "displayFieldId"],
+        ));
+        reads.push(StoredRead::new(display, FIELDS, "collectionId"));
+        reads
     }
 }
 
@@ -281,11 +326,7 @@ impl EffectHook for CollectionRules {
                         .registry
                         .get(FIELDS)
                         .ok_or_else(|| WriteError::Internal("no fields collection".into()))?;
-                    let request = Request {
-                        actor: &DEFINITIONS,
-                        correlation_id: context.correlation_id,
-                        client: None,
-                    };
+                    let request = Request::platform(PlatformWriter::DEFINITIONS, context.correlation_id, None);
                     let mut pending = Vec::new();
                     for (order, spec) in audit_fields().iter().enumerate() {
                         let written = context
@@ -345,6 +386,11 @@ impl DeleteGuard for CollectionRules {
             Ok(())
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // The answer's count is of the rows of the table `name` names.
+        StoredRead::each(&Trigger::Delete, COLLECTIONS, &["systemCollection", "name"])
     }
 }
 

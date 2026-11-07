@@ -64,6 +64,10 @@ pub const WORDING: &[(&str, &str)] = &[
         "Unique constraint violation: field '{field}' in collection '{collection}' already has value '{value}'",
     ),
     (
+        "UNIQUE_VIOLATION.restricted",
+        "Unique constraint violation in collection '{collection}'",
+    ),
+    (
         "REFERENCED_RECORD",
         "Record '{id}' in collection '{collection}' is still referenced by other records and cannot be deleted",
     ),
@@ -217,6 +221,33 @@ impl ApiError {
         self
     }
 
+    /// One `403 FORBIDDEN` per entry of `sources`, in order (spec p2/24 §7): the same detail on
+    /// every restricted path the caller sent, or one error without a source when none is given.
+    pub fn forbidden_at(action: &str, collection: &str, sources: Vec<Source>) -> Self {
+        let error = Self::forbidden(action, collection);
+        if sources.is_empty() {
+            return error;
+        }
+        let template = error.errors.first().cloned();
+        Self {
+            errors: sources
+                .into_iter()
+                .filter_map(|source| template.clone().map(|object| object.with_source(source)))
+                .collect(),
+            ..error
+        }
+    }
+
+    /// The errors of `refused`, one document: every hidden name of a read (spec p2/24 §7 step 3).
+    pub fn all(refused: Vec<ApiError>) -> Option<Self> {
+        let mut refused = refused.into_iter();
+        let mut first = refused.next()?;
+        for other in refused {
+            first.errors.extend(other.errors);
+        }
+        Some(first)
+    }
+
     /// `401 UNAUTHORIZED`.
     pub fn unauthorized() -> Self {
         Self::worded(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", &[])
@@ -319,6 +350,12 @@ impl ApiError {
 /// point into); the field it is about, when it names one, is `meta.field`.
 impl From<QueryError> for ApiError {
     fn from(error: QueryError) -> Self {
+        if error.forbidden {
+            return Self::of(
+                ErrorObject::new(StatusCode::FORBIDDEN, "FORBIDDEN", error.detail)
+                    .with_source(Source::Parameter(error.parameter)),
+            );
+        }
         let mut object = ErrorObject::new(StatusCode::BAD_REQUEST, "INVALID_QUERY", error.detail)
             .with_source(Source::Parameter(error.parameter));
         if let Some(field) = error.field {
@@ -391,6 +428,12 @@ impl From<EngineError> for ApiError {
             EngineError::StaleWrite => Self::worded(StatusCode::CONFLICT, "STALE_WRITE", &[]),
             // Spec p2/05: one error per field of the key, in key order; `meta.fields` and the
             // other fields' names only for a key of more than one field.
+            // Spec p2/24 §7: a key with a restricted member names no field and no value.
+            EngineError::UniqueViolation { collection, key } if key.is_empty() => Self::worded(
+                StatusCode::CONFLICT,
+                "UNIQUE_VIOLATION.restricted",
+                &[("collection", &collection)],
+            ),
             EngineError::UniqueViolation { collection, key } => {
                 let fields: Vec<&str> = key.iter().map(|(f, _)| f.as_str()).collect();
                 let errors = key
@@ -435,7 +478,9 @@ impl From<EngineError> for ApiError {
             ),
             EngineError::CascadeTooLarge { id, limit, counts } => {
                 let mut meta = Map::new();
-                meta.insert("counts".into(), Value::Object(counts));
+                if !counts.is_empty() {
+                    meta.insert("counts".into(), Value::Object(counts));
+                }
                 Self::worded(
                     StatusCode::CONFLICT,
                     "CASCADE_TOO_LARGE",

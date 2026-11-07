@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::error::{FieldError, WriteError};
-use crate::hooks::{HookContext, ValidatorHook};
+use crate::hooks::{HookContext, StoredRead, Trigger, ValidatorHook};
 use crate::messages::render;
 use crate::store::{self, Record, Tx};
 
@@ -58,6 +58,15 @@ impl ValidatorHook for NaturalKeyUnique {
             Ok(Vec::new())
         }
         .boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        // Writing any part tests the whole key against the other rows.
+        let key = collection.natural_key();
+        let names: Vec<&str> = key.iter().map(String::as_str).collect();
+        key.iter()
+            .flat_map(|part| StoredRead::each(&Trigger::Field(part.clone()), collection.name(), &names))
+            .collect()
     }
 }
 

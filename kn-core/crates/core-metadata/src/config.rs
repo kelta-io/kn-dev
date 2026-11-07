@@ -146,7 +146,7 @@ impl ConfigTypes {
 
 /// The tenant types the required properties of `schema` may reference, at any depth (a
 /// property that `$ref`s an embedded schema may reference what that schema does).
-fn required_targets(schema: &Value) -> BTreeSet<String> {
+pub(crate) fn required_targets(schema: &Value) -> BTreeSet<String> {
     fn collect(value: &Value, out: &mut BTreeSet<String>, refs: &mut bool) {
         match value {
             Value::Object(map) => {
@@ -184,7 +184,7 @@ fn required_targets(schema: &Value) -> BTreeSet<String> {
 }
 
 /// Whether `to` is reachable from `from` in one or more steps.
-fn reaches(edges: &BTreeMap<String, BTreeSet<String>>, from: &str, to: &str) -> bool {
+pub(crate) fn reaches(edges: &BTreeMap<String, BTreeSet<String>>, from: &str, to: &str) -> bool {
     let mut seen = BTreeSet::new();
     let mut stack: Vec<&str> = edges.get(from).into_iter().flatten().map(String::as_str).collect();
     while let Some(at) = stack.pop() {

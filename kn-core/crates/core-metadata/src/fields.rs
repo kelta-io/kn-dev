@@ -17,7 +17,8 @@
 use std::sync::Arc;
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, Relationship};
-use core_model::kernel::COLLECTIONS;
+use core_model::Collection;
+use core_model::kernel::{COLLECTIONS, FIELD_TYPES, FIELDS};
 use core_model::registry::RESERVED_FIELD_NAMES;
 use core_model::spec::AUDIT_FIELDS;
 use core_storage::naming::{MAX_IDENTIFIER_BYTES, column_name, is_system_column};
@@ -34,7 +35,9 @@ use crate::definitions::{
 };
 use crate::error::{FieldError, WriteError};
 use crate::history;
-use crate::hooks::{DefaultsHook, DeleteEffect, DeleteGuard, EffectHook, HookContext, NormalizeHook, ValidatorHook};
+use crate::hooks::{
+    DefaultsHook, DeleteEffect, DeleteGuard, EffectHook, HookContext, NormalizeHook, StoredRead, Trigger, ValidatorHook,
+};
 use crate::messages::render;
 use crate::store::{self, Record, Tx, on_conn};
 
@@ -506,6 +509,30 @@ impl DefaultsHook for FieldRules {
         }
         .boxed()
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        let parent = Trigger::Field("collectionId".into());
+        let field_type = Trigger::Field("fieldType".into());
+        // The refusal of a system parent echoes its name.
+        let mut reads = StoredRead::each(&parent, COLLECTIONS, &["systemCollection", "name"]);
+        // The derived attributes come from the tenant's type.
+        reads.extend(StoredRead::each(
+            &field_type,
+            FIELD_TYPES,
+            &["key", "active", "computed", "storageType", "unique"],
+        ));
+        // The target by name or id: the other half and the refusals echo its name.
+        for sent in ["referenceTarget", "referenceCollectionId"] {
+            reads.extend(StoredRead::each(
+                &Trigger::Field(sent.into()),
+                COLLECTIONS,
+                &["name", "active"],
+            ));
+        }
+        // An absent `fieldOrder` follows the collection's last.
+        reads.push(StoredRead::new(Trigger::AnyCreate, FIELDS, "fieldOrder"));
+        reads
+    }
 }
 
 impl NormalizeHook for FieldRules {
@@ -554,6 +581,24 @@ impl NormalizeHook for FieldRules {
         } else {
             Err(WriteError::Validation(errors))
         }
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // `indexed` is derived from the stored row: the sent one is compared with it, and a sent
+        // `uniqueConstraint` stores it.
+        let derives = ["fieldType", "relationshipType", "name", "columnName"];
+        let mut reads = StoredRead::each(&Trigger::Field("uniqueConstraint".into()), FIELDS, &derives);
+        reads.extend(StoredRead::each(&Trigger::Field("indexed".into()), FIELDS, &derives));
+        reads.push(StoredRead::new(
+            Trigger::Field("indexed".into()),
+            FIELDS,
+            "uniqueConstraint",
+        ));
+        // Each is compared with its stored value.
+        for field in ["fieldType", "relationshipType", "cascadeDelete"] {
+            reads.push(StoredRead::new(Trigger::Field(field.into()), FIELDS, field));
+        }
+        reads
     }
 }
 
@@ -665,6 +710,61 @@ impl ValidatorHook for FieldRules {
             Ok(errors)
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // The parent decides whether the rules run; C16's refusal echoes both names.
+        let mut reads = StoredRead::each(
+            &Trigger::Field("collectionId".into()),
+            COLLECTIONS,
+            &["systemCollection"],
+        );
+        reads.extend(StoredRead::each(
+            &Trigger::AnyUpdate,
+            COLLECTIONS,
+            &["systemCollection", "name"],
+        ));
+        reads.extend(StoredRead::each(
+            &Trigger::AnyUpdate,
+            FIELDS,
+            &["collectionId", "name", "columnName"],
+        ));
+        // C9 compares and echoes each.
+        for field in ["name", "fieldType", "referenceTarget", "referenceCollectionId"] {
+            reads.push(StoredRead::new(Trigger::Field(field.into()), FIELDS, field));
+        }
+        // C7: a create tests the columns of the collection's fields and echoes the other's name.
+        reads.extend(StoredRead::each(
+            &Trigger::AnyCreate,
+            FIELDS,
+            &["name", "columnName", "fieldType"],
+        ));
+        reads.extend(StoredRead::each(
+            &Trigger::AnyCreate,
+            FIELD_TYPES,
+            &["key", "computed", "companions"],
+        ));
+        // The inverse name contract, both directions.
+        reads.extend(StoredRead::each(
+            &Trigger::Field("name".into()),
+            FIELDS,
+            &[INVERSE_NAME, "referenceCollectionId"],
+        ));
+        reads.push(StoredRead::new(Trigger::Field("name".into()), COLLECTIONS, "name"));
+        let inverse = Trigger::Field(INVERSE_NAME.into());
+        reads.extend(StoredRead::each(
+            &inverse,
+            FIELDS,
+            &[
+                INVERSE_NAME,
+                "referenceCollectionId",
+                "relationshipType",
+                "name",
+                "collectionId",
+            ],
+        ));
+        reads.extend(StoredRead::each(&inverse, COLLECTIONS, &["name", "systemCollection"]));
+        reads
     }
 }
 
@@ -781,6 +881,26 @@ impl DeleteGuard for FieldRules {
             Ok(())
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // C16's refusal and C11's count, which names the parent's table and the field's columns.
+        let mut reads = StoredRead::each(
+            &Trigger::Delete,
+            FIELDS,
+            &["collectionId", "name", "columnName", "fieldType"],
+        );
+        reads.extend(StoredRead::each(
+            &Trigger::Delete,
+            COLLECTIONS,
+            &["systemCollection", "name"],
+        ));
+        reads.extend(StoredRead::each(
+            &Trigger::Delete,
+            FIELD_TYPES,
+            &["key", "computed", "companions"],
+        ));
+        reads
     }
 }
 

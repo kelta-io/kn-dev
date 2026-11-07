@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use core_api::{ApiError, Gate, Operation};
 use core_identity_data::me::Principal;
-use core_metadata::hooks::{Access, AccessHook, HookContext};
+use core_metadata::hooks::{Access, AccessHook, HookContext, StoredRead};
 use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, WriteError};
 use core_model::Collection;
@@ -98,6 +98,7 @@ pub struct RecordGate {
     auth: Authenticator,
     db: Db,
     authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
+    settings: Option<kn_settings::Settings>,
     preparation: Option<Arc<kn_db::SecurityPreparationAuthority>>,
     views: Option<Arc<crate::views::Views>>,
 }
@@ -115,8 +116,31 @@ impl RecordGate {
             auth,
             db,
             authorization: None,
+            settings: None,
             preparation: None,
             views: None,
+        }
+    }
+
+    /// P5 (spec p2/24 §4): every authenticated request decides on a bundle at least as new as
+    /// the durable head. It runs before the request's transaction opens, because the rebuild
+    /// uses the same pool and a wait inside a transaction would pin connections for every tenant.
+    async fn converged(&self, tenant: &Tenant) -> Result<(), ApiError> {
+        let (Some(authorization), Some(settings)) = (&self.authorization, &self.settings) else {
+            return Ok(());
+        };
+        let (head, _) = crate::loader::head(&self.db, &tenant.scope())
+            .await
+            .map_err(|e| ApiError::busy(&e.to_string()))?;
+        let wait = settings.platform().millis_or(
+            core_api::records::AUTHZ_REFRESH_WAIT,
+            std::time::Duration::from_millis(5000),
+        );
+        let head = i64::try_from(head.value()).map_err(|e| ApiError::busy(&e.to_string()))?;
+        if authorization.at_least(tenant.id, head, wait).await {
+            Ok(())
+        } else {
+            Err(ApiError::busy("authorization is converging"))
         }
     }
 
@@ -137,8 +161,13 @@ impl RecordGate {
     }
 
     /// The production Cedar gate; absence of a usable bundle denies rather than filling it.
-    pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
+    pub fn with_authorization(
+        mut self,
+        authorization: Arc<crate::runtime::TenantAuthorization>,
+        settings: kn_settings::Settings,
+    ) -> Self {
         self.authorization = Some(authorization);
+        self.settings = Some(settings);
         self
     }
 }
@@ -369,6 +398,9 @@ impl Gate for RecordGate {
                 }),
                 None => None,
             };
+            if user.is_some() {
+                self.converged(&tenant).await?;
+            }
             Ok(Identity {
                 tenant,
                 user,
@@ -419,6 +451,66 @@ impl Gate for RecordGate {
         })
     }
 
+    fn admissions(
+        &self,
+        caller: &RecordCaller,
+        collection: &Collection,
+        operation: Operation,
+    ) -> Result<core_metadata::Admissions, ApiError> {
+        match &self.authorization {
+            Some(authorization) => crate::read_scope::cedar_admissions(authorization, caller, collection, operation),
+            // No bundle is framework wiring: `read_scope::access` admits every field there too.
+            None => Ok(core_metadata::Admissions::from_access_stage(None, None).with(
+                collection.name(),
+                crate::field_access::FieldAccess::default().admission(true),
+            )),
+        }
+    }
+
+    fn lock_caller<'a>(
+        &'a self,
+        identity: &'a Identity,
+        tx: &'a mut TenantTx<'_>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            let Some(user) = identity.user else {
+                return Ok(());
+            };
+            // The caller's read that follows sees the profile this lock holds still.
+            let tenant = tx.tenant().as_uuid();
+            let _: Option<Option<Uuid>> =
+                sqlx::query_scalar("SELECT profile_id FROM platform_user WHERE tenant_id = $1 AND id = $2 FOR SHARE")
+                    .bind(tenant)
+                    .bind(user.id)
+                    .fetch_optional(tx.conn())
+                    .await
+                    .map_err(|e| ApiError::busy(&e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn fence<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        stamp: Option<core_model::AuthorizationVersion>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            let Some(stamp) = stamp else {
+                return Ok(());
+            };
+            crate::runtime::write_fence(tx, stamp)
+                .await
+                .map_err(|e| ApiError::busy(&e))
+        })
+    }
+
+    fn definition_refused(&self, caller: &RecordCaller, change: &core_api::field_gate::DefinitionChange<'_>) -> bool {
+        let (Some(authorization), RecordCaller::User(principal)) = (&self.authorization, caller) else {
+            return false;
+        };
+        authorization.definition_refused(principal, change.collection, change.id, change.sent)
+    }
+
     fn holds(&self, caller: &RecordCaller, permission: &str) -> bool {
         self.permission_result(caller, permission).unwrap_or(false)
     }
@@ -465,6 +557,7 @@ impl Gate for RecordGate {
                 user.platform_admin = principal::grant_held(&self.db, refreshed.tenant.id, user.id)
                     .await
                     .map_err(|error| ApiError::busy(&error.to_string()))?;
+                self.converged(&refreshed.tenant).await?;
             }
             Ok(Some(refreshed))
         })
@@ -692,6 +785,11 @@ impl AccessHook for CollectionPermission {
             if holds { Ok(()) } else { Err(refused()) }
         })
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Decides on the caller's own grants, never on a stored value of the row.
+        Vec::new()
+    }
 }
 
 /// Production write hook, bound explicitly after service authorization wiring. Every user
@@ -760,6 +858,11 @@ impl AccessHook for CedarPermission {
                 None => Err(converging()),
             }
         })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Decides on the caller's own principal, never on a stored value of the row.
+        Vec::new()
     }
 }
 

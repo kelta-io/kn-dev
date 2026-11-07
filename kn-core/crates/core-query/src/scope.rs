@@ -9,9 +9,13 @@
 //! `read_scope_is_made_only_by_the_access_stage` test fails a build that calls it outside
 //! core-authz's `read_scope` module. Tests build one with the `testing` feature.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use crate::grammar::Condition;
+use core_model::{AuthorizationVersion, Collection};
+use uuid::Uuid;
+
+use crate::grammar::{Condition, Typed};
 
 /// What a caller may read of one collection, once the access stage admitted the read: a row
 /// predicate (the `AND` of its conditions; none for every row) and a field set (`None` for every
@@ -20,15 +24,40 @@ use crate::grammar::Condition;
 pub struct ReadScope {
     rows: Option<Vec<Condition>>,
     fields: Option<BTreeSet<String>>,
+    /// The bundle the decision came from (spec p2/24 P4); `None` on a framework gate.
+    stamp: Option<AuthorizationVersion>,
+    /// The readable field identities, for keys a stored version names by identity (§5.4).
+    identities: Option<BTreeSet<Uuid>>,
+    /// The governance tier: complete definitions, and nothing more (spec p2/24 §1).
+    governance: bool,
 }
 
 impl ReadScope {
     /// **The access stage's constructor** (core-authz `read_scope`; nowhere else): `rows` the
     /// conditions narrowing hooks answered (`None`: every row), `fields` the intersection of
-    /// their field sets (`None`: every served field).
+    /// their field sets (`None`: every served field), `stamp` the bundle that decided.
     #[doc(hidden)]
-    pub fn from_access_stage(rows: Option<Vec<Condition>>, fields: Option<BTreeSet<String>>) -> Self {
-        Self { rows, fields }
+    pub fn from_access_stage(
+        rows: Option<Vec<Condition>>,
+        fields: Option<BTreeSet<String>>,
+        stamp: Option<AuthorizationVersion>,
+    ) -> Self {
+        Self {
+            rows,
+            fields,
+            stamp,
+            identities: None,
+            governance: false,
+        }
+    }
+
+    /// The same scope with the access stage's readable identities and governance answer.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_identities(mut self, identities: BTreeSet<Uuid>, governance: bool) -> Self {
+        self.identities = Some(identities);
+        self.governance = governance;
+        self
     }
 
     /// Every row and every served field, for tests.
@@ -37,6 +66,9 @@ impl ReadScope {
         Self {
             rows: None,
             fields: None,
+            stamp: None,
+            identities: None,
+            governance: true,
         }
     }
 
@@ -46,6 +78,9 @@ impl ReadScope {
         Self {
             rows: Some(conditions),
             fields: None,
+            stamp: None,
+            identities: None,
+            governance: true,
         }
     }
 
@@ -75,5 +110,67 @@ impl ReadScope {
     /// Whether the field set holds `name` (`id` always).
     pub fn admits_field(&self, name: &str) -> bool {
         name == "id" || self.fields.as_ref().is_none_or(|f| f.contains(name))
+    }
+
+    /// Whether keys are decided by identity; a framework gate's are not.
+    pub fn restricts_identities(&self) -> bool {
+        self.identities.is_some()
+    }
+
+    /// Whether the field identity `id` is readable.
+    pub fn admits_identity(&self, id: Uuid) -> bool {
+        self.identities.as_ref().is_none_or(|ids| ids.contains(&id))
+    }
+
+    /// Whether the caller is in the governance tier.
+    pub fn governance(&self) -> bool {
+        self.governance
+    }
+
+    /// The bundle stamp.
+    pub fn stamp(&self) -> Option<AuthorizationVersion> {
+        self.stamp
+    }
+
+    /// Whether `name` is a served field or to-many relationship of `collection` this scope hides
+    /// (spec p2/24 §7 step 3). A server-only name is not: it is never reported as a visibility,
+    /// and an unknown one stays the grammar's `400`.
+    pub fn hides(&self, collection: &Collection, name: &str) -> bool {
+        let served = crate::grammar::served_field(collection, name) || collection.to_many(name).is_some();
+        served && !self.admits_field(name)
+    }
+
+    /// `collection` as this scope may select it: a field outside the field set is treated like a
+    /// server-only one, so no statement selects its column and no lookup matches on it.
+    pub fn view<'c>(&self, collection: &'c Collection) -> Cow<'c, Collection> {
+        let hidden = |name: &str| !self.admits_field(name);
+        if !collection.fields.iter().any(|field| hidden(field.name())) {
+            return Cow::Borrowed(collection);
+        }
+        let mut view = collection.clone();
+        for field in view
+            .fields
+            .iter_mut()
+            .filter(|field| !self.admits_field(field.spec.name.as_str()))
+        {
+            field.spec.server_only = true;
+        }
+        Cow::Owned(view)
+    }
+
+    /// Whether the row predicate excludes the record `id` by id alone: a definition row removed
+    /// from the caller's reads (spec p2/24 D3), which that caller may not write either.
+    pub fn excludes(&self, id: &str) -> bool {
+        let Ok(id) = Uuid::try_parse(id) else {
+            return false;
+        };
+        self.conditions().iter().any(|condition| match condition {
+            Condition::Compare {
+                field,
+                op,
+                value: Typed::Uuid(excluded),
+            } => field.name == "id" && *op == crate::operator::Operator::Neq && *excluded == id,
+            _ => false,
+        })
     }
 }

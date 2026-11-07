@@ -3,6 +3,7 @@
   "displayName": "Components",
   "description": "The component vocabulary generated from UI descriptors (spec p2/09). Only packages write it; every API caller may read it.",
   "table": "component",
+  "fieldGrants": false,
   "readOnly": true,
   "naturalKey": [
     "key"

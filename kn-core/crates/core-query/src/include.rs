@@ -216,19 +216,35 @@ pub async fn plan<T: Targets>(
         let Some(name) = path.last() else {
             continue;
         };
-        let relation = relation(collection, scope, name).ok_or_else(|| unknown(name, collection.name(), &text))?;
+        // Spec p2/24 §5.2: names under a denied level are neither resolved nor validated.
+        if path.len() > 1 && parent.is_none() {
+            continue;
+        }
+        // A hidden traversal is the `403` of the parameter, at any depth, before any level is read.
+        if scope.is_some_and(|scope| scope.hides(collection, name)) {
+            return Err(QueryError::hidden("include", collection.name()).into());
+        }
+        let Some(relation) = relation(collection, scope, name) else {
+            if parent_denied {
+                continue;
+            }
+            return Err(unknown(name, collection.name(), &text).into());
+        };
         let Some(Target {
             collection: target,
             scope: target_scope,
         }) = targets.target(relation.target()).await?
         else {
+            if parent_denied {
+                continue;
+            }
             return Err(unknown(name, collection.name(), &text).into());
         };
-        // Access contract, item 4: a to-many whose child field is outside the child's field set.
+        // An inverse relation's identity is the child's reference field, under the child's scope.
         if let (Relation::ToMany(to_many), Some(child_scope)) = (&relation, &target_scope)
             && !child_scope.admits_field(&to_many.field)
         {
-            return Err(unknown(name, collection.name(), &text).into());
+            return Err(QueryError::hidden("include", collection.name()).into());
         }
         plan.levels.push(Level {
             path: text,

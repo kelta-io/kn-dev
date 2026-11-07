@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use core_catalogs::Relationship;
 use core_metadata::store::{Record, Tx};
-use core_metadata::{Pipeline, Request};
+use core_metadata::{Admissions, Pipeline, Request};
 use core_model::Collection;
 use core_storage::definition;
 use kn_db::TenantTx;
@@ -32,6 +32,8 @@ struct Plan {
     deleted: Vec<(String, Uuid)>,
     /// The records whose reference fields are cleared.
     cleared: BTreeMap<(String, Uuid), BTreeSet<String>>,
+    /// The plan followed a reference hidden from the caller (spec p2/24 §7).
+    crossed_hidden: bool,
 }
 
 impl Plan {
@@ -39,7 +41,11 @@ impl Plan {
         self.deleted.len() + self.cleared.len()
     }
 
+    /// The counts by collection; none when they would count through a hidden reference.
     fn counts(&self) -> Map<String, Value> {
+        if self.crossed_hidden {
+            return Map::new();
+        }
         let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
         for (collection, _) in &self.deleted {
             *counts.entry(collection).or_default() += 1;
@@ -85,6 +91,7 @@ async fn ids(
 /// Collects what deleting `id` of `root` takes with it, at most `max` records.
 async fn collect(
     tx: &mut TenantTx<'_>,
+    request: &Request<'_>,
     users: &[Collection],
     root: &Collection,
     id: Uuid,
@@ -102,6 +109,7 @@ async fn collect(
                 if found.is_empty() {
                     continue;
                 }
+                plan.crossed_hidden |= !found.is_empty() && request.hides(user.name(), field.name());
                 if field.relationship() == Some(Relationship::MasterDetail) {
                     let new: Vec<Uuid> = found
                         .into_iter()
@@ -135,6 +143,24 @@ async fn collect(
     Ok(plan)
 }
 
+/// The caller's admissions for a child of the cascade, exempting exactly the references the plan
+/// clears (spec p2/24 → Writer ownership). `None` for a request without field admission.
+fn cascaded(request: &Request<'_>, collection: &str, exempt: &[String]) -> Result<Option<Admissions>, EngineError> {
+    request
+        .admissions()
+        .map(|admissions| admissions.with_cascade(collection, exempt))
+        .transpose()
+        .map_err(EngineError::Write)
+}
+
+/// `request` under the child's admissions.
+fn child_request<'a>(request: &Request<'a>, admissions: Option<&'a Admissions>) -> Request<'a> {
+    match admissions {
+        Some(admissions) => (*request).under(admissions),
+        None => *request,
+    }
+}
+
 /// Runs the cascade of deleting `id` of `root`: what it deleted and cleared, as receipts to
 /// commit with the delete.
 pub async fn run(
@@ -149,7 +175,7 @@ pub async fn run(
     if users.is_empty() {
         return Ok(Vec::new());
     }
-    let plan = collect(tx, &users, root, id, max).await?;
+    let plan = collect(tx, request, &users, root, id, max).await?;
     if plan.size() == 0 {
         return Ok(Vec::new());
     }
@@ -171,8 +197,11 @@ pub async fn run(
         let Some(collection) = by_name(name) else { continue };
         let body: Record = fields.iter().map(|f| (f.clone(), Value::Null)).collect();
         let raw = record.to_string();
+        let exempt: Vec<String> = fields.iter().cloned().collect();
+        let admissions = cascaded(request, name, &exempt)?;
+        let child = child_request(request, admissions.as_ref());
         let written = pipeline
-            .update(&mut Tx::Tenant(tx), request, collection, *record, body.clone())
+            .update(&mut Tx::Tenant(tx), &child, collection, *record, body.clone())
             .await
             .map_err(|e| write_error(collection, Write::Update, &body, Some(&raw), e))?;
         pending.extend(written.pending);
@@ -180,8 +209,10 @@ pub async fn run(
     for (name, record) in plan.deleted.iter().rev() {
         let Some(collection) = by_name(name) else { continue };
         let raw = record.to_string();
+        let admissions = cascaded(request, name, &[])?;
+        let child = child_request(request, admissions.as_ref());
         let written = pipeline
-            .delete(&mut Tx::Tenant(tx), request, collection, *record, false)
+            .delete(&mut Tx::Tenant(tx), &child, collection, *record, false)
             .await
             .map_err(|e| write_error(collection, Write::Delete, &Record::new(), Some(&raw), e))?;
         pending.extend(written.pending);

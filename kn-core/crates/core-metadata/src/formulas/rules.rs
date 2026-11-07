@@ -2,11 +2,11 @@
 //! lock, before any metadata/history/outbox write; failed source changes roll back atomically.
 use super::{CollectionFormulas, FormulaOptions};
 use crate::definitions::{flag, tenant_tx, text, uuid};
-use crate::hooks::{HookContext, HooksBuilder, NormalizeHook, ValidatorHook};
+use crate::hooks::{HookContext, HooksBuilder, NormalizeHook, StoredRead, Trigger, ValidatorHook};
 use crate::store::{Record, Tx};
 use crate::{FieldError, WriteError};
 use core_formula::Diagnostic;
-use core_model::FormulaSpec;
+use core_model::{Collection, FormulaSpec};
 use core_storage::definition::{self, FieldAttributes, UserField};
 use futures::{FutureExt as _, future::BoxFuture};
 use kn_settings::Settings;
@@ -107,6 +107,11 @@ impl NormalizeHook for Rules {
         }
         Ok(())
     }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Parses the sent formula only.
+        Vec::new()
+    }
 }
 impl ValidatorHook for Rules {
     fn validate<'a>(
@@ -172,5 +177,38 @@ impl ValidatorHook for Rules {
             }
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Every write of a field compiles the collection's prospective definition: its fields and
+        // their formulas, whose diagnostics reach the caller. An update does so from the merged row.
+        let mut reads: Vec<StoredRead> = [Trigger::AnyCreate, Trigger::AnyUpdate]
+            .iter()
+            .flat_map(|trigger| {
+                let mut reads = StoredRead::each(
+                    trigger,
+                    "fields",
+                    &[
+                        "name",
+                        "columnName",
+                        "fieldType",
+                        "fieldTypeConfig",
+                        "active",
+                        "required",
+                        "formula",
+                        "referenceTarget",
+                    ],
+                );
+                reads.extend(StoredRead::each(
+                    trigger,
+                    "field-types",
+                    &["key", "computed", "storageType", "companions"],
+                ));
+                reads.push(StoredRead::new(trigger.clone(), "collections", "name"));
+                reads
+            })
+            .collect();
+        reads.push(StoredRead::new(Trigger::AnyUpdate, "fields", "collectionId"));
+        reads
     }
 }

@@ -1,7 +1,7 @@
 //! Transactional picklist definition checks and merged-record validation (p2/15).
 use crate::definitions::{invalid, text};
 use crate::error::{FieldError, WriteError};
-use crate::hooks::{DefaultsHook, HookContext, HooksBuilder, ValidatorHook};
+use crate::hooks::{DefaultsHook, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use crate::store::{self, Record, Tx};
 use core_model::Collection;
 use core_model::picklists::{OptionValue, Picklist, options_error};
@@ -48,6 +48,10 @@ impl DefaultsHook for Rules {
             Ok(())
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        vec![StoredRead::new(Trigger::Field("name".into()), GLOBAL, "name")]
     }
 }
 
@@ -244,6 +248,30 @@ impl ValidatorHook for Rules {
             Ok(Vec::new())
         }
         .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Every write rechecks every collection's picklist fields against the globals.
+        [Trigger::AnyCreate, Trigger::AnyUpdate]
+            .iter()
+            .flat_map(|trigger| {
+                let mut reads = StoredRead::each(
+                    trigger,
+                    "fields",
+                    &[
+                        "collectionId",
+                        "name",
+                        "fieldType",
+                        "picklist",
+                        "defaultValue",
+                        "required",
+                        "active",
+                    ],
+                );
+                reads.extend(StoredRead::each(trigger, GLOBAL, &["name", "values", "restricted"]));
+                reads
+            })
+            .collect()
     }
 }
 

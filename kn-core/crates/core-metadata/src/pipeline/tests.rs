@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
 use super::*;
-use crate::hooks::{DeleteEffect, DeleteGuard, EffectHook};
+use crate::hooks::{DeleteEffect, DeleteGuard, EffectHook, StoredRead};
 use crate::testing::{Fixture, begin, body, count, events};
 
 fn id(written: &Written) -> Uuid {
@@ -65,8 +65,8 @@ async fn server_only_dropped_on_write_and_absent_on_read(pool: PgPoolOptions, co
     assert!(snapshot.get("secret").is_none(), "R31: no server-only value in history");
 }
 
-/// R6: an API caller may not set a system-maintained field; the same value is accepted on
-/// update; a trusted writer (a platform admin, a platform writer) may set it.
+/// R6, spec p2/24 Q3: every supplied value of a system-maintained field is refused, null and an
+/// equal value included, from every writer but a platform writer holding the field.
 #[sqlx::test(migrations = false)]
 async fn system_maintained_rules(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
@@ -79,37 +79,98 @@ async fn system_maintained_rules(pool: PgPoolOptions, connect: PgConnectOptions)
         user_id: Uuid::now_v7(),
         home_tenant_id: f.tenant,
     };
-    // Spec p1/06 Terms (trusted write): stage 4 binds `Actor::User` only.
-    let trusted = f
+    let refused = f
         .create(&admin, "tools", json!({"name": "trusted", "stamp": "x"}))
         .await
-        .unwrap();
+        .unwrap_err();
     assert_eq!(
-        trusted.record["stamp"], "x",
-        "a platform admin writes as a trusted writer"
+        codes(&refused),
+        ["stamp:systemMaintained"],
+        "a platform admin is not exempt"
     );
-    f.create(&f.user(), "tools", json!({"name": "a", "stamp": null}))
+    let refused = f
+        .create(&f.user(), "tools", json!({"name": "a", "stamp": null}))
         .await
-        .unwrap();
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["stamp:systemMaintained"], "null is a supplied value");
+
+    let writer = Actor::Platform(crate::PlatformWriter::TESTING);
 
     let b = f
-        .create(&Actor::MIGRATE, "tools", json!({"name": "b", "stamp": "x"}))
+        .create(&writer, "tools", json!({"name": "b", "stamp": "x"}))
         .await
         .unwrap();
     assert_eq!(b.record["stamp"], "x");
-    f.update(&f.user(), "tools", id(&b), json!({"stamp": "x", "size": 6}))
+    let refused = f
+        .update(&f.user(), "tools", id(&b), json!({"stamp": "x", "size": 6}))
         .await
-        .unwrap();
+        .unwrap_err();
+    assert_eq!(
+        codes(&refused),
+        ["stamp:systemMaintained"],
+        "an equal value is a supplied value"
+    );
     let refused = f
         .update(&f.user(), "tools", id(&b), json!({"stamp": "y"}))
         .await
         .unwrap_err();
     assert_eq!(codes(&refused), ["stamp:systemMaintained"]);
-    let changed = f
-        .update(&Actor::MIGRATE, "tools", id(&b), json!({"stamp": "y"}))
-        .await
-        .unwrap();
+    let changed = f.update(&writer, "tools", id(&b), json!({"stamp": "y"})).await.unwrap();
     assert_eq!(changed.record["stamp"], "y");
+}
+
+/// Spec p2/24 N8: an `Actor::User` write with no entry for its collection fails closed, and a
+/// closed route cannot be built over a collection field grants can reach.
+#[sqlx::test(migrations = false)]
+async fn a_user_write_without_an_entry_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let user = f.user();
+    let admissions = crate::Admissions::from_access_stage(None, None);
+    let request = Request::caller(&user, &admissions, None, None);
+    let refused = f
+        .pipeline
+        .create(
+            &mut crate::Tx::Tenant(&mut tx),
+            &request,
+            f.collection("tools"),
+            [("name".to_owned(), json!("a"))].into_iter().collect(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, WriteError::Forbidden(_)), "{refused:?}");
+    tx.rollback().await.unwrap();
+    assert!(crate::Admissions::closed_route(f.collection("tools")).is_err());
+}
+
+/// Spec p2/24 N18: the backstop of the closure: a `FieldError` at a restricted field is the
+/// uniform `403`, so a required check cannot answer from a field the caller may not write.
+#[sqlx::test(migrations = false)]
+async fn a_field_error_at_a_restricted_field_is_the_uniform_refusal(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let user = f.user();
+    let entry = crate::WriteAdmission::from_access_stage(crate::AdmissionFacts {
+        read_only: ["name".to_owned()].into_iter().collect(),
+        read: true,
+        ..Default::default()
+    });
+    let admissions = crate::Admissions::from_access_stage(None, None).with("tools", entry);
+    let request = Request::caller(&user, &admissions, None, None);
+    let refused = f
+        .pipeline
+        .create(
+            &mut crate::Tx::Tenant(&mut tx),
+            &request,
+            f.collection("tools"),
+            [("size".to_owned(), json!(1))].into_iter().collect(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, WriteError::Forbidden(_)), "{refused:?}");
+    tx.rollback().await.unwrap();
 }
 
 /// R7: a collection-level immutable field refuses a change, accepts its stored value, and a
@@ -389,11 +450,7 @@ async fn rollback_enqueues_nothing(pool: PgPoolOptions, connect: PgConnectOption
     let db = f.tdb.db();
     let mut tx = begin(&db, f.tenant).await;
     let actor = f.user();
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     let written = f
         .pipeline
         .create(
@@ -435,7 +492,7 @@ async fn platform_write_stamps_null_actor(pool: PgPoolOptions, connect: PgConnec
         user_id: Uuid::now_v7(),
         home_tenant_id: kn_db::TenantId::generate(),
     };
-    let converter = Actor::Platform(Actor::CONVERTER_LABEL);
+    let converter = Actor::Platform(crate::PlatformWriter::CONVERTER);
     let cases = [
         (Actor::MIGRATE, "SYSTEM"),
         (converter, "IMPORT"),
@@ -511,6 +568,11 @@ async fn hooks_run_at_their_stages(pool: PgPoolOptions, connect: PgConnectOption
                 }
             })
         }
+
+        fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+            // A test hook: it records `name`, and no test closes on it.
+            Vec::new()
+        }
     }
     impl DeleteEffect for Recorder {
         fn after_delete<'a>(
@@ -571,11 +633,7 @@ async fn revert_restores_and_writes_a_new_version(pool: PgPoolOptions, connect: 
         let target = id(&a);
         async move {
             let mut tx = begin(&db, f.tenant).await;
-            let request = Request {
-                actor: &user,
-                correlation_id: None,
-                client: None,
-            };
+            let request = Request::testing(&user, None, None);
             let result = f
                 .pipeline
                 .revert(
@@ -830,11 +888,7 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
             tenant_id: tenant,
             user_id: user,
         };
-        let request = Request {
-            actor: &actor,
-            correlation_id: None,
-            client: None,
-        };
+        let request = Request::testing(&actor, None, None);
         tokio::task::yield_now().await;
         let context = pipeline.context(pipeline.registry().get("tools").unwrap(), &request);
         let evidence = context.user_authorization.unwrap();
@@ -856,11 +910,7 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
         tenant_id: tenant,
         user_id: first,
     };
-    let request = Request {
-        actor: &actor,
-        correlation_id: None,
-        client: None,
-    };
+    let request = Request::testing(&actor, None, None);
     assert!(
         global
             .context(registry.get("tools").unwrap(), &request)

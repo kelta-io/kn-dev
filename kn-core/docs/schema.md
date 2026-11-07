@@ -398,3 +398,8 @@ stores a JSON-safe nonnegative revision and last transaction id for once-per-tra
 bumping. Only the locked row UPDATE is the ordering authority; the transaction id never is.
 The same transaction enqueues `authz-generations` through the ordinary outbox. This table has
 no metadata collection or public record route.
+
+P2/24 adds `permission.copies` (`jsonb`, qualified fields a permission's route serves as stored
+copies) and `record_version.field_ids` (`jsonb`, attribute name to field id at write time, how
+history follows a field's identity), in migration 0025. The migration refuses existing grants on a
+collection with `fieldGrants: false`.

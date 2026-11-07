@@ -32,6 +32,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+core-metadata = { workspace = true, features = ["testing"] }
 kn-db = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }

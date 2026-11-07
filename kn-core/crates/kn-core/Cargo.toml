@@ -57,6 +57,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 core-config-tree.workspace = true
+core-metadata = { workspace = true, features = ["testing"] }
 core-authz = { workspace = true, features = ["testing"] }
 core-query = { workspace = true, features = ["testing"] }
 insta.workspace = true

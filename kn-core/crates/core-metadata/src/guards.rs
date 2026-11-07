@@ -10,6 +10,7 @@ pub mod references;
 
 use std::sync::Arc;
 
+use core_model::Collection;
 use core_model::kernel::{COLLECTIONS, FIELDS};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -17,7 +18,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::error::{FieldError, WriteError};
-use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, OwnershipCheck, Rows, ValidatorHook};
+use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, OwnershipCheck, Rows, StoredRead, Trigger, ValidatorHook};
 use crate::store::{self, Record, Tx};
 
 /// The hook name in the binding snapshot.
@@ -78,6 +79,16 @@ impl SystemDefinitionGuard {
     }
 }
 
+/// What [`SystemDefinitionGuard`] reads of a stored row of `collection` on `trigger`: the flag,
+/// and for a field its parent's, and the names its refusal echoes.
+fn stored_row_reads(collection: &Collection, trigger: &Trigger) -> Vec<StoredRead> {
+    let mut reads = StoredRead::each(trigger, COLLECTIONS, &["systemCollection", "name"]);
+    if collection.name() == FIELDS {
+        reads.extend(StoredRead::each(trigger, FIELDS, &["collectionId", "name"]));
+    }
+    reads
+}
+
 fn is_system(record: &Record) -> bool {
     record.get("systemCollection").and_then(Value::as_bool) == Some(true)
 }
@@ -111,6 +122,19 @@ impl ValidatorHook for SystemDefinitionGuard {
         }
         .boxed()
     }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        let mut reads = stored_row_reads(collection, &Trigger::AnyUpdate);
+        if collection.name() == FIELDS {
+            // A create names its parent.
+            reads.extend(StoredRead::each(
+                &Trigger::Field("collectionId".into()),
+                COLLECTIONS,
+                &["systemCollection", "name"],
+            ));
+        }
+        reads
+    }
 }
 
 impl DeleteGuard for SystemDefinitionGuard {
@@ -122,6 +146,10 @@ impl DeleteGuard for SystemDefinitionGuard {
         _confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         Self::refuse_system(context, tx, record).boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        stored_row_reads(collection, &Trigger::Delete)
     }
 }
 

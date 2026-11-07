@@ -40,6 +40,7 @@ url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+core-metadata = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 tower.workspace = true

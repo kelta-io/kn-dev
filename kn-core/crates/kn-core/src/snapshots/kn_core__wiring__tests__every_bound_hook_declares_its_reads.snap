@@ -1,0 +1,355 @@
+---
+source: crates/kn-core/src/wiring.rs
+expression: "lines.join(\"\\n\")"
+---
+tenants on AnyUpdate: tenants.edition
+users on write email: users.email
+users on write email: users.username
+users on write profileId: users.profileId
+users on write status: users.status
+users on write userType: users.userType
+users on write username: users.email
+users on write username: users.username
+users on AnyUpdate: users.status
+users on AnyUpdate: users.userType
+users on Delete: users.userType
+profiles on write description: profiles.description
+profiles on write description: profiles.isSystem
+profiles on write description: profiles.name
+profiles on write name: profiles.isSystem
+profiles on write name: profiles.name
+profiles on Delete: profile-field-permissions.profileId
+profiles on Delete: profile-object-permissions.profileId
+profiles on Delete: profile-system-permissions.profileId
+profiles on Delete: profiles.isSystem
+profiles on Delete: profiles.name
+profiles on Delete: users.profileId
+collections on write currentVersion: collections.currentVersion
+collections on write currentVersion: collections.systemCollection
+collections on write displayFieldId: collections.displayFieldId
+collections on write displayFieldId: collections.systemCollection
+collections on write displayFieldId: fields.collectionId
+collections on write name: collections.name
+collections on write name: collections.systemCollection
+collections on write path: collections.path
+collections on write path: collections.systemCollection
+collections on write uniqueConstraints: collections.name
+collections on write uniqueConstraints: collections.systemCollection
+collections on write uniqueConstraints: collections.uniqueConstraints
+collections on write uniqueConstraints: field-types.key
+collections on write uniqueConstraints: field-types.storageType
+collections on write uniqueConstraints: fields.collectionId
+collections on write uniqueConstraints: fields.columnName
+collections on write uniqueConstraints: fields.fieldType
+collections on write uniqueConstraints: fields.name
+collections on AnyUpdate: collections.name
+collections on AnyUpdate: collections.systemCollection
+collections on AnyUpdate: collections.uniqueConstraints
+collections on AnyUpdate: fields.collectionId
+collections on AnyUpdate: fields.name
+collections on Delete: collections.displayFieldId
+collections on Delete: collections.name
+collections on Delete: collections.systemCollection
+collections on Delete: collections.uniqueConstraints
+collections on Delete: fields.collectionId
+collections on Delete: fields.name
+collections on Delete: fields.picklist
+collections on Delete: fields.referenceCollectionId
+collections on Delete: profile-field-permissions.fieldId
+collections on Delete: profile-object-permissions.collectionId
+fields on write cascadeDelete: fields.cascadeDelete
+fields on write collectionId: collections.name
+fields on write collectionId: collections.systemCollection
+fields on write collectionId: collections.uniqueConstraints
+fields on write collectionId: fields.collectionId
+fields on write collectionId: fields.name
+fields on write collectionId: fields.picklist
+fields on write fieldType: field-types.active
+fields on write fieldType: field-types.computed
+fields on write fieldType: field-types.key
+fields on write fieldType: field-types.storageType
+fields on write fieldType: field-types.unique
+fields on write fieldType: fields.fieldType
+fields on write indexed: fields.columnName
+fields on write indexed: fields.fieldType
+fields on write indexed: fields.name
+fields on write indexed: fields.relationshipType
+fields on write indexed: fields.uniqueConstraint
+fields on write inverseName: collections.name
+fields on write inverseName: collections.systemCollection
+fields on write inverseName: fields.collectionId
+fields on write inverseName: fields.inverseName
+fields on write inverseName: fields.name
+fields on write inverseName: fields.referenceCollectionId
+fields on write inverseName: fields.relationshipType
+fields on write name: collections.name
+fields on write name: collections.uniqueConstraints
+fields on write name: fields.collectionId
+fields on write name: fields.inverseName
+fields on write name: fields.name
+fields on write name: fields.picklist
+fields on write name: fields.referenceCollectionId
+fields on write picklist: collections.name
+fields on write picklist: fields.collectionId
+fields on write picklist: fields.name
+fields on write picklist: global-picklists.name
+fields on write referenceCollectionId: collections.active
+fields on write referenceCollectionId: collections.name
+fields on write referenceCollectionId: fields.referenceCollectionId
+fields on write referenceTarget: collections.active
+fields on write referenceTarget: collections.name
+fields on write referenceTarget: fields.referenceTarget
+fields on write relationshipType: fields.relationshipType
+fields on write uniqueConstraint: fields.columnName
+fields on write uniqueConstraint: fields.fieldType
+fields on write uniqueConstraint: fields.name
+fields on write uniqueConstraint: fields.relationshipType
+fields on AnyCreate: collections.name
+fields on AnyCreate: field-types.companions
+fields on AnyCreate: field-types.computed
+fields on AnyCreate: field-types.key
+fields on AnyCreate: field-types.storageType
+fields on AnyCreate: fields.active
+fields on AnyCreate: fields.collectionId
+fields on AnyCreate: fields.columnName
+fields on AnyCreate: fields.defaultValue
+fields on AnyCreate: fields.fieldOrder
+fields on AnyCreate: fields.fieldType
+fields on AnyCreate: fields.fieldTypeConfig
+fields on AnyCreate: fields.formula
+fields on AnyCreate: fields.name
+fields on AnyCreate: fields.picklist
+fields on AnyCreate: fields.referenceTarget
+fields on AnyCreate: fields.required
+fields on AnyCreate: global-picklists.name
+fields on AnyCreate: global-picklists.restricted
+fields on AnyCreate: global-picklists.values
+fields on AnyUpdate: collections.name
+fields on AnyUpdate: collections.systemCollection
+fields on AnyUpdate: field-types.companions
+fields on AnyUpdate: field-types.computed
+fields on AnyUpdate: field-types.key
+fields on AnyUpdate: field-types.storageType
+fields on AnyUpdate: fields.active
+fields on AnyUpdate: fields.collectionId
+fields on AnyUpdate: fields.columnName
+fields on AnyUpdate: fields.defaultValue
+fields on AnyUpdate: fields.fieldType
+fields on AnyUpdate: fields.fieldTypeConfig
+fields on AnyUpdate: fields.formula
+fields on AnyUpdate: fields.name
+fields on AnyUpdate: fields.picklist
+fields on AnyUpdate: fields.referenceTarget
+fields on AnyUpdate: fields.required
+fields on AnyUpdate: global-picklists.name
+fields on AnyUpdate: global-picklists.restricted
+fields on AnyUpdate: global-picklists.values
+fields on Delete: collections.displayFieldId
+fields on Delete: collections.name
+fields on Delete: collections.systemCollection
+fields on Delete: collections.uniqueConstraints
+fields on Delete: field-types.companions
+fields on Delete: field-types.computed
+fields on Delete: field-types.key
+fields on Delete: fields.collectionId
+fields on Delete: fields.columnName
+fields on Delete: fields.fieldType
+fields on Delete: fields.name
+fields on Delete: fields.picklist
+fields on Delete: profile-field-permissions.fieldId
+field-types on write key: collections.name
+field-types on write key: field-types.key
+field-types on write key: fields.collectionId
+field-types on write key: fields.fieldType
+field-types on write key: fields.name
+field-types on AnyUpdate: field-types.active
+field-types on AnyUpdate: field-types.aliases
+field-types on AnyUpdate: field-types.companions
+field-types on AnyUpdate: field-types.computed
+field-types on AnyUpdate: field-types.description
+field-types on AnyUpdate: field-types.displayName
+field-types on AnyUpdate: field-types.formatter
+field-types on AnyUpdate: field-types.key
+field-types on AnyUpdate: field-types.masking
+field-types on AnyUpdate: field-types.relationship
+field-types on AnyUpdate: field-types.renderer
+field-types on AnyUpdate: field-types.schema
+field-types on AnyUpdate: field-types.search
+field-types on AnyUpdate: field-types.storageConfig
+field-types on AnyUpdate: field-types.storageType
+field-types on AnyUpdate: field-types.unique
+field-types on AnyUpdate: field-types.validation
+field-types on Delete: collections.name
+field-types on Delete: field-types.key
+field-types on Delete: fields.collectionId
+field-types on Delete: fields.fieldType
+field-types on Delete: fields.name
+components on write key: components.key
+components on write key: ui-routes.name
+components on write key: ui-routes.target
+components on Delete: components.key
+components on Delete: ui-routes.name
+components on Delete: ui-routes.target
+event-types on write name: event-types.name
+event-types on Delete: event-types.name
+global-picklists on write name: collections.name
+global-picklists on write name: fields.collectionId
+global-picklists on write name: fields.name
+global-picklists on write name: fields.picklist
+global-picklists on write name: global-picklists.name
+global-picklists on AnyCreate: fields.active
+global-picklists on AnyCreate: fields.collectionId
+global-picklists on AnyCreate: fields.defaultValue
+global-picklists on AnyCreate: fields.fieldType
+global-picklists on AnyCreate: fields.name
+global-picklists on AnyCreate: fields.picklist
+global-picklists on AnyCreate: fields.required
+global-picklists on AnyCreate: global-picklists.name
+global-picklists on AnyCreate: global-picklists.restricted
+global-picklists on AnyCreate: global-picklists.values
+global-picklists on AnyUpdate: fields.active
+global-picklists on AnyUpdate: fields.collectionId
+global-picklists on AnyUpdate: fields.defaultValue
+global-picklists on AnyUpdate: fields.fieldType
+global-picklists on AnyUpdate: fields.name
+global-picklists on AnyUpdate: fields.picklist
+global-picklists on AnyUpdate: fields.required
+global-picklists on AnyUpdate: global-picklists.name
+global-picklists on AnyUpdate: global-picklists.restricted
+global-picklists on AnyUpdate: global-picklists.values
+global-picklists on Delete: collections.name
+global-picklists on Delete: fields.collectionId
+global-picklists on Delete: fields.name
+global-picklists on Delete: fields.picklist
+global-picklists on Delete: global-picklists.name
+setting-values on write key: setting-values.key
+setting-values on write key: setting-values.scope
+setting-values on write scope: setting-values.key
+setting-values on write scope: setting-values.scope
+setting-values on write value: setting-values.value
+setting-values on write value: tenants.edition
+setting-values on AnyUpdate: setting-values.key
+setting-values on AnyUpdate: setting-values.scope
+setting-values on AnyUpdate: setting-values.value
+setting-values on AnyUpdate: tenants.edition
+setting-values on Delete: setting-values.key
+setting-values on Delete: setting-values.scope
+permissions on write name: permissions.name
+permissions on write name: profile-system-permissions.permissionName
+permissions on write name: profile-system-permissions.profileId
+permissions on write name: profiles.name
+permissions on write name: ui-views.name
+permissions on write name: ui-views.requiredPermission
+permissions on Delete: permissions.name
+permissions on Delete: profile-system-permissions.permissionName
+permissions on Delete: profile-system-permissions.profileId
+permissions on Delete: profiles.name
+permissions on Delete: ui-views.name
+permissions on Delete: ui-views.requiredPermission
+profile-system-permissions on write permissionName: permissions.name
+profile-system-permissions on write permissionName: permissions.platformOnly
+profile-system-permissions on write permissionName: profile-system-permissions.permissionName
+profile-system-permissions on write permissionName: profile-system-permissions.profileId
+profile-system-permissions on write permissionName: profiles.name
+profile-system-permissions on write profileId: profile-system-permissions.permissionName
+profile-system-permissions on write profileId: profile-system-permissions.profileId
+profile-system-permissions on write profileId: profiles.isSystem
+profile-system-permissions on write profileId: profiles.name
+profile-system-permissions on AnyUpdate: permissions.name
+profile-system-permissions on AnyUpdate: permissions.platformOnly
+profile-system-permissions on AnyUpdate: profile-system-permissions.permissionName
+profile-system-permissions on AnyUpdate: profile-system-permissions.profileId
+profile-system-permissions on AnyUpdate: profiles.isSystem
+profile-system-permissions on AnyUpdate: profiles.name
+profile-system-permissions on Delete: profile-system-permissions.permissionName
+profile-system-permissions on Delete: profile-system-permissions.profileId
+profile-system-permissions on Delete: profiles.isSystem
+profile-system-permissions on Delete: profiles.name
+profile-object-permissions on write collectionId: collections.name
+profile-object-permissions on write collectionId: profile-object-permissions.collectionId
+profile-object-permissions on write collectionId: profile-object-permissions.profileId
+profile-object-permissions on write collectionId: profiles.name
+profile-object-permissions on write profileId: collections.name
+profile-object-permissions on write profileId: profile-object-permissions.collectionId
+profile-object-permissions on write profileId: profile-object-permissions.profileId
+profile-object-permissions on write profileId: profiles.name
+profile-object-permissions on Delete: collections.name
+profile-object-permissions on Delete: profile-object-permissions.collectionId
+profile-object-permissions on Delete: profile-object-permissions.profileId
+profile-object-permissions on Delete: profiles.name
+profile-field-permissions on write fieldId: collections.name
+profile-field-permissions on write fieldId: fields.collectionId
+profile-field-permissions on write fieldId: fields.name
+profile-field-permissions on write fieldId: profile-field-permissions.fieldId
+profile-field-permissions on write fieldId: profile-field-permissions.profileId
+profile-field-permissions on write fieldId: profiles.name
+profile-field-permissions on write profileId: collections.name
+profile-field-permissions on write profileId: fields.collectionId
+profile-field-permissions on write profileId: fields.name
+profile-field-permissions on write profileId: profile-field-permissions.fieldId
+profile-field-permissions on write profileId: profile-field-permissions.profileId
+profile-field-permissions on write profileId: profiles.name
+profile-field-permissions on Delete: collections.name
+profile-field-permissions on Delete: fields.collectionId
+profile-field-permissions on Delete: fields.name
+profile-field-permissions on Delete: profile-field-permissions.fieldId
+profile-field-permissions on Delete: profile-field-permissions.profileId
+profile-field-permissions on Delete: profiles.name
+ui-setup-categories on write name: ui-routes.name
+ui-setup-categories on write name: ui-routes.setupCategory
+ui-setup-categories on write name: ui-setup-categories.name
+ui-setup-categories on Delete: ui-routes.name
+ui-setup-categories on Delete: ui-routes.setupCategory
+ui-setup-categories on Delete: ui-setup-categories.name
+ui-routes on write name: ui-menus.items
+ui-routes on write name: ui-menus.name
+ui-routes on write name: ui-routes.name
+ui-routes on write name: ui-routes.target
+ui-routes on write setupCategory: ui-setup-categories.name
+ui-routes on write target: components.key
+ui-routes on write target: ui-routes.name
+ui-routes on write target: ui-routes.target
+ui-routes on write target: ui-views.name
+ui-routes on AnyUpdate: components.key
+ui-routes on AnyUpdate: ui-routes.name
+ui-routes on AnyUpdate: ui-routes.setupCategory
+ui-routes on AnyUpdate: ui-routes.target
+ui-routes on AnyUpdate: ui-setup-categories.name
+ui-routes on AnyUpdate: ui-views.name
+ui-routes on Delete: ui-menus.items
+ui-routes on Delete: ui-menus.name
+ui-routes on Delete: ui-routes.name
+ui-routes on Delete: ui-routes.target
+ui-views on write name: ui-routes.name
+ui-views on write name: ui-routes.target
+ui-views on write name: ui-views.name
+ui-views on write requiredPermission: permissions.name
+ui-views on AnyUpdate: permissions.name
+ui-views on AnyUpdate: ui-views.area
+ui-views on AnyUpdate: ui-views.definition
+ui-views on AnyUpdate: ui-views.published
+ui-views on AnyUpdate: ui-views.requiredPermission
+ui-views on Delete: ui-routes.name
+ui-views on Delete: ui-routes.target
+ui-views on Delete: ui-views.name
+ui-menus on write items: ui-routes.name
+ui-menus on write name: ui-menus.name
+ui-menus on AnyUpdate: ui-menus.items
+ui-menus on AnyUpdate: ui-menus.name
+ui-menus on AnyUpdate: ui-menus.ownerId
+ui-menus on AnyUpdate: ui-menus.region
+ui-menus on AnyUpdate: ui-routes.name
+ui-menus on Delete: ui-menus.name
+ui-menus on Delete: ui-menus.ownerId
+ui-menus on Delete: ui-menus.region
+message-templates on write key: message-templates.key
+message-templates on write key: message-templates.locale
+message-templates on write locale: message-templates.key
+message-templates on write locale: message-templates.locale
+message-templates on AnyUpdate: message-templates.html
+message-templates on AnyUpdate: message-templates.key
+message-templates on AnyUpdate: message-templates.subject
+message-templates on AnyUpdate: message-templates.text
+message-templates on AnyUpdate: message-templates.variables
+message-templates on Delete: message-templates.key
+message-templates on Delete: message-templates.locale

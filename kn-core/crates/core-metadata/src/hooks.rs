@@ -21,6 +21,11 @@
 //! - **delete effect** (after a delete, same transaction).
 //! - **ownership** (no stage; spec p2/08 → Tree membership): whether the platform owns a row,
 //!   so its provenance is `platform`. The same predicate as the type's `403`, so the two agree.
+//!
+//! Access, normalize, defaults, validator and delete-guard hooks declare the stored fields they
+//! read ([`StoredRead`], spec p2/24 §1): a hook can answer from a field the caller cannot see, so
+//! the bundle compile closes the trigger for that caller. There is no default: a new hook states
+//! its reads, and an empty answer is a reviewed statement.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -34,6 +39,49 @@ use crate::actor::{Actor, UserAuthorization};
 use crate::error::{FieldError, WriteError};
 use crate::pipeline::Pipeline;
 use crate::store::{Record, Tx};
+
+/// What makes a hook read a stored value (spec p2/24 §1).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Trigger {
+    /// Writing this field of the hook's collection.
+    Field(String),
+    /// Any create.
+    AnyCreate,
+    /// Any update.
+    AnyUpdate,
+    /// A delete.
+    Delete,
+}
+
+/// One stored field a hook branches on or echoes, and what triggers that read.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StoredRead {
+    /// What makes the hook read it.
+    pub trigger: Trigger,
+    /// The stored field's collection: a hook can read another row.
+    pub collection: String,
+    /// The stored field.
+    pub field: String,
+}
+
+impl StoredRead {
+    /// `field` of `collection`, read on `trigger`.
+    pub fn new(trigger: Trigger, collection: &str, field: &str) -> Self {
+        Self {
+            trigger,
+            collection: collection.to_owned(),
+            field: field.to_owned(),
+        }
+    }
+
+    /// Each of `fields` of `collection`, read on `trigger`.
+    pub fn each(trigger: &Trigger, collection: &str, fields: &[&str]) -> Vec<Self> {
+        fields
+            .iter()
+            .map(|field| Self::new(trigger.clone(), collection, field))
+            .collect()
+    }
+}
 
 /// What a hook sees of the write.
 #[derive(Clone, Copy, Debug)]
@@ -81,6 +129,9 @@ pub trait AccessHook: Send + Sync {
         stored: Option<&'a Record>,
         body: Option<&'a Record>,
     ) -> BoxFuture<'a, Result<(), WriteError>>;
+
+    /// The stored fields this hook reads when bound to `collection` (spec p2/24 §1).
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead>;
 }
 
 /// Stage 6, create and update: rewrites written values into their stored form.
@@ -92,6 +143,9 @@ pub trait NormalizeHook: Send + Sync {
         before: Option<&'a Record>,
         body: &'a mut Record,
     ) -> Result<(), WriteError>;
+
+    /// The stored fields this hook reads when bound to `collection` (spec p2/24 §1).
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead>;
 }
 
 /// Stage 6: fills absent values of a created record.
@@ -103,6 +157,9 @@ pub trait DefaultsHook: Send + Sync {
         tx: &'a mut Tx<'_, '_>,
         record: &'a mut Record,
     ) -> BoxFuture<'a, Result<(), WriteError>>;
+
+    /// The stored fields this hook reads when bound to `collection` (spec p2/24 §1).
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead>;
 }
 
 /// Stage 8: checks the record to be stored.
@@ -115,6 +172,9 @@ pub trait ValidatorHook: Send + Sync {
         before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>>;
+
+    /// The stored fields this hook reads when bound to `collection` (spec p2/24 §1).
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead>;
 }
 
 /// Stage 10b: runs after the store, in the same transaction. The events it enqueues (through
@@ -140,6 +200,9 @@ pub trait DeleteGuard: Send + Sync {
         record: &'a Record,
         confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>>;
+
+    /// The stored fields this hook reads when bound to `collection` (spec p2/24 §1).
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead>;
 
     /// Runs once every guard's [`DeleteGuard::check`] passed, before the delete: deletes the
     /// rows that depend on `record` through [`HookContext::pipeline`], so each gets its own
@@ -208,6 +271,12 @@ pub struct Hooks {
     every: Vec<(String, Arc<dyn AccessHook>)>,
 }
 
+impl std::fmt::Debug for Hooks {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Hooks").finish_non_exhaustive()
+    }
+}
+
 static NONE: std::sync::LazyLock<CollectionHooks> = std::sync::LazyLock::new(CollectionHooks::default);
 
 impl Hooks {
@@ -224,6 +293,25 @@ impl Hooks {
     /// The hooks bound to `collection`.
     pub fn of(&self, collection: &str) -> &CollectionHooks {
         self.by_collection.get(collection).unwrap_or(&NONE)
+    }
+
+    /// What the hooks bound to `collection` read, the access hooks of every collection included
+    /// (spec p2/24 §1), sorted and without repeats.
+    pub fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        let hooks = self.of(collection.name());
+        let mut reads: Vec<StoredRead> = self
+            .every
+            .iter()
+            .chain(&hooks.access)
+            .flat_map(|(_, hook)| hook.reads(collection))
+            .collect();
+        reads.extend(hooks.normalizers.iter().flat_map(|(_, hook)| hook.reads(collection)));
+        reads.extend(hooks.defaults.iter().flat_map(|(_, hook)| hook.reads(collection)));
+        reads.extend(hooks.validators.iter().flat_map(|(_, hook)| hook.reads(collection)));
+        reads.extend(hooks.delete_guards.iter().flat_map(|(_, hook)| hook.reads(collection)));
+        reads.sort();
+        reads.dedup();
+        reads
     }
 
     /// One line per binding: `<collection> <kind> <hook name>`, in registration order (the

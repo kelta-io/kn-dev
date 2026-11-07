@@ -399,6 +399,38 @@ fn from_document(spec: &CollectionSpec) -> Value {
 /// Spec p1/08 Q9 (check 10): each `readPermission` and `writePermission` name is a system
 /// permission the package knows (its `permissions` records, spec p2/04 C1); an empty list, a
 /// repeated name and a malformed name are refused too.
+/// N20: a permission that serves stored copies cannot also gate a collection.
+#[test]
+fn a_copying_permission_cannot_gate_a_collection() {
+    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget",
+        "readPermission": ["VIEW_ALL_DATA"],
+        "fields": [{"name": "name", "type": "STRING"}]}"#;
+    let catalog = CORE_FILES
+        .iter()
+        .find(|(path, _)| *path == "records/permissions.json")
+        .unwrap()
+        .1
+        .replacen(
+            r#"{"name": "VIEW_ALL_DATA","#,
+            r#"{"name": "VIEW_ALL_DATA", "copies": ["users.email"],"#,
+            1,
+        );
+    let mut files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/") && *path != "records/permissions.json")
+        .copied()
+        .collect();
+    files.push(("records/permissions.json", &catalog));
+    files.push(("collections/gadgets.json", gadgets));
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0").unwrap();
+    let problems =
+        SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap_err();
+    assert!(
+        problems.iter().any(|p| p.contains("VIEW_ALL_DATA lists copies")),
+        "{problems:?}"
+    );
+}
+
 #[test]
 fn unknown_permission_name_is_refused() {
     let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget",

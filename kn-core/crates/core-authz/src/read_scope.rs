@@ -34,7 +34,7 @@ pub fn read_scope(caller: &RecordCaller, collection: &Collection) -> Option<Read
     if !admits(needed(collection, Operation::Read), |name| principal.has(name)) {
         return None;
     }
-    Some(ReadScope::from_access_stage(personal_rows(collection), None))
+    Some(ReadScope::from_access_stage(personal_rows(collection), None, None))
 }
 
 /// The `personal-rows` narrowing hook (spec p2/22 P1): the generic routes serve shared rows only,
@@ -58,7 +58,7 @@ pub fn access(caller: &RecordCaller, collection: &Collection, operation: Operati
         Operation::Read => read_scope(caller, collection).ok_or_else(denied),
         Operation::Create | Operation::Update | Operation::Delete => match caller {
             RecordCaller::User(principal) if admits(needed(collection, operation), |name| principal.has(name)) => {
-                Ok(ReadScope::from_access_stage(None, None))
+                Ok(ReadScope::from_access_stage(None, None, None))
             }
             _ => Err(denied()),
         },
@@ -84,16 +84,61 @@ pub fn cedar_access(
         Operation::Update => crate::access::Action::Edit,
         Operation::Delete => crate::access::Action::Delete,
     };
-    let allowed = authorization
-        .decision(principal, stamp, collection, action)
+    let decided = authorization
+        .field_decision(principal, stamp, collection, action)
         .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))?;
-    if !allowed {
+    if !decided.allowed {
         return Err(denied());
     }
-    let rows = matches!(operation, Operation::Read)
+    let personal = matches!(operation, Operation::Read)
         .then(|| personal_rows(collection))
         .flatten();
-    Ok(ReadScope::from_access_stage(rows, None))
+    let rows = match (personal, removed_rows(collection, &decided.removed_rows)) {
+        (Some(mut personal), Some(removed)) => {
+            personal.extend(removed);
+            Some(personal)
+        }
+        (personal, removed) => personal.or(removed),
+    };
+    Ok(
+        ReadScope::from_access_stage(rows, Some(decided.access.readable(collection)), Some(stamp))
+            .with_identities(decided.readable_identities, decided.governance),
+    )
+}
+
+/// The row predicate of D3 (spec p2/24 §6): `id` not one of the `fields` rows the bundle removed
+/// from this caller's reads. `None`, every row, when nothing was removed.
+fn removed_rows(collection: &Collection, removed: &[uuid::Uuid]) -> Option<Vec<core_query::Condition>> {
+    let field = core_query::grammar::query_field(collection, "id")?;
+    (!removed.is_empty()).then(|| {
+        removed
+            .iter()
+            .map(|id| core_query::Condition::Compare {
+                field: field.clone(),
+                op: core_query::Operator::Neq,
+                value: core_query::Typed::Uuid(*id),
+            })
+            .collect()
+    })
+}
+
+/// The write admissions of `collection` for `caller`, from the bundle its stamp names (spec
+/// p2/24 → Where admission runs).
+pub fn cedar_admissions(
+    authorization: &crate::runtime::TenantAuthorization,
+    caller: &RecordCaller,
+    collection: &Collection,
+    operation: Operation,
+) -> Result<core_metadata::Admissions, ApiError> {
+    let RecordCaller::User(principal) = caller else {
+        return Err(ApiError::unauthorized());
+    };
+    let stamp = collection
+        .authorization_version
+        .ok_or_else(|| ApiError::forbidden(operation.action(), collection.name()))?;
+    authorization
+        .admissions(principal, stamp, collection)
+        .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))
 }
 
 #[cfg(test)]
@@ -201,7 +246,7 @@ mod tests {
             .filter(|path| {
                 std::fs::read_to_string(path)
                     .unwrap()
-                    .contains(concat!("from_access", "_stage("))
+                    .contains(concat!("ReadScope::from_access", "_stage("))
             })
             .map(|path| path.display().to_string())
             .collect();

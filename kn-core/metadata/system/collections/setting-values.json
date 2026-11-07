@@ -3,6 +3,7 @@
   "displayName": "Setting values",
   "description": "A tenant's value of one setting (spec p1/04). Phase 1 holds tenant values only.",
   "table": "setting_value",
+  "fieldGrants": false,
   "naturalKey": [
     "scope",
     "key"
