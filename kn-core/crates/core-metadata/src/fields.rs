@@ -39,6 +39,7 @@ use crate::hooks::{
     DefaultsHook, DeleteEffect, DeleteGuard, EffectHook, HookContext, NormalizeHook, StoredRead, Trigger, ValidatorHook,
 };
 use crate::messages::render;
+use crate::protection;
 use crate::store::{self, Record, Tx, on_conn};
 
 /// The field rules, bound by [`crate::definitions::bind`].
@@ -178,7 +179,10 @@ fn user_field(record: &Record) -> UserField {
             .and_then(Value::as_i64)
             .and_then(|n| i32::try_from(n).ok()),
         reference_target: text(record, "referenceTarget").map(str::to_owned),
-        attributes: Default::default(),
+        attributes: core_storage::definition::FieldAttributes {
+            encrypted: flag(record, protection::ENCRYPTED),
+            ..Default::default()
+        },
     }
 }
 
@@ -431,6 +435,8 @@ impl DefaultsHook for FieldRules {
             let name = text(record, "name").unwrap_or_default().to_owned();
             let audit = !api && AUDIT_FIELDS.contains(&name.as_str());
             let mut errors = Vec::new();
+            // Spec p2/21 R10.
+            protection::fill(record);
             // R11, R12; spec p2/05: a tenant's own types too.
             let catalog = tenant_catalog(context.registry, tx).await?;
             let entry = match record.get("fieldType") {
@@ -703,6 +709,10 @@ impl ValidatorHook for FieldRules {
                     }
                 }
             }
+            // Spec p2/21 R9, R10, R13, R15.
+            let catalog = tenant_catalog(context.registry, tx).await?;
+            let entry = text(after, "fieldType").and_then(|key| catalog.get(key));
+            errors.extend(protection::problems(entry, before, after));
             // Spec p2/03 → Inverse name contract.
             if errors.is_empty() {
                 errors.extend(self.inverse_errors(&context, tx, &parent, before, after).await?);
@@ -744,6 +754,34 @@ impl ValidatorHook for FieldRules {
             FIELD_TYPES,
             &["key", "computed", "companions"],
         ));
+        // Spec p2/21: the protection rules judge the merged row against its type.
+        for trigger in [Trigger::AnyCreate, Trigger::AnyUpdate] {
+            reads.extend(StoredRead::each(
+                &trigger,
+                FIELDS,
+                &[
+                    protection::ENCRYPTED,
+                    protection::CLASSIFICATION,
+                    "searchable",
+                    "defaultValue",
+                    "fieldType",
+                ],
+            ));
+            reads.extend(StoredRead::each(&trigger, FIELDS, &protection::REFUSED));
+            reads.extend(StoredRead::each(
+                &trigger,
+                FIELD_TYPES,
+                &[
+                    "key",
+                    "computed",
+                    "storageType",
+                    "storageConfig",
+                    "unique",
+                    "relationship",
+                    "companions",
+                ],
+            ));
+        }
         // The inverse name contract, both directions.
         reads.extend(StoredRead::each(
             &Trigger::Field("name".into()),

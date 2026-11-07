@@ -225,6 +225,7 @@ impl Provisioner {
                 &request,
                 collection(TENANTS)?,
                 tenant,
+                Default::default(),
                 &[&install],
             )
             .await

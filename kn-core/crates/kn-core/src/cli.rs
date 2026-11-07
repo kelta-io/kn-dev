@@ -61,6 +61,12 @@ pub enum Command {
         #[command(subcommand)]
         command: EventsCommand,
     },
+    /// Field keys: status, rewrap and clear (spec p2/21 Annex C).
+    Protection {
+        /// What to do.
+        #[command(subcommand)]
+        command: crate::protection::ProtectionCommand,
+    },
 }
 
 /// `kn-core rate-admission …`: `DATABASE_*` only (spec p2/18 §7).
@@ -171,11 +177,16 @@ pub fn main() -> ExitCode {
                     return ExitCode::from(EXIT_CONFIG);
                 }
             };
+            let field_keys = match crate::config::field_keys_from_env(bootstrap.encryption_key.expose()) {
+                Ok(keys) => std::sync::Arc::new(keys),
+                Err(errors) => return config_errors(&errors),
+            };
             let segments = CoreSegments::new(issuer.as_ref().map(IssuerBase::path));
             kn_service::serve(crate::BUILD, &bootstrap, |b| {
                 Ok(vec![crate::service(
                     b,
                     segments,
+                    field_keys,
                     crate::BUILD.name,
                     crate::schema::MIGRATE_COMMAND,
                 )?])
@@ -186,6 +197,7 @@ pub fn main() -> ExitCode {
         Command::Streams { command } => streams(crate::BUILD.name, command),
         Command::RateAdmission { command } => rate_admission_with(command, &[]),
         Command::Events { command } => events(crate::BUILD.name, command),
+        Command::Protection { command } => crate::protection::protection(command),
     }
 }
 
@@ -358,7 +370,7 @@ pub(crate) fn config_errors(errors: &impl std::fmt::Display) -> ExitCode {
 
 /// Runs an operator command on a current-thread runtime: exit `0` when it succeeded, `1` when it
 /// failed or found nothing to act on.
-fn run_command(command: impl Future<Output = Result<bool, BoxError>>) -> ExitCode {
+pub(crate) fn run_command(command: impl Future<Output = Result<bool, BoxError>>) -> ExitCode {
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(e) => {
@@ -507,6 +519,7 @@ mod tests {
         let service = crate::service(
             &bootstrap(),
             CoreSegments::new(None),
+            crate::testing::test_field_keys(),
             crate::BUILD.name,
             crate::schema::MIGRATE_COMMAND,
         )

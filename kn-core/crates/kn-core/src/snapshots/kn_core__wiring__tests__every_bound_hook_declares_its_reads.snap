@@ -34,7 +34,9 @@ collections on write currentVersion: collections.currentVersion
 collections on write currentVersion: collections.systemCollection
 collections on write displayFieldId: collections.displayFieldId
 collections on write displayFieldId: collections.systemCollection
+collections on write displayFieldId: fields.classification
 collections on write displayFieldId: fields.collectionId
+collections on write displayFieldId: fields.encrypted
 collections on write name: collections.name
 collections on write name: collections.systemCollection
 collections on write name: ui-slot-assignments.collection
@@ -52,8 +54,10 @@ collections on write uniqueConstraints: collections.systemCollection
 collections on write uniqueConstraints: collections.uniqueConstraints
 collections on write uniqueConstraints: field-types.key
 collections on write uniqueConstraints: field-types.storageType
+collections on write uniqueConstraints: fields.classification
 collections on write uniqueConstraints: fields.collectionId
 collections on write uniqueConstraints: fields.columnName
+collections on write uniqueConstraints: fields.encrypted
 collections on write uniqueConstraints: fields.fieldType
 collections on write uniqueConstraints: fields.name
 collections on AnyUpdate: collections.name
@@ -125,19 +129,29 @@ fields on AnyCreate: collections.name
 fields on AnyCreate: field-types.companions
 fields on AnyCreate: field-types.computed
 fields on AnyCreate: field-types.key
+fields on AnyCreate: field-types.relationship
+fields on AnyCreate: field-types.storageConfig
 fields on AnyCreate: field-types.storageType
+fields on AnyCreate: field-types.unique
 fields on AnyCreate: fields.active
+fields on AnyCreate: fields.classification
 fields on AnyCreate: fields.collectionId
 fields on AnyCreate: fields.columnName
 fields on AnyCreate: fields.defaultValue
+fields on AnyCreate: fields.encrypted
 fields on AnyCreate: fields.fieldOrder
 fields on AnyCreate: fields.fieldType
 fields on AnyCreate: fields.fieldTypeConfig
 fields on AnyCreate: fields.formula
+fields on AnyCreate: fields.immutable
 fields on AnyCreate: fields.name
 fields on AnyCreate: fields.picklist
 fields on AnyCreate: fields.referenceTarget
 fields on AnyCreate: fields.required
+fields on AnyCreate: fields.searchable
+fields on AnyCreate: fields.systemMaintained
+fields on AnyCreate: fields.trackHistory
+fields on AnyCreate: fields.uniqueConstraint
 fields on AnyCreate: global-picklists.name
 fields on AnyCreate: global-picklists.restricted
 fields on AnyCreate: global-picklists.values
@@ -148,18 +162,28 @@ fields on AnyUpdate: collections.systemCollection
 fields on AnyUpdate: field-types.companions
 fields on AnyUpdate: field-types.computed
 fields on AnyUpdate: field-types.key
+fields on AnyUpdate: field-types.relationship
+fields on AnyUpdate: field-types.storageConfig
 fields on AnyUpdate: field-types.storageType
+fields on AnyUpdate: field-types.unique
 fields on AnyUpdate: fields.active
+fields on AnyUpdate: fields.classification
 fields on AnyUpdate: fields.collectionId
 fields on AnyUpdate: fields.columnName
 fields on AnyUpdate: fields.defaultValue
+fields on AnyUpdate: fields.encrypted
 fields on AnyUpdate: fields.fieldType
 fields on AnyUpdate: fields.fieldTypeConfig
 fields on AnyUpdate: fields.formula
+fields on AnyUpdate: fields.immutable
 fields on AnyUpdate: fields.name
 fields on AnyUpdate: fields.picklist
 fields on AnyUpdate: fields.referenceTarget
 fields on AnyUpdate: fields.required
+fields on AnyUpdate: fields.searchable
+fields on AnyUpdate: fields.systemMaintained
+fields on AnyUpdate: fields.trackHistory
+fields on AnyUpdate: fields.uniqueConstraint
 fields on AnyUpdate: global-picklists.name
 fields on AnyUpdate: global-picklists.restricted
 fields on AnyUpdate: global-picklists.values

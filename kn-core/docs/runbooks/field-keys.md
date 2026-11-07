@@ -1,0 +1,89 @@
+# Runbook: field keys
+
+An `encrypted` field's value is stored as a `KF` envelope (AES-256-GCM) under a key derived from
+`KELTA_ENCRYPTION_KEY`, bound to its tenant, collection, record, field and part. Keys the process
+can still read are `KELTA_ENCRYPTION_KEY_PREVIOUS`, a comma-separated list of Base64 keys. Each
+envelope names its key by `kid`, the first 8 bytes of a one-way hash of the key. Contract: spec p2/21
+(Annex C).
+
+The commands below are `kn-core`'s. On an all-in-one install run the same ones with `kn`
+(`kn protection status`). Their output holds ids and counts, never a value, ciphertext or key.
+
+| Command | Does | Exit |
+|---|---|---|
+| `protection key-id` | Prints the `kid` of a Base64 key read from stdin. Touches nothing else. | `0`, `78` |
+| `protection status [--tenant <slug>] [--json]` | Rows per `kid` of every protected column, in tenants of any status. | `0` every row is on the current key, `1` otherwise |
+| `protection rewrap --to-kid <kid> [--tenant <slug>] [--batch-size <n>]` | Seals every row off the current key under it. No `updatedAt`, version or event. Refuses a `kid` other than the current key's. Resumes after a crash: rerun it. | `0` nothing left, `1` rows remain |
+| `protection clear --tenant <slug> --collection <id> --field <id> [--part <suffix>] --record <id> [--unmatched-kid <kid>]` | Empties one column of one record whose value is lost. Refuses a value that opens and a plain field. A value under a key outside the ring needs the exact `kid`. | `0`, `1` |
+
+`status --json` prints `protection-status-line.v1` (kn-protocol). `known: false` is a `kid` outside
+this process's ring; `keyId: null` is a value too short to carry one.
+
+## Alerts
+
+| Alert | Means | Go to |
+|---|---|---|
+| `kn_field_open_failures_total{reason="unknown-key"}` above zero | A row's key is outside the ring: a wrong key, or a rotation step skipped | [A wrong key](#a-wrong-key) |
+| `kn_field_open_failures_total{reason="tag"}` or `{reason="malformed"}` above zero | A stored value was altered, moved or truncated | [A row rewrap cannot open](#a-row-rewrap-cannot-open) |
+
+A failed open answers `200` with the value left out and named in `meta.unavailableFields`, so a
+wrong key is quiet. Run `status` after every key change: a secret is never opened on a read, so for
+a tenant with only secrets `status` alone shows it.
+
+## Who holds the key
+
+Each service reads its own `KELTA_ENCRYPTION_KEY`. `kn-core` uses it for fields, and kn-identity for
+sealed delivery intents (spec p2/17), which have no ring. kn-notify reads it at bootstrap and uses
+nothing derived from it; kn-edge does not read it. No value sealed by one service is opened by
+another, so in a split install `kn-core` rotates alone. That needs a value per service:
+`compose.split.yaml` shares one anchor, so an install copying it must split it first, or follow
+step 3. All-in-one `kn` is one process with one variable, so step 3 applies to it.
+
+## Rotation
+
+1. Generate the new key K2 and, there, note its `kid` with `protection key-id`.
+2. Roll K2 into `KELTA_ENCRYPTION_KEY_PREVIOUS` on every `kn-core`. Every pod can now read it.
+3. Where identity shares the variable: stop identity's producers and drain sealed intents (spec
+   p2/17) first, and keep them stopped until every identity pod runs K2.
+4. Roll `KELTA_ENCRYPTION_KEY=K2`, `KELTA_ENCRYPTION_KEY_PREVIOUS=K1` on every `kn-core`.
+5. Once no pod on the old value remains, run `protection status`. For a line with `known: false` and
+   a `keyId` a held key matches, put that key in the ring first. Run `protection rewrap --to-kid
+   <K2's kid>`, then `status`, until `status` exits `0`. Rows that stay behind are handled below;
+   nothing else ends this step.
+6. Remove K1 from the ring, then run `status` again: a line with K1's `kid` (a late write, a restored
+   backup) puts K1 back and returns to step 5. A key that must still read legacy values stays in the
+   ring until Phase 7 ends, unless it is compromised. Keep K1 in cold storage until no live row or
+   kept backup carries its `kid`.
+
+Step 2 before step 4 is the read-before-write rule: no pod meets a `kid` it cannot open. Skipping it
+costs unavailable values for the roll's duration, never a loss.
+
+## A row rewrap cannot open
+
+With reason `unknown-key` and a key someone holds, put that key in the ring. With `tag` or
+`malformed`, a `keyId: null`, or a `kid` no held key matches (an altered row), the value is lost:
+record the ids and tell the owner. Each is resolved before step 6: the owner writes a new value or
+deletes the record, or the operator runs `protection clear`, which also reaches what the API cannot:
+a silent owner, a `DECOMMISSIONED` tenant, an inactive field. Left in place, the row would count as
+`unknown-key` on every read once K1 leaves, hiding a real wrong key, and block the next rotation.
+
+## Abandoning a rotation
+
+While no pod has had K2 as current and `status` shows no row under it, drop K2. Otherwise K2 stays in
+the ring until `status` shows none: follow [A wrong key](#a-wrong-key), with K1 as the right key.
+Either way, restart stopped producers once every identity pod runs one key.
+
+## A wrong key
+
+Every read loses its values while writes seal under the wrong `kid`. Recovery loses no field value:
+put the right key back as current and the wrong one in the ring, then rewrap to the right key's
+`kid`. Where identity shared the variable, intents sealed under the wrong key cannot open: they
+expire and are reissued.
+
+## A compromised key
+
+Run the rotation at once. While a compromised key is in the ring, its holder with database write can
+forge a value that opens, so it leaves as soon as `status` exits `0`, lost rows cleared, and never
+stays for a legacy read. Rotation does not undo a forgery already made: rewrap re-seals it under the
+new key, so after a compromise with database write, values are trusted only by comparison with a
+backup from before it. Old backups stay exposed to it.

@@ -90,6 +90,10 @@ fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Result<UserFiel
             type_config: record.get("fieldTypeConfig").and_then(Value::as_object).cloned(),
             immutable: flag(record, "immutable"),
             system_maintained: flag(record, "systemMaintained"),
+            encrypted: flag(record, "encrypted"),
+            classification: string("classification")
+                .as_deref()
+                .and_then(core_model::Classification::parse),
             relationship_name: string("relationshipName"),
             inverse_name: string("inverseName"),
         },

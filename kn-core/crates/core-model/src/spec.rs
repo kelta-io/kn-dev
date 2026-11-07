@@ -233,6 +233,40 @@ pub struct FormulaSpec {
     pub return_type: FormulaReturnType,
 }
 
+/// A field's classification (spec p2/21 R15): a closed vocabulary, each value naming enforcement
+/// in code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Classification {
+    /// Personal data: reported only in this slice; masking, retention and export read it later.
+    Pii,
+    /// Refuses `searchable`.
+    Sensitive,
+    /// Server-only and encrypted on a tenant field; never served.
+    Secret,
+}
+
+impl Classification {
+    /// The class as stored and served.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pii => "pii",
+            Self::Sensitive => "sensitive",
+            Self::Secret => "secret",
+        }
+    }
+
+    /// The class `text` names.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "pii" => Some(Self::Pii),
+            "sensitive" => Some(Self::Sensitive),
+            "secret" => Some(Self::Secret),
+            _ => None,
+        }
+    }
+}
+
 /// One field of a collection document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -286,6 +320,13 @@ pub struct FieldSpec {
     /// Never served; a caller's value is dropped (R5).
     #[serde(default, skip_serializing_if = "is_false")]
     pub server_only: bool,
+    /// The stored value is ciphertext (spec p2/21). Set when a tenant creates the field, never
+    /// changed; refused on a system collection and in a package.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub encrypted: bool,
+    /// How sensitive the value is (spec p2/21). `secret` is refused in a package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classification: Option<Classification>,
     /// Only platform writers set or change it (R6).
     #[serde(default, skip_serializing_if = "is_false")]
     pub system_maintained: bool,
@@ -346,6 +387,8 @@ impl FieldSpec {
             reference: None,
             immutable: false,
             server_only: false,
+            encrypted: false,
+            classification: None,
             system_maintained: false,
             type_config: None,
             schema: None,

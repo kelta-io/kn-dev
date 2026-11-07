@@ -40,7 +40,7 @@ pub const COLLECTION_KEYS: [&str; 7] = [
 ];
 
 /// The field keys a tenant may set.
-pub const FIELD_KEYS: [&str; 15] = [
+pub const FIELD_KEYS: [&str; 17] = [
     "name",
     "type",
     "displayName",
@@ -48,6 +48,8 @@ pub const FIELD_KEYS: [&str; 15] = [
     "required",
     "unique",
     "default",
+    "encrypted",
+    "classification",
     "enum",
     "validation",
     "reference",
@@ -288,6 +290,8 @@ fn field_body(id: &Value, index: usize, field: &Map<String, Value>) -> Record {
         ("default", "defaultValue"),
         ("immutable", "immutable"),
         ("systemMaintained", "systemMaintained"),
+        ("encrypted", "encrypted"),
+        ("classification", "classification"),
         ("typeConfig", "fieldTypeConfig"),
         ("picklist", "picklist"),
         ("formula", "formula"),

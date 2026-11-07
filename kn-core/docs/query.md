@@ -165,6 +165,17 @@ sends the URL's id (`409 ID_CONFLICT`, `400` without one); a reference is writte
 answers `201` with `Location` equal to `links.self`; a delete `204`. Audit fields come from the
 caller.
 
+## Protected fields (spec p2/21)
+
+An `encrypted` field is served after it opens in the response projection, never earlier: no filter,
+sort, group, aggregate or lookup reads it (`Field '<name>' is encrypted and cannot be queried`), and
+its `x-kn-operators` is empty. A `secret` field is write-only: no read serves it, and to the query
+grammar it is an unknown field. On a write, a supplied value leaves the body before any clone or
+hook; omitted, the stored bytes stay; `null` clears it unless required. A value that does not open
+is left out and named in the resource's `meta.unavailableFields`, on get, list, include and a write
+response; one altered row does not fail a page. History snapshots hold no protected field, and a
+revert leaves them as they are.
+
 ## The read scope (spec p2/03 → Access contract)
 
 The access stage answers a read with a `core_query::ReadScope`: the rows (`AND`ed conditions;

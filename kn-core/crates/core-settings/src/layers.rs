@@ -198,6 +198,7 @@ pub async fn read_tenant(mut tx: TenantTx<'_>) -> Result<TenantLayer, SettingsEr
         };
         values.push(TenantValue {
             scope,
+            profile_id: None,
             key,
             value: json(&value)?,
         });

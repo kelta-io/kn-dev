@@ -166,9 +166,12 @@ pub struct RecordWrite<'a> {
     pub record_id: Uuid,
     /// What happened.
     pub change: RecordChange<'a>,
-    /// Fields that never leave the server (R5–R7); their values are left out of `data` and
-    /// `previousData`.
-    pub server_only: &'a [String],
+    /// Fields whose values leave no write, the server-only and the encrypted (R5–R7, spec p2/21
+    /// C6); their values are left out of `data` and `previousData`.
+    pub withheld: &'a [String],
+    /// The protected fields an update supplied. `changedFields` names each, and no value is
+    /// compared, so an update is no equality oracle (spec p2/21 R7).
+    pub written_protected: &'a [String],
     /// The collection has a field with masking configured (R9).
     pub contains_masked_fields: bool,
     /// The collection is owner-scoped (R9).
@@ -181,7 +184,7 @@ impl RecordWrite<'_> {
         let strip = |record: &Record| -> Record {
             record
                 .iter()
-                .filter(|(field, _)| !self.server_only.contains(field))
+                .filter(|(field, _)| !self.withheld.contains(field))
                 .map(|(field, value)| (field.clone(), value.clone()))
                 .collect()
         };
@@ -191,7 +194,10 @@ impl RecordWrite<'_> {
                 ChangeType::Updated,
                 strip(after),
                 Some(strip(before)),
-                changed_fields(before, after, written),
+                changed_fields(before, after, written)
+                    .into_iter()
+                    .chain(self.written_protected.iter().cloned())
+                    .collect(),
             ),
             RecordChange::Deleted { before } => (ChangeType::Deleted, strip(before), None, Vec::new()),
         };

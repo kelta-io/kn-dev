@@ -44,6 +44,7 @@ use crate::testing::migrated;
 
 mod golden;
 mod include;
+mod protection;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";
@@ -350,7 +351,8 @@ impl Harness {
         let registry = Arc::new(crate::wiring::registry().unwrap());
         let emitter = crate::testing::emitter_on(&db).await;
         let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(&db)).unwrap();
-        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
+        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone())
+            .with_field_keys(crate::testing::test_field_keys());
         let loader = Loader::new(registry.clone(), emitter.clone());
         let provisioner = Provisioner::new(
             pipeline.clone(),

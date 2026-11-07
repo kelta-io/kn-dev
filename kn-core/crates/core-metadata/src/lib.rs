@@ -29,6 +29,7 @@ pub mod natural_key;
 pub mod owner_rules;
 pub mod personal;
 pub mod pipeline;
+pub mod protection;
 pub mod provenance;
 pub mod quota;
 pub mod resource;

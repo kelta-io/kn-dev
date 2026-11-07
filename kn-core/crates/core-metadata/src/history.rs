@@ -75,16 +75,16 @@ pub fn tracked_fields(collection: &Collection) -> impl Iterator<Item = &str> {
     collection
         .fields
         .iter()
-        .filter(|f| !f.audit && !f.spec.server_only && !f.entry.computed)
+        .filter(|f| !f.audit && !f.spec.server_only && !f.spec.encrypted && !f.entry.computed)
         .map(|f| f.name())
 }
 
 /// `record` without server-only fields: a snapshot (R31).
 pub fn snapshot(collection: &Collection, record: &Record) -> Record {
-    let server_only = collection.server_only();
+    let withheld = collection.withheld();
     record
         .iter()
-        .filter(|(k, _)| !server_only.contains(k) && !collection.field(k).is_some_and(|field| field.entry.computed))
+        .filter(|(k, _)| !withheld.contains(k) && !collection.field(k).is_some_and(|field| field.entry.computed))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
 }
@@ -372,6 +372,10 @@ async fn stored(
 /// A version as `access` may see it: a key by the identity it had at write time, so a name reused
 /// by a new field cannot unlock the old one's values.
 fn project(access: &dyn RecordAccess, collection: &Collection, version: &mut Version) {
+    // Spec p2/21 R6: projection is current, so a field withheld now leaves an older snapshot.
+    let withheld = collection.withheld();
+    version.snapshot.retain(|name, _| !withheld.contains(name));
+    version.changed_fields.retain(|name| !withheld.contains(name));
     let ids = version.field_ids.take();
     version.snapshot.retain(|name, _| access.shows(ids.as_ref(), name));
     version.changed_fields.retain(|name| access.shows(ids.as_ref(), name));
@@ -444,10 +448,13 @@ pub fn revert_body(collection: &Collection, snapshot: &Map<String, Value>) -> Re
 /// The fields a revert of `collection` may write: the set a caller must be unrestricted on (spec
 /// p2/24 §5.4), decided from the definition, never from stored values.
 pub fn revert_fields(collection: &Collection) -> impl Iterator<Item = &core_model::Field> {
-    collection
-        .fields
-        .iter()
-        .filter(|f| !f.audit && !f.spec.server_only && !f.spec.system_maintained && !collection.is_immutable(f.name()))
+    collection.fields.iter().filter(|f| {
+        !f.audit
+            && !f.spec.server_only
+            && !f.spec.encrypted
+            && !f.spec.system_maintained
+            && !collection.is_immutable(f.name())
+    })
 }
 
 #[cfg(test)]

@@ -23,6 +23,7 @@ core-catalogs.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
 core-outbox.workspace = true
+core-protection.workspace = true
 core-storage.workspace = true
 jiff.workspace = true
 kn-db.workspace = true

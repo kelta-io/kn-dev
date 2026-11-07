@@ -179,7 +179,9 @@ impl Diff {
 fn object_of(op: &DdlOp, schema: &SchemaName) -> String {
     match op {
         DdlOp::CreateSchema => format!("schema {}", schema.as_str()),
-        DdlOp::CreateTable { table } | DdlOp::DropTable { table } => format!("table {table}"),
+        DdlOp::CreateTable { table } | DdlOp::DropTable { table } | DdlOp::LockTableShare { table } => {
+            format!("table {table}")
+        }
         DdlOp::AddSystemColumn { column, .. } => format!("column {}", column.name()),
         DdlOp::AddKey { table, key } => format!("constraint {}", key.name(table)),
         DdlOp::AddColumn { column, .. } | DdlOp::DropColumn { column, .. } => format!("column {column}"),

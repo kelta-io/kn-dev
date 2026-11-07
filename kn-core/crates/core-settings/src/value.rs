@@ -394,6 +394,7 @@ mod tests {
 
     fn definition(key: &str, schema: Value, default: Value) -> Definition {
         Definition {
+            guard: false,
             key: key.into(),
             label: key.into(),
             description: String::new(),
@@ -762,6 +763,7 @@ mod tests {
                     edition: edition.map(str::to_owned),
                     values: vec![TenantValue {
                         scope: Scope::Tenant,
+                        profile_id: None,
                         key: d.key.clone(),
                         value: json!(60),
                     }],

@@ -193,6 +193,17 @@ pub(crate) struct Running {
 }
 
 /// The internal token of test processes.
+/// The key the test stack seals with.
+pub(crate) const FIELD_KEY: [u8; 32] = [7; 32];
+
+/// The ring of [`FIELD_KEY`].
+pub(crate) fn test_field_keys() -> Arc<core_protection::FieldKeys> {
+    match core_protection::FieldKeys::new(FIELD_KEY, Vec::new()) {
+        Ok(keys) => Arc::new(keys),
+        Err(e) => panic!("the test ring: {e}"),
+    }
+}
+
 pub(crate) const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
 
 impl Running {
@@ -240,6 +251,7 @@ impl Running {
                 verifier: Verifier::new(signer.keys(), crate::AUDIENCE),
                 internal_token: kn_config::Secret::new(INTERNAL_TOKEN.to_owned()),
                 segments: crate::tenancy::CoreSegments::new(None),
+                field_keys: test_field_keys(),
             },
             crate::schema::MIGRATE_COMMAND,
         );

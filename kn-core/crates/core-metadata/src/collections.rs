@@ -247,6 +247,12 @@ impl ValidatorHook for CollectionRules {
             let field = crate::store::find(tx, fields, display, false).await?;
             if field.as_ref().and_then(|f| uuid(f, "collectionId")) != Some(id) {
                 errors.extend(wrong());
+            } else if field.as_ref().is_some_and(crate::protection::is_protected) {
+                // Spec p2/21 R13.
+                errors.push(invalid(
+                    "displayFieldId",
+                    "A protected field cannot be the display field",
+                ));
             }
             Ok(errors)
         }
@@ -256,15 +262,29 @@ impl ValidatorHook for CollectionRules {
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         let unique = Trigger::Field(unique_constraints::ATTRIBUTE.into());
         let display = Trigger::Field("displayFieldId".into());
+        // Spec p2/21 R13: the refusal reads the candidate's protection.
+        let protected = StoredRead::each(
+            &display,
+            FIELDS,
+            &[crate::protection::ENCRYPTED, crate::protection::CLASSIFICATION],
+        );
         let mut reads = StoredRead::each(
             &unique,
             COLLECTIONS,
             &["systemCollection", "name", unique_constraints::ATTRIBUTE],
         );
+        reads.extend(protected);
         reads.extend(StoredRead::each(
             &unique,
             FIELDS,
-            &["collectionId", "name", "fieldType", "columnName"],
+            &[
+                "collectionId",
+                "name",
+                "fieldType",
+                "columnName",
+                crate::protection::ENCRYPTED,
+                crate::protection::CLASSIFICATION,
+            ],
         ));
         reads.extend(StoredRead::each(&unique, FIELD_TYPES, &["key", "storageType"]));
         reads.extend(StoredRead::each(

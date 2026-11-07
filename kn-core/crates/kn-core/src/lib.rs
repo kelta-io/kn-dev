@@ -19,6 +19,7 @@ pub mod config;
 pub mod edge;
 mod lifecycle;
 pub mod migrate;
+pub mod protection;
 pub mod quota;
 pub mod realtime;
 pub mod routes;
@@ -81,7 +82,8 @@ pub const AUDIENCE: &str = "kn-core";
 
 /// The core service. `segments` are the top-level path segments no tenant slug may take
 /// ([`tenancy::CoreSegments`], built from the issuer base `main()` read: spec p1/06 C6, spec
-/// p1/10 Q7); the segment the issuer base adds is logged once here. `binary` names the NATS
+/// p1/10 Q7); the segment the issuer base adds is logged once here. `field_keys` is the ring
+/// `main()` built ([`config::field_keys_from_env`], spec p2/21 Annex C). `binary` names the NATS
 /// connection (spec p1/05 C23: `kn-core`, or `kn` in the all-in-one binary). `migrate_command` is
 /// the command that migrates this binary's schema and streams, which the startup checks name
 /// while either is behind: [`schema::MIGRATE_COMMAND`] for `kn-core`, `kn migrate` in the
@@ -97,6 +99,7 @@ pub const AUDIENCE: &str = "kn-core";
 pub fn service(
     bootstrap: &Bootstrap,
     segments: tenancy::CoreSegments,
+    field_keys: Arc<core_protection::FieldKeys>,
     binary: &'static str,
     migrate_command: &'static str,
 ) -> Result<Service, BoxError> {
@@ -122,6 +125,7 @@ pub fn service(
             verifier: Verifier::new(keys, AUDIENCE),
             internal_token: bootstrap.internal_token.clone(),
             segments,
+            field_keys,
         },
         migrate_command,
     )
@@ -148,6 +152,8 @@ pub(crate) struct Wiring {
     pub(crate) internal_token: Secret<String>,
     /// The segments no tenant slug may take.
     pub(crate) segments: tenancy::CoreSegments,
+    /// The ring that seals and opens protected fields (spec p2/21 Annex A).
+    pub(crate) field_keys: Arc<core_protection::FieldKeys>,
 }
 
 /// The core service on a given pool, NATS connection and settings: not ready until the schema
@@ -169,6 +175,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         verifier,
         internal_token,
         segments,
+        field_keys,
     } = wiring;
     let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(
         db.clone(),
@@ -189,7 +196,9 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let quotas = Quotas::new(db.clone(), settings.clone());
     let hooks = Arc::new(hooks);
     authorization.bind_hooks(hooks.clone());
-    let pipeline = Pipeline::new(registry.clone(), hooks, emitter.clone()).with_quota(Arc::new(quotas.clone()));
+    let pipeline = Pipeline::new(registry.clone(), hooks, emitter.clone())
+        .with_quota(Arc::new(quotas.clone()))
+        .with_field_keys(field_keys);
     let provisioner = Provisioner::new(
         pipeline.clone(),
         Loader::new(registry.clone(), emitter),

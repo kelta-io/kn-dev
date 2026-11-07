@@ -8,7 +8,9 @@
 //!
 //! A statement reads back the definition's columns only, never `*` (spec p1/08 C19): an
 //! inactive field's or an orphan column is never read. Server-only values stay inside the write
-//! (its hooks); the answer, the event payload and the history snapshot leave them out.
+//! (its hooks); the answer, the event payload and the history snapshot leave them out. An
+//! encrypted field's column is in no [`Record`] (spec p2/21 C5): only [`insert_sealed`] and
+//! [`update_sealed`] write it, and no statement here reads it.
 //!
 //! A user collection's table ([`Origin::User`]) is named through its tenant's
 //! `TenantTx::user_table`, so it always carries the tenant's data schema (spec p1/07 C7).
@@ -190,7 +192,7 @@ fn row_json(collection: &Collection) -> String {
         collection
             .fields
             .iter()
-            .filter(|field| !field.entry.computed)
+            .filter(|field| !field.entry.computed && !field.spec.encrypted)
             .map(|f| f.column.clone()),
     );
     columns.dedup();
@@ -210,12 +212,13 @@ fn row_json(collection: &Collection) -> String {
     format!("({})::text", groups.join(" || "))
 }
 
-/// Whether `column` of `collection` holds a `decimal` field.
+/// Whether `column` of `collection` holds a `decimal` field. A protected one is `bytea` (spec
+/// p2/21 Annex A).
 pub fn decimal_column(collection: &Collection, column: &str) -> bool {
     collection
         .fields
         .iter()
-        .any(|f| !f.entry.computed && f.column == column && f.storage() == StorageType::Decimal)
+        .any(|f| !f.entry.computed && !f.spec.encrypted && f.column == column && f.storage() == StorageType::Decimal)
 }
 
 /// The tenant column of `collection`'s table, if it has one.
@@ -245,9 +248,10 @@ fn push_where(qb: &mut QueryBuilder<Postgres>, tx: &Tx<'_, '_>, collection: &Col
 
 /// Binds `value` as `field`'s column type.
 fn push_value(qb: &mut QueryBuilder<Postgres>, field: &Field, value: &Value) -> Result<(), WriteError> {
+    // No value in the message (spec p2/21 R5).
     let wrong = || {
         WriteError::Internal(format!(
-            "field {}: {value} cannot be stored as {}",
+            "field {}: the value cannot be stored as {}",
             field.name(),
             field.storage().as_str()
         ))
@@ -349,7 +353,11 @@ pub fn to_record(collection: &Collection, row: &str) -> Result<Record, WriteErro
         serde_json::from_str(row).map_err(|e| WriteError::Internal(format!("row of {}: {e}", collection.table())))?;
     let mut record = Record::new();
     record.insert("id".into(), row.get("id").cloned().unwrap_or(Value::Null));
-    for field in collection.fields.iter().filter(|field| !field.entry.computed) {
+    for field in collection
+        .fields
+        .iter()
+        .filter(|field| !field.entry.computed && !field.spec.encrypted)
+    {
         let value = row.get(&field.column).cloned().unwrap_or(Value::Null);
         let value = if value.is_null() {
             value
@@ -361,14 +369,31 @@ pub fn to_record(collection: &Collection, row: &str) -> Result<Record, WriteErro
     Ok(record)
 }
 
-/// The fields a write stores: every field but the declared tenant column, which comes from the
-/// transaction.
+/// The fields a write stores from its record: every field but the declared tenant column, which
+/// comes from the transaction, and the encrypted, which a [`SealedColumn`] carries.
 fn stored_fields(collection: &Collection) -> impl Iterator<Item = &Field> {
     let tenant = tenant_column(collection);
     collection
         .fields
         .iter()
-        .filter(move |f| !f.entry.computed && Some(f.column.as_str()) != tenant)
+        .filter(move |f| !f.entry.computed && !f.spec.encrypted && Some(f.column.as_str()) != tenant)
+}
+
+/// A protected field's column and its envelope; `None` is SQL `NULL`, the value `null`.
+#[derive(Clone)]
+pub struct SealedColumn {
+    /// The column.
+    pub column: String,
+    /// The envelope.
+    pub envelope: Option<Vec<u8>>,
+}
+
+impl std::fmt::Debug for SealedColumn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SealedColumn")
+            .field("column", &self.column)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The record `id` of `collection`, `FOR UPDATE` when `lock`.
@@ -518,6 +543,16 @@ pub async fn list_at_most(
 
 /// Inserts `record` (with `id` and every audit value set) and reads it back.
 pub async fn insert(tx: &mut Tx<'_, '_>, collection: &Collection, record: &Record) -> Result<Record, WriteError> {
+    insert_sealed(tx, collection, record, &[]).await
+}
+
+/// [`insert`], with `sealed` written beside the record's columns.
+pub async fn insert_sealed(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    record: &Record,
+    sealed: &[SealedColumn],
+) -> Result<Record, WriteError> {
     let id = record
         .get("id")
         .and_then(Value::as_str)
@@ -531,6 +566,7 @@ pub async fn insert(tx: &mut Tx<'_, '_>, collection: &Collection, record: &Recor
         .filter(|f| record.contains_key(f.name()))
         .collect();
     columns.extend(fields.iter().map(|f| quote(&f.column)));
+    columns.extend(sealed.iter().map(|s| quote(&s.column)));
     if collection.origin == Origin::Platform {
         columns.push(quote("updated_at"));
     }
@@ -551,6 +587,10 @@ pub async fn insert(tx: &mut Tx<'_, '_>, collection: &Collection, record: &Recor
         qb.push(", ");
         push_value(&mut qb, field, &record[field.name()])?;
     }
+    for column in sealed {
+        qb.push(", ");
+        qb.push_bind(column.envelope.clone());
+    }
     if collection.origin == Origin::Platform {
         qb.push(", now()");
     }
@@ -567,6 +607,17 @@ pub async fn update(
     id: Uuid,
     changes: &Record,
 ) -> Result<Option<Record>, WriteError> {
+    update_sealed(tx, collection, id, changes, &[]).await
+}
+
+/// [`update`], with `sealed` set beside the record's columns.
+pub async fn update_sealed(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    id: Uuid,
+    changes: &Record,
+    sealed: &[SealedColumn],
+) -> Result<Option<Record>, WriteError> {
     let fields: Vec<&Field> = stored_fields(collection)
         .filter(|f| changes.contains_key(f.name()))
         .collect();
@@ -579,6 +630,14 @@ pub async fn update(
         first = false;
         qb.push(format!("{} = ", quote(&field.column)));
         push_value(&mut qb, field, &changes[field.name()])?;
+    }
+    for column in sealed {
+        if !first {
+            qb.push(", ");
+        }
+        first = false;
+        qb.push(format!("{} = ", quote(&column.column)));
+        qb.push_bind(column.envelope.clone());
     }
     if collection.origin == Origin::Platform {
         if !first {

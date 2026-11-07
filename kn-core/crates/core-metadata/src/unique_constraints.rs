@@ -74,10 +74,15 @@ pub fn normalize(user: bool, api: bool, creating: bool, body: &mut Record) -> Re
     Ok(())
 }
 
+/// `name`, `type`, `column_name`, `encrypted`, `classification` of a `field` row.
+type FieldRow = (String, String, Option<String>, bool, Option<String>);
+
 /// One field of the collection as an item may name it.
 struct Named {
     column: Option<String>,
     storage: Option<StorageType>,
+    /// Spec p2/21 R13: a sealed value has no index.
+    protected: bool,
 }
 
 /// The collection's fields by name: its stored rows, and on create the audit fields its effect
@@ -90,18 +95,20 @@ async fn fields_of(
     let mut named = HashMap::new();
     let storage = |type_key: &str| catalog.get(type_key).and_then(|e| e.storage_type);
     if let Some((id, tenant)) = collection.zip(tx.tenant()) {
-        let query = sqlx::query_as::<_, (String, String, Option<String>)>(
-            "SELECT name, type, column_name FROM field WHERE tenant_id = $1 AND collection_id = $2",
+        let query = sqlx::query_as::<_, (String, String, Option<String>, bool, Option<String>)>(
+            "SELECT name, type, column_name, encrypted, classification FROM field \
+             WHERE tenant_id = $1 AND collection_id = $2",
         )
         .bind(tenant.as_uuid())
         .bind(id);
-        let rows: Vec<(String, String, Option<String>)> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
-        for (name, type_key, column) in rows {
+        let rows: Vec<FieldRow> = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
+        for (name, type_key, column, encrypted, classification) in rows {
             named.insert(
                 name,
                 Named {
                     column,
                     storage: storage(&type_key),
+                    protected: encrypted || classification.as_deref() == Some("secret"),
                 },
             );
         }
@@ -113,6 +120,7 @@ async fn fields_of(
                 Named {
                     column: Some(spec.column_name()),
                     storage: storage(&spec.type_key),
+                    protected: false,
                 },
             );
         }
@@ -155,7 +163,9 @@ pub async fn problems(
                 continue;
             }
             let usable = fields.get(field).is_some_and(|f| {
-                f.column.is_some() && !matches!(f.storage, Some(StorageType::Vector | StorageType::Bytes) | None)
+                f.column.is_some()
+                    && !f.protected
+                    && !matches!(f.storage, Some(StorageType::Vector | StorageType::Bytes) | None)
             });
             if !usable {
                 errors.push(invalid(

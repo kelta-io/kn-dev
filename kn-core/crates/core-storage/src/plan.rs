@@ -46,9 +46,13 @@ pub enum PlanError {
     NotATarget(String),
 }
 
-/// The column type of a field of `entry`, if Phase 1 stores it.
+/// The column type of a field of `entry`, if Phase 1 stores it. `bytea` is no field type's: a
+/// column gets it only from its field's `encrypted` (spec p2/21 Annex A).
 pub fn column_type(entry: &FieldTypeEntry) -> Option<ColumnType> {
-    entry.column_type().and_then(|name| ColumnType::from_catalog(&name))
+    entry
+        .column_type()
+        .and_then(|name| ColumnType::from_catalog(&name))
+        .filter(|column_type| *column_type != ColumnType::Bytea)
 }
 
 /// The table a reference to collection `target` points at: a system collection's table in
@@ -100,18 +104,22 @@ pub fn column_plans(
             Some((reference_target(registry, target)?, on_delete(relationship)))
         }
     };
+    // Spec p2/21 Annex A: a protected field and its companions are `bytea`, with no index.
+    let encrypted = field.attributes.encrypted;
+    let column_type = if encrypted { ColumnType::Bytea } else { column_type };
     let mut plans = vec![ColumnPlan {
         column: field.column.clone(),
         column_type,
         reference,
-        unique: field.unique || entry.is_unique(),
+        unique: (field.unique || entry.is_unique()) && !encrypted,
     }];
     for companion in entry.companions() {
         let column_type = ColumnType::from_catalog(&companion.storage_type.column_type(&companion.config()))
+            .filter(|column_type| *column_type != ColumnType::Bytea)
             .ok_or_else(|| PlanError::UnknownType(field.type_key.clone()))?;
         plans.push(ColumnPlan {
             column: companion_column(&field.column, &companion.suffix),
-            column_type,
+            column_type: if encrypted { ColumnType::Bytea } else { column_type },
             reference: None,
             unique: false,
         });

@@ -232,6 +232,7 @@ async fn tenants_have_independent_live_limits() {
             edition: None,
             values: vec![TenantValue {
                 scope: Scope::Tenant,
+                profile_id: None,
                 key: KEY.into(),
                 value: json!(2),
             }],

@@ -89,6 +89,11 @@ pub fn served_columns(collection: &Collection) -> Vec<&str> {
     columns
 }
 
+/// Whether `column` of `collection` holds an encrypted field.
+fn sealed_column(collection: &Collection, column: &str) -> bool {
+    collection.protected().any(|field| field.column == column)
+}
+
 /// The row as JSON text keyed by column: `CAST(jsonb_build_object('id', "t"."id", …) || … AS text)`,
 /// with the keys bound. A `decimal` column goes in as its text (spec p2/05 D9).
 fn row_json(collection: &Collection) -> Expr {
@@ -98,6 +103,11 @@ fn row_json(collection: &Collection) -> Expr {
             let args = chunk.iter().flat_map(|c| {
                 let column = if core_metadata::store::decimal_column(collection, c) {
                     Func::cast_as(column_of(c), Alias::new("text")).into()
+                } else if sealed_column(collection, c) {
+                    // Spec p2/21 Annex B: ciphertext, opened only by the response projection.
+                    Func::cust(Alias::new("encode"))
+                        .args([column_of(c), Expr::val("base64")])
+                        .into()
                 } else {
                     column_of(c)
                 };

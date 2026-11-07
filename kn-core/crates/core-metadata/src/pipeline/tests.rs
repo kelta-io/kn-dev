@@ -997,3 +997,46 @@ async fn rules_run_between_validators_and_quota(pool: PgPoolOptions, connect: Pg
     f.finish(tx, written).await.unwrap();
     assert_eq!(*log.lock().unwrap(), ["validator", "rules", "quota"]);
 }
+
+/// Spec p2/21 R5: a package server-only field is not protected: a platform writer's value stays
+/// in the body and is stored, in the clear, as before.
+#[sqlx::test(migrations = false)]
+async fn a_platform_write_of_a_package_server_only_field_is_not_internal(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let f = Fixture::new(pool, connect).await;
+    assert!(!f.collection("tools").has_protected());
+    let written = f
+        .create(&Actor::MIGRATE, "tools", json!({"name": "a", "secret": "s"}))
+        .await
+        .unwrap();
+    assert_eq!(written.record["secret"], "s");
+}
+
+/// Spec p2/21 R11: an API caller's value of a package server-only field is dropped, not
+/// refused, as spec p1/03 R5 has it.
+#[sqlx::test(migrations = false)]
+async fn a_package_server_only_value_is_still_dropped(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let written = f
+        .create(&f.user(), "tools", json!({"name": "a", "secret": "s"}))
+        .await
+        .unwrap();
+    assert_eq!(written.record["secret"], Value::Null);
+}
+
+/// Spec p2/21 R5: the store's refusal of a value names the field and its storage, never the
+/// value.
+#[sqlx::test(migrations = false)]
+async fn a_store_error_never_names_a_value(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let refused = f
+        .create(&Actor::MIGRATE, "tools", json!({"name": {"p221-sentinel-value": true}}))
+        .await
+        .unwrap_err();
+    assert!(
+        !format!("{refused} {refused:?}").contains("p221-sentinel-value"),
+        "{refused}"
+    );
+}

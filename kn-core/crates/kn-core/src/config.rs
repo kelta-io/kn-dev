@@ -9,8 +9,13 @@
 use std::env::VarError;
 use std::net::IpAddr;
 
+pub use core_protection::FieldKeys;
+use core_protection::parse_previous;
 use kn_config::{ConfigError, ConfigErrors};
 use url::Url;
+
+/// Keys that only open (spec p2/21 Annex C): comma-separated Base64 of 32 bytes each, at most 4.
+pub const PREVIOUS_KEYS: &str = "KELTA_ENCRYPTION_KEY_PREVIOUS";
 
 /// The issuer base: each tenant's issuer is `{issuer base}/{slug}` (spec p1/09a).
 pub const ISSUER_URI: &str = "KELTA_AUTH_ISSUER_URI";
@@ -87,6 +92,34 @@ pub fn issuer_from_env() -> Result<Option<IssuerBase>, ConfigErrors> {
     }
 }
 
+/// The ring of `current` and `previous` (the variable's value, `None` when unset; blank is unset).
+/// A problem names the variable and the entry's position, never a value.
+pub fn field_keys_from(current: &[u8; 32], previous: Option<&str>) -> Result<FieldKeys, ConfigErrors> {
+    let problem = |error: core_protection::KeyRingError| key_problem(PREVIOUS_KEYS, error.to_string());
+    let previous = match previous.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Vec::new(),
+        Some(value) => parse_previous(value).map_err(problem)?,
+    };
+    FieldKeys::new(*current, previous).map_err(problem)
+}
+
+/// [`field_keys_from`] on the process environment; a value that is not UTF-8 is a config error.
+pub fn field_keys_from_env(current: &[u8; 32]) -> Result<FieldKeys, ConfigErrors> {
+    match std::env::var(PREVIOUS_KEYS) {
+        Ok(value) => field_keys_from(current, Some(&value)),
+        Err(VarError::NotPresent) => field_keys_from(current, None),
+        Err(VarError::NotUnicode(_)) => Err(key_problem(PREVIOUS_KEYS, "is not valid UTF-8".to_owned())),
+    }
+}
+
+/// One config error of `variable`; `problem` holds no value.
+pub(crate) fn key_problem(variable: &str, problem: String) -> ConfigErrors {
+    ConfigErrors(vec![ConfigError {
+        variable: variable.to_owned(),
+        problem,
+    }])
+}
+
 fn problem(problem: String) -> ConfigErrors {
     ConfigErrors(vec![ConfigError {
         variable: ISSUER_URI.to_owned(),
@@ -99,6 +132,50 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// Spec p2/21 Annex C: the ring's entries, and refusals that never hold a value.
+    #[test]
+    fn previous_keys_parse_and_refuse() {
+        // Base64 of 32 bytes of 1 to 6.
+        let encode = |byte: u8| {
+            let (group, tail) = [
+                ("AQEB", "AQE="),
+                ("AgIC", "AgI="),
+                ("AwMD", "AwM="),
+                ("BAQE", "BAQ="),
+                ("BQUF", "BQU="),
+                ("BgYG", "BgY="),
+            ][usize::from(byte) - 1];
+            format!("{}{tail}", group.repeat(10))
+        };
+        let current = [1_u8; 32];
+
+        let none = field_keys_from(&current, None).unwrap();
+        assert!(!none.knows(core_protection::KeyId::of(&[2; 32])));
+        field_keys_from(&current, Some("  ")).unwrap();
+        let ring = field_keys_from(&current, Some(&format!("{},{}", encode(2), encode(3)))).unwrap();
+        assert_eq!(ring.current(), core_protection::KeyId::of(&current));
+        assert!(ring.knows(core_protection::KeyId::of(&[2; 32])));
+        assert!(ring.knows(core_protection::KeyId::of(&[3; 32])));
+
+        let many = (2..=6).map(encode).collect::<Vec<_>>().join(",");
+        for (value, problem) in [
+            ("not-a-key".to_owned(), "entry 1 is not Base64"),
+            (format!("{},short", encode(2)), "entry 2 is not Base64"),
+            (format!("{},{}", encode(2), encode(2)), "entry 2 is a duplicate"),
+            (encode(1), "entry 1 equals KELTA_ENCRYPTION_KEY"),
+            (many, "holds more than 4 keys"),
+        ] {
+            let errors = field_keys_from(&current, Some(&value)).err().unwrap();
+            assert_eq!(errors.0.len(), 1, "{problem}");
+            assert_eq!(errors.0[0].variable, PREVIOUS_KEYS);
+            assert!(errors.0[0].problem.contains(problem), "{}", errors.0[0].problem);
+            let printed = errors.to_string();
+            for entry in value.split(',') {
+                assert!(!printed.contains(entry), "the refusal holds a value");
+            }
+        }
+    }
 
     /// Spec p1/09a's rules, as kn-identity's `IssuerBase` applies them.
     #[test]

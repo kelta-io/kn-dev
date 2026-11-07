@@ -69,6 +69,11 @@ max age, when shorter) is refused.
 - **Tenant check.** Consumers discard (ack, count) a message whose `X-Tenant-Id` and envelope
   `tenantId` differ, or whose tenancy does not match its pattern above.
 
+A record event carries no value of an encrypted field (spec p2/21 R7): `data` and `previousData`
+leave it out, and on `UPDATED` `changedFields` names every supplied encrypted field without
+comparing it, so an update of only such fields still emits, and a resend is no equality oracle.
+Consumers re-read.
+
 ## Consuming
 
 - **Config** (every process): register a handler per collection or platform resource on a

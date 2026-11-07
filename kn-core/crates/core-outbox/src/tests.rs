@@ -33,12 +33,13 @@ fn context() -> EventContext {
     }
 }
 
-fn write<'a>(change: RecordChange<'a>, server_only: &'a [String]) -> RecordWrite<'a> {
+fn write<'a>(change: RecordChange<'a>, withheld: &'a [String]) -> RecordWrite<'a> {
     RecordWrite {
         collection: "orders",
         record_id: uuid(RECORD),
         change,
-        server_only,
+        withheld,
+        written_protected: &[],
         contains_masked_fields: false,
         owner_scoped: false,
     }
@@ -143,6 +144,41 @@ fn changed_fields_skip_updated_at() {
         payload.previous_data.unwrap().unwrap().get("status"),
         Some(&json!("open"))
     );
+}
+
+/// Spec p2/21 R7, C6: a withheld field leaves `data` and `previousData` on every change type, a
+/// supplied protected field is in `changedFields` whatever its value, and on `CREATED` and
+/// `DELETED` that list stays empty.
+#[test]
+fn withheld_fields_leave_every_image() {
+    let before = record(json!({"id": RECORD, "status": "open", "note": "same"}));
+    let after = record(json!({"id": RECORD, "status": "open", "note": "same"}));
+    let written: Vec<String> = ["status"].map(String::from).into();
+    let withheld = ["note".to_owned()];
+    let protected = ["note".to_owned()];
+    let mut updated = write(
+        RecordChange::Updated {
+            before: &before,
+            after: &after,
+            written: &written,
+        },
+        &withheld,
+    );
+    updated.written_protected = &protected;
+    let payload = json_of(&updated.payload());
+    assert_eq!(payload["data"], json!({"id": RECORD, "status": "open"}));
+    assert_eq!(payload["previousData"], json!({"id": RECORD, "status": "open"}));
+    assert_eq!(payload["changedFields"], json!(["note"]));
+    for change in [
+        RecordChange::Created { record: &after },
+        RecordChange::Deleted { before: &before },
+    ] {
+        let mut write = write(change, &withheld);
+        write.written_protected = &protected;
+        let payload = json_of(&write.payload());
+        assert_eq!(payload["data"], json!({"id": RECORD, "status": "open"}));
+        assert_eq!(payload["changedFields"], json!([]));
+    }
 }
 
 /// R9: the two flags are the collection's, as the write pipeline passes them.

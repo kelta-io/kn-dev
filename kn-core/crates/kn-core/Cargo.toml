@@ -32,6 +32,7 @@ core-query.workspace = true
 core-realtime.workspace = true
 core-identity-data.workspace = true
 core-settings.workspace = true
+core-protection.workspace = true
 core-storage.workspace = true
 core-tenancy.workspace = true
 futures.workspace = true

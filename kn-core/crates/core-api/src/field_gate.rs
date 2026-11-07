@@ -84,7 +84,11 @@ pub fn names(
     // enumerate the collection (§7).
     let refused = |name: &&String| {
         if entry.can_read() {
-            entry.restricts(name) && collection.field(name).is_none_or(|field| !field.spec.server_only)
+            // A package server-only value is dropped; a tenant secret is written (spec p2/21 R11).
+            entry.restricts(name)
+                && collection
+                    .field(name)
+                    .is_none_or(|field| !field.spec.server_only || field.spec.encrypted)
         } else {
             !entry.writable_without_read(collection, name, write)
         }

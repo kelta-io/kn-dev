@@ -68,16 +68,16 @@ pub fn collection_schema(collection: &Collection, published: Option<(&str, &str)
     let mut embedded = BTreeMap::new();
     let declared = collection.fields.iter().filter(|f| !f.audit);
     for (order, field) in declared.enumerate() {
-        if field.spec.server_only {
+        // A package server-only field is hidden; a tenant secret is listed write-only (spec p2/21 R11).
+        if field.spec.server_only && !field.spec.encrypted {
             continue;
         }
         if field.required && field.spec.default.is_none() && !field.spec.system_maintained && !field.spec.derived {
             required.push(json!(field.name()));
         }
-        properties.insert(
-            field.name().to_owned(),
-            property(collection, field, order, &mut embedded),
-        );
+        let mut value = property(collection, field, order, &mut embedded);
+        mark_protection(field, &mut value);
+        properties.insert(field.name().to_owned(), value);
     }
     if !required.is_empty() {
         root.insert("required".into(), Value::Array(required));
@@ -133,6 +133,23 @@ fn reference(target: &str, by: &str, platform: bool, on_delete: OnDelete, within
         r.insert("within".into(), json!(within));
     }
     Value::Object(r)
+}
+
+/// `field`'s protection on its schema (spec p2/21 R1, R11, R15): the logical type stays as it is.
+fn mark_protection(field: &Field, property: &mut Value) {
+    let Value::Object(p) = property else {
+        return;
+    };
+    if let Some(classification) = field.spec.classification {
+        p.insert("x-kn-classification".into(), json!(classification.as_str()));
+    }
+    if field.spec.encrypted {
+        p.insert("x-kn-encrypted".into(), json!(true));
+        p.insert("x-kn-operators".into(), json!([]));
+        if field.spec.server_only {
+            p.insert("writeOnly".into(), json!(true));
+        }
+    }
 }
 
 fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut BTreeMap<String, Value>) -> Value {

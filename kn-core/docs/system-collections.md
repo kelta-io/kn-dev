@@ -156,6 +156,8 @@ Immutable: `collectionId`, `columnName`.
 | `searchable` | `BOOLEAN` | `searchable` | default `false` | Whether the field's values are indexed for full-text search. |
 | `immutable` | `BOOLEAN` | `immutable` | default `false` | Whether an update may resend the stored value but never change it. |
 | `columnName` | `STRING` | `column_name` | system-maintained, ≤ 63 chars | Column that stores the field's values; set when the field is created. |
+| `encrypted` | `BOOLEAN` | `encrypted` | default `false` | Whether the stored value is ciphertext. Set when the field is created, never changed. |
+| `classification` | `STRING` | `classification` | one of pii, sensitive, secret | pii, sensitive or secret. A secret is encrypted and never served; it is fixed at creation. |
 
 ## `field-types`
 

@@ -56,6 +56,10 @@ pub async fn validate(
 ) -> Result<Vec<FieldError>, sqlx::Error> {
     let mut errors = Vec::new();
     for field in &collection.fields {
+        // Spec p2/21 Annex B: a protected value is judged in its map, never here.
+        if field.spec.encrypted {
+            continue;
+        }
         let name = field.name();
         let present = body.contains_key(name);
         if field.entry.computed {

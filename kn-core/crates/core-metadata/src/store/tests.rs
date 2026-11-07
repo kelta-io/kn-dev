@@ -130,3 +130,19 @@ async fn every_statement_carries_the_tenant(pool: PgPoolOptions, connect: PgConn
     sees_only_own_rows(&f, &mut tx, own, other, "predicate only").await;
     tx.rollback().await.unwrap();
 }
+
+/// Spec p2/21 R5: no generic read selects a protected column, and no generic write names one.
+#[sqlx::test(migrations = false)]
+async fn a_read_never_selects_a_protected_column(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let mut collection = f.collection("tools").clone();
+    for field in &mut collection.fields {
+        if field.spec.name == "name" {
+            field.spec.encrypted = true;
+        }
+    }
+    let column = collection.field("name").unwrap().column.clone();
+    let columns = row_json(&collection);
+    assert!(!columns.contains(&format!("'{column}'")), "{columns}");
+    assert!(stored_fields(&collection).all(|field| field.column != column));
+}

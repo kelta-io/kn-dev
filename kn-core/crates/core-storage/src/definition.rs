@@ -9,8 +9,8 @@
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
 use core_model::{
-    Collection, CollectionSpec, FieldSpec, Kind, OwnerScope, OwnerSpec, ReferenceSpec, RuleEvent, RuleSeverity,
-    SystemCollectionRegistry, Tenancy, ValidationRule,
+    Classification, Collection, CollectionSpec, FieldSpec, Kind, OwnerScope, OwnerSpec, ReferenceSpec, RuleEvent,
+    RuleSeverity, SystemCollectionRegistry, Tenancy, ValidationRule,
 };
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
@@ -45,6 +45,10 @@ pub struct FieldAttributes {
     pub immutable: bool,
     /// `systemMaintained`.
     pub system_maintained: bool,
+    /// `encrypted` (spec p2/21).
+    pub encrypted: bool,
+    /// `classification` (spec p2/21).
+    pub classification: Option<Classification>,
     /// `relationshipName`.
     pub relationship_name: Option<String>,
     /// `inverseName` (spec p2/03): the to-many relationship the field gives its target.
@@ -119,7 +123,10 @@ impl UserField {
                 ..ReferenceSpec::to_collection(target)
             }),
             immutable: a.immutable,
-            server_only: false,
+            // Spec p2/21 R10: `serverOnly` follows the class on a tenant field, nothing else.
+            server_only: a.classification == Some(Classification::Secret),
+            encrypted: a.encrypted,
+            classification: a.classification,
             system_maintained: a.system_maintained,
             type_config: a.type_config.clone(),
             ..FieldSpec::new(&self.name, &self.type_key)
@@ -220,6 +227,12 @@ impl UserCollection {
             .collect();
         collection.rules = self.rules.clone();
         collection.definition_stamp = Some((self.id, self.version));
+        // Spec p2/21 Annex A: the identities a sealed value binds.
+        collection.id = Some(self.id);
+        for field in &mut collection.fields {
+            let own = field.companion_of.as_deref().unwrap_or(field.spec.name.as_str());
+            field.id = self.field(own).map(|f| f.id);
+        }
         Ok(collection)
     }
 
@@ -307,7 +320,7 @@ macro_rules! field_select {
                 CASE WHEN f.picklist ? 'global' THEN (f.picklist - 'global') || \
                   (SELECT jsonb_build_object('values', g.\"values\", 'restricted', coalesce(g.restricted,true)) \
                    FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
-                ELSE f.picklist END::text, f.formula::text ",
+                ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification ",
             $from
         )
     };
@@ -411,6 +424,15 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
                 .map(serde_json::from_value)
                 .transpose()
                 .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field formula: {error}").into())))?,
+            encrypted: row.try_get(21)?,
+            classification: row
+                .try_get::<Option<String>, _>(22)?
+                .map(|text| {
+                    Classification::parse(&text).ok_or_else(|| {
+                        DbError::Database(sqlx::Error::Decode(format!("field.classification: {text}").into()))
+                    })
+                })
+                .transpose()?,
         },
     };
     Ok((row.try_get(1)?, field))

@@ -204,3 +204,18 @@ fn computed_logical_entries_never_allocate_a_column_or_index() {
             .is_empty()
     );
 }
+
+/// Spec p2/21 R14, Annex A: an encrypted field and its companions are `bytea`, with no unique
+/// index, whatever its type stores otherwise.
+#[test]
+fn a_companion_of_an_encrypted_field_is_bytea() {
+    let registry = registry();
+    let mut field = field("price", "CURRENCY", None, true);
+    field.attributes.encrypted = true;
+    let plans = column_plans(&registry, registry.catalog(), &field).unwrap();
+    assert!(plans.len() > 1, "{plans:?}");
+    for plan in plans {
+        assert_eq!(plan.column_type, ColumnType::Bytea, "{}", plan.column);
+        assert!(!plan.unique, "{}", plan.column);
+    }
+}

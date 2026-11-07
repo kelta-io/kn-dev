@@ -177,3 +177,79 @@ async fn history_read_needs_record_read(pool: PgPoolOptions, connect: PgConnectO
         "no current record to diff against"
     );
 }
+
+/// `tools` with `field` now server-only, as a later definition has it.
+fn now_server_only(f: &Fixture, field: &str) -> Collection {
+    let mut collection = f.collection("tools").clone();
+    for candidate in &mut collection.fields {
+        if candidate.spec.name == field {
+            candidate.spec.server_only = true;
+        }
+    }
+    collection
+}
+
+/// Spec p2/21 R6: a snapshot written before a field became server-only is projected at read.
+#[sqlx::test(migrations = false)]
+async fn a_snapshot_is_projected_at_read(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f
+        .create(&Actor::MIGRATE, "tools", json!({"name": "a", "size": 3}))
+        .await
+        .unwrap();
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let versions = list(
+        &mut Tx::Tenant(&mut tx),
+        &now_server_only(&f, "size"),
+        id(&a.record),
+        &Access(true),
+    )
+    .await
+    .unwrap();
+    let [version] = versions.try_into().unwrap();
+    assert!(!version.snapshot.contains_key("size"), "{:?}", version.snapshot);
+    assert_eq!(version.snapshot["name"], "a");
+}
+
+/// Spec p2/21 R6: a diff of a now server-only field shows no change of it.
+#[sqlx::test(migrations = false)]
+async fn diff_of_a_now_server_only_field_is_empty(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let a = f
+        .create(&Actor::MIGRATE, "tools", json!({"name": "a", "size": 3}))
+        .await
+        .unwrap();
+    f.update(&Actor::MIGRATE, "tools", id(&a.record), json!({"size": 4}))
+        .await
+        .unwrap();
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let changes = diff(
+        &mut Tx::Tenant(&mut tx),
+        &now_server_only(&f, "size"),
+        id(&a.record),
+        1,
+        Some(2),
+        &Access(true),
+    )
+    .await
+    .unwrap();
+    assert!(changes.is_empty(), "{changes:?}");
+}
+
+/// Spec p2/21 R12: a revert leaves a protected field as it is: it is in no revert body.
+#[sqlx::test(migrations = false)]
+async fn revert_writes_no_protected_field(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let mut collection = f.collection("tools").clone();
+    for field in &mut collection.fields {
+        if field.spec.name == "size" {
+            field.spec.encrypted = true;
+        }
+    }
+    assert!(revert_fields(&collection).all(|field| field.name() != "size"));
+    let snapshot = json!({"name": "a", "size": 3});
+    let body = revert_body(&collection, snapshot.as_object().unwrap());
+    assert!(!body.contains_key("size"), "{body:?}");
+}

@@ -15,6 +15,7 @@ workspace = true
 testing = []
 
 [dependencies]
+base64.workspace = true
 kn-audit.workspace = true
 core-catalogs.workspace = true
 core-events.workspace = true
@@ -22,6 +23,7 @@ core-formula.workspace = true
 core-config-tree.workspace = true
 core-model.workspace = true
 core-outbox.workspace = true
+core-protection.workspace = true
 core-storage.workspace = true
 fancy-regex.workspace = true
 futures.workspace = true

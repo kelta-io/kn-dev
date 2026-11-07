@@ -187,7 +187,7 @@ impl WriteAdmission {
             && !field.entry.computed
             && !field.spec.system_maintained
             && !field.audit
-            && !field.spec.server_only
+            && (!field.spec.server_only || field.spec.encrypted)
             && !fixed
     }
 }

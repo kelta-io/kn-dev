@@ -309,3 +309,28 @@ fn many_strings_use_json_array_operands_and_refuse_sort_or_text_operators() {
         assert_eq!(error.parameter, parameter);
     }
 }
+
+/// Spec p2/21 R8: an encrypted field has no query field, so a row condition an access rule or a
+/// caller builds on it cannot compile; the refusal says so, a secret's reads as an unknown field.
+#[test]
+fn a_row_condition_on_a_protected_field_is_refused() {
+    let mut collection = gadgets();
+    for field in &mut collection.fields {
+        if field.spec.name == "name" {
+            field.spec.encrypted = true;
+        }
+    }
+    assert!(query_field(&collection, "name").is_none());
+    let refused = parse(&params(&[("filter[name]", "a")]), &collection, 200).unwrap_err();
+    assert_eq!(refused.detail, "Field 'name' is encrypted and cannot be queried");
+    let refused = parse(&params(&[("sort", "name")]), &collection, 200).unwrap_err();
+    assert_eq!(refused.detail, "Field 'name' is encrypted and cannot be queried");
+    for field in &mut collection.fields {
+        if field.spec.name == "name" {
+            field.spec.server_only = true;
+        }
+    }
+    let secret = parse(&params(&[("filter[name]", "a")]), &collection, 200).unwrap_err();
+    let unknown = parse(&params(&[("filter[nope]", "a")]), &collection, 200).unwrap_err();
+    assert_eq!(secret.detail.replace("name", "nope"), unknown.detail);
+}

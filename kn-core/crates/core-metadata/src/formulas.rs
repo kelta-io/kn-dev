@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use core_catalogs::StorageType;
 use core_formula::{CompiledFormula, Diagnostic, Engine, FieldSchema, FieldType, Limits, ValueType};
-use core_model::{Collection, FormulaReturnType};
+use core_model::{Classification, Collection, FormulaReturnType};
 
 /// One static problem on a field, without any record values.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +127,17 @@ impl CollectionFormulas {
                 },
             });
         }
+        // Spec p2/21 R16: a secret is no formula's input, directly or through another formula.
+        for name in reaching_a_secret(collection, &compiled) {
+            problems.push(FormulaProblem {
+                field: name,
+                diagnostic: Diagnostic {
+                    code: "SECRET".to_owned(),
+                    message: "A formula cannot read a secret field".to_owned(),
+                    position: None,
+                },
+            });
+        }
         if problems.is_empty() {
             Ok(Self { schema, compiled })
         } else {
@@ -184,6 +195,20 @@ impl CollectionFormulas {
         self.compiled.get(name)
     }
 
+    /// Every field `name` reads, itself included, through every formula on the way.
+    pub fn closure_of(&self, name: &str) -> BTreeSet<String> {
+        let mut pending = vec![name];
+        let mut visited = BTreeSet::new();
+        while let Some(field) = pending.pop() {
+            if visited.insert(field.to_owned())
+                && let Some(formula) = self.compiled.get(field)
+            {
+                pending.extend(formula.field_refs().iter().map(String::as_str));
+            }
+        }
+        visited
+    }
+
     /// Static transitive read authorization, including references in unused lazy branches.
     /// A denied dependency suppresses the result and its diagnostics before evaluation.
     pub fn is_readable(&self, name: &str, mut can_read: impl FnMut(&str) -> bool) -> bool {
@@ -202,6 +227,35 @@ impl CollectionFormulas {
         }
         true
     }
+}
+
+/// The formulas whose dependency closure reaches a secret field.
+fn reaching_a_secret(collection: &Collection, compiled: &BTreeMap<String, CompiledFormula>) -> Vec<String> {
+    let secret = |name: &str| {
+        collection
+            .field(name)
+            .is_some_and(|field| field.spec.classification == Some(Classification::Secret))
+    };
+    compiled
+        .keys()
+        .filter(|root| {
+            let mut pending = vec![root.as_str()];
+            let mut visited = BTreeSet::new();
+            while let Some(name) = pending.pop() {
+                if !visited.insert(name) {
+                    continue;
+                }
+                if secret(name) {
+                    return true;
+                }
+                if let Some(formula) = compiled.get(name) {
+                    pending.extend(formula.field_refs().iter().map(String::as_str));
+                }
+            }
+            false
+        })
+        .cloned()
+        .collect()
 }
 
 // Iterative Kosaraju traversal: long chains never consume the native stack, and only
@@ -292,6 +346,28 @@ mod tests {
     }
     fn formula(name: &str, expression: &str, return_type: &str) -> Value {
         json!({"name":name,"type":"FORMULA","formula":{"expression":expression,"returnType":return_type}})
+    }
+
+    /// Spec p2/21 R16: a formula cannot reach a secret, directly or through another formula.
+    #[test]
+    fn a_transitive_secret_dependency_is_refused() {
+        let secret = collection(json!([
+            {"name":"Pin","type":"DOUBLE","encrypted":true,"serverOnly":true,"classification":"secret"},
+            formula("Direct","Pin + 1","NUMBER"),
+            formula("Indirect","Direct + 1","NUMBER"),
+            formula("Clean","1 + 1","NUMBER"),
+        ]));
+        let problems = match CollectionFormulas::compile(&secret, Limits::default()) {
+            Ok(_) => panic!("a formula reached a secret"),
+            Err(problems) => problems,
+        };
+        let mut reaching: Vec<&str> = problems
+            .iter()
+            .filter(|problem| problem.diagnostic.code == "SECRET")
+            .map(|problem| problem.field.as_str())
+            .collect();
+        reaching.sort_unstable();
+        assert_eq!(reaching, ["Direct", "Indirect"]);
     }
 
     #[test]

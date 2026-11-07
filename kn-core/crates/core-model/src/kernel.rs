@@ -504,6 +504,15 @@ fn fields() -> CollectionSpec {
                     .max(63)
                     .system_maintained()
                     .describe("Column that stores the field's values; set when the field is created."),
+                // Spec p2/21: fixed at creation; `secret` implies it.
+                field("encrypted", "BOOLEAN")
+                    .default_value(json!(false))
+                    .describe("Whether the stored value is ciphertext. Set when the field is created, never changed."),
+                field("classification", "STRING")
+                    .one_of(&["pii", "sensitive", "secret"])
+                    .describe(
+                        "pii, sensitive or secret. A secret is encrypted and never served; it is fixed at creation.",
+                    ),
             ],
         )
     }

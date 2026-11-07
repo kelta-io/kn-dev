@@ -29,6 +29,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use core_events::ConfigDispatcher;
 use core_metadata::admission::{Admissions, Write};
+use core_metadata::protection::Sealed;
 use core_metadata::{Actor, Request};
 use core_model::Collection;
 use core_query::{
@@ -815,6 +816,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     };
     // Spec p2/24 R11: a write response is projected like a read, by the caller's read scope, and
     // never echoes the stored row. Without READ on the written row it is a receipt.
+    let mut sealed = Sealed::default();
     let read_scope = if matches!(op, Op::Delete(_)) {
         None
     } else {
@@ -825,11 +827,15 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
                     .get("id")
                     .and_then(serde_json::Value::as_str)
                     .ok_or_else(|| ApiError::internal(&"written record has no identity"))?;
-                if read_scope.is_all() {
+                if read_scope.is_all() && !collection.has_protected() {
                     Some(read_scope)
                 } else {
-                    match state.engine.get(&mut tx, collection, id, &read_scope).await {
-                        Ok(_) => Some(read_scope),
+                    // Spec p2/21 R6: the same read gives the ciphertext the scope admits.
+                    match state.engine.get_sealed(&mut tx, collection, id, &read_scope).await {
+                        Ok((_, found)) => {
+                            sealed = found;
+                            Some(read_scope)
+                        }
                         Err(EngineError::RecordNotFound { .. }) => None,
                         Err(error) => return Err(error.into()),
                     }
@@ -842,12 +848,11 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     let mut data = if matches!(op, Op::Delete(_)) {
         None
     } else if let Some(read_scope) = &read_scope {
-        Some(crate::formulas::Projection::new(collection, call.formula)?.resource(
-            &written.record,
-            None,
-            read_scope,
-            &ctx.links,
-        )?)
+        Some(
+            crate::formulas::Projection::new(collection, call.formula)?
+                .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid())
+                .resource_sealed(&written.record, &sealed, None, read_scope, &ctx.links)?,
+        )
     } else {
         Some(jsonapi::receipt(collection, &written.record, &ctx.links).map_err(document_error)?)
     };
@@ -1070,11 +1075,15 @@ async fn perform<G: Gate>(
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
             // 10.
             let listed = state.engine.list(tx, &scope.view(collection), &query, &page).await?;
-            let projection = crate::formulas::Projection::new(collection, call.formula)?;
+            let projection = crate::formulas::Projection::new(collection, call.formula)?
+                .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid());
             let resources = listed
                 .records
                 .iter()
-                .map(|record| projection.resource(record, query.fields.as_ref(), scope, &ctx.links))
+                .zip(&listed.sealed)
+                .map(|(record, sealed)| {
+                    projection.resource_sealed(record, sealed, query.fields.as_ref(), scope, &ctx.links)
+                })
                 .collect::<Result<Vec<_>, _>>()?;
             let mut document = jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, &params);
             if let Some(included) = included {
@@ -1087,13 +1096,10 @@ async fn perform<G: Gate>(
         Op::Get(id) => {
             let included = scanned(call, tx, collection, caller, scope, &params, &[]).await?;
             let fields = grammar::get_params(&params, collection).map_err(ApiError::from)?;
-            let record = state.engine.get(tx, collection, id, scope).await?;
-            let data = crate::formulas::Projection::new(collection, call.formula)?.resource(
-                &record,
-                fields.as_ref(),
-                scope,
-                &ctx.links,
-            )?;
+            let (record, sealed) = state.engine.get_sealed(tx, collection, id, scope).await?;
+            let data = crate::formulas::Projection::new(collection, call.formula)?
+                .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid())
+                .resource_sealed(&record, &sealed, fields.as_ref(), scope, &ctx.links)?;
             let mut document = json!({ "data": data });
             if let Some(included) = included {
                 included
@@ -1444,12 +1450,22 @@ impl Includes {
                 .as_ref()
                 .ok_or_else(|| ApiError::internal(&"included row has no read scope"))?;
             if !projections.contains_key(index) {
-                projections.insert(*index, crate::formulas::Projection::new(target, call.formula)?);
+                projections.insert(
+                    *index,
+                    crate::formulas::Projection::new(target, call.formula)?
+                        .opening(call.state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid()),
+                );
             }
             let projection = projections
                 .get(index)
                 .ok_or_else(|| ApiError::internal(&"included projection missing"))?;
-            let mut value = projection.resource(record, fields.as_ref(), target_scope, links)?;
+            let id = record.get("id").and_then(Value::as_str).unwrap_or_default();
+            let sealed = found
+                .sealed
+                .get(&(target.name().to_owned(), id.to_owned()))
+                .cloned()
+                .unwrap_or_default();
+            let mut value = projection.resource_sealed(record, &sealed, fields.as_ref(), target_scope, links)?;
             jsonapi::link_to_many(&mut value, &found.to_many);
             included.push(value);
         }

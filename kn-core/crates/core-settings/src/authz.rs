@@ -90,6 +90,7 @@ mod tests {
 
     fn definition(protected: bool, write_permission: &str) -> Definition {
         Definition {
+            guard: false,
             key: "query.page-size.default".into(),
             label: "x".into(),
             description: String::new(),

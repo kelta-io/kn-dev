@@ -104,3 +104,43 @@ async fn lookup_clear_skips_rules(pool: PgPoolOptions, connect: PgConnectOptions
     assert_eq!(*related(&body["data"], "task"), Value::Null, "{body}");
     h.stop().await;
 }
+
+/// Spec p2/21 R7: a rule runs on the write's plain record, which holds no protected value, so a
+/// rule reading one would judge a `null`. Its save is refused, directly or through a formula.
+#[sqlx::test(migrations = false)]
+async fn a_rule_cannot_read_a_protected_field(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let notes = h
+        .define(
+            "notes",
+            None,
+            json!([
+                {"name": "title", "type": "STRING"},
+                {"name": "sealed", "type": "STRING", "encrypted": true},
+                {"name": "shout", "type": "FORMULA",
+                 "formula": {"expression": "UPPER(sealed)", "returnType": "TEXT"}},
+            ]),
+            true,
+        )
+        .await;
+    let actor = h.actor();
+    let request = Request::testing(&actor, None, None);
+    let rules = h.pipeline.registry().get(VALIDATION_RULES).unwrap();
+    for expression in ["sealed = 'x'", "shout = 'x'"] {
+        let body = json!({
+            "collectionId": notes.to_string(),
+            "name": "reads_sealed",
+            "errorConditionFormula": expression,
+            "errorMessage": "No",
+        });
+        let mut tx = h.db.begin_tenant(&h.scope).await.unwrap();
+        let refused = h
+            .pipeline
+            .create(&mut Tx::Tenant(&mut tx), &request, rules, record(body))
+            .await
+            .expect_err("a rule reading a protected field is refused");
+        assert!(format!("{refused:?}").contains("PROTECTED_FIELD"), "{refused:?}");
+        tx.rollback().await.unwrap();
+    }
+    h.stop().await;
+}

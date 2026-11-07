@@ -1383,3 +1383,34 @@ async fn undecidable_delete_is_not_delivered(pool: PgPoolOptions, connect: PgCon
     assert_eq!(change(&mut ws).await, ("CREATED".to_owned(), marker));
     narrowed.stop().await;
 }
+
+/// Spec p2/21 R6: a change of a collection with protected fields reaches a socket as an
+/// invalidation that holds no value of them.
+#[sqlx::test(migrations = false)]
+async fn a_protected_field_never_reaches_a_socket(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let body = json!({"data": {"type": "collection-definitions", "attributes": {
+    "name": "safes", "displayName": "Safes", "fields": [
+        {"name": "name", "type": "STRING"},
+        {"name": "pin", "type": "STRING", "classification": "secret"},
+        {"name": "note", "type": "STRING", "encrypted": true}
+    ]}}});
+    let path = format!("/{}/api/collection-definitions", h.a.slug);
+    let (status, created) = h
+        .call(&h.running, Method::POST, &path, &h.a, h.a.admin, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    h.served(&h.running, &h.a, "safes").await;
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut ws, "safes").await;
+    let document = json!({"data": {"type": "safes", "attributes": {
+        "name": "a", "pin": "p221-sentinel-value", "note": "p221-sentinel-value"}}});
+    let path = format!("/{}/api/safes", h.a.slug);
+    let (status, created) = h
+        .call(&h.running, Method::POST, &path, &h.a, h.a.admin, Some(document))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let frame = next(&mut ws).await;
+    assert_eq!(frame["collection"], "safes", "{frame}");
+    assert!(!frame.to_string().contains("p221-sentinel-value"), "{frame}");
+}

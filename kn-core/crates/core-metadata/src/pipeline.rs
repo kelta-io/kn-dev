@@ -37,6 +37,7 @@ use core_catalogs::Relationship;
 use core_events::{ConfigChange, ConfigChanged, emit_config_changed, emit_platform_config_changed};
 use core_model::{Collection, Kind, SystemCollectionRegistry, Tenancy};
 use core_outbox::{Emitter, Event, RecordChange, RecordWrite, record_key, record_subject};
+use core_protection::FieldKeys;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use kn_nats::EventContext;
@@ -51,6 +52,7 @@ use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks, RuleWarning};
 use crate::messages::render;
 use crate::personal;
+use crate::protection::{self, Protected};
 use crate::quota::{self, QuotaRules};
 use crate::store::{self, Record, Tx};
 use crate::validate::{self, Lookups, Mode};
@@ -236,6 +238,7 @@ pub struct Pipeline {
     quota: Option<Arc<dyn QuotaRules>>,
     user_authorization: Option<Arc<dyn UserAuthorization>>,
     personal_owner: Option<Uuid>,
+    field_keys: Option<Arc<FieldKeys>>,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -354,6 +357,18 @@ impl Lookups for DbLookups<'_, '_, '_> {
     }
 }
 
+/// A direct caller that skipped the split fails closed (spec p2/21 Annex B, step 1). The message
+/// names no field: this is a defect, and its body held a value.
+fn refuse_protected(collection: &Collection, body: &Record) -> Result<(), WriteError> {
+    if protection::named_in(collection, body) {
+        return Err(WriteError::Internal(format!(
+            "a write of {} names a protected field in its body",
+            collection.name()
+        )));
+    }
+    Ok(())
+}
+
 fn to_sqlx(error: WriteError) -> sqlx::Error {
     match error {
         WriteError::Database(e) => e,
@@ -372,7 +387,20 @@ impl Pipeline {
             quota: None,
             user_authorization: None,
             personal_owner: None,
+            field_keys: None,
         }
+    }
+
+    /// Seals protected fields with `keys` (spec p2/21 Annex A); wired once, in `main()`.
+    #[must_use]
+    pub fn with_field_keys(mut self, keys: Arc<FieldKeys>) -> Self {
+        self.field_keys = Some(keys);
+        self
+    }
+
+    /// The ring, which the read projection opens with.
+    pub fn field_keys(&self) -> Option<&Arc<FieldKeys>> {
+        self.field_keys.as_ref()
     }
 
     /// A request-local clone carrying immutable verified user evidence. The shared pipeline
@@ -705,6 +733,7 @@ impl Pipeline {
         request: &Request<'_>,
         collection: &Collection,
         mut body: Record,
+        protected: &Protected,
         stored: Option<&Record>,
     ) -> Result<Record, WriteError> {
         let api = request.actor.is_api_caller();
@@ -715,7 +744,7 @@ impl Pipeline {
             let entry = request.admissions.and_then(|a| a.entry(collection.name()));
             let restricted = entry
                 .as_ref()
-                .is_none_or(|entry| body.keys().any(|name| entry.restricts(name)));
+                .is_none_or(|entry| body.keys().chain(protected.names()).any(|name| entry.restricts(name)));
             if restricted {
                 return Err(WriteError::Forbidden(admission::forbidden_detail(
                     write,
@@ -908,7 +937,8 @@ impl Pipeline {
         collection: &Collection,
         body: Record,
     ) -> Result<Written, WriteError> {
-        self.create_with(tx, request, collection, body, &[]).await
+        self.create_with(tx, request, collection, body, Protected::default(), &[])
+            .await
     }
 
     /// [`Pipeline::create`] with `effects` of this one write, run after the collection's effect
@@ -921,8 +951,10 @@ impl Pipeline {
         request: &Request<'_>,
         collection: &Collection,
         body: Record,
+        mut protected: Protected,
         effects: &[&dyn EffectHook],
     ) -> Result<Written, WriteError> {
+        refuse_protected(collection, &body)?;
         self.check_security_footprint(collection, None)?;
         tx.security_fence(collection).await?;
         // 1, 1a.
@@ -933,7 +965,7 @@ impl Pipeline {
         self.access(tx, request, collection, Access::Create, None, Some(&body))
             .await?;
         personal::refuse_named_owner(collection, &body)?;
-        let mut body = self.screen(tx, request, collection, body, None)?;
+        let mut body = self.screen(tx, request, collection, body, &protected, None)?;
         // 5b.
         Self::owner_stage(request, collection, None, &mut body)?;
         // 6.
@@ -955,6 +987,9 @@ impl Pipeline {
         }
         self.check(tx, request, collection, &body, Mode::Create, None)
             .await
+            .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        protected
+            .check(collection, Mode::Create)
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
         // 8a.
         let warnings = self
@@ -985,7 +1020,8 @@ impl Pipeline {
             body.insert("updatedBy".into(), actor_id);
         }
         // 10.
-        let stored = store::insert(tx, collection, &body).await?;
+        let sealed = protected.seal(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)?;
+        let stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
         // 10b.
         let own = effects;
         let mut effects = Vec::new();
@@ -1038,11 +1074,13 @@ impl Pipeline {
         id: Uuid,
         body: Record,
     ) -> Result<Written, WriteError> {
-        self.update_if(tx, request, collection, id, body, &always).await
+        self.update_if(tx, request, collection, id, body, Protected::default(), &always)
+            .await
     }
 
     /// [`Pipeline::update`] with `precondition` checked on the locked record before stage 1a
     /// (spec p1/08 R30: `404`, then `409 STALE_WRITE`, then the stages).
+    #[allow(clippy::too_many_arguments)]
     pub async fn update_if(
         &self,
         tx: &mut Tx<'_, '_>,
@@ -1050,8 +1088,10 @@ impl Pipeline {
         collection: &Collection,
         id: Uuid,
         body: Record,
+        mut protected: Protected,
         precondition: Precondition<'_>,
     ) -> Result<Written, WriteError> {
+        refuse_protected(collection, &body)?;
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
@@ -1067,7 +1107,7 @@ impl Pipeline {
         self.access(tx, request, collection, Access::Update, Some(&before), Some(&body))
             .await?;
         personal::refuse_named_owner(collection, &body)?;
-        let mut body = self.screen(tx, request, collection, body, Some(&before))?;
+        let mut body = self.screen(tx, request, collection, body, &protected, Some(&before))?;
         // 5b.
         Self::owner_stage(request, collection, Some(&before), &mut body)?;
         // 6.
@@ -1075,6 +1115,9 @@ impl Pipeline {
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         self.check(tx, request, collection, &body, Mode::Update, Some(&before))
             .await
+            .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        protected
+            .check(collection, Mode::Update)
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         // 8a.
         let warnings = self
@@ -1093,7 +1136,13 @@ impl Pipeline {
             body.insert("updatedBy".into(), actor_id);
         }
         // 10.
-        let stored = store::update(tx, collection, id, &body)
+        let sealed = protected.seal(
+            self.field_keys.as_deref(),
+            tx.tenant().map(|t| t.as_uuid()),
+            collection,
+            id,
+        )?;
+        let stored = store::update_sealed(tx, collection, id, &body, &sealed)
             .await?
             .ok_or(WriteError::NotFound)?;
         // 10b.
@@ -1103,7 +1152,8 @@ impl Pipeline {
             effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);
         }
         let changed = history::changed_fields(collection, &before, &stored);
-        if changed.is_empty() {
+        // Spec p2/21 R7: a supplied protected value counts as a write, and is never compared.
+        if changed.is_empty() && protected.is_empty() {
             // Nothing tracked changed: no version and no event (spec p1/05 R8).
             return Ok(Written {
                 creation: None,
@@ -1115,6 +1165,7 @@ impl Pipeline {
             });
         }
         let written: Vec<String> = body.keys().cloned().collect();
+        let written_protected: Vec<String> = protected.names().cloned().collect();
         let (version, mut pending) = self
             .finish(
                 tx,
@@ -1125,6 +1176,7 @@ impl Pipeline {
                     before: &before,
                     after: &stored,
                     written: &written,
+                    written_protected: &written_protected,
                 },
                 changed,
             )
@@ -1329,16 +1381,23 @@ impl Pipeline {
             .map_err(|e| WriteError::Internal(e.to_string()))?;
             pending.extend(revision);
         }
-        let server_only = collection.server_only();
+        let withheld = collection.withheld();
+        let written_protected = match change {
+            Change::Updated { written_protected, .. } => written_protected,
+            _ => &[],
+        };
         let write = RecordWrite {
             collection: collection.name(),
             record_id: id,
             change: match change {
                 Change::Created { record } => RecordChange::Created { record },
-                Change::Updated { before, after, written } => RecordChange::Updated { before, after, written },
+                Change::Updated {
+                    before, after, written, ..
+                } => RecordChange::Updated { before, after, written },
                 Change::Deleted { before } => RecordChange::Deleted { before },
             },
-            server_only: &server_only,
+            withheld: &withheld,
+            written_protected,
             contains_masked_fields: false,
             owner_scoped: collection.spec.owner.is_some(),
         };
@@ -1386,6 +1445,7 @@ enum Change<'a> {
         before: &'a Record,
         after: &'a Record,
         written: &'a [String],
+        written_protected: &'a [String],
     },
     Deleted {
         before: &'a Record,

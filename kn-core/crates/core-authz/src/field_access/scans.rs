@@ -233,6 +233,7 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/audit_writer/dead.rs",
             "kn-core/src/edge.rs",
             "kn-core/src/edge/internal.rs",
+            "kn-core/src/protection.rs",
             "kn-core/src/quota.rs",
             "kn-core/src/startup.rs",
         ])

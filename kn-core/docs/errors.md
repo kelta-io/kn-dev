@@ -142,3 +142,14 @@ without `API_ACCESS` gets `403`, and an unauthenticated one `401`, before any vi
   `source.pointer`.
 - `CASCADE_TOO_LARGE` leaves out `meta.counts` when the plan crosses a hidden reference.
 - `IN_USE` leaves out a dependant reached through a hidden field, and then its counted detail.
+
+## Field protection (spec p2/21)
+
+- A value that does not open has no code: the response stays `200`, the value is left out and the
+  resource's `meta.unavailableFields` names it. A formula reading it is suppressed, value and
+  diagnostic.
+- A filter, sort, group or unique key on an encrypted field: `400 VALIDATION_FAILED`, detail
+  `Field '<name>' is encrypted and cannot be queried`. A `secret` field reads as an unknown field.
+- A change of `encrypted` or of the `secret` class after creation: `400 VALIDATION_FAILED`.
+- A formula that reaches a secret: `FORMULA_INVALID`, diagnostic `SECRET`.
+- No message, on any path, holds a value of a protected field.

@@ -121,7 +121,7 @@ fn kernel_matches_reference() {
             "fields" => {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let added = reference_shape(&kernel(&registry, "fields"));
-                for f in ["immutable", "columnName"] {
+                for f in ["immutable", "columnName", "encrypted", "classification"] {
                     let field = added["fields"]
                         .as_array()
                         .unwrap()

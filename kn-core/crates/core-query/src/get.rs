@@ -72,4 +72,18 @@ mod tests {
         }
         assert_eq!(lookup(&collection, "widget-1"), Lookup::Nothing);
     }
+
+    /// Spec p2/21 R8: a protected display field answers no lookup by value.
+    #[test]
+    fn a_protected_display_field_is_no_lookup() {
+        let mut collection = gadgets();
+        collection.spec.display_field = Some("name".into());
+        for field in &mut collection.fields {
+            if field.spec.name == "name" {
+                field.spec.unique = true;
+                field.spec.encrypted = true;
+            }
+        }
+        assert_eq!(lookup(&collection, "widget-1"), Lookup::Nothing);
+    }
 }

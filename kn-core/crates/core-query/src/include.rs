@@ -326,11 +326,16 @@ pub type Key = (String, String);
 /// Each resource's to-many linkage: its key, then each relationship's members in order.
 pub type Linkage = BTreeMap<Key, BTreeMap<String, Vec<Key>>>;
 
+/// Ciphertext by collection name and record id.
+pub type SealedResources = std::collections::BTreeMap<(String, String), core_metadata::protection::Sealed>;
+
 /// What [`run`] produced: the included resources, and the to-many linkage it found.
 #[derive(Debug, Default)]
 pub struct Included {
     /// Each included resource once, in path order then query order, with its level's index.
     pub resources: Vec<(usize, Record)>,
+    /// The ciphertext of each resource that has any (spec p2/21 Annex B).
+    pub sealed: SealedResources,
     /// The to-many linkage: for a resource (in `data` or `included`), per relationship name, the
     /// child identifiers in the child list's order.
     pub to_many: Linkage,

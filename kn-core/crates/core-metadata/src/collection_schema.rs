@@ -446,7 +446,21 @@ fn build(
             .get("fieldType")
             .and_then(Value::as_str)
             .and_then(|key| catalog.get(key));
-        if let Some(entry) = entry {
+        let encrypted = row.get("encrypted").and_then(Value::as_bool).unwrap_or(false);
+        let classification = row.get("classification").filter(|v| !v.is_null());
+        if encrypted {
+            field.insert("encrypted".into(), json!(true));
+        }
+        if let Some(classification) = classification {
+            field.insert("classification".into(), classification.clone());
+        }
+        // Spec p2/21 R11: a secret is written, never read.
+        if classification.and_then(Value::as_str) == Some("secret") {
+            field.insert("writeOnly".into(), json!(true));
+        }
+        if encrypted {
+            field.insert("operators".into(), json!([]));
+        } else if let Some(entry) = entry {
             let operators: Vec<Value> = core_catalogs::filter::Operator::ALL.into_iter()
                 .filter(|op| entry.storage_type.is_some_and(|storage| op.applies_to_column(storage, entry.storage_config.as_ref().is_some_and(|c| c.many))))
                 .map(|op| json!({"name":op.as_str(),"operand":op.operand(entry.storage_config.as_ref().is_some_and(|c| c.many))})).collect();

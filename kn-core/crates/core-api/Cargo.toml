@@ -20,6 +20,7 @@ kn-nats.workspace = true
 core-formula.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true
+core-protection.workspace = true
 core-query.workspace = true
 core-settings.workspace = true
 futures.workspace = true

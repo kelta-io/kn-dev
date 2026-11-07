@@ -1,0 +1,606 @@
+//! `kn-core protection …` (spec p2/21 Annex C; runbook `docs/runbooks/field-keys.md`): the field
+//! key operator commands. `key-id` reads one key from stdin; `status`, `rewrap` and `clear` read
+//! the `DATABASE_*` values and the key ring, and walk every tenant row of any status. Rewrap is
+//! the one place outside the response projection that opens a stored value, and it seals it again
+//! at once; `clear` only tests that a value opens. Output holds ids and counts, never a value,
+//! ciphertext or key.
+
+use std::collections::BTreeMap;
+use std::io::{Read as _, Write};
+use std::process::ExitCode;
+
+use clap::Subcommand;
+use core_catalogs::{FieldTypeCatalog, StorageType};
+use core_protection::{FieldKeys, KeyId, OpenFailure, RewrapFailure, Slot, StorageTag, claimed_kid, parse_key};
+use core_storage::definition::{self, UserCollection};
+use core_storage::plan;
+use core_tenancy::registry::{self, Tenant};
+use kn_config::{DatabaseBootstrap, EXIT_CONFIG, ServiceVars};
+use kn_db::{Db, DbOptions, TenantTx};
+use kn_service::BoxError;
+use serde::Serialize;
+use sqlx::{Postgres, QueryBuilder};
+use uuid::Uuid;
+
+use crate::cli::{config_errors, run_command};
+
+/// The key that seals and opens.
+const ENCRYPTION_KEY: &str = "KELTA_ENCRYPTION_KEY";
+
+/// The platform transaction's label.
+const REGISTRY_TX: &str = "protection";
+
+/// The byte range of an envelope's key id, as SQL's one-based `substring` reads it.
+const KID_SQL: &str = "from 4 for 8";
+
+/// The shortest value that carries a key id.
+const KID_END: i32 = 11;
+
+/// `kn-core protection …`.
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum ProtectionCommand {
+    /// Print the key id of a Base64 key read from stdin. Touches nothing else.
+    KeyId,
+    /// Rows per key id of every protected column. Exit 0 when every row is on the current key.
+    Status {
+        /// Only this tenant.
+        #[arg(long)]
+        tenant: Option<String>,
+        /// One JSON object per line.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Seal every row off the current key under it, without touching `updatedAt`, versions or
+    /// events.
+    Rewrap {
+        /// The current key's id, as `key-id` printed it where the key was generated.
+        #[arg(long)]
+        to_kid: String,
+        /// Only this tenant.
+        #[arg(long)]
+        tenant: Option<String>,
+        /// Rows per transaction.
+        #[arg(long, default_value_t = 500)]
+        batch_size: i64,
+    },
+    /// Empty one column of one record whose value is lost.
+    Clear {
+        /// The tenant's slug.
+        #[arg(long)]
+        tenant: String,
+        /// The collection's id.
+        #[arg(long)]
+        collection: Uuid,
+        /// The field's id.
+        #[arg(long)]
+        field: Uuid,
+        /// The companion suffix; omitted for the field's own column.
+        #[arg(long, default_value = "")]
+        part: String,
+        /// The record's id.
+        #[arg(long)]
+        record: Uuid,
+        /// The exact key id of a value whose key is outside the ring.
+        #[arg(long)]
+        unmatched_kid: Option<String>,
+    },
+}
+
+/// `protection …`: exit `0` when done, `1` when rows remain or a refusal stands, `78` on a config
+/// problem.
+pub fn protection(command: ProtectionCommand) -> ExitCode {
+    protection_with(command, &[])
+}
+
+/// [`protection`] in a binary that also runs other services: the config read accepts the `KN_*`
+/// names `declared` lists.
+pub fn protection_with(command: ProtectionCommand, declared: &[ServiceVars]) -> ExitCode {
+    if command == ProtectionCommand::KeyId {
+        return key_id();
+    }
+    let database = match DatabaseBootstrap::from_env_with(declared) {
+        Ok(config) => config,
+        Err(errors) => return config_errors(&errors),
+    };
+    let keys = match ring_from_env() {
+        Ok(keys) => keys,
+        Err(errors) => return config_errors(&errors),
+    };
+    let registry = match crate::wiring::registry() {
+        Ok(registry) => registry,
+        Err(problems) => {
+            eprintln!("the core registry: {}", problems.join("; "));
+            return ExitCode::FAILURE;
+        }
+    };
+    let catalog = registry.catalog().clone();
+    let out = &mut std::io::stdout().lock();
+    run_refusable(async move {
+        let db = Db::connect(&database.database, DbOptions::default())?;
+        let outcome = match command {
+            ProtectionCommand::KeyId => Ok(Outcome::Done),
+            ProtectionCommand::Status { tenant, json } => {
+                status(&db, &catalog, &keys, tenant.as_deref(), json, out).await
+            }
+            ProtectionCommand::Rewrap {
+                to_kid,
+                tenant,
+                batch_size,
+            } => rewrap(&db, &catalog, &keys, &to_kid, tenant.as_deref(), batch_size, out).await,
+            ProtectionCommand::Clear {
+                tenant,
+                collection,
+                field,
+                part,
+                record,
+                unmatched_kid,
+            } => {
+                let target = Target {
+                    collection,
+                    field,
+                    part: &part,
+                    record,
+                    unmatched_kid: unmatched_kid.as_deref(),
+                };
+                clear(&db, &catalog, &keys, &tenant, target, out).await
+            }
+        };
+        db.close().await;
+        outcome
+    })
+}
+
+/// How a command ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// Exit `0`.
+    Done,
+    /// Exit `1`: rows remain, or the command refused the value.
+    Remaining,
+    /// Exit `78`: the command refused its arguments.
+    Refused,
+}
+
+fn run_refusable(command: impl Future<Output = Result<Outcome, BoxError>>) -> ExitCode {
+    let refused = std::cell::Cell::new(false);
+    let code = run_command(async {
+        match command.await? {
+            Outcome::Done => Ok(true),
+            Outcome::Remaining => Ok(false),
+            Outcome::Refused => {
+                refused.set(true);
+                Ok(false)
+            }
+        }
+    });
+    if refused.get() {
+        ExitCode::from(EXIT_CONFIG)
+    } else {
+        code
+    }
+}
+
+fn ring_from_env() -> Result<FieldKeys, kn_config::ConfigErrors> {
+    let current = std::env::var(ENCRYPTION_KEY)
+        .ok()
+        .as_deref()
+        .and_then(parse_key)
+        .ok_or_else(|| crate::config::key_problem(ENCRYPTION_KEY, "must be Base64 of 32 bytes".to_owned()))?;
+    crate::config::field_keys_from_env(&current)
+}
+
+fn key_id() -> ExitCode {
+    let mut text = String::new();
+    if std::io::stdin().read_to_string(&mut text).is_err() {
+        eprintln!("stdin is not text");
+        return ExitCode::from(EXIT_CONFIG);
+    }
+    match parse_key(text.trim()) {
+        Some(key) => match writeln!(std::io::stdout(), "{}", KeyId::of(&key)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        },
+        None => {
+            eprintln!("stdin is not Base64 of 32 bytes");
+            ExitCode::from(EXIT_CONFIG)
+        }
+    }
+}
+
+/// One protected column of a user collection, of an active or an inactive field.
+#[derive(Clone, Debug)]
+pub(crate) struct Column {
+    collection: Uuid,
+    table: String,
+    field: Uuid,
+    name: String,
+    part: String,
+    column: String,
+    tag: StorageTag,
+}
+
+impl Column {
+    fn slot(&self, tenant: Uuid, record: Uuid) -> Slot<'_> {
+        Slot {
+            tenant,
+            collection: self.collection,
+            record,
+            field: self.field,
+            part: &self.part,
+            storage: self.tag,
+        }
+    }
+
+    fn quoted(&self) -> String {
+        format!("\"{}\"", self.column.replace('"', "\"\""))
+    }
+}
+
+fn tag_of(storage: Option<StorageType>) -> Result<StorageTag, BoxError> {
+    storage
+        .and_then(StorageTag::of)
+        .ok_or_else(|| "a protected field has a storage type encryption refuses".into())
+}
+
+/// The protected columns of `user`, a companion's beside its field's.
+fn columns_of(user: &UserCollection, base: &FieldTypeCatalog) -> Result<Vec<Column>, BoxError> {
+    let catalog = user.catalog(base);
+    let mut columns = Vec::new();
+    for field in user.fields.iter().filter(|field| field.attributes.encrypted) {
+        let entry = catalog
+            .get(&field.type_key)
+            .ok_or_else(|| format!("field {} has no type", field.id))?;
+        let column = |part: &str, column: String, tag| Column {
+            collection: user.id,
+            table: user.name.clone(),
+            field: field.id,
+            name: field.name.clone(),
+            part: part.to_owned(),
+            column,
+            tag,
+        };
+        columns.push(column("", field.column.clone(), tag_of(entry.storage_type)?));
+        for companion in entry.companions() {
+            columns.push(column(
+                &companion.suffix,
+                plan::companion_column(&field.column, &companion.suffix),
+                tag_of(Some(companion.storage_type))?,
+            ));
+        }
+    }
+    Ok(columns)
+}
+
+async fn tenants(db: &Db, slug: Option<&str>) -> Result<Vec<Tenant>, BoxError> {
+    let mut tx = db.begin_platform(REGISTRY_TX).await?;
+    let all = registry::read_all(&mut tx).await?;
+    tx.commit().await?;
+    Ok(all
+        .into_iter()
+        .filter(|tenant| slug.is_none_or(|slug| tenant.slug == slug))
+        .collect())
+}
+
+async fn tenant_columns(db: &Db, tenant: &Tenant, base: &FieldTypeCatalog) -> Result<Vec<Column>, BoxError> {
+    let mut tx = db.begin_tenant(&tenant.scope()).await?;
+    let users = definition::load_all(&mut tx).await?;
+    tx.commit().await?;
+    let mut columns = Vec::new();
+    for user in &users {
+        columns.extend(columns_of(user, base)?);
+    }
+    Ok(columns)
+}
+
+/// `FROM <table> WHERE tenant_id = <tenant>`, as a statement's tail.
+fn from_table(tx: &TenantTx<'_>, head: String, column: &Column) -> Result<QueryBuilder<Postgres>, BoxError> {
+    let mut query = QueryBuilder::new(format!("{head} FROM {} AS t WHERE t.tenant_id = ", table(tx, column)?));
+    query.push_bind(tx.tenant().as_uuid());
+    Ok(query)
+}
+
+fn table(tx: &TenantTx<'_>, column: &Column) -> Result<String, BoxError> {
+    Ok(tx.user_table(&column.table)?.quoted())
+}
+
+/// One line of `status --json`: `metadata/protection-status-line.v1`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusLine {
+    /// The tenant.
+    pub tenant_id: Uuid,
+    /// The collection.
+    pub collection_id: Uuid,
+    /// The field.
+    pub field_id: Uuid,
+    /// Empty, or the companion suffix.
+    pub part: String,
+    /// `None` for a value too short to carry a key id.
+    pub key_id: Option<String>,
+    /// Whether this ring holds the key id.
+    pub known: bool,
+    /// The rows.
+    pub rows: i64,
+}
+
+async fn status_lines(
+    db: &Db,
+    base: &FieldTypeCatalog,
+    keys: &FieldKeys,
+    slug: Option<&str>,
+) -> Result<Vec<StatusLine>, BoxError> {
+    let mut lines = Vec::new();
+    for tenant in tenants(db, slug).await? {
+        let columns = tenant_columns(db, &tenant, base).await?;
+        let mut tx = db.begin_tenant(&tenant.scope()).await?;
+        for column in &columns {
+            let c = column.quoted();
+            let mut query = from_table(
+                &tx,
+                format!(
+                    "SELECT CASE WHEN length(t.{c}) >= {KID_END} \
+                     THEN encode(substring(t.{c} {KID_SQL}), 'hex') END AS kid, count(*)"
+                ),
+                column,
+            )?;
+            query.push(format!(" AND t.{c} IS NOT NULL GROUP BY 1 ORDER BY 1"));
+            let counts: Vec<(Option<String>, i64)> = query.build_query_as().fetch_all(tx.conn()).await?;
+            for (key_id, rows) in counts {
+                let known = key_id
+                    .as_deref()
+                    .and_then(KeyId::parse)
+                    .is_some_and(|kid| keys.knows(kid));
+                lines.push(StatusLine {
+                    tenant_id: tenant.id.as_uuid(),
+                    collection_id: column.collection,
+                    field_id: column.field,
+                    part: column.part.clone(),
+                    key_id,
+                    known,
+                    rows,
+                });
+            }
+        }
+        tx.commit().await?;
+    }
+    Ok(lines)
+}
+
+/// `status`: [`Outcome::Remaining`] while a row is off the current key.
+pub async fn status(
+    db: &Db,
+    base: &FieldTypeCatalog,
+    keys: &FieldKeys,
+    slug: Option<&str>,
+    json: bool,
+    out: &mut impl Write,
+) -> Result<Outcome, BoxError> {
+    let lines = status_lines(db, base, keys, slug).await?;
+    let current = keys.current().to_string();
+    for line in &lines {
+        if json {
+            writeln!(out, "{}", serde_json::to_string(line)?)?;
+        } else {
+            writeln!(
+                out,
+                "tenant {} collection {} field {} part '{}' key {} known {} rows {}",
+                line.tenant_id,
+                line.collection_id,
+                line.field_id,
+                line.part,
+                line.key_id.as_deref().unwrap_or("-"),
+                line.known,
+                line.rows
+            )?;
+        }
+    }
+    Ok(
+        if lines
+            .iter()
+            .all(|line| line.key_id.as_deref() == Some(current.as_str()))
+        {
+            Outcome::Done
+        } else {
+            Outcome::Remaining
+        },
+    )
+}
+
+/// Rows of `column` off `current`.
+fn off_current(c: &str, query: &mut QueryBuilder<Postgres>, current: &[u8]) {
+    query.push(format!(
+        " AND t.{c} IS NOT NULL AND (length(t.{c}) < {KID_END} OR substring(t.{c} {KID_SQL}) <> "
+    ));
+    query.push_bind(current.to_vec());
+    query.push(")");
+}
+
+/// One batch of `column`: what it re-sealed, and the id it stopped at, `None` at the end.
+async fn rewrap_batch(
+    tx: &mut TenantTx<'_>,
+    keys: &FieldKeys,
+    column: &Column,
+    after: Uuid,
+    limit: i64,
+    out: &mut impl Write,
+) -> Result<Option<Uuid>, BoxError> {
+    let c = column.quoted();
+    let tenant = tx.tenant().as_uuid();
+    let current = keys.current();
+    let mut query = from_table(tx, format!("SELECT t.id, t.{c}"), column)?;
+    query.push(" AND t.id > ");
+    query.push_bind(after);
+    off_current(&c, &mut query, &current.0);
+    query.push(" ORDER BY t.id LIMIT ");
+    query.push_bind(limit);
+    query.push(" FOR UPDATE SKIP LOCKED");
+    let rows: Vec<(Uuid, Vec<u8>)> = query.build_query_as().fetch_all(tx.conn()).await?;
+    let mut last = None;
+    let full = i64::try_from(rows.len()).is_ok_and(|n| n >= limit);
+    for (id, envelope) in rows {
+        last = Some(id);
+        match keys.rewrap(&column.slot(tenant, id), &envelope) {
+            Ok(sealed) => {
+                let mut update =
+                    QueryBuilder::<Postgres>::new(format!("UPDATE {} AS t SET {c} = ", table(tx, column)?));
+                update.push_bind(sealed);
+                update.push(" WHERE t.tenant_id = ");
+                update.push_bind(tenant);
+                update.push(" AND t.id = ");
+                update.push_bind(id);
+                update.build().execute(tx.conn()).await?;
+            }
+            Err(RewrapFailure::Open(failure)) => {
+                writeln!(
+                    out,
+                    "unreadable: tenant {tenant} collection {} record {id} field {} ({}) part '{}' reason {}",
+                    column.collection,
+                    column.field,
+                    column.name,
+                    column.part,
+                    failure.reason()
+                )?;
+            }
+            Err(RewrapFailure::Seal(failure)) => return Err(failure.to_string().into()),
+        }
+    }
+    Ok(last.filter(|_| full))
+}
+
+/// `rewrap`: [`Outcome::Refused`] before any row unless `to_kid` is the current key's, else
+/// [`Outcome::Remaining`] unless the walk ends with no row off the current key. A locked row is
+/// hidden from the walk, so the count is taken without `SKIP LOCKED`.
+pub async fn rewrap(
+    db: &Db,
+    base: &FieldTypeCatalog,
+    keys: &FieldKeys,
+    to_kid: &str,
+    slug: Option<&str>,
+    batch_size: i64,
+    out: &mut impl Write,
+) -> Result<Outcome, BoxError> {
+    if KeyId::parse(to_kid) != Some(keys.current()) {
+        // Never the current key's id: a wrong key in this shell must not disclose it.
+        eprintln!("--to-kid is not the current key's id");
+        return Ok(Outcome::Refused);
+    }
+    let limit = batch_size.max(1);
+    let mut remaining = 0_i64;
+    for tenant in tenants(db, slug).await? {
+        let columns = tenant_columns(db, &tenant, base).await?;
+        for column in &columns {
+            let mut after = Uuid::nil();
+            loop {
+                let mut tx = db.begin_tenant(&tenant.scope()).await?;
+                let next = rewrap_batch(&mut tx, keys, column, after, limit, out).await?;
+                tx.commit().await?;
+                match next {
+                    Some(id) => after = id,
+                    None => break,
+                }
+            }
+            let mut tx = db.begin_tenant(&tenant.scope()).await?;
+            let c = column.quoted();
+            let mut query = from_table(&tx, "SELECT count(*)".to_owned(), column)?;
+            off_current(&c, &mut query, &keys.current().0);
+            let left: i64 = query.build_query_scalar().fetch_one(tx.conn()).await?;
+            tx.commit().await?;
+            remaining += left;
+        }
+    }
+    writeln!(out, "rows off the current key: {remaining}")?;
+    Ok(if remaining == 0 {
+        Outcome::Done
+    } else {
+        Outcome::Remaining
+    })
+}
+
+/// The one value `clear` empties.
+#[derive(Clone, Copy, Debug)]
+pub struct Target<'a> {
+    /// The collection.
+    pub collection: Uuid,
+    /// The field.
+    pub field: Uuid,
+    /// Empty, or the companion suffix.
+    pub part: &'a str,
+    /// The record.
+    pub record: Uuid,
+    /// The exact key id of a value whose key is outside the ring.
+    pub unmatched_kid: Option<&'a str>,
+}
+
+/// `clear`: the value is judged under the row's lock, so a concurrent repair wins.
+pub async fn clear(
+    db: &Db,
+    base: &FieldTypeCatalog,
+    keys: &FieldKeys,
+    slug: &str,
+    target: Target<'_>,
+    out: &mut impl Write,
+) -> Result<Outcome, BoxError> {
+    let Some(tenant) = tenants(db, Some(slug)).await?.into_iter().next() else {
+        eprintln!("no such tenant");
+        return Ok(Outcome::Refused);
+    };
+    let columns: BTreeMap<(Uuid, Uuid, String), Column> = tenant_columns(db, &tenant, base)
+        .await?
+        .into_iter()
+        .map(|column| ((column.collection, column.field, column.part.clone()), column))
+        .collect();
+    let Some(column) = columns.get(&(target.collection, target.field, target.part.to_owned())) else {
+        eprintln!("that field is not encrypted");
+        return Ok(Outcome::Refused);
+    };
+    let mut tx = db.begin_tenant(&tenant.scope()).await?;
+    let id = tenant.id.as_uuid();
+    let c = column.quoted();
+    let mut query = from_table(&tx, format!("SELECT t.{c}"), column)?;
+    query.push(" AND t.id = ");
+    query.push_bind(target.record);
+    query.push(" FOR UPDATE");
+    let found: Option<(Option<Vec<u8>>,)> = query.build_query_as().fetch_optional(tx.conn()).await?;
+    let Some((Some(envelope),)) = found else {
+        tx.rollback().await?;
+        eprintln!("no value in that record");
+        return Ok(Outcome::Remaining);
+    };
+    let refusal = match keys.open(&column.slot(id, target.record), &envelope) {
+        Ok(_) => Some("the value opens"),
+        Err(OpenFailure::UnknownKey) => {
+            let named = target.unmatched_kid.and_then(KeyId::parse);
+            (named.is_none() || named != claimed_kid(&envelope)).then_some("the value's key is outside the ring")
+        }
+        Err(OpenFailure::Malformed | OpenFailure::Tag) => None,
+    };
+    if let Some(refusal) = refusal {
+        tx.rollback().await?;
+        eprintln!("{refusal}: nothing cleared");
+        return Ok(Outcome::Remaining);
+    }
+    let mut update = QueryBuilder::<Postgres>::new(format!("UPDATE {} AS t SET {c} = NULL", table(&tx, column)?));
+    update.push(" WHERE t.tenant_id = ");
+    update.push_bind(id);
+    update.push(" AND t.id = ");
+    update.push_bind(target.record);
+    update.build().execute(tx.conn()).await?;
+    tx.commit().await?;
+    tracing::warn!(
+        tenant = %id,
+        collection = %target.collection,
+        field = %target.field,
+        part = target.part,
+        record = %target.record,
+        "a protected value was cleared"
+    );
+    writeln!(
+        out,
+        "cleared: tenant {id} collection {} field {} part '{}' record {}",
+        target.collection, target.field, target.part, target.record
+    )?;
+    Ok(Outcome::Done)
+}
+
+#[cfg(test)]
+mod it;

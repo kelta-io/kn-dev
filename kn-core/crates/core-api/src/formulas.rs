@@ -2,13 +2,18 @@
 use crate::error::ApiError;
 use core_formula::Environment;
 use core_metadata::formulas::{CollectionFormulas, FormulaOptions};
+use core_metadata::protection::{self, Sealed};
 use core_metadata::store::Record;
 use core_model::Collection;
+use core_protection::{FieldKeys, OpenFailure};
 use core_query::ReadScope;
 use kn_jsonapi::LinkBuilder;
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::Counter;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use uuid::Uuid;
 
 /// Request-scoped explicit environment/options; one instant is retained across C21 retries.
 pub struct FormulaContext {
@@ -18,12 +23,48 @@ pub struct FormulaContext {
     pub options: FormulaOptions,
 }
 
+/// `kn_field_open_failures_total{reason}` (spec p2/21 R3).
+fn open_failures() -> &'static Counter<u64> {
+    static COUNTER: OnceLock<Counter<u64>> = OnceLock::new();
+    COUNTER.get_or_init(|| {
+        opentelemetry::global::meter("kn-core")
+            .u64_counter("kn.field.open.failures")
+            .with_description("Stored encrypted values that did not open, by reason (spec p2/21).")
+            .build()
+    })
+}
+
+fn count_failure(collection: &Collection, record: Uuid, name: &str, part: &str, failure: OpenFailure) {
+    let reason = failure.reason();
+    open_failures().add(1, &[KeyValue::new("reason", reason)]);
+    tracing::warn!(
+        collection = collection.name(),
+        record = %record,
+        field = name,
+        part,
+        reason,
+        "an encrypted value did not open"
+    );
+}
+
+/// One row's protected values as this response may use them.
+#[derive(Default)]
+struct Opened {
+    /// The row's formula input, with what opened; lives for this evaluation (spec p2/21 R5).
+    input: Option<Record>,
+    /// The values that opened, by field.
+    values: BTreeMap<String, Value>,
+    /// The fields that did not (spec p2/21 R3).
+    failed: BTreeSet<String>,
+}
+
 /// One immutable collection plan, shared by every row of a list.
 pub struct Projection<'a> {
     collection: &'a Collection,
     context: &'a FormulaContext,
     plan: Option<CollectionFormulas>,
     compiler_failures: BTreeMap<String, core_formula::Diagnostic>,
+    keys: Option<(&'a FieldKeys, Uuid)>,
 }
 impl<'a> Projection<'a> {
     /// Compile metadata once before rendering rows, after the access stage admitted the read.
@@ -61,7 +102,118 @@ impl<'a> Projection<'a> {
             context,
             plan,
             compiler_failures,
+            keys: None,
         })
+    }
+
+    /// Opens encrypted values with `keys`, for `tenant`, the transaction's: the one open site of
+    /// a read (spec p2/21 Annex B).
+    #[must_use]
+    pub fn opening(mut self, keys: Option<&'a FieldKeys>, tenant: Uuid) -> Self {
+        self.keys = keys.map(|keys| (keys, tenant));
+        self
+    }
+
+    /// Opens what this response serves of `sealed`: the served attributes and the dependency
+    /// closure of the served formulas, and nothing else (spec p2/21 R6). A value that does not
+    /// open fails alone (R3).
+    fn open(
+        &self,
+        record: &Record,
+        sealed: &Sealed,
+        fields: Option<&BTreeSet<String>>,
+        allowed: &impl Fn(&str) -> bool,
+        formula_allowed: &impl Fn(&str) -> bool,
+    ) -> Result<Opened, ApiError> {
+        let mut opened = Opened::default();
+        if sealed.is_empty() {
+            return Ok(opened);
+        }
+        let served = |name: &str| allowed(name) && core_query::engine::keep(fields, name);
+        let mut needed: BTreeSet<String> = self
+            .collection
+            .protected()
+            .map(|field| field.name().to_owned())
+            .filter(|name| served(name))
+            .collect();
+        if let Some(plan) = &self.plan {
+            for field in self.collection.fields.iter().filter(|field| field.entry.computed) {
+                if served(field.name()) && plan.is_readable(field.name(), formula_allowed) {
+                    needed.extend(
+                        plan.closure_of(field.name())
+                            .into_iter()
+                            .filter(|name| self.collection.field(name).is_some_and(|field| field.spec.encrypted)),
+                    );
+                }
+            }
+        }
+        if needed.is_empty() {
+            return Ok(opened);
+        }
+        let (keys, tenant) = self
+            .keys
+            .ok_or_else(|| ApiError::internal(&"a protected read needs the field keys"))?;
+        let id = record
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .ok_or_else(|| ApiError::internal(&"a protected row has no identity"))?;
+        for name in needed {
+            let Some(field) = self.collection.field(&name) else {
+                continue;
+            };
+            let Some(envelope) = sealed.get(&name) else {
+                continue;
+            };
+            let Some(envelope) = envelope else {
+                opened.values.insert(name, Value::Null);
+                continue;
+            };
+            let slot = protection::slot(tenant, self.collection, id, field)
+                .ok_or_else(|| ApiError::internal(&"a protected field has no slot"))?;
+            match keys.open(&slot, envelope) {
+                Ok(value) => {
+                    let value = field.storage().normalize(&field.config(), value.expose());
+                    opened.values.insert(name, value);
+                }
+                Err(failure) => {
+                    count_failure(self.collection, id, &name, slot.part, failure);
+                    opened.failed.insert(name);
+                }
+            }
+        }
+        if self.plan.is_some() && !opened.values.is_empty() {
+            let mut input = record.clone();
+            input.extend(opened.values.iter().map(|(name, value)| (name.clone(), value.clone())));
+            opened.input = Some(input);
+        }
+        Ok(opened)
+    }
+
+    /// The fields this response serves that a failed open took away: the attribute, and each
+    /// served formula reading it (spec p2/21 R3).
+    fn unavailable(
+        &self,
+        opened: &Opened,
+        fields: Option<&BTreeSet<String>>,
+        allowed: &impl Fn(&str) -> bool,
+    ) -> BTreeSet<String> {
+        if opened.failed.is_empty() {
+            return BTreeSet::new();
+        }
+        let served = |name: &str| allowed(name) && core_query::engine::keep(fields, name);
+        let mut names: BTreeSet<String> = opened.failed.iter().filter(|name| served(name)).cloned().collect();
+        if let Some(plan) = &self.plan {
+            names.extend(
+                self.collection
+                    .fields
+                    .iter()
+                    .filter(|field| field.entry.computed && served(field.name()))
+                    .filter(|field| !plan.closure_of(field.name()).is_disjoint(&opened.failed))
+                    .map(|field| field.name().to_owned()),
+            );
+        }
+        names
     }
 
     /// Compute from the full immutable snapshot, then apply sparse/authorized field projection.
@@ -72,7 +224,19 @@ impl<'a> Projection<'a> {
         scope: &ReadScope,
         links: &LinkBuilder,
     ) -> Result<Value, ApiError> {
-        self.resource_with_formula_scope(record, fields, scope, Some(scope), links)
+        self.resource_with_formula_scope(record, &Sealed::default(), fields, scope, Some(scope), links)
+    }
+
+    /// [`Projection::resource`] of a row with its ciphertext.
+    pub fn resource_sealed(
+        &self,
+        record: &Record,
+        sealed: &Sealed,
+        fields: Option<&BTreeSet<String>>,
+        scope: &ReadScope,
+        links: &LinkBuilder,
+    ) -> Result<Value, ApiError> {
+        self.resource_with_formula_scope(record, sealed, fields, scope, Some(scope), links)
     }
 
     /// Write admission does not imply read admission. Computed results use an independently
@@ -80,6 +244,7 @@ impl<'a> Projection<'a> {
     pub fn resource_with_formula_scope(
         &self,
         record: &Record,
+        sealed: &Sealed,
         fields: Option<&BTreeSet<String>>,
         scope: &ReadScope,
         formula_scope: Option<&ReadScope>,
@@ -94,12 +259,16 @@ impl<'a> Projection<'a> {
             (Some(fields), None) | (None, Some(fields)) => Some(fields.clone()),
             (Some(fields), Some(allowed)) => Some(fields.intersection(allowed).cloned().collect()),
         };
+        let opened = self.open(record, sealed, fields.as_ref(), &allowed, &formula_allowed)?;
+        let unavailable = self.unavailable(&opened, fields.as_ref(), &allowed);
+        // A failed open is a denied input: its formula is suppressed, never computed (R3).
+        let formula_allowed = |name: &str| formula_allowed(name) && !opened.failed.contains(name);
         let mut results = self
             .plan
             .as_ref()
             .map(|plan| {
                 plan.evaluate_checked(
-                    record,
+                    opened.input.as_ref().unwrap_or(record),
                     fields.as_ref(),
                     formula_allowed,
                     &self.context.environment,
@@ -113,18 +282,28 @@ impl<'a> Projection<'a> {
             allowed(name)
                 && core_query::engine::keep(fields.as_ref(), name)
                 && (!self.collection.field(name).is_some_and(|field| field.entry.computed) || computed.contains(name))
+                && (!self.collection.field(name).is_some_and(|field| field.spec.encrypted)
+                    || opened.values.contains_key(name))
         };
         let mut resource = core_metadata::resource::resource_with(self.collection, links, keep, |name| {
-            results.values.remove(name).or_else(|| record.get(name).cloned())
+            results
+                .values
+                .remove(name)
+                .or_else(|| opened.values.get(name).cloned())
+                .or_else(|| record.get(name).cloned())
         })
         .map_err(|_| ApiError::internal(&"formula resource construction failed"))?;
-        if !results.errors.is_empty()
+        let mut meta = Map::new();
+        if !results.errors.is_empty() {
+            meta.insert("formulaErrors".to_owned(), json!(results.errors));
+        }
+        if !unavailable.is_empty() {
+            meta.insert("unavailableFields".to_owned(), json!(unavailable));
+        }
+        if !meta.is_empty()
             && let Value::Object(object) = &mut resource
         {
-            object.insert(
-                "meta".to_owned(),
-                Value::Object(Map::from_iter([("formulaErrors".to_owned(), json!(results.errors))])),
-            );
+            object.insert("meta".to_owned(), Value::Object(meta));
         }
         Ok(resource)
     }

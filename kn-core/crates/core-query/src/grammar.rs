@@ -36,7 +36,24 @@ pub fn served_field(collection: &Collection, name: &str) -> bool {
     name == "id" || collection.field(name).is_some_and(|field| !field.spec.server_only)
 }
 
-/// The physical fields a filter, sort or aggregate may name; computed output has no SQL column.
+/// The refusal of a query naming `name`: an encrypted field is named as one, and any other field
+/// `query_field` left out answers `unknown`, so a secret reads as a field that does not exist
+/// (spec p2/21 R8).
+pub fn refused_field(collection: &Collection, parameter: &str, name: &str, unknown: String) -> QueryError {
+    let encrypted = collection
+        .field(name)
+        .is_some_and(|field| field.spec.encrypted && !field.spec.server_only);
+    let detail = if encrypted {
+        format!("Field '{name}' is encrypted and cannot be queried")
+    } else {
+        unknown
+    };
+    QueryError::new(parameter, detail).at(name)
+}
+
+/// The physical fields a filter, sort or aggregate may name; computed output has no SQL column,
+/// and an encrypted one holds ciphertext (spec p2/21 R8). This is the one chokepoint, so a row
+/// condition cannot name one either.
 pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
     if name == "id" {
         return Some(QueryField {
@@ -49,7 +66,7 @@ pub fn query_field(collection: &Collection, name: &str) -> Option<QueryField> {
     }
     let field = collection
         .field(name)
-        .filter(|f| !f.spec.server_only && !f.entry.computed)?;
+        .filter(|f| !f.spec.server_only && !f.entry.computed && !f.spec.encrypted)?;
     Some(QueryField {
         name: field.name().to_owned(),
         column: field.column.clone(),
@@ -200,11 +217,12 @@ fn sort_keys(params: &[(String, String)], collection: &Collection) -> Result<Vec
             None => (entry.strip_prefix('+').unwrap_or(entry).trim(), false),
         };
         let field = query_field(collection, name).ok_or_else(|| {
-            QueryError::new(
+            refused_field(
+                collection,
                 "sort",
+                name,
                 format!("Sort field does not exist in collection '{}'", collection.name()),
             )
-            .at(name)
         })?;
         if field.config.many {
             return Err(QueryError::new("sort", "A many-valued field cannot be sorted").at(name));
@@ -307,11 +325,12 @@ struct Group<'p> {
 fn condition(group: &Group<'_>, collection: &Collection, in_max: usize) -> Result<Condition, QueryError> {
     let parameter = group.parameter;
     let field = query_field(collection, group.field).ok_or_else(|| {
-        QueryError::new(
+        refused_field(
+            collection,
             parameter,
+            group.field,
             format!("Filter field does not exist in collection '{}'", collection.name()),
         )
-        .at(group.field)
     })?;
     let op = group.op;
     // The shared scalar/many-string matrix is also published in collection metadata (p2/15).

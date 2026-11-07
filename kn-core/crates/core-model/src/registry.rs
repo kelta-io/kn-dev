@@ -120,6 +120,9 @@ pub enum Origin {
 /// A field resolved against the catalog.
 #[derive(Clone, Debug)]
 pub struct Field {
+    /// The `field` row of a user collection's field (a companion's is its field's): the identity
+    /// a sealed value binds (spec p2/21 R18). `None` on a system collection.
+    pub id: Option<Uuid>,
     /// The definition.
     pub spec: FieldSpec,
     /// Its `field-types` entry.
@@ -239,6 +242,9 @@ pub struct AuthorizationVersion {
 /// fields first (R2; not on a platform resource).
 #[derive(Clone, Debug)]
 pub struct Collection {
+    /// The `collection` row of a user collection: the identity a sealed value binds (spec p2/21
+    /// R18). `None` on a system collection.
+    pub id: Option<Uuid>,
     /// Runtime authorization bundle provenance. The real record gate requires a current
     /// matching stamp; build-time/framework collections have none.
     pub authorization_version: Option<AuthorizationVersion>,
@@ -439,6 +445,35 @@ impl Collection {
             .filter(|f| f.spec.server_only)
             .map(|f| f.spec.name.clone())
             .collect()
+    }
+
+    /// The names of the package server-only fields: server-only and not encrypted, so a caller's
+    /// value is dropped (spec p2/21 R11). A tenant secret is encrypted and is not one.
+    pub fn package_server_only(&self) -> Vec<String> {
+        self.fields
+            .iter()
+            .filter(|f| f.spec.server_only && !f.spec.encrypted)
+            .map(|f| f.spec.name.clone())
+            .collect()
+    }
+
+    /// The fields whose values leave no write: the server-only and the encrypted (spec p2/21 C6).
+    pub fn withheld(&self) -> Vec<String> {
+        self.fields
+            .iter()
+            .filter(|f| f.spec.server_only || f.spec.encrypted)
+            .map(|f| f.spec.name.clone())
+            .collect()
+    }
+
+    /// The protected fields: every encrypted one, each companion included (spec p2/21 R5).
+    pub fn protected(&self) -> impl Iterator<Item = &Field> {
+        self.fields.iter().filter(|f| f.spec.encrypted)
+    }
+
+    /// Whether the collection has a protected field.
+    pub fn has_protected(&self) -> bool {
+        self.protected().next().is_some()
     }
 
     /// Whether `field` is immutable, at collection or field level (one rule, C8).
@@ -1138,9 +1173,14 @@ fn resolve(
             .map(|companion| {
                 let rules = companion.validation.clone().unwrap_or_default();
                 Field {
+                    id: None,
                     spec: FieldSpec {
                         display_name: Some(companion.display_name.clone()),
                         column: Some(format!("{column}_{}", companion.suffix)),
+                        // Spec p2/21 R14: a companion inherits its field's protection.
+                        encrypted: field.encrypted,
+                        server_only: field.server_only,
+                        classification: field.classification,
                         ..FieldSpec::new(&format!("{fname}_{}", companion.suffix), &entry.key)
                     },
                     entry: FieldTypeEntry {
@@ -1175,6 +1215,7 @@ fn resolve(
             })
             .collect();
         fields.push(Field {
+            id: None,
             required: field
                 .required
                 .unwrap_or(entry.relationship == Some(Relationship::MasterDetail)),
@@ -1193,6 +1234,7 @@ fn resolve(
     }
 
     let collection = Collection {
+        id: None,
         authorization_version: None,
         spec: spec.clone(),
         fields,

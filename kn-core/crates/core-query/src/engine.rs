@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use core_metadata::history::{self, Change, RecordAccess, Version};
 use core_metadata::messages::render;
+use core_metadata::protection::{Protected, Sealed};
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{FieldError, Pipeline, Request, WriteError, Written};
 use core_model::{AuthorizationVersion, Collection, Origin};
@@ -67,6 +68,8 @@ pub struct Resolved {
 pub struct Listed {
     /// The records of the page, served fields only.
     pub records: Vec<Record>,
+    /// Each record's ciphertext, in the same order (spec p2/21 Annex B).
+    pub sealed: Vec<Sealed>,
     /// The count of every matching record.
     pub total: u64,
 }
@@ -124,6 +127,17 @@ pub fn etag(record: &Record) -> Option<String> {
         "\"{}\"",
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(updated)
     ))
+}
+
+/// The first step of a write (spec p2/21 Annex B): an API caller's package server-only value is
+/// discarded, and every protected value leaves the body.
+fn split(request: &Request<'_>, collection: &Collection, body: &mut Record) -> Protected {
+    if request.actor.is_api_caller() {
+        for name in collection.package_server_only() {
+            body.remove(&name);
+        }
+    }
+    Protected::split(collection, body)
 }
 
 /// `record` without its server-only fields (C19).
@@ -311,6 +325,7 @@ fn text(value: Option<&Value>) -> String {
 /// The include queries of one request, in its transaction.
 struct IncludeFetch<'t, 'c> {
     tx: &'t mut TenantTx<'c>,
+    sealed: include::SealedResources,
 }
 
 impl include::Fetch for IncludeFetch<'_, '_> {
@@ -328,7 +343,14 @@ impl include::Fetch for IncludeFetch<'_, '_> {
             let view = scope.view(collection);
             let select = sql::related(&source, &view, query.column, &query.ids, scope, query.limit);
             let found = rows(self.tx, &select).await.map_err(|e| read_error(collection, e))?;
-            decode(&view, &found)
+            let (records, sealed) = decode_sealed(&view, &found)?;
+            for (record, sealed) in records.iter().zip(sealed).filter(|(_, sealed)| !sealed.is_empty()) {
+                if let Some(id) = record.get("id").and_then(Value::as_str) {
+                    self.sealed
+                        .insert((collection.name().to_owned(), id.to_owned()), sealed);
+                }
+            }
+            Ok(records)
         })
     }
 }
@@ -353,6 +375,16 @@ fn decode(collection: &Collection, rows: &[String]) -> Result<Vec<Record>, Engin
         .collect()
 }
 
+/// [`decode`], with each row's ciphertext (spec p2/21 Annex B).
+fn decode_sealed(collection: &Collection, rows: &[String]) -> Result<(Vec<Record>, Vec<Sealed>), EngineError> {
+    let records = decode(collection, rows)?;
+    let sealed = rows
+        .iter()
+        .map(|row| Sealed::of_row(collection, row).map_err(EngineError::internal))
+        .collect::<Result<_, _>>()?;
+    Ok((records, sealed))
+}
+
 impl Engine {
     /// An engine writing through `pipeline`, with the user collections of `users`.
     pub fn new(pipeline: Pipeline, users: UserCollections) -> Self {
@@ -370,6 +402,11 @@ impl Engine {
     pub fn with_cascade_authority(mut self, authority: Arc<dyn cascade::CascadeAuthority>) -> Self {
         self.cascade = Some(authority);
         self
+    }
+
+    /// The ring the response projection opens with; the pipeline seals with the same one.
+    pub fn field_keys(&self) -> Option<&Arc<core_protection::FieldKeys>> {
+        self.pipeline.field_keys()
     }
 
     /// Uses the authorization controller's immutable served metadata. The service wires this
@@ -523,8 +560,13 @@ impl Engine {
         data: &[Record],
         max_resources: u64,
     ) -> Result<include::Included, EngineError> {
-        let mut fetch = IncludeFetch { tx };
-        include::run(plan, primary, data, max_resources, &mut fetch).await
+        let mut fetch = IncludeFetch {
+            tx,
+            sealed: include::SealedResources::new(),
+        };
+        let mut included = include::run(plan, primary, data, max_resources, &mut fetch).await?;
+        included.sealed = fetch.sealed;
+        Ok(included)
     }
 
     /// The aggregate (spec p2/03 → Aggregate contract): one statement over every matching row,
@@ -609,16 +651,15 @@ impl Engine {
         if page.is_past(total) {
             return Ok(Listed {
                 records: Vec::new(),
+                sealed: Vec::new(),
                 total,
             });
         }
         let found = rows(tx, &sql::page(&source, collection, query, page))
             .await
             .map_err(|e| read_error(collection, e))?;
-        Ok(Listed {
-            records: decode(collection, &found)?,
-            total,
-        })
+        let (records, sealed) = decode_sealed(collection, &found)?;
+        Ok(Listed { records, sealed, total })
     }
 
     /// `GET` by id, or by display field (R5, R6), of a record `scope` admits: one outside it
@@ -630,6 +671,20 @@ impl Engine {
         raw: &str,
         scope: &ReadScope,
     ) -> Result<Record, EngineError> {
+        self.get_sealed(tx, collection, raw, scope)
+            .await
+            .map(|(record, _)| record)
+    }
+
+    /// [`Engine::get`], with the record's ciphertext for the response projection (spec p2/21
+    /// Annex B).
+    pub async fn get_sealed(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        raw: &str,
+        scope: &ReadScope,
+    ) -> Result<(Record, Sealed), EngineError> {
         let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
         // Spec p2/24 R14: through the scope's view, a hidden display field matches nothing, so
         // a guessed value answers as a missing record, and no hidden column is selected.
@@ -641,8 +696,10 @@ impl Engine {
         };
         sql::narrow(&mut select, scope);
         let found = rows(tx, &select).await.map_err(|e| read_error(collection, e))?;
-        decode(&view, &found)?
+        let (records, sealed) = decode_sealed(&view, &found)?;
+        records
             .into_iter()
+            .zip(sealed)
             .next()
             .ok_or_else(|| not_found(collection, raw))
     }
@@ -686,12 +743,14 @@ impl Engine {
         tx: &mut TenantTx<'_>,
         request: &Request<'_>,
         collection: &Collection,
-        body: Record,
+        mut body: Record,
     ) -> Result<Written, EngineError> {
+        // Before any clone (spec p2/21 Annex B, step 1).
+        let protected = split(request, collection, &mut body);
         let sent = body.clone();
         let mut written = self
             .pipeline
-            .create(&mut Tx::Tenant(tx), request, collection, body)
+            .create_with(&mut Tx::Tenant(tx), request, collection, body, protected, &[])
             .await
             .map_err(|e| write_error(collection, Write::Insert, &sent, None, e))?;
         written.record = served(collection, written.record);
@@ -708,16 +767,26 @@ impl Engine {
         request: &Request<'_>,
         collection: &Collection,
         raw: &str,
-        body: Record,
+        mut body: Record,
         if_match: Option<&str>,
         conditions: &[Condition],
     ) -> Result<Written, EngineError> {
         let id = record_id(collection, raw)?;
+        // Before any clone (spec p2/21 Annex B, step 1).
+        let protected = split(request, collection, &mut body);
         let sent = body.clone();
         let precondition = |stored: &Record| scoped_etag(stored, conditions, if_match);
         let mut written = self
             .pipeline
-            .update_if(&mut Tx::Tenant(tx), request, collection, id, body, &precondition)
+            .update_if(
+                &mut Tx::Tenant(tx),
+                request,
+                collection,
+                id,
+                body,
+                protected,
+                &precondition,
+            )
             .await
             .map_err(|e| write_error(collection, Write::Update, &sent, Some(raw), e))?;
         written.record = served(collection, written.record);

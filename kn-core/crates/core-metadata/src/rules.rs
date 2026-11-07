@@ -342,8 +342,21 @@ impl ValidatorHook for Rules {
             let formulas = CollectionFormulas::compile_user(&user, context.registry, stored_limits())
                 .map_err(|_| WriteError::Internal("a stored formula does not compile".to_owned()))?;
             let mut errors = Vec::new();
-            if let Err(error) = compile(&formulas, text(after, EXPRESSION).unwrap_or_default(), options.limits) {
-                errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error]));
+            match compile(&formulas, text(after, EXPRESSION).unwrap_or_default(), options.limits) {
+                Err(error) => errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error])),
+                // Spec p2/21 R7: a rule runs on the write's plain record, which holds no protected value.
+                Ok(program) => {
+                    let protected = user.resolve(context.registry).is_ok_and(|c| {
+                        formulas
+                            .closure(&program)
+                            .iter()
+                            .any(|name| c.field(name).is_some_and(|f| f.spec.encrypted))
+                    });
+                    if protected {
+                        let error = diagnostic("PROTECTED_FIELD", "A rule cannot read a protected field");
+                        errors.push(invalid(EXPRESSION, "The rule's formula is invalid", &[error]));
+                    }
+                }
             }
             let field = text(after, "errorField").filter(|field| !field.is_empty());
             let served = |name: &str| {

@@ -674,13 +674,29 @@
                 "array"
               ]
             },
+            "writeOnly": {
+              "const": true,
+              "description": "A tenant `secret` field (spec p2/21): the item form takes a value, no read serves one."
+            },
             "x-kn-access": {
               "const": true,
               "description": "A change of this attribute changes access: it is an access step of a plan (kn-dev spec p2/31 R21)."
             },
+            "x-kn-classification": {
+              "description": "How sensitive the value is (spec p2/21). Absent on an unclassified field.",
+              "enum": [
+                "pii",
+                "sensitive",
+                "secret"
+              ]
+            },
             "x-kn-derived": {
               "const": true,
               "description": "Computed from other attributes: a body may send it only with the computed value; never in the item form."
+            },
+            "x-kn-encrypted": {
+              "const": true,
+              "description": "The stored value is ciphertext (spec p2/21). `x-kn-operators` is then empty."
             },
             "x-kn-env": {
               "const": true,

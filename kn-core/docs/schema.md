@@ -272,6 +272,10 @@ EXCLUSIVE mode before any other lock, in the universal order catalog, sorted ten
 
 ## Module schemas
 
+`field.encrypted` and `field.classification` (migration `0032`, spec p2/21) are a field's
+protection. An encrypted field's data column and its companions' are `bytea`, holding `KF` envelopes,
+with no index; no read but the record projection selects them.
+
 A module's tables live in its own schema, written by the module's migrations (history table
 `_kn_migrations_<repo>`) after core's, as `kn_platform`, under the same conventions and the same
 `kn_db::testing::check_catalog`. A module references core's rows by `(tenant_id, …)` and core

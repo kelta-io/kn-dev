@@ -133,15 +133,12 @@ fn field(
     scope: &ReadScope,
     admits: impl Fn(&QueryField) -> bool,
 ) -> Result<QueryField, QueryError> {
-    let field = query_field(collection, name)
-        .filter(|_| scope.admits_field(name))
-        .ok_or_else(|| {
-            QueryError::new(
-                parameter,
-                format!("Field '{name}' does not exist in collection '{}'", collection.name()),
-            )
-            .at(name)
-        })?;
+    let unknown = || format!("Field '{name}' does not exist in collection '{}'", collection.name());
+    if !scope.admits_field(name) {
+        return Err(QueryError::new(parameter, unknown()).at(name));
+    }
+    let field =
+        query_field(collection, name).ok_or_else(|| grammar::refused_field(collection, parameter, name, unknown()))?;
     if !admits(&field) || field.config.many {
         return Err(QueryError::new(
             parameter,

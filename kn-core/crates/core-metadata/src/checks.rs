@@ -143,6 +143,14 @@ pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> 
             |field: &str, problem: String| problems.push(format!("collection {name}: field {field}: {problem}"));
         for field in &collection.fields {
             let fname = field.name();
+            // Spec p2/21 R10, R14: a system collection has no `TenantTx`-bound identity to seal
+            // under, and a package field cannot be a secret.
+            if field.spec.encrypted {
+                report(fname, "a package field cannot be encrypted".into());
+            }
+            if field.spec.classification == Some(core_model::Classification::Secret) {
+                report(fname, "a package field cannot be secret (it keeps serverOnly)".into());
+            }
             // P10.
             if is_config(collection) && field.spec.server_only {
                 report(
@@ -628,5 +636,26 @@ mod tests {
             Err(problems) => panic!("{problems:?}"),
         };
         insta::assert_snapshot!(package_problems(&registry).join("\n"));
+    }
+
+    /// Spec p2/21 R10: a package field cannot be a secret; it keeps `serverOnly`.
+    #[test]
+    fn package_secret_is_refused() {
+        let file = r#"{"name": "vaults", "displayName": "Vaults", "table": "vault",
+            "fields": [{"name": "name", "type": "STRING"}, {"name": "pin", "type": "STRING", "classification": "secret"}]}"#;
+        let problems = config_problems(&[("collections/vaults.json", file)]);
+        assert!(problems.iter().any(|p| p.contains("cannot be secret")), "{problems:?}");
+    }
+
+    /// Spec p2/21 R14: no system collection holds an encrypted field.
+    #[test]
+    fn encrypted_on_a_system_collection_is_refused() {
+        let file = r#"{"name": "vaults", "displayName": "Vaults", "table": "vault",
+            "fields": [{"name": "name", "type": "STRING"}, {"name": "pin", "type": "STRING", "encrypted": true}]}"#;
+        let problems = config_problems(&[("collections/vaults.json", file)]);
+        assert!(
+            problems.iter().any(|p| p.contains("cannot be encrypted")),
+            "{problems:?}"
+        );
     }
 }

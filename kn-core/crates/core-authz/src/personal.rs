@@ -216,6 +216,7 @@ async fn update(own: &Own<'_>, id: &str, head: &RequestHead, body: &Bytes) -> Re
             own.collection,
             id,
             sent.attributes,
+            Default::default(),
             &|stored| stale(if_match.as_deref(), stored),
         )
         .await;
