@@ -1,8 +1,8 @@
 # P2/17 first-admin creation work reference and authorized progress reads
 
-**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Implementation is not Built; runtime/phase-gate validation remains pending.
+**Craig approved Q1/Q2/Q3 on 2026-11-03:** single-use ADMIN_RESET mail with immediate force-change/session revocation; ordinary auto-invite default true; runtime first-admin invitation independent of the ordinary switch. PAT-origin automatic credential issuance remains prohibited. Built; the slice's §6 records the evidence and the phase gate is pending.
 
-Draft technical proposal for spec review, approved design, not an implemented interface. Complements [17](17-invites-admin-reset.md); first-admin invitation is approved independent of ordinary auto-off. Publish the reviewed protocol before implementation.
+Built design; [the slice's §6](17-invites-admin-reset.md#6-test-map) records the evidence. Complements [17](17-invites-admin-reset.md); first-admin invitation is approved independent of ordinary auto-off. Publish the reviewed protocol before implementation.
 
 ## Exact existing seam
 

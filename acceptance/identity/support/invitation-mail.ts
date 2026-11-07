@@ -63,3 +63,23 @@ export async function nextInvitationLink(email: string, previous: readonly strin
   assert.equal(matches.size, 1, 'one distinct new credential link must reach the disposable sink');
   return [...matches][0];
 }
+/** Waits for a linkless notice among mail not in `previous`. SMTP is at least once, so a copy is
+ * fine; the once-per-transition intent is kn-identity's native proof. Answers only its subject. */
+export async function nextNotice(email: string, previous: readonly string[], subject: RegExp): Promise<string> {
+  const deadline = Date.now() + 60_000;
+  const seen = new Set(previous);
+  while (Date.now() < deadline) {
+    for (const id of await invitationMailIds(email)) {
+      if (seen.has(id)) continue;
+      const message = await json(`/api/v1/message/${encodeURIComponent(id)}`);
+      seen.add(id);
+      const found = String(message.Subject ?? '');
+      if (!subject.test(found)) continue;
+      const body = `${String(message.Text ?? '')}\n${String(message.HTML ?? '')}`;
+      assert.ok(!body.includes('/claim'), 'a notice carries no credential link');
+      return found;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error('the notice did not arrive within the fixed deadline');
+}

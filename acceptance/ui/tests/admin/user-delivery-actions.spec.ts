@@ -41,16 +41,19 @@ async function createTarget(request: import('@playwright/test').APIRequestContex
   return String(isRecord(made.body.data) ? made.body.data.id : '');
 }
 
-/** Real manual handoff/public claim form; imports no other suite's Playwright runtime. */
-async function establishCredential(page: import('@playwright/test').Page, browser: import('@playwright/test').Browser,
-  id: string, issuer: string): Promise<void> {
-  await page.goto(tenantPath(`/users/${id}`));
-  const detail = new RecordDetailPage(page);
-  await waitForContentReady(page, detail.fieldValues);
-  await detail.action(/create sign-in link/i);
-  const dialog = page.getByTestId('sign-in-link-dialog');
-  await expect(dialog).toBeVisible();
-  const raw = (await dialog.getByTestId('sign-in-link-url').textContent())?.trim() ?? '';
+/** Real claim-link API handoff (the setup page no longer offers one) and public claim form;
+ * imports no other suite's Playwright runtime. */
+async function establishCredential(request: import('@playwright/test').APIRequestContext,
+  browser: import('@playwright/test').Browser, id: string, issuer: string): Promise<void> {
+  const minted = await request.post(`${issuer}/claim-links`, {
+    headers: { Authorization: `Bearer ${apiToken()}`, Accept: 'application/vnd.api+json', 'Content-Type': 'application/vnd.api+json' },
+    data: { data: { type: 'claim-links', attributes: { userId: id } } },
+    failOnStatusCode: false,
+  });
+  expect(minted.status(), 'manual handoff mints a first-password link').toBe(201);
+  const document: unknown = await minted.json();
+  const data = isRecord(document) && isRecord(document.data) ? document.data : {};
+  const raw = isRecord(data.attributes) ? String(data.attributes.url ?? '') : '';
   let token = '';
   let valid = false;
   try {
@@ -60,8 +63,6 @@ async function establishCredential(page: import('@playwright/test').Page, browse
     valid = `${url.origin}${url.pathname}` === `${issuer}/claim` && url.search === '' && /^[A-Za-z0-9_-]{43}$/.test(token);
   } catch { /* Do not print a malformed credential response in assertion diagnostics. */ }
   expect(valid, 'manual fixture handoff is bound to this UI tenant issuer').toBe(true);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
   const password = generatedPassword();
   const recipient = await newCapturedContext(browser, { storageState: SIGNED_OUT });
   try {
@@ -140,7 +141,7 @@ test.describe('P2.17 setup delivery actions', forSlice('p2/17'), () => {
     const email = uniqueEmail('p217-reset-ui');
     data.trackUser(email);
     const id = await createTarget(request, email);
-    await establishCredential(page, browser, id, issuer);
+    await establishCredential(request, browser, id, issuer);
     await page.goto(tenantPath(`/users/${id}`));
     const detail = new RecordDetailPage(page);
     await waitForContentReady(page, detail.fieldValues);

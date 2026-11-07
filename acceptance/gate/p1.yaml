@@ -24,7 +24,7 @@ env: { KN_PHASE: "1" }                 # KN_SLICES must be unset (R8): the schem
 suites:                                # in run order (spec "Order")
   - { id: kn-api,      dir: acceptance/api,      cases: 548, timeout: 1800 }
   - { id: kn-edge,     dir: acceptance/edge,     cases: 85,  timeout: 900 }
-  - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 145, timeout: 1800 }
+  - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 147, timeout: 1800 }
   # The gate stacks have direct login on; this pass turns the platform setting off around the one
   # case that needs it off, and back on (env.sh).
   - { id: kn-identity-direct-login-off, dir: acceptance/identity, grep: "@direct-login-off", cases: 1, timeout: 600 }

@@ -1610,9 +1610,16 @@
     - "kn-acc:identity/tests/password-policy.spec.ts › Password strength › the change forced by an admin reset refuses a password below the policy"
     - "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › an admin reset revokes the user's refresh tokens and forces a change at the next sign-in"
     - "kn-dev:acceptance/identity/tests/claim-links.spec.ts"
+    - "kn-dev:acceptance/identity/tests/admin-reset-delivery.spec.ts"
+    - "kn-dev:acceptance/identity/tests/delivery-notices.spec.ts"
+    - "kn-dev:acceptance/identity/tests/invitation-commands.spec.ts"
+    - "kn-dev:acceptance/identity/tests/invitation-delivery.spec.ts"
+    - "kn-dev:acceptance/identity/tests/invitation-eligibility.spec.ts"
+    - "kn-dev:acceptance/identity/tests/invitation-permissions.spec.ts"
+    - "kn-dev:acceptance/identity/tests/runtime-first-admin-delivery.spec.ts"
   notes: |
     Admin reset ends the user's signed-in kelta-auth session.
-    planned: slice p2/17
+    built: slice p2/17 (spec §6 lists the fault rows still open)
     Decided (Craig, 2026-11-02, spec p2 Decisions Q1d): `port` in Phase 2, slice p2/17: Phase 1 hands claim links over by hand, and a reset must end sessions.
 
 - id: core.identity-data.pats
