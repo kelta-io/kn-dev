@@ -100,6 +100,30 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/audit",
+      "operationId": "listConfigAuditEntries",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[actorUUID][eq]",
+        "filter[configType][eq]",
+        "filter[recordUUID][eq]",
+        "filter[since]",
+        "filter[until]",
+        "page[after]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-audit.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/admin/config/exports",
       "operationId": "exportConfigTree",

@@ -39,7 +39,10 @@ info:
     8. access: an anonymous caller answers `401` unless a collection's access hook admits it; the
        collection's `readPermission` (list, get, `_history`, `_diff`) or `writePermission`
        (create, update, delete, `_revert`) needs one of its system permissions, else `403`
-       `FORBIDDEN` `Insufficient permissions for <action> on <collection>`;
+       `FORBIDDEN` `Insufficient permissions for <action> on <collection>`. On a config type
+       (`kind: config`, kn-dev spec p2/19 annex §5, option A) the history routes (`_history`,
+       `_history/{version}`, `_diff`, `_revert`) also need a non-portal caller holding
+       `VIEW_SETUP`, else `403` `FORBIDDEN` `Reading the config needs the VIEW_SETUP permission`;
     9. parse: a body that is not `{"data": <object>}` answers `400` `INVALID_PAYLOAD`; then the
        resource checks of spec p2/40 rule 6 (`409` `TYPE_CONFLICT`, `409` `ID_CONFLICT`, `403`
        `CLIENT_ID_UNSUPPORTED`, `400` for a missing `data.id` on `PATCH`); a query outside the
