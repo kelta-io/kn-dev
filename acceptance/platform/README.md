@@ -946,7 +946,8 @@ makes the NATS-outage case harder.
   its default `0`, the server's `max_payload` minus 65 536 bytes (about 1 MB by default). If the
   edge refuses that request size, raise its limit on the test stack or set `LARGE_EVENT_BYTES`;
   the slim threshold, not the HTTP limit, is under test.
-- The search check uses today's `/api/_search?q=`. The Phase 2 search slice adjusts it.
+- The search check reads `/api/_search?filter[text]=…` (spec p2/32), so it needs slice p2/32 on
+  the stack (`KN_PHASE=2`, `KN_SLICES` listing `p2/32`).
 - Header names are compared without regard to case.
 
 ## Limits (spec 05 §6)

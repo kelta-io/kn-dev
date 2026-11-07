@@ -1,11 +1,11 @@
 /**
  * P2.32 — search under the caller's authorization (kn-dev spec specs/p2/32-search.md → §9.1, §9.4;
- * R7, R8, C4, C5). Draft contract: not implemented, not runtime evidence. It assumes slice 21's
- * `classification`, `encrypted` and server-only field attributes and slice 24's field enforcement
- * (spec §1, A3, A7). A case fails, rather than skips, if those attributes are named differently.
+ * R7, R8, C4, C5), on slice 21's `classification` and `encrypted` field attributes and slice 24's
+ * field enforcement (spec §1, A3, A7). Slice 21 refuses `searchable` on a protected field, and
+ * `secret` is fixed at creation.
  *
  * Row predicates have no black-box case here: nothing produces one until slice 25 (spec A2). Its
- * spec adds the owner-scope case; kn-core's `core_search::it` covers the statement until then.
+ * spec adds the owner-scope case; kn-core's `records_it::search` covers the statement until then.
  *
  * Every case searches as a user of a test profile, and proves a value is indexed with an admin
  * search first, so "no hit" cannot pass for a value that was never indexed.
@@ -146,15 +146,19 @@ test.describe('search under authorization', forSlice('p2/32'), () => {
     const f = await fixture(playwright, request);
     try {
       const control = word();
+      // Server-only is a field type's property, not a field attribute (spec p2/21); kn-core's
+      // unit tests cover it (`core_model::search`).
       const protections: Record<string, unknown>[] = [
-        { serverOnly: true }, { encrypted: true }, { classification: 'secret' }, { classification: 'sensitive' },
+        { encrypted: true }, { classification: 'secret' }, { classification: 'sensitive' },
       ];
       const fieldNames = protections.map((_, index) => `protected${index}`);
       const values: Record<string, string> = {};
       for (const [index, name] of fieldNames.entries()) {
-        const made = await post(request, admin, 'fields', {
-          collectionId: f.collection.id, name, displayName: name, fieldType: 'STRING', searchable: true, ...protections[index],
-        });
+        const base = { collectionId: f.collection.id, name, displayName: name, fieldType: 'STRING', ...protections[index] };
+        // Slice 21 refuses `searchable` on a protected field, so the index can never hold one.
+        const refused = await post(request, admin, 'fields', { ...base, searchable: true });
+        expect(refused.status, show(refused)).toBe(400);
+        const made = await post(request, admin, 'fields', base);
         expect(made.status, show(made)).toBe(201);
         values[name] = word();
       }
@@ -170,22 +174,24 @@ test.describe('search under authorization', forSlice('p2/32'), () => {
   test('a field protected after indexing stops matching', async ({ playwright, request }) => {
     const f = await fixture(playwright, request);
     try {
-      const term = word();
-      const id = await seed(request, f.collection.name, { title: 'plain', visible: term });
-      await indexed(request, term, id);
-      const secret = await patch(request, admin, 'fields', f.collection.fieldIds.visible!, { classification: 'secret' });
-      expect(secret.status, show(secret)).toBe(200);
+      // The display field is indexed without `searchable`, so protecting it alone must purge it.
+      // `secret` is fixed at creation (spec p2/21); `sensitive` may be added later.
+      const title = word();
+      const id = await seed(request, f.collection.name, { title, visible: 'plain' });
+      await indexed(request, title, id);
+      const sensitive = await patch(request, admin, 'fields', f.collection.fieldIds.title!, { classification: 'sensitive' });
+      expect(sensitive.status, show(sensitive)).toBe(200);
       // The purge commits with the definition, so no wait: an admin finds nothing at once.
-      expect(await hits(request, admin, term)).toEqual([]);
-      expect(await hits(request, f.client, term)).toEqual([]);
+      expect(await hits(request, admin, title)).toEqual([]);
+      expect(await hits(request, f.client, title)).toEqual([]);
     } finally { await f.cleanup(); }
   });
 
   test('a protected display field labels the hit with its id', async ({ playwright, request }) => {
     const f = await fixture(playwright, request);
     try {
-      const secret = await patch(request, admin, 'fields', f.collection.fieldIds.title!, { classification: 'secret' });
-      expect(secret.status, show(secret)).toBe(200);
+      const sensitive = await patch(request, admin, 'fields', f.collection.fieldIds.title!, { classification: 'sensitive' });
+      expect(sensitive.status, show(sensitive)).toBe(200);
       const [title, term] = [word(), word()];
       const id = await seed(request, f.collection.name, { title, visible: term });
       await indexed(request, term, id);

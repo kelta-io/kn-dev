@@ -1,10 +1,15 @@
 # P2.32 — Search
 
-> **Status:** ⚪ Draft, decisions recorded, awaiting Craig's merge. Not approved until merged; do not
-> implement from it. The acceptance cases in this PR are draft contracts, not runtime evidence.
+> **Status:** 🟢 Built in kn-protocol (#126), kn-sdk-web (#58), kn-shell (#57, #61, #63) and kn-core
+> (#143, migration `0043_search.sql`, release v0.30.0). On a local all-in-one test stack on 2026-11-07,
+> with `kn` patched to kn-core #143 and kn-sdk-rust v0.22.1 and kn-shell `91ac320`, every `@p2-32`
+> case passed: `acceptance/api/tests/search.spec.ts` 19 of 19, `authz/tests/search-access.spec.ts`
+> 8 of 8, `platform/tests/search-isolation.spec.ts` and the lost-event search check 2 of 2, and
+> `ui/tests/end-user/search.spec.ts` with `ui/tests/admin/search-settings.spec.ts` 4 of 4, twice.
+> §9.6's latency bar is not measured yet (accepted risk, §9.6). No gate run and no `kn` pin yet.
 > **Repos:** kn-core, kn-protocol, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** this
 > session read the Java reference, so a different session implements this slice ·
-> **Implementer session:** none yet
+> **Implementer session:** a different session, 2026-11-07 (§11)
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at
 > that SHA over any doc. Spike k (`spikes/k-pg-search/RESULT.md`) measured today's production index.
 > **Kelta Next read at:** kn-core `c30839a`, kn-sdk-rust `946226d`, kn-core PR 113 (`1caf7b3`), since merged (`479a88f`).
@@ -160,19 +165,19 @@ None open. Craig accepted every recommendation below on 2026-11-06; each stands 
 | R5 | `A/api/tests/search.spec.ts › a searchable field and the display field match; another does not` | Kelta Next suite |
 | R6 | `A/api/tests/search.spec.ts › system collections are not searched` | Kelta Next suite |
 | R7, C6 | `A/authz/tests/search-access.spec.ts › a collection the caller cannot read gives no hits` | Kelta Next suite |
-| R7, C6 | `core_search::it::row_conditions_apply_inside_the_statement`; `::denied_rows_do_not_crowd_out_a_readable_row` (scopes from `ReadScope::testing_rows`). Slice 25's spec adds the black-box owner-scope case. | kn-core integration |
+| R7, C6 | `kn_core::records_it::search::row_conditions_apply_inside_the_statement`; `::denied_rows_do_not_crowd_out_a_readable_row` (scopes from `ReadScope::testing_rows`). Slice 25's spec adds the black-box owner-scope case. | kn-core integration |
 | R8, C7 | `A/authz/tests/search-access.spec.ts › protected fields never match`; `› a field protected after indexing stops matching` | Kelta Next suite |
-| R8, C7 | `core_search::it::indexer_selects_only_indexable_columns` | kn-core integration |
+| R8, C7 | `kn_core::records_it::search::indexer_selects_only_indexable_columns` | kn-core integration |
 | R9 | `A/api/tests/search.spec.ts › an update and a delete reach the index` | Kelta Next suite |
 | R9, C12 | `A/platform/tests/lost-event.spec.ts › the search index sees every committed create`. It runs only with `SEARCH_CHECK=1`, so the Phase 2 gate list must set that. | Kelta Next suite |
 | R10 | `A/api/tests/search.spec.ts › turning searchable on finds existing records` | Kelta Next suite |
 | R11, C4 | `A/api/tests/search.spec.ts › turning searchable off stops matches at once` | Kelta Next suite |
-| R11 | `core_search::it::purge_commits_with_the_definition_change`; `::indexer_racing_a_purge_writes_nothing_after_it` (the indexer holds its lock while the definition write starts); `::definition_write_locks_the_collection_before_ddl_and_purge`; `::indexer_racing_a_field_add_does_not_deadlock`; `::two_concurrent_field_creates_do_not_deadlock`; `::field_update_racing_a_collection_delete_does_not_deadlock`; `::a_definition_write_on_a_busy_collection_answers_503`; `::indexer_racing_a_unique_change_does_not_deadlock` | kn-core integration |
+| R11 | `kn_core::records_it::search::purge_commits_with_the_definition_change`; `::indexer_racing_a_purge_writes_nothing_after_it` (the indexer holds its lock while the definition write starts); `::definition_write_locks_the_collection_before_ddl_and_purge`; `::indexer_racing_a_field_add_does_not_deadlock`; `::two_concurrent_field_creates_do_not_deadlock`; `::field_update_racing_a_collection_delete_does_not_deadlock`; `::a_definition_write_on_a_busy_collection_answers_503`; `::indexer_racing_a_unique_change_does_not_deadlock` | kn-core integration |
 | R12, C15 | `A/api/tests/search.spec.ts › reindex is a resource an admin starts and reads` | Kelta Next suite |
 | R12 | `A/authz/tests/search-access.spec.ts › index status and reindex need CUSTOMIZE_APPLICATION` | Kelta Next suite |
-| R13 | `core_search::it::a_slim_event_indexes_its_record` | kn-core integration |
+| R13 | `kn_core::records_it::search::a_slim_event_indexes_its_record` | kn-core integration |
 | R14 | `A/platform/tests/search-isolation.spec.ts › a tenant never finds another tenant's record` | Kelta Next suite |
-| R14 | `core_search::it::catalog_policy_is_tenant_isolation`; `::an_unbound_transaction_sees_no_rows` | kn-core integration |
+| R14 | `kn_core::records_it::search::catalog_policy_is_tenant_isolation`; `::an_unbound_transaction_sees_no_rows` | kn-core integration |
 | R15 | `A/ui/tests/end-user/search.spec.ts › the palette finds a record and opens it` | Kelta Next suite |
 | R16 | `A/ui/tests/end-user/search.spec.ts › the results page groups hits by collection` | Kelta Next suite |
 | R17, C16 | `A/ui/tests/admin/search-settings.spec.ts › the page shows counts and starts a reindex` | Kelta Next suite |
@@ -184,20 +189,20 @@ None open. Craig accepted every recommendation below on 2026-11-06; each stands 
 | C8 | `A/api/tests/search.spec.ts › a reference id does not match` | Kelta Next suite |
 | C9 | `A/api/tests/search.spec.ts › terms are ORed and ranked`; `› identifiers split on punctuation`; `› the last term is a prefix` | Kelta Next suite |
 | C10 | `A/api/tests/search.spec.ts › non-ASCII text is found in any case` | Kelta Next suite |
-| C11 | `core_search::it::rank_reads_only_admitted_rows` | kn-core integration |
-| C12 | `core_search::it::a_failure_retries_then_records_the_id_without_values`; `::a_retry_row_failing_in_sql_is_retried_with_backoff_and_capped`; `::an_unparsable_message_stores_nothing`; `::an_unknown_tenant_on_the_last_delivery_acks`; `::events_out_of_order_end_on_the_latest_row` | kn-core integration |
-| C13 | `core_search::it::a_failed_query_is_503`; `A/ui/tests/end-user/search.spec.ts › a failed search says so` | kn-core; Kelta Next suite |
-| C14 | `core_search::it::reindex_resumes_after_a_crash`; `::search_answers_during_reindex`; `::reindex_removes_rows_of_deleted_records`; `::an_enqueue_during_a_job_restarts_its_pass`; `::an_enqueue_then_a_crash_still_restarts_the_pass`; `::a_record_failing_in_sql_does_not_stop_a_job`; `::purge_collection_clears_its_job_rows`; `::one_active_job_for_every_collection` | kn-core integration |
-| C16 | `core_search::it::coverage_finds_a_missing_stale_and_orphan_row`; `::coverage_feeds_ids_to_search_retry`; `::exact_rows_are_not_stale_against_the_text_config`; `::a_value_with_no_tokens_is_not_missing`; `::one_pod_runs_a_coverage_check`; `::a_new_collection_gets_a_coverage_row`; `::coverage_publishes_only_a_finished_walk`; `::coverage_removes_orphans_past_the_last_record`; `::coverage_leaves_a_capped_row` | kn-core integration |
+| C11 | `kn_core::records_it::search::rank_reads_only_admitted_rows` | kn-core integration |
+| C12 | `kn_core::records_it::search::a_failure_retries_then_records_the_id_without_values`; `::a_retry_row_failing_in_sql_is_retried_with_backoff_and_capped`; `::an_unparsable_message_stores_nothing`; `::an_unknown_tenant_on_the_last_delivery_acks`; `::events_out_of_order_end_on_the_latest_row` | kn-core integration |
+| C13 | `kn_core::records_it::search::a_failed_query_is_503`; `A/ui/tests/end-user/search.spec.ts › a failed search says so` | kn-core; Kelta Next suite |
+| C14 | `kn_core::records_it::search::reindex_resumes_after_a_crash`; `::search_answers_during_reindex`; `::reindex_removes_rows_of_deleted_records`; `::an_enqueue_during_a_job_restarts_its_pass`; `::an_enqueue_then_a_crash_still_restarts_the_pass`; `::a_record_failing_in_sql_does_not_stop_a_job`; `::purge_collection_clears_its_job_rows`; `::one_active_job_for_every_collection` | kn-core integration |
+| C16 | `kn_core::records_it::search::coverage_finds_a_missing_stale_and_orphan_row`; `::coverage_feeds_ids_to_search_retry`; `::exact_rows_are_not_stale_against_the_text_config`; `::a_value_with_no_tokens_is_not_missing`; `::one_pod_runs_a_coverage_check`; `::a_new_collection_gets_a_coverage_row`; `::coverage_publishes_only_a_finished_walk`; `::coverage_removes_orphans_past_the_last_record`; `::coverage_leaves_a_capped_row` | kn-core integration |
 | C17 | `A/api/tests/search.spec.ts › a collection with no display field labels hits with the id` | Kelta Next suite |
 | C18 | `A/api/tests/search.spec.ts › an exact field matches however it was typed`; `core_search::tests::rich_text_indexes_text_nodes_only` | Kelta Next suite; kn-core unit |
-| C19 | `core_search::it::config_is_a_text_column` | kn-core integration |
-| C20 | `core_search::it::no_search_function_is_leakproof`; `::startup_reports_database_settings`; §9.6's latency bar | kn-core integration; operator |
-| C21 | `core_search::it::an_over_long_value_is_cut_and_counted` | kn-core integration |
-| C22 | `core_search::it::query_text_reaches_no_log_or_span`; `::startup_reports_database_settings` | kn-core integration |
+| C19 | `kn_core::records_it::search::config_is_a_text_column` | kn-core integration |
+| C20 | `kn_core::records_it::search::no_search_function_is_leakproof`; `::startup_reports_database_settings`; §9.6's latency bar | kn-core integration; operator |
+| C21 | `kn_core::records_it::search::an_over_long_value_is_cut_and_counted` | kn-core integration |
+| C22 | `kn_core::records_it::search::query_text_reaches_no_log_or_span`; `::startup_reports_database_settings` | kn-core integration |
 | §9.1 | `core_search::tests::a_custom_type_on_uuid_storage_is_not_indexable`; `::labelable_is_false_for_each_excluded_kind`; `::a_multi_valued_field_indexes_each_element` | kn-core unit |
 | §9.2 | `core_search::tests::tokens_are_normalized_and_keep_marks`; `::a_short_last_term_is_not_a_prefix`; `::punctuation_alone_gives_no_tokens` | kn-core unit |
-| §9.5 | `core_search::it::every_definition_change_keeps_or_purges` (one case per row of the table in §9.5) | kn-core integration |
+| §9.5 | `kn_core::records_it::search::every_definition_change_keeps_or_purges` (one case per row of the table in §9.5) | kn-core integration |
 | §9.6 | Latency and relevance check of §9.6, recorded in this spec before it says Built | operator, spike k's clone |
 
 ## 7. Contracts touched
@@ -536,6 +541,11 @@ spec records them:
 
 A miss is a spec change, not a local fix.
 
+**Measured at Built (2026-11-07): not yet.** The implementer session ran without the spike k
+clone, so the table above has no measured row. Accepted risk, for Craig's review: Built ships
+on the functional suites, and the latency bar is checked on the clone before any tenant's
+Phase 7 move relies on search. A miss still means per-tenant GIN storage, by a spec change.
+
 ### 9.7 Reindex and status
 
 `search_reindex` is a tenant table in `public`: `id`, `tenant_id`, `collection_id` (NULL: every
@@ -648,3 +658,43 @@ every page link does (`route-literal-dirs`). The results page is an end-user rou
 Slice 32 is not on the Phase 2 list of security slices, but its route reads through `read_scope`, so
 any PR touching `crates/core-authz/` is a security PR by rule 10. This spec asks for the reviewer
 bot, as a security slice's does.
+
+## 11. Built (implementer, 2026-11-07)
+
+Design calls the spec left open, made while building:
+
+- **Integration tests live in kn-core**, in `crates/kn-core/src/records_it/search.rs`. Only the core
+  service holds the migrations and the definition hooks together, so the test map names
+  `kn_core::records_it::search::…`.
+- **Labels come from `Engine::labels`**, which reads the display column under the caller's read
+  scope. Search does not read display values itself.
+- **Admission uses core-api's `read_decision_in`.** It is the list gate run inside the search's
+  own transaction, so the collection set and the candidate rows share one snapshot.
+- **The definition write takes the lock first.** It locks the collection row `FOR NO KEY UPDATE`
+  with kn-db's `TenantTx::lock_row_within` (kn-sdk-rust v0.22.1, `metadata.ddl.lock-timeout-ms`)
+  before any DDL or purge. Validation rules keep their `KEY SHARE`.
+- **A markup value is found by the field type's renderer.** A renderer of `rich_text` is indexed
+  as its text.
+- **The work tasks differ in how they fail.** The consumer `search indexer` is critical: readiness
+  falls with it. The `search reindex` task (retries, jobs, coverage) is restartable.
+- **Coverage runs one interval after a finished reindex pass.** It is not due at once.
+- **A walk removes orphans in one statement per range.** The last range is open, so rows past the
+  last record go too.
+- **kn-shell's search page (`shell.search-results`) uses the test id `search-hit-{id}`.**
+  kn-protocol's test-id pattern allows one trailing placeholder, and the record id is unique
+  (kn-shell #63, which also checks the pattern in `catalog.mjs`).
+- **The acceptance drafts changed in three places:**
+  - Server-only is a property of the field type, not a field attribute.
+  - Slice 21 refuses `searchable` on a protected field, and `secret` is fixed at creation. The
+    protection cases therefore expect that refusal, and protect the display field after indexing.
+  - The palette case waits for the shell before pressing the shortcut.
+- **`compose/infra.yaml` and homelab staging (RZWare/homelab-argo#541) set
+  `log_parameter_max_length=0`** (C22).
+
+Accepted risks:
+
+- §9.6's latency and ranking bars are not measured.
+- kn-protocol's `package.v1.schema.json` already differed from kn-core's generated copy because of
+  other open slices. kn-core #143 regenerates its own copy, but kn-protocol is not updated here.
+- A database that applied migrations past 0043 before 0039–0042 land would need those applied
+  out of order. kn-core's migrate decides whether that is allowed.

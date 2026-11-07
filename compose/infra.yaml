@@ -14,6 +14,9 @@ services:
   postgres:
     # The image CI's `postgres: true` runs (.github/workflows/rust-ci.yml, POSTGRES_IMAGE).
     image: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+    # A statement error log prints no bound value: search binds the query text (spec p2/32 C22;
+    # kn-core's `search database settings` startup task warns otherwise).
+    command: [postgres, -c, log_parameter_max_length=0, -c, log_parameter_max_length_on_error=0]
     environment:
       POSTGRES_PASSWORD: postgres
       APP_ROLE: kn_app
