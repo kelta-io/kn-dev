@@ -225,9 +225,9 @@ its fixed host ports use the dynamic/private range. Core #63 consumes exact sour
 
 ### Release and validation order
 
-**Phase 2 release hold (2026-11-02):** continue source changes, validation and green-CI merges.
-Do not create further tags or releases until Phase 2 is complete. Integrate unreleased changes
-by exact source commits/candidate builds; the order below is the final coordinated rollout.
+**Phase 2 release hold (2026-11-02, ended 2026-11-06 by Craig):** tags and releases are allowed
+again. Unreleased changes may still be integrated by exact source commits/candidate builds; the
+order below is the final coordinated rollout.
 
 1. Finish missing implementation, merging changed contracts in kn-protocol before their consumers.
 2. Build candidate SDKs/services from exact source commits. Integrate kn and embedded shell
