@@ -1,6 +1,6 @@
 # P2.18 — Rate limits (security)
 
-> **Status:** 🟡 Craig's merge of kelta-io/kn-dev#PRNUM is the approval: on `main` this revision is approved for implementation; on that PR's branch it is a proposal, and nothing may be built from it. The earlier merges (kelta-io/kn-dev#213, kelta-io/kn-dev#332) carried drafts and approved nothing. Either way nothing is built and no acceptance case has run live. §5 → What approval covers says what the merge does not claim.
+> **Status:** 🟡 Craig's merge of kelta-io/kn-dev#349 is the approval: on `main` this revision is approved for implementation; on that PR's branch it is a proposal, and nothing may be built from it. The earlier merges (kelta-io/kn-dev#213, kelta-io/kn-dev#332) carried drafts and approved nothing. Either way nothing is built and no acceptance case has run live. §5 → What approval covers says what the merge does not claim.
 > The extractor must not implement this slice in Rust.
 > **Repos:** kn-edge, kn-core (synchronous durable admission, vendored definitions, the seed change, the guest definitions and counter, the `core.api` row), kn-identity (owned definition), kn-sdk-rust
 > (shared mechanism if needed), kn-protocol, kn-dev · **Extractor:** authz_implementation,
