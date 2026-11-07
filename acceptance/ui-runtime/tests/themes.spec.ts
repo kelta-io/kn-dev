@@ -117,7 +117,7 @@ test.describe('P2.23 user settings', forSlice('p2/23'), () => {
     expect(attrs(made.body.data as Json)).not.toHaveProperty('userId');
     expectRefused(await api(request, 'GET', `/api/me/setting-values/${id}`), 404, 'NOT_FOUND');
     expectRefused(await api(request, 'GET', `/api/admin/setting-values/${id}`), 404, 'NOT_FOUND');
-    expect(rows((await api(request, 'GET', '/api/admin/setting-values?filter[key][eq]=ui.theme.mode')).body).map(row => row.id)).not.toContain(id);
+    expect(rows((await api(request, 'GET', '/api/admin/setting-values?filter[key]=ui.theme.mode')).body).map(row => row.id)).not.toContain(id);
     const items = await api(request, 'GET', '/api/admin/config/types/setting-values/items?page[size]=200');
     expect(JSON.stringify(items.body)).not.toContain(id);
   });

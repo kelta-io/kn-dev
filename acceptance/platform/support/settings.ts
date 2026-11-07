@@ -35,9 +35,9 @@ import { credentialText, credentialRequest } from '../../support/credential-resu
  *   KN_PHASE             optional. The highest phase the stack under test has built (default 1).
  *                        The governor-limits cases and the `ui.map.*` case need 2.
  *   KN_PROFILE_USER_VALUES
- *                        optional. "1" once profile and user values are built. They are not in
- *                        Phase 1 (spec Q29), so the cases and steps that write them skip
- *                        without it. Needs MEMBER_USER_ID and MEMBER_PROFILE_ID.
+ *                        optional. "1" on a platform with profile and user values (spec p2/23):
+ *                        the cases and steps that write them skip without it. Needs
+ *                        MEMBER_USER_ID and MEMBER_PROFILE_ID.
  *   MEMBER_USER_ID       the member's user id, with KN_PROFILE_USER_VALUES.
  *   MEMBER_PROFILE_ID    the member's profile id, with KN_PROFILE_USER_VALUES.
  *   SETTLE_MS            optional. How long a read after a write may wait for the value
@@ -70,7 +70,7 @@ export const WAITS = {
   platformAdmin:
     "needs PLATFORM_TOKEN: a platform admin. The grant is slice 06's (spec Q23); until it lands nobody holds it (spec Q16)",
   profileUser:
-    'waits for profile and user values (not in Phase 1, spec Q29); set KN_PROFILE_USER_VALUES=1 once they land',
+    'needs a platform with profile and user values (spec p2/23); set KN_PROFILE_USER_VALUES=1 on one',
   mutation: 'writes a platform or tier value, which every tenant sees; set ALLOW_MUTATION=1 on a throwaway stack',
 } as const;
 
@@ -180,6 +180,7 @@ export interface Resource {
   readonly id: string;
   readonly type: string;
   readonly attributes: Record<string, unknown>;
+  readonly relationships?: Record<string, { readonly data?: { readonly id?: string } | null }>;
 }
 
 export interface ApiError {
@@ -254,6 +255,7 @@ export function resourcesOf(result: ApiResult): Resource[] {
     id: String(item.id),
     type: String(item.type),
     attributes: isRecord(item.attributes) ? item.attributes : {},
+    relationships: isRecord(item.relationships) ? (item.relationships as Resource['relationships']) : undefined,
   }));
 }
 
@@ -386,8 +388,7 @@ export async function findValue(
   scope: Scope,
   scopeId?: string,
 ): Promise<string | null> {
-  const profile = scope === 'profile' ? `&filter%5BprofileId%5D=${encodeURIComponent(scopeId ?? '')}` : '';
-  const query = `?filter%5Bkey%5D=${encodeURIComponent(key)}&filter%5Bscope%5D=${encodeURIComponent(scope)}${profile}`;
+  const query = `?filter%5Bkey%5D=${encodeURIComponent(key)}&filter%5Bscope%5D=${encodeURIComponent(scope)}`;
   const result = await call(request, lookup, 'GET', `${VALUES_PATH}${query}`);
   if (result.status !== 200 || !Array.isArray(result.body.data)) {
     return null;
@@ -397,7 +398,8 @@ export async function findValue(
     (row) =>
       row.attributes.key === key &&
       row.attributes.scope === scope &&
-      (tier === undefined || String(row.attributes.tier ?? '').toUpperCase() === tier),
+      (tier === undefined || String(row.attributes.tier ?? '').toUpperCase() === tier) &&
+      (scope !== 'profile' || row.relationships?.profileId?.data?.id === scopeId),
   );
   return match?.id ?? null;
 }
