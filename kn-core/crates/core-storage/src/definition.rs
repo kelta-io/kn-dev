@@ -53,6 +53,8 @@ pub struct FieldAttributes {
     pub encrypted: bool,
     /// `classification` (spec p2/21).
     pub classification: Option<Classification>,
+    /// `searchable` (spec p2/32 §9.1).
+    pub searchable: bool,
     /// `relationshipName`.
     pub relationship_name: Option<String>,
     /// `inverseName` (spec p2/03): the to-many relationship the field gives its target.
@@ -352,7 +354,7 @@ macro_rules! field_select {
                   (SELECT jsonb_build_object('values', g.\"values\", 'restricted', coalesce(g.restricted,true)) \
                    FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
                 ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification, \
-                f.rollup::text, f.auto_number::text ",
+                f.rollup::text, f.auto_number::text, coalesce(f.searchable, false) ",
             $from
         )
     };
@@ -475,6 +477,7 @@ fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
                 .map_err(|error| {
                     DbError::Database(sqlx::Error::Decode(format!("field auto_number: {error}").into()))
                 })?,
+            searchable: row.try_get(25)?,
         },
     };
     Ok((row.try_get(1)?, field))

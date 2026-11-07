@@ -46,7 +46,8 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then slice
 /// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then slice
 /// p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`] over `segments` (with the issuer base `migrate`
-/// read, spec p1/10 Q7). Later slices append theirs here.
+/// read, spec p1/10 Q7), then spec p2/32's [`crate::collections::ENQUEUE_SEARCH_REINDEX`].
+/// Later slices append theirs here.
 pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
     vec![
         load_core_metadata_package(),
@@ -57,6 +58,7 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         crate::collections::reconcile_step(Arc::new(print_line)),
         crate::collections::reserved_names_step(Arc::new(print_line)),
         crate::tenancy::warn_edge_segments(segments),
+        crate::collections::enqueue_search_reindex_step(Arc::new(print_line)),
     ]
 }
 
@@ -129,6 +131,12 @@ pub async fn provision(
         }
         (Err(e), _) | (_, Err(e)) => Err(e),
     };
+    // Spec p2/32 §9.5: the search consumer's durable starts at "new", so it exists before
+    // `enqueue-search-reindex` runs and no record write falls between them.
+    let streams = match streams {
+        Ok(done) => search_durable(&connection).await.map(|()| done),
+        Err(error) => Err(error),
+    };
     let buckets = kn_nats::buckets::provision(&connection, &CORE_BUCKETS).await;
     if let Err(error) = connection.drain(NATS_DRAIN_TIMEOUT).await {
         tracing::warn!(%error, "NATS drain failed");
@@ -147,6 +155,40 @@ pub async fn provision(
     let mut done = streams;
     done.extend(buckets);
     Ok(done)
+}
+
+/// The handler of a durable `migrate` only creates: it never runs.
+struct Unused;
+
+impl kn_nats::work::WorkHandler for Unused {
+    fn handle<'a>(
+        &'a self,
+        _message: &'a kn_nats::work::WorkMessage,
+    ) -> futures::future::BoxFuture<'a, Result<(), kn_nats::work::WorkFailure>> {
+        Box::pin(async {
+            Err(kn_nats::work::WorkFailure::Transient(
+                "migrate does not consume".to_owned(),
+            ))
+        })
+    }
+
+    fn dead_letter<'a>(
+        &'a self,
+        _letter: &'a kn_nats::work::DeadLetter,
+    ) -> futures::future::BoxFuture<'a, Result<(), String>> {
+        Box::pin(async { Err("migrate does not consume".to_owned()) })
+    }
+}
+
+/// Creates the search consumer's durable on `KELTA_RECORDS`, or updates it in place.
+async fn search_durable(connection: &Nats) -> Result<(), NatsError> {
+    let work = kn_nats::work::Work::new(
+        connection,
+        core_search::consumer::SUBSCRIPTION,
+        Arc::new(Unused),
+        kn_nats::work::WorkSettings::default(),
+    );
+    work.durable().await.map(drop)
 }
 
 fn failure(error: &impl Display) -> Failures {
@@ -428,7 +470,8 @@ mod tests {
                 crate::edge::POLICIES_STEP,
                 core_storage::reconcile::STEP,
                 crate::collections::RESERVED_NAMES_STEP,
-                crate::tenancy::WARN_EDGE_SEGMENTS
+                crate::tenancy::WARN_EDGE_SEGMENTS,
+                crate::collections::ENQUEUE_SEARCH_REINDEX
             ]
         );
     }
@@ -462,7 +505,8 @@ mod tests {
                 crate::edge::POLICIES_STEP,
                 core_storage::reconcile::STEP,
                 crate::collections::RESERVED_NAMES_STEP,
-                crate::tenancy::WARN_EDGE_SEGMENTS
+                crate::tenancy::WARN_EDGE_SEGMENTS,
+                crate::collections::ENQUEUE_SEARCH_REINDEX
             ]
         );
         kn_nats::streams::check(&nats, &CORE_STREAMS, MIGRATE_COMMAND)

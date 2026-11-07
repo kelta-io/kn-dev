@@ -1,8 +1,9 @@
 # Record queries
 
 The record API's list grammar, how it becomes SQL, its limits and the delete cascade
-(spec p1/08 R8–R18, C9–C22); `include`, the read scope and `_aggregate` (spec p2/03). Code: `crates/core-query` (grammar, SQL, engine, cascade) and
-`crates/core-api` (the routes, the documents). Errors are in [`errors.md`](errors.md).
+(spec p1/08 R8–R18, C9–C22); `include`, the read scope and `_aggregate` (spec p2/03); search
+(spec p2/32, below). Code: `crates/core-query` (grammar, SQL, engine, cascade),
+`crates/core-api` (the routes, the documents) and `crates/core-search` (search). Errors are in [`errors.md`](errors.md).
 
 ## Routes
 
@@ -361,3 +362,39 @@ exact strings. Invalid JSON/nonstring items, other operators and explicit array 
 `400 INVALID_QUERY` with the request's `source.parameter`. SQL binds native arrays; memory
 evaluation uses the same order/null semantics. The PostgreSQL integration matrix checks both
 empty operands and null, as well as ordered equality and exact invalid-operand pointers.
+
+## Search (spec p2/32)
+
+| Method | Path | Does |
+|---|---|---|
+| `GET` | `/{slug}/api/_search?filter[text]=…&page[size]=n` | ranked hits across every readable user collection |
+| `GET` | `/{slug}/api/admin/search-indexes` | coverage, failed counts and active jobs per collection (`CUSTOMIZE_APPLICATION`) |
+| `POST` | `/{slug}/api/admin/search-reindexes` | enqueue a job for one collection, or all (`202`, `Content-Location`) |
+| `GET` | `/{slug}/api/admin/search-reindexes/{id}` | one job |
+
+`_search` takes `filter[text]` once and `page[size]`; any other parameter is `400
+INVALID_QUERY`, and the response is `Cache-Control: no-store`. A query longer than
+`search.query.max-length` is `400`; one with no token, or shorter than `search.query.min-length`,
+answers an empty page.
+
+**What is indexed** (`core_model::search::indexable`, the one decision the indexer, the purge
+and the query share): an active field of an active user collection, when it is the display field
+or has `searchable: true`, its type stores `STRING` or `TEXT` (not computed), and its catalog
+entry's `search` is `fulltext` or `exact`. A server-only, encrypted, `SENSITIVE` or `SECRET` field
+is never indexed, whatever the setting. Each value becomes one row: tokens cut at
+`search.index.max-field-bytes` (counted in `kn.search.truncated`), lowercased NFC; `fulltext`
+under the tenant's `search.text-config`, `exact` under `simple` plus the value's alphanumerics as
+one lexeme. A renderer `rich_text` value is indexed as its text.
+
+**Admission.** One read transaction: each collection is admitted through the same gate as a
+list (`read_decision_in`), a 403 or 404 drops it silently, and its branch searches only the
+fields the read scope admits, with the scope's row conditions inside the statement
+(`record_id IN (<the filtered list>)`). Rank sums `ts_rank` over admitted rows only, ties by
+collection then id. Labels come from the display field through `Engine::labels`, cut at
+`search.label.max-length`. A database error is `503`, never an empty page.
+
+**Query.** The text is tokenized like the index; terms are ORed, the last term is a prefix (from
+`search.query.min-prefix-length`), and the terms joined form one more term. The query text is
+bound, never logged and never a span field.
+
+Operations: [`runbooks/search.md`](runbooks/search.md).

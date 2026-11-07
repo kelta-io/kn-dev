@@ -94,6 +94,40 @@ pub fn reconcile_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
     })
 }
 
+/// The `migrate` step `enqueue-search-reindex` (spec p2/32 §9.7): one reindex job for each tenant
+/// that has user collections and has never been indexed, one `TenantTx` per tenant. It runs after
+/// `provision-streams` created the search consumer's durable, so no record write falls between
+/// the job and the consumer. A rerun adds nothing.
+pub const ENQUEUE_SEARCH_REINDEX: &str = "enqueue-search-reindex";
+
+/// The step [`ENQUEUE_SEARCH_REINDEX`]; each job goes to `out`.
+pub fn enqueue_search_reindex_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
+    Step::new(ENQUEUE_SEARCH_REINDEX, move |db| {
+        let out = out.clone();
+        Box::pin(async move {
+            let mut failures = Failures::new();
+            for scope in tenant_scopes(db).await? {
+                let added = async {
+                    let mut tx = db.begin_tenant(&scope).await?;
+                    let job = core_storage::search::enqueue_first(&mut tx).await?;
+                    tx.commit().await?;
+                    Ok::<_, kn_db::DbError>(job)
+                }
+                .await;
+                match added {
+                    Ok(Some(job)) => out(
+                        &serde_json::json!({ "step": ENQUEUE_SEARCH_REINDEX, "tenant": scope.id().to_string(), "job": job.to_string() })
+                            .to_string(),
+                    ),
+                    Ok(None) => {}
+                    Err(error) => failures.push(format!("{ENQUEUE_SEARCH_REINDEX}: tenant {}: {error}", scope.id())),
+                }
+            }
+            failures.into_result()
+        })
+    })
+}
+
 #[cfg(test)]
 mod it;
 

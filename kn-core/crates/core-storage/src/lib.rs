@@ -18,6 +18,7 @@ pub mod naming;
 pub mod plan;
 pub mod reconcile;
 pub mod registry;
+pub mod search;
 
 pub use definition::{UserCollection, UserField};
 pub use engine::StorageError;

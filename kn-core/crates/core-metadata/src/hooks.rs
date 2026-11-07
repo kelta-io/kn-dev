@@ -36,6 +36,8 @@ use core_model::{Collection, SystemCollectionRegistry};
 use core_outbox::Emitter;
 use futures::future::BoxFuture;
 use kn_outbox::PendingReceipt;
+use serde_json::Value;
+use uuid::Uuid;
 
 use crate::actor::{Actor, UserAuthorization};
 use crate::error::{FieldError, WriteError};
@@ -260,6 +262,30 @@ pub trait DeleteEffect: Send + Sync {
     ) -> BoxFuture<'a, Result<(), WriteError>>;
 }
 
+/// Before an update or a delete locks its own row: takes the locks that must come first (spec
+/// p2/32 §9.5: a `fields` row's `collection` row, so every definition write locks the collection
+/// before anything else of it).
+pub trait PreLockHook: Send + Sync {
+    /// Locks what must precede the row `id`'s own lock. Answers a check the pipeline runs on the
+    /// locked row, or `None`.
+    fn lock<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<PreLocked>, WriteError>>;
+}
+
+/// What a [`PreLockHook`] locked: the value `attribute` of the row must still be `value` once
+/// the row itself is locked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreLocked {
+    /// The attribute.
+    pub attribute: &'static str,
+    /// Its value when the hook read it.
+    pub value: Value,
+}
+
 /// The rows an [`OwnershipCheck`] may read: a loaded row of another collection by id.
 pub trait Rows {
     /// The row `id` of `collection`, if loaded.
@@ -275,6 +301,8 @@ pub trait OwnershipCheck: Send + Sync {
 /// The hooks of one collection, in registration order.
 #[derive(Clone, Default)]
 pub struct CollectionHooks {
+    /// Before an update or a delete locks its row.
+    pub pre_lock: Vec<(String, Arc<dyn PreLockHook>)>,
     /// Stage 1a.
     pub access: Vec<(String, Arc<dyn AccessHook>)>,
     /// Stage 6, create and update.
@@ -361,6 +389,7 @@ impl Hooks {
             let mut add = |kind: &str, names: Vec<&String>| {
                 lines.extend(names.into_iter().map(|n| format!("{collection} {kind} {n}")));
             };
+            add("pre-lock", hooks.pre_lock.iter().map(|(n, _)| n).collect());
             add("access", hooks.access.iter().map(|(n, _)| n).collect());
             add("normalize", hooks.normalizers.iter().map(|(n, _)| n).collect());
             add("defaults", hooks.defaults.iter().map(|(n, _)| n).collect());
@@ -383,6 +412,13 @@ pub struct HooksBuilder {
 impl HooksBuilder {
     fn entry(&mut self, collection: &str) -> &mut CollectionHooks {
         self.hooks.by_collection.entry(collection.to_owned()).or_default()
+    }
+
+    /// Binds a pre-lock hook named `name` to `collection`.
+    #[must_use]
+    pub fn pre_lock(mut self, collection: &str, name: &str, hook: Arc<dyn PreLockHook>) -> Self {
+        self.entry(collection).pre_lock.push((name.to_owned(), hook));
+        self
     }
 
     /// Binds an access hook named `name` to `collection`.

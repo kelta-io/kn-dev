@@ -21,6 +21,7 @@ pub mod platform;
 pub mod protocol;
 pub mod registry;
 pub mod schema;
+pub mod search;
 pub mod spec;
 pub mod ui_routes;
 

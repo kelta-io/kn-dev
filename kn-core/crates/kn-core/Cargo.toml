@@ -30,6 +30,7 @@ core-model.workspace = true
 core-outbox.workspace = true
 core-query.workspace = true
 core-realtime.workspace = true
+core-search.workspace = true
 core-identity-data.workspace = true
 core-settings.workspace = true
 core-protection.workspace = true

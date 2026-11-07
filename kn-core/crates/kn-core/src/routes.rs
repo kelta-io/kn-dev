@@ -11,6 +11,7 @@
 use axum::extract::FromRef;
 use core_api::RecordsState;
 use core_authz::{AuthzState, InternalState, RecordGate};
+use core_search::api::SearchState;
 use core_settings::api::ApiState;
 use core_settings::internal::{LayersState, QuotaUsageState};
 
@@ -33,6 +34,7 @@ pub struct CoreState {
     records: RecordsState<RecordGate>,
     realtime: CoreRealtime,
     admission: AdmissionState,
+    search: SearchState<RecordGate>,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -55,6 +57,7 @@ impl CoreState {
         records: RecordsState<RecordGate>,
         realtime: CoreRealtime,
         admission: AdmissionState,
+        search: SearchState<RecordGate>,
     ) -> Self {
         Self {
             layers,
@@ -67,7 +70,14 @@ impl CoreState {
             records,
             realtime,
             admission,
+            search,
         }
+    }
+}
+
+impl FromRef<CoreState> for SearchState<RecordGate> {
+    fn from_ref(state: &CoreState) -> Self {
+        state.search.clone()
     }
 }
 
@@ -143,12 +153,13 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_authz::personal::add(routes);
     let routes = core_settings::api::add(routes);
     let routes = CoreRealtime::add(routes);
+    let routes = core_search::api::add::<CoreState, RecordGate>(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 
 /// The core service's routes: the internal settings layers (spec p1/04), tenancy reads (spec
 /// p1/06) and edge feeds (spec p1/10), `/api/me/**`, the platform tenant API and the settings API
-/// (spec p1/04, p1/06), and record CRUD behind core-authz's gate (spec p1/08) and the realtime socket (spec p2/02), with core's `405`
+/// (spec p1/04, p1/06), and record CRUD behind core-authz's gate (spec p1/08), the realtime socket (spec p2/02) and search (spec p2/32), with core's `405`
 /// envelope (spec p1/08 R3).
 pub fn routes(state: CoreState, settings: kn_settings::Settings) -> Routes {
     table(Routes::new())

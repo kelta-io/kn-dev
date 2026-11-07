@@ -44,11 +44,13 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.root`, `core.app` | `/`, `/app` | redirect → `core.app.home` |
 | `core.app.home` | `/app/home` | `shell.app-home` |
 | `core.app.records`, `.record-new`, `.record`, `.record-edit` | `/app/o/:collection[/new \| /:id[/edit]]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` |
+| `core.app.search` | `/app/search` | `shell.search-results` (spec p2/32) |
 | `core.unauthorized` | `/unauthorized` | `shell.access-denied` |
 | `core.account.password` | `/account/password` | `shell.change-password` |
 | `core.setup` | `/setup` | `core.setup-hub` (`VIEW_SETUP`; the setup bundle's hub, spec p2/09a) |
 | `core.collections` (hub: `dataModel`), `.new`, `.detail`, `.edit` | `/collections[/new \| /:id[/edit]]` | `kn.record-list`, `core.collection-wizard`, `core.collection-detail`, `kn.record-form` (`CUSTOMIZE_APPLICATION`) |
 | `core.resources` (hub: `dataModel`), `.records`, `.record-new`, `.record`, `.record-edit` | `/resources[/:collection[/new \| /:id[/edit]]]` | `core.resource-browser`, then the record pages (`VIEW_SETUP`) |
+| `core.search-settings` (hub: `dataModel`) | `/setup/search` | `core.search-settings` (`CUSTOMIZE_APPLICATION`; spec p2/32) |
 | `core.users` (hub: `administration`), `.new`, `.detail` | `/users[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` (`MANAGE_USERS`, …) |
 | `core.profiles` (hub: `administration`), `.new`, `.detail` | `/profiles[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `core.profile-editor` (`MANAGE_USERS`, …; spec p2/04) |
 

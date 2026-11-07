@@ -874,6 +874,16 @@ impl EffectHook for FieldRules {
                     }
                 }
             }
+            // Spec p2/32 §9.5: what stopped being indexable goes now; what became indexable, or
+            // changed mode, is reindexed.
+            let enqueue = crate::search_index::current(tenant, collection_id)
+                .await?
+                .is_some_and(|collection| {
+                    let now = crate::search_index::mode_of(&collection, stored, &catalog);
+                    let before = previous.and_then(|p| crate::search_index::mode_of(&collection, p, &catalog));
+                    now.is_some() && now != before
+                });
+            crate::search_index::reconcile(tenant, collection_id, &catalog, enqueue).await?;
             Ok(Vec::new())
         }
         .boxed()
@@ -998,6 +1008,8 @@ impl DeleteEffect for FieldRules {
                 history::data::remove_keys(tenant, collection_id, &keys).await?;
             }
             definition::bump_version(tenant, collection_id).await?;
+            // Spec p2/32 §9.5: a deleted field's index rows go with it.
+            crate::search_index::reconcile(tenant, collection_id, &catalog, false).await?;
             Ok(())
         }
         .boxed()

@@ -20,7 +20,7 @@ use crate::pagination::Page;
 use crate::scope::ReadScope;
 
 /// The alias every statement gives the collection's table.
-const T: &str = "t";
+pub const T: &str = "t";
 
 /// A `jsonb_build_object` call takes at most 100 arguments: 50 key and column pairs.
 const PAIRS_PER_CALL: usize = 50;

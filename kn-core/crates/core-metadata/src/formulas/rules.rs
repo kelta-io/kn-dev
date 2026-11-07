@@ -96,6 +96,7 @@ fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Result<UserFiel
             classification: string("classification")
                 .as_deref()
                 .and_then(core_model::Classification::parse),
+            searchable: flag(record, "searchable"),
             relationship_name: string("relationshipName"),
             inverse_name: string("inverseName"),
         },

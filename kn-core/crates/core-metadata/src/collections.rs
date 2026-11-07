@@ -319,6 +319,11 @@ fn audit_row(collection_id: Uuid, order: usize, spec: &FieldSpec) -> Record {
     row
 }
 
+/// `active` of a `collections` record, `true` when absent.
+fn flag_or_true(record: &Record) -> bool {
+    record.get("active").and_then(Value::as_bool).unwrap_or(true)
+}
+
 impl EffectHook for CollectionRules {
     fn after_write<'a>(
         &'a self,
@@ -366,6 +371,12 @@ impl EffectHook for CollectionRules {
                     if !history::changed_fields(context.collection, previous, stored).is_empty() {
                         definition::bump_version(tenant_tx(tx)?, id).await?;
                     }
+                    // Spec p2/32 §9.5: a display field moved or a reactivation enqueues; a
+                    // deactivation purges the collection.
+                    let reactivated = previous.get("active") == Some(&Value::Bool(false)) && flag_or_true(stored);
+                    let display_moved = previous.get("displayFieldId") != stored.get("displayFieldId");
+                    let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
+                    crate::search_index::reconcile(tenant_tx(tx)?, id, &catalog, reactivated || display_moved).await?;
                     Ok(Vec::new())
                 }
             }
@@ -432,6 +443,8 @@ impl DeleteEffect for CollectionRules {
             engine::apply(tenant, self.config.lock_timeout.get(), &ops)
                 .await
                 .map_err(|e| storage_error(e, &name, None))?;
+            // Spec p2/32 §9.5: its index rows, failed records, coverage and jobs.
+            core_storage::search::purge_collection(tenant, id).await?;
             // Spec p2/30 R8: no foreign key does this, and the drop's lock waited for writers.
             history::data::remove_collection(tenant, id).await
         }

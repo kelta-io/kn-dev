@@ -229,6 +229,23 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         )),
         settings::work(&settings),
     ));
+    // Spec p2/32: the search index, its consumer and its background task.
+    let search_indexer =
+        core_search::indexer::Indexer::new(registry.catalog().clone(), core_search::metrics::Metrics::global());
+    let search_tenants: Arc<dyn core_storage::TenantSource> = Arc::new(collections::Scopes(tenants.clone()));
+    let search_consumer = Arc::new(kn_nats::work::Work::new(
+        &nats,
+        core_search::consumer::SUBSCRIPTION,
+        core_search::consumer::handler(core_search::consumer::SearchIndexer::new(
+            db.clone(),
+            search_tenants.clone(),
+            settings.clone(),
+            search_indexer.clone(),
+        )),
+        settings::work(&settings),
+    ));
+    let search_jobs =
+        core_search::jobs::Jobs::new(db.clone(), search_tenants, settings.clone(), search_indexer.clone());
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
         .with_authorization(authorization.clone())
@@ -308,13 +325,22 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             RecordGate::new(auth.clone(), db.clone())
                 .with_authorization(authorization.clone(), settings.clone())
                 .with_security_preparation(preparation.clone()),
-            engine,
+            engine.clone(),
             db.clone(),
             settings.clone(),
             dispatcher.clone(),
         ),
         realtime.clone(),
         admission::routes::AdmissionState::new(db.clone(), Arc::new(tenants.clone()), admission_token),
+        core_search::api::SearchState::new(
+            RecordGate::new(auth.clone(), db.clone())
+                .with_authorization(authorization.clone(), settings.clone())
+                .with_security_preparation(preparation.clone()),
+            engine.clone(),
+            db.clone(),
+            settings.clone(),
+            search_indexer,
+        ),
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -385,6 +411,18 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             let writer = audit_writer.clone();
             async move { writer.run(cancel).await.map_err(BoxError::from) }
         }))
+        .background_task(BackgroundTask::critical(core_search::consumer::LABEL, move |cancel| {
+            let consumer = search_consumer.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::restartable(core_search::jobs::LABEL, move |cancel| {
+            let jobs = search_jobs.clone();
+            async move {
+                jobs.run(cancel).await;
+                Ok(())
+            }
+        }))
+        .startup_task(startup::search_database_settings(db.clone()))
         .background_task(BackgroundTask::critical(audit::PENDING_PASS, {
             let db = db.clone();
             let probe_nats = nats.clone();

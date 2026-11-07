@@ -38,6 +38,7 @@ pub mod resource;
 pub mod rollups;
 pub mod rules;
 pub mod schema;
+pub(crate) mod search_index;
 pub mod store;
 pub mod theme;
 pub mod unique_constraints;

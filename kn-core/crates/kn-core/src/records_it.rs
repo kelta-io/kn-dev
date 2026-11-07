@@ -1807,3 +1807,5 @@ mod formulas;
 
 mod rollups;
 mod rules;
+
+mod search;

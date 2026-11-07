@@ -239,6 +239,21 @@ its `ConfigChanged` handler (spec p1/04 C22).
 The exact table list is pinned by `core_tables_are_exactly`; a new table updates the snapshot in
 the PR that adds it.
 
+### Search (migration 0043, spec p2/32)
+
+| Table | Holds |
+|---|---|
+| `kn_data.search_document` | one row per indexable, non-blank field value: `record_id`, `field_id`, `config` (text: the text configuration it was built with), `tsv`, `updated_at` (the record's) |
+| `search_reindex` | reindex jobs: state, lease, keyset cursor, `generation` / `pass_generation`, attempts; one active job per collection and one for all (`NULLS NOT DISTINCT`) |
+| `search_retry` | records whose indexing failed: ids, `error_class`, attempts and backoff, never a value |
+| `search_coverage` | one row per user collection: the last walk's published counts, beside the running walk's lease, cursor and `walk_*` counts |
+
+All four have the forced `tenant_isolation` policy. `search_document` has no GIN index: with
+`ts_match_vq` not `LEAKPROOF` no plan could use it under RLS, so a search reads the candidate
+rows of the admitted fields. Definition writes take the collection row `FOR NO KEY UPDATE`
+(kn-db `lock_row_within`, `metadata.ddl.lock-timeout-ms`) before DDL and purge; the indexer
+holds it `FOR SHARE`, so a purge and an indexer never interleave.
+
 ### Security audit (migration 0021, spec p2/11)
 
 | Table | Holds |

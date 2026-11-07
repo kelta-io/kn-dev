@@ -595,6 +595,24 @@ impl Pipeline {
         self.user_authorization.as_deref()
     }
 
+    /// The pre-lock hooks of `collection` for the row `id` (spec p2/32 §9.5), before the row's
+    /// own lock.
+    async fn pre_lock(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+    ) -> Result<Vec<crate::hooks::PreLocked>, WriteError> {
+        let mut checks = Vec::new();
+        for (_, hook) in &self.hooks.of(collection.name()).pre_lock {
+            if let Some(check) = hook.lock(self.context(collection, request), tx, id).await? {
+                checks.push(check);
+            }
+        }
+        Ok(checks)
+    }
+
     fn context<'a>(&'a self, collection: &'a Collection, request: &Request<'a>) -> HookContext<'a> {
         HookContext {
             collection,
@@ -1163,9 +1181,11 @@ impl Pipeline {
         }
         self.check_security_footprint(collection, Some(id))?;
         self.fence(tx, collection).await?;
+        let pre_locked = self.pre_lock(tx, request, collection, id).await?;
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
+        check_pre_locked(&before, &pre_locked)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
         precondition(&before)?;
         self.admit(request, collection, Some(Write::Update))?;
@@ -1291,9 +1311,11 @@ impl Pipeline {
         }
         self.check_security_footprint(collection, Some(id))?;
         self.fence(tx, collection).await?;
+        let pre_locked = self.pre_lock(tx, request, collection, id).await?;
         let before = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
+        check_pre_locked(&before, &pre_locked)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
         precondition(&before)?;
         self.admit(request, collection, None)?;
@@ -1357,9 +1379,11 @@ impl Pipeline {
         access: &dyn RecordAccess,
     ) -> Result<Written, WriteError> {
         let target = history::get(tx, collection, id, version, access).await?;
+        let pre_locked = self.pre_lock(tx, request, collection, id).await?;
         let current = store::find(tx, collection, id, true)
             .await?
             .ok_or(WriteError::NotFound)?;
+        check_pre_locked(&current, &pre_locked)?;
         let body = history::revert_body(collection, &target.snapshot);
         let differs = body.iter().any(|(k, v)| current.get(k) != Some(v));
         if !differs {
@@ -1601,6 +1625,22 @@ enum Change<'a> {
     Deleted {
         before: &'a Record,
     },
+}
+
+/// The pre-lock checks hold on the locked row: what a hook locked first is still what the row
+/// names. A row that moved meanwhile answers a retryable `503`.
+fn check_pre_locked(row: &Record, checks: &[crate::hooks::PreLocked]) -> Result<(), WriteError> {
+    if checks
+        .iter()
+        .all(|check| row.get(check.attribute) == Some(&check.value))
+    {
+        return Ok(());
+    }
+    Err(WriteError::Unavailable {
+        code: "DATABASE_BUSY",
+        detail: "The record moved while it was locked; retry the change".into(),
+        retry_after_secs: 1,
+    })
 }
 
 #[cfg(test)]

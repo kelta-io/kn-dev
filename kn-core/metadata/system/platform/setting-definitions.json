@@ -2544,6 +2544,347 @@
       ],
       "exposure": "client",
       "guard": true
+    },
+    {
+      "key": "search.text-config",
+      "label": "Search text configuration",
+      "description": "The PostgreSQL text-search configuration that stems fulltext fields for search; a change reindexes within one coverage interval.",
+      "category": "search",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "simple",
+          "arabic",
+          "armenian",
+          "basque",
+          "catalan",
+          "danish",
+          "dutch",
+          "english",
+          "finnish",
+          "french",
+          "german",
+          "greek",
+          "hindi",
+          "hungarian",
+          "indonesian",
+          "irish",
+          "italian",
+          "lithuanian",
+          "nepali",
+          "norwegian",
+          "portuguese",
+          "romanian",
+          "russian",
+          "serbian",
+          "spanish",
+          "swedish",
+          "tamil",
+          "turkish",
+          "yiddish"
+        ]
+      },
+      "default": "english",
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "search.query.min-length",
+      "label": "Search minimum query length",
+      "description": "Trimmed query text shorter than this answers no hits with no search.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 64
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "search.query.min-prefix-length",
+      "label": "Search minimum prefix length",
+      "description": "The last query term matches as a prefix only when it has at least this many characters.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 64
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.page.default-size",
+      "label": "Search default page size",
+      "description": "Hits per search when the request names no page size; clamped to search.page.max-size.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "search.page.max-size",
+      "label": "Search maximum page size",
+      "description": "The largest page a search answers.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.label.max-length",
+      "label": "Search label length",
+      "description": "The longest label of a search hit, in characters.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "search.page.overfetch",
+      "label": "Search overfetch",
+      "description": "Candidates read per page slot, so hits dropped by the final read still fill the page.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.query.max-length",
+      "label": "Search maximum query length",
+      "description": "Query text longer than this answers 400 INVALID_QUERY.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 8,
+        "maximum": 4096
+      },
+      "default": 256,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.query.max-terms",
+      "label": "Search maximum terms",
+      "description": "Terms kept from one query.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 16,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.index.max-field-bytes",
+      "label": "Search field size",
+      "description": "A field value longer than this is cut, on a character boundary, before it is indexed.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1000000
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.reindex.batch-size",
+      "label": "Search reindex batch size",
+      "description": "Records a reindex or coverage pass handles per transaction, and retries claimed per poll.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.reindex.poll-seconds",
+      "label": "Search reindex poll interval",
+      "description": "How often the search task looks for reindex jobs, due retries and due coverage checks.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 15,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.reindex.max-attempts",
+      "label": "Search reindex attempts",
+      "description": "Failed batches after which a reindex job is FAILED.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.reindex.lease-seconds",
+      "label": "Search reindex lease",
+      "description": "How long a pod holds a reindex job or a coverage check; each batch renews it, so it must exceed one batch.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 86400
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.retry.base-delay-seconds",
+      "label": "Search retry delay",
+      "description": "The first delay of a failed record's retry, doubled per attempt.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 86400
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.retry.max-attempts",
+      "label": "Search retry attempts",
+      "description": "Attempts after which a failed record is capped and only a reindex clears it.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.retry.max-delay-seconds",
+      "label": "Search retry maximum delay",
+      "description": "The longest delay between retries of a failed record.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 604800
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.coverage.interval-seconds",
+      "label": "Search coverage interval",
+      "description": "How often each collection's index is compared with its records.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 604800
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.coverage.grace-seconds",
+      "label": "Search coverage grace",
+      "description": "Records written more recently than this are not counted by the coverage check.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 86400
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

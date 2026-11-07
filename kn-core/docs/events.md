@@ -87,8 +87,12 @@ Consumers re-read.
   after commit; the broadcast copy has the same `eventId` and is skipped.
 - **Broadcast** (every process): `kn_nats::Broadcast`, an ordered consumer starting at "new",
   recreated after a reconnect, two missed heartbeats or a sequence skip.
-- **Work** (one process per group, redelivery, dead letters): specified in spec p1/05, built with
-  its first user.
+- **Work** (one process per group, redelivery, dead letters): `kn_nats::work` (spec p1/05). Its
+  first user is search (spec p2/32): the durable `kn-core-search-indexer` on `KELTA_RECORDS`
+  (`kelta.record.changed.>`, start "new"), created by `migrate`'s `provision`; `serve` runs it as
+  the critical task `search indexer`. A message only names a record, so slim events, replays
+  and reordering end on the latest row. Exhausted deliveries become `search_retry` rows of ids
+  and an error class; a message with no usable tenant is counted and acked.
 
 ## Audit (spec p2/11)
 

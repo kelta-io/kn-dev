@@ -797,6 +797,50 @@ impl Engine {
         Ok(count > 0)
     }
 
+    /// The records of `ids` that exist and `scope` admits, each with the JSON text of `column`
+    /// when one is given: search's labels and second check of every hit (spec p2/32 §9.4 step
+    /// 6), the list path's statement with the ids as one more condition. Only `id` and `column`
+    /// are read.
+    pub async fn labels(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        scope: &ReadScope,
+        ids: &[Uuid],
+        column: Option<&str>,
+    ) -> Result<Vec<(Uuid, Option<String>)>, EngineError> {
+        use sea_query::{Alias, Expr, ExprTrait as _, Func};
+        use sqlx::Row as _;
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
+        let mut select = sql::filtered_by(&source, scope.conditions());
+        let t = |name: &str| Expr::col((Alias::new(sql::T), Alias::new(name)));
+        select.expr(t("id"));
+        if let Some(column) = column {
+            select.expr(Func::cast_as(
+                Func::cust(Alias::new("to_jsonb")).arg(t(column)),
+                Alias::new("text"),
+            ));
+        }
+        select.and_where(t("id").is_in(ids.iter().copied()));
+        let (text, values) = sql::build(&select);
+        let rows = QueryBuilder::<Postgres>::with_arguments(text, values)
+            .build()
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|e| read_error(collection, DbError::from(e)))?;
+        rows.iter()
+            .map(|row| {
+                let id: Uuid = row.try_get(0)?;
+                let label = if column.is_some() { row.try_get(1)? } else { None };
+                Ok((id, label))
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(|e| read_error(collection, DbError::from(e)))
+    }
+
     /// `POST` (R19).
     pub async fn create(
         &self,

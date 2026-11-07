@@ -63,6 +63,9 @@ rate_tenant_head
 rate_tenant_realm
 rate_tenant_receipt
 record_version
+search_coverage
+search_reindex
+search_retry
 setting_definition
 setting_platform_value
 setting_value

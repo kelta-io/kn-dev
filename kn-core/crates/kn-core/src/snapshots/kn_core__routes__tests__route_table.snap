@@ -109,6 +109,10 @@ GET /{slug}/api/admin/tenants/{id}/setting-values/{value}
 PATCH /{slug}/api/admin/tenants/{id}/setting-values/{value}
 DELETE /{slug}/api/admin/tenants/{id}/setting-values/{value}
 GET /{slug}/ws/realtime
+GET /{slug}/api/_search
+GET /{slug}/api/admin/search-indexes
+POST /{slug}/api/admin/search-reindexes
+GET /{slug}/api/admin/search-reindexes/{id}
 POST /{slug}/api/formula-checks
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}

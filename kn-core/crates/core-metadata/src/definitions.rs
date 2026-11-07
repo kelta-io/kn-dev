@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::actor::Actor;
 use crate::error::{FieldError, VALIDATION_FAILED, WriteError};
-use crate::hooks::{Access, AccessHook, HookContext, HooksBuilder, StoredRead};
+use crate::hooks::{Access, AccessHook, HookContext, HooksBuilder, PreLockHook, PreLocked, StoredRead};
 use crate::store::{self, Record, Tx};
 
 /// The hook name in the binding snapshot.
@@ -64,10 +64,11 @@ pub const DDL_LOCK_FIRST: &str = "ddl-lock-first";
 /// `DROP TABLE` waits for that.
 ///
 /// The lock order of a tenant's definition writes is: the `collections` row, then the DDL lock,
-/// then the rows written. An update and a delete lock their own row before stage 1a, so a field
-/// create locks its parent `FOR KEY SHARE` first: a collection delete, which holds the parent
-/// `FOR UPDATE`, finishes before it. A write without DDL waits for the tenant's running DDL too,
-/// bounded by `metadata.ddl.lock-timeout-ms`.
+/// then the rows written (spec p2/32 §9.5). A field create locks its parent `FOR NO KEY UPDATE`
+/// here; a field update or delete locks it in [`CollectionFirst`], before its own row; a
+/// collection write locks its own row first. A validation rule create locks its parent `FOR KEY
+/// SHARE`. A write without DDL waits for the tenant's running DDL too, bounded by
+/// `metadata.ddl.lock-timeout-ms`.
 #[derive(Debug)]
 pub struct DdlLockFirst {
     config: Arc<Config>,
@@ -87,7 +88,14 @@ impl AccessHook for DdlLockFirst {
                 return Ok(());
             }
             if matches!(access, Access::Create)
-                && matches!(context.collection.name(), FIELDS | core_model::VALIDATION_RULES)
+                && context.collection.name() == FIELDS
+                && let Some(parent) = body.and_then(|b| uuid(b, "collectionId"))
+                && let Tx::Tenant(tenant) = tx
+            {
+                // Spec p2/32 §9.5: the collection row first, `NO KEY`, bounded.
+                lock_collection(tenant, self.config.lock_timeout.get(), parent).await?;
+            } else if matches!(access, Access::Create)
+                && context.collection.name() == core_model::VALIDATION_RULES
                 && let Some(parent) = body.and_then(|b| uuid(b, "collectionId"))
             {
                 let collections = context
@@ -111,14 +119,77 @@ impl AccessHook for DdlLockFirst {
     }
 }
 
+/// Locks the `collection` row of a definition write `FOR NO KEY UPDATE` (spec p2/32 §9.5), with
+/// its wait bounded by `metadata.ddl.lock-timeout-ms`: it conflicts with a search indexer's
+/// `FOR SHARE`, so no indexer writes under a definition change, and a foreign key check on
+/// `collection` does not wait for it. Past the timeout the write answers `503 DATABASE_BUSY`.
+pub(crate) async fn lock_collection(tx: &mut TenantTx<'_>, timeout: Duration, id: Uuid) -> Result<bool, WriteError> {
+    const LOCK: &str = "SELECT 1 FROM collection WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE";
+    Ok(tx.lock_row_within(timeout, LOCK, id).await?)
+}
+
+/// Stage 0 of a `fields` update or delete (spec p2/32 §9.5): reads the field's `collectionId`
+/// without a lock, locks that collection, and has the pipeline check the field still names it
+/// once the field row is locked. Every definition write then locks the collection first, so a
+/// field write cannot cycle with a collection delete or an indexer.
+#[derive(Debug)]
+pub struct CollectionFirst {
+    config: Arc<Config>,
+}
+
+/// Name of [`CollectionFirst`].
+pub const COLLECTION_FIRST: &str = "collection-first";
+
+const FIELD_COLLECTION: &str = "SELECT collection_id FROM field WHERE tenant_id = $1 AND id = $2";
+
+impl PreLockHook for CollectionFirst {
+    fn lock<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<PreLocked>, WriteError>> {
+        Box::pin(async move {
+            let Tx::Tenant(tenant) = tx else {
+                return Ok(None);
+            };
+            let predicate = tenant.tenant_predicate(kn_db::TableTenancy::Tenant).value();
+            let parent: Option<Uuid> = sqlx::query_scalar(FIELD_COLLECTION)
+                .bind(predicate)
+                .bind(id)
+                .fetch_optional(tenant.conn())
+                .await
+                .map_err(|e| WriteError::Db(e.into()))?;
+            let Some(parent) = parent else {
+                return Ok(None);
+            };
+            lock_collection(tenant, self.config.lock_timeout.get(), parent).await?;
+            Ok(Some(PreLocked {
+                attribute: "collectionId",
+                value: Value::String(parent.to_string()),
+            }))
+        })
+    }
+}
+
 /// Binds the collection and field hooks (after spec p1/03's system-definition guard, so a
 /// system row is refused before these run).
 pub fn bind(builder: HooksBuilder, config: Config) -> HooksBuilder {
     let config = Arc::new(config);
     let first = Arc::new(DdlLockFirst { config: config.clone() });
+    let collection_first = Arc::new(CollectionFirst { config: config.clone() });
+    let field_type_search = Arc::new(crate::search_index::FieldTypeSearch {
+        lock_timeout: config.lock_timeout.clone(),
+    });
     let collections = Arc::new(crate::collections::CollectionRules::new(config.clone()));
     let fields = Arc::new(crate::fields::FieldRules::new(config));
     crate::field_types::FieldTypeRules::bind(crate::owner_rules::bind(crate::picklists::bind(builder)))
+        .pre_lock(FIELDS, COLLECTION_FIRST, collection_first)
+        .effect(
+            core_model::kernel::FIELD_TYPES,
+            crate::search_index::FIELD_TYPE_SEARCH,
+            field_type_search,
+        )
         .access(COLLECTIONS, DDL_LOCK_FIRST, first.clone())
         .access(FIELDS, DDL_LOCK_FIRST, first.clone())
         .access("global-picklists", DDL_LOCK_FIRST, first.clone())

@@ -776,6 +776,36 @@ pub async fn read_decisions<G: Gate>(
     })
 }
 
+/// The list path's read decision for `name` (steps 5 and 7) for `caller`, in the caller's own
+/// transaction `tx`, the definition read from the database: search's admission of each
+/// collection (spec p2/32 §9.4 step 3), in the request's one snapshot.
+pub async fn read_decision_in<G: Gate>(
+    gate: &G,
+    engine: &Engine,
+    tx: &mut TenantTx<'_>,
+    caller: &G::Caller,
+    name: &str,
+) -> Result<ReadDecision, ApiError> {
+    match admit_collection(
+        gate,
+        engine,
+        tx,
+        caller,
+        name,
+        Fresh::Database { lock: false },
+        Operation::Read,
+    )
+    .await
+    {
+        Ok((resolved, scope)) => Ok(ReadDecision {
+            collection: resolved.collection,
+            scope,
+        }),
+        Err(Failure::Api(error)) => Err(error),
+        Err(Failure::Stale) => Err(ApiError::busy(&format!("the definition of {name} changed"))),
+    }
+}
+
 /// One attempt, steps 4 to 11.
 async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, Failure> {
     let Call {

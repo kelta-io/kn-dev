@@ -117,6 +117,25 @@ pub(crate) fn stream_check(nats: Nats, migrate_command: &'static str) -> Startup
     })
 }
 
+/// Spec p2/32 §9.6: reports the database settings search needs (C20, C22) as warnings. It never
+/// fails: readiness does not wait on an operator setting.
+pub(crate) fn search_database_settings(db: Db) -> StartupTask {
+    StartupTask::new(core_search::database::CHECK, move || {
+        let db = db.clone();
+        async move {
+            match core_search::database::problems(&db).await {
+                Ok(problems) => {
+                    for problem in problems {
+                        tracing::warn!("{problem}");
+                    }
+                }
+                Err(error) => tracing::warn!(%error, "search database settings could not be read"),
+            }
+            Ok(())
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
