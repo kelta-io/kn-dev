@@ -2599,12 +2599,12 @@
     - "e2e:admin/monitoring/audit-trail.spec.ts › *"
     - "harness:SetupAuditActionScenarioTest#*"
     - "kn-acc:ui/tests/admin/monitoring/audit-trail.spec.ts"
-    - "kn-dev:acceptance/metadata-contract/tests/editor-projection.spec.ts"
     - "kn-dev:acceptance/ui/tests/admin/generated-admin-workflows.spec.ts"
     - "kn-dev:acceptance/ui/tests/admin/generated-config-editors.spec.ts"
+    - "kn-dev:acceptance/metadata-contract/tests/config-history.spec.ts"
   notes: |
-    planned: slice p2/19
-    Spec approved2026-11-04 (VIEW_SETUP + current READ history), independent SPEC review closed263bef. Not Built; production/deployed proof pending.
+    built: slice p2/19 (2026-11-07)
+    The setup audit trail is GET /api/admin/config/audit, a keyset read of record_version (kn-core core_authz::config_audit); config history needs VIEW_SETUP + READ (option A). Deployed proof on both topologies and the Phase 2 gate pending (spec p2/19 §10).
     Phase 2 plan (specs/p2/README.md → Cut or merged): the setup audit trail is the metadata history (contract item 5) listed across collections (slice p2/19).
 
 - id: core.audit.security-audit-log

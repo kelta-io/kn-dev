@@ -322,12 +322,12 @@ CURRENCY data and typed-null DIVISION_BY_ZERO resource metadata. Preparation typ
 discovery are not deployed evidence. Both topologies and the full Phase2 gate remain pending.
 
 
-Draft19 has9 browser contracts; [spec/annex](../../specs/p2/19-generated-admin-editors.md)
-record spec approval (history A) on2026-11-04 and exact263bef independent SPEC closure;
-status remains Not Built. Controlled quota responses prove component rendering only, not
-backend enforcement. All cases stay outside the implemented milestone; original3 IDs retained.
-Lifecycle Cancel needs disposable EDITOR_LIFECYCLE_TENANT_ID and sends no mutation. Protocol/
-current projector and runtime/OS/bundle/a11y proofs remain prerequisites.
+P2/19 has 9 browser cases on the seeded setup views (spec p2/41): every config type's
+`/config/<type>` editor, a failed list is an error, a create through the generic form; a stale
+save refused with the draft kept, the audit trail's `filter[before]` pages and Refresh; history
+compare and revert; settings source apart from the override; quota states (controlled read
+responses: rendering only, not backend enforcement); the data dictionary's graph; a confirmed
+tenant status move (the case creates a disposable tenant and decommissions it).
 
 ## P2/30 record history cases
 
