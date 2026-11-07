@@ -30,6 +30,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-routes`](#ui-routes) | `ui_route` | core package | `config` |
 | [`ui-views`](#ui-views) | `ui_view` | core package | `config` |
 | [`ui-menus`](#ui-menus) | `ui_menu` | core package | `config` |
+| [`list-views`](#list-views) | `list_view` | core package | `config` |
 | [`ui-themes`](#ui-themes) | `ui_theme` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
@@ -540,6 +541,33 @@ Immutable: `name`.
 | `enabled` | `BOOLEAN` | `enabled` | required, default `true` | False hides the menu. |
 | `sortOrder` | `INTEGER` | `sort_order` | required, default `0` | The app switcher's order, then name. |
 | `ownerId` | `LOOKUP` → `users` | `owner_id` |  | The user of a personal menu; null on a shared menu. The server sets it. |
+
+## `list-views`
+
+A saved query of one collection (spec p2/28): columns, filters, sort, page size, grouping and a mode. A row without an owner is a shared view, authored with MANAGE_LISTVIEWS; a row with one is that user's saved view, reached only through /api/me/list-views. A shared view is read by everyone who may read its collection.
+
+List views · table `list_view` · core package · kind `config` · tenancy `tenant` · natural key `collectionId`, `name`
+
+Immutable: `collectionId`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `collectionId` | `MASTER_DETAIL` → `collections` | `collection_id` | required | The collection the view lists. Immutable; deleting the collection deletes its views. |
+| `name` | `STRING` | `name` | required, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | Unique in the collection, per owner; what a page's `view` prop names. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The view selector's label. |
+| `isDefault` | `BOOLEAN` | `is_default` | required, default `false` | The view a clean URL opens: at most one per collection and owner. A personal default wins over the shared one. |
+| `columns` | `JSON` | `columns` | required | 1 to 50 unique field names, in order (kn-protocol list-view-columns.v1). |
+| `filters` | `JSON` | `filters` | required, default `[]` | Conditions of the list grammar, all ANDed, at most 20 (kn-protocol list-view-filters.v1). A value is config text: never a place for a secret. |
+| `sort` | `JSON` | `sort` | required, default `[]` | Sort levels, first level first, at most 5 (kn-protocol list-view-sort.v1). |
+| `pageSize` | `INTEGER` | `page_size` |  | Rows per page: 1 to the largest ui.list.page-sizes value. Null uses query.page-size.default. |
+| `groupBy` | `STRING` | `group_by` | ≤ 100 chars | One sortable field the rows group by. |
+| `mode` | `STRING` | `mode` | required, default `"table"`, one of table, kanban, calendar, gallery | The renderer a user starts in. A user's switch is their own ui.list.mode-choices value. |
+| `modeConfig` | `JSON` | `mode_config` |  | Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read. |
+| `ownerId` | `LOOKUP` → `users` | `owner_id` |  | The user of a personal view; null on a shared view. The server sets it. |
 
 ## `ui-themes`
 

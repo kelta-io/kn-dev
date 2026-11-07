@@ -48,6 +48,7 @@ fn phase1_types_snapshot() {
             "field-types",
             "fields",
             "global-picklists",
+            "list-views",
             "permissions",
             "profile-field-permissions",
             "profile-object-permissions",

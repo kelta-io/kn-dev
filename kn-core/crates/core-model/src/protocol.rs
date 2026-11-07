@@ -22,7 +22,7 @@ pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 13] = [
+const FILES: [(&str, &str); 17] = [
     (
         "metadata/formula.v1.schema.json",
         include_str!("../../../schemas/metadata/formula.v1.schema.json"),
@@ -58,6 +58,22 @@ const FILES: [(&str, &str); 13] = [
     (
         "ui/ui-theme-logo.v1.schema.json",
         include_str!("../../../schemas/ui/ui-theme-logo.v1.schema.json"),
+    ),
+    (
+        "ui/list-view-columns.v1.schema.json",
+        include_str!("../../../schemas/ui/list-view-columns.v1.schema.json"),
+    ),
+    (
+        "ui/list-view-filters.v1.schema.json",
+        include_str!("../../../schemas/ui/list-view-filters.v1.schema.json"),
+    ),
+    (
+        "ui/list-view-sort.v1.schema.json",
+        include_str!("../../../schemas/ui/list-view-sort.v1.schema.json"),
+    ),
+    (
+        "ui/list-view-modes.v1.schema.json",
+        include_str!("../../../schemas/ui/list-view-modes.v1.schema.json"),
     ),
     (
         "ui/ui-slot-target.v1.schema.json",

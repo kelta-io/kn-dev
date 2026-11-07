@@ -182,6 +182,21 @@ reference a config item: `ui.theme.active`'s definition schema carries an `x-kn-
 definition (`x-kn-schema-from`), so the walker finds the reference in a tenant or profile value.
 G1 refuses a value that names no theme, and G2 keeps the theme a value names.
 
+## List views (p2/28)
+
+`list-views` is a config type of `MASTER_DETAIL` rows under a user collection, keyed
+`<collection>:<name>`, with personal rows (`ownerId`, spec p2/22). Every field name it holds
+(`columns`, `filters[].field`, `sort[].field`, `groupBy`, the `modeConfig` fields) is an `x-kn-ref`
+to `fields` `within: {attribute: "collectionId"}`, so G1 refuses an unknown name and a shared view
+keeps its fields (G2, `409 IN_USE`); a personal view is no graph node and restricts nothing (P5).
+The hook `list-view-rules` (`core_authz::list_views`) checks the rest against the collection's
+served definition: each filter through `core_query::grammar::filters`, the sort and group fields
+sortable, the mode fields' types (`laneField` `PICKLIST`, `dateField` `DATE`/`DATETIME`,
+`imageField` `URL`), `pageSize` up to the largest `ui.list.page-sizes`, one default per collection
+and owner (`409 DEFAULT_VIEW_EXISTS`, `meta.existing`), and `ui.list-views.max-personal-per-collection`
+(`400` at `/data/attributes/_record`). `readThrough: "collectionId"` narrows every read to views of
+collections the caller may read (C13).
+
 ## Picklists (p2/15)
 
 `fields.picklist` contains ordered local values or a tenant natural-key `global` source.

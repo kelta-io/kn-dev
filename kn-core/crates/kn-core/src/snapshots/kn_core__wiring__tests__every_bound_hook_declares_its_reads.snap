@@ -75,6 +75,13 @@ collections on Delete: fields.name
 collections on Delete: fields.picklist
 collections on Delete: fields.referenceCollectionId
 collections on Delete: fields.rollup
+collections on Delete: list-views.collectionId
+collections on Delete: list-views.columns
+collections on Delete: list-views.filters
+collections on Delete: list-views.groupBy
+collections on Delete: list-views.modeConfig
+collections on Delete: list-views.name
+collections on Delete: list-views.sort
 collections on Delete: profile-field-permissions.fieldId
 collections on Delete: profile-object-permissions.collectionId
 collections on Delete: ui-slot-assignments.collection
@@ -87,6 +94,13 @@ fields on write collectionId: collections.uniqueConstraints
 fields on write collectionId: fields.collectionId
 fields on write collectionId: fields.name
 fields on write collectionId: fields.picklist
+fields on write collectionId: list-views.collectionId
+fields on write collectionId: list-views.columns
+fields on write collectionId: list-views.filters
+fields on write collectionId: list-views.groupBy
+fields on write collectionId: list-views.modeConfig
+fields on write collectionId: list-views.name
+fields on write collectionId: list-views.sort
 fields on write fieldType: field-types.active
 fields on write fieldType: field-types.computed
 fields on write fieldType: field-types.key
@@ -112,6 +126,13 @@ fields on write name: fields.inverseName
 fields on write name: fields.name
 fields on write name: fields.picklist
 fields on write name: fields.referenceCollectionId
+fields on write name: list-views.collectionId
+fields on write name: list-views.columns
+fields on write name: list-views.filters
+fields on write name: list-views.groupBy
+fields on write name: list-views.modeConfig
+fields on write name: list-views.name
+fields on write name: list-views.sort
 fields on write picklist: collections.name
 fields on write picklist: fields.collectionId
 fields on write picklist: fields.name
@@ -206,6 +227,13 @@ fields on Delete: fields.fieldType
 fields on Delete: fields.name
 fields on Delete: fields.picklist
 fields on Delete: fields.rollup
+fields on Delete: list-views.collectionId
+fields on Delete: list-views.columns
+fields on Delete: list-views.filters
+fields on Delete: list-views.groupBy
+fields on Delete: list-views.modeConfig
+fields on Delete: list-views.name
+fields on Delete: list-views.sort
 fields on Delete: profile-field-permissions.fieldId
 field-types on write key: collections.name
 field-types on write key: field-types.key
@@ -428,6 +456,71 @@ ui-menus on AnyUpdate: ui-routes.name
 ui-menus on Delete: ui-menus.name
 ui-menus on Delete: ui-menus.ownerId
 ui-menus on Delete: ui-menus.region
+list-views on write collectionId: collections.name
+list-views on write collectionId: list-views.collectionId
+list-views on write collectionId: list-views.name
+list-views on write columns: collections.name
+list-views on write columns: fields.collectionId
+list-views on write columns: fields.name
+list-views on write filters: collections.name
+list-views on write filters: fields.collectionId
+list-views on write filters: fields.name
+list-views on write groupBy: collections.name
+list-views on write groupBy: fields.collectionId
+list-views on write groupBy: fields.name
+list-views on write modeConfig: collections.name
+list-views on write modeConfig: fields.collectionId
+list-views on write modeConfig: fields.name
+list-views on write name: collections.name
+list-views on write name: list-views.collectionId
+list-views on write name: list-views.name
+list-views on write sort: collections.name
+list-views on write sort: fields.collectionId
+list-views on write sort: fields.name
+list-views on AnyCreate: collections.name
+list-views on AnyCreate: field-types.companions
+list-views on AnyCreate: field-types.computed
+list-views on AnyCreate: field-types.key
+list-views on AnyCreate: field-types.storageType
+list-views on AnyCreate: fields.active
+list-views on AnyCreate: fields.columnName
+list-views on AnyCreate: fields.fieldType
+list-views on AnyCreate: fields.name
+list-views on AnyCreate: fields.referenceTarget
+list-views on AnyCreate: list-views.collectionId
+list-views on AnyCreate: list-views.columns
+list-views on AnyCreate: list-views.filters
+list-views on AnyCreate: list-views.groupBy
+list-views on AnyCreate: list-views.isDefault
+list-views on AnyCreate: list-views.mode
+list-views on AnyCreate: list-views.modeConfig
+list-views on AnyCreate: list-views.ownerId
+list-views on AnyCreate: list-views.pageSize
+list-views on AnyCreate: list-views.sort
+list-views on AnyUpdate: collections.name
+list-views on AnyUpdate: field-types.companions
+list-views on AnyUpdate: field-types.computed
+list-views on AnyUpdate: field-types.key
+list-views on AnyUpdate: field-types.storageType
+list-views on AnyUpdate: fields.active
+list-views on AnyUpdate: fields.collectionId
+list-views on AnyUpdate: fields.columnName
+list-views on AnyUpdate: fields.fieldType
+list-views on AnyUpdate: fields.name
+list-views on AnyUpdate: fields.referenceTarget
+list-views on AnyUpdate: list-views.collectionId
+list-views on AnyUpdate: list-views.columns
+list-views on AnyUpdate: list-views.filters
+list-views on AnyUpdate: list-views.groupBy
+list-views on AnyUpdate: list-views.isDefault
+list-views on AnyUpdate: list-views.mode
+list-views on AnyUpdate: list-views.modeConfig
+list-views on AnyUpdate: list-views.ownerId
+list-views on AnyUpdate: list-views.pageSize
+list-views on AnyUpdate: list-views.sort
+list-views on Delete: collections.name
+list-views on Delete: list-views.collectionId
+list-views on Delete: list-views.name
 ui-themes on write name: ui-themes.name
 ui-themes on AnyUpdate: ui-themes.logo
 ui-themes on AnyUpdate: ui-themes.tokens

@@ -288,6 +288,16 @@ mod tests {
         ("ui.theme.active", r#"null"#, "N R", "client", false),
         ("ui.theme.mode", r#"null"#, "R U", "client", false),
         ("ui.density", r#"null"#, "R U", "client", false),
+        // Spec p2/28 → Settings.
+        ("ui.list.page-sizes", r#"[10,25,50,100]"#, "P N", "client", false),
+        (
+            "ui.list-views.max-personal-per-collection",
+            r#"50"#,
+            "P N",
+            "admin",
+            false,
+        ),
+        ("ui.list.mode-choices", r#"{}"#, "U", "client", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

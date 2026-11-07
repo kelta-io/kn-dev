@@ -168,6 +168,7 @@ fn bind_authorization(
     let builder = core_metadata::auto_number::bind(builder);
     let builder = core_metadata::menus::Rules::bind(builder, settings);
     let builder = core_metadata::theme::Rules::bind(builder);
+    let builder = core_authz::list_views::Rules::bind(builder, settings);
     references.bind_validators(builder, registry)
 }
 

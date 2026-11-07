@@ -42,6 +42,7 @@ pub mod field_access;
 pub mod grant;
 pub mod hooks;
 pub mod internal;
+pub mod list_views;
 pub mod loader;
 pub mod pats;
 pub mod personal;

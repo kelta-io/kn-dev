@@ -603,6 +603,11 @@ pub struct CollectionSpec {
     /// Every item of the type grants access: a plan lists it and needs consent (spec p2/31 R21).
     #[serde(default, skip_serializing_if = "is_false")]
     pub grants: bool,
+    /// A `MASTER_DETAIL` or `LOOKUP` to `collections`: a row is read only by a caller who may read
+    /// the collection it names (spec p2/28 C13). The access stage adds the condition to the read
+    /// scope, so the list, the get, includes and the realtime socket agree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_through: Option<String>,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,

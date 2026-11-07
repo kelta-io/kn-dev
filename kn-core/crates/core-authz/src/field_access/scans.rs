@@ -192,6 +192,7 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/grant.rs",
             "core-authz/src/identity_policy.rs",
             "core-authz/src/identity_security.rs",
+            "core-authz/src/list_views.rs",
             "core-authz/src/loader.rs",
             "core-authz/src/pats.rs",
             "core-authz/src/principal.rs",

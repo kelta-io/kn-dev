@@ -167,6 +167,13 @@
           ],
           "uniqueItems": true
         },
+        "readThrough": {
+          "description": "A `MASTER_DETAIL` or `LOOKUP` to `collections`: a row is read only by a caller who may read\nthe collection it names (spec p2/28 C13). The access stage adds the condition to the read\nscope, so the list, the get, includes and the realtime socket agree.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "table": {
           "description": "Its table in `public`.",
           "pattern": "^[a-z_][a-z0-9_]{0,62}$",
@@ -11020,7 +11027,8 @@
                 "edit",
                 "delete"
               ],
-              "slots": true
+              "slots": true,
+              "views": true
             },
             "ref": "kn.record-list"
           },
@@ -12516,6 +12524,139 @@
           "region": "user",
           "sortOrder": 0
         }
+      ]
+    },
+    {
+      "description": "A saved query of one collection (spec p2/28): columns, filters, sort, page size, grouping and a mode. A row without an owner is a shared view, authored with MANAGE_LISTVIEWS; a row with one is that user's saved view, reached only through /api/me/list-views. A shared view is read by everyone who may read its collection.",
+      "displayField": "displayName",
+      "displayName": "List views",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The collection the view lists. Immutable; deleting the collection deletes its views.",
+          "name": "collectionId",
+          "reference": {
+            "collection": "collections",
+            "relationshipName": "List Views"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "Unique in the collection, per owner; what a page's `view` prop names.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "The view selector's label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "default": false,
+          "description": "The view a clean URL opens: at most one per collection and owner. A personal default wins over the shared one.",
+          "name": "isDefault",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "1 to 50 unique field names, in order (kn-protocol list-view-columns.v1).",
+          "name": "columns",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-columns.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "default": [],
+          "description": "Conditions of the list grammar, all ANDed, at most 20 (kn-protocol list-view-filters.v1). A value is config text: never a place for a secret.",
+          "name": "filters",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-filters.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "default": [],
+          "description": "Sort levels, first level first, at most 5 (kn-protocol list-view-sort.v1).",
+          "name": "sort",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-sort.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "Rows per page: 1 to the largest ui.list.page-sizes value. Null uses query.page-size.default.",
+          "name": "pageSize",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "One sortable field the rows group by.",
+          "name": "groupBy",
+          "reference": {
+            "collection": "fields",
+            "within": {
+              "attribute": "collectionId"
+            }
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "default": "table",
+          "description": "The renderer a user starts in. A user's switch is their own ui.list.mode-choices value.",
+          "enum": [
+            "table",
+            "kanban",
+            "calendar",
+            "gallery"
+          ],
+          "name": "mode",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.",
+          "name": "modeConfig",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "The user of a personal view; null on a shared view. The server sets it.",
+          "name": "ownerId",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "immutableFields": [
+        "collectionId"
+      ],
+      "name": "list-views",
+      "naturalKey": [
+        "collectionId",
+        "name"
+      ],
+      "naturalKeySeparator": ":",
+      "personalField": "ownerId",
+      "readThrough": "collectionId",
+      "table": "list_view",
+      "writePermission": [
+        "MANAGE_LISTVIEWS",
+        "CUSTOMIZE_APPLICATION"
       ]
     },
     {
@@ -14076,6 +14217,74 @@
               "string",
               "null"
             ]
+          },
+          "userEditable": true
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": [
+            10,
+            25,
+            50,
+            100
+          ],
+          "description": "The page sizes a list's pager offers, ascending (spec p2/28). A list view's pageSize may be 1 to the largest one.",
+          "exposure": "client",
+          "key": "ui.list.page-sizes",
+          "label": "List page sizes",
+          "schema": {
+            "items": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 50,
+          "description": "The personal list views one user may save for one collection (spec p2/28).",
+          "exposure": "admin",
+          "key": "ui.list-views.max-personal-per-collection",
+          "label": "Saved views per collection",
+          "schema": {
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "user"
+          ],
+          "category": "ui",
+          "default": {},
+          "description": "The mode a user switched each list view to (spec p2/28): a view id to table, kanban, calendar or gallery. It wins over the view's own mode on that user's next visit; the view does not change. Its size is bounded by settings.value-max-bytes.",
+          "exposure": "client",
+          "key": "ui.list.mode-choices",
+          "label": "List modes",
+          "schema": {
+            "additionalProperties": {
+              "enum": [
+                "table",
+                "kanban",
+                "calendar",
+                "gallery"
+              ]
+            },
+            "type": "object"
           },
           "userEditable": true
         },

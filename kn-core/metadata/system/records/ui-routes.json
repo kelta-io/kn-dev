@@ -81,7 +81,8 @@
             "edit",
             "delete"
           ],
-          "slots": true
+          "slots": true,
+          "views": true
         }
       },
       "title": "Records",

@@ -63,6 +63,9 @@ global-picklists defaults picklists
 global-picklists validator picklists
 global-picklists validator reference-guard
 global-picklists delete-guard reference-guard
+list-views validator list-view-rules
+list-views validator reference-guard
+list-views delete-guard reference-guard
 message-templates validator message-template
 message-templates validator reference-guard
 message-templates delete-guard reference-guard

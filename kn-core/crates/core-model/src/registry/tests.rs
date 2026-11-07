@@ -41,6 +41,7 @@ fn built_from_embedded_package_without_db() {
             "ui-routes",
             "ui-views",
             "ui-menus",
+            "list-views",
             "ui-themes",
             "ui-slot-assignments",
             "validation-rules"

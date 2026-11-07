@@ -22,6 +22,10 @@ files=(
   ui/ui-slot-target.v1.schema.json
   ui/ui-theme-tokens.v1.schema.json
   ui/ui-theme-logo.v1.schema.json
+  ui/list-view-columns.v1.schema.json
+  ui/list-view-filters.v1.schema.json
+  ui/list-view-sort.v1.schema.json
+  ui/list-view-modes.v1.schema.json
   ui/view-corpus.v1.json
   metadata/unique-constraints.v1.schema.json
   metadata/picklist-options.v1.schema.json

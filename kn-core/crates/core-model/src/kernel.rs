@@ -153,6 +153,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         write_permission: None,
         personal_field: None,
         grants: false,
+        read_through: None,
         fields,
     }
 }

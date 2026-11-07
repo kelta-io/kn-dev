@@ -68,6 +68,9 @@ pub struct FieldDecision {
     pub governance: bool,
     /// The collection's field identities the caller may read.
     pub readable_identities: std::collections::BTreeSet<Uuid>,
+    /// For a collection with `readThrough` (spec p2/28 C13): the ids of the collections the
+    /// caller may read, by the same bundle. `None` on every other collection.
+    pub readable_collections: Option<Vec<Uuid>>,
 }
 
 /// What a caller's definition reads leave out (spec p2/24 §6).
@@ -851,6 +854,7 @@ impl TenantAuthorization {
             removed_rows: Vec::new(),
             governance: false,
             readable_identities: Default::default(),
+            readable_collections: None,
         };
         let Some(generation) = i64::try_from(stamp.generation).ok().and_then(Generation::new) else {
             return Some(denied);
@@ -905,6 +909,15 @@ impl TenantAuthorization {
                     .map(|fields| fields.access(collection.name()))
                     .unwrap_or_default();
                 let readable_identities = bundle.fields.readable_identities(collection.name(), &access);
+                let readable_collections = collection.spec.read_through.as_ref().map(|_| {
+                    bundle
+                        .input
+                        .collections
+                        .iter()
+                        .filter(|other| settled(bundle.compiled.decide(subject, other.id, Action::Read)).allows())
+                        .map(|other| other.id)
+                        .collect()
+                });
                 Some(FieldDecision {
                     allowed: decision.allows(),
                     decision,
@@ -913,6 +926,7 @@ impl TenantAuthorization {
                     removed_rows,
                     governance,
                     readable_identities,
+                    readable_collections,
                 })
             })
             .flatten()

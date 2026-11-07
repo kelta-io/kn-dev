@@ -25,8 +25,9 @@ use crate::records::{RecordCaller, admits, needed};
 /// item 1): `None` when denied, else the scope. It runs step 7's checks for the operation
 /// `read`: the anonymous rule (no record collection admits an anonymous caller yet), the
 /// permission hook (`readPermission`), and the collection's narrowing hooks (none until slices
-/// 14, 24 and 25: every admitted read sees every row and every served field) and
-/// [`personal_rows`].
+/// 14, 24 and 25: every admitted read sees every row and every served field), [`personal_rows`]
+/// and [`read_through`]. Without a bundle no collection's readability is known, so a
+/// `readThrough` collection reads no row.
 pub fn read_scope(caller: &RecordCaller, collection: &Collection) -> Option<ReadScope> {
     let RecordCaller::User(principal) = caller else {
         return None;
@@ -34,7 +35,11 @@ pub fn read_scope(caller: &RecordCaller, collection: &Collection) -> Option<Read
     if !admits(needed(collection, Operation::Read), |name| principal.has(name)) {
         return None;
     }
-    Some(ReadScope::from_access_stage(personal_rows(collection), None, None))
+    let mut rows = personal_rows(collection);
+    if collection.spec.read_through.is_some() {
+        rows.get_or_insert_with(Vec::new).push(Condition::Nothing);
+    }
+    Some(ReadScope::from_access_stage(rows, None, None))
 }
 
 /// The `personal-rows` narrowing hook (spec p2/22 P1): the generic routes serve shared rows only,
@@ -43,6 +48,21 @@ fn personal_rows(collection: &Collection) -> Option<Vec<Condition>> {
     let field = collection.spec.personal_field.as_deref()?;
     let field = query_field(collection, field)?;
     Some(vec![Condition::IsNull { field, null: true }])
+}
+
+/// The `read-through` narrowing hook (spec p2/28 C13): a row of a `readThrough` collection is
+/// read only when the caller may read the collection it names. `readable` is the bundle's answer;
+/// none readable reads no row. A field the collection does not serve denies.
+fn read_through(collection: &Collection, readable: &[uuid::Uuid]) -> Option<Condition> {
+    let field = query_field(collection, collection.spec.read_through.as_deref()?)?;
+    Some(if readable.is_empty() {
+        Condition::Nothing
+    } else {
+        Condition::In {
+            field,
+            values: readable.iter().copied().map(core_query::Typed::Uuid).collect(),
+        }
+    })
 }
 
 /// The access stage's answer to `operation` on `collection` (spec p1/08 step 7): a read's
@@ -104,6 +124,11 @@ pub fn cedar_access(
     if let Some(condition) = decided.decision.condition() {
         rows.get_or_insert_with(Vec::new)
             .push(owner_condition(collection, condition).ok_or_else(denied)?);
+    }
+    if matches!(operation, Operation::Read) && collection.spec.read_through.is_some() {
+        let readable = decided.readable_collections.as_deref().unwrap_or_default();
+        rows.get_or_insert_with(Vec::new)
+            .push(read_through(collection, readable).ok_or_else(denied)?);
     }
     Ok(
         ReadScope::from_access_stage(rows, Some(decided.access.readable(collection)), Some(stamp))
