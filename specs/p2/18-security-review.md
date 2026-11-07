@@ -7,12 +7,37 @@ synchronous two-call direction and unknown-clock conservative drain remain settl
 
 **Amended 2026-11-06 by Craig's limits decision.** This review predates it. Its requirements stand
 on finite paths; an unlimited path uses none of them. The spec's changes that this review did not
-see, and that the 2026-11-06 adversarial passes on the draft examined (they do not replace the
-independent security review, which stays open, spec §5): background context creation with no
+see, and that the 2026-11-06 adversarial passes on the draft examined (they do not replace an
+independent review; spec §5 → What approval covers says what approval claims): background context creation with no
 readiness gate and in-process incarnation re-mint (a new incarnation, never a resurrection, so the
 tombstone rule below stands), `LocalAdmission` kept with no Core-backed provider, the `pat-ip` key,
 strict limit readers, `kn rate-admission` and the sign-in residual. "Preserve original eight Playwright cases" is now ten: the eight, with their finite
 fixtures updated, plus two new ones.
+
+**Reviewed 2026-11-06: the guest budget and approval text.** A fresh reviewer, not the extractor, read
+the revision that adds the spec's Guest budget and its status line, with p2/25 and the built Edge and
+Core seams. It did not re-review the ledger and clock design. Nothing ran live; the draft contract
+validator passed. No blockers.
+
+| Severity | Finding | Fixed in |
+|---|---|---|
+| Major | Anonymous callers could set the unknown-clock drain, keeping members' finite paths closed for hours | Technical closure step 5 and Guest stage: guest heads get their own horizon Hg, durable stage and marker |
+| Major | "Any budget size" overclaimed: the slot is per tenant, and many open tenants share the pool with members | Guest budget → step 4 narrowed; Residual states it; a flood joins the feasibility benchmark; spec §5, G4 puts it to Craig |
+| Major | The approval text cited this review before it was recorded | This entry; spec §5 |
+| Minor | "Even while NATS is down" needed Core to read budgets in the admission transaction | Guest budget → In the ledger |
+| Minor | §5 and the decision record called the guest calls settled | Both scoped |
+| Minor | A strict read could queue anonymous requests on the tenant load gate | Step 2: cached view only; a miss is `503` |
+| Minor | Slow connections unlisted; no disconnect test; unknown cap, damaged burst and tenant-admin writes untested | Residual; test map |
+| Minor | G3's reason was wrong | G3 restated |
+| Minor | Wording: 42 visitors, unqualified "every budget unlimited", §1, item 8's `429` headers | Each fixed |
+
+A confirmation pass by the same reviewer closed the rest and found Hg's first form incomplete: step 7's
+marker could discharge guest heads, and the stage was not durable. The Guest stage, the observable exit
+and the benchmark line answer that. Those last edits were not re-reviewed.
+
+Attacks that failed: anonymous reach outside `core.api` or without a debit; a batch `POST`; opening a
+closed tenant through `null`, a damaged value or no authority; spending a member's allowance; a tenant
+admin writing a guest key; an exempt address; rollout order.
 
 ## Clarifications required by this review (normative draft contract)
 

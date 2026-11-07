@@ -1,8 +1,10 @@
 # P2/18 admission architecture decision
 
 **Status:** architecture direction accepted by Craig on 2026-11-03; limits decided by Craig on
-2026-11-06, and every product decision closed that day (below); the complete slice remains an
-unapproved draft awaiting independent security review and Craig's merge.
+2026-11-06, and the product decisions listed below closed that day; the guest budget's four (spec §5,
+G1–G4) take effect with the merge. The status line of
+[the spec](18-rate-limits.md) says which merge approves the complete slice, and its §5 what that merge
+does not claim.
 
 Craig selected **Synchronous shared admission (Recommended)** in response to the choice
 between two bounded shared-admission calls and routed temporal ownership. The accepted
@@ -29,8 +31,7 @@ burst versus the reference multiplier), and D3 (exemption breadth/sign-in protec
 unapproved on 2026-11-03; all three have since closed (below). Choosing synchronous admission does not decide those policies. Approved06 usage
 reporting remains advisory until a separately reviewed contract says otherwise.
 
-Next: independent security review of the spec and contracts, then Craig's merge as implementation
-approval. Implementation must use a session distinct from the reference extractor. Per Craig’s subsequent 2026-11-03 decision, larger coherent milestones may be tagged and
+Implementation must use a session distinct from the reference extractor. Per Craig’s subsequent 2026-11-03 decision, larger coherent milestones may be tagged and
 released after their integration tests pass. This draft alone is not a release milestone.
 
 ## Clock-recovery availability decision — 2026-11-03
@@ -72,8 +73,12 @@ Craig accepted every recommendation of [spec §5](18-rate-limits.md#5-decisions)
 - **D1:** an approximate rate envelope with advisory UTC-day usage; no strict daily cap.
 - **D3:** an exempt CIDR never bypasses the login-page limit, the PAT lookup budget or an issuer-surface rule.
 
-These are product decisions, not implementation approval. Independent security review and the
-runtime proofs remain, and Craig's merge of the revised spec is the approval.
+These are product decisions, not implementation approval. Craig's merge of the revised spec is the
+approval, and the runtime proofs remain after it.
+
+p2/25's guest budget is the one departure from "by default leave everything unlimited": its two daily
+budgets seed a `null` that means closed, and an in-flight cap seeds 4 (spec → Guest budget). The spec's
+§5 puts this and its consequences to Craig as G1–G4, which that merge accepts.
 
 ## Clock source audit (2026-11-03)
 

@@ -23,6 +23,8 @@ good.push({kind:'recovery-evidence',generation:id,stage:'draining',reason:'unkno
 good.push({...good[7],decision:'allow',limitingKey:'none',remaining:0,retryAfterMs:null});
 good.push({...good[7],burst:0,retryAfterMs:null});
 good.push({...good[7],phase:'preauth',realm:{kind:'ip'},limitingKey:'pat-ip'});
+good.push({...base,kind:'guest',method:'POST',tenantId:id});
+good.push({...good[7],limitingKey:'guest-records'});
 const bad = [
  {...good[0], rate:1000000},
  {...good[3], sequence:0},
@@ -47,6 +49,9 @@ const bad = [
  {...good[7],phase:'preauth'},
  {...good[7],realm:{kind:'ip'}},
  {...good[7],phase:'preauth',realm:{kind:'ip'}},
+ {...base,kind:'guest',tenantId:id,userId:id},
+ {...base,kind:'guest'},
+ {...good[7],phase:'preauth',realm:{kind:'ip'},limitingKey:'guest-calls'},
 ];
 for (const [i,v] of good.entries()) assert.equal(validate(v),true,`positive${i}: ${JSON.stringify(validate.errors)}`);
 for (const [i,v] of bad.entries()) assert.equal(validate(v),false,`negative${i}`);
