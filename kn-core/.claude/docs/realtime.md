@@ -60,7 +60,15 @@ names), so it runs once the replica applied the change. A tenant delivery recomp
 tenant's sockets, `reloaded` all of them; every delivery closes the sockets of tenants no longer
 routable. Deliveries queue their recompute and return (spec p2/31 R35): one runner serves what
 arrived meanwhile in one pass, so a burst does not recompute once per row. Reached sockets stay
-suspended until that pass. A `kn.inval.principal.<user>` recomputes that user's sockets. The recompute is one
+suspended until that pass. A `kn.inval.principal.<user>` recomputes that user's sockets.
+
+`kn.config.reload` (`kn config refresh`, spec p2/41 R13) arrives as a `reloaded` delivery on
+that one collection's handler, with `requested_reload()` set. `on_config` then takes a narrower
+path than a full reload (`on_reload`): it suspends and recomputes only the named tenant's sockets
+(every socket for a platform reload), ends the view watches the type feeds
+(`Watches::on_reload`: a `ui-*` type closes every app watch with `refresh`; a setup watch only on
+its own inputs, R28; a platform settings type is G, so every watch re-reads), and for a `ui-*`
+type or another manifest input sends one `manifest.changed` per tenant reached. The recompute is one
 `read_decisions` per user: `FORBIDDEN` / `NOT_FOUND` for a collection sends that `error` and
 ends the subscription.
 

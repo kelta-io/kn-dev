@@ -827,6 +827,10 @@ where
     /// scopes, `reloaded` every scope; any delivery closes the sockets of tenants no longer
     /// routable (`4001`).
     pub async fn on_config(&self, delivery: ConfigDelivery) -> Result<(), BoxError> {
+        if let Some(reload) = delivery.requested_reload() {
+            self.on_reload(&reload.collection, reload.tenant());
+            return Ok(());
+        }
         self.suspend_config(&delivery);
         self.on_view_input(&delivery);
         self.close_unroutable();
@@ -842,6 +846,32 @@ where
             keys::warn_on_ping_interval(&self.inner.settings.platform());
         }
         Ok(())
+    }
+
+    /// `kn.config.reload` of `collection` for `tenant`, or every tenant (spec p2/41, R13): the
+    /// handler of that one name. It suspends and queues a recompute of only the sockets it reaches, ends
+    /// the view watches the type feeds ([`crate::watches::Watches::on_reload`]: a `ui-*` type
+    /// closes every app watch, a setup watch only on its own inputs), and for a `ui-*` type or
+    /// another manifest input sends `manifest.changed`, so an open shell re-reads and re-admits.
+    fn on_reload(&self, collection: &str, tenant: Option<TenantId>) {
+        let reaches = move |socket_tenant: TenantId| tenant.is_none_or(|tenant| tenant == socket_tenant);
+        self.inner.registry.suspend_input(|socket| reaches(socket.tenant));
+        self.inner.watches.on_reload(tenant, collection);
+        self.close_unroutable();
+        self.schedule(tenant);
+        if collection.starts_with("ui-") || manifest_input(collection) {
+            let tenants: HashSet<TenantId> = self
+                .inner
+                .registry
+                .held(|socket| reaches(socket.tenant))
+                .iter()
+                .map(|socket| socket.tenant)
+                .collect();
+            tenants.into_iter().for_each(|tenant| self.manifest_changed(tenant));
+        }
+        if tenant.is_none() && collection.starts_with("setting") {
+            keys::warn_on_ping_interval(&self.inner.settings.platform());
+        }
     }
 
     /// Tells every socket of `tenant`, once per burst, to re-read the manifest (spec p2/33 R26).

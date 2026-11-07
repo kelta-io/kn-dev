@@ -152,3 +152,24 @@ The partition count is the row count of `outbox_partition` (16), read by every p
 startup; rows that are not exactly `0` to `P - 1` keep a process not ready. Changing it is a core
 migration that runs with both queues empty and every writer stopped, then a restart of every
 process: a process that started with another count stops loading the outbox.
+
+## Cached config after a SQL change
+
+Settings, tenants, user collection definitions, quotas, Cedar bundles and the edge's tables have
+registries fed by config events (spec p2/41 → Direct database updates). A row changed by SQL
+emits no event, so a pod sees it only at the next event on that type, at the registry's backstop
+reload (settings: `cache.backstop-ttl-seconds`) or at a restart. To make every pod rebuild now:
+
+```bash
+kn-core config refresh <tenant-slug> --type <config-type>   # one tenant's rows (kn config refresh … in kn)
+kn-core config refresh --platform --type <config-type>      # a platform resource, or every tenant
+```
+
+It reads only `DATABASE_*` and enqueues one `kn.config.reload` through the outbox; the relay
+publishes it like any event. In the same transaction it advances the heads the type feeds
+(`authz_revision` for an authorization input, the view-input heads C, L or G), so authorization
+and open views re-admit. Each pod rebuilds the type's whole registry, even for one tenant: it is
+an operator's tool, not a routine step. An unknown type or tenant, or a platform resource named
+for one tenant, exits `1` and enqueues nothing. A pod older than kn-sdk-rust 0.22.2 does not
+subscribe to the event and picks the change up at its backstop or restart. Set `updated_at` in
+the SQL as well (see kn-dev spec p2/41).

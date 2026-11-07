@@ -13,6 +13,7 @@ clients.
 |---|---|---|---|---|---|
 | record | `kelta.record.changed.<tenantId>.<collectionName>` | `KELTA_RECORDS` | `PlatformEvent<RecordChanged>` | (tenant, collection, recordId) | `core_outbox::Emitter::emit_record_changed`, from the write pipeline only (slice p1/08) |
 | config | `kn.config.<collection>.changed.<tenantId>` (tenant) or `kn.config.<resource>.changed` (platform) | `KN_CONFIG` | `PlatformEvent<ConfigChanged>` | (tenant, collection, recordId) or (resource, recordId) | `core_events::emit_config_changed`, `emit_platform_config_changed` (slices p1/03, p1/04) |
+| config reload | `kn.config.reload` (tenant or platform) | `KN_CONFIG` | `PlatformEvent<ConfigReload>` `{collection, tenantId}` (`tenantId` null: every tenant) | (tenant, collection) | `kn-core config refresh` (kn-sdk-rust `enqueue_reload`, `enqueue_platform_reload`; spec p2/41). Handlers get it as a `reloaded` delivery of that collection only. `KN_CONFIG`'s `kn.config.>` already holds the subject: no `streams sync` is needed |
 | inval | `kn.inval.<cache>.<key>` | `KN_INVAL` | `PlatformEvent<CacheInvalidated>` | (cache, key) | slices p1/09b, p1/10 |
 | kv | `$KV.<bucket>.<key>` | the bucket's stream | the value, no envelope | (bucket, key) | slice p1/09b |
 

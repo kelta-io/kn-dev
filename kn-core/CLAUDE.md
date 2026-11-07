@@ -19,7 +19,7 @@ and `docs/query.md`. Migration0017 adds the field source and shared tenant table
 |---|---|---|
 | `crates/kn-core` | `service()` (the core `Service` value), `routes` (the core router), `cli` (`serve`/`migrate`), the `kn-core` binary | p1/01 |
 | `crates/kn-core` | `schema` (`migrations/`, history `_kn_migrations_core`), `migrate` (the job and its post-migrate `steps()`), the `schema check` startup task | p1/02 |
-| `crates/kn-core` | the outbox relay (background task), `outbox partitions` and `stream check` startup tasks, the `provision-streams` migrate step, `lifecycle` (NATS health, shutdown order), `outbox dead` and `streams sync` commands | p1/05 |
+| `crates/kn-core` | the outbox relay (background task), `outbox partitions` and `stream check` startup tasks, the `provision-streams` migrate step, `lifecycle` (NATS health, shutdown order), `outbox dead`, `streams sync` and `config refresh` commands | p1/05, p2/41 |
 | `crates/core-outbox` | `Emitter`: builds, size-checks (slim rule) and enqueues every core event; `emit_record_changed` and the `RecordChanged` payload | p1/05 |
 | `crates/core-events` | `emit_config_changed` / `emit_platform_config_changed`, and the `kn_nats::config` re-exports (`ConfigDispatcher`, `ConfigRegistry`, `ConfigDelivery`, `local_echo`) | p1/05 |
 | `crates/core-formula` | Pure P2.16 native/WASM formula engine: opaque compiled handles, schema typing, explicit environment, exact decimal boundary, pinned tzdb and resource limits. No collection/query/check-route integration yet. See its README. | p2/16 |
@@ -137,6 +137,17 @@ each new crate stays small (Gate 0 build budget).
   commands, not copies. `outbox dead` covers kn-core's queues and each module outbox passed
   (`list` adds a `schema` column; `replay` and `discard` find the id in any of them). A change to
   them is a change to `kn`'s command line too.
+- `kn-core config refresh <tenant-slug> --type <config-type>` / `--platform --type <config-type>`
+  (`DATABASE_*` only; spec p2/41 R13; runbook `docs/runbooks/outbox.md` → Cached config after a
+  SQL change): enqueues one `kn.config.reload` (kn-sdk-rust `enqueue_reload` /
+  `enqueue_platform_reload`) and, in the same transaction, moves the heads the type feeds
+  (`authz_revision` through `core_events::authz::changed` for a compiler input, C for
+  `components`, L for `setting-values`, G for platform setting values and definitions). The tenant
+  form is one `TenantTx`; `--platform` with a platform resource one `PlatformTx`
+  `config-refresh`; `--platform` with a tenant type loops tenants (one `TenantTx` each, for the
+  heads), then one platform event. Public like the others: `cli::ConfigCommand`, `RefreshArgs`,
+  `cli::config` / `cli::config_with(command, declared)`, `cli::config_refresh`. Every pod rebuilds
+  that type's whole registry, so it warns on stderr.
 
 ## Database
 
@@ -503,7 +514,13 @@ the same `404 VIEW_NOT_FOUND`. `area` other than exactly `app` reads as setup.
 - **Limits:** the effective limit is `min(tenant request, platform ceiling)`, read per request.
   A stored definition over the current limit answers `503`, never a truncated view.
 - **Watches** (`core-realtime` `watches`): the server does not re-admit. A relevant event ends
-  the watch with `view.invalidated`, and the client subscribes again under a new id.
+  the watch with `view.invalidated`, and the client subscribes again under a new id. A setup
+  watch (spec p2/41 R28) closes only on its own inputs: this view, the principal (a `users`
+  event of another user leaves it open), profile and grants, the permission catalog, tenant
+  status, `ui-routes`, C, L and G; app watches keep annex §5. A `kn.config.reload`
+  (`Watches::on_reload`, from `Realtime::on_config`'s reload branch) of a `ui-*` type closes every
+  app watch of its tenant (`refresh`) and sends `manifest.changed`; a setup watch still closes only
+  on its own inputs.
 
 ## Tests
 

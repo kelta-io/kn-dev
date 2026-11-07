@@ -58,6 +58,9 @@ pub enum Effect {
     Access,
     /// Ends the setup watches with [`Reason::Access`].
     SetupAccess,
+    /// A user row changed: every app watch ends with [`Reason::Access`]; a setup watch only
+    /// when it is that user's, or the id is unknown (spec p2/41 R28).
+    User(Option<Uuid>),
 }
 
 /// The effect of a change to `collection`.
@@ -66,8 +69,34 @@ pub fn effect(collection: &str, id: Option<Uuid>) -> Effect {
         "ui-views" => Effect::View(id),
         "components" | "setting-values" => Effect::Inputs,
         "ui-routes" => Effect::SetupAccess,
-        "profiles" | "profile-system-permissions" | "permissions" | "users" | "tenants" => Effect::Access,
+        "users" => Effect::User(id),
+        "profiles" | "profile-system-permissions" | "permissions" | "tenants" => Effect::Access,
         _ => Effect::None,
+    }
+}
+
+/// Why `effect` ends `watch`, a watch of `user`'s socket; `None` when it does not.
+///
+/// A setup watch (spec p2/41 → Setup views and the watch, R28) closes only on its own inputs:
+/// this view, the principal, profile and grants, the permission catalog, tenant status,
+/// `ui-routes`, and C, L and G. A pending watch is treated as an app watch: its area is not
+/// known yet.
+fn reason(effect: Effect, watch: &Watch, user: Uuid) -> Option<Reason> {
+    let setup = watch.admitted.is_some_and(|admitted| admitted.setup);
+    match effect {
+        Effect::None => None,
+        Effect::View(None) | Effect::Inputs => Some(Reason::Refresh),
+        Effect::View(Some(id)) => match watch.admitted {
+            Some(admitted) if admitted.view != id => None,
+            _ => Some(Reason::Refresh),
+        },
+        Effect::Access => Some(Reason::Access),
+        Effect::SetupAccess => match watch.admitted {
+            Some(admitted) if !admitted.setup => None,
+            _ => Some(Reason::Access),
+        },
+        Effect::User(Some(changed)) if setup && changed != user => None,
+        Effect::User(_) => Some(Reason::Access),
     }
 }
 
@@ -239,18 +268,31 @@ impl Watches {
             return;
         }
         for entry in self.lock().values_mut().filter(|entry| entry.tenant == tenant) {
-            entry.apply(|watch| match effect {
-                Effect::None => None,
-                Effect::View(None) | Effect::Inputs => Some(Reason::Refresh),
-                Effect::View(Some(id)) => match watch.admitted {
-                    Some(admitted) if admitted.view != id => None,
-                    _ => Some(Reason::Refresh),
-                },
-                Effect::Access => Some(Reason::Access),
-                Effect::SetupAccess => match watch.admitted {
-                    Some(admitted) if !admitted.setup => None,
-                    _ => Some(Reason::Access),
-                },
+            let user = entry.user;
+            entry.apply(|watch| reason(effect, watch, user));
+        }
+    }
+
+    /// `kn.config.reload` of `collection` for `tenant`, or every tenant with `None` (spec p2/41,
+    /// R13): no record id is known. A `ui-*` type ends every app watch with
+    /// [`Reason::Refresh`], so an open view re-admits; a setup watch still closes only on its
+    /// own inputs (R28). A platform settings type is G: every watch re-reads.
+    pub fn on_reload(&self, tenant: Option<TenantId>, collection: &str) {
+        let ui = collection.starts_with("ui-");
+        let effect = if collection.starts_with("setting") {
+            Effect::Inputs
+        } else {
+            effect(collection, None)
+        };
+        let reaches = |entry: &SocketWatches| tenant.is_none_or(|tenant| entry.tenant == tenant);
+        for entry in self.lock().values_mut().filter(|entry| reaches(entry)) {
+            let user = entry.user;
+            entry.apply(|watch| {
+                let setup = watch.admitted.is_some_and(|admitted| admitted.setup);
+                if ui && !setup {
+                    return Some(Reason::Refresh);
+                }
+                reason(effect, watch, user)
             });
         }
     }
@@ -280,7 +322,7 @@ impl Watches {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
+    use serde_json::{Value, json};
 
     const SOCKET: SocketId = 1;
 
@@ -372,6 +414,103 @@ mod tests {
         assert_eq!(sent[0]["code"], "VIEW_NOT_FOUND");
         assert_eq!(sent[1]["type"], "view.unavailable");
         assert_ne!(sent[0]["sequence"], sent[1]["sequence"]);
+    }
+
+    fn reasons(queue: &SendQueue) -> Vec<(Value, Value)> {
+        frames(queue)
+            .into_iter()
+            .map(|frame| (frame["subscriptionId"].clone(), frame["reason"].clone()))
+            .collect()
+    }
+
+    /// Spec p2/41 R13: a `ui-*` reload ends that tenant's view watches, app views included;
+    /// another tenant's stay. A platform reload reaches every tenant.
+    #[test]
+    fn hub_closes_view_watches_on_a_ui_reload() {
+        let (watches, queue, tenant, user) = watches();
+        let other_queue = Arc::new(SendQueue::new(16));
+        let other = TenantId::generate();
+        let app = admit(&watches, &queue, tenant, user, Uuid::now_v7(), false);
+        let setup = admit(&watches, &queue, tenant, user, Uuid::now_v7(), true);
+        let foreign = Uuid::now_v7();
+        watches
+            .begin(2, other, Uuid::now_v7(), &other_queue, foreign, 8)
+            .unwrap();
+        watches.admitted(
+            2,
+            foreign,
+            Admitted {
+                view: Uuid::now_v7(),
+                setup: false,
+            },
+        );
+        frames(&queue);
+        frames(&other_queue);
+        watches.on_reload(Some(tenant), "ui-views");
+        assert_eq!(
+            reasons(&queue),
+            [(json!(app), json!("refresh")), (json!(setup), json!("refresh"))]
+        );
+        assert!(frames(&other_queue).is_empty(), "another tenant's watch stays");
+
+        let app = admit(&watches, &queue, tenant, user, Uuid::now_v7(), false);
+        let setup = admit(&watches, &queue, tenant, user, Uuid::now_v7(), true);
+        frames(&queue);
+        watches.on_reload(None, "ui-routes");
+        assert_eq!(
+            reasons(&queue),
+            [(json!(app), json!("refresh")), (json!(setup), json!("access"))]
+        );
+        assert_eq!(reasons(&other_queue), [(json!(foreign), json!("refresh"))]);
+    }
+
+    /// Spec p2/41 R28: a setup watch closes only on its own inputs. Another user's row, a
+    /// menu, a theme, another view or a reload of a `ui-*` type it does not read leaves it
+    /// open, while an app watch closes; its own user, `ui-routes`, C and L close it.
+    #[test]
+    fn setup_watch_ignores_an_unrelated_event() {
+        let (watches, queue, tenant, user) = watches();
+        let setup = admit(&watches, &queue, tenant, user, Uuid::now_v7(), true);
+        frames(&queue);
+        watches.on_change(tenant, effect("users", Some(Uuid::now_v7())));
+        for collection in [
+            "ui-menus",
+            "ui-themes",
+            "ui-slot-assignments",
+            "event-types",
+            "accounts",
+        ] {
+            watches.on_change(tenant, effect(collection, Some(Uuid::now_v7())));
+            watches.on_reload(Some(tenant), collection);
+        }
+        watches.on_change(tenant, effect("ui-views", Some(Uuid::now_v7())));
+        assert!(frames(&queue).is_empty(), "the setup watch stays open");
+
+        let app = admit(&watches, &queue, tenant, user, Uuid::now_v7(), false);
+        frames(&queue);
+        watches.on_change(tenant, effect("users", Some(Uuid::now_v7())));
+        assert_eq!(
+            reasons(&queue),
+            [(json!(app), json!("access"))],
+            "an app watch keeps annex §5"
+        );
+
+        watches.on_change(tenant, effect("users", Some(user)));
+        assert_eq!(reasons(&queue), [(json!(setup), json!("access"))]);
+        for (collection, expected) in [
+            ("ui-routes", "access"),
+            ("components", "refresh"),
+            ("setting-values", "refresh"),
+        ] {
+            let setup = admit(&watches, &queue, tenant, user, Uuid::now_v7(), true);
+            frames(&queue);
+            watches.on_change(tenant, effect(collection, None));
+            assert_eq!(reasons(&queue), [(json!(setup), json!(expected))], "{collection}");
+        }
+        let setup = admit(&watches, &queue, tenant, user, Uuid::now_v7(), true);
+        frames(&queue);
+        watches.on_reload(None, "setting-platform-values");
+        assert_eq!(reasons(&queue), [(json!(setup), json!("refresh"))], "G");
     }
 
     #[test]

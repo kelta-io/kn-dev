@@ -1460,3 +1460,52 @@ async fn a_protected_field_never_reaches_a_socket(pool: PgPoolOptions, connect: 
     assert_eq!(frame["collection"], "safes", "{frame}");
     assert!(!frame.to_string().contains("p221-sentinel-value"), "{frame}");
 }
+
+/// Spec p2/41 R13: `config refresh` of a `ui-*` type for one tenant reaches the hub through
+/// `kn.config.reload`: that tenant's open view watch ends and its sockets get one
+/// `manifest.changed`; another tenant's socket hears nothing.
+#[sqlx::test(migrations = false)]
+async fn a_ui_config_refresh_closes_view_watches_and_sends_the_manifest_frame(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let mut ws = h.socket(&h.running, &h.a, h.a.admin).await;
+    let mut foreign = h.socket(&h.running, &h.b, h.b.admin).await;
+    let quiet = Duration::from_millis(800);
+    while next_within(&mut ws, quiet).await.is_some() {}
+    while next_within(&mut foreign, quiet).await.is_some() {}
+    let subscription = Uuid::now_v7();
+    send(
+        &mut ws,
+        json!({"type": "view.subscribe", "subscriptionId": subscription, "view": "core.views"}),
+    )
+    .await;
+    let acked = next(&mut ws).await;
+    assert_eq!(acked["type"], "view.subscribed", "{acked}");
+
+    let emitter = crate::testing::emitter_on(&h.db).await;
+    let mut out = Vec::new();
+    let target = crate::cli::RefreshTarget::Tenant(h.a.slug.to_owned());
+    assert!(
+        crate::cli::config_refresh(&h.db, &emitter, &h.registry, &target, "ui-views", &mut out)
+            .await
+            .unwrap()
+    );
+    let mut seen = Vec::new();
+    while let Some(frame) = next_within(&mut ws, WAIT.min(Duration::from_secs(3))).await {
+        seen.push(frame);
+    }
+    assert!(
+        seen.iter().any(|f| f["type"] == "view.invalidated"
+            && f["subscriptionId"] == json!(subscription)
+            && f["reason"] == "refresh"),
+        "{seen:?}"
+    );
+    assert_eq!(
+        seen.iter().filter(|f| f["type"] == "manifest.changed").count(),
+        1,
+        "{seen:?}"
+    );
+    assert_eq!(next_within(&mut foreign, Duration::from_millis(200)).await, None);
+}

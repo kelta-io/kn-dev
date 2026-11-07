@@ -1,20 +1,29 @@
 //! The `kn-core` command line: `serve` (the default), `migrate`, and the operator commands
-//! `outbox dead` and `streams sync`.
+//! `outbox dead`, `streams sync` and `config refresh`.
 //!
 //! Subcommands replace profiles and toggles (spec p1/01, C19): `serve` never migrates, and
-//! `migrate` is the one schema writer. kn-dev's all-in-one `kn` embeds [`OutboxCommand`] and
-//! [`StreamsCommand`] in its own command line and runs them with [`outbox_with`] and
-//! [`streams_with`], passing the variables and outbox schemas of the other services it runs, so
+//! `migrate` is the one schema writer. kn-dev's all-in-one `kn` embeds [`OutboxCommand`],
+//! [`StreamsCommand`] and [`ConfigCommand`] in its own command line and runs them with
+//! [`outbox_with`], [`streams_with`] and [`config_with`], passing the variables and outbox schemas of the other services it runs, so
 //! both binaries share one implementation of each operator command.
 
 use std::io::Write;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{ArgGroup, Args, Parser, Subcommand};
+use core_events::authz::compiler_input;
+use core_outbox::Emitter;
+use core_tenancy::TENANTS;
+use core_tenancy::registry::{Tenant, read_all, read_by_slug};
 use kn_config::{Bootstrap, DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap, ServiceVars};
 use kn_db::{Db, DbOptions};
+use kn_db::{PlatformTx, TenantTx};
+use kn_nats::EventContext;
+use kn_nats::config::{enqueue_platform_reload, enqueue_reload};
+use kn_outbox::Outbox;
 use kn_outbox::QueueSchema;
 use kn_service::BoxError;
+use kn_settings::{SETTING_DEFINITIONS, SETTING_PLATFORM_VALUES, SETTING_VALUES, TIERS};
 use uuid::Uuid;
 
 use crate::admission::operator::{self, ClearScope, Exit};
@@ -73,6 +82,35 @@ pub enum Command {
         #[command(subcommand)]
         command: UiCommand,
     },
+    /// Cached configuration (spec p2/41 → Direct database updates).
+    Config {
+        /// What to do.
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+}
+
+/// `kn-core config …`: `DATABASE_*` only.
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum ConfigCommand {
+    /// Make every pod rebuild one config type's registries from the database, after a change
+    /// made by SQL. A whole-registry rebuild on every pod: an operator's tool.
+    Refresh(RefreshArgs),
+}
+
+/// `kn-core config refresh <tenant-slug> --type <config-type>` or
+/// `kn-core config refresh --platform --type <config-type>`.
+#[derive(Debug, Clone, PartialEq, Eq, Args)]
+#[command(group(ArgGroup::new("target").required(true).args(["tenant", "platform"])))]
+pub struct RefreshArgs {
+    /// The tenant whose rows changed, by slug.
+    pub tenant: Option<String>,
+    /// Every tenant, or a source with platform scope.
+    #[arg(long)]
+    pub platform: bool,
+    /// The config type (a config collection or a platform resource name).
+    #[arg(long = "type", value_name = "CONFIG_TYPE")]
+    pub config_type: String,
 }
 
 pub use crate::ui_reset::UiCommand;
@@ -207,6 +245,7 @@ pub fn main() -> ExitCode {
         Command::Events { command } => events(crate::BUILD.name, command),
         Command::Protection { command } => crate::protection::protection(command),
         Command::Ui { command } => ui(command),
+        Command::Config { command } => config(command),
     }
 }
 
@@ -224,6 +263,247 @@ pub fn ui_with(command: UiCommand, declared: &[ServiceVars]) -> ExitCode {
         Err(code) => return code,
     };
     run_command(crate::ui_reset::main(config.database, command))
+}
+
+/// `config …`: reads only the `DATABASE_*` values. Exit `0` when done, `1` when it failed or
+/// refused (an unknown type or tenant), `78` on a config problem.
+pub fn config(command: ConfigCommand) -> ExitCode {
+    config_with(command, &[])
+}
+
+/// [`config`] in a binary that also runs other services (the all-in-one `kn`): the config read
+/// accepts the `KN_*` names `declared` lists.
+pub fn config_with(command: ConfigCommand, declared: &[ServiceVars]) -> ExitCode {
+    let ConfigCommand::Refresh(args) = command;
+    let config = match database_config(declared) {
+        Ok(config) => config,
+        Err(code) => return code,
+    };
+    let registry = match crate::wiring::registry() {
+        Ok(registry) => registry,
+        Err(problems) => {
+            for problem in problems {
+                eprintln!("error: {problem}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    let target = match args.tenant {
+        Some(slug) => RefreshTarget::Tenant(slug),
+        None => RefreshTarget::Platform,
+    };
+    run_command(async move {
+        let db = Db::connect(&config.database, DbOptions::default())?;
+        let outbox = Outbox::connect(&db).await?;
+        let emitter = Emitter::new(outbox, || None);
+        eprintln!("{REFRESH_WARNING}");
+        let done = config_refresh(
+            &db,
+            &emitter,
+            &registry,
+            &target,
+            &args.config_type,
+            &mut std::io::stdout().lock(),
+        )
+        .await;
+        db.close().await;
+        done
+    })
+}
+
+/// What `config refresh` names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefreshTarget {
+    /// One tenant, by slug.
+    Tenant(String),
+    /// `--platform`: every tenant, or a source with platform scope.
+    Platform,
+}
+
+/// Printed on stderr by every `config refresh`.
+pub const REFRESH_WARNING: &str = "warning: config refresh rebuilds the whole registry of this type on every pod \
+     (even for one tenant); use it after a SQL change, not routinely";
+
+/// The platform resources: config types with platform scope, whose event is a platform event.
+fn platform_resource(config_type: &str) -> bool {
+    [
+        TENANTS,
+        SETTING_PLATFORM_VALUES,
+        SETTING_DEFINITIONS,
+        TIERS,
+        core_tenancy::resources::PLATFORM_ADMINS,
+        crate::edge::ROUTES_RESOURCE,
+        crate::edge::POLICIES_RESOURCE,
+    ]
+    .contains(&config_type)
+}
+
+/// The scope of a config type: `Some(true)` for a platform resource, `Some(false)` for a
+/// tenant's config collection, `None` for an unknown name.
+fn platform_scope(registry: &core_model::SystemCollectionRegistry, config_type: &str) -> Option<bool> {
+    if platform_resource(config_type) {
+        return Some(true);
+    }
+    let tenant_type = config_type == SETTING_VALUES
+        || registry
+            .get(config_type)
+            .is_some_and(|c| c.kind() == core_model::Kind::Config);
+    tenant_type.then_some(false)
+}
+
+/// A tenant head a config type feeds (spec p2/29 annex §4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TenantHead {
+    /// `authz_revision`: an authorization compiler input.
+    Authorization,
+    /// C: the component catalog.
+    Catalog,
+    /// L: the tenant's requested view limits.
+    Limits,
+}
+
+fn tenant_heads(config_type: &str) -> Vec<TenantHead> {
+    let mut heads = Vec::new();
+    if compiler_input(config_type) {
+        heads.push(TenantHead::Authorization);
+    }
+    if config_type == "components" {
+        heads.push(TenantHead::Catalog);
+    }
+    if config_type == SETTING_VALUES {
+        heads.push(TenantHead::Limits);
+    }
+    heads
+}
+
+/// G, the global head: platform setting values and definitions (limits and schema).
+fn moves_global_head(config_type: &str) -> bool {
+    config_type == SETTING_PLATFORM_VALUES || config_type == SETTING_DEFINITIONS
+}
+
+const ADVANCE_CATALOG: &str = "UPDATE ui_input_tenant_head \
+     SET catalog_generation = catalog_generation + 1, catalog_xid = pg_current_xact_id() \
+     WHERE tenant_id = $1 AND catalog_xid IS DISTINCT FROM pg_current_xact_id()";
+const ADVANCE_LIMITS: &str = "UPDATE ui_input_tenant_head \
+     SET limit_generation = limit_generation + 1, limit_xid = pg_current_xact_id() \
+     WHERE tenant_id = $1 AND limit_xid IS DISTINCT FROM pg_current_xact_id()";
+const ADVANCE_GLOBAL: &str = "UPDATE ui_input_head SET revision = revision + 1, last_xid = pg_current_xact_id() \
+     WHERE last_xid IS DISTINCT FROM pg_current_xact_id()";
+
+/// Moves `heads` in `tx`, the tenant's own transaction; the receipts join its commit.
+async fn move_tenant_heads(
+    emitter: &Emitter,
+    tx: &mut TenantTx<'_>,
+    context: &EventContext,
+    config_type: &str,
+    heads: &[TenantHead],
+) -> Result<Vec<kn_outbox::PendingReceipt>, BoxError> {
+    let tenant = tx.tenant().as_uuid();
+    let mut pending = Vec::new();
+    for head in heads {
+        match head {
+            TenantHead::Authorization => {
+                pending.extend(core_events::authz::changed(emitter, tx, context, config_type).await?);
+            }
+            TenantHead::Catalog => {
+                sqlx::query(ADVANCE_CATALOG).bind(tenant).execute(tx.conn()).await?;
+            }
+            TenantHead::Limits => {
+                sqlx::query(ADVANCE_LIMITS).bind(tenant).execute(tx.conn()).await?;
+            }
+        }
+    }
+    Ok(pending)
+}
+
+/// `config refresh` (spec p2/41 → Direct database updates, R13): enqueues one
+/// `kn.config.reload` of `config_type` through the outbox, so every subscribed pod rebuilds
+/// that type's registries in their own handlers (rule 3). In the same transaction it moves the
+/// heads the type feeds: `authz_revision` for an authorization input, C for `components`, L for
+/// `setting-values`, G for platform setting values and definitions.
+///
+/// - A tenant: one `TenantTx` of that tenant (a platform resource is refused).
+/// - `--platform` with a platform resource: one `PlatformTx` labelled `config-refresh`.
+/// - `--platform` with a tenant type: one `TenantTx` per tenant for the heads it feeds (rule
+///   4), then the platform event (`tenantId` null) in a labelled `PlatformTx`.
+///
+/// `false` (exit `1`) for an unknown type or tenant. Writes one report line to `out`.
+pub async fn config_refresh(
+    db: &Db,
+    emitter: &Emitter,
+    registry: &core_model::SystemCollectionRegistry,
+    target: &RefreshTarget,
+    config_type: &str,
+    out: &mut dyn Write,
+) -> Result<bool, BoxError> {
+    let Some(platform) = platform_scope(registry, config_type) else {
+        writeln!(out, "unknown config type {config_type:?}")?;
+        return Ok(false);
+    };
+    let context = EventContext::default();
+    let outbox = emitter.outbox();
+    match target {
+        RefreshTarget::Tenant(slug) => {
+            if platform {
+                writeln!(out, "{config_type} has platform scope: use --platform")?;
+                return Ok(false);
+            }
+            let mut lookup = db.begin_platform("config-refresh").await?;
+            let tenant = read_by_slug(&mut lookup, slug).await?;
+            lookup.commit().await?;
+            let Some(tenant) = tenant else {
+                writeln!(out, "no tenant {slug:?}")?;
+                return Ok(false);
+            };
+            let mut tx = db.begin_tenant(&tenant.scope()).await?;
+            let mut pending =
+                move_tenant_heads(emitter, &mut tx, &context, config_type, &tenant_heads(config_type)).await?;
+            let reload = enqueue_reload(outbox, &mut tx, config_type, &context).await?;
+            let id = reload.id();
+            pending.push(reload);
+            outbox.commit(tx, pending).await?;
+            writeln!(out, "refreshed {config_type} for tenant {slug} (event {id})")?;
+        }
+        RefreshTarget::Platform => {
+            let heads = if platform {
+                Vec::new()
+            } else {
+                tenant_heads(config_type)
+            };
+            let mut moved = 0_usize;
+            if !heads.is_empty() {
+                for tenant in all_tenants(db).await? {
+                    let mut tx = db.begin_tenant(&tenant.scope()).await?;
+                    let pending = move_tenant_heads(emitter, &mut tx, &context, config_type, &heads).await?;
+                    outbox.commit(tx, pending).await?;
+                    moved += 1;
+                }
+            }
+            let mut tx = db.begin_platform("config-refresh").await?;
+            if moves_global_head(config_type) {
+                move_global_head(&mut tx).await?;
+            }
+            let reload = enqueue_platform_reload(outbox, &mut tx, config_type, &context).await?;
+            let id = reload.id();
+            outbox.commit_platform(tx, vec![reload]).await?;
+            writeln!(
+                out,
+                "refreshed {config_type} for every tenant (event {id}; tenant heads moved in {moved})"
+            )?;
+        }
+    }
+    Ok(true)
+}
+
+async fn all_tenants(db: &Db) -> Result<Vec<Tenant>, BoxError> {
+    let mut tx = db.begin_platform("config-refresh").await?;
+    let tenants = read_all(&mut tx).await?;
+    tx.commit().await?;
+    Ok(tenants)
+}
+
+async fn move_global_head(tx: &mut PlatformTx<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query(ADVANCE_GLOBAL).execute(tx.conn()).await.map(|_| ())
 }
 
 /// `events …`: reads the `DATABASE_*` values, and the `NATS_*` values to replay. Exit `0` when
@@ -941,6 +1221,228 @@ mod tests {
         assert!(String::from_utf8(out).unwrap().contains("Updated(\"KELTA_RECORDS\")"));
         let max_age = stream.info().await.unwrap().config.max_age;
         assert_eq!(max_age, Duration::from_secs(24 * 3600));
+    }
+
+    const TENANT_A: &str = "00000000-0000-7000-8000-00000000000a";
+    const TENANT_B: &str = "00000000-0000-7000-8000-00000000000b";
+
+    /// Two bare tenant rows; their `authz_revision` and view-input head rows come from the
+    /// tenant table's triggers.
+    async fn refresh_tenants(tdb: &TestDatabase) {
+        let mut admin = tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) VALUES \
+             ($1, 'tenant-a', 't_a', 'A', 'PROFESSIONAL', 'ACTIVE', now()), \
+             ($2, 'tenant-b', 't_b', 'B', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(Uuid::parse_str(TENANT_A).unwrap())
+        .bind(Uuid::parse_str(TENANT_B).unwrap())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+
+    async fn refresh(db: &Db, target: RefreshTarget, config_type: &str) -> (bool, String) {
+        let emitter = crate::testing::emitter_on(db).await;
+        let registry = crate::wiring::registry().unwrap();
+        let mut out = Vec::new();
+        let done = config_refresh(db, &emitter, &registry, &target, config_type, &mut out)
+            .await
+            .unwrap();
+        (done, String::from_utf8(out).unwrap())
+    }
+
+    fn tenant_a() -> RefreshTarget {
+        RefreshTarget::Tenant("tenant-a".into())
+    }
+
+    /// The `kn.config.reload` rows of both queues: (queue, tenant, payload).
+    async fn reload_rows(tdb: &TestDatabase) -> Vec<(String, Option<Uuid>, serde_json::Value)> {
+        let mut admin = tdb.admin().await;
+        let rows: Vec<(String, Option<Uuid>, Vec<u8>)> = sqlx::query_as(
+            "SELECT 'tenant', tenant_id, payload FROM outbox WHERE kind = 'kn.config.reload' \
+             UNION ALL SELECT 'platform', NULL, payload FROM platform_outbox WHERE kind = 'kn.config.reload' \
+             ORDER BY 1",
+        )
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        rows.into_iter()
+            .map(|(queue, tenant, payload)| (queue, tenant, serde_json::from_slice(&payload).unwrap()))
+            .collect()
+    }
+
+    /// One bigint from `sql`, with `tenant` bound as `$1` when given.
+    async fn scalar(tdb: &TestDatabase, sql: &'static str, tenant: Option<&str>) -> i64 {
+        let mut admin = tdb.admin().await;
+        let mut query = sqlx::query_scalar(sql);
+        if let Some(tenant) = tenant {
+            query = query.bind(Uuid::parse_str(tenant).unwrap());
+        }
+        query.fetch_one(&mut admin).await.unwrap()
+    }
+
+    /// Spec p2/41 R13: `config refresh` enqueues one `kn.config.reload` through the outbox: a
+    /// tenant event in that tenant's transaction, or a platform event with `--platform`. Each
+    /// passes the consumers' tenant check. An unknown type or tenant, and a platform resource
+    /// named for one tenant, enqueue nothing.
+    #[sqlx::test(migrations = false)]
+    async fn config_refresh_enqueues_through_the_outbox(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        refresh_tenants(&tdb).await;
+        let db = tdb.db();
+        let (done, out) = refresh(&db, tenant_a(), "ui-menus").await;
+        assert!(done, "{out}");
+        assert!(out.starts_with("refreshed ui-menus for tenant tenant-a"), "{out}");
+        let (done, out) = refresh(&db, RefreshTarget::Platform, "tenants").await;
+        assert!(done, "{out}");
+        let rows = reload_rows(&tdb).await;
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        let tenant = Uuid::parse_str(TENANT_A).unwrap();
+        let (_, _, platform) = &rows[0];
+        assert_eq!(rows[0].0, "platform");
+        assert_eq!(platform["eventType"], "kn.config.reload");
+        assert_eq!(platform["tenantId"], serde_json::Value::Null);
+        assert_eq!(
+            platform["payload"],
+            serde_json::json!({"collection": "tenants", "tenantId": null})
+        );
+        let (queue, owner, event) = &rows[1];
+        assert_eq!((queue.as_str(), *owner), ("tenant", Some(tenant)));
+        assert_eq!(event["tenantId"], TENANT_A);
+        assert_eq!(
+            event["payload"],
+            serde_json::json!({"collection": "ui-menus", "tenantId": TENANT_A})
+        );
+        for (_, owner, event) in &rows {
+            let header = owner.map(|t| t.to_string());
+            let body = serde_json::to_vec(event).unwrap();
+            assert!(matches!(
+                kn_nats::config::check_config_message(kn_nats::config::RELOAD_SUBJECT, header.as_deref(), &body),
+                kn_nats::Verdict::Accept(_)
+            ));
+        }
+
+        for (target, config_type, answer) in [
+            (tenant_a(), "no-such-type", "unknown config type"),
+            (tenant_a(), "tenants", "has platform scope"),
+            (RefreshTarget::Tenant("nobody".into()), "ui-menus", "no tenant"),
+        ] {
+            let (done, out) = refresh(&db, target, config_type).await;
+            assert!(!done && out.contains(answer), "{out}");
+        }
+        assert_eq!(reload_rows(&tdb).await.len(), 2, "a refusal enqueues nothing");
+    }
+
+    /// Spec p2/41 R13: for an authorization input the refresh advances `authz_revision` in
+    /// the same transaction, with its `authz-generations` notification; `--platform` does so in
+    /// every tenant, one transaction each, then enqueues one platform reload.
+    #[sqlx::test(migrations = false)]
+    async fn config_refresh_advances_the_authz_revision(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        refresh_tenants(&tdb).await;
+        let db = tdb.db();
+        const REVISION: &str = "SELECT revision FROM authz_revision WHERE tenant_id = $1";
+        const GENERATIONS: &str = "SELECT count(*) FROM outbox WHERE kind LIKE 'kn.config.authz-generations.changed.%'";
+        let revision = async |tenant: &str| scalar(&tdb, REVISION, Some(tenant)).await;
+        let generations = async || scalar(&tdb, GENERATIONS, None).await;
+        let (a, b) = (revision(TENANT_A).await, revision(TENANT_B).await);
+        let (done, out) = refresh(&db, tenant_a(), "profiles").await;
+        assert!(done, "{out}");
+        assert_eq!(revision(TENANT_A).await, a + 1);
+        assert_eq!(revision(TENANT_B).await, b);
+        assert_eq!(generations().await, 1);
+
+        assert!(refresh(&db, tenant_a(), "ui-menus").await.0);
+        assert_eq!(revision(TENANT_A).await, a + 1, "not an authorization input");
+
+        let (done, out) = refresh(&db, RefreshTarget::Platform, "profile-object-permissions").await;
+        assert!(done && out.contains("tenant heads moved in 2"), "{out}");
+        assert_eq!(revision(TENANT_A).await, a + 2);
+        assert_eq!(revision(TENANT_B).await, b + 1);
+        assert_eq!(generations().await, 3);
+        let platform: Vec<_> = reload_rows(&tdb)
+            .await
+            .into_iter()
+            .filter(|(queue, _, _)| queue == "platform")
+            .collect();
+        assert_eq!(platform.len(), 1);
+        assert_eq!(platform[0].2["payload"]["collection"], "profile-object-permissions");
+    }
+
+    /// Spec p2/41 R13, annex p2/29 §4: `components` moves C, `setting-values` L and platform
+    /// settings G, each in the refresh's transaction; another type moves none of them.
+    #[sqlx::test(migrations = false)]
+    async fn config_refresh_moves_the_view_input_heads(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        refresh_tenants(&tdb).await;
+        let db = tdb.db();
+        const CATALOG: &str = "SELECT catalog_generation FROM ui_input_tenant_head WHERE tenant_id = $1";
+        const LIMITS: &str = "SELECT limit_generation FROM ui_input_tenant_head WHERE tenant_id = $1";
+        const BOTH: &str =
+            "SELECT catalog_generation + limit_generation FROM ui_input_tenant_head WHERE tenant_id = $1";
+        const GLOBAL: &str = "SELECT revision FROM ui_input_head";
+        let heads = async || {
+            (
+                scalar(&tdb, CATALOG, Some(TENANT_A)).await,
+                scalar(&tdb, LIMITS, Some(TENANT_A)).await,
+                scalar(&tdb, GLOBAL, None).await,
+                scalar(&tdb, BOTH, Some(TENANT_B)).await,
+            )
+        };
+        let (c, l, g, o) = heads().await;
+        assert!(refresh(&db, tenant_a(), "ui-views").await.0);
+        assert_eq!(heads().await, (c, l, g, o), "ui-views feeds no head");
+        assert!(refresh(&db, tenant_a(), "components").await.0);
+        assert_eq!(heads().await, (c + 1, l, g, o));
+        assert!(refresh(&db, tenant_a(), "setting-values").await.0);
+        assert_eq!(heads().await, (c + 1, l + 1, g, o));
+        assert!(refresh(&db, RefreshTarget::Platform, "setting-platform-values").await.0);
+        assert_eq!(heads().await, (c + 1, l + 1, g + 1, o));
+        assert!(refresh(&db, RefreshTarget::Platform, "setting-definitions").await.0);
+        assert_eq!(heads().await, (c + 1, l + 1, g + 2, o));
+        assert!(refresh(&db, RefreshTarget::Platform, "components").await.0);
+        assert_eq!(heads().await, (c + 2, l + 1, g + 2, o + 1), "every tenant's C");
+    }
+
+    #[test]
+    fn config_refresh_parses() {
+        let parse = |args: &[&str]| Cli::try_parse_from(args).map(|cli| cli.command());
+        assert_eq!(
+            parse(&["kn-core", "config", "refresh", "acme", "--type", "profiles"]).unwrap(),
+            Command::Config {
+                command: ConfigCommand::Refresh(RefreshArgs {
+                    tenant: Some("acme".into()),
+                    platform: false,
+                    config_type: "profiles".into(),
+                })
+            }
+        );
+        assert_eq!(
+            parse(&["kn-core", "config", "refresh", "--platform", "--type", "tenants"]).unwrap(),
+            Command::Config {
+                command: ConfigCommand::Refresh(RefreshArgs {
+                    tenant: None,
+                    platform: true,
+                    config_type: "tenants".into(),
+                })
+            }
+        );
+        for bad in [
+            &["kn-core", "config", "refresh", "--type", "profiles"][..],
+            &[
+                "kn-core",
+                "config",
+                "refresh",
+                "acme",
+                "--platform",
+                "--type",
+                "profiles",
+            ][..],
+            &["kn-core", "config", "refresh", "acme"][..],
+        ] {
+            assert_eq!(parse(bad).unwrap_err().exit_code(), 2, "{bad:?}");
+        }
     }
 
     #[test]
