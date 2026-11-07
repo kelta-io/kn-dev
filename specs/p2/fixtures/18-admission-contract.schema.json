@@ -10,6 +10,9 @@
       "$ref": "#/$defs/postauth"
     },
     {
+      "$ref": "#/$defs/guest"
+    },
+    {
       "$ref": "#/$defs/contextCreate"
     },
     {
@@ -187,6 +190,78 @@
         }
       }
     },
+    "guest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contextId",
+        "sequence",
+        "closedThrough",
+        "policyRevision",
+        "timeoutMs",
+        "method",
+        "surface",
+        "path",
+        "kind",
+        "tenantId"
+      ],
+      "properties": {
+        "contextId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "closedThrough": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "policyRevision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 5000
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "OPTIONS"
+          ]
+        },
+        "surface": {
+          "enum": [
+            "app",
+            "issuer",
+            "global"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^/"
+        },
+        "kind": {
+          "const": "guest"
+        },
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        }
+      }
+    },
     "contextCreate": {
       "type": "object",
       "additionalProperties": false,
@@ -358,7 +433,9 @@
             "login-ip",
             "pat-ip",
             "tenant",
-            "user"
+            "user",
+            "guest-calls",
+            "guest-records"
           ]
         },
         "burst": {
@@ -459,7 +536,9 @@
                   "login-ip",
                   "pat-ip",
                   "tenant",
-                  "user"
+                  "user",
+                  "guest-calls",
+                  "guest-records"
                 ]
               },
               "burst": {
@@ -553,7 +632,9 @@
                 "enum": [
                   "none",
                   "tenant",
-                  "user"
+                  "user",
+                  "guest-calls",
+                  "guest-records"
                 ]
               }
             }

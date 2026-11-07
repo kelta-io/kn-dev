@@ -1,9 +1,13 @@
 # P2/18 technical closure proposal — not implementation approval
 
-**2026-11-06:** Craig's limits decision makes every budget unlimited by default. All of this file
+**2026-11-06:** Craig's limits decision makes every budget but the guest budgets unlimited by default. All of this file
 applies only on a path with a finite limit; an unlimited path uses none of it (spec → What applies
 only once a limit is set). Where an older sentence here disagrees, the spec wins. The preauth bundle's
 keys are now `generic-ip`, `login-ip` and `pat-ip`, at most two of them on one request.
+An anonymous request on a tenant open to guests sends the request kind `guest` in the postauth place, in
+the tenant realm, with the keys `guest-calls` and `guest-records` and no user (spec → Guest budget); its
+decision's phase is `postauth`. Core derives those keys from the method, and answers the stale-revision
+`503` unless both guest budgets are finite.
 
 This supplements the synchronous draft. It proposes concrete wire/state bounds, separates
 actual missing mechanisms from later measurements, and takes its product decisions from spec §5. All13 jobs and
@@ -188,7 +192,10 @@ fault recovery and maximum-rate/cardinality tests remain required.
    `h=max(0,TAT-lastValidatedTick)` in the old clock's exact duration units. It includes all
    committed debits, even replies never received. Preserve head parameters/revision and
    retained state; do not compare old absolute timestamps to the new clock. H is the maximum
-   h across ALL affected heads, plus any persisted stronger conservative debt bound. Frozen
+   h across ALL affected heads but guest heads, plus any persisted stronger conservative debt bound.
+   Guest heads (`guest-calls`, `guest-records`) are scanned alike into their own horizon Hg, because
+   anonymous callers can fill them. Steps 6 and 7 run on H and leave guest heads out. See the guest
+   stage below. Frozen
    rows cannot change or disappear during this scan. A negative/overflowed/unverifiable
    value fails closed, not clamps to0. The scan also verifies every expected ledger segment
    exists. A scan timeout pauses progress and keeps admission closed; it never skips heads.
@@ -210,6 +217,14 @@ fault recovery and maximum-rate/cardinality tests remain required.
    context/receipt becomes usable. Newly observed keys cannot reopen finite admission before
    the authority exit. Safe lazy installation avoids an unbounded atomic all-head update.
 
+**Guest stage.** Step 7's marker never covers a guest head, so "every affected old head" there means every
+non-guest head. The recovery generation durably records Hg, its own `t0` and a separate guest marker in
+the transaction that closes the scan. Guest keys answer `503` until step 6's proof holds for Hg, with the
+same `≥D`, and only then is the guest marker installed and a guest head may adopt full burst, as in step 7.
+A clock fault during the stage starts a new generation that keeps Hg as a frozen bound and restarts `t0`,
+as step 6 does for H. No undischarged guest head may be collected, whatever its idle time, so Hg
+cannot shrink. Non-guest paths stay open through the stage unless that fault closes them.
+
 H must be a checked exact rational duration (or conservative upward encoding); using floats,
 rounding down or a fixed assumed maximum loses the proof. For proposed rhoEdge≤0.001, D is at least5005.006ms when upward-rounded;
 never mistake a nominal5000ms local timeout for5000ms of proved real time. An unknown old
@@ -224,10 +239,11 @@ Same-boot rate-error justification and all normal-operation throughput evidence 
 ### Exact oracle amendment and observable exit
 
 Report recovery generation, detected reason, entry/fence/anchor/scan-complete/exit events,
-head count, H and new validated elapsed as non-secret evidence. No raw IP/user/tenant metric
+head count, H, Hg and new validated elapsed as non-secret evidence. No raw IP/user/tenant metric
 labels. Report all offered requests and503s in the affected window; never remove them from
 raw results or call them successful. The window starts at the first closure caused by the
-proved unknown-clock event and ends at the first safe exit above (or stays visibly open).
+proved unknown-clock event and ends at the first safe exit above (or stays visibly open). For guest
+bundles it ends when the guest stage exits.
 A test must assert both entry closure and automatic safe exit for a complete finite fixture.
 An unresolved window is blocked acceptance, not an indefinite approved pass.
 
