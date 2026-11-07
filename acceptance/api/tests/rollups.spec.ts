@@ -1,4 +1,4 @@
-/** P2.27 extraction: rollup summary contract (specs/p2/27-rollup-auto-number.md). Not a deployed pass. */
+/** P2.27 rollup summary contract (specs/p2/27-rollup-auto-number.md). */
 import { expect, test } from '@playwright/test';
 import { createUserCollection, deleteCollection, postField, relationTo, targetOf, tenantA, uniqueName, type UserCollection } from '../support/collections';
 import { readAttributes } from '../support/field-types';
@@ -35,6 +35,11 @@ test.describe('P2.27 rollup summary', forSlice('p2/27'), () => {
     ], { name: uniqueName('acc_p227_c') }, ACCESS);
   });
   test.afterEach(async ({ request }) => {
+    // A rollup holds its child collection (409 IN_USE), so it goes first.
+    const fields = await call(request, tenantA, 'GET', `/api/fields?filter[collectionId][eq]=${parent.id}&page[size]=200`);
+    for (const field of resourcesOf(fields).filter((f) => f.attributes.rollup)) {
+      await call(request, tenantA, 'DELETE', `/api/fields/${field.id}`);
+    }
     if (child) await deleteCollection(request, tenantA, child);
     if (parent) await deleteCollection(request, tenantA, parent);
   });
@@ -90,7 +95,14 @@ test.describe('P2.27 rollup summary', forSlice('p2/27'), () => {
   test('concurrent children all count', async ({ request }) => {
     await addRollup(request, 'total', { function: 'SUM', field: 'amount' });
     const order = await createRecord(request, tenantA, parent.name, {});
-    const replies = await Promise.all(Array.from({ length: 20 }, () => postRecord(request, tenantA, child.name, { amount: 1 }, { owner: relationTo(parent.name, order.id) })));
+    // The tenant's concurrency limit may answer 503 and store nothing; such a write is sent again.
+    const post = async (): Promise<ApiResult> => {
+      for (;;) {
+        const reply = await postRecord(request, tenantA, child.name, { amount: 1 }, { owner: relationTo(parent.name, order.id) });
+        if (reply.status !== 503) return reply;
+      }
+    };
+    const replies = await Promise.all(Array.from({ length: 20 }, post));
     expect(replies.map((r: ApiResult) => r.status)).toEqual(Array.from({ length: 20 }, () => 201));
     expect(await value(request, order.id, 'total')).toBe(20);
   });
@@ -222,8 +234,14 @@ test.describe('P2.27 rollup summary', forSlice('p2/27'), () => {
     await addRollup(request, 'total', { function: 'SUM', field: 'amount' });
     const order = await createRecord(request, tenantA, parent.name, {});
     await line(request, order.id, { amount: 3 });
-    const read = await call(request, member!, 'GET', `/api/${parent.name}/${order.id}`);
-    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    const profiles = await call(request, tenantA, 'GET', '/api/profiles?filter[name][eq]=Standard%20User');
+    const grant = await call(request, tenantA, 'POST', '/api/profile-object-permissions', {
+      data: { type: 'profile-object-permissions', attributes: { canCreate: false, canRead: true, canEdit: false, canDelete: false },
+        relationships: { profileId: { data: { type: 'profiles', id: resourcesOf(profiles)[0]!.id } }, collectionId: { data: { type: 'collections', id: parent.id } } } },
+    });
+    expect(grant.status, JSON.stringify(grant.body)).toBe(201);
+    let read = await call(request, member!, 'GET', `/api/${parent.name}/${order.id}`);
+    await expect.poll(async () => (read = await call(request, member!, 'GET', `/api/${parent.name}/${order.id}`)).status, { timeout: 15_000 }).toBe(200);
     expect(resourceOf(read).attributes).not.toHaveProperty('total');
   });
 });

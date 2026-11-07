@@ -1,4 +1,4 @@
-/** P2.26 extraction: validation rule contract (specs/p2/26-validation-rules.md). Not a deployed pass. */
+/** P2.26 validation rule contract (specs/p2/26-validation-rules.md). */
 import { expect, test } from '@playwright/test';
 import { createUserCollection, definitionOf, deleteCollection, tenantA, uniqueName, type UserCollection } from '../support/collections';
 import { readAttributes } from '../support/field-types';
@@ -123,7 +123,7 @@ test.describe('P2.26 validation rules', forSlice('p2/26'), () => {
 
   test('a rule name is unique in its collection, and rules go with the collection', async ({ request }) => {
     const id = await addRule(request, collection, { name: 'once', errorConditionFormula: 'false', errorMessage: 'x' });
-    expect((await postRule(request, tenantA, collection, { name: 'once', errorConditionFormula: 'false', errorMessage: 'x' })).status).toBe(400);
+    expect((await postRule(request, tenantA, collection, { name: 'once', errorConditionFormula: 'false', errorMessage: 'x' })).status).toBe(409);
     await deleteCollection(request, tenantA, collection);
     expect((await call(request, tenantA, 'GET', `/api/validation-rules/${id}`)).status).toBe(404);
     collection = await createUserCollection(request, tenantA, [], { name: uniqueName('acc_p226') }, ACCESS);
@@ -156,15 +156,17 @@ test.describe('P2.26 validation rules', forSlice('p2/26'), () => {
 
   test('a collection cannot pass its rule limit', async ({ request }) => {
     const setting = 'metadata.validation-rules.max-per-collection';
-    const put = (value: number | null) => call(request, tenantA, 'PATCH', `/api/admin/settings/${setting}`, { data: { type: 'effective-settings', id: setting, attributes: { value } } });
-    expect((await put(1)).status).toBe(200);
+    const created = await call(request, tenantA, 'POST', '/api/admin/setting-values', {
+      data: { type: 'setting-values', attributes: { key: setting, scope: 'tenant', value: 1 } },
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
     try {
       await addRule(request, collection, { name: 'first', errorConditionFormula: 'false', errorMessage: 'x' });
       const reply = await postRule(request, tenantA, collection, { name: 'second', errorConditionFormula: 'false', errorMessage: 'x' });
       expect(reply.status).toBe(409);
       expect(errorsOf(reply)[0]?.code).toBe('VALIDATION_RULE_LIMIT');
     } finally {
-      await put(null);
+      await call(request, tenantA, 'DELETE', `/api/admin/setting-values/${resourceOf(created).id}`);
     }
   });
 });

@@ -56,8 +56,8 @@ failures are stack findings:
 | `tests/components.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/09: the `components` catalog, read-only; every case `forSlice('p2/09')`; "the setup bundle exposes only catalogued keys" also needs p2/09a). No inventory row: slice p2/09 has none | p2/09 R1–R5, C1–C5 |
 | `tests/quota-enforcement.spec.ts` | Playwright `request` spec, slice p2/06 (`@p2-06`); every case needs `PLATFORM_TOKEN` and `ALLOW_MUTATION=1` (the platform admin sets tenant A's limit to its usage, then puts it back) | p2/06 R6–R8, R15, C2–C4, C6, C10 |
 | `tests/audit-events.spec.ts` | Playwright `request` spec, from Phase 2 (kn-dev spec p2/11; see Security audit log below) | p2/11 R1–R6, C1, C2, C5, C6, C8, C11, C14–C16, Q4 |
-| `tests/validation-rules.spec.ts` | Playwright `request` spec, draft for kn-dev spec p2/26 (every case `forSlice('p2/26')`) | p2/26 R1–R11, R13, C1–C4, C7, C8 |
-| `tests/rollups.spec.ts`, `tests/auto-number.spec.ts` | Playwright `request` specs, draft for kn-dev spec p2/27 (every case `forSlice('p2/27')`) | p2/27 R1–R12, C1–C10, C12, C14 |
+| `tests/validation-rules.spec.ts` | Playwright `request` spec, kn-dev spec p2/26 (every case `forSlice('p2/26')`; `MEMBER_TOKEN` and tenant B cases) | p2/26 R1–R11, R13, C1–C4, C7, C8 |
+| `tests/rollups.spec.ts`, `tests/auto-number.spec.ts` | Playwright `request` specs, kn-dev spec p2/27 (every case `forSlice('p2/27')`; `MEMBER_TOKEN` and tenant B cases) | p2/27 R1–R12, C1–C10, C12, C14 |
 
 Spec 03's Kelta Next cases on the system collections join `tests/system-collections.spec.ts` when
 slice 03's suite lands here.

@@ -11,7 +11,7 @@ test.describe('P2.26 validation rule editor', forSlice('p2/26'), () => {
     await page.getByRole('tab', { name: /validation rules/i }).click();
     await page.getByRole('button', { name: /new|add/i }).click();
     await page.getByLabel(/^name/i).fill('positive');
-    await page.getByLabel(/error condition/i).fill('amount < 0');
+    await page.getByLabel(/^expression/i).fill('amount < 0');
     await page.getByLabel(/error message/i).fill('Amount cannot be negative');
     const saved = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/api/validation-rules'));
     await page.getByRole('button', { name: /save|create/i }).click();
