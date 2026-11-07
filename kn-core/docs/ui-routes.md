@@ -124,8 +124,8 @@ kn-protocol and run `scripts/vendor-component-catalog.sh`; use exact source comm
 Phase 2 and defer tags/releases until the phase is complete.
 
 The embedded component catalog matches kn-protocol commit
-`e7c44e007178e502e900c97cf783dfeb6699cf48` and kn-shell commit
-`1f13f8e22474abaa1634ad10e92ad9f7d1f8734e`, including the shared table keyboard contract.
+`068295abe0c141abcfc7d74394117b309e5965e5` and kn-shell commit
+`4e3a840fb8516f79d98f0f98076ed29ab2dad3aa`, including the shared table keyboard contract.
 Snapshots use source commits while Phase 2 tags and releases are on hold.
 
 ## View targets (spec p2/29, p2/41)
