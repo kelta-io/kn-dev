@@ -1258,15 +1258,15 @@ async fn a_drop_does_not_wait_for_another_tenants_write(pool: PgPoolOptions, con
         .await
         .unwrap();
 
-    let started = std::time::Instant::now();
-    f.delete(FIELDS, title, false).await.unwrap();
-    let field_elapsed = started.elapsed();
-    f.delete(COLLECTIONS, projects, false).await.unwrap();
-    assert!(
-        started.elapsed() < Duration::from_secs(2),
-        "field delete {field_elapsed:?}; total {:?}",
-        started.elapsed()
-    );
+    // A drop that waited on B would answer `SCHEMA_BUSY` after the 200 ms lock timeout, so the
+    // deletes succeeding is the proof. The timeout only turns a hang into a failure: a wall-clock
+    // bound on the deletes themselves failed under CI load.
+    tokio::time::timeout(Duration::from_secs(30), async {
+        f.delete(FIELDS, title, false).await.unwrap();
+        f.delete(COLLECTIONS, projects, false).await.unwrap();
+    })
+    .await
+    .expect("the deletes waited on another tenant's write");
     assert!(!f.table_exists("projects").await);
     held.rollback().await.unwrap();
 }
