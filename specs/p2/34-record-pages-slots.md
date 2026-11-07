@@ -1,6 +1,6 @@
 # P2.34 — Record pages as views, and slots
 
-> **Status:** 🟡 Built in kn-core, kn-sdk-web and kn-shell, except R25 (waits for p2/33's `manifest.changed`) and R26's round trip (waits for slice 31). R9 and R5 are partly met (§8). `tests/record-pages.spec.ts` has not run on a stack: `kn` is not yet pinned to this Core.
+> **Status:** 🟡 Built in kn-core, kn-sdk-web and kn-shell, R25 included (p2/33's `manifest.changed` closes it), except R26's round trip (waits for slice 31). R9 and R5 are partly met (§8). `tests/record-pages.spec.ts` has not run on a stack: `kn` is not yet pinned to this Core.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** p2/34 implementer session of 2026-11-06.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `UI/` = `kelta-ui/app/src/`, `KC/` = `kelta-web/packages/components/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`, `V1` = `kelta-worker/src/main/resources/db/migration/V1__baseline.sql`.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `c30839a`, kn-shell `94c8897`, kn-sdk-web `a69fa3e`, kn-protocol `16ebb01`.

@@ -174,6 +174,27 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  'ui-routes': {
+    async prepare(request) {
+      const prefix = uniqueName('acc-p233').toLowerCase().replaceAll('_', '-');
+      let n = 0;
+      return {
+        body: () => {
+          const key = `${prefix}-${n++}`;
+          return { name: `tenant.${key}`, path: `/${key}`, area: 'app', chrome: 'app', title: 'Acceptance route',
+            target: { kind: 'external', url: 'https://example.com/' } };
+        },
+        async cleanup() {
+          const made = await call(request, 'GET', `/api/ui-routes?filter[name][starts]=${encodeURIComponent(`tenant.${prefix}`)}&page[size]=200`);
+          expect(made.status, show(made)).toBe(200);
+          for (const row of resourcesOf(made)) {
+            const dropped = await call(request, 'DELETE', `/api/ui-routes/${row.id}`);
+            expect(dropped.status, show(dropped)).toBe(204);
+          }
+        },
+      };
+    },
+  },
   'message-templates': {
     async prepare(request) {
       const prefix = uniqueName('acc_p208_template');

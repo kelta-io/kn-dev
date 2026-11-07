@@ -78,8 +78,8 @@ kn-acceptance's former `@contract` `presence.spec.ts`), `acceptance/ui/tests/end
 consumers), p1/06 (principals, `kn.inval.principal.<userId>`), p1/08 (the access stage, the
 permission and access hooks, the list path's errors), p1/09b (revocation markers `j.<jti>`),
 p1/10 (the edge, the route registry, the revocation view, M2), p1/11 (the shell's auth and
-React Query cache). **Used by**: slice 33 (route changes reach an open shell as `ui-routes`
-events, §4 → Cut), slices 14, 24, 25 (their rules apply to the per-event check: → Every read
+React Query cache). **Used by**: slice 33 (route changes reach an open shell as a `manifest.changed`
+frame, C17), slices 14, 24, 25 (their rules apply to the per-event check: → Every read
 path), slice 39 (the gate's fixtures for these cases: → Test map). **Seam left**: presence
 (`edge.presence`, `later`) attaches to this socket when it is built.
 
@@ -477,7 +477,7 @@ names a message, it is the Kelta Next message of § Messages, not today's.
 | C14 | **The credential is never in the URL**: the `kn.bearer.<token>` subprotocol entry (browsers) or `Authorization: Bearer` (other clients), never both; both removed before core. Today: `?token=` in the query, which the gateway logs with the URL. | yes: a client moves the token from the query to the subprotocol | A URL lands in access logs, traces and proxy logs; a header does not, and the edge logs no header value. |
 | C15 | **Losing read access while subscribed** sends `FORBIDDEN` with the collection and ends the subscription; losing the user's access closes the socket with `4001`. Today a subscription outlives any permission change. | yes | Rule 3: authorization changes broadcast; a socket is a long-lived read. |
 | C16 | **Presence and chat actions are unknown** (`UNKNOWN_ACTION`). Today the socket also serves `presence.join`/`leave`/`heartbeat` and `chat.join`/`leave`. | yes | Presence is `later` (no usage signal); chat belongs to the telehealth module (Phase 4). §4. |
-| C17 | **No config channel**: config collections' changes reach the shell as `record.changed` of those collections (`ui-routes`, `ui-setup-categories`, …), which the shell subscribes to like any collection. | no (new in Kelta Next either way) | The plan row named a config channel for slice 33; the record events already carry every API write to a config collection (§4 → Cut). |
+| C17 | **No config channel, one manifest frame** (changed by p2/33): the shell does not subscribe to config collections. A tenant change that can alter a manifest (`ui-routes`, `ui-setup-categories`, `ui-menus`, `ui-views`, components, collections, profiles and their permissions) sends every open socket of the tenant one `manifest.changed` frame, coalesced over 250 ms; the frame says only that the shell should reread `GET /api/ui/manifest`, so it carries nothing a read check must filter. | no (new in Kelta Next either way) | A member cannot read `ui-routes` (p2/33 R6), so `record.changed` on that collection could never reach them. |
 | C18 | **Stated delivery guarantees**: at least once after commit, per-record order, p99 under 1 s from commit, nothing replayed across a reconnect. Today: best effort, no stated bound. | no | A contract a client can rely on (`asyncapi/realtime.v1.yaml`). |
 | C19 | **One URL, under the slug**: `/{slug}/ws/realtime` only; the root `/ws/realtime` is no socket (its first segment reads as a slug, as on every path, so it answers what an unknown tenant's path answers). | yes (C8) | One URL; the slug is how every route names its tenant. |
 | C20 | **A versioned subprotocol**: core selects `kn.realtime.v1`, and a handshake without it is refused (`400`). Today no subprotocol is negotiated. | yes: a client offers `kn.realtime.v1` | The protocol can change incompatibly as `kn.realtime.v2` with old clients still served. |
@@ -496,7 +496,7 @@ names a message, it is the Kelta Next message of § Messages, not today's.
 
 | Item | Done by | Why the job is still done |
 |---|---|---|
-| A config channel for slice 33's route changes (plan row 02) | `record.changed` on `ui-routes` and `ui-setup-categories`, subscribed by the shell's chrome (S1) | Every API write to a config collection already emits its record event (spec p1/05 C5), with the same authorization. A package install (`migrate`) emits only `ConfigChanged` (spec p1/03 §9, note 3), but in Phase 2 it runs only before a rollout, whose `1012` reconnects every socket and resyncs it (S3). Phase 4's runtime module install adds the loader's tenant `ConfigChanged` to the consumer when it needs it. |
+| A config channel for slice 33's route changes (plan row 02) | One `manifest.changed` frame per tenant change (C17, p2/33) | A subscribable channel needs its own authorization; the frame carries no data, so it needs none. A package install (`migrate`) emits only `ConfigChanged` (spec p1/03 §9, note 3), but in Phase 2 it runs only before a rollout, whose `1012` reconnects every socket and resyncs it (S3), and the shell rechecks the manifest then. |
 | Server-side replay on reconnect (resume tokens, `since` sequence) | resync (C13) | Events are invalidations: refetching the subscribed collections is the complete answer to any gap, needs no per-socket JetStream consumer, and costs a few list reads per reconnect. Make-before-break on token refresh (S4) avoids the gap entirely in the common case. |
 
 ## 5. Open questions
@@ -564,8 +564,7 @@ names a message, it is the Kelta Next message of § Messages, not today's.
 - **X4. kn-protocol `record-changed.v1` description** says "kn-edge's realtime bridge forwards
   these events": kn-core does (C1). Fix the sentence with the next kn-protocol change.
 - **X5. Plan row 02** names "a config channel that slice 33 pushes route changes on": cut (C17).
-  Row 33 "live updates pushed over the realtime socket" holds: the shell subscribes to
-  `ui-routes`.
+  Row 33 "live updates pushed over the realtime socket" holds: the `manifest.changed` frame.
 
 ## 6. Test map
 
@@ -608,7 +607,7 @@ removes the skip. Internal tests are named as the implementer should write them
 | C14 | `A/edge/…/realtime.spec.ts › a token in the Authorization header opens the socket`, `› a token in both the header and the subprotocol answers 401`, `› two bearer entries answer 401`, `› a token in the query is not read`; kn-edge-core `routing` tests of the bearer entry (`credential::tests::bearer_entry_*`), `forward::tests::ws_forwards_protocols_without_bearer` | Kelta Next; kn-edge unit |
 | C15 | `realtime::it::lost_read_access_sends_forbidden_and_unsubscribes` (a profile change through the API, the `ConfigChanged` handler), `::deleted_collection_sends_not_found` | kn-core integration |
 | C16 | `A/platform/…/realtime.spec.ts › presence and chat messages are unknown` | Kelta Next |
-| C17 | slice 33's `ui-runtime/` case (an open shell rebuilds its router on a `ui-routes` change); here `A/ui/…/realtime.spec.ts › one socket serves the tab across pages` | Kelta Next |
+| C17 | slice 33's `ui-runtime/` case (an open shell rebuilds its router on `manifest.changed`); here `A/ui/…/realtime.spec.ts › one socket serves the tab across pages` | Kelta Next |
 | C18 | `realtime::it::per_record_order_is_commit_order`; the latency histogram in `realtime::it::two_instances_fan_out` (p99 < 1 s on the test stack, reported, not asserted) | kn-core integration |
 | C19 | `A/edge/…/realtime.spec.ts › the root socket path is not a route`; kn-core package check `metadata::package::tests::realtime_socket_is_the_only_ws_route` | Kelta Next; kn-core unit |
 | C20 | `A/edge/…/realtime.spec.ts › a handshake without kn.realtime.v1 answers 400`, `› the socket negotiates kn.realtime.v1 and no extension` | Kelta Next |

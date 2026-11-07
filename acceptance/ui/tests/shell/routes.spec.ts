@@ -10,6 +10,7 @@ interface RouteRow {
   readonly id: string;
   readonly name: string;
   readonly path: string;
+  readonly title: string;
   readonly enabled: boolean;
   readonly kind: string;
 }
@@ -29,6 +30,7 @@ async function routeRows(request: APIRequestContext): Promise<RouteRow[]> {
           id: String(item.id),
           name: String(a.name),
           path: String(a.path),
+          title: String(a.title),
           enabled: a.enabled !== false,
           kind: String(target.kind ?? ''),
         });
@@ -100,19 +102,30 @@ test.describe('Routes from data', () => {
     }
   });
 
+  // The title is frozen in the milestone cohort. The case follows the stack's own schema: Phase 1
+  // refuses every write, and slice p2/33 makes the rows writable to an admin.
   test('route rows are read-only', async ({ page }) => {
     const [row] = await routeRows(page.request);
     if (row === undefined) {
       throw new Error('no ui-routes rows');
     }
+    const schema = await api(page.request, 'GET', '/api/collection-definitions/ui-routes');
+    const definition = isRecord(schema.body.data) ? schema.body.data : {};
+    const attributes = isRecord(definition.attributes) ? definition.attributes : {};
     const patched = await api(page.request, 'PATCH', `/api/ui-routes/${row.id}`, {
-      data: { type: 'ui-routes', id: row.id, attributes: { title: 'Changed' } },
+      data: { type: 'ui-routes', id: row.id, attributes: { title: row.title } },
     });
-    expect(patched.status).toBe(403);
-    expect(patched.text).toContain('READ_ONLY_COLLECTION');
     const created = await api(page.request, 'POST', '/api/ui-routes', {
       data: { type: 'ui-routes', attributes: { name: 'acc.p111.route', path: '/acc-p111', area: 'app', chrome: 'app' } },
     });
+    if (attributes.readOnly === false) {
+      expect(patched.status).toBe(200);
+      // `name` outside `tenant.` and a row without a target: the validator's refusal, not the 403.
+      expect(created.status).toBe(400);
+      return;
+    }
+    expect(patched.status).toBe(403);
+    expect(patched.text).toContain('READ_ONLY_COLLECTION');
     expect(created.status).toBe(403);
   });
 

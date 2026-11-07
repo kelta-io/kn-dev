@@ -61,7 +61,7 @@ test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
       for (const permission of ['API_ACCESS', 'MANAGE_LISTVIEWS']) {
         const reply = await patch(request, 'ui-routes', await row(request, 'ui-routes', 'core.users'), { permissions: [permission] });
         expect(reply.status).toBe(400);
-        expect(codes(reply.body)).toContain('route_setup_permission');
+        expect(codes(reply.body)).toContain('routeSetupPermission');
       }
     });
 
@@ -94,7 +94,7 @@ test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
         target: { kind: 'view', ref: 'core.setup' }, permissions: [],
       } } });
       expect(reply.status).toBe(400);
-      expect(codes(reply.body)).toContain('route_setup_code');
+      expect(codes(reply.body)).toContain('routeSetupCode');
     });
 
     test('an author cannot place what they may not do', async ({ request }) => {
