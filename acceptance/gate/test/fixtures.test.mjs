@@ -200,7 +200,7 @@ describe("fixtures.sh", { skip: skipReason }, () => {
   });
 
   test("never prints a password or a token (R24)", () => {
-    const secrets = Object.entries(values).filter(([name]) => /(PASSWORD|_TOKEN)$/.test(name)).map(([, value]) => value);
+    const secrets = Object.entries(values).filter(([name, value]) => /(PASSWORD|_TOKEN)$/.test(name) && value !== "").map(([, value]) => value);
     assert.equal(secrets.length, 9, `secrets found: ${secrets.length}`);
     for (const secret of secrets) {
       assert.ok(secret.length >= 15);

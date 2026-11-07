@@ -34,8 +34,8 @@ describe("the runner Dockerfile", () => {
 
   test("its Playwright version is the one of every suite's @playwright/test", () => {
     const version = code.match(/playwright:v(\d+\.\d+\.\d+)-noble/)[1];
-    const { list } = loadList(path.join(GATE_DIR, "p1.yaml"));
-    for (const dir of new Set(list.suites.map((s) => s.dir))) {
+    const suites = ["p1.yaml", "p2.yaml"].flatMap((name) => loadList(path.join(GATE_DIR, name)).list.suites);
+    for (const dir of new Set(suites.filter((s) => !s.probes).map((s) => s.dir))) {
       const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, dir, "package.json"), "utf-8"));
       const wanted = pkg.devDependencies?.["@playwright/test"] ?? pkg.dependencies?.["@playwright/test"];
       assert.equal(wanted, version, `${dir}/package.json pins @playwright/test ${wanted}`);
@@ -43,9 +43,9 @@ describe("the runner Dockerfile", () => {
   });
 
   test("installs every suite of the gate list", () => {
-    const { list } = loadList(path.join(GATE_DIR, "p1.yaml"));
+    const suites = ["p1.yaml", "p2.yaml"].flatMap((name) => loadList(path.join(GATE_DIR, name)).list.suites);
     const installed = code.match(/^RUN for suite in ([^;]+); do/m)[1].trim().split(/\s+/);
-    for (const dir of new Set(list.suites.map((s) => s.dir))) assert.ok(installed.includes(dir), `${dir} is installed`);
+    for (const dir of new Set(suites.filter((s) => !s.probes).map((s) => s.dir))) assert.ok(installed.includes(dir), `${dir} is installed`);
     assert.ok(installed.includes("acceptance/gate"));
     for (const dir of installed) assert.match(code, new RegExp(`^COPY ${dir}/package\\.json ${dir}/package-lock\\.json ${dir}/$`, "m"));
   });

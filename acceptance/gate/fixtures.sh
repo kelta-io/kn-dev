@@ -63,6 +63,8 @@ SETTLE_SECONDS="${KN_GATE_SETTLE_SECONDS:-30}"
 # addresses come from identity-first-access.sh.
 TENANT_A=gate-a
 TENANT_B=gate-b
+# Phase 2: an empty tenant for the config round trip (acceptance/config EMPTY_BASE_URL).
+TENANT_C=gate-c
 A_LOGIN_NAME=gate-a-admin
 MEMBER_EMAIL=gate-member@example.test
 MINIMUM_EMAIL=gate-minimum@example.test
@@ -291,6 +293,7 @@ tenant_user() {
       relationships: {profileId: {data: {type: "profiles", id: $p}}}}}')")"
   [[ "$status" == 201 ]] || die "creating $email answered $status $(errors_of "$WORK/user")"
   user_id="$(jq -r '.data.id' "$WORK/user")"
+  printf -v "${prefix}_PROFILE_ID" '%s' "$profile_id"
   printf -v "${prefix}_USERNAME" '%s' "$email"
   printf -v "${prefix}_PASSWORD" '%s' "$(new_password)"
   claim "$A_ISSUER" "$user_id" "${prefix}_PASSWORD"
@@ -316,6 +319,11 @@ ADMIN_PASSWORD="$PLATFORM_PASSWORD" ADMIN_EMAIL="$PLATFORM_USERNAME" TENANT_SLUG
 step "first access: tenants $TENANT_A and $TENANT_B"
 first_access A "$TENANT_A"
 first_access B "$TENANT_B"
+C_ISSUER='' C_USERNAME='' C_PASSWORD=''
+if [[ "$KN_PHASE" != 1 ]]; then
+  step "first access: tenant $TENANT_C (empty)"
+  first_access C "$TENANT_C"
+fi
 A_BASE="$ORIGIN/$TENANT_A"
 A_REDIRECT_URI="http://127.0.0.1:53682/$TENANT_A/auth/callback"
 
@@ -416,6 +424,7 @@ step "writing $KN_GATE_SECRETS"
     PLATFORM_SLUG PLATFORM_ISSUER PLATFORM_USERNAME PLATFORM_PASSWORD \
     TENANT_A A_ISSUER A_USERNAME A_PASSWORD A_LOGIN_NAME A_REDIRECT_URI \
     TENANT_B B_ISSUER B_USERNAME B_PASSWORD \
+    TENANT_C C_ISSUER C_USERNAME C_PASSWORD MEMBER_PROFILE_ID MINIMUM_PROFILE_ID \
     MEMBER_USERNAME MEMBER_PASSWORD MINIMUM_USERNAME MINIMUM_PASSWORD SECOND_USERNAME SECOND_PASSWORD \
     FORCED_PASSWORD FORCED_ISSUER FORCED_USERNAME FORCED_REDIRECT_URI \
     FORCED_LOCKOUT_ISSUER FORCED_LOCKOUT_USERNAME FORCED_LOCKOUT_REDIRECT_URI \

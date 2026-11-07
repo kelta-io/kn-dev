@@ -35,13 +35,15 @@ COPY schemas/distribution.schema.json schemas/distribution.schema.json
 # Every suite's dependencies first, so a test change does not reinstall them.
 COPY acceptance/api/package.json acceptance/api/package-lock.json acceptance/api/
 COPY acceptance/authz/package.json acceptance/authz/package-lock.json acceptance/authz/
+COPY acceptance/config/package.json acceptance/config/package-lock.json acceptance/config/
 COPY acceptance/edge/package.json acceptance/edge/package-lock.json acceptance/edge/
 COPY acceptance/identity/package.json acceptance/identity/package-lock.json acceptance/identity/
 COPY acceptance/metadata-contract/package.json acceptance/metadata-contract/package-lock.json acceptance/metadata-contract/
 COPY acceptance/platform/package.json acceptance/platform/package-lock.json acceptance/platform/
 COPY acceptance/ui/package.json acceptance/ui/package-lock.json acceptance/ui/
+COPY acceptance/ui-runtime/package.json acceptance/ui-runtime/package-lock.json acceptance/ui-runtime/
 COPY acceptance/gate/package.json acceptance/gate/package-lock.json acceptance/gate/
-RUN for suite in acceptance/api acceptance/authz acceptance/edge acceptance/identity acceptance/metadata-contract acceptance/platform acceptance/ui acceptance/gate; do \
+RUN for suite in acceptance/api acceptance/authz acceptance/config acceptance/edge acceptance/identity acceptance/metadata-contract acceptance/platform acceptance/ui acceptance/ui-runtime acceptance/gate; do \
       (cd "$suite" && npm ci --no-audit --no-fund) || exit 1; \
     done
 COPY acceptance acceptance

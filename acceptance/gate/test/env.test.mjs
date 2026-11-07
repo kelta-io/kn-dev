@@ -113,9 +113,9 @@ describe("env.sh", () => {
     rmSync(path.dirname(allInOne), { recursive: true, force: true });
   });
 
-  test("every suite and probe script of p1.yaml has a mapping", async () => {
-    const { list } = loadList(path.join(GATE_DIR, "p1.yaml"));
-    for (const suite of list.suites) {
+  test("every suite and probe script of p1.yaml and p2.yaml has a mapping", async () => {
+    const suites = ["p1.yaml", "p2.yaml"].flatMap((name) => loadList(path.join(GATE_DIR, name)).list.suites);
+    for (const suite of suites) {
       for (const script of suite.probes ? Object.keys(suite.probes) : [null]) {
         const args = ["--known", suite.id, ...(script ? [script] : [])];
         await assert.doesNotReject(run("bash", [ENV_SH, ...args]), `env.sh ${args.join(" ")}`);
