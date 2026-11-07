@@ -818,7 +818,11 @@ stay here and say "runs when … lands": slice 03 (config emission, package appl
 propagation), 07 (collection and field writes) or 08 (the write pipeline and its record events).
 
 Internal tests use spec 02's `sqlx::test` databases and a NATS server started by the test
-harness (`nats-server -js` in a container). "Crash suite" is spike j's `run-suite.sh`
+harness (`nats-server -js` in a container: `kn_nats::testing::NatsServer`, one per test, or, since
+2026-11-06, `SharedNats`: one container per host with 128 JetStream accounts, one leased per test
+and emptied at the lease, so streams keep their real names; `Nats::connect` authenticates with a
+`nats://user:password@host` URL's userinfo when there is no `NATS_CREDS_FILE`, which only the
+test server uses). "Crash suite" is spike j's `run-suite.sh`
 scenarios, ported into kn-sdk-rust `kn-outbox/tests/crash.rs` and run nightly.
 
 | Rule | Test | Where |
