@@ -2,7 +2,7 @@
 
 > **Status:** ✅ Built (2026-11-07). Settings half: kelta-io/kn-protocol#108, kelta-io/kn-sdk-rust#56
 > (v0.20.0), kelta-io/kn-core#121. Themes half: kelta-io/kn-protocol#130 and #131 (the catalog),
-> kelta-io/kn-core#142, kelta-io/kn-sdk-web#59, kelta-io/kn-shell#62 and #65 (the kn-sdk-web pin and
+> kelta-io/kn-core#142 and #144 (the catalog, v0.30.0), kelta-io/kn-sdk-web#59, kelta-io/kn-shell#62 and #65 (the kn-sdk-web pin and
 > catalog). On a local all-in-one stack (2026-11-07) the 14 `@p2-23` cases of
 > `acceptance/ui-runtime/tests/themes.spec.ts` and the `@p2-23` cases of
 > `acceptance/platform/tests/settings-api.spec.ts` pass, and `metadata-contract/` round-trips a
