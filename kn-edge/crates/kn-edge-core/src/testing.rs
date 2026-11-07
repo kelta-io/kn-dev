@@ -261,6 +261,7 @@ pub fn tenant_values_with(platform: &[(&str, Value)], tenant: &[(&str, Value)]) 
                 .iter()
                 .map(|(key, value)| TenantValue {
                     scope: Scope::Tenant,
+                    profile_id: None,
                     key: (*key).to_owned(),
                     value: value.clone(),
                 })
@@ -1239,6 +1240,7 @@ impl LayerSource for FakeLayers {
                 .flatten()
                 .map(|(key, value)| TenantValue {
                     scope: Scope::Tenant,
+                    profile_id: None,
                     key: key.clone(),
                     value: value.clone(),
                 })
