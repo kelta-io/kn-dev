@@ -47,6 +47,33 @@ info:
     10. engine: an update or delete locks the row (`404` when missing), then checks `If-Match`
         (`409` `STALE_WRITE`), then validates (`400`, one error per problem) and writes.
 
+    **Field security (kn-dev spec p2/24).** The caller's profile decides each field: `VISIBLE`,
+    `READ_ONLY` or `HIDDEN`, from the same immutable authorization bundle as the object decision.
+    A hidden field is absent from every response, never `null`; read-only reads and refuses
+    writes. A server-only field stays absent whatever the grant. Field decisions depend only on
+    the bundle, the names sent and the preconditions sent, never on a stored value.
+
+    - Reads: after parameter shape, one scan of `filter`, `sort`, `groupBy`, measures and `include`
+      answers `403` `FORBIDDEN` per offending parameter (`source.parameter`, no value), before
+      grammar, so a value of the wrong type on a hidden field is `403`, not `400`. A hidden name in
+      `fields[...]` is dropped silently. A hidden field's relationship has no linkage, no link and
+      no `include` traversal, an inverse to-many takes its identity from the child's reference
+      field, and each included resource follows its own collection's policy.
+    - Writes: after document shape, one pass over the raw `attributes` and `relationships` keys
+      answers `403` `FORBIDDEN` per restricted path sent (`source.pointer`), whatever the value:
+      an equal value and `null` are refused alike. Nothing commits and nothing is silently
+      stripped. `403` comes before `404`, so a refused write cannot probe a record.
+    - A caller without collection READ gets that same `403` for any name outside its writable set,
+      unknown names included.
+    - A write's answer is never the submitted document or the stored row: with READ it is projected
+      as a read; without READ it has the normal status and `Location`, and only `type`, `id`,
+      `links.self` and operation receipts such as `meta.identityWork`. Field admission adds no READ
+      prerequisite to a write.
+    - `ETag` and `meta.etag` are present only for a caller who can read `updatedAt`. Any other
+      caller's `If-Match` answers `403` `FORBIDDEN` with `source.header` `If-Match`, and its
+      `If-None-Match` is ignored.
+    - A platform admin's record session is bound by explicit restrictions like any caller's.
+
     Every answer with a body is `application/vnd.api+json`. Database failures map by kind: a
     statement timeout is `503` `QUERY_TIMEOUT`; a pool timeout, deadlock or serialization failure
     `503` `DATABASE_BUSY` with `Retry-After`; anything unexpected `500` `INTERNAL_ERROR`, with no
@@ -127,7 +154,9 @@ paths:
         An id with no record, a malformed id or another tenant's record answers `404` `NOT_FOUND`
         `Record '<id>' not found in collection '<name>'`. When `{id}` is not a UUID, the record is
         looked up by the collection's display field, if that field is unique and required (GET
-        only). Sparse fieldsets apply as on the list and do not change the `ETag`.
+        only) and the caller can read it (kn-dev spec p2/24: a hidden display field answers as a
+        missing record, so a guess confirms nothing). Sparse fieldsets apply as on the list and do
+        not change the `ETag`. `ETag` is absent for a caller who cannot read `updatedAt`.
       parameters:
         - $ref: '#/components/parameters/idOrDisplayValue'
         - $ref: '#/components/parameters/fieldsByType'
@@ -211,7 +240,9 @@ paths:
         `groupBy` there is exactly one group, with key `{}`. More than the setting
         `query.aggregate.max-groups` groups answers `400` `AGGREGATE_TOO_LARGE`,
         `source.parameter` `groupBy`. A named field that is not served or not in the read scope
-        answers `400` `INVALID_QUERY` `Field '<f>' does not exist in collection '<c>'`; a field of
+        answers `400` `INVALID_QUERY` `Field '<f>' does not exist in collection '<c>'`; a hidden
+        field in `filter`, `groupBy` or a measure answers `403` `FORBIDDEN` with `source.parameter`
+        and no value, before any grammar check (kn-dev spec p2/24); a field of
         another type `<parameter> does not apply to field '<f>' of type <T>`; an empty value
         `<parameter> needs at least one field name`; each with `source.parameter` as sent.
         `include`, `sort`, `page[…]`, `fields` and `fields[…]` are not admitted (`400`).
@@ -565,14 +596,17 @@ components:
       description: |
         Optimistic locking (R30, C5). Absent, blank or `*`: no check. Any other value must equal the
         record's current `ETag`, checked against the row locked in the write's transaction, else
-        `409` `STALE_WRITE` and nothing is written. A missing record answers `404` first.
+        `409` `STALE_WRITE` and nothing is written. A missing record answers `404` first. From a
+        caller who cannot read `updatedAt` any value answers `403` `FORBIDDEN`, `source.header`
+        `If-Match`, before the record is read (kn-dev spec p2/24 R12).
       schema: { type: string }
   headers:
     ETag:
       description: |
         `"` + base64url without padding of the record's `updatedAt` as served + `"` (R29). Send it
-        back as `If-Match`.
-      required: true
+        back as `If-Match`. Absent for a caller who cannot read `updatedAt`, or who has no
+        collection READ (kn-dev spec p2/24 R12).
+      required: false
       schema: { type: string, pattern: '^"[A-Za-z0-9_-]+"$' }
   requestBodies:
     Create:
@@ -607,22 +641,26 @@ components:
         application/vnd.api+json:
           schema: { $ref: '#/components/schemas/single-document' }
     Created:
-      description: The stored record, with its new `ETag` (C7).
+      description: |
+        The stored record projected as a read, with its new `ETag` (C7). Without collection READ:
+        `type`, `id`, `links.self` and receipts only, no `ETag` (kn-dev spec p2/24 R11).
       headers:
         Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
         ETag: { $ref: '#/components/headers/ETag' }
         X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
       content:
         application/vnd.api+json:
-          schema: { $ref: '#/components/schemas/single-document' }
+          schema: { $ref: '#/components/schemas/write-document' }
     Updated:
-      description: The whole stored record, with its new `ETag` (C7).
+      description: |
+        The stored record projected as a read, with its new `ETag` (C7). Without collection READ:
+        `type`, `id`, `links.self` and receipts only, no `ETag` (kn-dev spec p2/24 R11).
       headers:
         ETag: { $ref: '#/components/headers/ETag' }
         X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
       content:
         application/vnd.api+json:
-          schema: { $ref: '#/components/schemas/single-document' }
+          schema: { $ref: '#/components/schemas/write-document' }
   schemas:
     resource:
       description: |
@@ -717,6 +755,38 @@ components:
         - properties:
             data: { $ref: '#/components/schemas/resource' }
             included: { $ref: '#/components/schemas/included' }
+    write-document:
+      description: |
+        A write's answer: the record projected as a read, or, for a caller without collection READ,
+        a receipt (kn-dev spec p2/24 R11).
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data:
+              anyOf:
+                - { $ref: '#/components/schemas/resource' }
+                - { $ref: '#/components/schemas/write-receipt' }
+    write-receipt:
+      description: |
+        `type`, `id`, `links.self` and operation receipts such as `meta.identityWork`, with no
+        attributes, relationships, value-bearing meta or `ETag` (kn-dev spec p2/24 R11).
+      type: object
+      required: [type, id, links]
+      additionalProperties: false
+      properties:
+        type: { type: string }
+        id: { type: string }
+        links:
+          type: object
+          required: [self]
+          additionalProperties: false
+          properties:
+            self: { type: string }
+        meta:
+          type: object
+          additionalProperties: false
+          properties:
+            identityWork: { $ref: '../../schemas/identity/work-reference.v1.schema.json' }
     included:
       description: Present exactly when the request sent `include` (spec p2/03). Records of any collection, each `(type, id)` once across `data` and `included`; the order is not contract.
       type: array

@@ -94,6 +94,10 @@
             "null"
           ]
         },
+        "fieldGrants": {
+          "description": "False: a field grant on this collection is refused `400 fieldGrantsClosed`, because a route reads or\nwrites its rows with no read scope to enforce one (spec p2/24). Absent: true.",
+          "type": "boolean"
+        },
         "readOnly": {
           "description": "Every API write is refused (R4); platform writers still write.",
           "type": "boolean"

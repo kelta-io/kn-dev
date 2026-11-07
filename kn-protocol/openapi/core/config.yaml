@@ -14,6 +14,12 @@ info:
     The items, graph and dependency answers hold what the caller reads through the record API
     (`GET /api/<type>`): values of `platform`-exposure settings, their nodes and their edges only
     for a platform admin. The write guards (spec p2/08 G1–G5) see every row.
+
+    **Field security (kn-dev spec p2/24 D4).** Item attributes follow the type's read scope;
+    `fields` items follow the `fields` read scope, so a hidden field's item is absent; graph
+    edges through a hidden reference are absent. A type whose natural key is hidden from the
+    caller answers `403` `FORBIDDEN`. The governance tier reads complete items. Config serves no
+    field value of a data row in any tier.
 servers:
   - url: /{tenantSlug}
     variables:

@@ -65,3 +65,63 @@ test('record identity-set policy validates strictly without record attribute val
   assert.equal(answer.type, 'success', JSON.stringify(answer));
   assert.deepEqual(answer.validationErrors, [], JSON.stringify(answer));
 });
+
+// P2/24: the three constant field policies, over the schema's generated shape.
+const fieldPolicies = `permit(principal, action in [Action::"field.read", Action::"field.write"], resource is Field) when {
+    principal.tenant == Tenant::"example-tenant" && resource.tenant == principal.tenant
+  };
+  forbid(principal, action == Action::"field.read", resource is Field) when {
+    principal.profile.hiddenFields.contains(resource.id)
+  };
+  forbid(principal, action == Action::"field.write", resource is Field) when {
+    principal.profile.hiddenFields.contains(resource.id) || principal.profile.readOnlyFields.contains(resource.id)
+  };`;
+
+test('field policies validate strictly and carry identities, never record values', async () => {
+  const schema = await readFile(new URL('../cedar/record.cedarschema', import.meta.url), 'utf8');
+  const answer = cedar.validate({ schema, policies: { staticPolicies: fieldPolicies }, validationSettings: { mode: 'strict' } });
+  assert.equal(answer.type, 'success', JSON.stringify(answer));
+  assert.deepEqual(answer.validationErrors, [], JSON.stringify(answer));
+  assert.match(schema, /No record field\s+\/\/ attributes are exposed/);
+});
+
+test('field policies decide hidden, read-only and default visible', async () => {
+  const schema = await readFile(new URL('../cedar/record.cedarschema', import.meta.url), 'utf8');
+  const uid = (type, id) => ({ type, id });
+  const entities = [
+    { uid: uid('Tenant', 'example-tenant'), attrs: {}, parents: [] },
+    { uid: uid('Profile', 'p'), attrs: {
+      tenant: { __entity: uid('Tenant', 'example-tenant') },
+      readCollections: [], createCollections: [], editCollections: [], deleteCollections: [],
+      adminReadCollections: [], adminCreateCollections: [], adminEditCollections: [], adminDeleteCollections: [],
+      hiddenFields: ['hidden'], readOnlyFields: ['fixed'],
+    }, parents: [] },
+    { uid: uid('User', 'u'), attrs: {
+      tenant: { __entity: uid('Tenant', 'example-tenant') }, profile: { __entity: uid('Profile', 'p') }, platformAdmin: true,
+    }, parents: [] },
+    ...['hidden', 'fixed', 'open'].map((id) => ({
+      uid: uid('Field', id), attrs: { tenant: { __entity: uid('Tenant', 'example-tenant') }, id }, parents: [],
+    })),
+  ];
+  const decide = (action, field) => {
+    const answer = cedar.isAuthorized({
+      principal: uid('User', 'u'), action: uid('Action', action), resource: uid('Field', field), context: {},
+      schema, validateRequest: true, policies: { staticPolicies: fieldPolicies }, entities,
+    });
+    assert.equal(answer.type, 'success', JSON.stringify(answer));
+    return answer.response.decision;
+  };
+  assert.equal(decide('field.read', 'hidden'), 'deny');
+  assert.equal(decide('field.write', 'hidden'), 'deny');
+  assert.equal(decide('field.read', 'fixed'), 'allow');
+  assert.equal(decide('field.write', 'fixed'), 'deny');
+  assert.equal(decide('field.read', 'open'), 'allow');
+  assert.equal(decide('field.write', 'open'), 'allow');
+});
+
+test('field security errors are catalogued', async () => {
+  const errors = await readFile(new URL('../errors.yaml', import.meta.url), 'utf8');
+  assert.match(errors, /- code: fieldGrantsClosed\n\s+since: p2\/24/);
+  assert.match(errors, /`source\.header` `If-Match`/);
+  assert.match(errors, /null or equal to the stored value included, by any caller/);
+});

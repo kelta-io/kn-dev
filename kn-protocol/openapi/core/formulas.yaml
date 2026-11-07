@@ -8,7 +8,8 @@ info:
     belong to the collection; a draft substitutes that field in the dependency graph without
     saving it. All supplied references and types are checked, including lazy branches and
     ignored extra arguments. A valid sample preview shares one explicit request instant, the
-    tenant formula.time-zone, bundled tzdb version and current tenant limits.
+    tenant formula.time-zone, bundled tzdb version and current tenant limits. Diagnostics give a
+    referenced field's name and type, never a value, default or option (kn-dev spec p2/24 D5).
 servers:
   - url: /{tenantSlug}
     variables:

@@ -14,6 +14,14 @@ info:
     with the collection's table DDL (C1): a definition and its table commit or roll back together.
     A DDL lock not granted within `metadata.ddl.lock-timeout-ms` answers `503` `SCHEMA_BUSY` with
     `Retry-After: 1`. `collection-definitions` is a reserved collection name.
+
+    **Per-caller view (kn-dev spec p2/24 D2).** A caller outside the governance tier (one holding
+    no `writePermission` of `profile-field-permissions`) reads a definition through the `fields`
+    read scope: hidden fields leave `schema`, its `required` list and `fieldRecords`; a dependent
+    picklist's `dependency.mapping` is left out when its controller is hidden; `READ_ONLY` shows
+    as `readOnly: true`. `schemaHash` is computed over that view, so it can differ per caller. The
+    governance tier reads the complete definition, and no hidden value in any tier. A write's
+    `included` records follow the same scopes.
 servers:
   - url: /{tenantSlug}
     variables:

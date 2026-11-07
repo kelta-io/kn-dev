@@ -53,6 +53,11 @@ paths:
       x-kn-caller: member
       summary: The caller's system, object and field permissions (spec p1/06 R23–R25, R28; spec p2/04).
       description: |
+        Answered from the same authorization bundle as enforcement (kn-dev spec p2/24 D1), so a
+        field read-only through the stored-value closure shows `READ_ONLY`, and a permission lost
+        through `copies` is absent. The shape does not change; a write closed outright by the
+        closure has no slot here, and a UI learns it from the `403`.
+
         The `principal-permissions` resource (`id` the caller's user id). `systemPermissions` has
         one entry per grantable `permissions` catalog entry, `true` when the caller's profile
         holds it (spec p2/04 C4), plus `MANAGE_TENANTS`, `true` exactly when the caller holds an
